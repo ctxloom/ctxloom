@@ -24,7 +24,7 @@ fn pulled() -> (Fixture, String) {
     (fx, sha)
 }
 
-// deps.feature: Check on an empty closure has nothing to check
+/// An empty closure has nothing to check and asks no remote.
 #[test]
 fn test_an_empty_closure_has_nothing_to_check_and_asks_no_remote() {
     let fx = Fixture::new();
@@ -34,7 +34,8 @@ fn test_an_empty_closure_has_nothing_to_check_and_asks_no_remote() {
     assert!(fx.remotes.calls().is_empty());
 }
 
-// deps.feature: Check reports an available advance and changes nothing
+/// Check reports an available advance with the current and latest commit, and writes nothing to
+/// the lock.
 #[test]
 fn test_an_advance_is_reported_and_nothing_is_written() {
     let (fx, sha) = pulled();
@@ -62,6 +63,7 @@ fn test_an_advance_is_reported_and_nothing_is_written() {
     assert_eq!(fx.files.lock_writes(), writes);
 }
 
+/// An entry already at the latest commit is not reported as an update.
 #[test]
 fn test_a_current_entry_is_not_an_update() {
     let (fx, _) = pulled();
@@ -70,7 +72,8 @@ fn test_a_current_entry_is_not_an_update() {
     assert!(report.updates.is_empty() && report.unchecked.is_empty());
 }
 
-// version_constraint.go IsPin: a commit or an exact tag is never outdated
+/// An entry pinned to a commit or an exact tag is never outdated, whatever the remote has since
+/// gained.
 #[test]
 fn test_a_pinned_entry_is_never_reported_outdated() {
     let fx = Fixture::new();
@@ -84,8 +87,8 @@ fn test_a_pinned_entry_is_never_reported_outdated() {
     assert!(report.updates.is_empty() && report.unchecked.is_empty());
 }
 
-// deps.feature: A check that could not reach the remote does not call it up to
-// date
+/// A check that could not reach the remote does not call its entries up to date: they are
+/// unchecked as not refreshed, and the stale clone is not read.
 #[test]
 fn test_an_unreachable_remote_leaves_its_entries_unchecked() {
     let (fx, _) = pulled();
@@ -111,6 +114,8 @@ fn test_an_unreachable_remote_leaves_its_entries_unchecked() {
     assert!(row.error.to_string().contains("could not read"));
 }
 
+/// An entry whose constraint cannot be resolved is unchecked as unresolvable, with the
+/// constraint named in the error.
 #[test]
 fn test_an_entry_whose_constraint_cannot_be_resolved_is_unchecked_with_the_reason() {
     let (fx, sha) = pulled();
@@ -132,6 +137,7 @@ fn test_an_entry_whose_constraint_cannot_be_resolved_is_unchecked_with_the_reaso
     );
 }
 
+/// A version range that cannot be matched leaves the entry unchecked, never current.
 #[test]
 fn test_a_range_that_cannot_be_matched_is_unchecked_not_current() {
     let (fx, sha) = pulled();
@@ -145,6 +151,7 @@ fn test_a_range_that_cannot_be_matched_is_unchecked_not_current() {
     assert!(report.unchecked[0].error.to_string().contains("^1.0"));
 }
 
+/// An entry with no locked commit is counted but not checked, and nothing is fetched for it.
 #[test]
 fn test_an_entry_with_no_commit_is_counted_not_checked() {
     let (fx, _) = pulled();
@@ -164,6 +171,8 @@ fn test_an_entry_with_no_commit_is_counted_not_checked() {
     );
 }
 
+/// A repository no remote is registered for is never fetched: it is a refresh failure and its
+/// entry is unchecked.
 #[test]
 fn test_a_repository_no_remote_is_registered_for_is_not_fetched() {
     let (fx, sha) = pulled();
@@ -187,8 +196,8 @@ fn test_a_repository_no_remote_is_registered_for_is_not_fetched() {
     assert_eq!(report.unchecked.len(), 1);
 }
 
-// deps_check.go closureLock: check never offers an update an upgrade would
-// remove
+/// Check never offers an update an upgrade would remove: only entries the closure reaches are
+/// checked, and a closure that cannot be walked leaves the whole lock to check.
 #[test]
 fn test_only_the_entries_the_closure_reaches_are_checked() {
     let (fx, sha) = pulled();
@@ -218,6 +227,7 @@ fn test_only_the_entries_the_closure_reaches_are_checked() {
     assert_eq!(ok(fx.deps.check()).entries, 2);
 }
 
+/// A corrupt lock is refused by check as unreadable.
 #[test]
 fn test_a_corrupt_lock_is_refused() {
     let (fx, _) = pulled();
@@ -228,7 +238,8 @@ fn test_a_corrupt_lock_is_refused() {
     );
 }
 
-// deps_check.go checkSingleDependency
+/// One reference is checked against its lock entry, by short or canonical name, reporting
+/// whether it is up to date and the latest commit.
 #[test]
 fn test_one_reference_is_checked_against_its_lock_entry() {
     let (fx, sha) = pulled();
@@ -247,6 +258,7 @@ fn test_one_reference_is_checked_against_its_lock_entry() {
     assert_eq!(behind.latest_sha, later);
 }
 
+/// A reference with no lock entry is reported as not in the lockfile and never up to date.
 #[test]
 fn test_a_reference_that_is_not_locked_is_never_up_to_date() {
     let (fx, _) = pulled();
@@ -256,6 +268,8 @@ fn test_a_reference_that_is_not_locked_is_never_up_to_date() {
     assert_eq!(checked.current_sha, "");
 }
 
+/// A reference that is local, unregistered or whose remote cannot be refreshed is refused
+/// rather than answered from a stale clone.
 #[test]
 fn test_a_reference_that_cannot_be_checked_is_refused_not_answered_from_a_stale_clone() {
     let (fx, _) = pulled();
@@ -285,6 +299,7 @@ fn test_a_reference_that_cannot_be_checked_is_refused_not_answered_from_a_stale_
     }
 }
 
+/// A reference whose locked constraint cannot be resolved is refused as unreadable.
 #[test]
 fn test_a_reference_whose_constraint_cannot_be_resolved_says_so() {
     let (fx, sha) = pulled();

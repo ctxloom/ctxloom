@@ -23,7 +23,7 @@ fn pulled() -> (Fixture, String) {
     (fx, sha)
 }
 
-// deps.feature: A project with nothing installed reports an empty closure
+/// A project with nothing installed lists an empty closure.
 #[test]
 fn test_nothing_installed_lists_empty() {
     let fx = Fixture::new();
@@ -31,7 +31,8 @@ fn test_nothing_installed_lists_empty() {
     assert_eq!((listing.count, listing.deps.len()), (0, 0));
 }
 
-// deps.feature: The listing names each dependency, its commit and its origin
+/// The listing names each dependency with its reference, locked commit, origin remote and URL,
+/// unconstrained and not held.
 #[test]
 fn test_the_listing_names_each_dependency_its_commit_and_its_origin() {
     let (fx, sha) = pulled();
@@ -47,6 +48,8 @@ fn test_the_listing_names_each_dependency_its_commit_and_its_origin() {
     assert_eq!((row.constraint.as_str(), row.held), ("", false));
 }
 
+/// Rows are sorted by name then reference, carry the requested constraint, and show no origin
+/// where no remote is registered for the URL.
 #[test]
 fn test_rows_are_sorted_by_name_then_reference_and_carry_the_constraint() {
     let (fx, sha) = pulled();
@@ -69,7 +72,8 @@ fn test_rows_are_sorted_by_name_then_reference_and_carry_the_constraint() {
     assert_eq!(rows[2].origin, "", "no remote is registered for it");
 }
 
-// deps.feature: The listing is offline and answers when nothing else can
+/// The listing is offline: an unreadable registry and an unreachable remote do not stop it, and
+/// it touches no remote.
 #[test]
 fn test_the_listing_needs_no_registry_and_no_remote() {
     let (fx, _) = pulled();
@@ -81,9 +85,8 @@ fn test_the_listing_needs_no_registry_and_no_remote() {
     assert_eq!(fx.remotes.calls().len(), before);
 }
 
-// A read migrates in memory only: a generation-2 lock is listed as the
-// current generation and its file is neither rewritten nor touched; only a
-// later write stamps it.
+/// A read migrates in memory only: an older-generation lock is listed as current and its file
+/// is neither rewritten nor touched.
 #[test]
 fn test_listing_a_generation_two_lock_reads_it_as_current_and_leaves_its_bytes() {
     let (fx, sha) = pulled();
@@ -99,8 +102,7 @@ fn test_listing_a_generation_two_lock_reads_it_as_current_and_leaves_its_bytes()
     assert_eq!(fx.files.lock_writes(), writes, "a read writes nothing");
 }
 
-// A newer lock is refused as too new, the code a client matches (the numbers
-// are pinned in the read model's lock tests).
+/// A lock from a newer generation is refused as too new, with the code a client matches.
 #[test]
 fn test_a_newer_lock_is_refused_by_the_listing_as_too_new() {
     let (fx, _) = pulled();
@@ -109,6 +111,7 @@ fn test_a_newer_lock_is_refused_by_the_listing_as_too_new() {
     assert_eq!(refused.code(), "deps-too-new");
 }
 
+/// A corrupt lock is refused by the listing as unreadable.
 #[test]
 fn test_a_corrupt_lock_is_refused_by_the_listing() {
     let (fx, _) = pulled();
@@ -119,7 +122,8 @@ fn test_a_corrupt_lock_is_refused_by_the_listing() {
     );
 }
 
-// deps.feature: A held dependency is marked held in the listing
+/// A hold by short or canonical name is recorded once (a repeat writes nothing) and shows in
+/// the listing, and releasing it removes the mark while keeping the lock entry.
 #[test]
 fn test_a_hold_is_recorded_once_by_short_or_canonical_name_and_released() {
     let (fx, sha) = pulled();
@@ -143,8 +147,8 @@ fn test_a_hold_is_recorded_once_by_short_or_canonical_name_and_released() {
     assert!(!fx.files.lock_text().expect("a lock").contains("held"));
 }
 
-// deps.feature (bundle.feature): Holding a local bundle reports it is not
-// lockfile-tracked
+/// Holding or releasing a local bundle holds nothing: it reports not-tracked with a notice,
+/// because the lockfile does not track it.
 #[test]
 fn test_holding_a_bundle_of_this_project_holds_nothing_and_says_so() {
     let (fx, _) = pulled();
@@ -166,6 +170,8 @@ fn test_holding_a_bundle_of_this_project_holds_nothing_and_says_so() {
     }
 }
 
+/// A name that is neither a dependency nor a local bundle is refused, never reported held or
+/// released.
 #[test]
 fn test_a_name_that_is_nothing_is_refused_never_reported_held() {
     let (fx, _) = pulled();
@@ -181,7 +187,7 @@ fn test_a_name_that_is_nothing_is_refused_never_reported_held() {
     }
 }
 
-// lockfile_guard_test.go: a hold never overwrites a lock it cannot read
+/// A hold never overwrites a lock it cannot read: it is refused and the file stands.
 #[test]
 fn test_a_hold_over_a_corrupt_lock_is_refused_and_the_file_stands() {
     let (fx, _) = pulled();
@@ -190,6 +196,8 @@ fn test_a_hold_over_a_corrupt_lock_is_refused_and_the_file_stands() {
     assert_eq!(fx.files.lock_text().as_deref(), Some("not: [yaml"));
 }
 
+/// A dependency of a second remote is held by its own remote's name, leaving the other remote's
+/// entry unheld.
 #[test]
 fn test_a_lock_entry_of_another_remote_is_held_by_its_own_name() {
     let (fx, _) = pulled();

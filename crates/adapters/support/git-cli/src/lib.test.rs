@@ -25,12 +25,15 @@ fn names(list: &[&str]) -> Option<Vec<String>> {
     Some(list.iter().map(ToString::to_string).collect())
 }
 
+/// The installed git lists its repository-local variables, which include GIT_DIR.
 #[test]
 fn git_names_its_repository_local_variables() {
     let local = local_variables().as_ref().expect("git answers");
     assert!(local.iter().any(|n| n == "GIT_DIR"), "{local:?}");
 }
 
+/// Only variables git itself lists as repository-local are scrubbed; others, even GIT_-prefixed
+/// ones git did not list, are kept.
 #[test]
 fn a_variable_git_calls_local_is_scrubbed_and_others_are_not() {
     let local = names(&["GIT_DIR"]);
@@ -39,12 +42,15 @@ fn a_variable_git_calls_local_is_scrubbed_and_others_are_not() {
     assert!(!is_local("GIT_SSH", &local), "only what git listed");
 }
 
+/// When git cannot be asked, every GIT_ variable is scrubbed and everything else is kept.
 #[test]
 fn when_git_cannot_be_asked_every_git_variable_is_scrubbed() {
     assert!(is_local("GIT_INDEX_FILE", &None));
     assert!(!is_local("HOME", &None));
 }
 
+/// The indexed GIT_CONFIG_KEY_n and GIT_CONFIG_VALUE_n variables are scrubbed only when git
+/// lists GIT_CONFIG_COUNT.
 #[test]
 fn indexed_config_variables_are_scrubbed_only_with_their_count() {
     let counted = names(&["GIT_CONFIG_COUNT"]);
@@ -55,6 +61,8 @@ fn indexed_config_variables_are_scrubbed_only_with_their_count() {
     assert!(!is_local("GIT_CONFIG_KEY_0", &names(&["GIT_DIR"])));
 }
 
+/// git runs with the caller's environment minus repository-local variables, and with every
+/// credential prompt turned off.
 #[test]
 fn the_environment_keeps_the_callers_and_never_prompts() {
     let given =
@@ -69,6 +77,8 @@ fn the_environment_keeps_the_callers_and_never_prompts() {
     assert!(has("SSH_ASKPASS", ""));
 }
 
+/// The allowed transports are pinned to ctxloom's own list once, whatever GIT_ALLOW_PROTOCOL
+/// the caller set.
 #[test]
 fn the_environment_pins_the_transports_whatever_the_callers_says() {
     let given =
@@ -83,6 +93,7 @@ fn the_environment_pins_the_transports_whatever_the_callers_says() {
     assert_eq!(ALLOWED_PROTOCOLS, "https:ssh:file");
 }
 
+/// An invocation is named by its first non-flag argument, or empty when there is none.
 #[test]
 fn an_invocation_is_named_by_its_first_argument_that_is_not_a_flag() {
     assert_eq!(subcommand(&["--no-pager", "-c", "status"]), "status");
@@ -91,6 +102,8 @@ fn an_invocation_is_named_by_its_first_argument_that_is_not_a_flag() {
     assert_eq!(subcommand(&[]), "");
 }
 
+/// git receives its arguments, stdin, working directory and the extra variables, with
+/// repository-local variables scrubbed.
 #[test]
 fn a_git_that_runs_is_given_its_arguments_its_input_its_directory_and_the_extra_variables() {
     if !runs_scripts() {
@@ -116,6 +129,8 @@ fn a_git_that_runs_is_given_its_arguments_its_input_its_directory_and_the_extra_
     );
 }
 
+/// A failing git reports its exit status, its output, and its trimmed stderr as the words it
+/// says.
 #[test]
 fn a_git_that_fails_says_its_status_and_its_words() {
     if !runs_scripts() {
@@ -143,6 +158,7 @@ fn a_git_that_fails_says_its_status_and_its_words() {
     assert!(!failure.is_not_found());
 }
 
+/// A git program that does not exist is reported as not found, with no words.
 #[test]
 fn a_missing_git_is_named_as_one() {
     let dir = root();
@@ -154,6 +170,7 @@ fn a_missing_git_is_named_as_one() {
     assert_eq!(failure.said(), "");
 }
 
+/// A git that exists but cannot be started is a spawn failure, not "missing".
 #[test]
 fn a_git_that_cannot_be_started_for_another_reason_is_not_called_missing() {
     // A directory is found but cannot be executed.
@@ -166,6 +183,7 @@ fn a_git_that_cannot_be_started_for_another_reason_is_not_called_missing() {
     assert!(!failure.is_not_found(), "{failure:?}");
 }
 
+/// A git that runs past its time limit is killed and reports the limit.
 #[test]
 fn a_git_that_outlives_its_limit_is_killed_and_says_its_limit() {
     if !runs_scripts() {
@@ -182,6 +200,8 @@ fn a_git_that_outlives_its_limit_is_killed_and_says_its_limit() {
     assert_eq!(failure.said(), "");
 }
 
+/// A git that finishes in time delivers all its output, even output larger than a pipe's
+/// buffer.
 #[test]
 fn a_git_that_finishes_within_its_limit_is_not_disturbed() {
     if !runs_scripts() {
@@ -198,6 +218,7 @@ fn a_git_that_finishes_within_its_limit_is_not_disturbed() {
     assert_eq!(ran.stdout.len(), 200_000);
 }
 
+/// A helper process git started, holding its pipes, is killed along with a git that timed out.
 #[test]
 fn a_helper_the_git_started_is_killed_with_it() {
     if !runs_scripts() || !exists("/proc/self") {
@@ -263,6 +284,8 @@ impl Drop for Release {
     }
 }
 
+/// A helper that outlives a git that finished normally is left running but does not hold the
+/// caller past the drain grace.
 #[test]
 fn a_helper_that_outlives_a_finished_git_does_not_hold_the_caller() {
     if !runs_scripts() {
@@ -287,8 +310,8 @@ fn a_helper_that_outlives_a_finished_git_does_not_hold_the_caller() {
     assert!(gone_soon(pid.trim()), "the helper {pid} outlived the test");
 }
 
-// git's list is taken only from a git that succeeded and named something;
-// otherwise there is none, and every `GIT_` variable counts.
+/// git's variable list is used only when git succeeded and named something; otherwise there is
+/// none.
 #[test]
 fn gits_list_is_taken_only_when_it_succeeded_and_named_some() {
     assert_eq!(

@@ -1,4 +1,4 @@
-//! The edge adapter's pure conversions. RED (S5): stubs.
+//! The edge adapter's pure conversions and its wrappers over a real `App`.
 
 use angzarr_embedded::coded_diagnostic::Report;
 use angzarr_embedded::v1::Cover;
@@ -8,7 +8,7 @@ use run_ports::Arrival;
 
 use crate::{host_arrival, projector_failures, unserved};
 
-// NEW-DESIGN (review question 6: the core's own Arrival, converted here).
+/// The core's own Arrival converts to the host's, loopback to loopback and ip to ip.
 #[test]
 fn the_cores_arrival_is_the_hosts() {
     assert_eq!(
@@ -21,8 +21,8 @@ fn the_cores_arrival_is_the_hosts() {
     );
 }
 
-// NEW-DESIGN: a hidden domain keeps its real name for the host's log, and its
-// answer to the caller is the kernel's unknown domain.
+/// A domain the host hides keeps its real name for the host's log, while the caller is answered
+/// the kernel's unknown-domain failure.
 #[test]
 fn a_hidden_domain_is_hidden_and_answered_as_unknown() {
     let hidden = angzarr_embedded_host::Unserved::Hidden {
@@ -50,7 +50,7 @@ fn a_hidden_domain_is_hidden_and_answered_as_unknown() {
     );
 }
 
-// NEW-DESIGN: the kernel's own failure is passed as it is.
+/// A kernel failure the host did not hide reaches the core unchanged.
 #[test]
 fn a_kernel_failure_is_passed_as_it_is() {
     let failure = Failure::Kernel(KernelError::ChainTooDeep { limit: 8 });
@@ -58,9 +58,8 @@ fn a_kernel_failure_is_passed_as_it_is() {
     assert_eq!(converted, run_ports::Unserved::Failed(failure));
 }
 
-// A projector's failure after its commit is named: the one a chain's
-// `Failure::Projection` holds, or a simple call's `SyncProjectionFailed`; no
-// other failure names one.
+/// A projector's failure after its commit is named with its cause, whether a chain's projection
+/// failure or a simple call's sync-projection failure; no other failure names one.
 #[test]
 fn a_projectors_failure_is_named_with_its_cause() {
     let cause = Report::new("held-projection-gap-unfilled").arg("projector", "board");
@@ -235,7 +234,8 @@ mod through_an_app {
         })
     }
 
-    // The core's own path answers the addressed stream's events and the outcome.
+    /// handle answers the addressed stream's cover, the events it recorded, and the applied
+    /// outcome.
     #[tokio::test]
     async fn handle_answers_the_addressed_streams_events() {
         let edge = edge().await;
@@ -249,8 +249,8 @@ mod through_an_app {
         );
     }
 
-    // A command that records nothing is still answered for the stream it
-    // addressed, with no events.
+    /// A command that records nothing is still answered for the stream it addressed, with no
+    /// events.
     #[tokio::test]
     async fn a_command_that_records_nothing_is_answered_with_its_stream_and_no_events() {
         let edge = edge().await;
@@ -261,8 +261,8 @@ mod through_an_app {
         assert!(book.pages.is_empty());
     }
 
-    // serve is the exposure seam: an arrival the domain is exposed to is served
-    // as handle serves it; another is hidden.
+    /// serve is the exposure seam: an arrival the domain is exposed to is served as handle
+    /// serves it, another is hidden and records nothing.
     #[tokio::test]
     async fn serve_admits_by_arrival() {
         let edge = edge().await;
@@ -315,8 +315,8 @@ mod through_an_app {
         })
     }
 
-    // events reads a stream through its domain's upcaster, as the kernel's
-    // every other reader does: the store holds the shape it was recorded in.
+    /// events reads a stream through its domain's upcaster, as every other kernel reader does,
+    /// because the store holds the shape it was recorded in.
     #[tokio::test]
     async fn events_are_read_through_the_domains_upcaster() {
         let edge = upcasting_edge(|old| {
@@ -336,7 +336,7 @@ mod through_an_app {
         assert_eq!(types, ["/toy.lamp.v1.Lit"]);
     }
 
-    // A stream whose rule fails is unreadable, never handed as stored.
+    /// A stream whose upcast rule fails is unreadable, never handed over as stored.
     #[tokio::test]
     async fn a_stream_whose_rule_fails_is_unreadable() {
         let edge = upcasting_edge(|_| Err(angzarr_embedded::UpcastError::AnswerKeys)).await;
@@ -347,8 +347,8 @@ mod through_an_app {
         ));
     }
 
-    // events reads a stream from a sequence: oldest first, none for an absent
-    // stream.
+    /// events reads a stream from a sequence, oldest first, and returns none for an absent
+    /// stream or a start past the head.
     #[tokio::test]
     async fn events_reads_from_a_sequence() {
         let edge = edge().await;
@@ -362,8 +362,8 @@ mod through_an_app {
         assert!(edge.events(&cover(), 2).await.unwrap().is_empty());
     }
 
-    // head is the sequence the stream's next event takes, asked without
-    // reading a page: 0 for an absent stream.
+    /// head is the sequence the stream's next event takes, 0 for an absent stream, asked
+    /// without reading a page.
     #[tokio::test]
     async fn head_is_the_next_sequence_of_the_stream() {
         let edge = edge().await;
@@ -374,8 +374,8 @@ mod through_an_app {
         assert_eq!(edge.head(&cover()).await.unwrap(), 2);
     }
 
-    // A read from a sequence upcasts only the pages it reads: the pages
-    // before `from` never reach the upcaster.
+    /// A read from a sequence upcasts only the pages it reads; pages before the start never
+    /// reach the upcaster.
     #[tokio::test]
     async fn events_from_a_sequence_upcast_only_the_pages_read() {
         static UPCAST: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -455,8 +455,8 @@ mod through_an_app {
         (edge, said)
     }
 
-    // A command that committed is answered its success when only a projector
-    // failed after the commit, and the failure is still told for the log.
+    /// A command that committed is answered its success when only a projector failed
+    /// afterwards, and the failure is still told for the log.
     #[tokio::test]
     async fn handle_answers_success_when_only_a_projection_failed() {
         let (edge, said) = broken_edge().await;
@@ -472,7 +472,8 @@ mod through_an_app {
         assert_eq!(edge.events(&cover(), 0).await.unwrap().len(), 1);
     }
 
-    // The same through the exposure seam, the hook listener's path.
+    /// The exposure seam, the hook listener's path, also answers success when only a projector
+    /// failed after the commit.
     #[tokio::test]
     async fn serve_answers_success_when_only_a_projection_failed() {
         let (edge, said) = broken_edge().await;
@@ -484,9 +485,8 @@ mod through_an_app {
         assert_eq!(*said.lock().unwrap(), ["broken"]);
     }
 
-    // A SIMPLE request whose named projector failed is answered its success
-    // with no projection (the caller reads, as it does when none comes back);
-    // the failure is told.
+    /// A simple request whose named projector failed is answered its success with no
+    /// projection, and the failure is told.
     #[tokio::test]
     async fn serve_sync_answers_without_the_projection_when_the_named_one_failed() {
         let (edge, said) = broken_edge().await;
@@ -518,8 +518,8 @@ mod through_an_app {
         told
     }
 
-    // U6: a book applied is told, with its arrival (a handle is the core's
-    // own, loopback); one refused or hidden is not.
+    /// A book applied is told with its arrival (a handle is the core's own, loopback); one
+    /// refused or hidden is not told.
     #[tokio::test]
     async fn each_book_applied_is_told_with_its_arrival_and_no_other() {
         let edge = edge()
@@ -539,10 +539,9 @@ mod through_an_app {
         );
     }
 
-    // A SIMPLE request is the kernel's handle_sync, behind the exposure the
-    // edge is told: a domain not exposed to the arrival is hidden; one that
-    // is, naming a projector the application does not run, is refused
-    // before anything runs and records nothing.
+    /// A simple request is the kernel's handle_sync behind the edge's exposure: a hidden domain
+    /// is hidden, and an exposed one naming an unrun projector is refused before anything is
+    /// recorded.
     #[tokio::test]
     async fn serve_sync_is_the_kernels_handle_sync_behind_the_exposure() {
         let edge = edge()
@@ -576,9 +575,8 @@ mod through_an_app {
     }
 }
 
-// A SIMPLE request is held to the exposure the edge is told (T16): a domain
-// exposed to the network is reached from either side, one exposed to the
-// loopback from it alone, one not listed (exposed "none") from neither.
+/// A domain exposed to the network is reached from either side, one exposed to loopback from it
+/// alone, and an unlisted one from neither; a coverless book is not hidden.
 #[test]
 fn a_simple_requests_domain_is_hidden_as_its_exposure_says() {
     use angzarr_embedded::v1::{CommandBook, Cover};

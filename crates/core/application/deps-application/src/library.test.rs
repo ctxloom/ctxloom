@@ -24,6 +24,8 @@ fn pulled() -> (Fixture, String) {
     (fx, sha)
 }
 
+/// An installed bundle is named by its remote and carries its tree, and the install marks
+/// executable only what the bundle's sidecar declares.
 #[test]
 fn test_installed_bundles_are_named_by_their_remote_and_carry_their_tree() {
     let fx = Fixture::new();
@@ -78,6 +80,7 @@ fn test_installed_bundles_are_named_by_their_remote_and_carry_their_tree() {
     );
 }
 
+/// A bundle whose remote was unregistered is named by its full reference instead.
 #[test]
 fn test_a_bundle_whose_remote_was_unregistered_is_named_by_its_reference() {
     let (fx, _) = pulled();
@@ -85,6 +88,7 @@ fn test_a_bundle_whose_remote_was_unregistered_is_named_by_its_reference() {
     assert_eq!(fx.deps.installed().expect("readable")[0].name, demo_ref());
 }
 
+/// A lock entry whose tree is gone from disk is not listed as installed.
 #[test]
 fn test_a_lock_entry_whose_tree_is_gone_is_not_installed() {
     let (fx, sha) = pulled();
@@ -92,6 +96,7 @@ fn test_a_lock_entry_whose_tree_is_gone_is_not_installed() {
     assert!(fx.deps.installed().expect("readable").is_empty());
 }
 
+/// An unreadable lock is reported as a failure rather than as an empty install set.
 #[test]
 fn test_an_unreadable_lock_is_a_failure_the_library_can_say() {
     let (fx, _) = pulled();
@@ -99,6 +104,8 @@ fn test_an_unreadable_lock_is_a_failure_the_library_can_say() {
     assert!(fx.deps.installed().is_err());
 }
 
+/// A short reference is spelled out through the registry unless a local bundle of that name
+/// wins, and without a registry it means nothing more.
 #[test]
 fn test_a_short_reference_is_spelled_out_unless_a_local_bundle_wins() {
     let (fx, _) = pulled();
@@ -121,6 +128,7 @@ fn test_a_short_reference_is_spelled_out_unless_a_local_bundle_wins() {
     );
 }
 
+/// A sibling reference resolves within its own repository at the commit it came from.
 #[test]
 fn test_a_sibling_reference_is_within_its_repository_at_its_commit() {
     let (fx, sha) = pulled();
@@ -130,7 +138,8 @@ fn test_a_sibling_reference_is_within_its_repository_at_its_commit() {
     );
 }
 
-// operations.SearchRemotes
+/// A search matches bundles by name or description across remotes and lists the hits in remote
+/// then name order, with their metadata and pull reference.
 #[test]
 fn test_a_search_finds_bundles_by_name_or_description_in_remote_then_name_order() {
     let fx = Fixture::new();
@@ -171,6 +180,8 @@ fn test_a_search_finds_bundles_by_name_or_description_in_remote_then_name_order(
     assert_eq!(found.hits[0].description, "Demo bundle");
 }
 
+/// A search with no remote warns that none is configured, and a remote that fails is warned of
+/// by name while the others still answer.
 #[test]
 fn test_a_search_with_no_remote_says_so_and_a_remote_that_fails_is_said_by_name() {
     let fx = Fixture::new();
@@ -197,6 +208,7 @@ fn test_a_search_with_no_remote_says_so_and_a_remote_that_fails_is_said_by_name(
     );
 }
 
+/// A search over an unreadable registry fails rather than finding nothing.
 #[test]
 fn test_a_search_over_an_unreadable_registry_fails() {
     let fx = Fixture::new();

@@ -33,12 +33,8 @@ fn unlinks_open_files() -> bool {
     false
 }
 
-#[test]
-fn test_the_one_store_is_ctxloom_db_in_the_homes_app_dir() {
-    let stores = Stores::new(Arc::new(Rooted::temp().unwrap()), at("/home/u/.ctxloom"));
-    assert_eq!(stores.path(), Path::new(&at(DB)));
-}
-
+/// Opening the store makes ctxloom's app dir and the one database under the home, and no per-
+/// project directory.
 #[tokio::test]
 async fn test_open_makes_the_app_dir_and_the_database_under_the_home() {
     let fs = Arc::new(Rooted::temp().unwrap());
@@ -61,8 +57,8 @@ fn project(id: &str) -> ports::Project {
     }
 }
 
-// Reading the record touches nothing (session.feature): a project with no
-// database has none, and asking makes none.
+/// Reading is not creating: for a project with no database, open_existing finds none and does
+/// not even make the app dir.
 #[tokio::test]
 async fn test_open_existing_finds_no_store_and_makes_none() {
     let fs = Arc::new(Rooted::temp().unwrap());
@@ -79,6 +75,7 @@ async fn test_open_existing_finds_no_store_and_makes_none() {
     );
 }
 
+/// A store made by a write is found by another handle's read, as another process's read would.
 #[tokio::test]
 async fn test_open_makes_the_store_and_a_later_open_existing_finds_it() {
     let fs = Arc::new(Rooted::temp().unwrap());
@@ -97,8 +94,9 @@ async fn test_open_makes_the_store_and_a_later_open_existing_finds_it() {
     );
 }
 
-// Every project's streams are in the one store (T14): a store opened for one
-// project serves another's read, and only the one file is made.
+/// Every project's streams live in the one store: a store opened for one project serves
+/// another's read, a write lists its project directory for taskloom's registry, and a read
+/// lists none.
 #[tokio::test]
 async fn test_every_project_is_served_by_the_one_store() {
     let fs = Arc::new(Rooted::temp().unwrap());
@@ -125,29 +123,6 @@ async fn test_every_project_is_served_by_the_one_store() {
     );
 }
 
-// A store held to write serves a write again without opening afresh, and a
-// read-only one is replaced by one opened to write.
-#[tokio::test]
-async fn test_a_read_only_store_is_replaced_when_a_write_asks() {
-    let fs = Arc::new(Rooted::temp().unwrap());
-    let mut first = super::SqliteStores::new(fs.clone(), at("/home/u/.ctxloom"));
-    ProjectStores::open(&mut first, &project("jolly-mute-magma"))
-        .await
-        .unwrap();
-    let mut stores = super::SqliteStores::new(fs, at("/home/u/.ctxloom"));
-    assert!(
-        ProjectStores::open_existing(&mut stores, &project("jolly-mute-magma"))
-            .await
-            .unwrap()
-            .is_some()
-    );
-    assert!(
-        ProjectStores::open(&mut stores, &project("jolly-mute-magma"))
-            .await
-            .is_ok()
-    );
-}
-
 // ---------------------------------------------------------------- characterization
 //
 // Where the one database is, what asking makes and what it does not.
@@ -158,6 +133,7 @@ use angzarr_embedded::StoreError;
 use coded_diagnostic::Diagnostic;
 use os::Mode;
 
+/// The store's path is the home, then the app dir, then ctxloom.db.
 #[test]
 fn test_the_path_is_the_home_the_app_dir_and_the_file_name() {
     let stores = Stores::new(Arc::new(Rooted::temp().unwrap()), at("/h/.ctxloom"));
@@ -172,12 +148,14 @@ fn test_the_path_is_the_home_the_app_dir_and_the_file_name() {
     assert_eq!(parts, want);
 }
 
+/// A relative home gives a relative store path.
 #[test]
 fn test_the_path_is_relative_to_a_relative_home() {
     let stores = Stores::new(Arc::new(Rooted::temp().unwrap()), "rel/home/.ctxloom");
     assert_eq!(stores.path(), Path::new("rel/home/.ctxloom/ctxloom.db"));
 }
 
+/// Opening twice reaches the same database, which open_existing then finds.
 #[tokio::test]
 async fn test_open_twice_is_the_same_database_and_finds_it_the_second_time() {
     let fs = Arc::new(Rooted::temp().unwrap());
@@ -188,6 +166,7 @@ async fn test_open_twice_is_the_same_database_and_finds_it_the_second_time() {
     found.close().await.unwrap();
 }
 
+/// An app dir with no database yet is not a store: open_existing finds none and makes no file.
 #[tokio::test]
 async fn test_open_existing_with_the_app_dir_but_no_database_finds_none_and_makes_none() {
     let fs = Arc::new(Rooted::temp().unwrap());
@@ -198,6 +177,8 @@ async fn test_open_existing_with_the_app_dir_but_no_database_finds_none_and_make
     assert!(!fs.exists(Path::new(DB)).unwrap());
 }
 
+/// When the app dir's path is a plain file the store cannot be made, and open fails with the
+/// create-dir error naming that path.
 #[tokio::test]
 async fn test_a_home_whose_app_dir_is_a_file_cannot_hold_a_store() {
     let fs = Arc::new(Rooted::temp().unwrap());
@@ -220,6 +201,8 @@ async fn test_a_home_whose_app_dir_is_a_file_cannot_hold_a_store() {
     assert_eq!(error.code(), "sqlite-store-opener-create-dir");
 }
 
+/// The ProjectStores port ignores the project's own store field and always uses the one
+/// ctxloom.db under the home.
 #[tokio::test]
 async fn test_the_port_places_the_store_under_the_home_not_by_the_projects_store_field() {
     // `Project.store` (taskloom's state.db) is ignored: ours is the one ctxloom.db
@@ -233,7 +216,8 @@ async fn test_the_port_places_the_store_under_the_home_not_by_the_projects_store
     assert!(!fs.exists(Path::new("/elsewhere")).unwrap());
 }
 
-/// An unsafe id names no path: refused with a coded diagnostic.
+/// A project id that is empty, absolute, relative or holds a separator or NUL names no path and
+/// is refused with its own coded diagnostic.
 #[test]
 fn test_an_unsafe_project_id_is_refused_with_a_coded_diagnostic() {
     let stores = Stores::new(Arc::new(Rooted::temp().unwrap()), at("/h/.ctxloom"));
@@ -253,6 +237,8 @@ fn test_an_unsafe_project_id_is_refused_with_a_coded_diagnostic() {
     }
 }
 
+/// The ProjectStores port refuses an unsafe project id for both write and read, touching
+/// nothing.
 #[tokio::test]
 async fn test_the_port_refuses_an_unsafe_project_id_too() {
     let fs = Arc::new(Rooted::temp().unwrap());
@@ -303,6 +289,8 @@ fn refusal_args(error: &dyn Diagnostic) -> Vec<(String, String)> {
         .collect()
 }
 
+/// An earlier event store's file at ctxloom.db is refused for write and read, naming the backup
+/// to move it to, and is left byte for byte as it was.
 #[tokio::test]
 async fn test_a_store_that_predates_the_embedded_store_is_refused_to_write_and_to_read_and_left_as_it_was(
 ) {
@@ -335,6 +323,8 @@ async fn test_a_store_that_predates_the_embedded_store_is_refused_to_write_and_t
     );
 }
 
+/// The port refuses an earlier event store's file as unavailable, for both write and read, and
+/// holds nothing open.
 #[tokio::test]
 async fn test_the_port_refuses_a_store_that_predates_the_embedded_store_and_holds_nothing() {
     let fs = Arc::new(Rooted::temp().unwrap());
@@ -375,6 +365,8 @@ fn beside(fs: &Rooted) -> Vec<&'static str> {
         .collect()
 }
 
+/// A closed store checkpoints its log into the file and leaves no log or index beside it, so it
+/// reopens as a whole store, and closing again is a no-op.
 #[tokio::test]
 async fn test_a_closed_store_leaves_nothing_beside_its_file_and_reopens_whole() {
     let fs = Arc::new(Rooted::temp().unwrap());
@@ -396,6 +388,7 @@ async fn test_a_closed_store_leaves_nothing_beside_its_file_and_reopens_whole() 
     stores.close().await.unwrap();
 }
 
+/// A second project's open is served by the store already held, not by reopening the file.
 #[tokio::test]
 async fn test_another_project_s_open_reuses_the_one_store_held() {
     if !unlinks_open_files() {
@@ -417,6 +410,8 @@ async fn test_another_project_s_open_reuses_the_one_store_held() {
     stores.close().await.unwrap();
 }
 
+/// A read-held store is closed before it is reopened to write, so the final close leaves no log
+/// behind and a read-only store is replaced when a write asks.
 #[tokio::test]
 async fn test_a_store_held_to_read_is_closed_before_it_is_reopened_to_write() {
     let fs = Arc::new(Rooted::temp().unwrap());
@@ -449,6 +444,8 @@ async fn test_a_store_held_to_read_is_closed_before_it_is_reopened_to_write() {
 // where a close and reopen would make the file again (to write) or find none
 // (to read).
 
+/// A second open to write for the same project reuses the held store: nothing is closed and
+/// nothing reopened.
 #[tokio::test]
 async fn test_a_second_open_to_write_reuses_the_held_store() {
     if !unlinks_open_files() {
@@ -470,6 +467,7 @@ async fn test_a_second_open_to_write_reuses_the_held_store() {
     stores.close().await.unwrap();
 }
 
+/// A read after a write reuses the held store rather than reopening, which would find no file.
 #[tokio::test]
 async fn test_a_read_reuses_the_held_store() {
     if !unlinks_open_files() {
@@ -520,6 +518,7 @@ fn mode(fs: &Rooted, path: &str) -> u32 {
         .bits()
 }
 
+/// A new store's directory is mode 0700 and its file 0600, because every transcript is in it.
 #[tokio::test]
 async fn test_a_new_store_s_home_directory_and_file_are_its_owners_alone() {
     let fs = Arc::new(Rooted::temp().unwrap());
@@ -540,6 +539,8 @@ async fn test_a_new_store_s_home_directory_and_file_are_its_owners_alone() {
     assert_eq!(mode(&fs, DB), 0o600, "the store");
 }
 
+/// A home directory made open to others is tightened to 0700 when the store next opens to
+/// write.
 #[tokio::test]
 async fn test_a_home_directory_open_to_others_is_made_its_owners_when_the_store_opens_to_write() {
     let fs = Arc::new(Rooted::temp().unwrap());
@@ -560,6 +561,8 @@ async fn test_a_home_directory_open_to_others_is_made_its_owners_when_the_store_
     assert_eq!(mode(&fs, DB_DIR), 0o700);
 }
 
+/// An existing store open to others is tightened to owner-only modes when it is next opened to
+/// read.
 #[tokio::test]
 async fn test_an_existing_store_open_to_others_is_made_its_owners_when_it_is_read() {
     let fs = Arc::new(Rooted::temp().unwrap());
@@ -585,8 +588,8 @@ async fn test_an_existing_store_open_to_others_is_made_its_owners_when_it_is_rea
     assert_eq!(mode(&fs, DB), 0o600, "the store");
 }
 
-// The samples carry every error of this crate's own (the binary's catalog
-// test renders each), the opener's beside them.
+/// The diagnostic samples include this crate's own errors and the opener's, so the catalog test
+/// renders each.
 #[test]
 fn test_the_samples_carry_this_crates_errors_and_the_openers() {
     let codes: Vec<String> = super::diagnostic_samples()
@@ -605,6 +608,8 @@ fn test_the_samples_carry_this_crates_errors_and_the_openers() {
 
 const WAL: &str = "/home/u/.ctxloom/ctxloom.db-wal";
 
+/// A store is at rest once its log goes, even when another connection's late close removes it
+/// after waiting.
 #[test]
 fn test_a_store_whose_log_goes_while_waited_for_is_at_rest() {
     let fs = Arc::new(Rooted::temp().unwrap());
@@ -628,6 +633,7 @@ fn test_a_store_whose_log_goes_while_waited_for_is_at_rest() {
     closing.join().unwrap();
 }
 
+/// A store whose log stays is not at rest, and the wait lasts the whole grace period.
 #[test]
 fn test_a_store_whose_log_stays_is_not_at_rest_after_the_grace() {
     let fs = Arc::new(Rooted::temp().unwrap());
@@ -645,6 +651,7 @@ fn test_a_store_whose_log_stays_is_not_at_rest_after_the_grace() {
     assert!(began.elapsed() >= std::time::Duration::from_millis(80));
 }
 
+/// A store with no log is at rest immediately.
 #[test]
 fn test_a_store_with_no_log_is_at_rest_at_once() {
     let fs = Arc::new(Rooted::temp().unwrap());
@@ -652,6 +659,8 @@ fn test_a_store_with_no_log_is_at_rest_at_once() {
     assert!(stores.at_rest(std::time::Duration::ZERO));
 }
 
+/// When another connection keeps the log, the explanation says it is still there because of
+/// that connection and describes the log.
 #[tokio::test]
 async fn test_a_log_kept_by_another_open_connection_is_explained() {
     let fs = Arc::new(Rooted::temp().unwrap());
@@ -676,6 +685,7 @@ async fn test_a_log_kept_by_another_open_connection_is_explained() {
     other.close().await.unwrap();
 }
 
+/// A log nothing holds is taken away by the explaining close, and the store is then at rest.
 #[tokio::test]
 async fn test_a_log_nothing_holds_is_taken_away_by_the_explaining_close() {
     let fs = Arc::new(Rooted::temp().unwrap());
@@ -693,9 +703,8 @@ async fn test_a_log_nothing_holds_is_taken_away_by_the_explaining_close() {
     assert!(stores.at_rest(std::time::Duration::from_secs(10)));
 }
 
-// The connections open to the file are read from every process's open
-// files: while the store is open this process holds it, and once closed no
-// process does. Linux only (`/proc`).
+/// The open-connections report names this process while the store is open and says no process
+/// once it is closed (Linux only, from /proc).
 #[tokio::test]
 async fn test_open_connections_name_the_process_holding_the_file() {
     if !Path::new("/proc/self/fd").exists() {
@@ -724,9 +733,8 @@ async fn test_open_connections_name_the_process_holding_the_file() {
     std::fs::remove_dir_all(&home).unwrap();
 }
 
-// Why a store would not come to rest: the log's size, the connections, and
-// what a fresh connection did; once a store is closed, one opened and closed
-// on it takes the log away.
+/// For a closed store the not-at-rest explanation gives the log's size, the connections, and
+/// that a fresh connection took the log away.
 #[tokio::test]
 async fn test_why_not_at_rest_says_a_fresh_connection_took_the_log_away() {
     let fs = Arc::new(Rooted::temp().unwrap());
@@ -742,7 +750,7 @@ async fn test_why_not_at_rest_says_a_fresh_connection_took_the_log_away() {
     assert!(lines[2].contains("took the log away"), "{lines:?}");
 }
 
-// A fresh connection that cannot open the file is an error naming the open.
+/// A checkpoint attempt on a file that cannot be opened is an error naming the open.
 #[tokio::test]
 async fn test_a_checkpoint_attempt_on_a_file_that_cannot_open_is_an_error() {
     let fs = Arc::new(Rooted::temp().unwrap());
@@ -765,9 +773,8 @@ impl session_ports::ProjectDirs for Renamed {
     }
 }
 
-// One project, one id (owner ruling 2026-12-09): a project whose directories
-// moved to its harp is listed there; its old directory is never made again,
-// whatever id a write names it by.
+/// One project has one id: a project whose directory moved to its harp is listed there, and its
+/// old directory is never made again.
 #[test]
 fn test_listing_a_moved_project_never_remakes_its_old_directory() {
     let fs: Arc<dyn Fs> = Arc::new(Rooted::temp().unwrap());

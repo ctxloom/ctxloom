@@ -55,7 +55,8 @@ fn auth(exported: &[&'static str]) -> Auth {
     )
 }
 
-// auth.feature: "An exported token is reported present without revealing it".
+/// An exported claude token is reported present, naming the variable it is read from and never
+/// its value.
 #[test]
 fn an_exported_claude_token_is_reported_present_by_the_variable_it_is_read_from() {
     let rows = auth(&["CLAUDE_CODE_OAUTH_TOKEN"]).status(&[]);
@@ -66,8 +67,7 @@ fn an_exported_claude_token_is_reported_present_by_the_variable_it_is_read_from(
     assert_eq!(rows[0].remedy, "");
 }
 
-// auth.feature: "With nothing exported, status names how to mint and export
-// the token".
+/// With nothing exported, status says the token is missing and how to mint and export it.
 #[test]
 fn a_missing_claude_token_is_reported_missing_with_how_to_mint_and_export_it() {
     let rows = auth(&[]).status(&[]);
@@ -80,11 +80,8 @@ fn a_missing_claude_token_is_reported_missing_with_how_to_mint_and_export_it() {
     );
 }
 
-// opencode's keys are optional (rulings 69, 79): one exported is a row,
-// present by its name; none exported is a row too (hand-test 2026-11-10: it
-// had none, while doctor called it present and `engine show` missing), saying
-// none is needed: opencode runs keyless. Ruling 79: Go's endpoint key is no
-// credential of opencode's any more.
+/// opencode's keys are optional: one exported is a present row named by that key, and none
+/// exported is still a row, saying none is needed because opencode runs keyless.
 #[test]
 fn opencodes_optional_key_is_a_row_whether_or_not_it_is_exported() {
     let rows = auth(&["CLAUDE_CODE_OAUTH_TOKEN", "OPENAI_API_KEY"]).status(&[]);
@@ -109,8 +106,8 @@ fn opencodes_optional_key_is_a_row_whether_or_not_it_is_exported() {
 /// What is said of opencode with none of its optional keys exported.
 const KEYLESS_OPENCODE: &str = "not needed: none of ANTHROPIC_API_KEY, OPENAI_API_KEY is exported, so opencode runs keyless on its free models; export one for a provider's models";
 
-// Go's emitted shape: engine, mode, present always; vars and remedy only
-// when there are some.
+/// A status row serializes with engine, mode and present always, and with vars and remedy only
+/// when there are some.
 #[test]
 fn a_row_serializes_to_gos_shape() {
     let rows = auth(&["CLAUDE_CODE_OAUTH_TOKEN"]).status(&[]);
@@ -134,8 +131,8 @@ fn a_row_serializes_to_gos_shape() {
         .contains("claude setup-token"));
 }
 
-// The secret appears in no output: the port can only say whether a name is
-// exported, so there is no value to leak, and only credential names are asked.
+/// Status asks the environment only whether each credential variable (and its carrier) is
+/// exported, never for a value, so no secret can leak.
 #[test]
 fn only_the_credential_variables_are_asked_about_and_only_whether_they_are_exported() {
     let env = Arc::new(Env {
@@ -164,8 +161,8 @@ fn only_the_credential_variables_are_asked_about_and_only_whether_they_are_expor
     );
 }
 
-// A session's token arrives as the carrier (claude withholds its own from what
-// it spawns), and the launch counts it: so do status, needed and the guide.
+/// A token that arrives only as its carrier variable counts as present in status, needed and
+/// the guide, with via naming the carrier.
 #[test]
 fn a_token_held_only_as_its_carrier_is_present_and_via_names_the_carrier() {
     let carrier = "CTXLOOM_CHILD_CLAUDE_CODE_OAUTH_TOKEN";
@@ -179,6 +176,7 @@ fn a_token_held_only_as_its_carrier_is_present_and_via_names_the_carrier() {
     assert!(auth(&[carrier]).agent_token_exported(&[]));
 }
 
+/// When both a token and its carrier are exported, the token's own name is the one reported.
 #[test]
 fn the_name_wins_over_its_carrier() {
     let both = [
@@ -188,7 +186,8 @@ fn the_name_wins_over_its_carrier() {
     assert_eq!(auth(&both).status(&[])[0].via, "CLAUDE_CODE_OAUTH_TOKEN");
 }
 
-// doctor.feature: "A missing agent credential is a fail row".
+/// A configured claude with no token exported is not ready, and the verdict carries the claude
+/// setup-token fix.
 #[test]
 fn a_configured_claude_without_its_token_is_not_ready_and_says_the_fix() {
     let verdicts = auth(&[]).needed(&["claude-code".to_string()], &[]);
@@ -206,6 +205,7 @@ fn a_configured_claude_without_its_token_is_not_ready_and_says_the_fix() {
     assert!(v.remedy.contains("claude setup-token"));
 }
 
+/// A configured claude with its token exported is ready.
 #[test]
 fn a_configured_claude_with_its_token_is_ready() {
     let verdicts = auth(&["CLAUDE_CODE_OAUTH_TOKEN"]).needed(&["claude-code".to_string()], &[]);
@@ -213,7 +213,8 @@ fn a_configured_claude_with_its_token_is_ready() {
     assert!(verdicts[0].ready);
 }
 
-// Go: opencode is keyless without its key, which is not a refusal.
+/// opencode without its optional key is ready but keyless, in the words doctor uses, and not a
+/// refusal.
 #[test]
 fn opencode_is_ready_without_its_optional_key() {
     let verdicts = auth(&[]).needed(&["opencode".to_string()], &[]);
@@ -231,7 +232,7 @@ fn opencode_is_ready_without_its_optional_key() {
     assert!(!claude[0].keyless, "{claude:?}");
 }
 
-// Go: a login shared in place reads nothing from the environment.
+/// A login shared in place reads nothing from the environment, so claude has no row or verdict.
 #[test]
 fn login_mode_needs_nothing_from_the_environment() {
     assert!(auth(&[])
@@ -243,17 +244,21 @@ fn login_mode_needs_nothing_from_the_environment() {
         .all(|r| r.engine != "claude-code"));
 }
 
+/// An engine with no credential rule gets no verdict.
 #[test]
 fn an_engine_with_no_credential_rule_is_not_asked_about() {
     assert!(auth(&[]).needed(&["mock".to_string()], &[]).is_empty());
 }
 
+/// An engine listed twice is reported once.
 #[test]
 fn each_engine_is_reported_once_whatever_its_labels() {
     let engines = ["claude-code".to_string(), "claude-code".to_string()];
     assert_eq!(auth(&[]).needed(&engines, &[]).len(), 1);
 }
 
+/// The default credential type is the subscription token: an API key alone is reported missing
+/// until use: api-key is set, with no hint.
 #[test]
 fn the_default_credential_type_is_the_subscription_token_and_nothing_else_is() {
     assert!(auth(&["CLAUDE_CODE_OAUTH_TOKEN"]).agent_token_exported(&[]));
@@ -264,7 +269,8 @@ fn the_default_credential_type_is_the_subscription_token_and_nothing_else_is() {
     assert!(!auth(&[]).agent_token_exported(&[]));
 }
 
-// init's guide asks the configured source, not the two built-in variables.
+/// The agent token is judged by the configured source, not the built-in variables, so init's
+/// guide asks the right ones.
 #[test]
 fn a_configured_source_is_what_the_agent_token_is() {
     let acme = layer("engines:\n  claude-code:\n    auth:\n      use: api-key\n      api-key:\n        env: {ACME_TOKEN: \"${env:ACME_TOKEN}\"}\n");
@@ -278,6 +284,8 @@ fn a_configured_source_is_what_the_agent_token_is() {
 // name, reaches the child with nothing exported as the credential's name.
 const FILE_TOKEN: &str = "engines:\n  claude-code:\n    auth:\n      subscription:\n        env: {CLAUDE_CODE_OAUTH_TOKEN: \"${file:~/.config/secrets/claude-oauth-token}\"}\n";
 
+/// A token the config reads from a file reaches the children even with nothing exported under
+/// the credential's name.
 #[test]
 fn a_token_the_config_reads_from_a_file_is_one_the_children_are_given() {
     let layers = layer(FILE_TOKEN);
@@ -288,6 +296,8 @@ fn a_token_the_config_reads_from_a_file_is_one_the_children_are_given() {
     assert_eq!(rows[0].via, "CLAUDE_CODE_OAUTH_TOKEN");
 }
 
+/// A renamed token is judged by the variable its template reads; the credential's own name no
+/// longer counts.
 #[test]
 fn a_token_the_config_renames_is_judged_by_the_variable_it_reads() {
     let renamed = layer("engines:\n  claude-code:\n    auth:\n      subscription:\n        env: {CLAUDE_CODE_OAUTH_TOKEN: \"${env:WORK_TOKEN}\"}\n");
@@ -297,12 +307,16 @@ fn a_token_the_config_renames_is_judged_by_the_variable_it_reads() {
     assert!(!auth(&["CLAUDE_CODE_OAUTH_TOKEN"]).agent_token_exported(&renamed));
 }
 
+/// A token read from the project .env is not taken as given, because the project .env is not
+/// the starter's environment.
 #[test]
 fn a_token_the_config_reads_from_the_project_dotenv_is_not_taken_as_given() {
     let dotenv = layer("engines:\n  claude-code:\n    auth:\n      subscription:\n        env: {CLAUDE_CODE_OAUTH_TOKEN: \"${dotenv:TOKEN}\"}\n");
     assert!(!auth(&[]).agent_token_exported(&dotenv));
 }
 
+/// An engine that reads no variable (none, login, a mock, or opencode's optional key) leaves
+/// nothing to guide, so the token counts as exported.
 #[test]
 fn an_engine_that_reads_no_variable_has_nothing_to_guide() {
     for text in [
@@ -316,6 +330,7 @@ fn an_engine_that_reads_no_variable_has_nothing_to_guide() {
     }
 }
 
+/// The agent token is exported only when every engine in use is satisfied.
 #[test]
 fn every_engine_in_use_must_be_satisfied() {
     let two = layer("agents:\n  a:\n    engine: claude-code\n  b:\n    engine: claude-code\nengines:\n  claude-code:\n    auth:\n      use: api-key\n      api-key:\n        env: {ACME_TOKEN: \"${env:ACME_TOKEN}\"}\n");
@@ -323,9 +338,8 @@ fn every_engine_in_use_must_be_satisfied() {
     assert!(!auth(&[]).agent_token_exported(&two));
 }
 
-// engines.<engine>.auth is the source: any ONE of its variables authenticates
-// (the API key alone is enough once `use: api-key` selects it), and what is
-// read is a name, never a value.
+/// Any one variable of the selected source authenticates, so an API key alone is enough once
+/// use: api-key selects it, and is missing otherwise.
 #[test]
 fn an_api_key_alone_authenticates_claude_once_its_type_is_selected() {
     let selected = layer("engines:\n  claude-code:\n    auth: { use: api-key }\n");
@@ -340,6 +354,7 @@ fn an_api_key_alone_authenticates_claude_once_its_type_is_selected() {
     assert_eq!(rows[0].present, Some(false));
 }
 
+/// A configured source replaces the built-in variables, and the fix names the configured ones.
 #[test]
 fn a_configured_source_replaces_the_built_in_one_and_the_fix_names_it() {
     let layers =
@@ -356,6 +371,7 @@ fn a_configured_source_replaces_the_built_in_one_and_the_fix_names_it() {
     assert_eq!(verdicts[0].vars, ["TEAM_TOKEN", "OTHER_TOKEN"]);
 }
 
+/// auth: none gives claude no status row and no verdict.
 #[test]
 fn auth_none_and_a_file_alone_need_nothing_from_the_environment_of_a_child() {
     let none = layer("engines:\n  claude-code:\n    auth: none\n");
@@ -377,9 +393,8 @@ fn file_only() -> Vec<String> {
 const FILE_ONLY_MESSAGE: &str = "a child agent run of claude-code needs a credential in the environment (any one of: CLAUDE_CODE_OAUTH_TOKEN, ANTHROPIC_API_KEY), and engines.claude-code.auth names only a file, which serves the primary interactive session alone";
 const FILE_ONLY_FIX: &str = "name one of those variables in engines.claude-code.auth.<type>.env and export it (for claude-code, `claude setup-token` makes CLAUDE_CODE_OAUTH_TOKEN); the file keeps serving the primary session";
 
-// Ruling 53: a file alone has a row of its own, usable by the primary and not
-// by a child, whatever is exported (the source names no variable), and the
-// fix names the variables to put in the source and export.
+/// A file-only source has its own row, usable by the primary session and not a child, whatever
+/// is exported, with the refusal's words and a fix naming the variables to export.
 #[test]
 fn a_file_only_source_has_a_row_usable_by_the_primary_not_by_children() {
     for exported in [&[][..], &["CLAUDE_CODE_OAUTH_TOKEN"][..]] {
@@ -412,7 +427,8 @@ fn a_file_only_source_has_a_row_usable_by_the_primary_not_by_children() {
     assert!(doc[0].get("message").is_none());
 }
 
-// The doctor's verdict of a file alone: the primary can run, a child cannot.
+/// Doctor's verdict for a file-only source is ready for the primary session only; a variable
+/// source is not primary-only.
 #[test]
 fn a_file_only_source_is_a_verdict_for_the_primary_only() {
     let verdicts = auth(&[]).needed(&["claude-code".to_string()], &file_only());
@@ -428,6 +444,7 @@ fn a_file_only_source_is_a_verdict_for_the_primary_only() {
     assert!(!verdicts[0].primary_only);
 }
 
+/// auth: token is claude-code's subscription type, so it means the built-in variables.
 #[test]
 fn token_spelled_out_is_the_built_in_variables() {
     let layers = layer("engines:\n  claude-code:\n    auth: token\n");
@@ -436,8 +453,7 @@ fn token_spelled_out_is_the_built_in_variables() {
     assert_eq!(rows[0].via, "CLAUDE_CODE_OAUTH_TOKEN");
 }
 
-// a source the schema refuses is the loader's to report: nothing here panics
-// or echoes it
+/// A source the schema refuses is the loader's to report: nothing here panics or echoes it.
 #[test]
 fn a_refused_source_is_skipped_and_never_repeated() {
     let layers =
@@ -446,8 +462,8 @@ fn a_refused_source_is_skipped_and_never_repeated() {
     assert!(!format!("{rows:?}").contains("sk-ant"));
 }
 
-// Ruling 81: an engine with no built-in variables (a test engine) is told in
-// the refusal's words too.
+/// A file-only source of an engine with no built-in variables is told to name one, in the
+/// refusal's words.
 #[test]
 fn a_file_only_source_of_an_engine_with_no_builtin_variable_is_told_to_name_one() {
     let file = layer("engines:\n  mock:\n    auth:\n      file: /h/creds\n");
@@ -458,8 +474,7 @@ fn a_file_only_source_of_an_engine_with_no_builtin_variable_is_told_to_name_one(
     );
 }
 
-// Ruling 69: opencode's built-in source is the provider keys opencode reads
-// and its endpoint key; any one exported is a row, present by its name.
+/// Any one of opencode's provider keys exported is a present row, named by that key.
 #[test]
 fn an_opencode_provider_key_is_its_credential_by_name() {
     for key in ["ANTHROPIC_API_KEY", "OPENAI_API_KEY"] {
@@ -480,9 +495,8 @@ fn file_only_in_use(engine: &str) -> Vec<String> {
     ))
 }
 
-// Ruling 64: init warns of an engine in use whose source is a file alone, in
-// the words a child's run of it is refused with, naming the variables of its
-// built-in source; whatever is exported (the source names none of it).
+/// An engine in use whose source is a file alone is warned of in the words a child's run is
+/// refused with, naming its built-in variables, whatever is exported.
 #[test]
 fn an_engine_in_use_on_a_file_alone_is_warned_of_as_its_children_are_refused() {
     for exported in [&[][..], &["CLAUDE_CODE_OAUTH_TOKEN"][..]] {
@@ -513,8 +527,8 @@ fn an_engine_in_use_on_a_file_alone_is_warned_of_as_its_children_are_refused() {
     );
 }
 
-// Nothing to warn of: an engine no agent uses, a source with a variable, the
-// built-in source, `login` and `none`.
+/// No file-only warning is given for an engine nobody uses, a variable source, the built-in
+/// source, login or none.
 #[test]
 fn only_an_engine_in_use_on_a_file_alone_is_warned_of() {
     let unused = layer("agents:\n  a:\n    engine: opencode\nengines:\n  claude-code:\n    auth:\n      file: /h/login.json\n");
@@ -533,8 +547,7 @@ fn only_an_engine_in_use_on_a_file_alone_is_warned_of() {
     assert!(auth(&[]).file_only(&[]).is_empty());
 }
 
-// Ruling 64: a warning of a file alone displays as the refusal it stands for
-// (its code and args, the catalog-free form; the words are the catalog's).
+/// A file-only warning displays exactly as the refusal it stands for: its code and args.
 #[test]
 fn a_file_only_warning_displays_as_the_refusal_a_childs_run_meets() {
     let warned = auth(&[]).file_only(&file_only_in_use("claude-code"));
@@ -549,8 +562,7 @@ fn a_file_only_warning_displays_as_the_refusal_a_childs_run_meets() {
     );
 }
 
-// Ruling 81: the fix of a warning displays as the diagnostic it is: its own
-// `-fix` code with the warning's args.
+/// A warning's fix displays as its own -fix code carrying the warning's args.
 #[test]
 fn a_fix_displays_as_its_own_code_with_the_warnings_args() {
     let warned = super::file_only("claude-code");

@@ -46,7 +46,8 @@ fn commit(fx: &Fixture, files: &[(String, String)]) -> String {
     fx.remotes.commit(URL, &refs)
 }
 
-// deps.feature: An upgrade without --yes shows the move and writes nothing
+/// An upgrade without --yes shows each pin's move with its changed items and writes nothing:
+/// the lock and installed tree stay.
 #[test]
 fn test_a_preview_shows_the_move_and_writes_nothing() {
     let (fx, sha) = pulled();
@@ -72,7 +73,8 @@ fn test_a_preview_shows_the_move_and_writes_nothing() {
     );
 }
 
-// deps.feature: An upgrade with --yes applies the move
+/// An upgrade with --yes moves the pin and its installed tree, drops the old commit's tree, and
+/// a second upgrade finds nothing to move.
 #[test]
 fn test_an_applied_upgrade_moves_the_pin_and_its_tree() {
     let (fx, sha) = pulled();
@@ -90,8 +92,8 @@ fn test_an_applied_upgrade_moves_the_pin_and_its_tree() {
     assert!(again.changes.is_empty() && !again.incomplete && !again.nothing_declared);
 }
 
-// deps.feature: An upgrade shows what an MCP server and a script run before and
-// after, and never a secret
+/// An upgrade shows what an MCP server runs before and after, with secret values fingerprinted
+/// and never printed.
 #[test]
 fn test_a_second_move_shows_before_and_after_with_fingerprinted_values() {
     let (fx, _) = pulled();
@@ -120,7 +122,7 @@ fn test_a_second_move_shows_before_and_after_with_fingerprinted_values() {
     );
 }
 
-// j001900: `deps upgrade <ref> --yes` moves that one pin and no other
+/// Upgrading one reference moves that pin and no other, both in the preview and when applied.
 #[test]
 fn test_an_upgrade_of_one_reference_moves_its_pin_alone() {
     let (fx, _) = pulled();
@@ -151,7 +153,7 @@ fn test_an_upgrade_of_one_reference_moves_its_pin_alone() {
     assert_ne!(first, other_later, "the other remote did move upstream");
 }
 
-// deps.feature: A held dependency is not upgraded
+/// A held dependency is not upgraded and keeps its locked commit.
 #[test]
 fn test_a_held_dependency_is_frozen() {
     let (fx, sha) = pulled();
@@ -162,7 +164,8 @@ fn test_a_held_dependency_is_frozen() {
     assert!(fx.files.lock_text().expect("a lock").contains(&sha));
 }
 
-// deps.feature: An upgrade names each dependency it drops from the lock
+/// An upgrade names each dependency no profile asks for any more and drops it with its tree; a
+/// preview drops nothing.
 #[test]
 fn test_a_dependency_no_profile_names_any_more_is_named_and_dropped() {
     let (fx, _) = pulled();
@@ -189,9 +192,8 @@ fn test_a_dependency_no_profile_names_any_more_is_named_and_dropped() {
     );
 }
 
-// `deps upgrade <ref>` (docs/plans/ctxloom-features.md, "Added"; j000700):
-// the named dependency moves, by its short or its canonical reference, and
-// the other stays at its commit.
+/// upgrade <ref> moves the named dependency, by its short or its canonical reference, and
+/// leaves the other at its commit.
 #[test]
 fn test_an_upgrade_by_short_or_canonical_reference_moves_that_dependency_alone() {
     let (fx, _) = pulled();
@@ -229,8 +231,8 @@ fn locked_sha(lock: &str, identity: &str) -> String {
     line.to_string()
 }
 
-// j000700, j001900: a name the lock does not hold has nothing to upgrade,
-// and nothing is written.
+/// A name the lock does not hold has nothing to upgrade: it is refused naming the upgrade verb
+/// and nothing is written.
 #[test]
 fn test_an_upgrade_of_a_reference_the_lock_does_not_hold_is_refused() {
     let (fx, _) = pulled();
@@ -247,8 +249,8 @@ fn test_an_upgrade_of_a_reference_the_lock_does_not_hold_is_refused() {
     assert_eq!(fx.files.lock_writes(), writes);
 }
 
-// deps.feature: An upgrade that could not reach the remote does not call
-// everything up to date
+/// An upgrade that could not reach a remote does not call everything up to date: it says the
+/// fetch failed and reports the round incomplete.
 #[test]
 fn test_an_unreachable_remote_makes_the_round_incomplete() {
     let (fx, _) = pulled();
@@ -262,6 +264,8 @@ fn test_an_unreachable_remote_makes_the_round_incomplete() {
     assert!(report.incomplete && report.changes.is_empty());
 }
 
+/// A part of the closure that cannot be read keeps its lock entries, is said, and leaves the
+/// round incomplete.
 #[test]
 fn test_a_part_of_the_closure_that_cannot_be_read_keeps_its_entries_and_is_said() {
     let (fx, sha) = pulled();
@@ -291,7 +295,7 @@ fn test_a_part_of_the_closure_that_cannot_be_read_keeps_its_entries_and_is_said(
     assert!(fx.files.lock_text().expect("a lock").contains(&sha));
 }
 
-// upgrade.go checkUpgradedLock
+/// With nothing declared and nothing locked, upgrade says so and writes no lock.
 #[test]
 fn test_nothing_declared_and_nothing_locked_is_said_and_writes_no_lock() {
     let fx = Fixture::new();
@@ -300,7 +304,8 @@ fn test_nothing_declared_and_nothing_locked_is_said_and_writes_no_lock() {
     assert!(fx.files.lock_text().is_none());
 }
 
-// lockfile.go Save: an empty closure never erases a populated lock
+/// An empty closure never erases a populated lock: the upgrade is refused, and a preview
+/// refuses exactly what applying would.
 #[test]
 fn test_a_closure_that_resolves_to_nothing_never_erases_the_lock() {
     let (fx, _) = pulled();
@@ -316,6 +321,8 @@ fn test_a_closure_that_resolves_to_nothing_never_erases_the_lock() {
     );
 }
 
+/// A profile naming a repository no remote is registered for refuses the upgrade and writes
+/// nothing.
 #[test]
 fn test_an_unregistered_repository_is_refused_and_nothing_is_written() {
     let (fx, _) = pulled();
@@ -332,6 +339,7 @@ fn test_an_unregistered_repository_is_refused_and_nothing_is_written() {
     assert_eq!(fx.files.lock_text(), lock);
 }
 
+/// A corrupt lock is refused by upgrade and left untouched.
 #[test]
 fn test_a_corrupt_lock_is_refused_and_stands() {
     let (fx, _) = pulled();
@@ -343,6 +351,7 @@ fn test_a_corrupt_lock_is_refused_and_stands() {
     assert_eq!(fx.files.lock_text().as_deref(), Some("not: [yaml"));
 }
 
+/// Two profiles pinning one item at different commits is a conflict, refused.
 #[test]
 fn test_two_commits_for_one_item_are_a_conflict() {
     let (fx, sha) = pulled();
@@ -367,8 +376,8 @@ fn test_two_commits_for_one_item_are_a_conflict() {
     ));
 }
 
-// pin_change.go: a tree that cannot be read leaves the change listed by its
-// header, the reason said
+/// A move to a tree that is no bundle is listed by its header with the reason said, with
+/// everything the old tree had shown as removed.
 #[test]
 fn test_a_move_to_something_that_is_not_a_bundle_is_listed_by_its_header_with_the_reason() {
     let (fx, sha) = pulled();
@@ -397,7 +406,8 @@ fn test_a_move_to_something_that_is_not_a_bundle_is_listed_by_its_header_with_th
     assert!(!report.changes[0].files.is_empty());
 }
 
-// upgrade.go movePinnedWorktree: best effort, said
+/// A tree that cannot be moved is said and the new lock stands, since moving the worktree is
+/// best effort.
 #[test]
 fn test_a_tree_that_cannot_be_moved_is_said_and_the_lock_stands() {
     let (fx, _) = pulled();
@@ -409,7 +419,7 @@ fn test_a_tree_that_cannot_be_moved_is_said_and_the_lock_stands() {
     assert!(fx.files.lock_text().expect("a lock").contains(&later));
 }
 
-// A tag pin never moves; a branch does.
+/// A tag pin never moves on an upgrade, while a branch does.
 #[test]
 fn test_a_tag_pin_stays_where_the_tag_is() {
     let fx = Fixture::new();
@@ -422,6 +432,7 @@ fn test_a_tag_pin_stays_where_the_tag_is() {
     assert!(ok(fx.deps.upgrade(false)).changes.is_empty());
 }
 
+/// A closure that was fully read says nothing of preserving entries.
 #[test]
 fn test_a_complete_closure_says_nothing_of_preserving_entries() {
     let (fx, _) = pulled();
@@ -448,8 +459,7 @@ fn pulled_at(selector: &str) -> (Fixture, String) {
     (fx, sha)
 }
 
-// Owner ruling, 2026-11-04: a semver range pulls the newest matching tag, and
-// an upgrade moves to the newest its range allows, never past it.
+/// A semver range upgrades to the newest matching tag, never past what the range allows.
 #[test]
 fn test_a_ranged_dependency_upgrades_to_the_newest_tag_its_range_allows() {
     let (fx, sha) = pulled_at("^1.0");
@@ -472,8 +482,7 @@ fn test_a_ranged_dependency_upgrades_to_the_newest_tag_its_range_allows() {
     assert!(fx.files.lock_text().expect("a lock").contains(&minor));
 }
 
-// Owner ruling, 2026-11-04: the disclosure classifies a pin change as
-// breaking, compatible or unknown, by the semver spec.
+/// A move within a semver line is disclosed as compatible.
 #[test]
 fn test_an_upgrade_discloses_a_move_within_a_line_as_compatible() {
     let (fx, _) = pulled_at("^1.0");
@@ -483,6 +492,7 @@ fn test_an_upgrade_discloses_a_move_within_a_line_as_compatible() {
     assert_eq!(report.changes[0].compat, Some(Compat::Compatible));
 }
 
+/// A move across a major version is disclosed as breaking.
 #[test]
 fn test_an_upgrade_discloses_a_move_across_a_major_as_breaking() {
     let (fx, _) = pulled_at(">=1.0");
@@ -493,7 +503,7 @@ fn test_an_upgrade_discloses_a_move_across_a_major_as_breaking() {
     assert_eq!(report.changes[0].compat, Some(Compat::Breaking));
 }
 
-// Below 1.0.0 the minor is the breaking one.
+/// Below 1.0.0 a minor bump is the breaking one, and is disclosed as such.
 #[test]
 fn test_an_upgrade_discloses_a_zero_point_minor_bump_as_breaking() {
     let fx = Fixture::new();
@@ -507,8 +517,8 @@ fn test_an_upgrade_discloses_a_zero_point_minor_bump_as_breaking() {
     assert_eq!(report.changes[0].compat, Some(Compat::Breaking));
 }
 
-// A dependency that follows a branch has no tag; the bundle's own version is
-// what says.
+/// A dependency that follows a branch has no tag, so the bundle's own version classifies the
+/// move.
 #[test]
 fn test_a_branch_tracked_move_is_classified_by_the_bundle_s_own_version() {
     let (fx, _) = pulled();
@@ -517,8 +527,8 @@ fn test_a_branch_tracked_move_is_classified_by_the_bundle_s_own_version() {
     assert_eq!(report.changes[0].compat, Some(Compat::Compatible));
 }
 
-// Owner ruling, 2026-11-04: where a version says nothing, a change is
-// evidence of a possible break; the move is still shown, never refused.
+/// Where the version says nothing, a change is classified unknown: it is shown as a possible
+/// break, never refused.
 #[test]
 fn test_a_move_that_leaves_the_version_alone_is_unknown() {
     let (fx, _) = pulled();

@@ -12,8 +12,8 @@ fn of(parts: &[&str]) -> Option<Vec<String>> {
     Some(parts.iter().map(|s| s.to_string()).collect())
 }
 
-// The layout the cache has always had: host and path of an https address,
-// the path of a file address, `.git` and trailing slashes gone.
+/// A repository is cached under its host and path, with .git and trailing slashes dropped, for
+/// https, ssh-style and file addresses, and parent segments cannot climb out.
 #[test]
 fn test_a_repository_is_cached_under_its_host_and_path() {
     let table: &[(&str, &[&str])] = &[
@@ -31,12 +31,16 @@ fn test_a_repository_is_cached_under_its_host_and_path() {
     }
 }
 
+/// A repository keeps the exact address it is fetched from, even when its cache place is
+/// normalized.
 #[test]
 fn test_a_repository_keeps_the_address_it_is_fetched_from() {
     let r = repository("https://github.com/o/r.git").expect("a repository");
     assert_eq!(r.url, "https://github.com/o/r.git");
 }
 
+/// An address that names no repository (bare words, empty, a root file path, an unsupported
+/// scheme) has no cache place and says so.
 #[test]
 fn test_an_address_that_names_no_repository_has_no_cache_place() {
     for url in [
@@ -139,6 +143,8 @@ impl Remotes for Spy {
     }
 }
 
+/// Every call through the by-address wrapper hands the underlying remotes the cache place
+/// worked out from the address, once per call.
 #[test]
 fn test_every_call_to_the_remotes_hands_over_the_place_worked_out_from_the_address() {
     let spy = Spy::default();
@@ -180,6 +186,8 @@ fn test_every_call_to_the_remotes_hands_over_the_place_worked_out_from_the_addre
     assert_eq!(spy.seen(), expected);
 }
 
+/// An address that names no repository is refused by the wrapper for every operation, and never
+/// reaches the underlying remotes.
 #[test]
 fn test_an_address_that_names_no_repository_never_reaches_the_remotes() {
     let spy = Spy::default();
@@ -207,6 +215,7 @@ fn test_an_address_that_names_no_repository_never_reaches_the_remotes() {
     assert!(spy.seen().is_empty());
 }
 
+/// A bundle slot is its repository's cache place then the bundle's normalized path.
 #[test]
 fn test_a_bundle_slot_is_its_repository_s_place_then_the_bundle_s_path() {
     let remote = RemoteRef::parse("ctxloom+git://example.test/o/r//bundles/a/../b/./c")
@@ -217,6 +226,7 @@ fn test_a_bundle_slot_is_its_repository_s_place_then_the_bundle_s_path() {
     assert_eq!(slot.bundle.segments(), ["b", "c"]);
 }
 
+/// An identity that is not a remote bundle reference has no slot and is refused naming it.
 #[test]
 fn test_a_slot_of_an_identity_that_is_no_remote_bundle_is_refused() {
     for identity in ["demo", "ctxloom+local:demo", ""] {
@@ -232,6 +242,7 @@ fn test_a_slot_of_an_identity_that_is_no_remote_bundle_is_refused() {
     assert!(slot_of("ctxloom+git://example.test/o/r//bundles/demo").is_ok());
 }
 
+/// A bundle path that climbs out of its repository names no slot.
 #[test]
 fn test_a_bundle_path_that_climbs_names_no_slot() {
     assert!(slot_of("ctxloom+git://example.test/o/r//bundles/../../x").is_err());

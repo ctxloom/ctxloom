@@ -14,6 +14,8 @@ fn not_applied() -> CliFault {
     }
 }
 
+/// Each CLI fault reports its stable code and names its one argument, so messages and
+/// diagnostics key on them.
 #[test]
 fn each_fault_has_its_code_and_args() {
     assert_eq!(output().code(), "setup-cli-output");
@@ -24,6 +26,7 @@ fn each_fault_has_its_code_and_args() {
     assert_eq!(not_applied().args()[0].0, "engine");
 }
 
+/// A fault displays as its code plus args, and the en-US catalog holds its human words.
 #[test]
 fn each_fault_displays_its_code_and_args_and_has_its_words_in_the_catalog() {
     assert_eq!(
@@ -45,6 +48,8 @@ fn each_fault_displays_its_code_and_args_and_has_its_words_in_the_catalog() {
     );
 }
 
+/// The diagnostic samples list every CLI fault once, each with its own code, so a new fault
+/// cannot ship without a sample.
 #[test]
 fn the_samples_cover_every_fault_with_distinct_codes() {
     let codes: Vec<String> = diagnostic_samples()
@@ -70,6 +75,8 @@ fn the_samples_cover_every_fault_with_distinct_codes() {
     );
 }
 
+/// The missing-token notice carries its code, the variables/export/command args its fix needs,
+/// and its catalog words.
 #[test]
 fn the_token_notice_has_its_code_args_and_words_and_fix() {
     let notice = CliFault::TokenNotExported;
@@ -83,6 +90,8 @@ fn the_token_notice_has_its_code_args_and_words_and_fix() {
     );
 }
 
+/// The runtime questions warn that host is not isolated, and the refusals say why containers
+/// are not offered.
 #[test]
 fn the_runtime_words_say_host_is_not_isolated_and_why_containers_are_absent() {
     let catalog = presentation::Catalog::en_us(&[EN_US]).expect("a catalog");

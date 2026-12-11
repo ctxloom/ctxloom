@@ -194,6 +194,8 @@ use crate::ApiError;
 struct Counting {
     streams: Mutex<Vec<(Cover, Vec<EventPage>)>>,
     reads: AtomicUsize,
+    /// The pages the reads gave back, whatever the number of reads.
+    pages_read: AtomicUsize,
     heads: AtomicUsize,
     failing: AtomicBool,
 }
@@ -203,6 +205,7 @@ impl Counting {
         Arc::new(Counting {
             streams: Mutex::new(Vec::new()),
             reads: AtomicUsize::new(0),
+            pages_read: AtomicUsize::new(0),
             heads: AtomicUsize::new(0),
             failing: AtomicBool::new(false),
         })
@@ -226,6 +229,10 @@ impl Counting {
         self.reads.load(Ordering::SeqCst)
     }
 
+    fn pages_read(&self) -> usize {
+        self.pages_read.load(Ordering::SeqCst)
+    }
+
     fn broken(&self) -> StoreError {
         StoreError::Unavailable(Cause::new("test.read-failed", []))
     }
@@ -245,14 +252,16 @@ impl Edge for Counting {
         if self.failing.load(Ordering::SeqCst) {
             return Err(self.broken());
         }
-        Ok(self
+        let pages: Vec<EventPage> = self
             .streams
             .lock()
             .unwrap()
             .iter()
             .filter(|(c, _)| c == cover)
             .flat_map(|(_, pages)| pages.iter().filter(|p| p.sequence >= from).cloned())
-            .collect())
+            .collect();
+        self.pages_read.fetch_add(pages.len(), Ordering::SeqCst);
+        Ok(pages)
     }
 
     async fn head(&self, cover: &Cover) -> Result<u64, StoreError> {
@@ -371,6 +380,134 @@ async fn test_a_watch_reads_once_when_its_own_stream_grows_and_tells_the_event()
         .expect("an event");
     assert_eq!(told.position, 2);
     assert_eq!(w.edge.reads(), before + 1);
+}
+
+/// A watch of a run reads only the pages that arrived since its last read: M new pages cost M page reads, not the N already told plus M.
+#[tokio::test]
+async fn test_a_watch_reads_only_the_new_tail_when_its_stream_grows() {
+    let w = Followed::new();
+    for n in 0..20 {
+        w.edge.push(&w.cover, completed(&format!("ANSWER {n}")));
+    }
+    let mut watch = crate::RunStream::of(Arc::clone(&w.edge), w.commits(), &w.run, 22);
+    let (sent, mut heard) = tokio::sync::mpsc::unbounded_channel();
+    let following = tokio::spawn(async move {
+        while let Ok(Some(event)) = watch.next_event().await {
+            let _ = sent.send(event);
+        }
+    });
+    settle().await;
+    let before = w.edge.pages_read();
+    for reason in ["A", "B", "C"] {
+        w.edge.push(
+            &w.cover,
+            runs::StopRequested {
+                reason: reason.to_string(),
+                ..Default::default()
+            },
+        );
+    }
+    w.signal.notify();
+    for position in 22..25 {
+        let told = tokio::time::timeout(Duration::from_secs(5), heard.recv())
+            .await
+            .expect("the growth is heard")
+            .expect("an event");
+        assert_eq!(told.position, position);
+    }
+    assert_eq!(
+        w.edge.pages_read() - before,
+        3,
+        "only the new pages are read"
+    );
+    following.abort();
+}
+
+/// Driven by pages arriving one at a time or all at once, a watch tells exactly the events a whole-stream derive tells, in each case where a reply pairs with an earlier answer or a terminal's end waits on what follows it.
+#[tokio::test]
+async fn test_a_watch_tells_what_the_whole_stream_derive_tells_however_pages_arrive() {
+    let enqueued = |mode| runs::RunEnqueued {
+        session: "s".to_string(),
+        incarnation: 1,
+        mode,
+        grant: None,
+        spec: None,
+    };
+    let noticed = runs::RunNoticed {
+        notices: vec![runs::RunDiagnostic {
+            code: "after-exit".to_string(),
+            args: Vec::new(),
+        }],
+    };
+    let answered: Vec<EventPage> = vec![
+        page(0, enqueued(runs::RunMode::OneShot)),
+        page(1, completed("HELLO")),
+        page(2, reported(&["noticed"], None)),
+    ];
+    let terminal: Vec<EventPage> = vec![
+        page(0, enqueued(runs::RunMode::Interactive)),
+        page(1, reported(&["exited"], None)),
+        page(2, noticed),
+    ];
+    let stopped: Vec<EventPage> = vec![
+        page(0, enqueued(runs::RunMode::OneShot)),
+        page(
+            1,
+            runs::StopRequested {
+                reason: "SIGTERM".to_string(),
+                ..Default::default()
+            },
+        ),
+        page(2, completed("CUT")),
+        page(
+            3,
+            reported(
+                &[],
+                Some(v1::RunEnd {
+                    exit: 3,
+                    ..Default::default()
+                }),
+            ),
+        ),
+    ];
+    for pages in [answered, terminal, stopped] {
+        let wanted: Vec<v1::RunEvent> = super::derive(&pages)
+            .into_iter()
+            .map(|logged| logged.event)
+            .collect();
+        assert!(!wanted.is_empty());
+        for batch in [1, pages.len()] {
+            let edge = Counting::new();
+            let run = fresh_uuid().to_string();
+            let cover = super::cover_of(&run).unwrap();
+            let signal = CommitSignal::new();
+            let commits: Arc<dyn CommitNotify> = Arc::new(Signalling(signal.clone()));
+            let mut watch = crate::RunStream::of(Arc::clone(&edge), commits, &run, 0);
+            let (sent, mut heard) = tokio::sync::mpsc::unbounded_channel();
+            tokio::spawn(async move {
+                while let Ok(Some(event)) = watch.next_event().await {
+                    let _ = sent.send(event);
+                }
+            });
+            for chunk in pages.chunks(batch) {
+                for page in chunk {
+                    let event = runs::RunEvent::from_any(match page.body.as_ref() {
+                        Some(event_page::Body::Event(any)) => any,
+                        _ => unreachable!(),
+                    })
+                    .unwrap();
+                    edge.push(&cover, event);
+                }
+                signal.notify();
+                settle().await;
+            }
+            let mut told = Vec::new();
+            while let Ok(event) = heard.try_recv() {
+                told.push(event);
+            }
+            assert_eq!(told, wanted, "batches of {batch}");
+        }
+    }
 }
 
 /// The stop follower, like the watch, reads nothing while idle, and once when its run's stream grows, answering the stop's reason.

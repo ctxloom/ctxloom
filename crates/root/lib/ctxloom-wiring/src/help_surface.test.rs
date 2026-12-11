@@ -60,6 +60,8 @@ fn assert_flags(root: &Command, path: &str, has: &[&str], lacks: &[&str]) {
     }
 }
 
+/// The retired commands `profile modify`, `bundle view` and `deps unhold` no longer exist on the
+/// command line.
 #[test]
 fn test_profile_modify_bundle_view_and_deps_unhold_are_gone() {
     let root = tree();
@@ -68,6 +70,7 @@ fn test_profile_modify_bundle_view_and_deps_unhold_are_gone() {
     }
 }
 
+/// No command keeps the retired alias `del`, leaving `rm` the one alias of `remove`.
 #[test]
 fn test_the_one_alias_of_remove_is_rm() {
     let root = tree();
@@ -80,6 +83,8 @@ fn test_the_one_alias_of_remove_is_rm() {
     }
 }
 
+/// `bundle edit` takes `add-command`, `remove-command`, `add-mcp-server` and `remove-mcp-server`,
+/// and none of the retired prompt and short `mcp` spellings.
 #[test]
 fn test_a_bundle_names_its_commands_and_mcp_servers_by_their_kind() {
     assert_flags(
@@ -95,6 +100,8 @@ fn test_a_bundle_names_its_commands_and_mcp_servers_by_their_kind() {
     );
 }
 
+/// `profile edit` masks and unmasks by ref instead of the retired include/exclude flags, and
+/// `profile create` takes the same `add-*` flags edit does rather than `parent` and `include`.
 #[test]
 fn test_a_profile_is_masked_and_unmasked_by_ref_and_created_with_the_flags_edit_takes() {
     let root = tree();
@@ -117,6 +124,8 @@ fn test_a_profile_is_masked_and_unmasked_by_ref_and_created_with_the_flags_edit_
     );
 }
 
+/// `agent create` and `agent edit` name profiles with a repeatable `--profile`, not a plural
+/// `--profiles`.
 #[test]
 fn test_an_agent_names_its_profiles_with_a_repeatable_profile() {
     let root = tree();
@@ -125,6 +134,8 @@ fn test_an_agent_names_its_profiles_with_a_repeatable_profile() {
     }
 }
 
+/// Every export and materialize names its destination with `--to`, not `output`, `dest` or
+/// `target`.
 #[test]
 fn test_every_export_and_target_names_its_destination_with_to() {
     let root = tree();
@@ -134,6 +145,8 @@ fn test_every_export_and_target_names_its_destination_with_to() {
     assert_flags(&root, "project materialize", &["to"], &["target"]);
 }
 
+/// `--engine` names an engine program and `--container-tool` the container program, with the
+/// retired `backend` and `runtime` spellings gone.
 #[test]
 fn test_what_names_a_program_is_engine_and_the_container_program_is_container_tool() {
     let root = tree();
@@ -143,11 +156,13 @@ fn test_what_names_a_program_is_engine_and_the_container_program_is_container_to
     assert_flags(&root, "container prune", &["container-tool"], &["runtime"]);
 }
 
+/// `search` filters with `--kind`, not the retired `--type`.
 #[test]
 fn test_search_filters_by_kind() {
     assert_flags(&tree(), "search", &["kind"], &["type"]);
 }
 
+/// A remote default is cleared with `unset` (not `clear`) and a hold is released with `undo`.
 #[test]
 fn test_a_default_is_cleared_with_unset_and_a_hold_released_with_undo() {
     let root = tree();
@@ -155,11 +170,16 @@ fn test_a_default_is_cleared_with_unset_and_a_hold_released_with_undo() {
     assert_flags(&root, "deps hold", &["undo"], &[]);
 }
 
+/// `deps pull` writes engine files with `--materialize`, and takes no `--yes`, which would mean
+/// nothing there.
 #[test]
 fn test_deps_pull_writes_engine_files_with_materialize_and_yes_means_nothing_there() {
     assert_flags(&tree(), "deps pull", &["materialize"], &["yes"]);
 }
 
+/// Fragment, command, skill and MCP server are sub-nouns of `bundle`, each with its own verbs, and
+/// no longer top-level; `mcp` is hidden plumbing whose one verb is the server an engine starts. The
+/// bundle's MCP server has one `edit` (flags patch it, none opens the editor) and no `set`.
 #[test]
 fn test_the_item_nouns_are_sub_nouns_of_bundle_each_with_its_own_verbs() {
     let root = tree();
@@ -218,8 +238,8 @@ fn test_the_item_nouns_are_sub_nouns_of_bundle_each_with_its_own_verbs() {
     }
 }
 
-// Owner ruling 2026-12-03 (3): the worktrees are listed, never purged by a
-// verb of their own; `session remove` takes a session's with it.
+/// The worktrees are listed, never purged by a verb of their own; `session remove` takes a
+/// session's with it (owner ruling 2026-12-03 (3)).
 #[test]
 fn test_session_worktrees_lists_and_purges_nothing() {
     let root = tree();
@@ -230,9 +250,9 @@ fn test_session_worktrees_lists_and_purges_nothing() {
     assert_eq!(verbs, ["list"]);
 }
 
-// cli-ux-review F2 (accepted): one list and one title verb. `session list`
-// takes the words `search` took, and `session title <harp> [TEXT]` sets the
-// title (with text) or has the titler write it again (without).
+/// One list and one title verb (cli-ux-review F2, accepted): `session list` takes the words
+/// `search` took, and `session title <harp> [TEXT]` sets the title (with text) or has the titler
+/// write it again (without); `search`, `rename` and `retitle` are gone.
 #[test]
 fn test_sessions_have_one_list_and_one_title_verb() {
     let root = tree();
@@ -248,9 +268,9 @@ fn test_sessions_have_one_list_and_one_title_verb() {
     assert_flags(&root, "session title", &["harp", "text"], &[]);
 }
 
-// cli-ux-review F2 and driving-print (accepted): the permission asks waiting
-// for the person are `session asks [--session HARP]`, answered by `session answer`, a
-// verb of its own, not the `approvals` group with an `answer` under it.
+/// The permission asks waiting for the person are `session asks [--session HARP]`, answered by
+/// `session answer`, a verb of its own, not the `approvals` group with an `answer` under it (cli-
+/// ux-review F2 and driving-print, accepted).
 #[test]
 fn test_session_asks_lists_and_session_answer_answers_and_approvals_is_gone() {
     let root = tree();
@@ -274,9 +294,9 @@ fn test_session_asks_lists_and_session_answer_answers_and_approvals_is_gone() {
     );
 }
 
-// cli-ux-review F2 (accepted): one destroyer. `session remove` takes `--older-than`
-// and `--all` and, with neither a session nor an age, the configured age;
-// `session sweep` is gone. A plain build has no `remove` at all.
+/// One destroyer (cli-ux-review F2, accepted): `session remove` takes `--older-than` and `--all`
+/// and, with neither a session nor an age, the configured age; `session sweep` is gone. A plain
+/// build has no `remove` at all, so its flags are checked only when it exists.
 #[test]
 fn test_session_remove_is_the_one_destroyer_and_sweep_is_gone() {
     let root = tree();
@@ -294,6 +314,9 @@ fn test_session_remove_is_the_one_destroyer_and_sweep_is_gone() {
     }
 }
 
+/// `manage`, `materialize`, `clean`, `trust` and `key` are verbs of the `project` noun, in that
+/// order, no longer top-level, and each keeps the flags it had, plus the confirmation the review's
+/// fix lines add.
 #[test]
 fn test_project_is_the_noun_manage_materialize_clean_trust_and_key_moved_under() {
     let root = tree();
@@ -369,6 +392,7 @@ fn words(root: &Command) -> Vec<(String, String)> {
     said
 }
 
+/// No help text anywhere on the command tree says `backend`, the retired word for an engine.
 #[test]
 fn test_no_help_text_says_backend() {
     for (at, text) in words(&tree()) {
@@ -379,8 +403,8 @@ fn test_no_help_text_says_backend() {
     }
 }
 
-/// `run` takes `-p` and `-t` and no short for `--fragment`: a help text that
-/// speaks of "-p/-f/-t" names a flag that is not there.
+/// `run` takes `-p` and `-t` and no short for `--fragment`: a help text that speaks of "-p/-f/-t"
+/// names a flag that is not there.
 #[test]
 fn test_no_help_text_cites_a_short_flag_run_does_not_take() {
     for (at, text) in words(&tree()) {
@@ -391,6 +415,8 @@ fn test_no_help_text_cites_a_short_flag_run_does_not_take() {
     }
 }
 
+/// A noun with a writing verb (create, edit, set, remove, add, import) is never described as
+/// "Inspect...".
 #[test]
 fn test_a_noun_that_writes_is_not_described_as_inspecting() {
     let root = tree();
@@ -411,6 +437,8 @@ fn test_a_noun_that_writes_is_not_described_as_inspecting() {
     }
 }
 
+/// The root names the data directory `--data-dir`, and the retired `--home-dir`, `--verbose` and
+/// `-v` are gone.
 #[test]
 fn test_the_daemon_root_is_data_dir_and_verbose_is_gone() {
     let root = tree();
@@ -424,6 +452,8 @@ fn test_the_daemon_root_is_data_dir_and_verbose_is_gone() {
     );
 }
 
+/// The global options are printed in full on the root help alone, and no subcommand's help reprints
+/// them.
 #[test]
 fn test_the_global_options_are_in_full_on_the_root_help_alone() {
     let mut root = tree();
@@ -449,6 +479,9 @@ fn test_the_global_options_are_in_full_on_the_root_help_alone() {
     }
 }
 
+/// Retired overlapping flags are gone: `materialize` has no `--force` or `--global`, `deps pull`
+/// says `--reinstall` and the distillers `--again` where `--force` was, and `doctor` has no `fix`,
+/// `all` or `force`.
 #[test]
 fn test_one_flag_means_overwrite_and_one_means_every_project() {
     let root = tree();
@@ -466,6 +499,8 @@ fn test_one_flag_means_overwrite_and_one_means_every_project() {
     assert_flags(&root, "doctor", &[], &["fix", "all", "force"]);
 }
 
+/// `init` is the one setup verb and `doctor` the one health verb: the `manage`, `config create`,
+/// `auth` and `container check` commands they replace are gone.
 #[test]
 fn test_init_is_the_one_setup_verb_and_doctor_the_one_health_verb() {
     let root = tree();
@@ -484,6 +519,7 @@ fn test_init_is_the_one_setup_verb_and_doctor_the_one_health_verb() {
     assert_flags(&root, "doctor", &["check", "strict", "deps"], &[]);
 }
 
+/// `run` has no `-f` or `-r` short flag, so the short spellings stay free.
 #[test]
 fn test_run_has_no_short_flags_for_fragment_and_command() {
     let root = tree();
@@ -498,6 +534,8 @@ fn test_run_has_no_short_flags_for_fragment_and_command() {
     }
 }
 
+/// No help text carries a draft marker, a plan step number or the retired `runtime: container`
+/// value.
 #[test]
 fn test_no_help_text_cites_a_plan_step_or_a_runtime_value_that_is_gone() {
     for (at, text) in words(&tree()) {
@@ -510,8 +548,8 @@ fn test_no_help_text_cites_a_plan_step_or_a_runtime_value_that_is_gone() {
     }
 }
 
-/// The refusal that says what `ctxloom run` needs to run names only flags
-/// `run` takes: a flag it names must exist on `run`, by long or short spelling.
+/// The refusal that says what `ctxloom run` needs to run names only flags `run` takes: a flag it
+/// names must exist on `run`, by long or short spelling, and it names at least one.
 #[test]
 fn test_the_no_prompt_refusal_names_only_flags_run_takes() {
     let catalog = presentation::Catalog::en_us(&[runs::EN_US]).unwrap();

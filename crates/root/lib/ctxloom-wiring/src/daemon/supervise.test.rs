@@ -229,8 +229,8 @@ impl World {
     }
 }
 
-// Owner ruling D26 (2026-12-05): a home config that does not read ends
-// supervision before any server starts, naming why; nothing is waited on.
+/// A home config that does not read ends supervision before any server starts, naming why; nothing
+/// is waited on (owner ruling D26, 2026-12-05).
 #[test]
 fn a_home_config_that_does_not_read_ends_supervision_before_any_server_starts() {
     let world = World::new(vec![serving(secs(5), Exited::Clean)]);
@@ -241,8 +241,8 @@ fn a_home_config_that_does_not_read_ends_supervision_before_any_server_starts() 
     assert_eq!(world.clock.get(), Duration::ZERO, "nothing was waited on");
 }
 
-// The exit codes: 0 ends supervision, the lock held by another ends it, and
-// anything else, a failure's 32, a panic's 101 or a signal's, is a crash.
+/// The exit codes: 0 ends supervision, the lock held by another ends it, and anything else, a
+/// failure's 32, a panic's 101 or a signal's, is a crash.
 #[test]
 fn an_exit_is_classified_by_its_code() {
     assert_eq!(classify(Some(0), "exit 0"), Exited::Clean);
@@ -260,8 +260,8 @@ fn an_exit_is_classified_by_its_code() {
     }
 }
 
-// Owner ruling 2: a signal, a panic (101) and exit 32 are crashes: the
-// server is started again, and supervision ends only when one exits 0.
+/// A signal, a panic (101) and exit 32 are crashes: the server is started again, and supervision
+/// ends only when one exits 0 (owner ruling 2).
 #[test]
 fn a_crash_by_a_signal_a_panic_or_a_failure_is_restarted() {
     let crash = |how: &str| serving(secs(5), Exited::Crashed(how.to_string()));
@@ -275,8 +275,8 @@ fn a_crash_by_a_signal_a_panic_or_a_failure_is_restarted() {
     assert_eq!(world.spawns(), 4, "each crash was followed by a start");
 }
 
-// A clean exit (a plain or drain stop, or its idle end) ends supervision:
-// nothing is started again.
+/// A clean exit (a plain or drain stop, or its idle end) ends supervision: nothing is started
+/// again.
 #[test]
 fn a_clean_exit_ends_supervision() {
     let world = World::new(vec![serving(secs(5), Exited::Clean), crashing()]);
@@ -284,8 +284,8 @@ fn a_clean_exit_ends_supervision() {
     assert_eq!(world.spawns(), 1);
 }
 
-// A server that lost the lock to another is not restarted: its spawner reads
-// the exit as another daemon to wait for.
+/// A server that lost the lock to another is not restarted: its spawner reads the exit as another
+/// daemon to wait for.
 #[test]
 fn a_server_that_lost_the_lock_is_not_restarted() {
     let world = World::new(vec![serving(secs(1), Exited::Held), crashing()]);
@@ -293,8 +293,8 @@ fn a_server_that_lost_the_lock_is_not_restarted() {
     assert_eq!(world.spawns(), 1);
 }
 
-// The cap: five crashes within a minute and the supervisor gives up,
-// saying why, and starts no sixth.
+/// The cap: five crashes with no healthy service between and the supervisor gives up, saying why
+/// and the last cause, and starts no sixth.
 #[test]
 fn a_crash_loop_stops_the_supervisor() {
     let world = World::new((0..8).map(|_| crashing()).collect());
@@ -310,8 +310,8 @@ fn a_crash_loop_stops_the_supervisor() {
     assert!(why.contains("exit 32"), "the last cause is said: {why}");
 }
 
-// A server that served healthily for the reset span before it crashed
-// clears the count: crashes with such service between are no loop.
+/// A server that served healthily for the reset span before it crashed clears the count: crashes
+/// with such service between are no loop.
 #[test]
 fn crashes_after_healthy_service_are_no_loop() {
     let healthy = HEALTHY_RESET + secs(1);
@@ -324,10 +324,9 @@ fn crashes_after_healthy_service_are_no_loop() {
     assert_eq!(world.spawns(), CRASH_CAP * 2 + 1);
 }
 
-// The loop that was observed: each cycle is a server that serves for a
-// moment, is judged wedged and killed, then waits its backoff. A cycle takes
-// longer than a minute, so a count per minute never held five; the count of
-// crashes with no healthy service between does.
+/// The loop that was observed: each cycle is a server that serves for a moment, is judged wedged
+/// and killed, then waits its backoff. A cycle takes longer than a minute, so a count per minute
+/// never held five; the count of crashes with no healthy service between does.
 #[test]
 fn wedge_cycles_longer_than_a_minute_each_still_trip_the_cap() {
     let wedged = || {
@@ -349,9 +348,9 @@ fn wedge_cycles_longer_than_a_minute_each_still_trip_the_cap() {
     );
 }
 
-// A crash after healthy service starts the count again: three crashes, an
-// hour served, then three more are six crashes in all but never five without
-// service between, and the backoff after the long one is the first.
+/// A crash after healthy service starts the count again: three crashes, an hour served, then three
+/// more are six crashes in all but never five without service between, and the backoff after the
+/// long one is the first.
 #[test]
 fn a_crash_after_an_hour_of_service_starts_again_from_one() {
     let mut lives: Vec<Life> = (0..3).map(|_| crashing()).collect();
@@ -368,7 +367,7 @@ fn a_crash_after_an_hour_of_service_starts_again_from_one() {
     );
 }
 
-// Service just short of the reset span does not clear it.
+/// Service just short of the reset span does not clear the crash count.
 #[test]
 fn service_just_short_of_the_reset_span_does_not_clear_the_count() {
     let mut lives: Vec<Life> = (0..CRASH_CAP - 1).map(|_| crashing()).collect();
@@ -382,9 +381,9 @@ fn service_just_short_of_the_reset_span_does_not_clear_the_count() {
     assert_eq!(world.spawns(), CRASH_CAP);
 }
 
-// The service that clears the count is unbroken: a server that was Ready
-// for most of the span, answered not-Ready once, and was Ready again only
-// briefly before it crashed has not served the span.
+/// The service that clears the count is unbroken: a server that was Ready for most of the span,
+/// answered not-Ready once, and was Ready again only briefly before it crashed has not served the
+/// span.
 #[test]
 fn a_break_in_the_service_restarts_the_reckoning_of_it() {
     let broken_at = HEALTHY_RESET - secs(60);
@@ -405,8 +404,8 @@ fn a_break_in_the_service_restarts_the_reckoning_of_it() {
     assert_eq!(world.spawns(), CRASH_CAP);
 }
 
-// The count's rule, alone: a crash is the next of the run unless the server
-// before it served healthily for the reset span, which makes it the first.
+/// The count's rule, alone: a crash is the next of the run unless the server before it served
+/// healthily for the reset span, which makes it the first.
 #[test]
 fn the_count_grows_unless_the_server_served_the_reset_span() {
     assert_eq!(crashes_after(0, Duration::ZERO), 1);
@@ -416,8 +415,8 @@ fn the_count_grows_unless_the_server_served_the_reset_span() {
     assert_eq!(crashes_after(3, HEALTHY_RESET * 6), 1);
 }
 
-// The backoff: a restart waits 1 s after the first crash of the window,
-// then doubles, to a ceiling.
+/// The backoff: a restart waits 1 s after the first crash of the window, then doubles, to a
+/// ceiling.
 #[test]
 fn the_backoff_doubles_to_a_ceiling() {
     assert_eq!(backoff(1), BACKOFF_FIRST);
@@ -444,8 +443,8 @@ fn the_backoff_doubles_to_a_ceiling() {
     );
 }
 
-// A stop asked while the server is in its backoff ends supervision there:
-// no server is started after it (an install's stop ends it).
+/// A stop asked while the server is in its backoff ends supervision there: no server is started
+/// after it (an install's stop ends it).
 #[test]
 fn a_stop_asked_in_the_backoff_ends_supervision_without_a_restart() {
     let world = World::new(vec![crashing(), crashing()]);
@@ -454,8 +453,8 @@ fn a_stop_asked_in_the_backoff_ends_supervision_without_a_restart() {
     assert_eq!(world.spawns(), 1);
 }
 
-// A stop asked while the server runs asks the server to stop, and its exit
-// is a stop, not a crash: it is not restarted.
+/// A stop asked while the server runs asks the server to stop, and its exit is a stop, not a crash:
+/// it is not restarted.
 #[test]
 fn a_stop_asked_while_the_server_runs_ends_it_and_is_not_a_crash() {
     let world = World::new(vec![forever(|_| ready()), crashing()]);
@@ -466,9 +465,9 @@ fn a_stop_asked_while_the_server_runs_ends_it_and_is_not_a_crash() {
     assert!(world.killed.borrow().is_empty(), "it stopped when asked");
 }
 
-// The stop and the server's kill race: the server was killed (by `daemon
-// stop`, after it signalled the supervisor) and the supervisor was asked in
-// the same look. It is a stop, never a crash to restart.
+/// The stop and the server's kill race: the server was killed (by `daemon stop`, after it signalled
+/// the supervisor) and the supervisor was asked in the same look. It is a stop, never a crash to
+/// restart.
 #[test]
 fn a_server_that_exits_as_the_stop_is_asked_is_not_restarted() {
     let world = World::new(vec![
@@ -480,7 +479,7 @@ fn a_server_that_exits_as_the_stop_is_asked_is_not_restarted() {
     assert_eq!(world.spawns(), 1);
 }
 
-// A server that does not stop when asked is killed after the grace.
+/// A server that does not stop when asked is killed after the grace.
 #[test]
 fn a_server_deaf_to_the_stop_is_killed_after_the_grace() {
     let world = World::new(vec![forever(|_| ready())]);
@@ -492,8 +491,8 @@ fn a_server_deaf_to_the_stop_is_killed_after_the_grace() {
     assert!(world.clock.get() >= secs(1) + GRACE, "the grace was waited");
 }
 
-// Ruling 2: the supervisor never re-executes a replaced binary: it ends,
-// and says so, instead of starting the old executable's server again.
+/// The supervisor never re-executes a replaced binary: it ends, and says so, instead of starting
+/// the old executable's server again (ruling 2).
 #[test]
 fn a_replaced_executable_is_not_started_again() {
     let world = World::new(vec![crashing(), serving(secs(1), Exited::Clean)]);
@@ -508,8 +507,8 @@ fn a_replaced_executable_is_not_started_again() {
     );
 }
 
-// The pid of the running server is recorded when it starts and cleared when
-// it is gone, for `daemon stop` to find.
+/// The pid of the running server is recorded when it starts and cleared when it is gone, for
+/// `daemon stop` to find.
 #[test]
 fn the_servers_pid_is_recorded_while_it_runs() {
     let world = World::new(vec![crashing(), serving(secs(1), Exited::Clean)]);
@@ -524,8 +523,8 @@ fn answers(health: Health, phase: Option<Phase>) -> Seen {
     Seen { health, phase }
 }
 
-// U2: a server that answered and then stops answering its health is killed
-// after the grace (never before it) and restarted as a crash.
+/// A server that answered and then stops answering its health is killed after the grace (never
+/// before it) and restarted as a crash (U2).
 #[test]
 fn a_server_that_stops_answering_is_killed_after_the_grace_and_restarted() {
     let silent_from = secs(20);
@@ -550,7 +549,7 @@ fn a_server_that_stops_answering_is_killed_after_the_grace_and_restarted() {
     );
 }
 
-// A server that goes quiet and answers again within the grace is left alone.
+/// A server that goes quiet and answers again within the grace is left alone.
 #[test]
 fn a_server_that_answers_again_within_the_grace_is_not_killed() {
     let world = World::new(vec![
@@ -568,7 +567,7 @@ fn a_server_that_answers_again_within_the_grace_is_not_killed() {
     assert_eq!(world.spawns(), 1);
 }
 
-// NOT_SERVING while the phase says SERVING is a wedge: killed and restarted.
+/// NOT_SERVING while the phase says SERVING is a wedge: killed and restarted.
 #[test]
 fn not_serving_while_the_phase_is_serving_is_a_wedge() {
     for health in [Health::Stalled, Health::Warming] {
@@ -584,9 +583,8 @@ fn not_serving_while_the_phase_is_serving_is_a_wedge() {
     }
 }
 
-// U2: NOT_SERVING while draining or stopping is a stop in progress, never a
-// wedge: over any time the server is left alone, and its own exit ends
-// supervision.
+/// NOT_SERVING while draining or stopping is a stop in progress, never a wedge: over any time the
+/// server is left alone, and its own exit ends supervision (U2).
 #[test]
 fn not_serving_while_draining_or_stopping_is_left_alone() {
     for (health, phase) in [
@@ -611,8 +609,8 @@ fn not_serving_while_draining_or_stopping_is_left_alone() {
     }
 }
 
-// A server last seen leaving that then falls silent (its listener went
-// before it did) is a stop in progress too.
+/// A server last seen leaving that then falls silent (its listener went before it did) is a stop in
+/// progress too.
 #[test]
 fn silence_after_leaving_is_left_alone() {
     let world = World::new(vec![Life {
@@ -627,8 +625,8 @@ fn silence_after_leaving_is_left_alone() {
     assert!(world.killed.borrow().is_empty());
 }
 
-// STARTING is waited on up to the start bound, then it is a wedge (killed
-// after the grace); before the bound it is never one.
+/// STARTING is waited on up to the start bound, then it is a wedge (killed after the grace); before
+/// the bound it is never one.
 #[test]
 fn a_server_starting_past_the_start_bound_is_a_wedge() {
     let starting = || answers(Health::Warming, Some(Phase::Starting));
@@ -658,7 +656,7 @@ fn a_server_starting_past_the_start_bound_is_a_wedge() {
     );
 }
 
-// A server that never answers at all is a start that hangs: the same bound.
+/// A server that never answers at all is a start that hangs: the same start bound applies.
 #[test]
 fn a_server_that_never_answers_is_a_wedge_past_the_start_bound() {
     let world = World::new(vec![
@@ -671,8 +669,8 @@ fn a_server_that_never_answers_is_a_wedge_past_the_start_bound() {
     assert!(world.spawned_at(2) - world.spawned_at(1) >= START_BOUND + GRACE);
 }
 
-// A kill that does not take (the process is still there) is no restart: the
-// server is looked at again, and killed again after another grace.
+/// A kill that does not take (the process is still there) is no restart: the server is looked at
+/// again, and killed again after another grace.
 #[test]
 fn a_wedged_server_that_survives_the_kill_is_not_restarted_over() {
     let world = World::new(vec![
@@ -689,9 +687,8 @@ fn a_wedged_server_that_survives_the_kill_is_not_restarted_over() {
     assert!(world.killed.borrow().len() >= 2, "killed again");
 }
 
-// Owner ruling D26 (2026-12-05): a FIRST server that exits before it was ever
-// seen serving ends supervision, naming why; a second start would be the
-// same start.
+/// A FIRST server that exits before it was ever seen serving ends supervision, naming why; a second
+/// start would be the same start (owner ruling D26, 2026-12-05).
 #[test]
 fn a_first_server_that_never_served_is_not_restarted() {
     let world = World::new(vec![crashing_unseen(), serving(secs(1), Exited::Clean)]);
@@ -703,7 +700,7 @@ fn a_first_server_that_never_served_is_not_restarted() {
     assert_eq!(world.clock.get(), Duration::ZERO, "no backoff was waited");
 }
 
-// The same for a first server that never came up and was killed as wedged.
+/// The same holds for a first server that never came up and was killed as wedged.
 #[test]
 fn a_first_server_killed_as_wedged_before_it_served_is_not_restarted() {
     let world = World::new(vec![
@@ -715,20 +712,8 @@ fn a_first_server_killed_as_wedged_before_it_served_is_not_restarted() {
     assert_eq!(world.spawns(), 1);
 }
 
-// A server that served and then crashed keeps the backoff and the cap: it
-// is started again.
-#[test]
-fn a_server_that_served_then_crashed_is_restarted() {
-    let world = World::new(vec![
-        serving(secs(5), Exited::Crashed("exit 32".into())),
-        serving(secs(1), Exited::Clean),
-    ]);
-    assert_eq!(world.run(), Ended::Clean);
-    assert_eq!(world.spawns(), 2);
-}
-
-// Only the first server is held to it: a later one that crashes unseen is a
-// crash like any other, restarted under the backoff.
+/// Only the first server is held to it: a later one that crashes unseen is a crash like any other,
+/// restarted under the backoff.
 #[test]
 fn a_later_server_that_never_served_is_restarted() {
     let world = World::new(vec![
@@ -740,8 +725,8 @@ fn a_later_server_that_never_served_is_restarted() {
     assert_eq!(world.spawns(), 3);
 }
 
-// The next wedge names its own cause: the look that made the supervisor
-// suspect is in the log, with its health and phase, when the suspicion began.
+/// The next wedge names its own cause: the look that made the supervisor suspect is in the log,
+/// with its health and phase, when the suspicion began.
 #[test]
 fn the_look_that_made_it_suspect_is_said() {
     let world = World::new(vec![
@@ -771,10 +756,9 @@ fn the_look_that_made_it_suspect_is_said() {
     );
 }
 
-// A server that exits on its own (its idle exit) withdraws its advertisement
-// before its process is gone: a supervisor that looks in between finds no
-// advertisement, which is a server leaving, not one wedged. Nothing is said of
-// a wedge and nothing killed.
+/// A server that exits on its own (its idle exit) withdraws its advertisement before its process is
+/// gone: a supervisor that looks in between finds no advertisement, which is a server leaving, not
+/// one wedged. Nothing is said of a wedge and nothing killed.
 #[test]
 fn a_server_that_withdrew_its_advertisement_after_serving_is_not_called_wedged() {
     let world = World::new(vec![Life {
@@ -791,8 +775,8 @@ fn a_server_that_withdrew_its_advertisement_after_serving_is_not_called_wedged()
     assert!(world.killed.borrow().is_empty());
 }
 
-// A server that has never been seen serving has no advertisement either, and
-// is judged by its start's bound as before: withdrawn is no licence to hang.
+/// A server that has never been seen serving has no advertisement either, and is judged by its
+/// start's bound as before: withdrawn is no licence to hang.
 #[test]
 fn a_server_never_seen_serving_with_no_advertisement_is_still_killed_past_its_start() {
     let world = World::new(vec![forever(|_| {
@@ -802,8 +786,8 @@ fn a_server_never_seen_serving_with_no_advertisement_is_still_killed_past_its_st
     assert_eq!(*world.killed.borrow(), vec![100]);
 }
 
-// The capture is taken while the server is still there: before the kill,
-// once, and each of its lines is in the log.
+/// The capture is taken while the server is still there: before the kill, once, and each of its
+/// lines is in the log.
 #[test]
 fn a_wedged_server_is_captured_before_it_is_killed_and_the_capture_is_said() {
     let world = World::new(vec![
@@ -824,7 +808,7 @@ fn a_wedged_server_is_captured_before_it_is_killed_and_the_capture_is_said() {
     assert!(said.iter().any(|l| l.contains("second thread")), "{said:?}");
 }
 
-// A server that is not wedged is never captured.
+/// A server that is not wedged is never captured.
 #[test]
 fn a_healthy_server_is_not_captured() {
     let world = World::new(vec![serving(secs(60), Exited::Clean)]);
@@ -837,8 +821,8 @@ fn a_healthy_server_is_not_captured() {
         .all(|l| !l.contains("looks wedged")));
 }
 
-// A genuinely stuck loop is still killed when each look costs the supervisor's
-// full health bound: the longer bound delays the kill by looks, not for ever.
+/// A genuinely stuck loop is still killed when each look costs the supervisor's full health bound:
+/// the longer bound delays the kill by looks, not for ever.
 #[test]
 fn a_stuck_server_is_killed_though_every_look_takes_the_whole_health_bound() {
     let world = World::new(vec![

@@ -256,8 +256,8 @@ macro_rules! means {
     };
 }
 
-// A broker that answers JetStream as soon as it is up: the first start
-// returns with it published, once, and nothing else spawned.
+/// A broker that answers JetStream as soon as it is up is published once when the first start
+/// returns, with nothing else spawned.
 #[test]
 fn a_broker_that_is_ready_is_published_once_the_first_start_returns() {
     let world = World::lives(vec![steady()]);
@@ -269,8 +269,8 @@ fn a_broker_that_is_ready_is_published_once_the_first_start_returns() {
     assert_eq!(world.spawns(), 1);
 }
 
-// Readiness is JetStream answering, not the process existing: a slow broker
-// is waited for, and not published before it answers.
+/// Readiness is JetStream answering, not the process existing: a slow broker is waited for, and not
+/// published before it answers.
 #[test]
 fn a_slow_broker_is_waited_for_and_not_published_before_it_answers() {
     let world = World::lives(vec![Life {
@@ -286,9 +286,8 @@ fn a_slow_broker_is_waited_for_and_not_published_before_it_answers() {
     assert_eq!(*world.published.borrow(), [200]);
 }
 
-// A broker never ready within the bound is killed, is no running broker, and
-// is a crash: the first start returns (the server starts anyway) with the
-// next try waiting out its backoff.
+/// A broker never ready within the bound is killed, is no running broker, and is a crash: the first
+/// start returns (the server starts anyway) with the next try waiting out its backoff.
 #[test]
 fn a_broker_never_ready_within_the_bound_is_killed_and_the_first_start_returns() {
     let world = World::lives(vec![mute(), steady()]);
@@ -308,8 +307,8 @@ fn a_broker_never_ready_within_the_bound_is_killed_and_the_first_start_returns()
     assert_eq!(*world.published.borrow(), [201]);
 }
 
-// A failure no retry mends (the sibling missing, the wrong version) is a
-// give-up at once: no second try, the reason recorded.
+/// A failure no retry mends (the sibling missing, the wrong version) is a give-up at once: no
+/// second try, the reason recorded.
 #[test]
 fn a_permanent_failure_to_start_gives_up_at_once() {
     let world = World::new(vec![Err(Unstarted::Permanent(missing())), Ok(steady())]);
@@ -322,8 +321,7 @@ fn a_permanent_failure_to_start_gives_up_at_once() {
     assert_eq!(world.spawns(), 0, "nothing is tried again");
 }
 
-// A failure that may pass is a crash: retried after the backoff, then
-// running.
+/// A failure that may pass is a crash: retried after the backoff, not before, then running.
 #[test]
 fn a_retryable_failure_to_start_is_a_crash_retried_after_the_backoff() {
     let world = World::new(vec![
@@ -340,8 +338,8 @@ fn a_retryable_failure_to_start_is_a_crash_retried_after_the_backoff() {
     assert!(broker.running());
 }
 
-// A crashed broker is restarted after the backoff, not before, and the new
-// one is published under its own pid (a new port and token with it).
+/// A crashed broker is restarted after the backoff, not before, and the new one is published under
+/// its own pid; a crash keeps the record so the restart keeps its address, and the crash is said.
 #[test]
 fn a_crashed_broker_is_restarted_after_the_backoff_and_published_again() {
     let world = World::lives(vec![short_lived(secs(30)), steady()]);
@@ -369,8 +367,8 @@ fn a_crashed_broker_is_restarted_after_the_backoff_and_published_again() {
     );
 }
 
-// A broker that answers, then stops: not killed at the first miss, killed
-// once it has been suspect for the grace, then restarted as a crash.
+/// A broker that answers, then stops: not killed at the first miss, killed once it has been suspect
+/// for the grace, then restarted as a crash.
 #[test]
 fn a_wedged_broker_is_killed_after_the_grace_and_restarted() {
     let world = World::lives(vec![wedging(secs(20)), steady()]);
@@ -390,8 +388,8 @@ fn a_wedged_broker_is_killed_after_the_grace_and_restarted() {
     assert!(broker.running());
 }
 
-// The crash count runs to the cap, then the watch gives up: it says so,
-// records why, and spawns no more.
+/// The crash count runs to the cap, then the watch gives up: it says so, records why once, and
+/// spawns no more.
 #[test]
 fn a_crash_loop_is_given_up_at_the_cap_and_nothing_is_spawned_after() {
     let world = World::lives((0..CRASH_CAP + 3).map(|_| short_lived(secs(5))).collect());
@@ -411,8 +409,8 @@ fn a_crash_loop_is_given_up_at_the_cap_and_nothing_is_spawned_after() {
     assert_eq!(world.spawns(), CRASH_CAP, "no broker after the give-up");
 }
 
-// A broker that served healthily for the reset span clears the count, as the
-// server's does: crashes with such service between are no loop.
+/// A broker that served healthily for the reset span clears the crash count, as the server's does:
+/// crashes with such service between are no loop.
 #[test]
 fn crashes_after_healthy_service_are_no_loop() {
     let healthy = HEALTHY_RESET + secs(5);
@@ -434,8 +432,7 @@ fn crashes_after_healthy_service_are_no_loop() {
     assert_eq!(world.spawns(), CRASH_CAP * 2 + 1);
 }
 
-// A stop asks the broker to end; one that exits is not killed, and its
-// records are removed.
+/// A stop asks the broker to end; one that exits is not killed, and its records are removed.
 #[test]
 fn a_stop_asks_the_broker_to_end_and_removes_its_records() {
     let world = World::lives(vec![steady()]);
@@ -450,7 +447,7 @@ fn a_stop_asks_the_broker_to_end_and_removes_its_records() {
     assert!(!broker.running());
 }
 
-// A broker that does not stop when asked is killed once the grace is out.
+/// A broker that does not stop when asked is killed once the grace is out.
 #[test]
 fn a_broker_that_ignores_the_stop_is_killed_after_the_grace() {
     let world = World::lives(vec![steady()]);
@@ -464,8 +461,7 @@ fn a_broker_that_ignores_the_stop_is_killed_after_the_grace() {
     assert!(world.clock.get() - at >= GRACE);
 }
 
-// A stop while the broker waits out its backoff has nothing to end, and
-// still leaves no record.
+/// A stop while the broker waits out its backoff has nothing to end, and still leaves no record.
 #[test]
 fn a_stop_while_the_broker_waits_to_restart_ends_nothing_and_leaves_no_record() {
     let world = World::lives(vec![short_lived(secs(1)), steady()]);
@@ -480,8 +476,8 @@ fn a_stop_while_the_broker_waits_to_restart_ends_nothing_and_leaves_no_record() 
     assert_eq!(world.spawns(), 1);
 }
 
-// A stop during the first start's wait for readiness is heard: the start
-// returns without waiting out the bound.
+/// A stop during the first start's wait for readiness is heard: the start returns without waiting
+/// out the bound, and the broker is ended.
 #[test]
 fn a_stop_during_the_first_start_is_heard() {
     let world = World::lives(vec![mute()]);
@@ -599,8 +595,8 @@ fn with_server(world: &World, crash_at: Option<Duration>) -> ServerWorld<'_> {
     }
 }
 
-// The broker is ready before the server is spawned: the order is the
-// broker's spawn, its publication, then the server's spawn.
+/// The broker is ready before the server is spawned: the order is the broker's spawn, its
+/// publication, then the server's spawn.
 #[test]
 fn the_broker_is_up_and_published_before_the_server_is_spawned() {
     let world = World::lives(vec![steady()]);
@@ -621,8 +617,7 @@ fn the_broker_is_up_and_published_before_the_server_is_spawned() {
     assert_eq!(*world.published.borrow(), [200]);
 }
 
-// A broker that never comes up does not keep the server down: the server is
-// started anyway.
+/// A broker that never comes up does not keep the server down: the server is started anyway.
 #[test]
 fn a_broker_that_never_comes_up_does_not_keep_the_server_down() {
     let world = World::new(vec![Err(Unstarted::Permanent(missing()))]);
@@ -634,8 +629,7 @@ fn a_broker_that_never_comes_up_does_not_keep_the_server_down() {
     assert!(world.gave_up.borrow().len() == 1);
 }
 
-// A server crash and restart never touches the broker: one spawn, no kill,
-// no new publication.
+/// A server crash and restart never touches the broker: one spawn, no kill, no new publication.
 #[test]
 fn a_server_crash_leaves_the_broker_alone() {
     let world = World::lives(vec![steady(), steady()]);
@@ -649,7 +643,7 @@ fn a_server_crash_leaves_the_broker_alone() {
     assert_eq!(*world.published.borrow(), [200]);
 }
 
-// A broker crash never restarts the server.
+/// A broker crash never restarts the server.
 #[test]
 fn a_broker_crash_leaves_the_server_alone() {
     let world = World::lives(vec![short_lived(secs(10)), steady()]);
@@ -661,8 +655,7 @@ fn a_broker_crash_leaves_the_server_alone() {
     assert_eq!(world.spawns(), 2, "the broker was");
 }
 
-// A give-up leaves the server supervised: it serves on, and ends only as it
-// is asked.
+/// A broker give-up leaves the server supervised: it serves on, and ends only as it is asked.
 #[test]
 fn a_broker_give_up_leaves_the_server_supervised() {
     let world = World::lives((0..CRASH_CAP + 1).map(|_| short_lived(secs(2))).collect());
@@ -678,8 +671,8 @@ fn a_broker_give_up_leaves_the_server_supervised() {
     );
 }
 
-// The stop order: the server is asked to end first, the broker after, and
-// the broker's records go last.
+/// The stop order: the server is asked to end first, the broker after, and the broker's records go
+/// last.
 #[test]
 fn a_stop_ends_the_server_before_the_broker() {
     let world = World::lives(vec![steady()]);

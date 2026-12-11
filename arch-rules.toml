@@ -23,7 +23,7 @@ presentation = ["presentation", "*-presentation"]
 # Shared infrastructure crates every driven adapter may use, listed by name
 # (step 10, G9: git-cli, the one git runner of remote-git and
 # worktree-git).
-support = ["git-cli"]
+support = ["git-cli", "hook-line"]
 # The client's daemon-API vocabulary (owner ruling 2026-12-03, client
 # boundary): the daemon API's shared contract and its client half, the only
 # application crates a frontend may see without a ledger entry (hook-relay: what

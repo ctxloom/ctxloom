@@ -109,6 +109,7 @@ daemon-api-contract.workspace = true
 daemon-client.workspace = true
 daemon-ports.workspace = true
 hook-sink-grpc.workspace = true
+hook-line.workspace = true
 # The seed, and the daemon's API (a session's lock state).
 session-ports.workspace = true
 # `server`: the generated service's name, the daemon's readiness health service.

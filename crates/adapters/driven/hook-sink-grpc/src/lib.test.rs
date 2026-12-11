@@ -187,6 +187,9 @@ struct Running {
     thread: Option<std::thread::JoinHandle<()>>,
     seen: Arc<Mutex<Vec<Option<String>>>>,
     arrived: mpsc::Receiver<()>,
+    /// How many TCP connections the listener has accepted: each channel a
+    /// client opens is one.
+    accepted: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl Running {
@@ -281,6 +284,16 @@ impl FakeHealth {
 }
 
 fn serve_with(answer: Option<Answer>, serving: Serving<'_>, health: Option<FakeHealth>) -> Running {
+    serve_on(0, answer, serving, health)
+}
+
+/// [`serve_with`], on `port` (0: any free one).
+fn serve_on(
+    port: u16,
+    answer: Option<Answer>,
+    serving: Serving<'_>,
+    health: Option<FakeHealth>,
+) -> Running {
     let tls = match serving {
         Serving::Tls(cert) => Some(Identity::from_pem(cert.cert_pem(), cert.key_pem())),
         Serving::Plain => None,
@@ -291,6 +304,8 @@ fn serve_with(answer: Option<Answer>, serving: Serving<'_>, health: Option<FakeH
     let (stop, stopped) = mpsc::channel::<()>();
     let (ready_tx, ready) = mpsc::channel();
     let (url_tx, url_rx) = mpsc::channel();
+    let accepted = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = Arc::clone(&accepted);
     let fake = answer.map(|answer| Fake {
         answer,
         seen: Arc::clone(&seen),
@@ -303,14 +318,21 @@ fn serve_with(answer: Option<Answer>, serving: Serving<'_>, health: Option<FakeH
             .unwrap();
         let listener = {
             let _guard = runtime.enter();
-            let std_listener = std::net::TcpListener::bind("127.0.0.1:0").expect("binds a port");
+            let std_listener =
+                std::net::TcpListener::bind(("127.0.0.1", port)).expect("binds a port");
             std_listener.set_nonblocking(true).unwrap();
             let port = std_listener.local_addr().unwrap().port();
             url_tx.send(format!("{scheme}://127.0.0.1:{port}")).unwrap();
             tokio::net::TcpListener::from_std(std_listener).unwrap()
         };
         ready_tx.send(()).unwrap();
-        let incoming = tokio_stream::wrappers::TcpListenerStream::new(listener);
+        let incoming = tokio_stream::StreamExt::map(
+            tokio_stream::wrappers::TcpListenerStream::new(listener),
+            move |accepted| {
+                counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                accepted
+            },
+        );
         runtime.block_on(async {
             let health = match health {
                 Some(health) => Some(health.server().await),
@@ -343,6 +365,7 @@ fn serve_with(answer: Option<Answer>, serving: Serving<'_>, health: Option<FakeH
         thread: Some(thread),
         seen,
         arrived,
+        accepted,
     }
 }
 
@@ -473,6 +496,75 @@ fn an_applied_fact_is_applied_and_carries_the_bearer() {
     assert_eq!(
         *server.seen.lock().unwrap(),
         vec![Some(format!("Bearer {}", bearer().expose()))]
+    );
+}
+
+/// A hook's whole traffic to one listener (a health probe, then F fact
+/// deliveries) opens exactly one channel: the listener accepts one
+/// connection, not one per call.
+#[test]
+fn a_probe_and_three_deliveries_open_exactly_one_channel() {
+    let fake_health = FakeHealth {
+        status: SERVING,
+        readiness: Some(SERVING),
+        seen: Arc::new(Mutex::new(Vec::new())),
+    };
+    let server = serve_with(
+        Some(Answer::Result(DeliveryOutcome::Applied)),
+        Serving::Tls(cert()),
+        Some(fake_health),
+    );
+    let sink = server.sink();
+    assert_eq!(
+        health(&server.url, cert().public(), BUDGET, READINESS),
+        Health::Ready
+    );
+    for _ in 0..3 {
+        assert_eq!(
+            sink.deliver(CommandBook::default(), None, BUDGET),
+            Delivery::Applied
+        );
+    }
+    assert_eq!(
+        server.accepted.load(std::sync::atomic::Ordering::SeqCst),
+        1,
+        "one channel for the probe and every delivery"
+    );
+}
+
+/// A connection that drops mid-hook costs at most ONE re-dial, made by the
+/// shared channel on the next call: the daemon restarted on the same port is
+/// reached over a second connection (one accepted by the new listener), and
+/// the hook's later deliveries share that one.
+#[test]
+fn a_dropped_connection_is_redialed_once_and_then_shared() {
+    let mut first = serve(Answer::Result(DeliveryOutcome::Applied));
+    let sink = first.sink();
+    assert_eq!(
+        sink.deliver(CommandBook::default(), None, BUDGET),
+        Delivery::Applied
+    );
+    let port: u16 = first.url.rsplit(':').next().unwrap().parse().unwrap();
+    first.stop();
+    let second = serve_on(
+        port,
+        Some(Answer::Result(DeliveryOutcome::Applied)),
+        Serving::Tls(cert()),
+        None,
+    );
+    // The call that finds the connection gone may be answered unavailable
+    // (the fact is held and delivered later); every one after it is applied.
+    let _ = sink.deliver(CommandBook::default(), None, BUDGET);
+    for _ in 0..3 {
+        assert_eq!(
+            sink.deliver(CommandBook::default(), None, BUDGET),
+            Delivery::Applied
+        );
+    }
+    assert_eq!(
+        second.accepted.load(std::sync::atomic::Ordering::SeqCst),
+        1,
+        "one re-dial, shared by every later delivery"
     );
 }
 

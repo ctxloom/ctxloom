@@ -68,6 +68,8 @@ impl HookDaemons {
             v1::client::Kind::Hook,
             &self.stamp,
         ))
+        // A hook's every call rides the process's one channel.
+        .sharing()
     }
 
     fn found(&self, wait: Duration) -> Option<run_ports::Discovery> {
@@ -147,11 +149,7 @@ impl DaemonHookLibrary {
             crate::daemon::caller_of(wiring.env(), v1::client::Kind::Hook, &self.stamp),
         );
         let within = self.until.saturating_duration_since(Instant::now());
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .ok()?;
-        runtime
+        hook_line::HookLine::process()
             .block_on(async { tokio::time::timeout(within, read(&client)).await })
             .ok()
             .flatten()

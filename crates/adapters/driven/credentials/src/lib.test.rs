@@ -1,4 +1,4 @@
-//! The OS-entropy token source. RED (S5): a stub.
+//! The OS-entropy token source.
 
 use std::collections::BTreeSet;
 
@@ -6,8 +6,8 @@ use run_ports::TokenSource;
 
 use crate::OsTokenSource;
 
-// NEW-DESIGN (plan 5.3: "the application mints a 256-bit token per run"):
-// a thousand mints are a thousand distinct tokens, none all-zero.
+/// Every minted run token is 256 random bits, never all-zero and never repeated, so one run's
+/// token cannot be guessed or collide with another's.
 #[test]
 fn every_mint_is_a_distinct_nonzero_token() {
     let source = OsTokenSource;
@@ -19,7 +19,7 @@ fn every_mint_is_a_distinct_nonzero_token() {
     }
 }
 
-// NEW-DESIGN: a minted token survives the 0600 file's text round trip.
+/// A token written as text to its 0600 file reads back as the same token.
 #[test]
 fn a_minted_token_round_trips_through_its_text() {
     let token = OsTokenSource.mint();

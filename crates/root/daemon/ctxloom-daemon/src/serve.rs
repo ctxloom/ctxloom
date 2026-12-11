@@ -1025,7 +1025,7 @@ async fn start(
     );
     // Before anything is served, so no session of this daemon starts
     // meanwhile: each split project's directories moved to its one id.
-    move_split_projects(fs, home, env, kept, &api, say).await;
+    move_split_projects(fs, home, env, (core, kept), &api, say).await;
     let calls = served(
         api,
         (fs, files, trash_clock(env)?),
@@ -1098,7 +1098,7 @@ async fn move_split_projects<E: run_ports::Edge + 'static>(
     fs: &Arc<dyn Fs>,
     home: &Path,
     env: &Arc<process_env::EnvSnapshot>,
-    kept: &Projectors,
+    (core, kept): (&InProcessCore<SqliteStore>, &Projectors),
     api: &daemon_api::Api<E>,
     say: &Say,
 ) {
@@ -1106,6 +1106,18 @@ async fn move_split_projects<E: run_ports::Edge + 'static>(
     let Some(index) = &kept.index else {
         return;
     };
+    // A fresh daemon's index is empty until its start-up catches it up,
+    // which comes after this: asked now it would name no project, and the
+    // move would move nothing and say nothing.
+    if let Err(failed) = session_index::SessionIndex::caught_up(index.clone())
+        .step(core.store(), core.catalog())
+        .await
+    {
+        return said(
+            say,
+            &format!("no project moved: the session index's catch-up: {failed:?}"),
+        );
+    }
     let projects: Vec<Split> = index
         .index()
         .projects()

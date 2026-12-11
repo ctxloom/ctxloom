@@ -2086,3 +2086,76 @@ fn a_daemon_start_moves_split_projects_before_it_serves() {
         "{lines:?}"
     );
 }
+
+// A project the store already names apart from its id is moved to its
+// harp at a daemon's start: the move reads the projects from the session
+// index, so the index must hold the store's log by then. A fresh daemon's
+// index is empty until its start-up catches it up, and a move made over an
+// empty index moves nothing and says nothing.
+#[test]
+fn a_daemon_start_moves_a_project_the_store_already_names_apart_from_its_id() {
+    use ctxloom_compose::fixtures::World;
+    use ports::ProjectIdentity;
+    let world = World::new("move-at-start");
+    let wiring = world.wiring();
+    let seed = crate::seed::Seed {
+        harp: "jolly-mute-magma".to_string(),
+        lock_free: true,
+        ..crate::seed::Seed::default()
+    };
+    crate::store_tests::Harness(&wiring)
+        .seed_session(&seed)
+        .unwrap();
+    let uid = ctxloom_compose::registry(wiring.fs(), wiring.environment(), harp_names::HarpNames)
+        .for_read(None)
+        .ok()
+        .flatten()
+        .map(|known| known.id)
+        .expect("the seed registered its project");
+    let home = wiring.home().to_path_buf();
+    let (_, harp) = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(crate::store_tests::Harness(&wiring).named(None))
+        .expect("the seeded project is named");
+    assert_ne!(uid, harp, "the seeded project is named apart from its id");
+    assert!(fixtures::exists(home.join("projects").join(&uid)));
+
+    let temp = world.dir().join("tmp");
+    fixtures::mkdirs(&temp);
+    let elsewhere = world.dir().join("elsewhere");
+    fixtures::mkdirs(&elsewhere);
+    let place = super::Place {
+        stamp: "v0.0.0-test".to_string(),
+        home: home.clone(),
+        instance_lock: world.dir().join("instance.lock"),
+        temp,
+        os: std::env::consts::OS.to_string(),
+        user_home: None,
+        engines: Vec::new(),
+        env: Arc::new(process_env::EnvSnapshot::of([(
+            "HOME",
+            elsewhere.display().to_string().as_str(),
+        )])),
+    };
+    let pace = super::Pace {
+        idle: Duration::from_millis(300),
+        poll: Duration::from_millis(20),
+        hand_over: Duration::from_secs(1),
+    };
+    let lines: Arc<Mutex<Vec<String>>> = Arc::default();
+    let log = Arc::clone(&lines);
+    let say: Box<dyn FnMut(&str) + Send> =
+        Box::new(move |line: &str| log.lock().unwrap().push(line.to_string()));
+    super::serve(fixtures::fs(), place, pace, say).expect("served to its idle end");
+    let lines = lines.lock().unwrap();
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.starts_with(&format!("project {uid} moved to its one id {harp}"))),
+        "{lines:?}"
+    );
+    assert!(fixtures::exists(home.join("projects").join(&harp)));
+    assert!(!fixtures::exists(home.join("projects").join(&uid)));
+}

@@ -54,6 +54,7 @@ fn observes_nothing(event: &HookEvent) -> bool {
     )
 }
 
+/// Each opencode bus event name maps to its unified hook event, and an unknown name passes through unchanged.
 #[test]
 fn test_each_native_name_maps_to_its_unified_event() {
     let codec = Codec;
@@ -68,9 +69,7 @@ fn test_each_native_name_maps_to_its_unified_event() {
     }
 }
 
-// P1: the prompt is `chat.message`; its id is `output.message.id` (under `run`
-// `input.messageID` is undefined), its text the parts that are text and not
-// synthetic (ctxloom's own injected context is synthetic), joined by lines.
+/// `chat.message` is the turn's prompt: its id is the user message id, its text the non-synthetic text parts, so ctxloom's injected context is not mistaken for the prompt.
 #[test]
 fn test_a_chat_message_is_the_prompt_by_its_user_message_id() {
     let event = decode("chat.message", fixture("chat_message"));
@@ -80,6 +79,7 @@ fn test_a_chat_message_is_the_prompt_by_its_user_message_id() {
     assert_eq!(event.native_session, SESSION);
 }
 
+/// Several text parts of a prompt are joined by newlines with ignored parts dropped, and a prompt with only synthetic text observes nothing.
 #[test]
 fn test_a_prompts_text_parts_are_joined_by_lines_and_an_empty_one_is_no_prompt() {
     let two = r#"{"type":"chat.message","properties":{"sessionID":"ses_1","message":{"id":"msg_1"},"parts":[{"type":"text","text":"one"},{"type":"text","text":"ignored","ignored":true},{"type":"text","text":"two"}]},"ctxloom":{}}"#;
@@ -88,9 +88,7 @@ fn test_a_prompts_text_parts_are_joined_by_lines_and_an_empty_one_is_no_prompt()
     assert!(observes_nothing(&decode("chat.message", none)));
 }
 
-// P1: a text part's last update has `time.end`; it is one text, whole: its own
-// id the message, the step message its turn, the prompt the plugin's map of
-// the step message's parent.
+/// A text part's last update (the one with an end time) is one whole message of its prompt, final, with the step message as its turn.
 #[test]
 fn test_a_finished_text_part_is_one_whole_text_of_its_prompt() {
     let event = decode("message.part.updated", fixture("text_part_end"));
@@ -110,8 +108,7 @@ fn test_a_finished_text_part_is_one_whole_text_of_its_prompt() {
     );
 }
 
-// An unfinished text part, a reasoning part (ruling 10: no thinking) and a
-// synthetic or ignored text part hold nothing.
+/// An unfinished text part, a reasoning part and a synthetic or ignored text part produce no message, so thinking and injected text are never displayed.
 #[test]
 fn test_an_open_text_a_reasoning_part_and_a_synthetic_text_hold_nothing() {
     for name in ["text_part_open", "reasoning_part_end"] {
@@ -131,9 +128,7 @@ fn test_an_open_text_a_reasoning_part_and_a_synthetic_text_hold_nothing() {
     }
 }
 
-// P2: a tool part that completed is one call: the part id (stable across its
-// states, unlike the provider's callID) its id, its input compact JSON, its
-// output the response, and its status.
+/// A completed tool part is one call keyed by the stable part id, with compact JSON input, the output as response, the status and the summary, result and exit as engine data.
 #[test]
 fn test_a_completed_tool_part_is_one_call_with_its_status() {
     let event = decode("message.part.updated", fixture("tool_completed"));
@@ -158,7 +153,7 @@ fn test_a_completed_tool_part_is_one_call_with_its_status() {
     );
 }
 
-// P3: a denied tool ends in `error`, its text the response.
+/// A tool part that ended in error (for example a denied tool) is one call with error status whose response is the error text.
 #[test]
 fn test_a_failed_tool_part_is_one_call_whose_response_is_its_error() {
     let event = decode("message.part.updated", fixture("tool_error"));
@@ -186,9 +181,7 @@ fn test_a_failed_tool_part_is_one_call_whose_response_is_its_error() {
     );
 }
 
-// Owner 2026-11-30: a tool part that is running is the START of its call: the
-// part id its call's id (the completed part carries the same), the tool, and the
-// summary of its input; no input, no result.
+/// A running tool part is the start of its call, sharing the call id the completed part later carries, with only the input summary and no result.
 #[test]
 fn test_a_tool_part_still_running_is_the_start_of_its_call() {
     let event = decode("message.part.updated", fixture("tool_running"));
@@ -205,6 +198,7 @@ fn test_a_tool_part_still_running_is_the_start_of_its_call() {
     assert_eq!(ended.tool_calls[0].tool_use_id, event.tool_use_id);
 }
 
+/// A tool part that is still pending is not yet a call and observes nothing.
 #[test]
 fn test_a_tool_part_still_pending_holds_nothing() {
     let payload = fixture("tool_running").replace(r#""status":"running""#, r#""status":"pending""#);
@@ -212,8 +206,7 @@ fn test_a_tool_part_still_pending_holds_nothing() {
     assert!(observes_nothing(&event), "{event:?}");
 }
 
-// P1: the turn ends at the assistant message that finished (`stop`) and was
-// completed, for its parent, the prompt; an aborted one (an error) ends it too.
+/// A completed assistant message that finished with `stop`, or an aborted one, ends the turn of its parent prompt.
 #[test]
 fn test_a_completed_final_assistant_message_ends_its_prompts_turn() {
     let event = decode("message.updated", fixture("assistant_completed"));
@@ -225,8 +218,7 @@ fn test_a_completed_final_assistant_message_ends_its_prompts_turn() {
     assert_eq!(aborted.prompt_id, "msg_1c3a1fe00001Il7uB4xYs8AvTg");
 }
 
-// P1, P2, P5: `finish:"stop"` first comes without `time.completed`; a step that
-// called tools is not the turn's end; a compaction's summary is not a turn.
+/// An assistant message not yet completed, one that finished on tool calls, or a compaction summary does not end a turn.
 #[test]
 fn test_an_open_a_tool_step_and_a_summary_message_end_no_turn() {
     for name in ["assistant_open", "tool_steps_completed"] {
@@ -237,9 +229,7 @@ fn test_an_open_a_tool_step_and_a_summary_message_end_no_turn() {
     assert_ne!(summary.event, "turn_end");
 }
 
-// P3: a turn whose tools were all refused ends with `finish:"tool-calls"` and
-// then idles: `session.idle` ends the turn the plugin last saw prompted (a
-// second end of a turn already ended is the same fact, a DUPLICATE).
+/// `session.idle` ends the turn of the last prompt the plugin saw, which covers turns whose tools were all refused; with no prompt seen it observes nothing.
 #[test]
 fn test_an_idle_session_ends_its_last_prompts_turn() {
     let event = decode("session.idle", fixture("session_idle"));
@@ -250,10 +240,7 @@ fn test_an_idle_session_ends_its_last_prompts_turn() {
     assert!(observes_nothing(&decode("session.idle", unprompted)));
 }
 
-// P5: `/compact` makes a user message with a compaction part (`auto` the
-// trigger), then an assistant message with `summary:true`: the compaction's
-// before and after, both of the compaction message, the summary as text the
-// capture keeps only the size and digest of.
+/// A compaction part is the before event (trigger manual or auto) and the later summary message is the after event carrying the summary, both keyed by the compaction message.
 #[test]
 fn test_a_compaction_is_its_part_before_and_its_summary_after() {
     let before = decode("message.part.updated", fixture("compaction_part"));
@@ -273,8 +260,7 @@ fn test_a_compaction_is_its_part_before_and_its_summary_after() {
     );
 }
 
-// The plugin forwards opencode's bus; anything it has no mapping for, and a
-// payload with no type, holds nothing. A payload that is not JSON is refused.
+/// Payloads the plugin forwards that have no mapping or no type observe nothing, while text that is not JSON is a decode error.
 #[test]
 fn test_an_unmapped_or_untyped_payload_holds_nothing_and_garbage_is_refused() {
     for payload in [
@@ -290,8 +276,7 @@ fn test_an_unmapped_or_untyped_payload_holds_nothing_and_garbage_is_refused() {
     assert!(Codec.decode("turn_end", "not json").is_err());
 }
 
-// The plugin reads no answer: the hook answers an empty object, and anything
-// it would have to carry (a block, context, a notice) is refused as unsupported.
+/// The plugin reads no answer, so the hook replies `{}` and refuses to carry a block, context or notice it could not deliver.
 #[test]
 fn test_the_answer_is_an_empty_object_and_nothing_more_can_be_carried() {
     assert_eq!(
@@ -320,14 +305,14 @@ fn test_the_answer_is_an_empty_object_and_nothing_more_can_be_carried() {
     assert_eq!(Codec.invoked_skills("{}"), Vec::<String>::new());
 }
 
-// An event of no mapped kind keeps its own type as its event, verbatim.
+/// An event with no mapping keeps its own type as the event name.
 #[test]
 fn test_an_unmapped_event_is_carried_by_its_own_type() {
     let payload = r#"{"type":"permission.asked","properties":{"sessionID":"ses_1"},"ctxloom":{}}"#;
     assert_eq!(decode("message.updated", payload).event, "permission.asked");
 }
 
-// A text part is words only once it has ended AND says something.
+/// A text part counts as words only once it has ended and says something.
 #[test]
 fn test_an_ended_empty_text_and_an_unended_text_hold_nothing() {
     let ended_empty = fixture("text_part_end").replace(r#""text":"ok""#, r#""text":"""#);
@@ -339,8 +324,7 @@ fn test_an_ended_empty_text_and_an_unended_text_hold_nothing() {
     }
 }
 
-// The session is the event's own sessionID, else its info's, part's or
-// message's.
+/// The native session id is read from the event's own `sessionID`, falling back to the nested info, part or message, and the direct one wins.
 #[test]
 fn test_the_session_is_found_where_the_event_keeps_it() {
     let nested = r#"{"type":"message.updated","properties":{"info":{"sessionID":"ses_nested"}},"ctxloom":{}}"#;
@@ -360,9 +344,7 @@ fn tool_event(tool: &str, input: &str) -> HookEvent {
     Codec.decode("message.part.updated", &payload).unwrap()
 }
 
-// The owner's ruling of 2026-11-24: a file tool's call says the path it
-// touched, through the engine extension (`opencode.path`), and nothing else
-// of its input.
+/// A file tool call records only the path it touched as `opencode.path`, never other parts of its input such as file contents.
 #[test]
 fn test_a_file_tools_path_is_the_calls_engine_data() {
     for tool in ["read", "write", "edit"] {
@@ -382,6 +364,7 @@ fn test_a_file_tools_path_is_the_calls_engine_data() {
     }
 }
 
+/// A non-file tool, or a file tool whose input names no path, records no `opencode.path`.
 #[test]
 fn test_a_tool_that_is_no_file_tool_says_no_path() {
     for (tool, input) in [
@@ -402,9 +385,7 @@ fn extra_of(tool: &str, input: &str) -> std::collections::BTreeMap<String, Strin
     tool_event(tool, input).tool_calls[0].extra.clone()
 }
 
-// The owner's ruling of 2026-11-25: each tool says ONE meaningful field of its
-// input as `opencode.summary`, and the first lines of its output as
-// `opencode.result`.
+/// Each known tool summarises its input as one meaningful field (first command line, pattern and path, URL, query or description).
 #[test]
 fn test_each_tools_summary_is_its_one_meaningful_field() {
     for (tool, input, summary) in [
@@ -444,6 +425,7 @@ fn test_each_tools_summary_is_its_one_meaningful_field() {
     }
 }
 
+/// A tool with no meaningful field, or one whose only input is file content, gives no summary and leaks no content.
 #[test]
 fn test_a_tool_with_nothing_meaningful_says_no_summary() {
     for (tool, input) in [
@@ -460,6 +442,7 @@ fn test_a_tool_with_nothing_meaningful_says_no_summary() {
     }
 }
 
+/// A tool result keeps only its first five lines and a bash exit code is kept as `opencode.exit`.
 #[test]
 fn test_a_result_is_five_lines_and_a_bash_exit_is_kept() {
     let payload = fixture("tool_completed").replace(

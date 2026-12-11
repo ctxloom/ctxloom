@@ -8,6 +8,7 @@ fn command(name: &str, description: &str) -> Command {
     }
 }
 
+/// A command with a description is rendered with front matter holding it, and one without is its body alone.
 #[test]
 fn test_a_command_with_a_description_gets_frontmatter() {
     assert_eq!(
@@ -17,6 +18,7 @@ fn test_a_command_with_a_description_gets_frontmatter() {
     assert_eq!(render(&command("a/b", "")), "BODY");
 }
 
+/// A description that YAML would misread (a colon, leading space or hash, a quote, a newline, a leading dash) is quoted and escaped, while plain words stay bare.
 #[test]
 fn test_a_description_that_would_not_read_back_is_quoted() {
     for (text, quoted) in [
@@ -32,6 +34,7 @@ fn test_a_description_that_would_not_read_back_is_quoted() {
     assert_eq!(scalar("plain words"), "plain words");
 }
 
+/// A nested command name such as `team/onboarding` becomes one flat file with dashes under `.claude/commands`.
 #[test]
 fn test_a_nested_name_becomes_one_file_with_dashes() {
     let mut planned = Planned::default();
@@ -43,6 +46,7 @@ fn test_a_nested_name_becomes_one_file_with_dashes() {
     );
 }
 
+/// An empty, rooted, climbing or backslashed command name plans no file and is reported as skipped.
 #[test]
 fn test_a_name_that_climbs_is_skipped_and_said() {
     for bad in ["", "../x", "/abs", "a/../b", "a//b", "a\\b"] {

@@ -77,10 +77,7 @@ fn config_of(prepared: &run_ports::Prepared) -> String {
     format!("{}\n", doc.pretty())
 }
 
-// Owner rulings 135, 137: the agent's permissions document is opencode's
-// config `permission` object, exactly as handed: its words (unchecked) and its
-// order (opencode's last matching rule wins), for a child's turn and the
-// session alike; the document is that one key.
+/// The agent's permissions document becomes opencode's `permission` object exactly as handed, rule order included (the last matching rule wins), for a turn and the session alike, and is the config's only key.
 #[test]
 fn test_the_permissions_document_is_the_configs_permission_object_as_handed() {
     const DOCUMENT: &str = r#"{"edit":"ask","bash":{"*":"ask","git status *":"allow","git push *":"deny"},"webfetch":"deny","mode":"plan"}"#;
@@ -100,9 +97,7 @@ fn test_the_permissions_document_is_the_configs_permission_object_as_handed() {
     }
 }
 
-// Owner T21: opencode.json is written whole at every launch from what the
-// launch is handed, never merged into what the home holds, so an agent's edit
-// of its own config does not survive into its next launch.
+/// `opencode.json` is written whole at every launch from what the launch is handed, never merged into what the home already holds, so an agent's edit to its own config does not survive.
 #[test]
 fn test_the_config_is_regenerated_whatever_the_home_holds() {
     assert!(Opencode::new().merges().is_empty());
@@ -128,13 +123,13 @@ fn test_the_config_is_regenerated_whatever_the_home_holds() {
     );
 }
 
-// No document: the config is empty, so nothing of an earlier run's lingers.
+/// With no permissions document the config is empty, so nothing from an earlier run lingers.
 #[test]
 fn test_with_no_document_the_config_is_empty() {
     assert_eq!(config_of(&prepared(false)), "{}\n");
 }
 
-// A document that is not JSON is refused before anything is written.
+/// A permissions document that is not JSON is refused before anything is written.
 #[test]
 fn test_a_document_that_is_not_json_is_refused() {
     let refused = prepared_with(false, Some("[nope"));
@@ -144,6 +139,7 @@ fn test_a_document_that_is_not_json_is_refused() {
     );
 }
 
+/// A prepared session home holds exactly the context, the plugin, the authored hooks file, the config with ctxloom's server and the npm pre-seed, and carries nothing across from the user's own home.
 #[test]
 fn test_a_session_home_holds_the_context_the_plugin_and_the_preseed_and_nothing_of_the_users() {
     for interactive in [false, true] {
@@ -196,11 +192,7 @@ fn seeded(model: Option<&[u8]>, session_home: run_ports::SessionHome) -> run_por
         .unwrap()
 }
 
-// Owner ruling 167: the session's relocated state directory would leave
-// opencode no recent model of hers, and it would pick one itself; the user's
-// own `model.json` is the home's SEED (written once, by the launcher), exactly
-// as read, where the relocated `XDG_STATE_HOME` finds it, and never a file the
-// home is rewritten with; nothing else of her state crosses.
+/// The user's own `model.json` is seeded once, byte for byte, where the relocated state directory finds it, so opencode keeps her recent model; it is never a file the home is rewritten with.
 #[test]
 fn test_her_model_json_seeds_the_relocated_state_directory_as_read() {
     const HERS: &[u8] =
@@ -219,6 +211,7 @@ fn test_her_model_json_seeds_the_relocated_state_directory_as_read() {
     assert!(home.copy_in.is_empty());
 }
 
+/// When the user has no `model.json` nothing is seeded.
 #[test]
 fn test_with_no_model_json_of_hers_nothing_is_seeded() {
     assert!(seeded(None, run_ports::SessionHome::Session)
@@ -226,8 +219,7 @@ fn test_with_no_model_json_of_hers_nothing_is_seeded() {
         .is_empty());
 }
 
-// Under `session_home: host` opencode's state directory is her own, so there
-// is nothing to seed.
+/// Under `session_home: host` opencode's state directory is the user's own, so nothing is seeded.
 #[test]
 fn test_under_a_host_home_nothing_is_seeded() {
     assert!(seeded(Some(b"{}"), run_ports::SessionHome::Host)
@@ -235,9 +227,7 @@ fn test_under_a_host_home_nothing_is_seeded() {
         .is_empty());
 }
 
-// opencode 1.18.4 keeps it in `<XDG_STATE_HOME, else ~/.local/state>/opencode`
-// on every platform (xdg-basedir, no platform branch); a variable that is not
-// an absolute path is not taken, as the login's directory is not.
+/// `model.json` is found under `XDG_STATE_HOME` or `~/.local/state` on every platform, and a variable that is not an absolute path is ignored.
 #[test]
 fn test_her_model_json_is_where_opencode_keeps_it() {
     assert_eq!(
@@ -296,9 +286,7 @@ fn hers(text: &str) -> run_ports::UserSettings {
     }
 }
 
-// Owner ruling 169, by analogy with claude's: the session home's
-// `opencode.json` starts from her own global config, its `permission`
-// replaced whole by the agent's document (none: none of hers either).
+/// The session `opencode.json` starts from the user's global config with its `permission` replaced whole by the agent's document, or removed when the agent has none.
 #[test]
 fn test_her_global_config_is_the_session_configs_base() {
     let user = hers(r#"{"model":"anthropic/claude","permission":{"bash":"allow"},"theme":"x"}"#);
@@ -320,8 +308,7 @@ fn test_her_global_config_is_the_session_configs_base() {
     );
 }
 
-// A config of hers that is not a JSON object (or did not read) is left out and
-// named; none of hers is a start from `{}`.
+/// A user config that is not a JSON object or could not be read is left out and reported by path, while a missing one starts from `{}` silently.
 #[test]
 fn test_a_config_of_hers_that_is_no_object_is_left_out_and_named() {
     let unread = run_ports::UserSettings {
@@ -344,8 +331,7 @@ fn test_a_config_of_hers_that_is_no_object_is_left_out_and_named() {
     assert!(missing.left_out.is_empty());
 }
 
-// Under `session_home: host` opencode reads her own config dirs itself: the
-// session home's config stays the agent's document alone, and nothing is said.
+/// Under `session_home: host` opencode reads the user's own config dirs itself, so the session config holds the agent's document alone and nothing is reported.
 #[test]
 fn test_under_a_host_home_her_config_is_not_copied() {
     for user in [hers(r#"{"theme":"MARK"}"#), hers("[1]")] {
@@ -362,10 +348,7 @@ fn test_under_a_host_home_her_config_is_not_copied() {
     }
 }
 
-// opencode 1.18.4's global config is `opencode.json` of
-// `<XDG_CONFIG_HOME, else ~/.config>/opencode` on every platform (xdg-basedir,
-// no platform branch, as its state directory); a variable that is not an
-// absolute path is not taken.
+/// The global config is `opencode.json` under `XDG_CONFIG_HOME` or `~/.config` on every platform, and a non-absolute variable is ignored.
 #[test]
 fn test_her_global_config_is_where_opencode_reads_it() {
     assert_eq!(
@@ -392,9 +375,7 @@ fn test_her_global_config_is_where_opencode_reads_it() {
     assert_eq!(user_config_file(Some(""), None, "linux"), None);
 }
 
-// The probe: opencode installs `@opencode-ai/plugin` into a config directory
-// unless it has a node_modules/ and a lock naming the package (the version is
-// not compared).
+/// The pre-seeded lock names `@opencode-ai/plugin`, which stops opencode from trying to install it into a config dir.
 #[test]
 fn test_the_preseed_lock_names_the_plugin_package_as_installed() {
     let lock = Json::parse(PRESEED_LOCK).unwrap();
@@ -410,6 +391,7 @@ fn test_the_preseed_lock_names_the_plugin_package_as_installed() {
     );
 }
 
+/// The plugin imports only node builtins (so it runs under node and Bun) and calls `ctxloom hook opencode execute`.
 #[test]
 fn test_the_plugin_imports_node_builtins_alone_and_runs_the_hook_verb() {
     let imports: Vec<&str> = PLUGIN
@@ -552,8 +534,7 @@ fn delivered(dir: &Rooted, n: usize) -> (String, String, String) {
     )
 }
 
-// Needs node on PATH (opencode runs its plugins under Bun; the plugin uses
-// node's builtins alone, which both have).
+/// Run under node, the plugin forwards each recordable event once, in order and without opencode's HOME, resolves each part's prompt id, and finishes every delivery before dispose returns.
 #[test]
 fn test_the_plugin_forwards_each_event_that_records_once_in_order_and_drains_on_dispose() {
     if !runs_scripts() {
@@ -632,8 +613,7 @@ fn test_the_plugin_forwards_each_event_that_records_once_in_order_and_drains_on_
     let _ = Path::new(HOME);
 }
 
-// Owner ruling 163: the plugin runs the running binary by its file name; the
-// rest of it is the plugin as written.
+/// The plugin runs the program the engine was told to call, written as a safely escaped JavaScript string, and the default name yields the plugin as authored.
 #[test]
 fn test_a_home_prepared_by_an_opencode_calling_another_program_runs_that_program() {
     let home = Opencode::calling("ctxloom-other")
@@ -676,8 +656,7 @@ fn test_a_home_prepared_by_an_opencode_calling_another_program_runs_that_program
     );
 }
 
-// Needs node on PATH. The plugin for another program spawns THAT program, as
-// it finds it on its PATH.
+/// Run under node, a plugin made for another program name spawns that program from its PATH.
 #[test]
 fn test_the_plugin_for_another_program_spawns_that_program() {
     if !runs_scripts() {
@@ -721,7 +700,7 @@ fn test_the_plugin_for_another_program_spawns_that_program() {
     assert_eq!(args, "hook opencode execute chat.message");
 }
 
-// On Windows an XDG_STATE_HOME with a drive is absolute, and moves it.
+/// On Windows an `XDG_STATE_HOME` with a drive letter counts as absolute and moves the model file, while a rooted path without a drive does not.
 #[test]
 fn test_on_windows_a_state_home_with_a_drive_is_where_it_is() {
     assert_eq!(
@@ -736,8 +715,7 @@ fn test_on_windows_a_state_home_with_a_drive_is_where_it_is() {
 
 // ------------------------------------------------- the authored hooks
 
-// Owner ruling 2026-11-12: the authored hooks ride the launch, as the
-// plugin reads them in the session home.
+/// The authored hooks launched with the session are written into the session home in the file the plugin reads.
 #[test]
 fn test_a_session_home_holds_the_authored_hooks_the_plugin_runs() {
     let mut hooks = std::collections::BTreeMap::new();
@@ -795,10 +773,7 @@ await at.dispose()
 console.log(said.join("\n"))
 "#;
 
-// Needs node on PATH. Each authored hook runs on its trigger with the call
-// on stdin, a narrowed one only for its tools; a pre-tool hook that exits 2
-// blocks the call, saying why; the turn's end runs its hooks after the
-// prompt, and dispose waits for them.
+/// Run under node, each authored hook runs on its trigger with the call on stdin, a tool-narrowed hook only for its tools, a pre-tool hook exiting 2 blocks the call with its reason, and the turn-end hook runs before dispose returns.
 #[test]
 fn test_the_plugin_runs_the_authored_hooks_on_their_triggers() {
     if !runs_scripts() {

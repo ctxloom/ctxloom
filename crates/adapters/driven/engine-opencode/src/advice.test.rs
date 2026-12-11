@@ -12,8 +12,7 @@ fn planned(agent: &str, model: &str) -> Planned {
     }
 }
 
-// Ruling 168: an opencode agent with no model is told opencode chooses its
-// own, by its name, the key to set and the command that sets it.
+/// An agent with no model set is told opencode will choose its own, naming the agent so the notice can show the key to set and the command that sets it.
 #[test]
 fn test_an_agent_without_a_model_is_told_opencode_chooses_its_own() {
     let said = Opencode::new().advise(&planned("dev", ""));
@@ -31,6 +30,7 @@ fn test_an_agent_without_a_model_is_told_opencode_chooses_its_own() {
     );
 }
 
+/// An agent that already names a model gets no notice.
 #[test]
 fn test_an_agent_with_a_model_is_told_nothing() {
     assert!(Opencode::new()
@@ -38,12 +38,13 @@ fn test_an_agent_with_a_model_is_told_nothing() {
         .is_empty());
 }
 
-// With no agent there is no `agents.<agent>` key to name.
+/// With no agent there is no `agents.<agent>` key to name, so no notice is given.
 #[test]
 fn test_a_run_with_no_agent_is_told_nothing() {
     assert!(Opencode::new().advise(&planned("", "")).is_empty());
 }
 
+/// Every notice has a catalog message and a fix line that use only the args the notice carries, and the no-model fix names the key and command to run.
 #[test]
 fn test_every_notice_has_a_message_using_exactly_its_args_and_a_fix() {
     let (name, catalog) = EN_US;
@@ -74,8 +75,7 @@ fn test_every_notice_has_a_message_using_exactly_its_args_and_a_fix() {
     assert_eq!(notice.code(), "engine-opencode-no-model");
 }
 
-// A notice displays as its code and args, as every diagnostic does (never
-// English: the catalog renders the words).
+/// A notice displays as its code and args and never as English, since the catalog renders the words.
 #[test]
 fn test_a_notice_displays_as_its_code_and_args() {
     let notice = OpencodeNotice::NoModel {
@@ -84,7 +84,7 @@ fn test_a_notice_displays_as_its_code_and_args() {
     assert_eq!(notice.to_string(), "engine-opencode-no-model agent=dev");
 }
 
-// The catalog test covers every notice only if the samples hold one of each.
+/// The catalog test covers every notice only if the sample list holds one of each.
 #[test]
 fn test_the_samples_hold_every_notice() {
     let codes: Vec<String> = diagnostic_samples()

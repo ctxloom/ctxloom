@@ -80,6 +80,7 @@ fn end_turn(key: u64) -> Heard {
     }
 }
 
+/// A new conversation initializes the agent, makes a session, sets its model, and only then reports started and asks the prompt that arrived early.
 #[test]
 fn an_opening_initializes_makes_a_session_and_sets_its_model() {
     let (mut conversation, acts) = Conversation::new(opening("opencode/big-pickle", None));
@@ -121,6 +122,7 @@ fn an_opening_initializes_makes_a_session_and_sets_its_model() {
     );
 }
 
+/// A resumed child loads its old session and discards the history replayed during the load, so only fresh text becomes the answer.
 #[test]
 fn a_resumed_child_loads_its_session_and_ignores_the_replay() {
     let (mut conversation, _) = Conversation::new(opening("", Some("ses_old")));
@@ -151,6 +153,7 @@ fn a_resumed_child_loads_its_session_and_ignores_the_replay() {
     );
 }
 
+/// When the opening fails (for example an unknown model) the input is closed, later messages are refused, and the exit detail carries the failure.
 #[test]
 fn an_opening_that_fails_ends_the_input_and_the_exit_says_why() {
     let (mut conversation, _) = Conversation::new(opening("nope/model", None));
@@ -177,6 +180,7 @@ fn an_opening_that_fails_ends_the_input_and_the_exit_says_why() {
     );
 }
 
+/// When the child wrote stderr, that text, not the opening failure, is the exit detail.
 #[test]
 fn stderr_is_the_exit_detail_over_the_failure() {
     let (mut conversation, _) = Conversation::new(opening("", None));
@@ -194,6 +198,7 @@ fn stderr_is_the_exit_detail_over_the_failure() {
     );
 }
 
+/// A turn's answer is the text of its last agent message only, and the next turn starts with none of the previous turn's text.
 #[test]
 fn the_answer_is_the_turns_last_agent_message() {
     let mut conversation = opened();
@@ -224,6 +229,7 @@ fn the_answer_is_the_turns_last_agent_message() {
     );
 }
 
+/// A wake sent while a turn runs is held and asked as its own prompt once the running turn replies.
 #[test]
 fn a_wake_mid_turn_is_held_and_asked_when_the_turn_replies() {
     let mut conversation = opened();
@@ -246,9 +252,7 @@ fn a_wake_mid_turn_is_held_and_asked_when_the_turn_replies() {
     );
 }
 
-// Rule 6, R2 (owner rulings 2026-12-04): a feed resent after a partial one
-// puts a message of an id the conversation already took nowhere: the agent's
-// LLM is not fed it twice.
+/// A resent message id is dropped whatever its delivery, so the agent's LLM is never fed the same message twice, while a new id is still taken.
 #[test]
 fn a_message_id_the_conversation_already_took_is_dropped() {
     let mut conversation = opened();
@@ -275,8 +279,7 @@ fn a_message_id_the_conversation_already_took_is_dropped() {
     );
 }
 
-// opencode has no way to end a turn without killing its work: an urgent is
-// refused, never weakened to another delivery.
+/// opencode cannot end a turn without killing its work, so an urgent delivery is refused instead of weakened, and later messages work normally.
 #[test]
 fn an_urgent_is_refused_and_nothing_is_asked() {
     let mut conversation = opened();
@@ -292,8 +295,7 @@ fn an_urgent_is_refused_and_nothing_is_asked() {
     );
 }
 
-// The spike: a prompt sent mid-turn JOINS the turn in flight, and both
-// prompts reply `end_turn` with the joined turn's answer.
+/// A steer sent mid-turn is asked at once and joins the turn in flight; each prompt then reports its own messages' end and the held wake follows.
 #[test]
 fn a_steer_mid_turn_joins_it_and_each_prompt_ends_its_own_messages() {
     let mut conversation = opened();
@@ -323,6 +325,7 @@ fn a_steer_mid_turn_joins_it_and_each_prompt_ends_its_own_messages() {
     );
 }
 
+/// An interrupt cancels the running turn once, queues interrupting messages ahead of held ones, and asks them in order as each cancel lands.
 #[test]
 fn an_interrupt_cancels_and_is_held_first_and_asked_when_the_cancel_lands() {
     let mut conversation = opened();
@@ -376,7 +379,7 @@ fn an_interrupt_cancels_and_is_held_first_and_asked_when_the_cancel_lands() {
     assert!(conversation.interrupt().unwrap().0);
 }
 
-// A steer sent after a cancel was asked (a close or a stop) waits for it.
+/// A steer sent after a cancel was asked waits for the cancel instead of joining the dying turn.
 #[test]
 fn a_steer_after_a_hard_stop_is_held_first_and_asked_when_the_cancel_lands() {
     let mut conversation = opened();
@@ -392,6 +395,7 @@ fn a_steer_after_a_hard_stop_is_held_first_and_asked_when_the_cancel_lands() {
     );
 }
 
+/// If the turn ends before the cancel takes effect, the interrupt is reported as not accepted.
 #[test]
 fn a_cancel_the_turn_outran_is_said_refused() {
     let mut conversation = opened();
@@ -408,6 +412,7 @@ fn a_cancel_the_turn_outran_is_said_refused() {
     );
 }
 
+/// Interrupting an idle or still-opening conversation asks for nothing and reports nothing to cancel.
 #[test]
 fn an_interrupt_with_no_turn_asks_nothing() {
     let mut conversation = opened();
@@ -416,6 +421,7 @@ fn an_interrupt_with_no_turn_asks_nothing() {
     assert_eq!(opening.interrupt().unwrap(), (false, Vec::new()));
 }
 
+/// A clear makes a new session; messages sent meanwhile wait for it, the steer first, and run on the new session id.
 #[test]
 fn a_clear_makes_a_new_session_and_is_the_rotation() {
     let mut conversation = opened();
@@ -459,6 +465,7 @@ fn a_clear_makes_a_new_session_and_is_the_rotation() {
     );
 }
 
+/// A clear during a turn waits for the turn to end, then makes a new session and sets the model again before reporting cleared.
 #[test]
 fn a_clear_mid_turn_waits_and_resets_the_model() {
     let (mut conversation, _) = Conversation::new(opening("m/x", None));
@@ -493,6 +500,7 @@ fn a_clear_mid_turn_waits_and_resets_the_model() {
     );
 }
 
+/// A turn that stops on max tokens, max turn requests or a refusal, or errs, fails as an engine error naming why.
 #[test]
 fn a_turn_that_stops_short_or_errs_fails() {
     let mut conversation = opened();
@@ -554,6 +562,7 @@ fn a_turn_that_stops_short_or_errs_fails() {
     );
 }
 
+/// An answer when no turn is in flight is ignored, and stray words are not kept for the next turn.
 #[test]
 fn an_answer_when_idle_is_nothing() {
     let mut conversation = opened();
@@ -569,6 +578,7 @@ fn an_answer_when_idle_is_nothing() {
     );
 }
 
+/// Ending cancels the running turn, closes the input and names the messages that were still held; afterwards every feed call is refused as closed.
 #[test]
 fn an_end_cancels_the_turn_closes_the_input_and_names_what_was_held() {
     let mut conversation = opened();
@@ -611,6 +621,7 @@ fn an_end_cancels_the_turn_closes_the_input_and_names_what_was_held() {
     assert!(conversation.release().is_empty());
 }
 
+/// Ending an idle conversation just closes the input.
 #[test]
 fn an_idle_end_only_closes_the_input() {
     let mut conversation = opened();
@@ -620,6 +631,7 @@ fn an_idle_end_only_closes_the_input() {
     );
 }
 
+/// Releasing closes the input exactly once and refuses later messages.
 #[test]
 fn a_release_closes_the_input_once() {
     let mut conversation = opened();
@@ -631,6 +643,7 @@ fn a_release_closes_the_input_once() {
     );
 }
 
+/// If the child exits mid-turn, every prompt in flight is reported cut with the stderr text, then the exit, and later messages are refused.
 #[test]
 fn an_exit_mid_turn_fails_every_prompt_in_flight() {
     let mut conversation = opened();

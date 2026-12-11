@@ -19,6 +19,7 @@ fn output(stdout: &str, code: i32) -> TurnOutput {
     }
 }
 
+/// A finished `opencode run` turn is answered with the final step's text and carries the native session id.
 #[test]
 fn test_a_turn_that_finished_answers_its_final_steps_text_and_its_session() {
     assert_eq!(
@@ -30,8 +31,7 @@ fn test_a_turn_that_finished_answers_its_final_steps_text_and_its_session() {
     );
 }
 
-// A step that called tools is not the turn's end: the reply is the final
-// step's.
+/// A step that called tools is not the turn's end, so the reply is the text of the final step and not an earlier preamble.
 #[test]
 fn test_a_turn_with_tool_steps_answers_the_text_of_its_last_step() {
     let with_preamble = include_str!("fixtures/run_tool.jsonl").replacen(
@@ -49,8 +49,7 @@ fn test_a_turn_with_tool_steps_answers_the_text_of_its_last_step() {
     );
 }
 
-// The probe's P3: a turn whose tool was refused ends after the step that
-// called it, with no final step; that is the turn's end, not a death.
+/// A turn whose tool was refused ends after the step that called it with no final step; that is the turn's end with an empty answer, not a death.
 #[test]
 fn test_a_turn_a_refused_tool_ended_is_answered() {
     assert_eq!(
@@ -62,6 +61,7 @@ fn test_a_turn_a_refused_tool_ended_is_answered() {
     );
 }
 
+/// An error event is classed by its name and HTTP status: 401/403 and auth errors are a refused credential, 429 is rate limiting, anything else is an engine error, and the detail names the error and message.
 #[test]
 fn test_an_error_is_classed_by_its_kind_and_status() {
     let class = |stdout: &str| match read_turn(&output(stdout, 1)) {
@@ -109,6 +109,7 @@ fn test_an_error_is_classed_by_its_kind_and_status() {
     assert_eq!(detail, "UnknownError: said");
 }
 
+/// A stream that stops before a final step, a non-zero exit with no output, or a non-zero exit after the final step each fail as an engine error with a detail saying which.
 #[test]
 fn test_a_turn_with_no_final_step_or_a_bad_exit_failed() {
     let half = include_str!("fixtures/run_tool.jsonl")
@@ -133,6 +134,7 @@ fn test_a_turn_with_no_final_step_or_a_bad_exit_failed() {
     );
 }
 
+/// A turn that timed out or was ended by a signal fails as interrupted, naming the signal.
 #[test]
 fn test_a_killed_turn_was_interrupted() {
     let mut timed = output(include_str!("fixtures/run_simple.jsonl"), 0);
@@ -156,8 +158,7 @@ fn test_a_killed_turn_was_interrupted() {
     assert_eq!(detail, "the turn was ended by signal 9");
 }
 
-// A failure's stderr is cut at 400 bytes, back to a character boundary: a
-// two-byte character across the cut is left out whole.
+/// A failure's stderr is cut at 400 bytes back to a character boundary, so a multi-byte character across the cut is dropped whole instead of split.
 #[test]
 fn test_stderr_is_cut_at_a_character_boundary() {
     let mut out = output("", 3);

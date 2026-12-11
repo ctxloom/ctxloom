@@ -6,6 +6,7 @@ fn paths(planned: &Planned) -> Vec<&str> {
     planned.claims.iter().map(Claim::path).collect()
 }
 
+/// Each surface kind lands in its own mock file path, with command bodies written verbatim and the statusline flag carried in the settings document.
 #[test]
 fn test_mock_carries_every_kind_in_its_own_files() {
     let mock = Mock::standard();
@@ -54,6 +55,7 @@ fn test_mock_carries_every_kind_in_its_own_files() {
     assert_eq!(doc.get("statusline"), Some(&Json::Bool(true)));
 }
 
+/// With no MCP server configured the registry file is still written, as an empty `mcpServers` object, so a stale registry is always overwritten.
 #[test]
 fn test_mock_writes_its_mcp_registry_even_with_no_server() {
     let planned = Mock::standard()
@@ -68,6 +70,7 @@ fn test_mock_writes_its_mcp_registry_even_with_no_server() {
     );
 }
 
+/// The home-keyed mock accepts only the context kind and plans no claims for any other kind.
 #[test]
 fn test_the_home_keyed_variant_carries_the_context_and_nothing_else() {
     let mock = Mock::home_keyed();
@@ -89,6 +92,7 @@ fn test_the_home_keyed_variant_carries_the_context_and_nothing_else() {
     }
 }
 
+/// A command or skill name that would escape its directory (`../x`, `/abs`) produces no claim and is reported as skipped rather than written.
 #[test]
 fn test_a_name_that_climbs_is_skipped_and_said() {
     let inputs = Inputs {
@@ -109,6 +113,7 @@ fn test_a_name_that_climbs_is_skipped_and_said() {
     }
 }
 
+/// The hook file is keyed by event, and a ctxloom callback hook is rewritten to the `execute` form with no leftover `--engine` argument.
 #[test]
 fn test_hooks_are_written_by_event_and_a_callback_executes_it() {
     let mut hooks = Hooks::new();
@@ -177,6 +182,7 @@ impl SurfaceStore for Files {
     }
 }
 
+/// Wiring detection reports nothing for an empty tree and reports each of settings, hooks, statusline and MCP registry once their files exist.
 #[test]
 fn test_the_wiring_is_read_off_the_mock_files() {
     let mock = Mock::standard();
@@ -209,6 +215,7 @@ fn test_the_wiring_is_read_off_the_mock_files() {
     );
 }
 
+/// A name is usable as a relative path only when it has no empty, `.` or `..` segment, no leading or trailing slash and no backslash.
 #[test]
 fn test_only_a_name_that_stays_inside_is_safe_to_make_a_path_of() {
     for ok in ["a", "a/b", "a.b", "a/b/c.md", "..a", ".hidden"] {
@@ -221,6 +228,7 @@ fn test_only_a_name_that_stays_inside_is_safe_to_make_a_path_of() {
     }
 }
 
+/// A hook with no fields set is written as just `type: command`, and a zero or negative timeout counts as no timeout.
 #[test]
 fn test_a_bare_hook_is_written_as_a_command_hook_with_nothing_else() {
     assert_eq!(
@@ -240,6 +248,7 @@ fn test_a_bare_hook_is_written_as_a_command_hook_with_nothing_else() {
     }
 }
 
+/// Each hook field appears in the JSON when set, and setting any one of command, prompt, tool or matcher adds exactly that member.
 #[test]
 fn test_every_field_of_a_hook_is_written_where_it_is_set() {
     let hook = Hook {
@@ -300,6 +309,7 @@ fn test_every_field_of_a_hook_is_written_where_it_is_set() {
     }
 }
 
+/// Only a hook whose command is the ctxloom program has its args rewritten to the `execute` form; a foreign command keeps its args and a bare callback gets none.
 #[test]
 fn test_only_a_callback_is_rewritten_to_execute_its_event() {
     let args = |doc: Json| doc.get("args").cloned();
@@ -328,6 +338,7 @@ fn test_only_a_callback_is_rewritten_to_execute_its_event() {
     assert_eq!(args(hook_json("mock", "turn_end", &bare, "ctxloom")), None);
 }
 
+/// An MCP server entry holds only the command, args and url it actually has, and a server with none of them is an empty object.
 #[test]
 fn test_an_mcp_server_is_written_with_only_the_fields_it_has() {
     let server = |name: &str, command: &str, args: &[&str], url: &str| surface_ports::McpServer {
@@ -376,6 +387,7 @@ fn test_an_mcp_server_is_written_with_only_the_fields_it_has() {
     assert_eq!(servers.get("none").unwrap(), &Json::object::<&str>([]));
 }
 
+/// A hook file counts as ctxloom wiring only for the current `ctxloom hook <engine> execute` form; the older `--engine` form and foreign commands do not, so apply rewrites them.
 #[test]
 fn test_a_hook_file_is_ctxloom_wiring_only_for_the_bare_ctxloom_hook_command() {
     let wired = |hooks: &str| {
@@ -422,6 +434,7 @@ fn hook_inputs(events: &[&str]) -> Inputs {
     }
 }
 
+/// The lossy mock carries every kind but reports that it cannot fire `session_start` and `session_end`; the other variants lose nothing.
 #[test]
 fn test_the_lossy_variant_carries_every_kind_and_drops_two_hook_events() {
     let mock = Mock::lossy();
@@ -446,6 +459,7 @@ fn test_the_lossy_variant_carries_every_kind_and_drops_two_hook_events() {
     assert!(Mock::home_keyed().hook_losses().is_empty());
 }
 
+/// The lossy mock leaves the two events it cannot fire out of the hook file while the standard mock writes them.
 #[test]
 fn test_the_lossy_hook_file_leaves_out_the_events_it_cannot_fire() {
     let inputs = hook_inputs(&["session_start", "session_end", "pre_tool"]);
@@ -465,6 +479,7 @@ fn test_the_lossy_hook_file_leaves_out_the_events_it_cannot_fire() {
     assert!(doc.get("session_start").is_some() && doc.get("session_end").is_some());
 }
 
+/// Apart from hooks, the lossy mock plans the same files as the standard mock.
 #[test]
 fn test_the_lossy_variant_writes_the_other_kinds_as_the_standard_does() {
     let inputs = Inputs {
@@ -484,6 +499,7 @@ fn test_the_lossy_variant_writes_the_other_kinds_as_the_standard_does() {
     }
 }
 
+/// The no-skills mock claims to carry skills but plans nothing for them, while still writing commands; the standard mock does write skills.
 #[test]
 fn test_the_no_skills_variant_declares_the_surface_and_exports_nothing_to_it() {
     let mock = Mock::no_skills();
@@ -523,7 +539,7 @@ fn test_the_no_skills_variant_declares_the_surface_and_exports_nothing_to_it() {
     assert!(mock.hook_losses().is_empty());
 }
 
-// Owner ruling 163: a callback runs the program the mock was told.
+/// A callback hook runs the program name the mock was configured with, not a hard-coded `ctxloom`.
 #[test]
 fn test_a_callback_runs_the_program_the_mock_calls() {
     let callback = Hook {

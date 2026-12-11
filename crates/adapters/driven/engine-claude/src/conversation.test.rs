@@ -125,6 +125,7 @@ fn session_of(stream: &str) -> String {
         .to_string()
 }
 
+/// A wake to an idle child is written at once as a single user message line carrying the message id.
 #[test]
 fn a_wake_to_an_idle_child_is_written_as_one_user_message_line() {
     let mut conversation = Conversation::default();
@@ -145,9 +146,7 @@ fn a_wake_to_an_idle_child_is_written_as_one_user_message_line() {
     );
 }
 
-// Rule 6, R2 (owner rulings 2026-12-04): a feed resent after a partial one
-// puts a message of an id the conversation already took nowhere: the agent's
-// LLM is not fed it twice, whether it is held, written or already answered.
+/// A resent message id is dropped whatever its delivery, so the agent's LLM is never fed the same message twice, while a new id is still taken.
 #[test]
 fn a_message_id_the_conversation_already_took_is_dropped() {
     let mut conversation = Conversation::default();
@@ -174,6 +173,7 @@ fn a_message_id_the_conversation_already_took_is_dropped() {
     assert_eq!(queued, Queued::Held, "a new id is still taken");
 }
 
+/// The first init event names the child's native session, and the echo of the user message is what starts the turn, which the result then ends with its answer.
 #[test]
 fn the_first_init_names_the_child_and_the_echo_starts_the_turn() {
     let session = session_of(TWO_TURNS);
@@ -209,6 +209,7 @@ fn the_first_init_names_the_child_and_the_echo_starts_the_turn() {
     );
 }
 
+/// A wake sent while a turn runs is held, writes nothing, and is written only when the running turn's result arrives.
 #[test]
 fn a_wake_sent_mid_turn_is_held_and_written_when_the_turn_ends() {
     let session = session_of(TWO_TURNS);
@@ -248,6 +249,7 @@ fn a_wake_sent_mid_turn_is_held_and_written_when_the_turn_ends() {
     );
 }
 
+/// An interrupt mid-turn asks claude to interrupt once, the cut turn ends cut, the interrupting message is written ahead of the held wake, and the held wake follows that turn.
 #[test]
 fn an_interrupt_mid_turn_cuts_it_and_is_the_next_turn_before_a_held_wake() {
     let session = session_of(INTERRUPT);
@@ -323,6 +325,7 @@ fn an_interrupt_mid_turn_cuts_it_and_is_the_next_turn_before_a_held_wake() {
     );
 }
 
+/// A second interrupt message queues behind the first and asks no second interrupt, and held messages then follow in order.
 #[test]
 fn a_second_interrupt_goes_after_the_first_and_asks_no_second_interrupt() {
     let mut conversation = Conversation::default();
@@ -353,6 +356,7 @@ fn a_second_interrupt_goes_after_the_first_and_asks_no_second_interrupt() {
     assert_eq!(ends(&mut conversation), Vec::<String>::new());
 }
 
+/// Steer, urgent and interrupt deliveries to an idle child are plain wakes, written at once.
 #[test]
 fn a_steer_an_urgent_or_an_interrupt_to_an_idle_child_is_a_wake() {
     for delivery in [
@@ -367,6 +371,7 @@ fn a_steer_an_urgent_or_an_interrupt_to_an_idle_child_is_a_wake() {
     }
 }
 
+/// An interrupt is requested only when a turn is in flight, and each request gets its own request id.
 #[test]
 fn an_interrupt_asks_only_a_turn_in_flight() {
     let mut conversation = Conversation::default();
@@ -388,6 +393,7 @@ fn an_interrupt_asks_only_a_turn_in_flight() {
     assert!(writes[0].contains("ctxloom-interrupt-2"), "{writes:?}");
 }
 
+/// A clear writes `/clear`, reports cleared with the new native session id when the reset result arrives, and the next turn runs under the new id.
 #[test]
 fn a_clear_rotates_the_native_id_and_the_next_turn_runs_under_it() {
     let first = session_of(CLEAR);
@@ -440,6 +446,7 @@ fn a_clear_rotates_the_native_id_and_the_next_turn_runs_under_it() {
     );
 }
 
+/// A clear during a turn waits for it and goes ahead of a later wake, and a steer sent during the clear waits for the clear to finish.
 #[test]
 fn a_clear_mid_turn_waits_for_the_turn_and_goes_before_a_later_wake() {
     let mut conversation = Conversation::default();
@@ -468,6 +475,7 @@ fn a_clear_mid_turn_waits_for_the_turn_and_goes_before_a_later_wake() {
     assert_eq!(conversation.read(end).writes, vec![user_line("m-2", "two")]);
 }
 
+/// A result when no turn of ours was submitted ends nothing and writes nothing.
 #[test]
 fn a_result_with_no_turn_submitted_ends_no_turn() {
     let mut conversation = Conversation::default();
@@ -476,10 +484,7 @@ fn a_result_with_no_turn_submitted_ends_no_turn() {
     assert!(step.writes.is_empty());
 }
 
-// The interleaving measured on harp-hash-red: a wake line's prompt is blocked
-// by the hook (its `result` arrives with no model turn), then the real
-// message's prompt is submitted, then its own `result`. Forced by where each
-// line is read, never by time.
+/// The result of a prompt blocked by a hook (no model turn) ends no turn, and the real prompt's own start and result do, writing the next held message.
 #[test]
 fn a_result_for_a_blocked_prompt_ends_no_turn_and_the_real_turns_own_result_does() {
     let mut conversation = Conversation::default();
@@ -516,6 +521,7 @@ fn a_result_for_a_blocked_prompt_ends_no_turn_and_the_real_turns_own_result_does
     assert_eq!(ended.writes, vec![user_line("m-2", "next")]);
 }
 
+/// An error result is a failed turn classed by its API status, so a 429 is rate limited, keeping the session id.
 #[test]
 fn an_error_result_is_classed_by_its_status() {
     let mut conversation = Conversation::default();
@@ -575,6 +581,7 @@ fn is_cut(conversation: &mut Conversation, result: &str) -> bool {
     )
 }
 
+/// A turn we interrupted is cut whether claude was streaming or running a tool when it stopped.
 #[test]
 fn an_aborted_turn_is_cut_whatever_it_was_doing_when_claude_stopped_it() {
     for result in [INTERRUPT_WHILE_STREAMING, INTERRUPT_DURING_TOOL] {
@@ -582,6 +589,7 @@ fn an_aborted_turn_is_cut_whatever_it_was_doing_when_claude_stopped_it() {
     }
 }
 
+/// After our interrupt an error result is a cut even for a reason we do not know, while the same line with no interrupt is an engine error.
 #[test]
 fn an_error_result_after_our_interrupt_is_cut_even_for_an_unknown_reason() {
     let result = r#"{"type":"result","subtype":"error_during_execution","is_error":true,"api_error_status":null,"terminal_reason":"some_future_reason","session_id":"n"}"#;
@@ -593,6 +601,7 @@ fn an_error_result_after_our_interrupt_is_cut_even_for_an_unknown_reason() {
     );
 }
 
+/// A real API failure that lands during an interrupt keeps its own failure class instead of being read as a cut.
 #[test]
 fn an_api_failure_during_an_interrupt_keeps_its_own_class() {
     let result = r#"{"type":"result","subtype":"success","is_error":true,"api_error_status":429,"terminal_reason":"api_error","result":"API Error: 429","session_id":"n"}"#;
@@ -602,6 +611,7 @@ fn an_api_failure_during_an_interrupt_keeps_its_own_class() {
     );
 }
 
+/// Lines that are not JSON, empty, not objects, or of an unknown event type produce no observation and no write.
 #[test]
 fn an_unparsable_line_and_an_unknown_event_say_nothing() {
     let mut conversation = Conversation::default();
@@ -612,6 +622,7 @@ fn an_unparsable_line_and_an_unknown_event_say_nothing() {
     }
 }
 
+/// A control response that errors is reported as an interrupt not accepted.
 #[test]
 fn a_refused_interrupt_is_heard_as_refused() {
     let mut conversation = Conversation::default();
@@ -624,6 +635,7 @@ fn a_refused_interrupt_is_heard_as_refused() {
     );
 }
 
+/// Ending interrupts the turn in flight, names the messages that were never written, refuses every later call as closed, and writes nothing more.
 #[test]
 fn ending_interrupts_the_turn_in_flight_and_answers_what_was_never_written() {
     let mut conversation = Conversation::default();
@@ -652,12 +664,14 @@ fn ending_interrupts_the_turn_in_flight_and_answers_what_was_never_written() {
     assert_eq!(step.observations.len(), 1);
 }
 
+/// Ending an idle conversation asks for no interrupt and names nothing undelivered.
 #[test]
 fn an_idle_end_asks_no_interrupt() {
     let mut conversation = Conversation::default();
     assert_eq!(conversation.end().unwrap(), (Vec::new(), Vec::new()));
 }
 
+/// If the child exits mid-turn the turn is reported cut with the stderr text, then the exit, and later messages are refused.
 #[test]
 fn an_exit_mid_turn_ends_the_turn_failed_then_the_child() {
     let mut conversation = Conversation::default();
@@ -692,6 +706,7 @@ fn an_exit_mid_turn_ends_the_turn_failed_then_the_child() {
     );
 }
 
+/// An idle child's exit is reported alone, with no turn ended.
 #[test]
 fn an_idle_exit_is_the_exit_alone() {
     let mut conversation = Conversation::default();
@@ -708,8 +723,7 @@ fn an_idle_exit_is_the_exit_alone() {
     );
 }
 
-// A steer to a turn in flight is written at once with priority next and its
-// id: the turn reads it after the running tool calls, so it holds nothing.
+/// A steer to a turn in flight is written at once with priority `next` and its own id, holding nothing and asking no interrupt.
 #[test]
 fn a_steer_to_a_busy_turn_is_written_at_once_with_priority_next() {
     let mut conversation = Conversation::default();
@@ -726,8 +740,7 @@ fn a_steer_to_a_busy_turn_is_written_at_once_with_priority_next() {
     assert!(conversation.interrupt().unwrap().0);
 }
 
-// The echo of a joined message is a join: it starts no turn, and the turn's
-// result naming both ends the turn with both.
+/// The echo of a steer that joined a turn starts no new turn, and the turn's result naming both messages ends it with both.
 #[test]
 fn a_joined_messages_echo_starts_nothing_and_the_result_ends_the_turn_with_both() {
     let mut conversation = Conversation::default();
@@ -752,9 +765,7 @@ fn a_joined_messages_echo_starts_nothing_and_the_result_ends_the_turn_with_both(
     );
 }
 
-// A turn that ends without a tool boundary does not answer a steer: its
-// result names only the first message, and claude starts the next turn on the
-// steer by itself, which the child reports as that turn's start and end.
+/// A steer the finishing turn did not read starts the next turn on its own, with a wake held behind it written only after that turn.
 #[test]
 fn a_steer_the_turn_ended_before_reading_starts_the_next_turn() {
     let mut conversation = Conversation::default();
@@ -798,9 +809,7 @@ fn a_steer_the_turn_ended_before_reading_starts_the_next_turn() {
     assert_eq!(second.writes, vec![user_line("w-1", "later")]);
 }
 
-// An urgent to a turn in flight is written at once with priority now; claude
-// ends the turn at its next point without an error, which is a cut, and
-// starts the next turn on the urgent message.
+/// An urgent to a busy turn is written at once with priority `now`; claude ends the turn without an error, which is a cut, and starts the next turn on the urgent message.
 #[test]
 fn an_urgent_to_a_busy_turn_is_written_at_once_with_priority_now_and_cuts_the_turn() {
     let mut conversation = Conversation::default();

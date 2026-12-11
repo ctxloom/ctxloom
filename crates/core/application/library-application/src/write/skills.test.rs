@@ -50,7 +50,7 @@ fn entry(path: &str, bytes: &str, executable: bool) -> Entry {
     }
 }
 
-// skill.feature: Alice authors a skill package and its listing and show reflect the real tree
+/// skill.feature: Alice authors a skill package and its listing and show reflect the real tree
 #[test]
 fn test_create_scaffolds_the_package_with_go_s_skill_md() {
     let (library, mem) = world();
@@ -97,6 +97,7 @@ fn test_create_scaffolds_the_package_with_go_s_skill_md() {
     assert_eq!(shown.description, "SKILL-MARKER-fresh");
 }
 
+/// A skill created with no description gets the placeholder description asking the author to say when to use it.
 #[test]
 fn test_create_with_no_description_writes_the_default_one() {
     let (library, mem) = world();
@@ -110,6 +111,7 @@ fn test_create_with_no_description_writes_the_default_one() {
         .contains("TODO: describe when an agent should use this skill."));
 }
 
+/// Creating a skill that exists, with an illegal name, in a missing bundle or with no name is refused with the matching error.
 #[test]
 fn test_create_refuses_what_is_there_a_bad_name_and_a_missing_bundle() {
     let (library, mem) = world();
@@ -126,8 +128,8 @@ fn test_create_refuses_what_is_there_a_bad_name_and_a_missing_bundle() {
     assert_eq!(mem.writes(), 0);
 }
 
-// The decided verbs (docs/plans/ctxloom-features.md): every item verb takes
-// one reference, `create` too.
+/// The decided verbs (docs/plans/ctxloom-features.md): every item verb takes
+/// one reference, `create` too.
 #[test]
 fn test_create_by_reference_scaffolds_the_named_package() {
     let (library, mem) = world();
@@ -145,7 +147,7 @@ fn test_create_by_reference_scaffolds_the_named_package() {
         .contains("description: SKILL-MARKER-fresh"));
 }
 
-// skill.feature: Removing a skill drops its on-disk directory
+/// skill.feature: Removing a skill drops its on-disk directory
 #[test]
 fn test_remove_previews_then_takes_the_package_whole_its_metadata_with_it() {
     let (library, mem) = world();
@@ -189,7 +191,7 @@ fn test_remove_previews_then_takes_the_package_whole_its_metadata_with_it() {
     );
 }
 
-// skill.feature: Removing a skill nobody created is refused, not silently reported as done
+/// skill.feature: Removing a skill nobody created is refused, not silently reported as done
 #[test]
 fn test_remove_of_a_skill_nobody_created_is_refused() {
     let (library, mem) = world();
@@ -206,7 +208,7 @@ fn test_remove_of_a_skill_nobody_created_is_refused() {
     assert_eq!(mem.writes(), 0);
 }
 
-// skill.feature: A skill's files survive export and import byte-for-byte
+/// skill.feature: A skill's files survive export and import byte-for-byte
 #[test]
 fn test_export_packs_the_directory_whole_with_exec_bits_from_its_metadata_only() {
     let (library, mem) = world();
@@ -242,6 +244,7 @@ fn test_export_packs_the_directory_whole_with_exec_bits_from_its_metadata_only()
     );
 }
 
+/// Export names the zip after the skill when no destination is given, and refuses to overwrite an existing file.
 #[test]
 fn test_export_defaults_to_the_skills_name_and_never_replaces_a_file() {
     let (library, mem) = world();
@@ -267,6 +270,7 @@ fn archive(entries: &[Entry]) -> Vec<u8> {
     pack("reviewer", entries).unwrap()
 }
 
+/// Import writes every archive file into the skill's directory and records the executable ones in the skill's metadata.
 #[test]
 fn test_import_lands_the_files_whole_and_records_the_executables_in_its_metadata() {
     let (library, mem) = world();
@@ -312,6 +316,7 @@ fn test_import_lands_the_files_whole_and_records_the_executables_in_its_metadata
     );
 }
 
+/// An archive with no executable files still gets an empty metadata file in the imported skill.
 #[test]
 fn test_an_import_with_no_executables_writes_the_empty_metadata() {
     let (library, mem) = world();
@@ -331,8 +336,8 @@ fn test_an_import_with_no_executables_writes_the_empty_metadata() {
     );
 }
 
-// owner T27: the metadata an archive brings is the skill's, its executables
-// the archive's modes.
+/// owner T27: the metadata an archive brings is the skill's, its executables
+/// the archive's modes.
 #[test]
 fn test_an_import_keeps_the_metadata_its_archive_brings() {
     let (library, mem) = world();
@@ -355,7 +360,7 @@ fn test_an_import_keeps_the_metadata_its_archive_brings() {
     );
 }
 
-// plan §10 S2: an import over an existing item refuses, and the local edit survives
+/// plan §10 S2: an import over an existing item refuses, and the local edit survives
 #[test]
 fn test_import_over_a_skill_refuses_unless_forced_and_force_replaces_the_package() {
     let (library, mem) = world();
@@ -401,6 +406,7 @@ fn test_import_over_a_skill_refuses_unless_forced_and_force_replaces_the_package
     assert!(mem.text("vault", "skills/planner/SKILL.md").is_some());
 }
 
+/// Import refuses a file that is not an archive, an archive with no `SKILL.md`, and one whose skill name is illegal.
 #[test]
 fn test_import_refuses_an_archive_that_is_not_one_a_package_without_skill_md_or_a_bad_name() {
     let (library, mem) = world();
@@ -445,7 +451,7 @@ fn test_import_refuses_an_archive_that_is_not_one_a_package_without_skill_md_or_
     assert_eq!(mem.writes(), 0);
 }
 
-// OQ-6 (design §1.3): a created or imported skill's name is an ID.
+/// OQ-6 (design §1.3): a created or imported skill's name is an ID.
 #[test]
 fn test_create_and_import_refuse_a_name_that_is_no_id() {
     let (library, mem) = world();

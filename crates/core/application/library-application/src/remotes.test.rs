@@ -101,6 +101,7 @@ fn installed() -> Remotes {
     }
 }
 
+/// An installed remote bundle is listed as `<remote>/<bundle>` with its canonical reference and content counts.
 #[test]
 fn test_an_installed_remote_bundle_is_listed_under_its_remote_name() {
     let list = library(installed())
@@ -117,6 +118,7 @@ fn test_an_installed_remote_bundle_is_listed_under_its_remote_name() {
     assert_eq!(row.profile_count, 2);
 }
 
+/// A remote bundle can be viewed by its canonical reference and by its `<remote>/<bundle>` name alike.
 #[test]
 fn test_an_installed_remote_bundle_is_reachable_by_its_canonical_reference() {
     let lib = library(installed());
@@ -132,8 +134,8 @@ fn test_an_installed_remote_bundle_is_reachable_by_its_canonical_reference() {
     assert!(by_name.content.contains("KIT-RULES"));
 }
 
-// An installed bundle with metadata beside an item is skipped and said, as any
-// unreadable installed bundle is.
+/// An installed bundle with metadata beside an item is skipped and said, as any
+/// unreadable installed bundle is.
 #[test]
 fn test_an_installed_bundle_with_a_sidecar_beside_an_item_is_skipped_and_said() {
     let mut old = kit();
@@ -155,6 +157,7 @@ fn test_an_installed_bundle_with_a_sidecar_beside_an_item_is_skipped_and_said() 
     );
 }
 
+/// A library with no remotes lists no remote bundle.
 #[test]
 fn test_a_library_without_remotes_lists_no_remote_bundle() {
     let lib = Setup {
@@ -167,6 +170,7 @@ fn test_a_library_without_remotes_lists_no_remote_bundle() {
     assert!(list.rows.iter().all(|r| r.name != "origin/kit"));
 }
 
+/// A remote search returns the hits the remotes publish and surfaces their warnings as notices.
 #[test]
 fn test_a_remote_search_reports_what_the_remotes_publish() {
     let lib = library(Remotes {
@@ -199,6 +203,7 @@ fn test_a_remote_search_reports_what_the_remotes_publish() {
     );
 }
 
+/// A failing remote search yields no remote hits but a notice, and does not fail the whole search.
 #[test]
 fn test_a_remote_search_that_failed_says_so_and_goes_on() {
     let lib = library(Remotes {
@@ -223,6 +228,7 @@ fn test_a_remote_search_that_failed_says_so_and_goes_on() {
     );
 }
 
+/// A search restricted to local content never contacts the remotes.
 #[test]
 fn test_a_local_search_does_not_ask_the_remotes() {
     let lib = library(Remotes {
@@ -251,6 +257,7 @@ fn ask(remote: bool, local: bool) -> SearchRequest {
     }
 }
 
+/// With neither or both of `--local` and `--remote`, or `--remote` alone, the remotes are searched; only `--local` skips them.
 #[test]
 fn test_neither_flag_searches_the_remotes_too() {
     let lib = library(Remotes {
@@ -274,6 +281,7 @@ fn test_neither_flag_searches_the_remotes_too() {
     }
 }
 
+/// A remote profile that references content outside its own repository is refused, while one confined to its repository assembles.
 #[test]
 fn test_a_remote_profile_may_name_only_its_own_repository() {
     let lib = library(installed());
@@ -295,9 +303,9 @@ fn test_a_remote_profile_may_name_only_its_own_repository() {
     assert!(fine.result.is_ok(), "{:?}", fine.result.err());
 }
 
-// OD-40: what an installed remote bundle holds is located under the name the
-// catalog gives the bundle, `<remote>/<bundle>`, whether a search found it or
-// an assembly used it, its profile's key being the remote's URL.
+/// OD-40: what an installed remote bundle holds is located under the name the
+/// catalog gives the bundle, `<remote>/<bundle>`, whether a search found it or
+/// an assembly used it, its profile's key being the remote's URL.
 #[test]
 fn test_an_installed_remote_bundles_items_are_located_under_its_catalog_name() {
     let lib = library(installed());

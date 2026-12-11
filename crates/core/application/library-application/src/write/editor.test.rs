@@ -41,7 +41,7 @@ fn command(program: &str, args: &[&str]) -> EditorCommand {
     }
 }
 
-// config.go GetEditorCommand: config, then VISUAL, EDITOR, then nano
+/// config.go GetEditorCommand: config, then VISUAL, EDITOR, then nano
 #[test]
 fn test_the_configs_editor_comes_first_with_its_args_after_it() {
     let c = config("editor:\n  command: sh\n  args:\n    - -c\n    - 'true'\n    - editor\n");
@@ -51,6 +51,7 @@ fn test_the_configs_editor_comes_first_with_its_args_after_it() {
     );
 }
 
+/// An editor command of several words is split into program and arguments, ahead of the configured args.
 #[test]
 fn test_a_command_of_several_words_is_split_and_its_words_come_before_the_args() {
     let c = config("editor:\n  command: code --wait\n  args:\n    - -n\n");
@@ -60,6 +61,7 @@ fn test_a_command_of_several_words_is_split_and_its_words_come_before_the_args()
     );
 }
 
+/// With no editor configured, `VISUAL` wins over `EDITOR`, and a blank `VISUAL` is skipped.
 #[test]
 fn test_with_no_editor_in_the_config_the_environment_decides() {
     let c = config("schema_version: 9\n");
@@ -83,7 +85,7 @@ fn test_with_no_editor_in_the_config_the_environment_decides() {
     );
 }
 
-// The command is a shell word list: quotes group a path with a space in it.
+/// The command is a shell word list: quotes group a path with a space in it.
 #[test]
 fn test_a_quoted_program_path_with_a_space_is_one_word() {
     let c = config("schema_version: 9\n");
@@ -98,8 +100,8 @@ fn test_a_quoted_program_path_with_a_space_is_one_word() {
     );
 }
 
-// An unbalanced quote is a refusal that names the command, not a panic and
-// not a half-split program.
+/// An unbalanced quote is a refusal that names the command, not a panic and
+/// not a half-split program.
 #[test]
 fn test_an_unbalanced_quote_is_a_coded_error_naming_the_command() {
     let want = WriteError::EditorUnparsable {
@@ -118,6 +120,7 @@ fn test_an_unbalanced_quote_is_a_coded_error_naming_the_command() {
     );
 }
 
+/// The environment's editor is `VISUAL`, then `EDITOR`, then the platform default.
 #[test]
 fn test_the_environments_editor_alone() {
     assert_eq!(
@@ -132,6 +135,7 @@ fn test_the_environments_editor_alone() {
     let _ = Value::Null;
 }
 
+/// The fallback editor is notepad on Windows and nano everywhere else.
 #[test]
 fn test_the_platform_default_editor_is_notepad_on_windows_and_nano_elsewhere() {
     assert_eq!(default_program("windows"), "notepad");

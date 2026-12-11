@@ -32,9 +32,9 @@ fn no_context(request: RunRequest) -> RunRequest {
     }
 }
 
-// OD-38: the default agent's profile would carry a fragment, a command and
-// an MCP server; with no context the plan carries none of them, and the
-// agent's own engine, model and permissions stand.
+/// OD-38: the default agent's profile would carry a fragment, a command and
+/// an MCP server; with no context the plan carries none of them, and the
+/// agent's own engine, model and permissions stand.
 #[test]
 fn test_a_run_with_no_context_carries_no_context_and_no_server_on_the_agent_s_engine() {
     let library = library(&[AGENT]);
@@ -86,8 +86,8 @@ fn test_a_run_with_no_context_carries_no_context_and_no_server_on_the_agent_s_en
     );
 }
 
-// With no agent configured at all, a run with no context is planned on the
-// default engine (an ordinary run would be refused for want of an agent).
+/// With no agent configured at all, a run with no context is planned on the
+/// default engine (an ordinary run would be refused for want of an agent).
 #[test]
 fn test_a_run_with_no_context_needs_no_agent() {
     let library = library(&["schema_version: 9\n"]);
@@ -105,11 +105,11 @@ fn test_a_run_with_no_context_needs_no_agent() {
     assert!(plan.surfaces.mcp.is_empty());
 }
 
-// `run --engine X` runs that engine with its defaults, with no agent named
-// (run.feature's `--engine` Rule): a project with no agent at all is planned,
-// never refused for want of one, so the engine is judged next (ruling 73's
-// order). An engine this build does not drive reaches the plan as
-// `engine_named` alone (ruling 73d), and is planned on the default engine.
+/// `run --engine X` runs that engine with its defaults, with no agent named
+/// (run.feature's `--engine` Rule): a project with no agent at all is planned,
+/// never refused for want of one, so the engine is judged next (ruling 73's
+/// order). An engine this build does not drive reaches the plan as
+/// `engine_named` alone (ruling 73d), and is planned on the default engine.
 #[test]
 fn test_a_run_naming_an_engine_needs_no_agent() {
     let library = library(&["schema_version: 9\n"]);
@@ -144,7 +144,7 @@ fn test_a_run_naming_an_engine_needs_no_agent() {
     }
 }
 
-// OD-38: no context beside a selection of context is refused, naming both.
+/// OD-38: no context beside a selection of context is refused, naming both.
 #[test]
 fn test_no_context_beside_a_selection_of_context_is_refused() {
     let library = library(&[AGENT]);
@@ -217,8 +217,8 @@ fn dotenv_plan_of(
     previewed.map(|p| p.plan.dotenv).unwrap_or_default()
 }
 
-// only the names a template reads leave the plan, and `env:` references her
-// own environment satisfies read nothing of the file
+/// only the names a template reads leave the plan, and `env:` references her
+/// own environment satisfies read nothing of the file
 #[test]
 fn test_a_trusted_plan_carries_only_the_dotenv_entries_its_templates_name() {
     let got = dotenv_plan(true, &[("SET_BY_HER", "hers")]);
@@ -231,6 +231,7 @@ fn test_a_trusted_plan_carries_only_the_dotenv_entries_its_templates_name() {
     assert!(!format!("{got:?}").contains("file-key"), "{got:?}");
 }
 
+/// An untrusted project's dotenv is held back and the file is not read.
 #[test]
 fn test_an_untrusted_plan_holds_the_dotenv_back_and_reads_nothing() {
     assert_eq!(
@@ -239,8 +240,8 @@ fn test_an_untrusted_plan_holds_the_dotenv_back_and_reads_nothing() {
     );
 }
 
-// an untrusted project with no `.env` has nothing held back: its references
-// are unset, and the run says which
+/// an untrusted project with no `.env` has nothing held back: its references
+/// are unset, and the run says which
 #[test]
 fn test_an_untrusted_plan_with_no_dotenv_holds_nothing_back() {
     assert_eq!(
@@ -293,6 +294,7 @@ fn file_plan(
     )
 }
 
+/// A plan carries the text of each secret file that an env template names, keyed by the file's path.
 #[test]
 fn test_a_plan_carries_the_text_of_each_secret_file_its_templates_name() {
     let (plan, _, asked) = file_plan(
@@ -311,6 +313,7 @@ fn test_a_plan_carries_the_text_of_each_secret_file_its_templates_name() {
     assert!(!format!("{got:?}").contains(FAKE_SECRET), "{got:?}");
 }
 
+/// A secret file the env templates name but that is missing refuses the plan with a coded error naming the path.
 #[test]
 fn test_a_secret_file_that_is_not_there_refuses_the_plan_by_code_naming_the_path() {
     let (plan, _, _) = file_plan(&[FILE_ENV, "schema_version: 10\n"], true, &[], None);
@@ -325,8 +328,8 @@ fn test_a_secret_file_that_is_not_there_refuses_the_plan_by_code_naming_the_path
     );
 }
 
-// the gate is the `.env`'s: an untrusted project's own entry is held back
-// before anything is read, and said by code; the home's is read as ever
+/// the gate is the `.env`'s: an untrusted project's own entry is held back
+/// before anything is read, and said by code; the home's is read as ever
 #[test]
 fn test_an_untrusted_projects_file_source_is_never_opened_and_is_said_by_code() {
     let (plan, notices, asked) = file_plan(
@@ -344,6 +347,7 @@ fn test_an_untrusted_projects_file_source_is_never_opened_and_is_said_by_code() 
     assert!(!format!("{notices:?}").contains(FAKE_SECRET));
 }
 
+/// The user's own file source is read even when the project is untrusted, while the project's dotenv stays held back.
 #[test]
 fn test_the_homes_file_source_is_read_even_where_the_project_is_untrusted_and_its_dotenv_held_back()
 {
@@ -362,8 +366,8 @@ fn test_the_homes_file_source_is_read_even_where_the_project_is_untrusted_and_it
         .contains_key(&env_template::file_key("/run/secrets/tok")));
 }
 
-// A run that names an engine and no agent says the engine's own settings and
-// where each environment variable comes from; one that names neither has none.
+/// A run that names an engine and no agent says the engine's own settings and
+/// where each environment variable comes from; one that names neither has none.
 #[test]
 fn test_a_run_naming_an_engine_and_no_agent_reports_the_engines_settings() {
     let layers = ["schema_version: 10\nengines:\n  opencode:\n    env:\n      OPENCODE_API_KEY: \"${env:MY_OC_KEY}\"\n      TEAM_MODE: literal\n", "schema_version: 10\n"];

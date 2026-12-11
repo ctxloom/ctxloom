@@ -62,7 +62,7 @@ fn ok<T>(outcome: crate::Outcome<T>) -> T {
     }
 }
 
-// bundle.feature: the listing summarizes each bundle by version and content.
+/// bundle.feature: the listing summarizes each bundle by version and content.
 #[test]
 fn test_the_bundle_listing_counts_what_each_bundle_holds() {
     let list = ok(setup(&[CONFIG]).library().bundle_list(&plain()));
@@ -82,8 +82,8 @@ fn test_the_bundle_listing_counts_what_each_bundle_holds() {
     assert_eq!(project.profile_count, 3);
 }
 
-// fault_tolerance.feature: a malformed bundle is skipped and named, and the
-// listing goes on (golden bad-bundle-list-json).
+/// fault_tolerance.feature: a malformed bundle is skipped and named, and the
+/// listing goes on (golden bad-bundle-list-json).
 #[test]
 fn test_a_malformed_bundle_is_skipped_with_a_notice_and_the_listing_goes_on() {
     let bad: &[(&str, &str)] = &[("bundle.yaml", "schema_version: 5\nversion: 1.0.0\n")];
@@ -103,8 +103,8 @@ fn test_a_malformed_bundle_is_skipped_with_a_notice_and_the_listing_goes_on() {
     );
 }
 
-// bundle show of a bundle that is there and cannot be read says so; of one
-// that is not there, "bundle not found" (golden bad-show-*).
+/// bundle show of a bundle that is there and cannot be read says so; of one
+/// that is not there, "bundle not found" (golden bad-show-*).
 #[test]
 fn test_showing_an_unreadable_bundle_names_the_fault_and_a_missing_one_is_not_found() {
     let bad: &[(&str, &str)] = &[("bundle.yaml", "")];
@@ -122,9 +122,9 @@ fn test_showing_an_unreadable_bundle_names_the_fault_and_a_missing_one_is_not_fo
     assert_eq!(missing.exit(), Exit::REFUSED);
 }
 
-// A bundle with metadata beside an item (the old layout, no diagnosis of its
-// own now) is skipped as any unreadable bundle is: a show names the fault, a
-// listing lists the rest and names it with the skipped-bundle notice.
+/// A bundle with metadata beside an item (the old layout, no diagnosis of its
+/// own now) is skipped as any unreadable bundle is: a show names the fault, a
+/// listing lists the rest and names it with the skipped-bundle notice.
 #[test]
 fn test_a_bundle_with_a_sidecar_beside_an_item_is_unreadable_like_any_other() {
     let old: &[(&str, &str)] = &[
@@ -159,8 +159,8 @@ fn test_a_bundle_with_a_sidecar_beside_an_item_is_unreadable_like_any_other() {
     );
 }
 
-// config.feature / fault_tolerance.feature: an unknown key is refused naming
-// it; --degraded warns and carries on without it.
+/// config.feature / fault_tolerance.feature: an unknown key is refused naming
+/// it; --degraded warns and carries on without it.
 #[test]
 fn test_an_unknown_config_key_is_refused_and_degraded_drops_it_with_a_warning() {
     let layers = ["schema_version: 9\nzzz: 1\n"];
@@ -194,9 +194,9 @@ fn test_an_unknown_config_key_is_refused_and_degraded_drops_it_with_a_warning() 
         .any(|n| matches!(n, Notice::Finding { text, .. } if text.contains("unknown key `zzz`"))));
 }
 
-// config_version_refusal_test.go: owner override of Go, D15, 2026-11-03: a
-// layer of another generation (newer, older, unstamped, not a number) is
-// refused, naming it, with exit 48.
+/// config_version_refusal_test.go: owner override of Go, D15, 2026-11-03: a
+/// layer of another generation (newer, older, unstamped, not a number) is
+/// refused, naming it, with exit 48.
 #[test]
 fn test_a_config_of_another_generation_is_refused() {
     for layer in [
@@ -225,8 +225,8 @@ fn test_a_config_of_another_generation_is_refused() {
     }
 }
 
-// generation 9 (OD-10): Go's bare-name `companions:` list is read as the
-// names it registers, each enabled.
+/// generation 9 (OD-10): Go's bare-name `companions:` list is read as the
+/// names it registers, each enabled.
 #[test]
 fn test_a_config_registering_companions_by_bare_name_is_migrated_to_names() {
     for generation in [7, 8] {
@@ -238,6 +238,7 @@ fn test_a_config_registering_companions_by_bare_name_is_migrated_to_names() {
     }
 }
 
+/// Configs of generation 7, 8 and 9 that register no bare-name companions load unchanged.
 #[test]
 fn test_a_config_without_bare_companions_loads_from_generation_7_on() {
     for layer in [
@@ -253,8 +254,8 @@ fn test_a_config_without_bare_companions_loads_from_generation_7_on() {
     }
 }
 
-// merge.go dropEnginelessAgents: an agent naming neither an engine nor a profile
-// is dropped with a warning.
+/// merge.go dropEnginelessAgents: an agent naming neither an engine nor a profile
+/// is dropped with a warning.
 #[test]
 fn test_an_agent_bound_to_nothing_is_dropped_with_a_warning() {
     let layers = ["schema_version: 9\nagents:\n  ghost: {}\n  real:\n    engine: claude-code\n"];
@@ -267,8 +268,8 @@ fn test_an_agent_bound_to_nothing_is_dropped_with_a_warning() {
     );
 }
 
-// Owner ruling 2026-12-01: the agent a function of ctxloom's own runs is the one
-// the infrastructure map names for it, whatever it is called; no key, no agent.
+/// Owner ruling 2026-12-01: the agent a function of ctxloom's own runs is the one
+/// the infrastructure map names for it, whatever it is called; no key, no agent.
 #[test]
 fn test_the_infrastructure_agent_is_the_one_named_for_the_function() {
     use crate::Function;
@@ -299,8 +300,8 @@ fn test_the_infrastructure_agent_is_the_one_named_for_the_function() {
     );
 }
 
-// confload overlay: the environment overrides the files, --config-set the
-// environment; a malformed --config-set is a notice.
+/// confload overlay: the environment overrides the files, --config-set the
+/// environment; a malformed --config-set is a notice.
 #[test]
 fn test_overrides_beat_the_files_and_a_malformed_flag_is_a_notice() {
     let layers = ["schema_version: 9\neditor:\n  command: vim\n"];
@@ -323,8 +324,8 @@ fn test_overrides_beat_the_files_and_a_malformed_flag_is_a_notice() {
     assert_eq!(shown.json["command"]["source"], "--config-set");
 }
 
-// config.feature: an unknown section is refused and the real ones named; a
-// section that is not set shows its zero.
+/// config.feature: an unknown section is refused and the real ones named; a
+/// section that is not set shows its zero.
 #[test]
 fn test_config_sections_show_their_zero_and_an_unknown_one_is_refused() {
     let library = setup(&[CONFIG]).library();
@@ -340,7 +341,7 @@ fn test_config_sections_show_their_zero_and_an_unknown_one_is_refused() {
     assert_eq!(workspace.json, serde_json::json!(""));
 }
 
-// command.feature: a command listing with a misspelled --bundle is refused.
+/// command.feature: a command listing with a misspelled --bundle is refused.
 #[test]
 fn test_a_listing_of_a_bundle_nobody_has_is_refused_naming_the_bundles() {
     let library = setup(&[CONFIG]).library();
@@ -356,9 +357,9 @@ fn test_a_listing_of_a_bundle_nobody_has_is_refused_naming_the_bundles() {
     assert_eq!(list.rows[0].reference, "demo#fragments/dist");
 }
 
-// fault_tolerance.feature: an unknown fragment names what there is; a garbage
-// reference says what it should have been; a command reference given to
-// fragment show is a kind mismatch.
+/// fault_tolerance.feature: an unknown fragment names what there is; a garbage
+/// reference says what it should have been; a command reference given to
+/// fragment show is a kind mismatch.
 #[test]
 fn test_showing_an_item_names_what_is_wrong_with_the_reference() {
     let library = setup(&[CONFIG]).library();
@@ -383,7 +384,7 @@ fn test_showing_an_item_names_what_is_wrong_with_the_reference() {
     assert!(!raw.distilled);
 }
 
-// premise_test.go / fragment premises: only premised fragments, by qualified name.
+/// premise_test.go / fragment premises: only premised fragments, by qualified name.
 #[test]
 fn test_the_premises_list_only_premised_fragments() {
     let premises = ok(setup(&[CONFIG]).library().premises(&plain()));
@@ -391,8 +392,8 @@ fn test_the_premises_list_only_premised_fragments() {
     assert_eq!(premises.fragments[0].name, "demo#fragments/golang");
 }
 
-// skills.go: a package's mode is the file's execute bit; a skill whose
-// SKILL.md has no frontmatter is withheld with a warning.
+/// skills.go: a package's mode is the file's execute bit; a skill whose
+/// SKILL.md has no frontmatter is withheld with a warning.
 #[test]
 fn test_a_skill_mode_is_the_sidecars_declaration_and_a_headless_skill_is_withheld() {
     // Owner ruling 2026-11-12: the sidecar's `executable:` alone says, on
@@ -445,8 +446,8 @@ fn test_a_skill_mode_is_the_sidecars_declaration_and_a_headless_skill_is_withhel
     assert!(matches!(missing, Err(AppError::SkillNotFound { .. })));
 }
 
-// profile.feature / profiles.go: the listing names the default agent's
-// profiles; a profile that is not there is not found.
+/// profile.feature / profiles.go: the listing names the default agent's
+/// profiles; a profile that is not there is not found.
 #[test]
 fn test_the_profile_listing_marks_the_defaults_and_a_missing_profile_is_not_found() {
     let layers = ["schema_version: 9\nagents:\n  dev:\n    engine: claude-code\n    profiles: [dev]\ndefault_agent: dev\n"];
@@ -464,8 +465,8 @@ fn test_the_profile_listing_marks_the_defaults_and_a_missing_profile_is_not_foun
     assert!(library.profile_show(&plain(), "nope").result.is_err());
 }
 
-// mcp.feature: the servers listed are the default agent's profiles' bundles',
-// minus what a profile excludes.
+/// mcp.feature: the servers listed are the default agent's profiles' bundles',
+/// minus what a profile excludes.
 #[test]
 fn test_the_registered_servers_follow_the_default_agents_profiles_and_their_exclusions() {
     let layers = ["schema_version: 9\nagents:\n  dev:\n    engine: claude-code\n    profiles: [dev]\ndefault_agent: dev\n"];
@@ -480,8 +481,8 @@ fn test_the_registered_servers_follow_the_default_agents_profiles_and_their_excl
     assert!(none.servers.is_empty());
 }
 
-// profile.feature, `--mask` (owner ruling 2026-12-03): a mask names its bundle
-// and its item, so masking `a#mcp/shared` leaves the `shared` server `b` ships.
+/// profile.feature, `--mask` (owner ruling 2026-12-03): a mask names its bundle
+/// and its item, so masking `a#mcp/shared` leaves the `shared` server `b` ships.
 #[test]
 fn test_an_mcp_mask_withholds_the_server_of_the_named_bundle_only() {
     const A: &[(&str, &str)] = &[ENVELOPE, ("mcp/shared.yaml", "command: from-a\n")];
@@ -506,9 +507,9 @@ fn test_an_mcp_mask_withholds_the_server_of_the_named_bundle_only() {
     assert_eq!(list.servers[0].source, "ctxloom+local:b");
 }
 
-// companion.feature: a registered companion is listed with the program its
-// name stands for, whether that is on the PATH, and its state; nothing is
-// run to say so.
+/// companion.feature: a registered companion is listed with the program its
+/// name stands for, whether that is on the PATH, and its state; nothing is
+/// run to say so.
 #[test]
 fn test_a_companion_is_listed_with_its_program_and_whether_it_is_on_the_path() {
     use ctxloom_ports::CompanionLoadout;
@@ -545,8 +546,8 @@ fn test_a_companion_is_listed_with_its_program_and_whether_it_is_on_the_path() {
     assert!(mem.asked_companions().is_empty(), "nothing is run to list");
 }
 
-// search.feature: name matches rank before tag matches; a search needs a
-// query or a tag; --type names its vocabulary.
+/// search.feature: name matches rank before tag matches; a search needs a
+/// query or a tag; --type names its vocabulary.
 #[test]
 fn test_a_search_ranks_names_before_tags_and_refuses_what_it_cannot_answer() {
     let library = setup(&[CONFIG]).library();
@@ -580,9 +581,9 @@ fn test_a_search_ranks_names_before_tags_and_refuses_what_it_cannot_answer() {
     );
 }
 
-// run.feature: a dry run names the profiles, fragments and context it would
-// carry; an agent and a profile cannot both decide; a tag matching nothing
-// fails loudly.
+/// run.feature: a dry run names the profiles, fragments and context it would
+/// carry; an agent and a profile cannot both decide; a tag matching nothing
+/// fails loudly.
 #[test]
 fn test_a_dry_run_carries_the_composed_context_and_refuses_what_run_refuses() {
     let layers = ["schema_version: 9\nagents:\n  dev:\n    engine: claude-code\n    profiles: [dev]\n    runtime: host\ndefault_agent: dev\n"];
@@ -634,8 +635,8 @@ fn test_a_dry_run_carries_the_composed_context_and_refuses_what_run_refuses() {
     );
 }
 
-// fault_tolerance.feature: a profile naming a missing bundle is refused like
-// a run (the findings are fatal); --degraded previews past it.
+/// fault_tolerance.feature: a profile naming a missing bundle is refused like
+/// a run (the findings are fatal); --degraded previews past it.
 #[test]
 fn test_fatal_findings_are_fatal_unless_degraded() {
     let layers = [CONFIG];
@@ -665,9 +666,9 @@ fn test_fatal_findings_are_fatal_unless_degraded() {
     assert_eq!(aborted.exit(), Exit::FATAL_FINDINGS);
 }
 
-// hand-test 2 2026-11-11: a missing bundle was reported three times in one
-// dry run (two warnings, then the fatal list). A fatal finding is said by the
-// refusal alone; under --degraded, by one warning.
+/// hand-test 2 2026-11-11: a missing bundle was reported three times in one
+/// dry run (two warnings, then the fatal list). A fatal finding is said by the
+/// refusal alone; under --degraded, by one warning.
 #[test]
 fn test_a_missing_bundle_is_reported_once() {
     let layers = [CONFIG];
@@ -694,7 +695,7 @@ fn test_a_missing_bundle_is_reported_once() {
     assert_eq!(naming(&past.notices).len(), 1, "{:?}", past.notices);
 }
 
-// launch: with no agent the run says which of the three reasons applies.
+/// launch: with no agent the run says which of the three reasons applies.
 #[test]
 fn test_a_run_with_no_agent_says_why() {
     let library = setup(&[CONFIG]).library();
@@ -737,8 +738,8 @@ fn test_a_run_with_no_agent_says_why() {
     ));
 }
 
-// operations.AssembleContext: the missing asks and tags are reported, and an
-// ask that loads nothing at all is refused.
+/// operations.AssembleContext: the missing asks and tags are reported, and an
+/// ask that loads nothing at all is refused.
 #[test]
 fn test_assembling_reports_what_it_could_not_load() {
     let library = setup(&[CONFIG]).library();
@@ -759,8 +760,8 @@ fn test_assembling_reports_what_it_could_not_load() {
     ));
 }
 
-// agent.feature: showing a binding reports what it declared and what it
-// resolves to; one that does not resolve says so rather than failing.
+/// agent.feature: showing a binding reports what it declared and what it
+/// resolves to; one that does not resolve says so rather than failing.
 #[test]
 fn test_agent_show_reports_the_declaration_the_resolution_and_a_failure_to_resolve() {
     let layers = ["schema_version: 9\nagents:\n  good:\n    engine: claude-code\n    profiles: [dev]\n  bad:\n    engine: claude-code\n    profiles: [ghost]\n"];
@@ -794,7 +795,7 @@ fn test_agent_show_reports_the_declaration_the_resolution_and_a_failure_to_resol
     ));
 }
 
-// bundle show: the whole tree under "==> path <==", or one item.
+/// bundle show: the whole tree under "==> path <==", or one item.
 #[test]
 fn test_viewing_a_bundle_dumps_its_tree_or_one_item() {
     let library = setup(&[CONFIG]).library();
@@ -833,8 +834,8 @@ fn test_viewing_a_bundle_dumps_its_tree_or_one_item() {
     ));
 }
 
-// The in-memory content repository refuses what the real one does: a path
-// that leaves the bundle, and writes nothing of the batch.
+/// The in-memory content repository refuses what the real one does: a path
+/// that leaves the bundle, and writes nothing of the batch.
 #[test]
 fn test_the_fake_content_repo_refuses_a_path_that_climbs() {
     use ctxloom_ports::{Change, ContentRepo, Put};
@@ -847,9 +848,9 @@ fn test_the_fake_content_repo_refuses_a_path_that_climbs() {
         .is_ok());
 }
 
-// step 10a U2 (owner ruling 2026-11-17): `profile show` gives a profile's
-// select_tags, fragments, hooks and deny_tools, as one-item `bundle show`
-// does
+/// step 10a U2 (owner ruling 2026-11-17): `profile show` gives a profile's
+/// select_tags, fragments, hooks and deny_tools, as one-item `bundle show`
+/// does
 #[test]
 fn test_a_profile_show_gives_its_selecting_tags_fragments_hooks_and_denied_tools() {
     let full: &[(&str, &str)] = &[

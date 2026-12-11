@@ -37,7 +37,7 @@ fn patch() -> McpPatch {
     McpPatch::default()
 }
 
-// mcp.feature: A name the bundle lacks is created as a remote server
+/// mcp.feature: A name the bundle lacks is created as a remote server
 #[test]
 fn test_set_creates_a_server_the_bundle_lacks_as_its_one_file() {
     let (library, mem) = world();
@@ -82,7 +82,7 @@ fn test_set_creates_a_server_the_bundle_lacks_as_its_one_file() {
     );
 }
 
-// mcp.feature: Updating an existing server replaces its arguments and keeps what was not passed
+/// mcp.feature: Updating an existing server replaces its arguments and keeps what was not passed
 #[test]
 fn test_set_updates_what_it_names_and_keeps_the_rest() {
     let (library, mem) = world();
@@ -109,7 +109,7 @@ fn test_set_updates_what_it_names_and_keeps_the_rest() {
     );
 }
 
-// mcp.feature: Clearing the old target in the same call moves a server to the session endpoint
+/// mcp.feature: Clearing the old target in the same call moves a server to the session endpoint
 #[test]
 fn test_set_can_clear_the_old_target_and_name_the_new_one_together() {
     let (library, mem) = world();
@@ -132,7 +132,7 @@ fn test_set_can_clear_the_old_target_and_name_the_new_one_together() {
     );
 }
 
-// mcp.feature: A set that would leave two targets is refused and saves nothing
+/// mcp.feature: A set that would leave two targets is refused and saves nothing
 #[test]
 fn test_a_set_that_leaves_two_targets_or_none_is_refused_and_saves_nothing() {
     let (library, mem) = world();
@@ -163,6 +163,7 @@ fn test_a_set_that_leaves_two_targets_or_none_is_refused_and_saves_nothing() {
     assert_eq!(mem.writes(), 0);
 }
 
+/// `mcp set` refuses a reference that is not `<bundle>#mcp/<name>` and a bundle that does not exist, writing nothing.
 #[test]
 fn test_set_refuses_a_reference_that_is_not_one_and_a_bundle_nobody_has() {
     let (library, mem) = world();
@@ -187,6 +188,7 @@ fn test_set_refuses_a_reference_that_is_not_one_and_a_bundle_nobody_has() {
     assert_eq!(mem.writes(), 0);
 }
 
+/// An `mcp set` that restates what the server already has writes nothing and keeps its notes.
 #[test]
 fn test_set_with_a_patch_that_changes_nothing_writes_nothing() {
     let (library, mem) = world();
@@ -203,7 +205,7 @@ fn test_set_with_a_patch_that_changes_nothing_writes_nothing() {
     assert_eq!(mem.writes(), 0);
 }
 
-// mcp.feature: Editing a bundle's MCP server writes the editor's result back
+/// mcp.feature: Editing a bundle's MCP server writes the editor's result back
 #[test]
 fn test_edit_writes_the_editors_result_back_and_keeps_the_rest() {
     let (library, mem) = world();
@@ -228,6 +230,7 @@ fn test_edit_writes_the_editors_result_back_and_keeps_the_rest() {
     );
 }
 
+/// An `mcp edit` that changes nothing, empties the file or leaves an invalid server writes nothing.
 #[test]
 fn test_an_edit_that_changes_nothing_empties_or_breaks_the_server_writes_nothing() {
     let (library, mem) = world();
@@ -245,7 +248,7 @@ fn test_an_edit_that_changes_nothing_empties_or_breaks_the_server_writes_nothing
     assert_eq!(mem.writes(), 0);
 }
 
-// mcp.feature: Editing an MCP server that does not exist fails instead of creating one
+/// mcp.feature: Editing an MCP server that does not exist fails instead of creating one
 #[test]
 fn test_edit_of_a_server_nobody_ships_fails_before_the_editor_runs() {
     let (library, mem) = world();
@@ -256,8 +259,8 @@ fn test_edit_of_a_server_nobody_ships_fails_before_the_editor_runs() {
     assert_eq!(mem.writes(), 0);
 }
 
-// OQ-6 (design §1.3): a server `mcp server set` creates is named by an ID;
-// one the bundle already ships is set by its name as it is.
+/// OQ-6 (design §1.3): a server `mcp server set` creates is named by an ID;
+/// one the bundle already ships is set by its name as it is.
 #[test]
 fn test_set_refuses_to_create_a_server_whose_name_is_no_id() {
     let (library, mem) = world();
@@ -280,9 +283,9 @@ fn test_set_refuses_to_create_a_server_whose_name_is_no_id() {
     assert_eq!(mem.writes(), 0);
 }
 
-// An update that may not create (AIP-134 `allow_missing` false) of a name
-// the bundle lacks is refused McpNotFound, naming the reference, and saves
-// nothing; one of a server the bundle holds changes it as a set does.
+/// An update that may not create (AIP-134 `allow_missing` false) of a name
+/// the bundle lacks is refused McpNotFound, naming the reference, and saves
+/// nothing; one of a server the bundle holds changes it as a set does.
 #[test]
 fn test_an_update_that_may_not_create_refuses_a_missing_server_and_saves_nothing() {
     let (library, _mem) = world();

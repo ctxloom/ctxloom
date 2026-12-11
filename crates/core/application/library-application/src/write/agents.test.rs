@@ -65,7 +65,7 @@ fn dev() -> AgentRequest {
     }
 }
 
-// agent.feature: Creating a binding records every axis
+/// agent.feature: Creating a binding records every axis
 #[test]
 fn test_create_records_every_axis_the_config_sorted_and_answers_the_binding() {
     let (library, mem) = world();
@@ -101,9 +101,9 @@ agents:\n  dev2:\n    engine:\n      use: claude-code\n      claude-code:\n     
     );
 }
 
-// Owner ruling of 2026-11-13 (superseding 44(b) for this key): an agent's
-// session_home is written into its binding, in its words only; empty clears
-// it, and the edit's apply command carries it.
+/// Owner ruling of 2026-11-13 (superseding 44(b) for this key): an agent's
+/// session_home is written into its binding, in its words only; empty clears
+/// it, and the edit's apply command carries it.
 #[test]
 fn test_session_home_is_written_to_the_binding_in_its_words_only() {
     let (library, mem) = world();
@@ -153,10 +153,10 @@ fn test_session_home_is_written_to_the_binding_in_its_words_only() {
     );
 }
 
-// Owner ruling of 2026-11-14 ("accept session home for anything that's
-// valid for projects and home config writes and honor the selection"): a
-// project write takes `session` and refuses `host`, naming the home write,
-// and writes nothing.
+/// Owner ruling of 2026-11-14 ("accept session home for anything that's
+/// valid for projects and home config writes and honor the selection"): a
+/// project write takes `session` and refuses `host`, naming the home write,
+/// and writes nothing.
 #[test]
 fn test_session_home_host_is_refused_for_the_project_config_and_nothing_is_written() {
     let (library, mem) = world();
@@ -181,8 +181,8 @@ fn test_session_home_host_is_refused_for_the_project_config_and_nothing_is_writt
         .contains("    session_home: session\n"));
 }
 
-// The same ruling: a home write (`--home`) takes either word and writes the
-// home config alone, where `host` takes effect (ruling 46 honours it there).
+/// The same ruling: a home write (`--home`) takes either word and writes the
+/// home config alone, where `host` takes effect (ruling 46 honours it there).
 #[test]
 fn test_a_home_write_takes_host_into_the_home_config_alone() {
     let (library, mem) = world_with_home(
@@ -229,8 +229,8 @@ fn test_a_home_write_takes_host_into_the_home_config_alone() {
     assert!(!mem.config(Scope::Project).unwrap().contains("dev2"));
 }
 
-// The refusal's fix is the same write, sent home; the swap preview's apply
-// command keeps a home write home.
+/// The refusal's fix is the same write, sent home; the swap preview's apply
+/// command keeps a home write home.
 #[test]
 fn test_the_refusal_names_the_home_write_and_the_apply_command_keeps_home() {
     use coded_diagnostic::Diagnostic as _;
@@ -255,9 +255,9 @@ fn test_the_refusal_names_the_home_write_and_the_apply_command_keeps_home() {
     );
 }
 
-// Owner rulings 135, 138: no write touches an engine's permissions
-// document; a block written by hand is kept exactly as it was by an edit of
-// another key of the same engine block.
+/// Owner rulings 135, 138: no write touches an engine's permissions
+/// document; a block written by hand is kept exactly as it was by an edit of
+/// another key of the same engine block.
 #[test]
 fn test_a_hand_written_permissions_document_survives_an_edit_untouched() {
     let (library, mem) = world_with("schema_version: 11
@@ -282,7 +282,7 @@ agents:\n  dev:\n    engine:\n      use: claude-code\n      claude-code:\n      
     ));
 }
 
-// agent.feature: Create refuses an existing name, and leaves the live binding untouched
+/// agent.feature: Create refuses an existing name, and leaves the live binding untouched
 #[test]
 fn test_create_refuses_a_name_that_is_there_and_edit_a_name_that_is_not() {
     let (library, mem) = world_with(
@@ -294,7 +294,7 @@ agents:\n  dev:\n    engine:\n      use: claude-code\n",
     assert_eq!(mem.writes(), 0);
 }
 
-// A write of one agent leaves the agents the config already holds.
+/// A write of one agent leaves the agents the config already holds.
 #[test]
 fn test_writing_one_agent_keeps_the_others_the_config_holds() {
     let (library, mem) = world_with(
@@ -310,7 +310,7 @@ agents:\n  dev:\n    engine:\n      use: claude-code\n",
     assert!(text.contains("\n  other:\n"), "{text}");
 }
 
-// agent.feature: An edit naming only --runtime leaves every other axis intact
+/// agent.feature: An edit naming only --runtime leaves every other axis intact
 #[test]
 fn test_an_edit_changes_only_the_axes_it_names() {
     let (library, mem) = world();
@@ -350,7 +350,7 @@ fn test_an_edit_changes_only_the_axes_it_names() {
     assert!(text.contains("runtime:\n      use: container-rootless"));
 }
 
-// agent.feature: An edit passing an empty --env clears the names
+/// agent.feature: An edit passing an empty --env clears the names
 #[test]
 fn test_a_flag_named_empty_clears_its_axis_and_only_that_one() {
     let (library, _mem) = world();
@@ -430,7 +430,7 @@ fn pairs(kind: &str, value: &str) -> Option<Vec<(String, String)>> {
     Some(vec![(kind.to_string(), value.to_string())])
 }
 
-// operations.validateAgentAxes: each is refused, and the file is as it was
+/// operations.validateAgentAxes: each is refused, and the file is as it was
 #[test]
 fn test_every_scalar_axis_is_checked_before_anything_is_written() {
     let r = AgentRequest::default;
@@ -463,6 +463,7 @@ fn test_every_scalar_axis_is_checked_before_anything_is_written() {
     ]);
 }
 
+/// Bad env entries, roots and surfaces are refused before any write, whether creating or editing.
 #[test]
 fn test_env_roots_and_surfaces_are_checked_before_anything_is_written() {
     let r = AgentRequest::default;
@@ -510,6 +511,7 @@ fn test_env_roots_and_surfaces_are_checked_before_anything_is_written() {
     ]);
 }
 
+/// A surface or root can only be checked against an engine, so one given with no engine to check it against is refused.
 #[test]
 fn test_a_surface_and_a_root_need_the_engine_they_are_checked_against() {
     let (library, mem) = world();
@@ -538,7 +540,7 @@ fn test_a_surface_and_a_root_need_the_engine_they_are_checked_against() {
     assert_eq!(mem.writes(), 0);
 }
 
-// agent.feature: Binding an unknown engine is refused with the engines named
+/// agent.feature: Binding an unknown engine is refused with the engines named
 #[test]
 fn test_an_unknown_engine_is_refused_naming_the_engines_and_the_file_is_as_it_was() {
     let (library, mem) = world();
@@ -557,7 +559,7 @@ fn test_an_unknown_engine_is_refused_naming_the_engines_and_the_file_is_as_it_wa
     assert_eq!(mem.writes(), 0);
 }
 
-// agent.feature: With nothing bound, the report says so; naming an agent binds it
+/// agent.feature: With nothing bound, the report says so; naming an agent binds it
 #[test]
 fn test_default_reports_the_bound_agent_and_binds_a_named_one() {
     let (library, mem) = world();
@@ -587,7 +589,7 @@ default_agent: ghost\n"
     );
 }
 
-// agent.feature: Bare remove reports and destroys nothing / --yes takes the binding out
+/// agent.feature: Bare remove reports and destroys nothing / --yes takes the binding out
 #[test]
 fn test_remove_previews_then_takes_exactly_that_binding() {
     let (library, mem) = world_with(
@@ -621,7 +623,7 @@ agents:\n  b:\n    engine:\n      use: claude-code\n"
     );
 }
 
-// agent.feature: Removing a binding nobody defined fails rather than reporting success
+/// agent.feature: Removing a binding nobody defined fails rather than reporting success
 #[test]
 fn test_remove_of_a_binding_nobody_defined_fails_both_ways() {
     let (library, mem) = world();
@@ -630,6 +632,7 @@ fn test_remove_of_a_binding_nobody_defined_fails_both_ways() {
     assert_eq!(mem.writes(), 0);
 }
 
+/// An agent write touches the project config only; a home config that exists is left byte for byte as it was.
 #[test]
 fn test_the_home_config_alone_is_never_written_by_an_agent_command() {
     let (library, mem) = Setup {
@@ -650,7 +653,7 @@ editor:\n  command: 'true'\n"
     assert!(mem.config(Scope::Project).unwrap().contains("agents:"));
 }
 
-// agent.feature: Creating an agent records engine, model, effort and permissions
+/// agent.feature: Creating an agent records engine, model, effort and permissions
 #[test]
 fn test_model_and_effort_are_the_agent_s_and_an_empty_one_clears() {
     let (library, mem) = world();
@@ -696,7 +699,7 @@ fn test_model_and_effort_are_the_agent_s_and_an_empty_one_clears() {
     assert!(written.contains("effort: low"), "{written}");
 }
 
-// agent.feature: An agent that weakens the engine's runtime says so when it is written
+/// agent.feature: An agent that weakens the engine's runtime says so when it is written
 #[test]
 fn test_a_runtime_that_replaces_the_engine_s_is_said_when_written() {
     let (library, _mem) = world_with(
@@ -733,7 +736,7 @@ engines:\n  claude-code:\n    runtime:\n      use: container-rootless\n",
     assert_eq!(said("container-rootless", "same"), "");
 }
 
-// owner ruling (env_host removed): --env names alone are enough
+/// owner ruling (env_host removed): --env names alone are enough
 #[test]
 fn test_env_names_need_no_other_setting() {
     let (library, mem) = world();
@@ -753,9 +756,9 @@ fn test_env_names_need_no_other_setting() {
     assert!(!written.contains("env_host"), "{written}");
 }
 
-// Ruling 57: `--engine` given with `--model/--effort` names the
-// block they are written into (and the agent's engine); without it, the
-// agent's own engine's block. Other engines' blocks are left as they are.
+/// Ruling 57: `--engine` given with `--model/--effort` names the
+/// block they are written into (and the agent's engine); without it, the
+/// agent's own engine's block. Other engines' blocks are left as they are.
 #[test]
 fn test_model_and_effort_go_into_the_block_of_the_engine_named() {
     let (library, mem) = world_with(
@@ -822,8 +825,8 @@ agents:\n  dev:\n    engine:\n      use: opencode\n      claude-code:\n        m
     assert!(written.contains("      opencode:"), "{written}");
 }
 
-// An agent that names no engine runs on the default one: its block is that
-// engine's.
+/// An agent that names no engine runs on the default one: its block is that
+/// engine's.
 #[test]
 fn test_an_agent_with_no_engine_writes_its_model_into_the_default_engines_block() {
     let (library, mem) = world_with(
@@ -848,7 +851,7 @@ fn test_an_agent_with_no_engine_writes_its_model_into_the_default_engines_block(
         .contains("    engine:\n      claude-code:\n        model: haiku\n"));
 }
 
-// An engine taken out with the model given writes the default engine's block.
+/// An engine taken out with the model given writes the default engine's block.
 #[test]
 fn test_an_engine_taken_out_writes_the_model_into_the_default_engines_block() {
     let (library, mem) = world_with(
@@ -874,10 +877,10 @@ agents:\n  dev:\n    engine:\n      claude-code:\n        model: haiku\n    prof
     );
 }
 
-// Ruling 67: a written agent is answered in the config's shape: each engine's
-// block under `engines` (JSON) and as an `engines.<e>: {...}` line (text),
-// which says whether it holds a permissions document (ruling 139); no
-// engine-neutral `permissions` (ruling 134), no flat model or effort.
+/// Ruling 67: a written agent is answered in the config's shape: each engine's
+/// block under `engines` (JSON) and as an `engines.<e>: {...}` line (text),
+/// which says whether it holds a permissions document (ruling 139); no
+/// engine-neutral `permissions` (ruling 134), no flat model or effort.
 #[test]
 fn test_the_written_row_is_in_the_config_s_shape() {
     let (library, _mem) = world_with("schema_version: 11
@@ -936,9 +939,9 @@ fn notices<T>(out: &crate::Outcome<T>) -> String {
         .join("\n")
 }
 
-// Ruling 68: an agent that names no engine has its --model/--effort written
-// into the default engine's block, and the write NAMES the block in a notice;
-// an agent that names its engine (or the request that names one) gets none.
+/// Ruling 68: an agent that names no engine has its --model/--effort written
+/// into the default engine's block, and the write NAMES the block in a notice;
+/// an agent that names its engine (or the request that names one) gets none.
 #[test]
 fn test_a_write_into_the_default_engine_s_block_names_the_block() {
     let (library, _mem) = world_with(

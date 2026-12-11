@@ -15,6 +15,7 @@ fn world() -> (crate::Library, std::sync::Arc<crate::fakes::Mem>) {
     .fixture()
 }
 
+/// Under recording, creating a bundle is recorded as one new bundle directory and the store is not written.
 #[test]
 fn test_a_bundle_create_is_planned_as_one_new_directory_and_writes_nothing() {
     let (library, mem) = world();
@@ -32,6 +33,7 @@ fn test_a_bundle_create_is_planned_as_one_new_directory_and_writes_nothing() {
     assert!(paths.contains(&"bundle.yaml"), "{paths:?}");
 }
 
+/// Under recording, creating one item is recorded as a change to that bundle and writes nothing to the store.
 #[test]
 fn test_an_edit_of_one_file_is_planned_as_that_change() {
     let (library, mem) = world();
@@ -65,6 +67,7 @@ fn test_an_edit_of_one_file_is_planned_as_that_change() {
     assert_eq!(put.path, "fragments/rules.md");
 }
 
+/// A bundle name claimed and then given back leaves no planned change, while removing an existing bundle is recorded.
 #[test]
 fn test_a_claim_given_back_is_no_write() {
     let recorder = super::Recorder::default();
@@ -82,6 +85,7 @@ fn test_a_claim_given_back_is_no_write() {
     );
 }
 
+/// A config layer written twice is recorded once with the last text, based on what was first read, and reads back as the planned text.
 #[test]
 fn test_a_layer_written_twice_is_its_last_text_and_reads_back_planned() {
     let recorder = super::Recorder::default();
@@ -103,9 +107,9 @@ fn base(path: &str, bytes: &[u8]) -> Base {
     }
 }
 
-// Step 10b U9 (T28): a forced import over a bundle is planned as the old
-// bundle gone, then a new one holding EVERY file imported (an unchanged
-// file too), so the daemon makes it the sequence trash, create, purge.
+/// Step 10b U9 (T28): a forced import over a bundle is planned as the old
+/// bundle gone, then a new one holding EVERY file imported (an unchanged
+/// file too), so the daemon makes it the sequence trash, create, purge.
 #[test]
 fn test_a_forced_import_over_a_bundle_is_planned_as_it_gone_then_a_new_one() {
     let (library, mem) = world();
@@ -134,7 +138,7 @@ fn test_a_forced_import_over_a_bundle_is_planned_as_it_gone_then_a_new_one() {
     );
 }
 
-// An import of a bundle the project has none of is one new directory.
+/// An import of a bundle the project has none of is one new directory.
 #[test]
 fn test_an_import_of_a_new_bundle_is_planned_as_one_new_directory() {
     let (library, mem) = world();
@@ -149,10 +153,10 @@ fn test_an_import_of_a_new_bundle_is_planned_as_one_new_directory() {
     assert_eq!(bundle, "notes");
 }
 
-// Step 10b U3 (D2: an export outside the trees is an EXCEPTION, staged and
-// NOREPLACE): over the recording library an export is planned as the tree
-// it would write, and writes nothing, so a preview, planned twice, never
-// exports.
+/// Step 10b U3 (D2: an export outside the trees is an EXCEPTION, staged and
+/// NOREPLACE): over the recording library an export is planned as the tree
+/// it would write, and writes nothing, so a preview, planned twice, never
+/// exports.
 #[test]
 fn test_an_export_is_planned_as_a_tree_outside_and_writes_nothing() {
     let (library, mem) = world();
@@ -170,8 +174,8 @@ fn test_an_export_is_planned_as_a_tree_outside_and_writes_nothing() {
     assert!(paths.contains(&"fragments/example.md"), "{paths:?}");
 }
 
-// An export onto a path that is there is refused, a decline, before
-// anything is planned: the tree is put in whole or not at all.
+/// An export onto a path that is there is refused, a decline, before
+/// anything is planned: the tree is put in whole or not at all.
 #[test]
 fn test_an_export_onto_a_path_that_is_there_is_refused_and_plans_nothing() {
     let (library, mem) = world();
@@ -186,9 +190,9 @@ fn test_an_export_onto_a_path_that_is_there_is_refused_and_plans_nothing() {
     assert!(recorder.take().is_empty());
 }
 
-// Step 10b U9 (QUESTIONS 1(a)): a local `bundle move` into another project
-// is planned as ONE move of the bundle into that project's tree, and moves
-// nothing; it answers where the bundle was and where it lands.
+/// Step 10b U9 (QUESTIONS 1(a)): a local `bundle move` into another project
+/// is planned as ONE move of the bundle into that project's tree, and moves
+/// nothing; it answers where the bundle was and where it lands.
 #[test]
 fn test_a_bundle_move_into_another_project_is_planned_as_one_move() {
     let (library, mem) = world();
@@ -219,9 +223,9 @@ fn test_a_bundle_move_into_another_project_is_planned_as_one_move() {
     );
 }
 
-// The bundle is there already at its new place: refused, a decline, and
-// nothing planned (a move never replaces, `--force` or not); its own
-// place is no destination either.
+/// The bundle is there already at its new place: refused, a decline, and
+/// nothing planned (a move never replaces, `--force` or not); its own
+/// place is no destination either.
 #[test]
 fn test_a_bundle_move_onto_a_bundle_there_or_onto_itself_is_refused() {
     let (library, mem) = world();
@@ -273,9 +277,9 @@ fn test_a_bundle_move_onto_a_bundle_there_or_onto_itself_is_refused() {
     assert!(recorder.take().is_empty());
 }
 
-// Step 10c U5: `init` writes `.ctxloom/.gitignore`
-// through the scaffold: planned as that one file of the tree, writing
-// nothing; one already as ctxloom writes it plans nothing.
+/// Step 10c U5: `init` writes `.ctxloom/.gitignore`
+/// through the scaffold: planned as that one file of the tree, writing
+/// nothing; one already as ctxloom writes it plans nothing.
 #[test]
 fn test_the_nested_gitignore_is_planned_as_one_file_of_the_tree_when_it_differs() {
     let want = library::write::scaffold::nested_gitignore();
@@ -309,7 +313,7 @@ fn test_the_nested_gitignore_is_planned_as_one_file_of_the_tree_when_it_differs(
     assert!(recorder.take().is_empty());
 }
 
-// Not recording, the same use case writes the file through the scaffold.
+/// Not recording, the same use case writes the file through the scaffold.
 #[test]
 fn test_the_nested_gitignore_is_written_through_the_scaffold() {
     let (library, mem) = world();
@@ -322,9 +326,9 @@ fn test_the_nested_gitignore_is_written_through_the_scaffold() {
     );
 }
 
-// Step 10c U6: a first init's scaffold, its directory not there yet, is
-// planned as ONE new tree holding every file (the config with init's
-// answers in it), writing nothing.
+/// Step 10c U6: a first init's scaffold, its directory not there yet, is
+/// planned as ONE new tree holding every file (the config with init's
+/// answers in it), writing nothing.
 #[test]
 fn test_a_first_init_is_planned_as_one_new_tree_and_writes_nothing() {
     use library::write::scaffold::{self, Answered};
@@ -360,7 +364,7 @@ fn test_a_first_init_is_planned_as_one_new_tree_and_writes_nothing() {
     );
 }
 
-// A tree that is there is init's re-run: nothing is planned or written.
+/// A tree that is there is init's re-run: nothing is planned or written.
 #[test]
 fn test_init_of_a_project_there_plans_nothing() {
     let (library, mem) = world();
@@ -375,9 +379,9 @@ fn test_init_of_a_project_there_plans_nothing() {
     assert_eq!(mem.writes(), 0);
 }
 
-// `init --engine` (step 10c U6): the new tree's default agent
-// runs that engine; one this build does not know is refused, nothing
-// planned.
+/// `init --engine` (step 10c U6): the new tree's default agent
+/// runs that engine; one this build does not know is refused, nothing
+/// planned.
 #[test]
 fn a_new_tree_s_engine_is_the_one_asked_and_an_unknown_one_is_refused() {
     use library::write::scaffold::{self, Answered};
@@ -412,6 +416,7 @@ fn scope_with_a_layer(mem: &crate::fakes::Mem) -> Scope {
         .expect("the fixture has a layer")
 }
 
+/// A planned layer write is based on the text the command read, even if the file was hand-edited afterwards, so the later apply can detect the clash.
 #[test]
 fn test_a_layer_written_is_based_on_the_text_read_even_if_the_file_changed_since() {
     let (_, mem) = world();
@@ -433,6 +438,7 @@ fn test_a_layer_written_is_based_on_the_text_read_even_if_the_file_changed_since
     assert_eq!(base_oid, &library::sha256::hex(read.as_bytes()));
 }
 
+/// A layer written without a prior read is based on the file's content at the time of the write.
 #[test]
 fn test_a_layer_written_without_being_read_is_based_on_what_is_there_then() {
     let (_, mem) = world();
@@ -451,6 +457,7 @@ fn test_a_layer_written_without_being_read_is_based_on_what_is_there_then() {
     assert_eq!(base_oid, &library::sha256::hex(CONFIG.as_bytes()));
 }
 
+/// A planned bundle change is based on the tree the command read, even if a file changed afterwards, so a later apply can detect the clash.
 #[test]
 fn test_a_bundle_changed_is_based_on_the_tree_read_even_if_a_file_changed_since() {
     let (_, mem) = world();

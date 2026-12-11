@@ -35,7 +35,7 @@ fn show(config: &'static str, engine: &str) -> EngineRow {
         .unwrap_or_else(|e| panic!("{e:?}"))
 }
 
-// engine.feature: A project that configures nothing lists the engines on their defaults
+/// engine.feature: A project that configures nothing lists the engines on their defaults
 #[test]
 fn test_the_listing_names_the_public_engines_on_their_defaults() {
     let rows = library("schema_version: 9\n", &[])
@@ -53,7 +53,7 @@ fn test_the_listing_names_the_public_engines_on_their_defaults() {
     assert_eq!(claude.runtime.source, "default");
 }
 
-// engine.feature: Each shared setting carries the layer that said it
+/// engine.feature: Each shared setting carries the layer that said it
 #[test]
 fn test_each_shared_setting_carries_the_layer_that_said_it() {
     // the program an engine runs is the home layer's to name (ruling 46)
@@ -77,7 +77,7 @@ fn test_each_shared_setting_carries_the_layer_that_said_it() {
     assert_eq!(row.env.value, ["HTTPS_PROXY"]);
 }
 
-// engine.feature: An agent's runtime that replaces the engine's is shown as an override
+/// engine.feature: An agent's runtime that replaces the engine's is shown as an override
 #[test]
 fn test_an_agent_s_settings_are_listed_with_sources_and_a_weaker_runtime_says_so() {
     let row = show(
@@ -107,9 +107,9 @@ fn test_an_agent_s_settings_are_listed_with_sources_and_a_weaker_runtime_says_so
     assert_eq!(kept.permissions.line, "{defaultMode: acceptEdits}");
 }
 
-// Ruling 57: an engine's agents are those bound to it and those with a block
-// for it (they run on it under `run --engine`), each with the values its block
-// for THIS engine gives (agent), else the engine's defaults (default).
+/// Ruling 57: an engine's agents are those bound to it and those with a block
+/// for it (they run on it under `run --engine`), each with the values its block
+/// for THIS engine gives (agent), else the engine's defaults (default).
 #[test]
 fn test_an_engine_lists_the_agents_with_a_block_for_it_with_that_blocks_values() {
     let config = "schema_version: 9\nagents:\n  dev:\n    engine: claude-code\n    engines:\n      claude-code:\n        model: haiku\n      opencode:\n        model: opencode/big-pickle\n        permissions:\n          edit: deny\n          bash:\n            \"*\": ask\n  plain:\n    engine: claude-code\n  own:\n    engine: claude-code\n    engines:\n      claude-code:\n        model: sonnet\n";
@@ -134,7 +134,7 @@ fn test_an_engine_lists_the_agents_with_a_block_for_it_with_that_blocks_values()
     assert_eq!(dev.settings.permissions.source, "default");
 }
 
-// engine.feature: Showing an engine ctxloom does not drive is refused, naming the engines it does
+/// engine.feature: Showing an engine ctxloom does not drive is refused, naming the engines it does
 #[test]
 fn test_an_engine_nobody_drives_is_refused_naming_the_engines() {
     let refused = library("schema_version: 9\n", &[])
@@ -148,7 +148,7 @@ fn test_an_engine_nobody_drives_is_refused_naming_the_engines() {
     assert!(refused.contains("opencode"), "{refused}");
 }
 
-// engine.feature: auth is a source, and status reads it without revealing it
+/// engine.feature: auth is a source, and status reads it without revealing it
 #[test]
 fn test_auth_state_reads_the_source_and_names_the_variable_never_its_value() {
     let config = "schema_version: 9\n";
@@ -189,9 +189,9 @@ fn test_auth_state_reads_the_source_and_names_the_variable_never_its_value() {
     assert_eq!(missing.auth.state, "missing");
 }
 
-// hand-test 2026-11-10: opencode's built-in keys are optional (rulings 69,
-// 79), so with none exported it needs none, as `doctor --check credentials` and doctor say;
-// one exported is present by its name; a source the config names is required.
+/// hand-test 2026-11-10: opencode's built-in keys are optional (rulings 69,
+/// 79), so with none exported it needs none, as `doctor --check credentials` and doctor say;
+/// one exported is present by its name; a source the config names is required.
 #[test]
 fn test_opencode_with_no_key_exported_needs_none() {
     let keyless = show(
@@ -223,8 +223,8 @@ engines:
     assert_eq!(named.auth.state, "missing");
 }
 
-// A credential file named under `~/` is the user's, found beneath HOME (and
-// never a value): the human's own session may share it.
+/// A credential file named under `~/` is the user's, found beneath HOME (and
+/// never a value): the human's own session may share it.
 #[test]
 fn test_a_login_file_under_home_is_found_beneath_home() {
     let (library, mem) = Setup {
@@ -251,8 +251,8 @@ fn test_a_login_file_under_home_is_found_beneath_home() {
     assert_eq!(present.state, "present");
 }
 
-// Windows exports USERPROFILE, not HOME: `~/` resolves beneath it there, and
-// HOME wins where both are set.
+/// Windows exports USERPROFILE, not HOME: `~/` resolves beneath it there, and
+/// HOME wins where both are set.
 #[test]
 fn test_a_login_file_under_tilde_resolves_beneath_userprofile_when_home_is_unset() {
     let fixture = |environ: &'static [(&'static str, &'static str)]| {
@@ -286,8 +286,8 @@ fn test_a_login_file_under_tilde_resolves_beneath_userprofile_when_home_is_unset
     assert_eq!(state(&library), "missing", "HOME wins over USERPROFILE");
 }
 
-// The auth setting says the credential type in force and the blocks the
-// layers hold for it (names and templates, never a value).
+/// The auth setting says the credential type in force and the blocks the
+/// layers hold for it (names and templates, never a value).
 #[test]
 fn test_an_auth_setting_is_the_selected_type_and_its_blocks() {
     let row = |home: &'static str| {
@@ -311,8 +311,8 @@ fn test_an_auth_setting_is_the_selected_type_and_its_blocks() {
     assert_eq!(builtin.source, "default");
 }
 
-// Ruling 66: an agent's env is the engine's merged with its own, and each
-// name says the layer it came from (engine show, agent show, the dry run).
+/// Ruling 66: an agent's env is the engine's merged with its own, and each
+/// name says the layer it came from (engine show, agent show, the dry run).
 #[test]
 fn test_an_agent_s_env_is_merged_and_each_name_says_its_layer() {
     let row = show(
@@ -342,8 +342,8 @@ fn test_an_agent_s_env_is_merged_and_each_name_says_its_layer() {
     );
 }
 
-// Owner ruling of 2026-11-13: each agent of an engine carries its
-// session_home with the layer that said it
+/// Owner ruling of 2026-11-13: each agent of an engine carries its
+/// session_home with the layer that said it
 #[test]
 fn test_an_engine_s_agents_carry_their_session_home_and_its_source() {
     // `host` is the home layer's to say (ruling 46)
@@ -362,8 +362,8 @@ fn test_an_engine_s_agents_carry_their_session_home_and_its_source() {
     assert_eq!(row.session_home.value, "host");
 }
 
-// OD-41 (D16): an engine's approval_timeout is listed as written with the
-// layer that said it, `5m` by default; each agent of it shows the same.
+/// OD-41 (D16): an engine's approval_timeout is listed as written with the
+/// layer that said it, `5m` by default; each agent of it shows the same.
 #[test]
 fn test_an_engines_approval_timeout_is_shown_with_its_layer() {
     let unsaid = show("schema_version: 9\n", "opencode");

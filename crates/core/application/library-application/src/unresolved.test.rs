@@ -22,6 +22,7 @@ fn world(config: &'static str) -> Library {
     library
 }
 
+/// An agent whose profile includes a bundle that is not installed is listed with the missing bundle and the `deps pull` fix.
 #[test]
 fn test_an_agent_whose_profile_includes_a_missing_bundle_is_named_with_it() {
     let library = world(
@@ -38,6 +39,7 @@ fn test_an_agent_whose_profile_includes_a_missing_bundle_is_named_with_it() {
     assert!(found[0].fix.contains("deps pull"), "{found:?}");
 }
 
+/// An agent naming a profile that exists nowhere is listed with that profile.
 #[test]
 fn test_an_agent_naming_a_profile_nobody_has_is_named() {
     let library = world(
@@ -49,6 +51,7 @@ fn test_an_agent_naming_a_profile_nobody_has_is_named() {
     assert!(found[0].problems[0].contains("nowhere"), "{found:?}");
 }
 
+/// An agent whose profiles all resolve is not listed.
 #[test]
 fn test_agents_that_resolve_are_not_named() {
     let library = world(

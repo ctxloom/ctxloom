@@ -7,10 +7,9 @@ use angzarr_embedded::v1::{CommandBook, Cover};
 
 use super::*;
 
-// Up to date is "not older by semver": the skew rule's newer, reversed. A
-// hook newer than the daemon holds; an older or equal VERSION delivers,
-// whatever the hash or a dirty build's time; a stamp not of the shape is
-// never newer, so it holds nothing back.
+/// A hook is held back only when it is newer than the daemon by semver; an
+/// older or equal version delivers whatever the hash or a dirty build's time,
+/// and a stamp not of the shape holds nothing back.
 #[test]
 fn up_to_date_is_a_version_not_older_than_the_facts() {
     for (daemon, fact) in [
@@ -46,6 +45,8 @@ fn book() -> CommandBook {
     }
 }
 
+/// A held fact keeps its command book's exact encoded bytes and decodes them
+/// back, and garbled bytes fail to decode.
 #[test]
 fn a_held_fact_keeps_its_books_exact_bytes() {
     let fact = HeldFact::of_book(
@@ -64,6 +65,8 @@ fn a_held_fact_keeps_its_books_exact_bytes() {
     assert!(garbled.decode_book().is_err());
 }
 
+/// A held fact's Debug shows its identity and size but never its book, which
+/// may hold a prompt, and neither does its batch's.
 #[test]
 fn a_held_facts_debug_never_shows_its_book() {
     let fact = HeldFact {
@@ -86,6 +89,8 @@ fn a_held_facts_debug_never_shows_its_book() {
     assert!(!format!("{batch:?}").contains("SECRET"));
 }
 
+/// A gap's reason is stored as a word (bound or disk) that reads back to it;
+/// any other word reads as none.
 #[test]
 fn a_gaps_why_is_a_word() {
     for why in [GapWhy::Bound, GapWhy::Disk] {
@@ -111,8 +116,8 @@ impl Settle for Told {
     }
 }
 
-// s4-Q14, H3: a batch hands its adapter each record's fate: a keep flag's
-// `false` is a cut, and a set-aside is its own fate.
+/// A batch hands its adapter each record's fate: a keep flag of false is a cut,
+/// and a set-aside is its own fate (s4-Q14, H3).
 #[test]
 fn a_settle_hands_each_records_fate() {
     let told = Told::default();
@@ -139,6 +144,8 @@ fn gap(n: usize) -> HeldEntry {
     })
 }
 
+/// Cutting a batch after a delivered prefix drops that prefix and keeps what
+/// follows it.
 #[test]
 fn a_cut_keeps_what_follows_the_delivered_prefix() {
     let told = Told::default();
@@ -151,6 +158,7 @@ fn a_cut_keeps_what_follows_the_delivered_prefix() {
     );
 }
 
+/// Settling a batch keeps exactly the records its caller marks.
 #[test]
 fn a_settle_keeps_what_its_caller_marks() {
     let told = Told::default();
@@ -159,6 +167,8 @@ fn a_settle_keeps_what_its_caller_marks() {
     assert_eq!(*told.0.lock().unwrap(), Some(vec![false, true, false]));
 }
 
+/// The held-store bounds are the ruled values: session and home size limits,
+/// the gap slack, the append wait and the directory name.
 #[test]
 fn the_bounds_are_the_rulings() {
     assert_eq!(SESSION_BOUND, 32 * 1024 * 1024);

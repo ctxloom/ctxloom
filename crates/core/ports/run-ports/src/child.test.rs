@@ -25,6 +25,7 @@ fn spec() -> ChildSpec {
     }
 }
 
+/// A child spec logs its environment by variable name alone, never a value.
 #[test]
 fn a_spec_logs_its_environment_by_name_alone() {
     let logged = format!("{:?}", spec());
@@ -33,6 +34,8 @@ fn a_spec_logs_its_environment_by_name_alone() {
     assert!(logged.contains("/p/.ctxloom/sessions/h/home"), "{logged}");
 }
 
+/// An engine error carried through a child error keeps its own code, args and
+/// message.
 #[test]
 fn an_engine_error_keeps_its_own_code_and_words() {
     let error = ChildError::from(EngineError::NoHostHome {
@@ -49,6 +52,8 @@ fn an_engine_error_keeps_its_own_code_and_words() {
     );
 }
 
+/// The child errors have codes of their own, not-started being the only one the
+/// crate samples.
 #[test]
 fn the_child_errors_have_codes_of_their_own() {
     let codes: Vec<String> = super::diagnostic_samples()
@@ -58,6 +63,8 @@ fn the_child_errors_have_codes_of_their_own() {
     assert_eq!(codes, vec!["run-ports-child-not-started",]);
 }
 
+/// A spawn failure names the program and the system's error text, and a feed
+/// error carries its own text.
 #[test]
 fn a_spawn_failure_names_the_program_and_the_system_text() {
     let error = ChildError::NotStarted {
@@ -75,6 +82,8 @@ fn a_spawn_failure_names_the_program_and_the_system_text() {
     assert!(io.to_string().contains("Broken pipe"), "{io}");
 }
 
+/// A child's permissions default to refusing what it is asked unless the grant
+/// allows.
 #[test]
 fn a_child_refuses_what_it_is_asked_unless_allowed() {
     assert_eq!(ChildPermissions::default(), ChildPermissions::Refuse);
@@ -107,8 +116,8 @@ impl crate::ChildEngine for Bare {
     }
 }
 
-// An engine that has no tool of its own to deny hands the agent's document on
-// as it is, whatever its grant denies.
+/// An engine with no tool of its own to deny hands the agent's permissions
+/// document on unchanged, whatever its grant denies.
 #[test]
 fn an_engine_with_no_tools_to_deny_hands_the_document_on_as_it_is() {
     use crate::{ChildEngine as _, NativeTool};

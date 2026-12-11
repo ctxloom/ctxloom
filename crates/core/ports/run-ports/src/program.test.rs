@@ -6,6 +6,7 @@ fn command(program: &str, args: &[&str]) -> TurnCommand {
     command
 }
 
+/// A batch file is a program whose name ends in .bat or .cmd in any case.
 #[test]
 fn a_batch_file_is_one_whose_name_ends_in_bat_or_cmd_in_any_case() {
     for batch in ["claude.cmd", r"C:\npm\claude.CMD", "x.bat", "x.Bat"] {
@@ -16,6 +17,8 @@ fn a_batch_file_is_one_whose_name_ends_in_bat_or_cmd_in_any_case() {
     }
 }
 
+/// On Windows an argument of a batch file holding a line feed, carriage return
+/// or NUL is refused, since cmd.exe would read it as another command.
 #[test]
 fn a_batch_files_argument_with_a_line_feed_or_carriage_return_is_refused_on_windows() {
     for arg in ["one\ntwo", "one\rtwo", "\r\n", "nul\0"] {
@@ -31,12 +34,15 @@ fn a_batch_files_argument_with_a_line_feed_or_carriage_return_is_refused_on_wind
     }
 }
 
+/// A batch file's one-line arguments, including spaces, percent signs and
+/// quotes, pass.
 #[test]
 fn a_batch_files_one_line_arguments_pass() {
     let one_line = command(r"C:\npm\claude.bat", &["--settings", "a b", "100% \"q\""]);
     assert_eq!(check_batch_arguments("windows", &one_line), Ok(()));
 }
 
+/// An executable's arguments, and any other operating system, are not judged.
 #[test]
 fn an_executables_arguments_and_any_other_os_are_not_judged() {
     let exe = command(r"C:\bin\claude.exe", &["one\ntwo"]);
@@ -46,6 +52,8 @@ fn an_executables_arguments_and_any_other_os_are_not_judged() {
     assert_eq!(check_batch_arguments("macos", &cmd), Ok(()));
 }
 
+/// A program-not-found error names the program, the file names tried and the
+/// directories searched.
 #[test]
 fn a_program_not_found_names_what_was_looked_for_and_where() {
     let missing = ProgramNotFound {
@@ -69,6 +77,8 @@ fn a_program_not_found_names_what_was_looked_for_and_where() {
     );
 }
 
+/// A program not found on an empty search path says the path is empty, with its
+/// own code and no directories arg.
 #[test]
 fn a_program_not_found_on_an_empty_path_says_the_path_is_empty() {
     let missing = ProgramNotFound {
@@ -81,6 +91,7 @@ fn a_program_not_found_on_an_empty_path_says_the_path_is_empty() {
     assert_eq!(args, ["program", "names"]);
 }
 
+/// A batch-argument refusal carries its code and names the batch file.
 #[test]
 fn a_batch_arguments_refusal_names_the_batch_file() {
     let refused = BatchArguments {
@@ -93,7 +104,7 @@ fn a_batch_arguments_refusal_names_the_batch_file() {
     );
 }
 
-// A diagnostic displays as its code and args (the catalog renders the words).
+/// Each program diagnostic displays as its code and args, never English.
 #[test]
 fn each_displays_as_its_code_and_args() {
     let missing = ProgramNotFound {

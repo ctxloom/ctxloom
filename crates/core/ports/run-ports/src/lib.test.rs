@@ -1,7 +1,7 @@
 use crate::diagnostic_samples;
 
-// The catalog test of the binary reads these: one value of every error the
-// crate has, the engine's and the records'.
+/// The crate's diagnostic samples hold a value of every error family it
+/// defines, which the binary's catalog test reads.
 #[test]
 fn the_samples_hold_a_value_of_every_error() {
     let samples = diagnostic_samples();

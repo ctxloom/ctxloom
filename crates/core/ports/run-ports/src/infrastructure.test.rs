@@ -33,6 +33,8 @@ fn table() -> [(Infrastructure, Code, Option<&'static str>); 14] {
     ]
 }
 
+/// Each infrastructure error carries its gRPC status and, where it has one, its
+/// key, held in one table.
 #[test]
 fn test_each_infrastructure_error_names_its_status_and_key_once() {
     for (error, code, key) in table() {
@@ -42,12 +44,16 @@ fn test_each_infrastructure_error_names_its_status_and_key_once() {
     }
 }
 
+/// The list of all infrastructure errors holds each exactly once, in table
+/// order.
 #[test]
 fn test_all_lists_every_infrastructure_error_once() {
     let listed: Vec<_> = table().iter().map(|(error, _, _)| *error).collect();
     assert_eq!(Infrastructure::ALL.to_vec(), listed);
 }
 
+/// Every infrastructure error reads back from the status and key it travels
+/// with.
 #[test]
 fn test_each_infrastructure_error_reads_back_from_its_status_and_key() {
     for error in Infrastructure::ALL {
@@ -60,6 +66,8 @@ fn test_each_infrastructure_error_reads_back_from_its_status_and_key() {
     }
 }
 
+/// A keyed error is recognised whether its key arrives as the status's message
+/// or as the ErrorInfo reason, in either position.
 #[test]
 fn test_a_keyed_error_reads_back_from_any_of_the_keys_it_is_given() {
     // A client hands the status's message and its ErrorInfo reason both:
@@ -80,6 +88,8 @@ fn test_a_keyed_error_reads_back_from_any_of_the_keys_it_is_given() {
     }
 }
 
+/// The dead-letter key means a parked fact only under the internal status;
+/// under another status it names no infrastructure error.
 #[test]
 fn test_a_dead_letter_key_is_parked_only_under_internal() {
     // Under another status the key is no dead letter: not found with it is no
@@ -90,6 +100,8 @@ fn test_a_dead_letter_key_is_parked_only_under_internal() {
     );
 }
 
+/// The no-such-session key decides under any status except deadline-exceeded,
+/// where a deadline that passed is a deadline that passed.
 #[test]
 fn test_the_no_such_session_key_is_read_under_any_status_but_the_deadline() {
     // The key decides (as the sink read it before this root): a fact recorded
@@ -108,6 +120,8 @@ fn test_the_no_such_session_key_is_read_under_any_status_but_the_deadline() {
     );
 }
 
+/// The diagnosed key means denied only under permission-denied; without the key
+/// that status is a business refusal.
 #[test]
 fn test_a_diagnosed_key_is_denied_only_under_permission_denied() {
     assert_eq!(
@@ -120,6 +134,8 @@ fn test_a_diagnosed_key_is_denied_only_under_permission_denied() {
     );
 }
 
+/// Statuses that business refusals use, and numbers that are no status, read as
+/// no infrastructure error.
 #[test]
 fn test_a_status_no_infrastructure_error_travels_with_reads_as_none() {
     // A business refusal's statuses (and OK, CANCELLED, a number that is no
@@ -138,6 +154,8 @@ fn test_a_status_no_infrastructure_error_travels_with_reads_as_none() {
     }
 }
 
+/// An unkeyed status reads as its unkeyed error whatever other message text it
+/// carries.
 #[test]
 fn test_an_unkeyed_status_reads_as_its_unkeyed_error_whatever_other_text_it_carries() {
     assert_eq!(
@@ -150,6 +168,9 @@ fn test_an_unkeyed_status_reads_as_its_unkeyed_error_whatever_other_text_it_carr
     );
 }
 
+/// An unmet host precondition travels failed-precondition, told apart from a
+/// business refusal of that status by its key; under another status the key
+/// names no such error (owner ruling 2026-11-17).
 #[test]
 fn test_a_diagnosed_key_is_unmet_only_under_failed_precondition() {
     // Owner ruling 2026-11-17: a host precondition unmet (git missing or

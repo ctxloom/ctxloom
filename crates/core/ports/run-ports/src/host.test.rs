@@ -5,6 +5,7 @@ use super::{
     WINDOWS_PROFILE_VARIABLES, WINDOWS_STARTUP_VARIABLES,
 };
 
+/// The search path separator is a semicolon on Windows and a colon elsewhere.
 #[test]
 fn test_path_s_separator_is_a_semicolon_on_windows_and_a_colon_elsewhere() {
     assert_eq!(search_path_separator("windows"), ';');
@@ -12,6 +13,8 @@ fn test_path_s_separator_is_a_semicolon_on_windows_and_a_colon_elsewhere() {
     assert_eq!(search_path_separator("macos"), ':');
 }
 
+/// A directory leads the inherited search path joined with the platform's
+/// separator.
 #[test]
 fn test_the_first_directory_leads_the_inherited_path_as_the_platform_joins_it() {
     assert_eq!(
@@ -24,6 +27,8 @@ fn test_the_first_directory_leads_the_inherited_path_as_the_platform_joins_it() 
     );
 }
 
+/// With no inherited search path, or an empty one, the leading directory is the
+/// whole path.
 #[test]
 fn test_with_no_inherited_path_the_first_directory_is_the_path() {
     assert_eq!(
@@ -36,6 +41,8 @@ fn test_with_no_inherited_path_the_first_directory_is_the_path() {
     );
 }
 
+/// On Windows a directory containing the separator is quoted so it stays one
+/// entry; elsewhere it is left as is.
 #[test]
 fn test_on_windows_a_directory_holding_the_separator_is_quoted() {
     assert_eq!(
@@ -52,6 +59,8 @@ fn test_on_windows_a_directory_holding_the_separator_is_quoted() {
     );
 }
 
+/// The Windows profile variables the caller has are relocated into the session
+/// home, keeping their sub-paths.
 #[test]
 fn test_the_windows_profile_is_relocated_into_the_session_home_where_the_caller_has_it() {
     let caller: BTreeMap<String, String> = [
@@ -75,6 +84,7 @@ fn test_the_windows_profile_is_relocated_into_the_session_home_where_the_caller_
     );
 }
 
+/// A caller with no Windows profile variables is given none.
 #[test]
 fn test_a_caller_without_a_windows_profile_is_given_none() {
     let caller: BTreeMap<String, String> = [("HOME".to_string(), "/home/her".to_string())]
@@ -83,6 +93,8 @@ fn test_a_caller_without_a_windows_profile_is_given_none() {
     assert!(session_profile("/s/home", &caller).is_empty());
 }
 
+/// No profile variable is also a startup variable, so the two lists stay
+/// disjoint.
 #[test]
 fn test_no_profile_variable_is_a_startup_one() {
     for (name, _) in WINDOWS_PROFILE_VARIABLES {
@@ -90,6 +102,8 @@ fn test_no_profile_variable_is_a_startup_one() {
     }
 }
 
+/// On Windows a drive with a root and a UNC path are absolute; drive-relative,
+/// root-relative and relative paths are not.
 #[test]
 fn test_on_windows_a_drive_with_a_root_and_a_unc_path_are_absolute() {
     for path in [
@@ -106,6 +120,7 @@ fn test_on_windows_a_drive_with_a_root_and_a_unc_path_are_absolute() {
     }
 }
 
+/// On Linux and macOS only a path from the root is absolute.
 #[test]
 fn test_on_unix_a_path_from_the_root_is_absolute() {
     for os in ["linux", "macos"] {

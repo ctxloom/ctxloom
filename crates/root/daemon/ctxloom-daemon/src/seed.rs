@@ -110,6 +110,7 @@ impl Harness<'_> {
     /// The cwd's project named `harp`, a name other than its id: a project
     /// split from its id, as one registered before a project was named by its
     /// own id is, for the tests of the move that joins them.
+    #[cfg(test)]
     pub(crate) async fn named_apart(&self, harp: &str) -> Result<(Project, String), TestError> {
         self.named_by(None, Some(harp)).await
     }

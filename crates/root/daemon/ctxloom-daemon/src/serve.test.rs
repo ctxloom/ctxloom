@@ -2049,11 +2049,11 @@ fn a_daemon_start_moves_split_projects_before_it_serves() {
     );
 }
 
-// A project the store already names apart from its id is moved to its
-// harp at a daemon's start: the move reads the projects from the session
-// index, so the index must hold the store's log by then. A fresh daemon's
-// index is empty until its start-up catches it up, and a move made over an
-// empty index moves nothing and says nothing.
+/// A project the store already names apart from its id is moved to its
+/// harp at a daemon's start: the move reads the projects from the session
+/// index, so the index must hold the store's log by then. A fresh daemon's
+/// index is empty until its start-up catches it up, and a move made over an
+/// empty index moves nothing and says nothing.
 #[test]
 fn a_daemon_start_moves_a_project_the_store_already_names_apart_from_its_id() {
     use ctxloom_compose::fixtures::World;

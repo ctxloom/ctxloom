@@ -3,7 +3,7 @@
 //! Ported from Go's `exit_codes_test.go`, `version.feature` and
 //! `cli_flag_gate_test.go` behaviours as D28 reshapes them.
 
-use cli_support::{Exit, ExitClass};
+use cli_support::Exit;
 use std::ffi::OsString;
 use std::io::Write;
 
@@ -102,7 +102,7 @@ fn go(line: &[&str]) -> Ran {
     go_in(false, Ok(Exit::OK), line)
 }
 
-// version.feature: every spelling of version agrees.
+/// Every spelling of version agrees: JSON, text, the terminal default and `--version` all report the same version.
 #[test]
 fn test_every_spelling_of_version_agrees() {
     let json = go(&["version", "--format", "json"]);
@@ -121,7 +121,7 @@ fn test_every_spelling_of_version_agrees() {
     );
 }
 
-// help is an answer, not an error; a bare command prints its help.
+/// Help, with `-h`, `--help` or a bare command, is an answer printed on stdout with exit 0, not an error.
 #[test]
 fn test_help_is_an_answer() {
     for line in [&["-h"][..], &["--help"], &["version", "-h"], &[]] {
@@ -132,8 +132,7 @@ fn test_help_is_an_answer() {
     }
 }
 
-// The help says `ctxloom` however the program file is named (Windows'
-// `ctxloom.exe`, a renamed binary): at the top, a verb and a mounted noun.
+/// Help always says `ctxloom`, not the program file's name such as `ctxloom.exe`, at the top, on a verb and on a mounted noun.
 #[test]
 fn test_the_help_names_ctxloom_whatever_the_program_file_is_called() {
     for (line, usage) in [
@@ -149,8 +148,7 @@ fn test_the_help_names_ctxloom_whatever_the_program_file_is_called() {
     }
 }
 
-// exit_codes_test.go: a refusal is 2, with the envelope under json and
-// words (and a fix) under text.
+/// A usage error is refused with exit 48: an error envelope under JSON, and words with a remedy under text.
 #[test]
 fn test_a_usage_error_is_refused_with_its_envelope_or_words() {
     let json = go(&["--bogus", "--format", "json"]);
@@ -171,6 +169,7 @@ fn test_a_usage_error_is_refused_with_its_envelope_or_words() {
         .ends_with("\n  note: run ctxloom -h, or the command with -h, for its usage\n"));
 }
 
+/// An unknown verb says "did you mean", lists the verbs, and in JSON names the command, verb and choices.
 #[test]
 fn test_an_unknown_verb_says_did_you_mean_and_lists_the_verbs() {
     let ran = go(&["versoin", "--format=text"]);
@@ -198,7 +197,7 @@ fn test_an_unknown_verb_says_did_you_mean_and_lists_the_verbs() {
         .contains("list"));
 }
 
-// A format that is neither is refused, whatever it once was (D28).
+/// A format that is neither JSON nor text is refused before the extension runs, though a later valid `--format` overrides an earlier bad one.
 #[test]
 fn test_a_format_that_is_neither_json_nor_text_is_refused() {
     let ran = go(&["version", "--format", "yaml"]);
@@ -214,8 +213,7 @@ fn test_a_format_that_is_neither_json_nor_text_is_refused() {
     assert!(!shown.out.contains("explicit"), "the extension never ran");
 }
 
-// What an extension is handed: its noun, the format asked for and the
-// terminal's, and the global flags.
+/// An extension is handed its noun, the format asked for and the terminal's default, and the global client flags.
 #[test]
 fn test_an_extension_is_handed_its_noun_and_the_client_args() {
     let ran = go(&[
@@ -243,8 +241,7 @@ fn test_an_extension_is_handed_its_noun_and_the_client_args() {
     assert_eq!(Format::Text, Format::choose(false, None, true));
 }
 
-// exit_codes_test.go: an extension's exit code is the process's, its failure
-// is reported in the format asked for (the codes: rulings 149, 152, 153).
+/// An extension's exit code is the process's, and its failure is reported in the format asked for.
 #[test]
 fn test_an_extensions_exit_code_and_failure_pass_through() {
     assert_eq!(go_in(false, Ok(Exit::FATAL_FINDINGS), &["demo"]).code, 49);
@@ -266,9 +263,7 @@ fn test_an_extensions_exit_code_and_failure_pass_through() {
     assert_eq!(go_in(true, Err(Exit::FATAL_FINDINGS), &["demo"]).code, 49);
 }
 
-// Ruling 153: a distinguishing success (17-31) is the process's code only under
-// `--detailed-exitcode`, given anywhere on the line; without it every success
-// is 0. A failure is its code either way.
+/// A distinguishing success code (17-31) is the process's exit code only under `--detailed-exitcode`; otherwise every success is 0, and a failure is its code either way.
 #[test]
 fn test_a_distinguishing_success_is_its_code_only_under_detailed_exitcode() {
     assert_eq!(go_in(false, Ok(Exit::WOULD_CHANGE), &["demo"]).code, 0);
@@ -298,14 +293,14 @@ fn test_a_distinguishing_success_is_its_code_only_under_detailed_exitcode() {
     assert_eq!(go(&["version", "--detailed-exitcode"]).code, 16);
 }
 
-// A usage error is refused, 48, never clap's own 2 (ruling 152).
+/// A usage error exits 48, never clap's own 2.
 #[test]
 fn test_a_usage_error_exits_forty_eight() {
     assert_eq!(go(&["version", "--no-such-flag"]).code, 48);
     assert_eq!(go(&["--detailed-exitcode", "nonesuch"]).code, 48);
 }
 
-// The builtin commands are not the extension's.
+/// A builtin command such as `version` is answered by the command line itself and never reaches the extension.
 #[test]
 fn test_a_builtin_command_never_reaches_the_extension() {
     let ran = go_in(false, Err(Exit::declined(60)), &["version"]);
@@ -313,7 +308,7 @@ fn test_a_builtin_command_never_reaches_the_extension() {
     assert!(!ran.out.contains("explicit="));
 }
 
-// -v and --verbose are no flags: they were accepted and changed nothing.
+/// `-v` and `--verbose` are not flags, so they are refused instead of being accepted and doing nothing.
 #[test]
 fn test_verbose_is_no_flag() {
     for flag in ["-v", "--verbose"] {
@@ -323,7 +318,7 @@ fn test_verbose_is_no_flag() {
     }
 }
 
-// An answer that cannot be written failed: exit 32.
+/// An answer that cannot be written to a closed stdout is a failure, exit 32, with nothing said on stderr under JSON.
 #[test]
 fn test_an_unwritable_answer_is_a_failure() {
     struct Broken;
@@ -359,7 +354,7 @@ fn test_an_unwritable_answer_is_a_failure() {
     assert!(err.is_empty(), "{}", String::from_utf8_lossy(&err));
 }
 
-// The seam with nothing behind it adds nothing and answers success.
+/// With no extension behind the seam, no nouns are added and running answers success.
 #[test]
 fn test_no_extension_adds_no_nouns_and_answers_success() {
     let mut none = NoExtension;
@@ -378,44 +373,7 @@ fn test_no_extension_adds_no_nouns_and_answers_success() {
     assert_eq!(asked.format(), Format::Text);
 }
 
-// D28: the exit ladder by error.
-#[test]
-fn test_each_error_has_its_exit_code() {
-    assert_eq!(
-        CliError::Usage {
-            detail: String::new()
-        }
-        .exit(),
-        Exit::REFUSED
-    );
-    assert_eq!(
-        CliError::UnknownVerb {
-            verb: String::new(),
-            command: String::new(),
-            choices: String::new()
-        }
-        .exit(),
-        Exit::REFUSED
-    );
-    assert_eq!(
-        CliError::Format {
-            value: String::new()
-        }
-        .exit(),
-        Exit::REFUSED
-    );
-    assert_eq!(
-        CliError::Output {
-            detail: String::new()
-        }
-        .exit(),
-        Exit::FAILED
-    );
-}
-
-// A mounted noun is shaped as the command line's own: no `help` command, and
-// a group with a `list` verb lists when bare (it runs its default), where one
-// without prints its usage.
+/// A mounted noun has no `help` subcommand, and a group with a `list` verb lists when bare while one without prints its usage, decided by its verbs and never by its name.
 #[test]
 fn test_a_mounted_noun_is_shaped_like_the_command_lines_own() {
     let group = |name: &'static str, verb: &'static str| {
@@ -503,9 +461,7 @@ fn go_shaped(line: &[&str]) -> Ran {
     }
 }
 
-// cli-ux-review F5: a bare group behaves the same with or without a global
-// flag. One without a default verb prints its usage and succeeds, the
-// extension never asked; one with `list` is asked, whatever flag is given.
+/// A bare group behaves the same with or without a global flag: one without a default verb prints its usage, and one with `list` is run.
 #[test]
 fn test_a_bare_group_is_the_same_with_or_without_a_global_flag() {
     let plain = go_shaped(&["grp"]);
@@ -555,8 +511,7 @@ fn error_of(out: &str) -> serde_json::Value {
     document["error"].clone()
 }
 
-// Owner ruling: a failure is the document's `error`, its remedy a child of it
-// at INFO, the text of the `note:` line under text.
+/// Under JSON an error's remedy is a child of the error at INFO, and under text it is the `note:` line.
 #[test]
 fn test_a_json_error_with_a_fix_id_carries_the_fix_as_a_child() {
     let error = CliError::Usage {
@@ -584,8 +539,7 @@ fn test_a_json_error_with_a_fix_id_carries_the_fix_as_a_child() {
     );
 }
 
-// The fix's words are rendered with the error's args: the unknown verb's
-// remedy names its command.
+/// An error's remedy is rendered with the error's own args, so the unknown-verb fix names its command.
 #[test]
 fn test_the_fix_in_json_is_rendered_with_the_errors_args() {
     let (_, out, _) = reported(
@@ -602,7 +556,7 @@ fn test_the_fix_in_json_is_rendered_with_the_errors_args() {
     );
 }
 
-// No `<code>-fix` id: no children at all.
+/// An error with no remedy has an empty list of children, and carries its exit code.
 #[test]
 fn test_a_json_error_without_a_fix_id_has_no_children() {
     let (code, out, _) = reported(
@@ -618,7 +572,7 @@ fn test_a_json_error_without_a_fix_id_has_no_children() {
     assert_eq!(envelope["ext"]["exit"], 32, "{out}");
 }
 
-// An error is an ERROR in OpenTelemetry's severity, 17.
+/// An error is at OpenTelemetry's ERROR severity, number 17.
 #[test]
 fn test_an_error_is_at_the_error_severity() {
     let (_, out, _) = reported(
@@ -654,8 +608,7 @@ fn aggregate() -> CliError {
     CliError::Extension(failure)
 }
 
-// Owner ruling 73b: ONE error, the summary's, whose children hold each
-// refusal, in order.
+/// An aggregate refusal is one error, the summary, whose children are each refusal in order.
 #[test]
 fn test_an_aggregate_refusal_is_one_error_whose_children_are_the_refusals_in_order() {
     let (code, out, _) = reported(aggregate(), Format::Json);
@@ -678,8 +631,7 @@ fn test_an_aggregate_refusal_is_one_error_whose_children_are_the_refusals_in_ord
     assert_eq!(messages[0], "first");
 }
 
-// Owner ruling 73b: in text, the summary line, then each refusal under it,
-// with its remedy, in order.
+/// In text an aggregate refusal says the summary line, then each refusal under it with its remedy, in order.
 #[test]
 fn test_an_aggregate_refusal_in_text_says_the_summary_then_each_refusal() {
     let (code, _, text) = reported(aggregate(), Format::Text);
@@ -694,7 +646,7 @@ fn test_an_aggregate_refusal_in_text_says_the_summary_then_each_refusal() {
     );
 }
 
-// What a command prints is one document, its notes beside the value.
+/// `version` prints one document: the version is its value, with an empty note list and no error.
 #[test]
 fn test_the_version_is_the_value_of_one_document() {
     let ran = go(&["version", "--format", "json"]);

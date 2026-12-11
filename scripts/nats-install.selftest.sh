@@ -18,6 +18,10 @@ printf 'version=%s\n' "$version" > "$top/crates/root/compose/ctxloom-compose/nat
 # A fake nats-server of $1's version; $2 the file.
 fake() { printf '#!/bin/sh\necho "nats-server: %s"\n' "$1" > "$2"; chmod +x "$2"; }
 
+# The licence and the notices are the repository's, checked in beside the pin.
+printf 'the licence\n' > "$top/crates/root/compose/ctxloom-compose/nats-server.LICENSE"
+printf 'the notices\n' > "$top/crates/root/compose/ctxloom-compose/nats-server.NOTICES"
+
 # The fetch stub puts a fake of the pinned version where the real one goes.
 cat > "$top/scripts/nats-server.sh" <<S
 #!/usr/bin/env bash
@@ -38,6 +42,8 @@ stage=$tmp/stage
 "$top/scripts/nats-install.sh" place "$stage" "$dest" > "$tmp/out" 2>&1 || fail "place: $(cat "$tmp/out")"
 "$dest" --version | grep -q "$version" || fail "the installed one is not the pin's"
 [ ! -e "$stage/nats-server" ] || fail "place left the staged copy"
+[ "$(cat "$dest.LICENSE")" = "the licence" ] || fail "the licence is not installed beside nats-server"
+[ "$(cat "$dest.NOTICES")" = "the notices" ] || fail "the notices are not installed beside nats-server"
 
 # Already the pinned version: nothing fetched, nothing staged, place a no-op.
 rm -rf "$top/target"
@@ -46,6 +52,17 @@ grep -q "^ok   unchanged nats-server $version" "$tmp/out" || fail "unchanged sai
 [ ! -e "$top/target" ] || fail "an unchanged install fetched"
 "$top/scripts/nats-install.sh" place "$stage" "$dest" > "$tmp/out" 2>&1 || fail "unchanged place: $(cat "$tmp/out")"
 [ ! -s "$tmp/out" ] || fail "an unchanged place said: $(cat "$tmp/out")"
+
+# The right version with its licence or notices missing or stale is not
+# unchanged: they are installed too.
+rm -f "$dest.LICENSE"
+printf 'old notices\n' > "$dest.NOTICES"
+"$top/scripts/nats-install.sh" stage "$top" "$stage" "$dest" > "$tmp/out" 2>&1 || fail "notices stage: $(cat "$tmp/out")"
+grep -q "unchanged" "$tmp/out" && fail "a missing licence was called unchanged: $(cat "$tmp/out")"
+"$top/scripts/nats-install.sh" place "$stage" "$dest" > "$tmp/out" 2>&1 || fail "notices place: $(cat "$tmp/out")"
+[ "$(cat "$dest.LICENSE")" = "the licence" ] || fail "the licence was not restored"
+[ "$(cat "$dest.NOTICES")" = "the notices" ] || fail "the notices were not refreshed"
+rm -rf "$top/target"
 
 # An installed one of another version is replaced.
 fake v0.0.1 "$dest"

@@ -4,7 +4,8 @@
 # moves). `just nats-server` (scripts/nats-server.sh) fetches it into
 # target/nats-server/<version>/; `just install` places it beside ctxloom. The
 # SHA-256s are the release's SHA256SUMS, of the archive. Move it on purpose,
-# in a commit of its own, and regenerate THIRD-PARTY-NOTICES with it.
+# in a commit of its own, with `scripts/nats-notices.sh generate` (the gate
+# `lint-nats-notices` fails on a pin the notices were not generated for).
 # The binary-sha256 rows are the SHA-256 of the nats-server file inside each
 # archive (the file `just install` places beside ctxloom), which `ctxloom
 # doctor` checks the installed one against.

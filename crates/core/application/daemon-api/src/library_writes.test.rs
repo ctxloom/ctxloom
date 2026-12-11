@@ -34,6 +34,7 @@ fn seen(with_project: bool) -> Vec<(Site, Observed)> {
     seen
 }
 
+/// A content write lands in the project checkout when one is observed and else in the home; a layer write lands in its own scope, and a project layer has no landing without a checkout.
 #[test]
 fn test_content_lands_in_the_checkout_else_the_home_and_a_layer_in_its_scope() {
     let both = seen(true);
@@ -55,6 +56,7 @@ fn test_content_lands_in_the_checkout_else_the_home_and_a_layer_in_its_scope() {
     assert!(landing_of(&home, Lands::Layer(Scope::Project)).is_none());
 }
 
+/// A write's command id is the request's own UUID, so a retry under the same id is a duplicate; an id that is no UUID is refused, never replaced by a minted one.
 #[test]
 fn test_the_command_id_is_the_requests_own_uuid() {
     let id = "0190a4c2-7d1e-7c3a-9b5f-0123456789ab";
@@ -69,6 +71,7 @@ fn test_the_command_id_is_the_requests_own_uuid() {
     );
 }
 
+/// A step's path is the path its kind names: a trash step its path, a purge step its slot under `state/trash`.
 #[test]
 fn test_a_steps_path_is_its_kinds_own() {
     let step = library_tree::Step {
@@ -100,9 +103,9 @@ fn test_a_steps_path_is_its_kinds_own() {
     assert_eq!(step_path(&purge), "state/trash/r-0");
 }
 
-// E1, extended to the writes: a write's directory is the one its caller
-// carries, set and read back through the request it is, as its environment
-// is (owner, 2026-11-18: one `Caller`).
+/// E1, extended to the writes: a write's directory is the one its caller
+/// carries, set and read back through the request it is, as its environment
+/// is (owner, 2026-11-18: one `Caller`).
 #[test]
 fn test_a_writes_directory_is_its_requests_own() {
     use daemon_proto::{Carries as _, CarriesMut as _};
@@ -113,8 +116,8 @@ fn test_a_writes_directory_is_its_requests_own() {
     assert_eq!(request.caller.as_ref().unwrap().cwd, "/work/demo");
 }
 
-// Every write that names an existing resource carries the etag its
-// caller sends back; a create carries none.
+/// Every write that names an existing resource carries the etag its
+/// caller sends back; a create carries none.
 #[test]
 fn test_an_update_or_a_removal_carries_its_etag_and_a_create_none() {
     use super::LibraryWriteRequest;
@@ -131,8 +134,8 @@ fn test_an_update_or_a_removal_carries_its_etag_and_a_create_none() {
     assert_eq!(daemon_proto::v1::CreateBundleRequest::default().etag(), "");
 }
 
-// `bundle edit` writes the bundle its request names, against the etag it
-// carries.
+/// `bundle edit` writes the bundle its request names, against the etag it
+/// carries.
 #[test]
 fn test_a_bundle_edit_writes_the_bundle_it_names_against_its_etag() {
     use super::LibraryWriteRequest;
@@ -147,9 +150,9 @@ fn test_a_bundle_edit_writes_the_bundle_it_names_against_its_etag() {
     assert_eq!(edit.etag, "5");
 }
 
-// An operation that made nothing is the domain's refusal: something at the
-// path it creates is `ResourceExists` (D4, NOREPLACE), nothing at the path
-// it takes `NoSuchResource`; one that made its change is no refusal.
+/// An operation that made nothing is the domain's refusal: something at the
+/// path it creates is `ResourceExists` (D4, NOREPLACE), nothing at the path
+/// it takes `NoSuchResource`; one that made its change is no refusal.
 #[test]
 fn test_an_operation_that_made_nothing_is_the_domain_s_refusal() {
     use ctxloom_ports::Operated;
@@ -178,9 +181,9 @@ fn test_an_operation_that_made_nothing_is_the_domain_s_refusal() {
     );
 }
 
-// An operation the writer refused stale (the file was not what its plan
-// read) is the domain's `PlanStale`, naming what was planned on and what
-// was found, so the request answers stale and the file is left as it is.
+/// An operation the writer refused stale (the file was not what its plan
+/// read) is the domain's `PlanStale`, naming what was planned on and what
+/// was found, so the request answers stale and the file is left as it is.
 #[test]
 fn test_an_operation_refused_stale_is_the_domains_plan_stale() {
     use ctxloom_ports::Operated;
@@ -201,9 +204,9 @@ fn test_an_operation_refused_stale_is_the_domains_plan_stale() {
     );
 }
 
-// Step 10b texts.md §3 (G12): a write that took a path into the trash says
-// where it is kept, both as the tree shows them (its directory's own name
-// first); any other step says nothing.
+/// Step 10b texts.md §3 (G12): a write that took a path into the trash says
+/// where it is kept, both as the tree shows them (its directory's own name
+/// first); any other step says nothing.
 #[test]
 fn test_a_trash_step_says_where_its_path_is_kept() {
     let trash = library_api::writes::Shape::Trash {
@@ -237,9 +240,9 @@ fn test_a_trash_step_says_where_its_path_is_kept() {
     );
 }
 
-// Step 10b U9 (G12): a sequence that keeps its trash (`clean`'s) says where
-// each path is kept; one that purges its own slot (a forced import's) says
-// nothing, as it keeps none.
+/// Step 10b U9 (G12): a sequence that keeps its trash (`clean`'s) says where
+/// each path is kept; one that purges its own slot (a forced import's) says
+/// nothing, as it keeps none.
 #[test]
 fn test_a_sequence_says_where_each_kept_path_is_and_a_purging_one_nothing() {
     use library_api::writes::Shape;
@@ -259,9 +262,9 @@ fn test_a_sequence_says_where_each_kept_path_is_and_a_purging_one_nothing() {
     assert!(super::trashed_notice("/work/demo/.ctxloom", &import, "r-1").is_empty());
 }
 
-// Step 10b (D2's EXCEPTION): a tree written outside ctxloom's trees is
-// taken aside, the write itself, no step of any tree; beside a tree's
-// change it is more than one change, refused.
+/// Step 10b (D2's EXCEPTION): a tree written outside ctxloom's trees is
+/// taken aside, the write itself, no step of any tree; beside a tree's
+/// change it is more than one change, refused.
 #[test]
 fn test_a_tree_outside_is_taken_aside_alone_and_refused_beside_a_change() {
     use library_application::write::recording::Planned;
@@ -322,9 +325,9 @@ fn replaced(path: &str) -> library_tree::Step {
     }
 }
 
-// AIP-155 (owner 2026-11-18, night): an export made before under a request
-// id is answered from its record, applied, with the source and the
-// destination it answered then; a request id nothing recorded is planned.
+/// AIP-155 (owner 2026-11-18, night): an export made before under a request
+/// id is answered from its record, applied, with the source and the
+/// destination it answered then; a request id nothing recorded is planned.
 #[tokio::test]
 async fn test_an_export_made_before_is_answered_from_its_record() {
     use std::sync::Arc;
@@ -382,10 +385,10 @@ async fn test_an_export_made_before_is_answered_from_its_record() {
     .is_none());
 }
 
-// Step 10c U13 (protos.md §1.3): a retry of a write whose intent an outside
-// change superseded is refused stale (`PlanStale`, ABORTED, exit 48),
-// naming its first step's path, the content the intent was planned on and
-// what the tree holds there now; a write still pending is planned again.
+/// Step 10c U13 (protos.md §1.3): a retry of a write whose intent an outside
+/// change superseded is refused stale (`PlanStale`, ABORTED, exit 48),
+/// naming its first step's path, the content the intent was planned on and
+/// what the tree holds there now; a write still pending is planned again.
 #[tokio::test]
 async fn test_a_retry_of_a_superseded_write_is_refused_stale() {
     use std::sync::Arc;
@@ -490,11 +493,11 @@ async fn test_a_retry_of_a_superseded_write_is_refused_stale() {
     .is_none());
 }
 
-// An export's record names its source as the export's own answer named it
-// (AIP-155: a retry answers what the export answered): content-fs's
-// manifest path, the tree's directory joined segment by segment, so the
-// platform's separator throughout (`\` on Windows, never a `/` after the
-// tree's own).
+/// An export's record names its source as the export's own answer named it
+/// (AIP-155: a retry answers what the export answered): content-fs's
+/// manifest path, the tree's directory joined segment by segment, so the
+/// platform's separator throughout (`\` on Windows, never a `/` after the
+/// tree's own).
 #[test]
 fn test_an_export_s_recorded_source_is_spelled_as_its_answer_spells_it() {
     let sep = std::path::MAIN_SEPARATOR_STR;
@@ -525,8 +528,8 @@ fn test_an_export_s_recorded_source_is_spelled_as_its_answer_spells_it() {
     );
 }
 
-// A retry of a write done answers the token and the place of the path it
-// changed, in the tree its record names (not another observed beside it).
+/// A retry of a write done answers the token and the place of the path it
+/// changed, in the tree its record names (not another observed beside it).
 #[test]
 fn test_a_write_done_before_answers_its_trees_etag_and_place() {
     use std::sync::Arc;
@@ -607,9 +610,9 @@ impl crate::reactions::Deliveries for NoEngines {
     }
 }
 
-// What the wiring hands the API through its builders is kept for the calls
-// that need it: the kill points of a write are told to the wiring's switch,
-// and the dependencies' plans and the deliveries' engines are held.
+/// What the wiring hands the API through its builders is kept for the calls
+/// that need it: the kill points of a write are told to the wiring's switch,
+/// and the dependencies' plans and the deliveries' engines are held.
 #[test]
 fn test_the_builders_keep_what_they_are_given() {
     use std::sync::{Arc, Mutex};
@@ -652,9 +655,9 @@ fn config_set(
     }
 }
 
-// A write is intended, made by its operation, recorded done, and answered
-// with the path's new etag (the id of the file it left); the wiring's kill
-// points are reached in order.
+/// A write is intended, made by its operation, recorded done, and answered
+/// with the path's new etag (the id of the file it left); the wiring's kill
+/// points are reached in order.
 #[tokio::test]
 async fn test_a_config_write_is_intended_made_recorded_and_answered() {
     use crate::Calls;
@@ -709,8 +712,8 @@ async fn test_a_config_write_is_intended_made_recorded_and_answered() {
     );
 }
 
-// A write is keyed by its request id: the same UUID sent again is the same
-// command, answered and not made a second time.
+/// A write is keyed by its request id: the same UUID sent again is the same
+/// command, answered and not made a second time.
 #[tokio::test]
 async fn test_a_config_write_retried_under_its_request_id_is_made_once() {
     use crate::Calls;
@@ -731,9 +734,9 @@ async fn test_a_config_write_retried_under_its_request_id_is_made_once() {
     assert_eq!(w.operations.log.lock().unwrap().len(), 1, "made once");
 }
 
-// A request id that is no UUID is refused with its own code, as written; it
-// is not replaced by a fresh id (a retry would then be a second command), and
-// nothing is intended or made.
+/// A request id that is no UUID is refused with its own code, as written; it
+/// is not replaced by a fresh id (a retry would then be a second command), and
+/// nothing is intended or made.
 #[tokio::test]
 async fn test_a_config_write_under_a_request_id_that_is_no_uuid_is_refused_and_makes_nothing() {
     use crate::Calls;
@@ -747,7 +750,7 @@ async fn test_a_config_write_under_a_request_id_that_is_no_uuid_is_refused_and_m
     assert!(w.points.lock().unwrap().is_empty(), "nothing intended");
 }
 
-// No request id is "none given": the daemon mints one and the write is made.
+/// No request id is "none given": the daemon mints one and the write is made.
 #[tokio::test]
 async fn test_a_config_write_with_no_request_id_is_made_under_a_minted_one() {
     use crate::Calls;
@@ -761,8 +764,8 @@ async fn test_a_config_write_with_no_request_id_is_made_under_a_minted_one() {
     assert_eq!(w.operations.log.lock().unwrap().len(), 1);
 }
 
-// A preview intends and makes nothing and answers the etag of what its plan
-// read at the path.
+/// A preview intends and makes nothing and answers the etag of what its plan
+/// read at the path.
 #[tokio::test]
 async fn test_a_config_preview_makes_nothing_and_answers_the_etag_of_what_it_read() {
     use crate::Calls;
@@ -787,9 +790,9 @@ fn stale_config(read: &[u8], found: &[u8]) -> crate::ApiRefusal {
     })
 }
 
-// THE REPRODUCTION, at the aggregate. The file was changed by hand before
-// the write was planned on the record's older sight of it: the aggregate
-// refuses the intent `PlanStale`, nothing is made, the edit is on disk.
+/// THE REPRODUCTION, at the aggregate. The file was changed by hand before
+/// the write was planned on the record's older sight of it: the aggregate
+/// refuses the intent `PlanStale`, nothing is made, the edit is on disk.
 #[tokio::test]
 async fn test_a_config_write_over_a_file_the_record_saw_changed_is_refused_and_the_edit_kept() {
     use crate::Calls;
@@ -818,10 +821,10 @@ async fn test_a_config_write_over_a_file_the_record_saw_changed_is_refused_and_t
     );
 }
 
-// THE REPRODUCTION, at the writer. The file changes AFTER the write was
-// intended (the record agreed with the plan) and before the writer makes
-// it: the writer refuses, the request answers `PlanStale`, the hand edit is
-// on disk untouched, and the intent ends failed (nothing is owed).
+/// THE REPRODUCTION, at the writer. The file changes AFTER the write was
+/// intended (the record agreed with the plan) and before the writer makes
+/// it: the writer refuses, the request answers `PlanStale`, the hand edit is
+/// on disk untouched, and the intent ends failed (nothing is owed).
 #[tokio::test]
 async fn test_a_config_write_over_a_file_changed_after_it_was_intended_is_refused_by_the_writer() {
     use crate::Calls;
@@ -852,9 +855,9 @@ async fn test_a_config_write_over_a_file_changed_after_it_was_intended_is_refuse
     );
 }
 
-// Two writes of the one file planned on the same read, each on its own
-// blocking thread: whichever the writer takes first is made, the other is refused
-// stale, and the file holds exactly the first's, never a blend.
+/// Two writes of the one file planned on the same read, each on its own
+/// blocking thread: whichever the writer takes first is made, the other is refused
+/// stale, and the file holds exactly the first's, never a blend.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn test_two_concurrent_writes_of_one_file_are_serialised_and_the_second_is_refused() {
     use crate::Calls;
@@ -879,9 +882,9 @@ async fn test_two_concurrent_writes_of_one_file_are_serialised_and_the_second_is
     assert_eq!((applied, stale), (1, 1), "{a:?} / {b:?}");
 }
 
-// A preview's etag names what its plan read: an apply that sends it back is
-// refused `PlanStale` before anything is intended when its own plan read
-// other content, and made when the content is what the preview read.
+/// A preview's etag names what its plan read: an apply that sends it back is
+/// refused `PlanStale` before anything is intended when its own plan read
+/// other content, and made when the content is what the preview read.
 #[tokio::test]
 async fn test_an_apply_naming_a_previews_etag_is_refused_when_the_file_is_not_what_it_read() {
     use crate::Calls;
@@ -912,30 +915,8 @@ async fn test_an_apply_naming_a_previews_etag_is_refused_when_the_file_is_not_wh
     assert_eq!(made.applied, Some(true));
 }
 
-// The same request sent again is answered from its record: applied, and
-// made once.
-#[tokio::test]
-async fn test_a_write_sent_again_is_answered_as_done_and_made_once() {
-    use crate::Calls;
-    let w = super::harness::writing().await;
-    let id = "7a1f3c52-0d4e-4b6a-9f10-0123456789ad";
-    let first = w
-        .api
-        .update_config(config_set(id, false, ""))
-        .await
-        .unwrap();
-    let again = w
-        .api
-        .update_config(config_set(id, false, ""))
-        .await
-        .unwrap();
-    assert_eq!(again.applied, Some(true));
-    assert_eq!(again.etag, first.etag);
-    assert_eq!(w.operations.log.lock().unwrap().len(), 1, "made once");
-}
-
-// A daemon killed after it intended a write: the retry finds the intent
-// pending and carries it out from its first step, without intending again.
+/// A daemon killed after it intended a write: the retry finds the intent
+/// pending and carries it out from its first step, without intending again.
 #[tokio::test]
 async fn test_a_killed_write_is_resumed_from_its_recorded_intent() {
     use crate::Calls;
@@ -964,9 +945,9 @@ async fn test_a_killed_write_is_resumed_from_its_recorded_intent() {
     assert!(matches!(known.end, library_checkout::End::Done));
 }
 
-// An export is made outside the trees and then recorded on its source tree,
-// under its request id, so the same request sent again is answered from the
-// record (what the first answered), never exported twice.
+/// An export is made outside the trees and then recorded on its source tree,
+/// under its request id, so the same request sent again is answered from the
+/// record (what the first answered), never exported twice.
 #[tokio::test]
 async fn test_an_export_is_recorded_on_its_source_tree_and_answered_again_from_it() {
     use crate::Calls;
@@ -1013,8 +994,8 @@ async fn test_an_export_is_recorded_on_its_source_tree_and_answered_again_from_i
     );
 }
 
-// A preview of an export under a request id exports nothing and records
-// nothing, so the apply that follows under the same id still makes it.
+/// A preview of an export under a request id exports nothing and records
+/// nothing, so the apply that follows under the same id still makes it.
 #[tokio::test]
 async fn test_an_export_previewed_is_not_recorded_as_made() {
     use crate::Calls;
@@ -1041,8 +1022,8 @@ async fn test_an_export_previewed_is_not_recorded_as_made() {
     assert!(w.outside().iter().any(|p| p.starts_with("/out/demo")));
 }
 
-// An operation that finds its path taken changes nothing, is the domain's
-// refusal, and records the step failed, so no intent stays owed.
+/// An operation that finds its path taken changes nothing, is the domain's
+/// refusal, and records the step failed, so no intent stays owed.
 #[tokio::test]
 async fn test_an_operation_that_made_nothing_fails_its_step_and_is_refused() {
     use crate::Calls;

@@ -53,6 +53,7 @@ impl Keys for Held {
     }
 }
 
+/// Export and import of the seal key reach the `Keys` root the daemon is wired with, with the project and path as asked, and answer what it answers.
 #[tokio::test]
 async fn the_key_calls_are_answered_by_the_keys_the_daemon_is_wired_with() {
     let held = Arc::new(Held::default());
@@ -92,6 +93,7 @@ async fn the_key_calls_are_answered_by_the_keys_the_daemon_is_wired_with() {
     );
 }
 
+/// A daemon wired with no `Keys` fails a key call and names the RPC that has no root.
 #[tokio::test]
 async fn a_daemon_wired_with_no_keys_fails_the_key_calls_and_says_which() {
     let f = fixture(vec![]);
@@ -104,6 +106,7 @@ async fn a_daemon_wired_with_no_keys_fails_the_key_calls_and_says_which() {
     assert!(matches!(&error, ApiError::Failed { detail } if detail.contains("ExportSealKey")));
 }
 
+/// In a purge build a seal key replace reaches the wired `Keys` root and answers its key id.
 #[cfg(feature = "purge")]
 #[tokio::test]
 async fn a_replace_is_answered_by_the_keys_in_a_purge_build() {
@@ -142,6 +145,7 @@ impl Keys for MovesOnly {
     }
 }
 
+/// A `Keys` root that implements only export and import answers a replace with a failure instead of succeeding silently.
 #[cfg(feature = "purge")]
 #[tokio::test]
 async fn a_root_that_replaces_nothing_answers_a_failure_to_a_replace() {

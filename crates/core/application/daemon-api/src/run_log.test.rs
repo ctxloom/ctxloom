@@ -65,9 +65,9 @@ fn kinds(told: &[daemon_application::Logged]) -> Vec<&'static str> {
         .collect()
 }
 
-// What the hosting thread reported, with the reply the run's turn answered,
-// is what a watcher is told: each event at its page's sequence (pages are
-// discrete), so a page's events are one unit.
+/// What the hosting thread reported, with the reply the run's turn answered,
+/// is what a watcher is told: each event at its page's sequence (pages are
+/// discrete), so a page's events are one unit.
 #[test]
 fn test_an_answered_run_is_told_its_notices_its_reply_and_its_end() {
     let pages = [
@@ -86,9 +86,9 @@ fn test_an_answered_run_is_told_its_notices_its_reply_and_its_end() {
         .all(|logged| logged.event.position == logged.sequence));
 }
 
-// What a run's watchers (and the distiller, which reads the same stream) are
-// told never carries the engine's words from a turn that was cut: the
-// recorded interruption is no reply.
+/// What a run's watchers (and the distiller, which reads the same stream) are
+/// told never carries the engine's words from a turn that was cut: the
+/// recorded interruption is no reply.
 #[test]
 fn test_a_cut_turns_output_is_never_a_reply_a_watcher_or_the_distiller_is_told() {
     let cut = runs::TurnInterrupted {
@@ -107,6 +107,7 @@ fn test_a_cut_turns_output_is_never_a_reply_a_watcher_or_the_distiller_is_told()
     );
 }
 
+/// A run that failed is told as its end alone: a recorded turn answer is never made a reply.
 #[test]
 fn test_a_run_that_failed_is_told_its_end_and_no_reply() {
     let failed = v1::RunEnd {
@@ -123,6 +124,7 @@ fn test_a_run_that_failed_is_told_its_end_and_no_reply() {
     assert_eq!(told[0].event.event, Some(v1::run_event::Event::End(failed)));
 }
 
+/// A recorded stop request is told as a stop event at the sequence of the page that recorded it.
 #[test]
 fn test_a_stop_asked_is_told_where_the_stream_recorded_it() {
     let pages = [page(
@@ -138,15 +140,16 @@ fn test_a_stop_asked_is_told_where_the_stream_recorded_it() {
     assert_eq!(told[0].sequence, 3);
 }
 
+/// A run stream with no report yet tells its watchers nothing, even if a turn answered.
 #[test]
 fn test_a_stream_that_reported_nothing_tells_nothing() {
     assert!(derive(&[page(0, completed("x"))]).is_empty());
 }
 
-// A terminal session's end waits for what its daemon said after the exit
-// (`RunNoticed`): they are one page, the notices then the end, so a frontend
-// that reads up to the end has them, and one resumed after that page repeats
-// none.
+/// A terminal session's end waits for what its daemon said after the exit
+/// (`RunNoticed`): they are one page, the notices then the end, so a frontend
+/// that reads up to the end has them, and one resumed after that page repeats
+/// none.
 #[test]
 fn test_a_terminal_sessions_end_is_told_with_what_was_said_after_its_exit() {
     let enqueued = runs::RunEnqueued {
@@ -326,6 +329,7 @@ async fn settle() {
     tokio::time::sleep(Duration::from_millis(50)).await;
 }
 
+/// A watch waiting on its run reads no stream at all while other streams commit, so an idle watch costs nothing.
 #[tokio::test]
 async fn test_an_idle_watch_reads_no_stream_whatever_commits_elsewhere() {
     let w = Followed::new();
@@ -343,6 +347,7 @@ async fn test_an_idle_watch_reads_no_stream_whatever_commits_elsewhere() {
     following.abort();
 }
 
+/// A watch reads exactly once when its own run's stream grows, and tells the new event at its position.
 #[tokio::test]
 async fn test_a_watch_reads_once_when_its_own_stream_grows_and_tells_the_event() {
     let w = Followed::new();
@@ -368,6 +373,7 @@ async fn test_a_watch_reads_once_when_its_own_stream_grows_and_tells_the_event()
     assert_eq!(w.edge.reads(), before + 1);
 }
 
+/// The stop follower, like the watch, reads nothing while idle, and once when its run's stream grows, answering the stop's reason.
 #[tokio::test]
 async fn test_a_stop_follower_reads_no_stream_while_idle_and_once_per_growth() {
     let w = Followed::new();
@@ -409,6 +415,7 @@ async fn test_a_stop_follower_reads_no_stream_while_idle_and_once_per_growth() {
     assert_eq!(w.edge.reads(), before + 1);
 }
 
+/// A store that fails a read ends a watch or a stop follower with an error instead of reporting an empty run.
 #[tokio::test]
 async fn test_a_store_that_cannot_be_read_is_an_error_not_an_empty_run() {
     let w = Followed::new();
@@ -426,6 +433,7 @@ async fn test_a_store_that_cannot_be_read_is_an_error_not_an_empty_run() {
     assert!(followed.is_err(), "{followed:?}");
 }
 
+/// A watch whose head lookup fails ends with an error instead of waiting forever.
 #[tokio::test]
 async fn test_a_head_that_cannot_be_had_is_an_error_not_a_wait_forever() {
     let w = Followed::new();

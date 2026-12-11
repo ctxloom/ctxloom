@@ -12,8 +12,8 @@ use daemon_api_contract::ApiRefusal;
 
 const RUN: &str = "0195f0a4-7b1e-7000-8000-000000000001";
 
-// The write is keyed by its run: the same outcome told twice is one write
-// (a DUPLICATE), and two runs' are two.
+/// The write is keyed by its run: the same outcome told twice is one write
+/// (a DUPLICATE), and two runs' are two.
 #[test]
 fn test_a_distill_s_write_is_keyed_by_its_run() {
     let key = write_key(RUN);
@@ -28,6 +28,7 @@ fn test_a_distill_s_write_is_keyed_by_its_run() {
     );
 }
 
+/// A distill write that was not made ends the run under the code of the refusal or failure that stopped it, refusals exiting as refused and other errors as failed.
 #[test]
 fn test_a_write_not_made_ends_the_run_in_its_own_words() {
     let stale = ApiError::Refused(crate::library_refusal(
@@ -243,6 +244,7 @@ async fn watched_distill(f: &crate::server::tests::Fixture, session: &str) -> Ve
     told
 }
 
+/// A written distill is recorded as a fact of its run, carrying the notices the write said and no end of its own.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_written_distill_is_recorded_on_its_run_with_the_notices_it_said() {
     let f = crate::server::tests::fixture(Vec::new());
@@ -267,6 +269,7 @@ async fn a_written_distill_is_recorded_on_its_run_with_the_notices_it_said() {
     );
 }
 
+/// A distill refused because its source moved is recorded on its run, and the run's watch says what the run said and then ends with that refusal.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stale_source_is_recorded_as_the_refusal_that_ends_the_runs_watch() {
     let f = crate::server::tests::fixture(Vec::new());
@@ -298,6 +301,7 @@ async fn a_stale_source_is_recorded_as_the_refusal_that_ends_the_runs_watch() {
     );
 }
 
+/// The watch of a written distill says the write's notices, then ends as the run itself ended.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_written_distills_watch_says_its_notices_then_ends_as_the_run_did() {
     let f = crate::server::tests::fixture(Vec::new());
@@ -324,6 +328,7 @@ async fn a_written_distills_watch_says_its_notices_then_ends_as_the_run_did() {
     assert_eq!(end.exit, 0, "then the run's own end");
 }
 
+/// A distill whose run failed ends its watch at once as a failed distill with the run's exit, without waiting for a write outcome that will never come.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_distill_run_that_failed_ends_as_a_failed_distill_without_waiting() {
     let f = crate::server::tests::fixture(Vec::new());
@@ -344,9 +349,9 @@ async fn a_distill_run_that_failed_ends_as_a_failed_distill_without_waiting() {
     assert_eq!(end.exit, 32);
 }
 
-// A distill's watch parks on the stream, no thread and no poll, once its run
-// reported its end, until the policy records what the answer came to: forced,
-// the outcome recorded only once the watch is seen parked on the board.
+/// A distill's watch parks on the stream, no thread and no poll, once its run
+/// reported its end, until the policy records what the answer came to: forced,
+/// the outcome recorded only once the watch is seen parked on the board.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_distills_watch_parks_on_its_stream_until_the_outcome_is_recorded() {
     let f = crate::server::tests::fixture(Vec::new());
@@ -400,10 +405,10 @@ async fn distill_handed(f: &crate::server::tests::Fixture, request_id: &str) -> 
     f.world.events(&cover, 0).await.unwrap().len()
 }
 
-// Rule 6, D28 (owner ruling 2026-12-05): the distiller's launch is recorded on
-// its request id's own stream before it is made, once, so a client's resend
-// (or a daemon that restarts) launches no second one; another request is its
-// own.
+/// Rule 6, D28 (owner ruling 2026-12-05): the distiller's launch is recorded on
+/// its request id's own stream before it is made, once, so a client's resend
+/// (or a daemon that restarts) launches no second one; another request is its
+/// own.
 #[tokio::test]
 async fn a_distill_is_handed_once_per_request_id() {
     let f = crate::server::tests::fixture(Vec::new());

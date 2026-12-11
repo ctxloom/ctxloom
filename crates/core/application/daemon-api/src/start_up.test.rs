@@ -6,8 +6,8 @@ fn incomplete() -> StartUpIncomplete {
     }
 }
 
-// OD-52: the notice a daemon whose start-up catch-up failed carries is this
-// crate's code, its one arg the why, and its en-US text.
+/// OD-52: the notice a daemon whose start-up catch-up failed carries is this
+/// crate's code, its one arg the why, and its en-US text.
 #[test]
 fn the_notice_is_the_code_its_why_and_its_text() {
     let notice = incomplete().notice();

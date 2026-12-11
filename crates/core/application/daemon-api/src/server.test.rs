@@ -739,7 +739,7 @@ pub(crate) fn refused<T: Message + Default + prost::Name>(
     }
 }
 
-// GetDaemon: what the daemon says of itself, what it hosts, its idle time.
+/// GetDaemon: what the daemon says of itself, what it hosts, its idle time.
 #[tokio::test]
 async fn get_daemon_says_what_it_hosts_and_how_long_it_has_been_idle() {
     let f = fixture(vec![]);
@@ -768,8 +768,8 @@ async fn get_daemon_says_what_it_hosts_and_how_long_it_has_been_idle() {
     assert_eq!(Calls::version(&f.api), daemon.version);
 }
 
-// A status read never queues behind a lock the loop holds: with one held, it
-// answers at once with what it could read, and says which it left out.
+/// A status read never queues behind a lock the loop holds: with one held, it
+/// answers at once with what it could read, and says which it left out.
 #[tokio::test]
 async fn get_daemon_answers_without_a_busy_lock_and_says_which_it_left_out() {
     let f = fixture(vec![]);
@@ -800,7 +800,7 @@ async fn get_daemon_answers_without_a_busy_lock_and_says_which_it_left_out() {
         .any(|w| w.code == "daemon-api-locks-busy"));
 }
 
-// With nothing busy there is no marker.
+/// With nothing busy there is no marker.
 #[tokio::test]
 async fn get_daemon_has_no_busy_marker_when_no_lock_is_held() {
     let f = fixture(vec![]);
@@ -811,9 +811,9 @@ async fn get_daemon_has_no_busy_marker_when_no_lock_is_held() {
         .all(|w| w.code != "daemon-api-locks-busy"));
 }
 
-// GetDaemon tells the daemon's lifecycle phase from its hosting, so a
-// starting daemon and a draining one are told apart (owner ruling
-// 2026-12-04: health NOT_SERVING plus a phase).
+/// GetDaemon tells the daemon's lifecycle phase from its hosting, so a
+/// starting daemon and a draining one are told apart (owner ruling
+/// 2026-12-04: health NOT_SERVING plus a phase).
 #[tokio::test]
 async fn get_daemon_says_its_lifecycle_phase() {
     let f = fixture(vec![]);
@@ -829,9 +829,9 @@ async fn get_daemon_says_its_lifecycle_phase() {
     );
 }
 
-// OD-52: a daemon whose start-up catch-up failed says so in GetDaemon, as
-// the notice `daemon-api-start-up-incomplete` naming why; one whole says
-// nothing.
+/// OD-52: a daemon whose start-up catch-up failed says so in GetDaemon, as
+/// the notice `daemon-api-start-up-incomplete` naming why; one whole says
+/// nothing.
 #[tokio::test]
 async fn get_daemon_warns_while_its_start_up_catch_up_has_failed() {
     let f = fixture(vec![]);
@@ -846,9 +846,9 @@ async fn get_daemon_warns_while_its_start_up_catch_up_has_failed() {
     assert!(f.api.get_daemon().await.unwrap().warnings.is_empty());
 }
 
-// OD-55: what the edge attaches to every answer is the daemon's standing
-// warnings as GetDaemon says them: the start-up's and the hand-over's, in
-// that order, and none once neither stands.
+/// OD-55: what the edge attaches to every answer is the daemon's standing
+/// warnings as GetDaemon says them: the start-up's and the hand-over's, in
+/// that order, and none once neither stands.
 #[tokio::test]
 async fn the_calls_warnings_are_the_daemons_standing_ones() {
     let f = hosting_a_child();
@@ -868,9 +868,9 @@ async fn the_calls_warnings_are_the_daemons_standing_ones() {
     assert!(Calls::warnings(&f.api).is_empty());
 }
 
-// A projector behind (a gap fill failed, no fold has passed it) is a standing
-// warning: GetDaemon says it, so does what the edge attaches to every other
-// answer, and both stop saying it once the projector has caught up.
+/// A projector behind (a gap fill failed, no fold has passed it) is a standing
+/// warning: GetDaemon says it, so does what the edge attaches to every other
+/// answer, and both stop saying it once the projector has caught up.
 #[tokio::test]
 async fn a_projection_behind_is_a_standing_warning_until_it_catches_up() {
     let f = fixture(vec![]);
@@ -894,9 +894,9 @@ async fn a_projection_behind_is_a_standing_warning_until_it_catches_up() {
     assert!(f.api.get_daemon().await.unwrap().warnings.is_empty());
 }
 
-// A plain read of a session says when its stream last changed as the index
-// folded it, in the session's existing `state_change_time`; a listing and a
-// search say it for each session they list.
+/// A plain read of a session says when its stream last changed as the index
+/// folded it, in the session's existing `state_change_time`; a listing and a
+/// search say it for each session they list.
 #[tokio::test]
 async fn a_sessions_reads_say_when_its_stream_last_changed_as_folded() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -942,8 +942,8 @@ async fn a_sessions_reads_say_when_its_stream_last_changed_as_folded() {
     );
 }
 
-// The as-of notice is the edge's for a read of a projection that is behind,
-// and only then: nothing behind, nothing; behind, the newest instant folded.
+/// The as-of notice is the edge's for a read of a projection that is behind,
+/// and only then: nothing behind, nothing; behind, the newest instant folded.
 #[tokio::test]
 async fn a_read_carries_its_as_of_notice_only_while_its_projection_is_behind() {
     let f = fixture(vec![]);
@@ -970,7 +970,7 @@ async fn a_read_carries_its_as_of_notice_only_while_its_projection_is_behind() {
     assert!(Calls::as_of(&f.api, &["session-index"]).is_empty());
 }
 
-// StopDaemon with nothing hosted: asked to drain.
+/// StopDaemon with nothing hosted: asked to drain.
 #[tokio::test]
 async fn stop_daemon_hosting_nothing_stops_it() {
     let f = fixture(vec![]);
@@ -983,8 +983,8 @@ async fn stop_daemon_hosting_nothing_stops_it() {
     assert_eq!(*f.hosting.stopped.lock().unwrap(), [false]);
 }
 
-// S12: refused while it hosts a live run, naming it; --even-if-live ends
-// them first.
+/// S12: refused while it hosts a live run, naming it; --even-if-live ends
+/// them first.
 #[tokio::test]
 async fn stop_daemon_hosting_a_live_run_is_refused_unless_even_if_live() {
     let f = fixture(vec![]);
@@ -1029,8 +1029,8 @@ fn drain_asked() -> v1::StopDaemonRequest {
     }
 }
 
-// OD-54: asked to drain, a daemon that hosts live runs is not refused, and
-// ends none of them: it answers itself draining, with what it still hosts.
+/// OD-54: asked to drain, a daemon that hosts live runs is not refused, and
+/// ends none of them: it answers itself draining, with what it still hosts.
 #[tokio::test]
 async fn stop_daemon_asked_to_drain_hands_over_what_it_hosts_and_ends_none() {
     let f = hosting_a_child();
@@ -1049,8 +1049,8 @@ async fn stop_daemon_asked_to_drain_hands_over_what_it_hosts_and_ends_none() {
     );
 }
 
-// Owner, 2026-11-15 (`ctxloom daemon stop <duration>`): a drain asked with a
-// timeout hands it to the loop, which waits that long for what it hosts.
+/// Owner, 2026-11-15 (`ctxloom daemon stop <duration>`): a drain asked with a
+/// timeout hands it to the loop, which waits that long for what it hosts.
 #[tokio::test]
 async fn a_drain_asked_with_a_timeout_hands_it_to_the_loop() {
     let f = hosting_a_child();
@@ -1065,9 +1065,9 @@ async fn a_drain_asked_with_a_timeout_hands_it_to_the_loop() {
     );
 }
 
-// OD-54 (2): the drain warns AT ONCE: its answer (and GetDaemon's, while it
-// drains) carries the notice `daemon-api-handing-over`, naming its stamp,
-// what it hands over and the period a busy child is waited for.
+/// OD-54 (2): the drain warns AT ONCE: its answer (and GetDaemon's, while it
+/// drains) carries the notice `daemon-api-handing-over`, naming its stamp,
+/// what it hands over and the period a busy child is waited for.
 #[tokio::test]
 async fn a_drain_of_a_daemon_hosting_children_warns_at_once() {
     let f = hosting_a_child();
@@ -1082,8 +1082,8 @@ async fn a_drain_of_a_daemon_hosting_children_warns_at_once() {
     assert_eq!(f.api.get_daemon().await.unwrap().warnings, [expected]);
 }
 
-// OD-54: a drain with nothing hosted (it exits at once) warns of nothing,
-// and a daemon not draining says no hand-over.
+/// OD-54: a drain with nothing hosted (it exits at once) warns of nothing,
+/// and a daemon not draining says no hand-over.
 #[tokio::test]
 async fn a_drain_hosting_nothing_warns_of_nothing() {
     let f = hosting_a_child();
@@ -1093,7 +1093,7 @@ async fn a_drain_hosting_nothing_warns_of_nothing() {
     assert!(daemon.warnings.is_empty(), "{:?}", daemon.warnings);
 }
 
-// `even_if_live` wins over a drain: what it hosts is ended, not handed over.
+/// `even_if_live` wins over a drain: what it hosts is ended, not handed over.
 #[tokio::test]
 async fn stop_daemon_even_if_live_wins_over_a_drain() {
     let f = hosting_a_child();
@@ -1108,14 +1108,14 @@ async fn stop_daemon_even_if_live_wins_over_a_drain() {
     assert_eq!(*f.hosting.drained.lock().unwrap(), 0);
 }
 
-// s4-Q4: once asked to drain, every new call but GetDaemon, StopDaemon and
-// the project's names is refused `DaemonDraining` (a precondition), naming
-// the daemon's stamp and the sessions it still hosts; GetDaemon
-// answers, and StopDaemon judges as it always does (an escalation's
-// `even_if_live` still reaches it). The names (ResolveProject, GetProject)
-// are served (owner, 2026-11-15: a config change lands while it drains), as
-// are the calls on work already started (`WatchRun`, `DeleteHandOff`: runs'
-// and hand_off's tests).
+/// s4-Q4: once asked to drain, every new call but GetDaemon, StopDaemon and
+/// the project's names is refused `DaemonDraining` (a precondition), naming
+/// the daemon's stamp and the sessions it still hosts; GetDaemon
+/// answers, and StopDaemon judges as it always does (an escalation's
+/// `even_if_live` still reaches it). The names (ResolveProject, GetProject)
+/// are served (owner, 2026-11-15: a config change lands while it drains), as
+/// are the calls on work already started (`WatchRun`, `DeleteHandOff`: runs'
+/// and hand_off's tests).
 #[tokio::test]
 async fn a_draining_daemon_refuses_every_new_call_but_its_own_two_and_the_names() {
     use crate::Calls;
@@ -1159,9 +1159,9 @@ async fn a_draining_daemon_refuses_every_new_call_but_its_own_two_and_the_names(
     assert_eq!(hosting.harps, ["brisk-copper-moth"]);
 }
 
-// The owner's ruling of 2026-11-17: once the daemon's home is gone, a call
-// that would create files there (`CreateRun`, `CreateHandOff`) is refused
-// `DaemonHomeGone` (a precondition), naming the home; a read is served.
+/// The owner's ruling of 2026-11-17: once the daemon's home is gone, a call
+/// that would create files there (`CreateRun`, `CreateHandOff`) is refused
+/// `DaemonHomeGone` (a precondition), naming the home; a read is served.
 #[tokio::test]
 async fn a_daemon_whose_home_is_gone_refuses_every_call_that_would_create_there() {
     use crate::Calls;
@@ -1185,8 +1185,8 @@ async fn a_daemon_whose_home_is_gone_refuses_every_call_that_would_create_there(
     assert!(calls.get_daemon().await.is_ok(), "a read is served");
 }
 
-// A refusal for a gone home is told in this crate's words
-// (`daemon-api-contract-home-gone`), a decline.
+/// A refusal for a gone home is told in this crate's words
+/// (`daemon-api-contract-home-gone`), a decline.
 #[test]
 fn a_home_gone_refusal_is_told_in_its_words() {
     let refusal = ApiRefusal::of(&v1::DaemonHomeGone {
@@ -1205,8 +1205,8 @@ fn a_home_gone_refusal_is_told_in_its_words() {
     );
 }
 
-// A daemon's refusal of a call while it drains is told in this crate's
-// words (`daemon-api-contract-draining`), a decline.
+/// A daemon's refusal of a call while it drains is told in this crate's
+/// words (`daemon-api-contract-draining`), a decline.
 #[test]
 fn a_draining_refusal_is_told_in_its_words() {
     let refusal = ApiRefusal::of(&v1::DaemonDraining {
@@ -1227,9 +1227,9 @@ fn a_draining_refusal_is_told_in_its_words() {
     );
 }
 
-// Project registration: the first resolution names the project with the
-// first free harp offered and registers its identity; it answers the
-// project's resource name.
+/// Project registration: the first resolution names the project with the
+/// first free harp offered and registers its identity; it answers the
+/// project's resource name.
 #[tokio::test]
 async fn resolve_project_names_and_registers_on_first_sight() {
     let f = fixture(vec!["calm-quiet-heron", "far-heron"]);
@@ -1256,10 +1256,10 @@ async fn resolve_project_names_and_registers_on_first_sight() {
     assert_eq!(f.api.resolve_project(again).await.unwrap(), project);
 }
 
-// One project, one id (owner ruling 2026-12-08): a new
-// project is named by its own id where that id is free, so its session
-// names and its marker (which keys its homes, locks, worktrees and task
-// log) say the same project.
+/// One project, one id (owner ruling 2026-12-08): a new
+/// project is named by its own id where that id is free, so its session
+/// names and its marker (which keys its homes, locks, worktrees and task
+/// log) say the same project.
 #[tokio::test]
 async fn resolve_project_names_a_new_project_by_its_own_id() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -1268,9 +1268,9 @@ async fn resolve_project_names_a_new_project_by_its_own_id() {
     assert_eq!(project.uid, PROJECT);
 }
 
-// A harp another project holds is passed over for the next: an id that is
-// no harp takes the first harp offered, and a project whose own id another
-// project holds as its name takes the next.
+/// A harp another project holds is passed over for the next: an id that is
+/// no harp takes the first harp offered, and a project whose own id another
+/// project holds as its name takes the next.
 #[tokio::test]
 async fn resolve_project_passes_over_a_taken_harp() {
     let f = fixture(vec![PROJECT, "far-heron"]);
@@ -1314,10 +1314,10 @@ async fn split_project(moved: bool) -> Fixture {
     f
 }
 
-// One project, one id (owner rulings 2026-12-08 and 2026-12-09): once a
-// split project's directories and marker have moved to its harp, its
-// client names it by the harp, and that is the project registered under its
-// old uid, its stream's root: named as before, nothing minted.
+/// One project, one id (owner rulings 2026-12-08 and 2026-12-09): once a
+/// split project's directories and marker have moved to its harp, its
+/// client names it by the harp, and that is the project registered under its
+/// old uid, its stream's root: named as before, nothing minted.
 #[tokio::test]
 async fn resolve_project_by_a_moved_projects_harp_is_that_project() {
     let f = split_project(true).await;
@@ -1332,9 +1332,9 @@ async fn resolve_project_by_a_moved_projects_harp_is_that_project() {
     assert_eq!(again, project);
 }
 
-// A harp another project holds is that project only when its move is
-// recorded: until then the id is a project of its own, passed over to the
-// next harp, as `resolve_project_passes_over_a_taken_harp` pins.
+/// A harp another project holds is that project only when its move is
+/// recorded: until then the id is a project of its own, passed over to the
+/// next harp, as `resolve_project_passes_over_a_taken_harp` pins.
 #[tokio::test]
 async fn resolve_project_by_a_harp_held_by_a_project_not_moved_is_another_project() {
     let f = split_project(false).await;
@@ -1343,8 +1343,8 @@ async fn resolve_project_by_a_harp_held_by_a_project_not_moved_is_another_projec
     assert_eq!(project.name, "projects/far-heron");
 }
 
-// Recording a move twice, or for a harp the project is not named with,
-// changes nothing: the project resolves by its own harp alone.
+/// Recording a move twice, or for a harp the project is not named with,
+/// changes nothing: the project resolves by its own harp alone.
 #[tokio::test]
 async fn record_project_id_moved_is_idempotent_and_only_for_its_own_harp() {
     let f = split_project(true).await;
@@ -1361,7 +1361,7 @@ async fn record_project_id_moved_is_idempotent_and_only_for_its_own_harp() {
     assert_eq!(project.uid, OLD_UID);
 }
 
-// A changed root commit is refused, naming the registered project.
+/// A changed root commit is refused, naming the registered project.
 #[tokio::test]
 async fn resolve_project_with_another_root_commit_is_refused() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -1373,9 +1373,9 @@ async fn resolve_project_with_another_root_commit_is_refused() {
     assert_eq!(changed.found_commit, other);
 }
 
-// Owner, 2026-11-12 (after step 5): a project first resolved outside git
-// adopts the identity it is next resolved with inside git, and is strict
-// after: its empty identity again is refused, as is another commit.
+/// Owner, 2026-11-12 (after step 5): a project first resolved outside git
+/// adopts the identity it is next resolved with inside git, and is strict
+/// after: its empty identity again is refused, as is another commit.
 #[tokio::test]
 async fn resolve_project_outside_git_adopts_its_first_identity_then_is_strict() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -1408,7 +1408,7 @@ async fn resolve_project_outside_git_adopts_its_first_identity_then_is_strict() 
     assert_eq!(changed.found_commit, other);
 }
 
-// A client that expected another project is refused, naming the registered.
+/// A client that expected another project is refused, naming the registered.
 #[tokio::test]
 async fn resolve_project_expecting_another_harp_is_refused() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -1422,7 +1422,7 @@ async fn resolve_project_expecting_another_harp_is_refused() {
     assert_eq!(mismatch.expected, "far-heron");
 }
 
-// A directory in no project, and a malformed expected name, are refused.
+/// A directory in no project, and a malformed expected name, are refused.
 #[tokio::test]
 async fn resolve_project_with_no_project_or_a_bad_name_is_refused() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -1445,8 +1445,8 @@ async fn resolve_project_with_no_project_or_a_bad_name_is_refused() {
     assert_eq!(invalid.name, "calm/x");
 }
 
-// GetProject reads the warm index: the project by its harp, its
-// registration with it; one nothing holds is not found.
+/// GetProject reads the warm index: the project by its harp, its
+/// registration with it; one nothing holds is not found.
 #[tokio::test]
 async fn get_project_answers_the_registered_project() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -1474,8 +1474,8 @@ async fn get_project_answers_the_registered_project() {
     assert_eq!(missing.name, "projects/far-heron");
 }
 
-// GetSession: a session by its name, from the warm index, its state its
-// lock's; one nothing holds is not found; a name that is none, invalid.
+/// GetSession: a session by its name, from the warm index, its state its
+/// lock's; one nothing holds is not found; a name that is none, invalid.
 #[tokio::test]
 async fn get_session_answers_the_session_by_its_name() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -1541,9 +1541,9 @@ async fn a_run(f: &Fixture, session: &str, incarnation: u32, events: Vec<runs::R
     .unwrap();
 }
 
-// Step 9 (owner ruling 2026-11-17): GetSession says what the session's
-// latest run was launched with, as its enqueue journaled it, and how its
-// last turn failed.
+/// Step 9 (owner ruling 2026-11-17): GetSession says what the session's
+/// latest run was launched with, as its enqueue journaled it, and how its
+/// last turn failed.
 #[tokio::test]
 async fn get_session_says_what_its_latest_run_was_given_and_how_its_last_turn_failed() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -1601,10 +1601,10 @@ async fn get_session_says_what_its_latest_run_was_given_and_how_its_last_turn_fa
     assert_eq!(failure.detail, "429");
 }
 
-// ListSessions: a project's sessions (or every project's), by state.
-// An internal one-shot's session (a titler's, a distill's) is left out of a
-// listing unless the request asks for it; a person's own one-shot run is not
-// internal and is listed.
+/// ListSessions: a project's sessions (or every project's), by state.
+/// An internal one-shot's session (a titler's, a distill's) is left out of a
+/// listing unless the request asks for it; a person's own one-shot run is not
+/// internal and is listed.
 #[tokio::test]
 async fn list_sessions_leaves_out_the_internal_oneshots_unless_asked() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -1642,6 +1642,7 @@ async fn list_sessions_leaves_out_the_internal_oneshots_unless_asked() {
     assert_eq!(listed(true).await.len(), 3);
 }
 
+/// A listing asks each session's lock state by the project's id, since the lock lives in the ctxloom home, found by id rather than by directory.
 #[tokio::test]
 async fn a_sessions_state_is_asked_of_its_project_by_id() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -1663,9 +1664,9 @@ async fn a_sessions_state_is_asked_of_its_project_by_id() {
     );
 }
 
-// A session whose lock proves it ended is left out of a listing unless the
-// request asks for it (`ended`) or names the state (`state: ENDED`); the live
-// and the unknown stay. `ended` and `oneshots` are independent filters.
+/// A session whose lock proves it ended is left out of a listing unless the
+/// request asks for it (`ended`) or names the state (`state: ENDED`); the live
+/// and the unknown stay. `ended` and `oneshots` are independent filters.
 #[tokio::test]
 async fn list_sessions_leaves_out_the_ended_unless_asked() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -1717,7 +1718,7 @@ async fn list_sessions_leaves_out_the_ended_unless_asked() {
     assert_eq!(listed(false, false, S::Ended).await, ["ended-copper-moth"]);
 }
 
-// SearchSessions follows the listing's rule for ended sessions.
+/// SearchSessions follows the listing's rule for ended sessions.
 #[tokio::test]
 async fn search_sessions_leaves_out_the_ended_unless_asked() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -1754,6 +1755,7 @@ async fn search_sessions_leaves_out_the_ended_unless_asked() {
     assert_eq!(found(false, S::Ended).await, ["ended-copper-moth"]);
 }
 
+/// A listing names a project's sessions, filtered by state, scoped to one project or every project, and empty for a project with none.
 #[tokio::test]
 async fn list_sessions_lists_a_projects_sessions_by_state() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -1806,8 +1808,8 @@ async fn list_sessions_lists_a_projects_sessions_by_state() {
     assert!(other.sessions.is_empty());
 }
 
-// SearchSessions: every word, case-insensitively, in a session's harp or
-// title.
+/// SearchSessions: every word, case-insensitively, in a session's harp or
+/// title.
 #[tokio::test]
 async fn search_sessions_matches_every_word() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -1831,9 +1833,9 @@ async fn search_sessions_matches_every_word() {
     );
 }
 
-// SearchSessions follows the listing's rule: an internal one-shot's session
-// (a titler's, a distill's) is left out unless the request asks for it; a
-// person's own one-shot run is searched.
+/// SearchSessions follows the listing's rule: an internal one-shot's session
+/// (a titler's, a distill's) is left out unless the request asks for it; a
+/// person's own one-shot run is searched.
 #[tokio::test]
 async fn search_sessions_leaves_out_the_internal_oneshots_unless_asked() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -1871,9 +1873,9 @@ async fn search_sessions_leaves_out_the_internal_oneshots_unless_asked() {
         .any(|name| name.ends_with("title-copper-moth")));
 }
 
-// GetSession answers what the session's own record says (its native id,
-// its project's root, its output folder), its pending messages, and asks
-// the loop for a fresh round first, so it reads what was committed before.
+/// GetSession answers what the session's own record says (its native id,
+/// its project's root, its output folder), its pending messages, and asks
+/// the loop for a fresh round first, so it reads what was committed before.
 #[tokio::test]
 async fn get_session_answers_its_record_and_reads_fresh() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -1903,7 +1905,7 @@ async fn get_session_answers_its_record_and_reads_fresh() {
         .unwrap();
 }
 
-// A live session's end is blank, whatever its record's last end stamp.
+/// A live session's end is blank, whatever its record's last end stamp.
 #[tokio::test]
 async fn a_live_sessions_end_is_blank() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -1930,8 +1932,8 @@ async fn a_live_sessions_end_is_blank() {
     }
 }
 
-// A name whose segment is no harp is refused with the harp grammar's
-// reason, not merely its shape.
+/// A name whose segment is no harp is refused with the harp grammar's
+/// reason, not merely its shape.
 #[tokio::test]
 async fn a_name_whose_segment_is_no_harp_says_why() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -1948,9 +1950,9 @@ async fn a_name_whose_segment_is_no_harp_says_why() {
     assert_eq!(invalid.reason, "whitespace");
 }
 
-// Slice 3 step 5: GetTranscript of a session whose hooks delivered nothing
-// is refused `TranscriptEmpty`; one nothing holds, not found; a name that is
-// no session's transcript, invalid.
+/// Slice 3 step 5: GetTranscript of a session whose hooks delivered nothing
+/// is refused `TranscriptEmpty`; one nothing holds, not found; a name that is
+/// no session's transcript, invalid.
 #[tokio::test]
 async fn get_transcript_refuses_what_has_no_lines() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -2021,8 +2023,8 @@ async fn prompted(f: &Fixture, harp: &str, prompt_id: &str, prompt: &str) {
     f.world.handle(book).await.unwrap();
 }
 
-// GetTranscript answers each entry the session's hooks delivered, and no
-// blank one.
+/// GetTranscript answers each entry the session's hooks delivered, and no
+/// blank one.
 #[tokio::test]
 async fn get_transcript_answers_each_captured_line() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -2179,9 +2181,9 @@ impl ctxloom_ports::Operations for NoOperations {
     }
 }
 
-// Step 10c U13 rework (`context refresh`): an assembly asked to refresh
-// has the daemon forget what it saw of the trees before its read observes
-// them; a plain one forgets nothing.
+/// Step 10c U13 rework (`context refresh`): an assembly asked to refresh
+/// has the daemon forget what it saw of the trees before its read observes
+/// them; a plain one forgets nothing.
 #[tokio::test]
 async fn test_an_assembly_asked_to_refresh_forgets_what_was_seen_first() {
     let f = fixture(vec![]);
@@ -2215,8 +2217,8 @@ impl DaemonLog for Kept {
     }
 }
 
-// An offer below the daemon's current is lifted, and the daemon's log says
-// so; an offer of its current revision says nothing.
+/// An offer below the daemon's current is lifted, and the daemon's log says
+/// so; an offer of its current revision says nothing.
 #[test]
 fn the_api_says_each_lifted_offer_in_its_log_and_an_own_offer_nothing() {
     let log = Arc::new(Kept::default());
@@ -2248,8 +2250,7 @@ impl crate::BrokerLinks for FakeLink {
     }
 }
 
-/// `GetDaemon` carries the daemon's link to its broker as the link says it,
-/// and none where the daemon has none (a home with no broker).
+/// GetDaemon carries the daemon's link to its broker as the link says it, and none where the daemon has none.
 #[tokio::test]
 async fn get_daemon_carries_the_daemons_link_to_its_broker() {
     let fixture = fixture_over(Vec::new(), false);

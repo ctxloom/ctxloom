@@ -1,7 +1,7 @@
 use super::*;
 
-// The gap is a diagnostic of the daemon-api catalog: its code, its cursor
-// arg, and an en-US message that says to read afresh.
+/// The gap is a diagnostic of the daemon-api catalog: its code, its cursor
+/// arg, and an en-US message that says to read afresh.
 #[test]
 fn the_gap_is_the_diagnostic_the_catalog_names() {
     let gap = LibraryWatchGap { cursor: 17 };

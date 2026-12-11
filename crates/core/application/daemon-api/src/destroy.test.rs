@@ -391,8 +391,8 @@ fn transcript_and_notes(harp: &str) -> Vec<FileItem> {
     ]
 }
 
-// `session remove` without --yes: the plan, every file by its class, the
-// authored ones named, nothing destroyed.
+/// `session remove` without --yes: the plan, every file by its class, the
+/// authored ones named, nothing destroyed.
 #[tokio::test]
 async fn a_delete_validate_only_is_the_plan_and_destroys_nothing() {
     let f = finished(HARP, transcript_and_notes(HARP)).await;
@@ -423,9 +423,9 @@ async fn a_delete_validate_only_is_the_plan_and_destroys_nothing() {
     assert_eq!(f.places.held().files_asked, [PROJECT]);
 }
 
-// Rulings 94, 94b, 98: --yes destroys the session in the daemon's store:
-// its stream and its run's purged, counted, its directory removed, and the
-// warm index no longer holds it.
+/// Rulings 94, 94b, 98: --yes destroys the session in the daemon's store:
+/// its stream and its run's purged, counted, its directory removed, and the
+/// warm index no longer holds it.
 #[tokio::test]
 async fn a_delete_destroys_the_session_its_runs_and_its_directory() {
     let f = finished(HARP, transcript_and_notes(HARP)).await;
@@ -474,8 +474,8 @@ fn confirm_answer(yes: bool) -> Vec<v1::Answer> {
     }]
 }
 
-// Step 10c U11: the preview asks its one question, a Confirm of the
-// session's removal, and tags what it showed.
+/// Step 10c U11: the preview asks its one question, a Confirm of the
+/// session's removal, and tags what it showed.
 #[tokio::test]
 async fn a_removal_preview_asks_its_confirmation_and_tags_its_plan() {
     let f = finished(HARP, transcript_and_notes(HARP)).await;
@@ -497,7 +497,7 @@ async fn a_removal_preview_asks_its_confirmation_and_tags_its_plan() {
     assert_eq!(again.etag, plan.etag, "the same plan, the same tag");
 }
 
-// Its apply, with the preview's tag and a yes, destroys the session.
+/// Its apply, with the preview's tag and a yes, destroys the session.
 #[tokio::test]
 async fn an_answered_apply_of_the_preview_destroys_the_session() {
     let f = finished(HARP, transcript_and_notes(HARP)).await;
@@ -511,8 +511,8 @@ async fn an_answered_apply_of_the_preview_destroys_the_session() {
     assert_eq!(f.places.held().destroyed, [HARP]);
 }
 
-// An apply of the preview that does not say yes to its question is
-// refused `NeedsUnanswered`, and destroys nothing.
+/// An apply of the preview that does not say yes to its question is
+/// refused `NeedsUnanswered`, and destroys nothing.
 #[tokio::test]
 async fn an_apply_not_confirmed_is_refused_and_destroys_nothing() {
     let f = finished(HARP, transcript_and_notes(HARP)).await;
@@ -525,8 +525,8 @@ async fn an_apply_not_confirmed_is_refused_and_destroys_nothing() {
     assert!(f.places.held().destroyed.is_empty());
 }
 
-// What the preview showed changed before the answer (a file grew): the apply is refused
-// `PlanStale` (ABORTED), naming both tags, and destroys nothing.
+/// What the preview showed changed before the answer (a file grew): the apply is refused
+/// `PlanStale` (ABORTED), naming both tags, and destroys nothing.
 #[tokio::test]
 async fn an_apply_of_a_plan_that_changed_since_is_refused_stale() {
     let f = finished(HARP, transcript_and_notes(HARP)).await;
@@ -562,8 +562,8 @@ fn removal_refused(result: Result<v1::DeleteSessionResponse, ApiError>) -> v1::R
     refused
 }
 
-// A session whose lock does not prove it ended is refused, carrying the
-// plan: held says its owner is alive, none that nothing proves it ended.
+/// A session whose lock does not prove it ended is refused, carrying the
+/// plan: held says its owner is alive, none that nothing proves it ended.
 #[tokio::test]
 async fn a_session_its_lock_cannot_prove_ended_is_refused_with_its_plan() {
     for (state, says) in [
@@ -586,8 +586,8 @@ async fn a_session_its_lock_cannot_prove_ended_is_refused_with_its_plan() {
     }
 }
 
-// --even-if-live: the daemon judges by the lock, and the override lets an
-// unproven one go.
+/// --even-if-live: the daemon judges by the lock, and the override lets an
+/// unproven one go.
 #[tokio::test]
 async fn even_if_live_destroys_a_session_its_lock_cannot_prove_ended() {
     let f = finished(HARP, transcript_and_notes(HARP)).await;
@@ -648,11 +648,11 @@ async fn a_live_run(f: &Fixture) {
         .unwrap();
 }
 
-// The destroy of a LIVE session (`--even-if-live`) ends its run and its
-// incarnation through the kernel BEFORE it purges the history, so the models
-// the kernel folds inline (the pending launches, the board) have the end as
-// they have any other, and no purge is left to hand-deliver it: the run is
-// not counted started and its lease is not open, with no catch-up.
+/// The destroy of a LIVE session (`--even-if-live`) ends its run and its
+/// incarnation through the kernel BEFORE it purges the history, so the models
+/// the kernel folds inline (the pending launches, the board) have the end as
+/// they have any other, and no purge is left to hand-deliver it: the run is
+/// not counted started and its lease is not open, with no catch-up.
 #[tokio::test]
 async fn destroying_a_live_session_ends_its_run_through_the_kernel_before_the_purge() {
     let f = finished(HARP, transcript_and_notes(HARP)).await;
@@ -681,7 +681,7 @@ async fn destroying_a_live_session_ends_its_run_through_the_kernel_before_the_pu
     assert!(f.world.launches.pending().leases().is_empty(), "no lease");
 }
 
-// Unix is unchanged: `--even-if-live` removes a session whose lock is held.
+/// Unix is unchanged: `--even-if-live` removes a session whose lock is held.
 #[tokio::test]
 async fn even_if_live_of_a_held_lock_destroys_it_off_windows() {
     let f = finished(HARP, transcript_and_notes(HARP)).await;
@@ -702,8 +702,8 @@ async fn even_if_live_of_a_held_lock_destroys_it_off_windows() {
     assert_eq!(f.places.held().destroyed, [HARP]);
 }
 
-// A kept session is refused at any age; one within its retention says when
-// it ended.
+/// A kept session is refused at any age; one within its retention says when
+/// it ended.
 #[tokio::test]
 async fn a_kept_or_retained_session_is_refused() {
     let f = finished(HARP, transcript_and_notes(HARP)).await;
@@ -730,10 +730,10 @@ async fn a_kept_or_retained_session_is_refused() {
     assert!(f.places.held().destroyed.is_empty());
 }
 
-// The safe order (owner, 2026-11-12): a worktree spared or skipped keeps
-// the whole session, even with --even-if-live; the plan carries the
-// worktrees, classified in the session's project with the caller's
-// environment, and nothing is removed.
+/// The safe order (owner, 2026-11-12): a worktree spared or skipped keeps
+/// the whole session, even with --even-if-live; the plan carries the
+/// worktrees, classified in the session's project with the caller's
+/// environment, and nothing is removed.
 #[tokio::test]
 async fn a_worktree_that_is_not_safe_keeps_the_whole_session() {
     for even_if_live in [false, true] {
@@ -763,7 +763,7 @@ async fn a_worktree_that_is_not_safe_keeps_the_whole_session() {
     }
 }
 
-// The clean worktrees are removed, and only then the session destroyed.
+/// The clean worktrees are removed, and only then the session destroyed.
 #[tokio::test]
 async fn the_clean_worktrees_go_and_then_the_session() {
     let f = finished(HARP, transcript_and_notes(HARP)).await;
@@ -787,7 +787,7 @@ async fn the_clean_worktrees_go_and_then_the_session() {
     assert_eq!(f.places.held().destroyed, [HARP]);
 }
 
-// A name no session holds is refused, naming it.
+/// A name no session holds is refused, naming it.
 #[tokio::test]
 async fn a_delete_of_a_session_nobody_holds_is_not_found() {
     let f = finished(HARP, Vec::new()).await;
@@ -797,9 +797,9 @@ async fn a_delete_of_a_session_nobody_holds_is_not_found() {
     assert_eq!(missing.name, name);
 }
 
-// Step 10b O2 (T28): the directory, its lock inside, goes into the
-// checkout's trash FIRST, then the streams, so a directory that cannot be
-// taken leaves the session whole: listed, its stream as it was.
+/// Step 10b O2 (T28): the directory, its lock inside, goes into the
+/// checkout's trash FIRST, then the streams, so a directory that cannot be
+/// taken leaves the session whole: listed, its stream as it was.
 #[tokio::test]
 async fn a_directory_that_cannot_be_trashed_leaves_the_session_whole() {
     let f = finished(HARP, transcript_and_notes(HARP)).await;
@@ -810,10 +810,10 @@ async fn a_directory_that_cannot_be_trashed_leaves_the_session_whole() {
     assert!(head(&f.world, sessions::SESSION_DOMAIN, session).await > 0);
 }
 
-// Landlock design 8A: the session's directory and its lock are in the
-// ctxloom home, so the trash is the home's own (the rename stays on the
-// directory's filesystem tree): both go into the request's slot, which the
-// removal's last step purges, so none is left.
+/// Landlock design 8A: the session's directory and its lock are in the
+/// ctxloom home, so the trash is the home's own (the rename stays on the
+/// directory's filesystem tree): both go into the request's slot, which the
+/// removal's last step purges, so none is left.
 #[tokio::test]
 async fn a_removal_trashes_the_directory_and_lock_in_the_home_and_purges_its_slot() {
     let f = finished(HARP, transcript_and_notes(HARP)).await;
@@ -843,8 +843,8 @@ fn sweep(older_than: &str, yes: bool) -> v1::SweepSessionsRequest {
     }
 }
 
-// `session sweep` without --yes: each session's row by the table, a purge
-// planned through the removal, its plan whole; nothing destroyed.
+/// `session sweep` without --yes: each session's row by the table, a purge
+/// planned through the removal, its plan whole; nothing destroyed.
 #[tokio::test]
 async fn a_sweep_reports_and_plans_through_the_removal() {
     let f = finished(HARP, transcript_and_notes(HARP)).await;
@@ -880,9 +880,9 @@ async fn a_sweep_reports_and_plans_through_the_removal() {
     assert!(f.places.held().purge_age_asked.is_empty());
 }
 
-// The purge age a sweep is not given is its project's configured one, read
-// from its REGISTERED root; one that is neither an age nor a date is
-// refused, naming the key.
+/// The purge age a sweep is not given is its project's configured one, read
+/// from its REGISTERED root; one that is neither an age nor a date is
+/// refused, naming the key.
 #[tokio::test]
 async fn a_sweep_reads_the_configured_age_from_the_registered_root() {
     let f = finished(HARP, transcript_and_notes(HARP)).await;
@@ -902,7 +902,7 @@ async fn a_sweep_reads_the_configured_age_from_the_registered_root() {
     assert!(f.places.held().destroyed.is_empty());
 }
 
-// With no purge age at all, every purge is held.
+/// With no purge age at all, every purge is held.
 #[tokio::test]
 async fn a_sweep_with_no_purge_age_holds_every_purge() {
     let f = finished(HARP, transcript_and_notes(HARP)).await;
@@ -912,7 +912,7 @@ async fn a_sweep_with_no_purge_age_holds_every_purge() {
     assert!(f.places.held().destroyed.is_empty());
 }
 
-// Every project's sessions (`projects/-`).
+/// Every project's sessions (`projects/-`).
 #[tokio::test]
 async fn a_sweep_of_every_project_reaches_each_session() {
     let f = finished(HARP, transcript_and_notes(HARP)).await;
@@ -1009,9 +1009,9 @@ fn record_of(f: &Fixture, harp: &str) -> session_index::SessionRecord {
 const KID: &str = "ended-kid-near";
 const OTHER_KID: &str = "ended-kid-far";
 
-// Rulings 94, 98, D28 K3/M3: a purge emits no event, so a destroy closes each
-// child its session holds BEFORE it purges, through the core, and a
-// redelivered close step (its keyed command again) records nothing.
+/// Rulings 94, 98, D28 K3/M3: a purge emits no event, so a destroy closes each
+/// child its session holds BEFORE it purges, through the core, and a
+/// redelivered close step (its keyed command again) records nothing.
 #[tokio::test]
 async fn a_destroy_closes_the_children_of_the_session_first() {
     let f = finished(HARP, transcript_and_notes(HARP)).await;
@@ -1042,8 +1042,8 @@ async fn a_destroy_closes_the_children_of_the_session_first() {
     );
 }
 
-// M3: a destroyed child is forgotten by its owner before its purge; the
-// owner stays open.
+/// M3: a destroyed child is forgotten by its owner before its purge; the
+/// owner stays open.
 #[tokio::test]
 async fn a_destroyed_child_is_forgotten_by_its_owner() {
     let f = finished(HARP, transcript_and_notes(HARP)).await;
@@ -1061,7 +1061,7 @@ async fn a_destroyed_child_is_forgotten_by_its_owner() {
     assert!(!owner.closed);
 }
 
-// A destroy that is only planned sends nothing to the children.
+/// A destroy that is only planned sends nothing to the children.
 #[tokio::test]
 async fn a_destroy_planned_and_not_applied_closes_no_child() {
     let f = finished(HARP, transcript_and_notes(HARP)).await;
@@ -1074,9 +1074,9 @@ async fn a_destroy_planned_and_not_applied_closes_no_child() {
 
 // ------------------------------------------------------------- the board
 
-// The board the daemon's policies plan from is told the session's stream
-// and its runs' are gone, as the index is: a destroyed session leaves no
-// board row.
+/// The board the daemon's policies plan from is told the session's stream
+/// and its runs' are gone, as the index is: a destroyed session leaves no
+/// board row.
 #[tokio::test]
 async fn a_destroy_leaves_no_board_row() {
     let f = finished(HARP, transcript_and_notes(HARP)).await;
@@ -1117,9 +1117,9 @@ async fn claimed(f: &Fixture, harp: &str) {
     f.world.handle(book).await.unwrap();
 }
 
-// S8, O2: a destroy retried with its request id, already applied, is
-// answered applied (from the store: its name claimed, its stream empty),
-// not `SessionNotFound`, and nothing is destroyed twice.
+/// S8, O2: a destroy retried with its request id, already applied, is
+/// answered applied (from the store: its name claimed, its stream empty),
+/// not `SessionNotFound`, and nothing is destroyed twice.
 #[tokio::test]
 async fn a_destroy_retried_with_its_request_id_answers_its_first_result() {
     let f = finished(HARP, transcript_and_notes(HARP)).await;
@@ -1169,10 +1169,10 @@ async fn project_events(f: &Fixture) -> Vec<String> {
         .collect()
 }
 
-// O2 (T28): the removal is a command of the PROJECT stream, its steps
-// listed in its intent, each recorded done; one interrupted (its last
-// step failed) is resumed by its retry from the step it got to: nothing
-// done again, nothing intended twice.
+/// O2 (T28): the removal is a command of the PROJECT stream, its steps
+/// listed in its intent, each recorded done; one interrupted (its last
+/// step failed) is resumed by its retry from the step it got to: nothing
+/// done again, nothing intended twice.
 #[tokio::test]
 async fn a_removal_is_intended_on_the_project_stream_and_resumed_by_its_retry() {
     let f = finished(HARP, transcript_and_notes(HARP)).await;
@@ -1213,7 +1213,7 @@ async fn a_removal_is_intended_on_the_project_stream_and_resumed_by_its_retry() 
     );
 }
 
-// Without a request id, a destroyed session is a name nobody holds.
+/// Without a request id, a destroyed session is a name nobody holds.
 #[tokio::test]
 async fn a_destroy_with_no_request_id_is_not_answered_twice() {
     let f = finished(HARP, transcript_and_notes(HARP)).await;
@@ -1224,9 +1224,9 @@ async fn a_destroy_with_no_request_id_is_not_answered_twice() {
     assert_eq!(missing.name, NAME);
 }
 
-// After a restart the daemon holds no first result: a retried destroy of a
-// session the store says was destroyed (its name claimed, its stream empty)
-// is answered applied from those facts; a name never claimed is not found.
+/// After a restart the daemon holds no first result: a retried destroy of a
+/// session the store says was destroyed (its name claimed, its stream empty)
+/// is answered applied from those facts; a name never claimed is not found.
 #[tokio::test]
 async fn after_a_restart_a_retried_destroy_is_answered_from_the_stores_facts() {
     let f = finished(HARP, transcript_and_notes(HARP)).await;
@@ -1253,7 +1253,7 @@ async fn after_a_restart_a_retried_destroy_is_answered_from_the_stores_facts() {
     assert_eq!(missing.name, never);
 }
 
-// A plan is no write: its request id keeps nothing.
+/// A plan is no write: its request id keeps nothing.
 #[tokio::test]
 async fn a_planned_destroy_keeps_no_result_for_its_request_id() {
     let f = finished(HARP, transcript_and_notes(HARP)).await;
@@ -1274,8 +1274,8 @@ async fn a_planned_destroy_keeps_no_result_for_its_request_id() {
     assert_eq!(done.applied, Some(true));
 }
 
-// A sweep retried with its request id destroys nothing twice: each of its
-// removals is its own, keyed `{request_id}:{harp}` on the project stream.
+/// A sweep retried with its request id destroys nothing twice: each of its
+/// removals is its own, keyed `{request_id}:{harp}` on the project stream.
 #[tokio::test]
 async fn a_sweep_retried_with_its_request_id_destroys_nothing_twice() {
     let f = finished(HARP, transcript_and_notes(HARP)).await;
@@ -1301,9 +1301,9 @@ async fn a_sweep_retried_with_its_request_id_destroys_nothing_twice() {
 
 // ------------------------------------------------ the transcript retention
 
-// The retention a removal is refused within is the project's configured
-// `session_transcript_retention`, read from its registered root (30 days
-// unless configured).
+/// The retention a removal is refused within is the project's configured
+/// `session_transcript_retention`, read from its registered root (30 days
+/// unless configured).
 #[tokio::test]
 async fn a_removal_honours_the_configured_transcript_retention() {
     // Ended 60 days ago, kept for 90: refused.
@@ -1335,8 +1335,8 @@ async fn a_removal_honours_the_configured_transcript_retention() {
     assert_eq!(refused.reason, v1::removal_refusal::Reason::Retained as i32);
 }
 
-// A configured retention that is no age is refused, naming the key, and
-// nothing is removed.
+/// A configured retention that is no age is refused, naming the key, and
+/// nothing is removed.
 #[tokio::test]
 async fn a_configured_retention_that_is_no_age_is_refused() {
     let f = finished(HARP, transcript_and_notes(HARP)).await;
@@ -1349,8 +1349,8 @@ async fn a_configured_retention_that_is_no_age_is_refused() {
     assert!(f.places.held().destroyed.is_empty());
 }
 
-// A sweep holds a purge within its session's project's configured
-// retention.
+/// A sweep holds a purge within its session's project's configured
+/// retention.
 #[tokio::test]
 async fn a_sweep_holds_a_purge_within_the_configured_retention() {
     let f = finished(HARP, transcript_and_notes(HARP)).await;
@@ -1367,7 +1367,7 @@ async fn a_sweep_holds_a_purge_within_the_configured_retention() {
     assert!(f.places.held().destroyed.is_empty());
 }
 
-// A refusal the daemon answers is its own message, under its status.
+/// A refusal the daemon answers is its own message, under its status.
 #[test]
 fn a_removal_refused_is_a_failed_precondition() {
     let refusal = ApiRefusal::of(&v1::RemovalRefusal::default());
@@ -1377,8 +1377,8 @@ fn a_removal_refused_is_a_failed_precondition() {
     );
 }
 
-// A blank configured retention is none: the default 30 days applies, never
-// a refusal of the blank as no age.
+/// A blank configured retention is none: the default 30 days applies, never
+/// a refusal of the blank as no age.
 #[tokio::test]
 async fn a_blank_configured_retention_is_the_default() {
     let f = finished(HARP, transcript_and_notes(HARP)).await;
@@ -1388,8 +1388,8 @@ async fn a_blank_configured_retention_is_the_default() {
     assert_eq!(f.places.held().destroyed, [HARP]);
 }
 
-// A sweep that names no project reads the configuration of its parent,
-// when that is one project.
+/// A sweep that names no project reads the configuration of its parent,
+/// when that is one project.
 #[tokio::test]
 async fn a_sweep_of_one_projects_parent_reads_its_configuration() {
     let f = finished(HARP, transcript_and_notes(HARP)).await;
@@ -1406,8 +1406,8 @@ async fn a_sweep_of_one_projects_parent_reads_its_configuration() {
     assert_eq!(report.counts.unwrap().done, 1);
 }
 
-// A sweep of every project names no one configuration: with no age given,
-// it reads none and holds every purge.
+/// A sweep of every project names no one configuration: with no age given,
+/// it reads none and holds every purge.
 #[tokio::test]
 async fn a_sweep_of_every_project_with_no_age_holds_every_purge() {
     let f = finished(HARP, transcript_and_notes(HARP)).await;
@@ -1426,8 +1426,8 @@ async fn a_sweep_of_every_project_with_no_age_holds_every_purge() {
     assert!(f.places.held().destroyed.is_empty());
 }
 
-// A preview asked under a request id whose removal is still open is a
-// preview: it plans, and never resumes the removal.
+/// A preview asked under a request id whose removal is still open is a
+/// preview: it plans, and never resumes the removal.
 #[tokio::test]
 async fn a_preview_under_the_id_of_an_open_removal_does_not_resume_it() {
     let mut f = finished(HARP, transcript_and_notes(HARP)).await;

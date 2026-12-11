@@ -111,9 +111,9 @@ fn create(owner: &str) -> v1::CreateHandOffRequest {
     }
 }
 
-// Step 10 U11: a hand-off's plan reads its project's library, so the
-// tree is observed BEFORE the plan reads it, as a read's is (nothing in
-// the daemon reads a library tree outside the observation).
+/// Step 10 U11: a hand-off's plan reads its project's library, so the
+/// tree is observed BEFORE the plan reads it, as a read's is (nothing in
+/// the daemon reads a library tree outside the observation).
 #[tokio::test]
 async fn a_hand_off_observes_its_tree_before_it_is_planned() {
     let gits = Arc::new(crate::server::tests::Gits::default());
@@ -130,10 +130,10 @@ async fn a_hand_off_observes_its_tree_before_it_is_planned() {
     assert_eq!(*kept.scans_at_plan.lock().unwrap(), vec![1]);
 }
 
-// The child is planned at the project's registered root, on the one engine
-// a child is hosted on when none is named, for its agent, in the sent
-// environment, and answered under its project, with the inputs its
-// `LaunchChild` records.
+/// The child is planned at the project's registered root, on the one engine
+/// a child is hosted on when none is named, for its agent, in the sent
+/// environment, and answered under its project, with the inputs its
+/// `LaunchChild` records.
 #[tokio::test]
 async fn a_hand_off_is_planned_and_judged_and_answers_the_launchs_inputs() {
     let kept = Arc::new(Kept {
@@ -165,8 +165,8 @@ async fn a_hand_off_is_planned_and_judged_and_answers_the_launchs_inputs() {
     );
 }
 
-// An owner nobody recorded is refused in the sessions domain's words, and
-// nothing is planned or written.
+/// An owner nobody recorded is refused in the sessions domain's words, and
+/// nothing is planned or written.
 #[tokio::test]
 async fn a_hand_off_for_an_owner_nobody_recorded_is_refused() {
     let kept = Arc::new(Kept {
@@ -190,8 +190,8 @@ async fn a_hand_off_for_an_owner_nobody_recorded_is_refused() {
     assert!(kept.planned.lock().unwrap().is_empty());
 }
 
-// A child with no credential is refused as its enqueue would refuse it
-// (rulings 53, 73e), before its hand-off is written.
+/// A child with no credential is refused as its enqueue would refuse it
+/// (rulings 53, 73e), before its hand-off is written.
 #[tokio::test]
 async fn a_hand_off_whose_child_has_no_credential_is_refused() {
     let kept = Arc::new(Kept::default());
@@ -221,8 +221,8 @@ async fn a_hand_off_whose_child_has_no_credential_is_refused() {
     );
 }
 
-// A plan's fatal findings are carried to the launch's refusal, text and
-// remedy as the library said them: nothing else says them.
+/// A plan's fatal findings are carried to the launch's refusal, text and
+/// remedy as the library said them: nothing else says them.
 #[tokio::test]
 async fn a_hand_off_whose_plan_has_fatal_findings_is_refused_saying_them() {
     let kept = Arc::new(Kept {
@@ -253,7 +253,7 @@ async fn a_hand_off_whose_plan_has_fatal_findings_is_refused_saying_them() {
     );
 }
 
-// A child that cannot be planned is refused, and nothing is written.
+/// A child that cannot be planned is refused, and nothing is written.
 #[tokio::test]
 async fn a_hand_off_that_cannot_be_planned_is_refused() {
     let kept = Arc::new(Kept {
@@ -266,8 +266,8 @@ async fn a_hand_off_that_cannot_be_planned_is_refused() {
     assert_eq!(unreadable.root, crate::server::tests::ROOT);
 }
 
-// A library refusal of the plan reaches the caller as that refusal, never
-// wrapped as a configuration that does not read.
+/// A library refusal of the plan reaches the caller as that refusal, never
+/// wrapped as a configuration that does not read.
 #[tokio::test]
 async fn a_hand_off_for_an_undefined_agent_is_refused_in_the_librarys_words() {
     let kept = Arc::new(Kept {
@@ -286,8 +286,8 @@ async fn a_hand_off_for_an_undefined_agent_is_refused_in_the_librarys_words() {
     assert_eq!(refusal.known, "dev, ops");
 }
 
-// Ruling 4: an engine asked is the one the child is planned and judged on,
-// and named back.
+/// Ruling 4: an engine asked is the one the child is planned and judged on,
+/// and named back.
 #[tokio::test]
 async fn a_hand_off_on_an_engine_asked_is_planned_on_it() {
     let kept = Arc::new(Kept {
@@ -306,9 +306,9 @@ async fn a_hand_off_on_an_engine_asked_is_planned_on_it() {
     assert_eq!(kept.planned.lock().unwrap()[0].engine, "claude-code");
 }
 
-// What comes back for the owner's `LaunchChild`: each variable the child may
-// be given sealed to the daemon's key and bound to its name (a secret is
-// never in the answer in the clear), and where her settings are, plain.
+/// What comes back for the owner's `LaunchChild`: each variable the child may
+/// be given sealed to the daemon's key and bound to its name (a secret is
+/// never in the answer in the clear), and where her settings are, plain.
 #[tokio::test]
 async fn a_hand_offs_answer_seals_its_environment_and_keeps_nothing() {
     use run_ports::Sealing as _;
@@ -337,8 +337,8 @@ async fn a_hand_offs_answer_seals_its_environment_and_keeps_nothing() {
     assert_eq!(opened, b"a-token");
 }
 
-// A daemon with no way to seal refuses to answer a launch's inputs rather
-// than send a secret in the clear.
+/// A daemon with no way to seal refuses to answer a launch's inputs rather
+/// than send a secret in the clear.
 #[tokio::test]
 async fn a_daemon_that_seals_nothing_answers_no_hand_off() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -383,10 +383,10 @@ async fn child_launches(f: &Fixture) -> Vec<sessions::AgentLaunch> {
         .collect()
 }
 
-// R9, D15: the daemon records what the launch IS as the child's own
-// `AgentLaunched`: its name, planned engine, first task, title, axes, the
-// client's program, the sealed environment and the places, with the grant an
-// owned child gets by default.
+/// R9, D15: the daemon records what the launch IS as the child's own
+/// `AgentLaunched`: its name, planned engine, first task, title, axes, the
+/// client's program, the sealed environment and the places, with the grant an
+/// owned child gets by default.
 #[tokio::test]
 async fn a_hand_off_records_the_childs_own_launch() {
     let kept = Arc::new(Kept {
@@ -440,8 +440,8 @@ async fn a_hand_off_records_the_childs_own_launch() {
     );
 }
 
-// R9: a client naming no program names none; and a repeated hand-off for the
-// same child records its launch once (the key is the session's).
+/// R9: a client naming no program names none; and a repeated hand-off for the
+/// same child records its launch once (the key is the session's).
 #[tokio::test]
 async fn a_hand_off_repeated_records_the_launch_once_and_no_program_is_none() {
     let kept = Arc::new(Kept {
@@ -463,7 +463,7 @@ async fn a_hand_off_repeated_records_the_launch_once_and_no_program_is_none() {
     );
 }
 
-// R9: a refused hand-off leaves nothing: no launch on the child's stream.
+/// R9: a refused hand-off leaves nothing: no launch on the child's stream.
 #[tokio::test]
 async fn a_refused_hand_off_records_no_launch() {
     let kept = Arc::new(Kept::default());

@@ -8,8 +8,8 @@ fn handing_over() -> HandingOver {
     }
 }
 
-// OD-54: the drain's warning is this crate's code, its args (its stamp, the
-// harps it hands over, the period in seconds) and its en-US text.
+/// OD-54: the drain's warning is this crate's code, its args (its stamp, the
+/// harps it hands over, the period in seconds) and its en-US text.
 #[test]
 fn the_warning_is_the_code_its_args_and_its_text() {
     let notice = handing_over().notice();

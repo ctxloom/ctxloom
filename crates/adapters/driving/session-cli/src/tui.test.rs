@@ -729,12 +729,17 @@ fn test_an_empty_log_says_so_in_dim_words() {
     assert_eq!(cell_of(&buffer, "(nothing logged yet)", 3).fg, Color::Reset);
 }
 
-/// A selected session with no asks has no asks pane and no empty placeholder, while its log pane is still shown.
+/// A selected session with no asks has no asks pane and nothing painted in its place: the one
+/// rule of the reading pane is the log's, and its log pane is still shown.
 #[test]
 fn test_a_selected_session_with_no_asks_has_no_asks_pane() {
     let lines = painted_rows(&empty_panes(Some(1)), 80);
     assert!(lines.iter().all(|l| !l.contains("asks of")), "{lines:#?}");
-    assert!(lines.iter().all(|l| !l.contains("(no asks)")), "{lines:#?}");
+    assert_eq!(
+        lines.iter().filter(|l| l.starts_with('\u{2500}')).count(),
+        1,
+        "only the log's rule, no pane for the asks: {lines:#?}"
+    );
     assert!(
         lines.iter().any(|l| l.contains("log of brisk")),
         "{lines:#?}"
@@ -798,10 +803,23 @@ fn test_the_log_placeholder_is_said_in_the_pane_of_a_selected_session_only() {
     );
 }
 
-/// The text seam never says an empty-asks placeholder.
+/// The text seam writes the asks' lines, and only them, between the asks title and the log's
+/// title: with none, the log's title follows the asks' directly, no placeholder between.
 #[test]
 fn test_the_seam_never_says_a_placeholder_for_the_asks() {
-    assert!(!empty_panes(Some(1)).text().contains("(no asks)"));
+    let text = empty_panes(Some(1)).text();
+    let lines: Vec<&str> = text.lines().collect();
+    let asks = lines.iter().position(|l| l.contains("asks of")).unwrap();
+    assert!(lines[asks + 1].contains("log of brisk"), "{lines:#?}");
+    let asked = Frame {
+        asks: vec!["> ask-a Bash".to_string()],
+        ..empty_panes(Some(1))
+    }
+    .text();
+    let lines: Vec<&str> = asked.lines().collect();
+    let asks = lines.iter().position(|l| l.contains("asks of")).unwrap();
+    assert_eq!(lines[asks + 1], "> ask-a Bash", "{lines:#?}");
+    assert!(lines[asks + 2].contains("log of brisk"), "{lines:#?}");
 }
 
 /// The header counts the sessions in view.
@@ -1231,7 +1249,8 @@ fn test_a_table_taller_than_its_pane_keeps_its_header_and_scrolls_to_the_selecte
     assert!(lines.iter().any(|l| l.starts_with("> row29")), "{lines:#?}");
 }
 
-/// A selected session that has asks shows no empty-asks placeholder.
+/// A selected session that has asks shows them under the asks rule and nothing else there: the
+/// line after the rule is the ask, and the log's rule follows it.
 #[test]
 fn test_a_selected_session_with_asks_shows_no_empty_placeholder() {
     let asked = Frame {
@@ -1239,5 +1258,7 @@ fn test_a_selected_session_with_asks_shows_no_empty_placeholder() {
         ..empty_panes(Some(1))
     };
     let lines = painted_rows(&asked, 80);
-    assert!(lines.iter().all(|l| !l.contains("(no asks)")), "{lines:#?}");
+    let rule = lines.iter().position(|l| l.contains("asks of")).unwrap();
+    assert!(lines[rule + 1].contains("> ask-a Bash"), "{lines:#?}");
+    assert!(lines[rule + 2].contains("log of brisk"), "{lines:#?}");
 }

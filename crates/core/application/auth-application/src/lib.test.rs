@@ -453,13 +453,42 @@ fn token_spelled_out_is_the_built_in_variables() {
     assert_eq!(rows[0].via, "CLAUDE_CODE_OAUTH_TOKEN");
 }
 
-/// A source the schema refuses is the loader's to report: nothing here panics or echoes it.
+/// A source the schema refuses is the loader's to report: the refused entry is dropped, so
+/// exporting the name it carried makes no credential present, the environment is never asked
+/// for it, and no row repeats it. The `use: api-key` beside it still stands.
 #[test]
 fn a_refused_source_is_skipped_and_never_repeated() {
-    let layers =
-        layer("engines:\n  claude-code:\n    auth:\n      use: api-key\n      api-key:\n        env: {fixture-NOT-A-REAL-KEY: \"${env:fixture-NOT-A-REAL-KEY}\"}\n");
-    let rows = auth(&[]).status(&layers);
-    assert!(!format!("{rows:?}").contains("sk-ant"));
+    const REFUSED_NAME: &str = "fixture-NOT-A-REAL-KEY";
+    let layers = layer(&format!(
+        "engines:\n  claude-code:\n    auth:\n      use: api-key\n      api-key:\n        env: {{{REFUSED_NAME}: \"${{env:{REFUSED_NAME}}}\"}}\n"
+    ));
+    let env = Arc::new(Env {
+        exported: vec![REFUSED_NAME],
+        asked: Mutex::new(Vec::new()),
+    });
+    let rows = Auth::new(env.clone(), declared()).status(&layers);
+    let claude = rows.iter().find(|r| r.engine == "claude-code").unwrap();
+    assert_eq!(
+        claude.present,
+        Some(false),
+        "the refused name is no credential"
+    );
+    assert!(
+        claude.vars.is_empty() && claude.via.is_empty(),
+        "{claude:?}"
+    );
+    assert!(
+        claude.remedy.contains("ANTHROPIC_API_KEY"),
+        "the api-key source still names its own variable: {claude:?}"
+    );
+    assert!(
+        !env.asked.lock().unwrap().iter().any(|n| n == REFUSED_NAME),
+        "the environment was asked for the refused name"
+    );
+    assert!(
+        !format!("{rows:?}").contains(REFUSED_NAME),
+        "the refused source is repeated: {rows:?}"
+    );
 }
 
 /// A file-only source of an engine with no built-in variables is told to name one, in the

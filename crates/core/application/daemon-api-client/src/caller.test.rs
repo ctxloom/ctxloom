@@ -2272,7 +2272,7 @@ async fn a_message_with_a_daemon_is_sent_and_not_held() {
 
 /// Q-N3: a message to `parent` is held addressed by NAME. The owner the
 /// daemon once said is kept, so a send to `parent` after the daemon is gone
-/// needs no read: the held request names the owner.
+/// needs no read: the held request names the owner, and is the one command held.
 #[tokio::test]
 async fn a_message_to_the_parent_is_held_by_the_parents_name() {
     let world = World::new();
@@ -2281,11 +2281,25 @@ async fn a_message_to_the_parent_is_held_by_the_parents_name() {
     let caller = session_caller(&world, &up, Some(&spool));
     assert_eq!(caller.parent().await.unwrap(), ME);
     up.store(false, std::sync::atomic::Ordering::SeqCst);
+    let asked = world.asked().len();
+    let parent = caller.parent().await.unwrap();
     assert_eq!(
-        caller.parent().await.unwrap(),
-        ME,
+        parent, ME,
         "the daemon said it once; no read is needed again"
     );
+    assert_eq!(world.asked().len(), asked, "no daemon was asked");
+    let written = caller
+        .message(&parent, Delivery::Wake, "hello", None, None)
+        .await
+        .unwrap();
+    assert!(written.queued.is_some(), "held, answered queued");
+    let held = spool.commands.lock().unwrap();
+    assert_eq!(held.len(), 1);
+    let run_ports::HeldBody::Request { value, .. } = &held[0].1.body else {
+        panic!("a daemon-API request")
+    };
+    let request = v1::SendMessageRequest::decode(value.as_slice()).unwrap();
+    assert_eq!(request.name, parent, "held addressed by the parent's name");
 }
 
 /// `child_retitle` with no daemon holds the command, its book built as it

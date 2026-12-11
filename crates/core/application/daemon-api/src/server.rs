@@ -553,7 +553,7 @@ fn not_served(method: &str) -> ApiError {
 
 /// Every call but `GetDaemon`, `StopDaemon`, `GetConfig`, the project's names
 /// (`ResolveProject`, `GetProject`) and the calls on work a client already
-/// started (`WatchRun`, `DeleteHandOff`) is taken only while the daemon is
+/// started (`WatchRun`) is taken only while the daemon is
 /// open ([`Api::open`]): a draining one refuses it. The names are served
 /// while it drains (owner, 2026-11-15): a command that only names its
 /// project (a config change, which must land while a drain runs) starts no
@@ -1346,7 +1346,7 @@ pub struct Api<E> {
     /// The one-shots the daemon hosts (U4); none, `CreateRun` fails.
     pub(crate) one_shots: Option<Arc<daemon_application::OneShots>>,
     /// Where a child's hand-off is planned and kept; none, `CreateHandOff`
-    /// and `DeleteHandOff` fail.
+    /// fails.
     pub(crate) launch_plans: Option<Arc<dyn crate::LaunchPlans>>,
     /// Seals what a launch's inputs hold that may be a secret, to the
     /// daemon's own key.
@@ -1819,7 +1819,7 @@ impl<E: Edge + 'static> Api<E> {
     /// Whether the daemon takes a new call: not once it was asked to drain
     /// (OD-54, or a SIGTERM), when every call but `GetDaemon`, `StopDaemon`,
     /// the project's names and the calls on work already started
-    /// (`WatchRun`, `DeleteHandOff`) is refused
+    /// (`WatchRun`) is refused
     /// `DaemonDraining`, naming its stamp and what it still hosts.
     pub(crate) fn open(&self) -> Result<(), ApiError> {
         if !self.parts.hosting.draining() {

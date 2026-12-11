@@ -269,6 +269,18 @@ impl Ctxloom for Fake {
         }))
     }
 
+    async fn import_seal_key(
+        &self,
+        request: Request<v1::ImportSealKeyRequest>,
+    ) -> Result<Response<v1::ImportSealKeyResponse>, Status> {
+        self.admit(&request)?;
+        let asked = request.into_inner();
+        Ok(Response::new(v1::ImportSealKeyResponse {
+            key_id: format!("{}:{}", asked.project, asked.path),
+            installed: true,
+        }))
+    }
+
     async fn stop_daemon(
         &self,
         request: Request<v1::StopDaemonRequest>,
@@ -1478,8 +1490,8 @@ async fn a_hearing_client_is_told_the_as_of_notice_a_read_carries() {
     assert_eq!(*heard.lock().unwrap(), [vec![as_of_notice()]]);
 }
 
-/// A trusts listing, a session close and a session stop are each answered as the daemon answers
-/// them.
+/// A trusts listing, a session close, a session stop and a seal-key import are each answered as
+/// the daemon answers them.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_trusts_listing_a_close_a_stop_and_an_import_are_answered() {
     let found = serve(&certificate(), &token(0xab)).await;
@@ -1507,6 +1519,16 @@ async fn a_trusts_listing_a_close_a_stop_and_an_import_are_answered() {
         .unwrap();
     assert_eq!(stopped.applied, Some(true));
     assert_eq!(stopped.session.unwrap().name, "projects/p/sessions/t");
+    let imported = client
+        .import_seal_key(v1::ImportSealKeyRequest {
+            project: "calm-quiet-heron".to_string(),
+            path: "/h/seal.key".to_string(),
+            ..v1::ImportSealKeyRequest::default()
+        })
+        .await
+        .unwrap();
+    assert!(imported.installed);
+    assert_eq!(imported.key_id, "calm-quiet-heron:/h/seal.key");
 }
 
 /// A handle is applied unless the coordinator found it a DUPLICATE.

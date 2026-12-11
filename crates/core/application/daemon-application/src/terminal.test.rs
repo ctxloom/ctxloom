@@ -449,7 +449,11 @@ fn test_a_session_that_ended_before_its_launch_answers_its_end_and_records_nothi
         events[0].event,
         Some(v1::run_event::Event::End(_))
     ));
-    let _ = record;
+    assert!(record.noticed.lock().unwrap().is_empty(), "no run was told");
+    assert!(
+        record.stops.lock().unwrap().is_empty(),
+        "no run was stopped"
+    );
 }
 
 /// What the daemon says after its frontend's exit is the run's own fact, once:

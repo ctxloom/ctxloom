@@ -783,18 +783,35 @@ fn each_kind_word_is_its_item_kind_and_back() {
     assert_eq!(super::kind_word(v1::ItemKind::Unspecified as i32), "");
 }
 
-/// A config is answered as its document under the parent's config name.
+/// A config is answered as its document under the parent's config name: the layers' JSON, each
+/// key and value of it, as a protobuf struct, and none of the text shown beside it.
 #[test]
 fn a_config_is_its_document_under_the_parent() {
+    use daemon_proto::google::protobuf::value::Kind;
     let shown = library_application::ConfigShown {
-        json: serde_json::json!({"a": 1}),
-        text: String::new(),
+        json: serde_json::json!({"a": 1, "b": {"c": ["x", true]}}),
+        text: "not the document".to_string(),
     };
     let config = super::config(P, &shown);
     assert_eq!(config.name, "projects/p/config");
+    let Some(Kind::StructValue(fields)) = config.document.and_then(|v| v.kind) else {
+        panic!("a config's document is a struct");
+    };
+    assert_eq!(fields.fields.keys().collect::<Vec<_>>(), ["a", "b"]);
+    assert_eq!(fields.fields["a"].kind, Some(Kind::NumberValue(1.0)));
+    let Some(Kind::StructValue(b)) = fields.fields["b"].kind.clone() else {
+        panic!("b is a struct");
+    };
+    let Some(Kind::ListValue(c)) = b.fields["c"].kind.clone() else {
+        panic!("c is a list");
+    };
+    let items: Vec<_> = c.values.into_iter().map(|v| v.kind).collect();
     assert_eq!(
-        config.document,
-        Some(super::document(&serde_json::json!({"a": 1})))
+        items,
+        [
+            Some(Kind::StringValue("x".to_string())),
+            Some(Kind::BoolValue(true))
+        ]
     );
 }
 

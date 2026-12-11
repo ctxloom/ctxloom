@@ -196,8 +196,8 @@ fn a_turn_its_runner_does_not_open_is_refused_past_its_backlog() {
     assert!(matches!(refused, Unsent::Backlogged(_)));
 }
 
-/// A Turn stream whose first message is not Open is INVALID_ARGUMENT under its own open-missing
-/// code.
+/// A Turn stream whose first message is not Open is refused as an invalid argument under its own
+/// open-missing code.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_turn_stream_that_does_not_begin_with_open_is_refused_by_code() {
     let daemon = daemon_over(&store()).await;

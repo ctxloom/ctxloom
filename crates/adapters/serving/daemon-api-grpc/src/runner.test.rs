@@ -330,8 +330,8 @@ async fn a_bootstrap_attach_that_fails_before_the_exchange_spends_nothing() {
     assert!(dial(&daemon.channel, &boot, hello(SESSION)).await.is_ok());
 }
 
-/// An Attach stream whose first message is not Hello is INVALID_ARGUMENT under its own hello-
-/// missing code and registers nothing.
+/// An Attach stream whose first message is not Hello is refused as an invalid argument under its
+/// own hello-missing code, and registers nothing.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_stream_that_does_not_begin_with_hello_is_refused_by_code() {
     let daemon = daemon_over(&store()).await;

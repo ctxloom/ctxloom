@@ -887,6 +887,7 @@ mkdir -p "$rec"
 pwd >> "$rec/child-cwds"
 printf '%s\n' "$*" >> "$rec/child-args"
 env > "$rec/child-env"
+ps -o args= -p "$PPID" > "$rec/parent" 2> /dev/null
 "#;
 
 const CHILD_STUB_TURNS: &str = r#"
@@ -4207,6 +4208,7 @@ fn record_whole(w: &mut World) {
 #[then(expr = "the child {string} of {string} ran its first turn on {string}")]
 fn child_first_turn(w: &mut World, child: String, owner: String, text: String) {
     turn_on(w, &text);
+    hosted_as_asked(w, &child);
     let shown_child = until(w, "the child minted", DAEMON_WAIT, |w| {
         let ran = run_now(w, &["session", "show", &child, "--format", "json"]);
         (ran.code == 0).then(|| ran.json()["session"].clone())
@@ -4215,6 +4217,28 @@ fn child_first_turn(w: &mut World, child: String, owner: String, text: String) {
         shown_child["owner"],
         shown(w, &owner)["name"],
         "{shown_child}"
+    );
+}
+
+/// What the daemon under test hosts its children with: under a runner of
+/// their own when this variable says `runner` (session-runner design, R4),
+/// else the daemon itself. The suite's run sets it; it reaches the binary
+/// with the rest of the test process's passed variables.
+const HOSTING_VARIABLE: &str = "CTXLOOM_TEST_HOSTING";
+
+/// Under `CTXLOOM_TEST_HOSTING=runner`, the child `harp`'s engine was
+/// started by a `ctxloom runner` process, never by the daemon: its parent's
+/// command line, as the stub engine wrote it, is the runner verb's.
+fn hosted_as_asked(w: &World, harp: &str) {
+    if crate::tests::host_var(HOSTING_VARIABLE).as_deref() != Some("runner".as_ref()) {
+        return;
+    }
+    let parent = files::read(child_rec(w, harp).join("parent")).unwrap_or_default();
+    assert_eq!(
+        parent.split_whitespace().nth(1),
+        Some("runner"),
+        "the child's engine runs under its runner, not {parent:?}; the daemon's log:\n{}",
+        daemon_log_text(w)
     );
 }
 

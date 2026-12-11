@@ -1,0 +1,147 @@
+//! A runner's records go up under the keys the daemon's recorder writes them
+//! with, on the stream each belongs to: whichever hosts a child, each fact of
+//! it is recorded once, and a resend is a DUPLICATE.
+
+use angzarr_embedded::v1::{command_page, CommandBook, Uuid};
+use daemon_proto::runner::{OwnStream, RecordRequest};
+use runner_core::Written;
+use runs_application::{Identity, Observation, RunnerFact};
+
+use super::record_of;
+
+const RUN: &str = "0b6c2f1e-6b0d-5a43-9e0f-2d1f4c3b2a10";
+const SESSION: &str = "7f3e9d2c-1a4b-4c5d-8e6f-0a1b2c3d4e5f";
+
+fn uuid(text: &str) -> Uuid {
+    Uuid {
+        value: uuid::Uuid::parse_str(text)
+            .unwrap()
+            .as_bytes()
+            .to_vec()
+            .into(),
+    }
+}
+
+fn who() -> Identity {
+    Identity {
+        run: uuid(RUN),
+        session: uuid(SESSION),
+        incarnation: 1,
+        harp: "brisk-copper-moth".to_string(),
+        depth: 1,
+    }
+}
+
+fn completed() -> Written {
+    Written::Runner(RunnerFact::TurnCompleted(runs::RecordTurnCompleted {
+        turn: 0,
+        native_key: "S1".to_string(),
+        exit_code: 0,
+        message_ids: vec!["m-1".to_string(), "m-2".to_string()],
+        answer: String::new(),
+    }))
+}
+
+fn bound() -> Written {
+    Written::Runner(RunnerFact::EngineSessionBound(
+        sessions::BindEngineSession {
+            native_id: "S1".to_string(),
+            transcript_path: "/t/S1.jsonl".to_string(),
+            engine_version: None,
+        },
+    ))
+}
+
+fn fed() -> Written {
+    Written::Fed(runs::RecordTurnFed {
+        turn: 9,
+        message_ids: vec!["m-1".to_string()],
+    })
+}
+
+fn cleared() -> Written {
+    Written::Observed(Observation::Cleared(sessions::RecordConversationCleared {
+        native_session: "S2".to_string(),
+        trigger: "clear".to_string(),
+        ..Default::default()
+    }))
+}
+
+/// The fact a book records, and its key.
+fn fact_of(book: &CommandBook) -> (String, Vec<u8>, String) {
+    let Some(command_page::Body::Fact(fact)) = book.page.as_ref().and_then(|p| p.body.clone())
+    else {
+        panic!("a fact book: {book:?}")
+    };
+    let payload = fact.payload.expect("a payload");
+    let origin = fact.origin.expect("an origin");
+    (payload.type_url, payload.value, origin.external_id)
+}
+
+/// The book the daemon's recorder writes `written` as.
+fn daemon_book(written: &Written) -> CommandBook {
+    match written {
+        Written::Runner(fact) => fact.book(&who()),
+        Written::Observed(observation) => observation.book(&who().session),
+        Written::Fed(fed) => {
+            runs_application::turn_fed_book(&who().run, fed.turn, &fed.message_ids)
+        }
+    }
+}
+
+fn sent(request: &RecordRequest) -> Option<(String, Vec<u8>, String)> {
+    let fact = request.fact.clone()?;
+    Some((fact.type_url, fact.value, request.fact_id.clone()))
+}
+
+/// A turn's completion goes up on the run's own stream, keyed by the run and the turn's first message, as the daemon keys it.
+#[test]
+fn a_turns_completion_is_recorded_on_the_run_keyed_by_its_first_message() {
+    let request = record_of(&completed(), &who());
+    assert_eq!(request.stream(), OwnStream::Run);
+    assert_eq!(request.fact_id, format!("turn:{RUN}:m-1:completed"));
+    assert_eq!(
+        request.fact.map(|f| f.type_url),
+        Some(runs_application::message_url::<runs::RecordTurnCompleted>())
+    );
+}
+
+/// An engine's bind names the session's conversation, so it goes up on the session's stream, keyed by the session and the native id.
+#[test]
+fn an_engine_bind_is_recorded_on_the_session_keyed_by_its_native_id() {
+    let request = record_of(&bound(), &who());
+    assert_eq!(request.stream(), OwnStream::Session);
+    assert_eq!(request.fact_id, format!("bind:{SESSION}:S1"));
+}
+
+/// What the runner fed goes up on the run under the fed key of the turn's page and its messages, so a refeed after a runner restart is a duplicate.
+#[test]
+fn a_fed_record_is_keyed_by_the_queueing_page_and_its_messages() {
+    let request = record_of(&fed(), &who());
+    assert_eq!(request.stream(), OwnStream::Run);
+    assert_eq!(
+        request.fact_id,
+        runs::turn_fed_key(RUN, 9, &["m-1".to_string()])
+    );
+}
+
+/// A clear the engine made is an observation of the session: it goes up on the session's stream.
+#[test]
+fn a_clear_observed_is_recorded_on_the_session() {
+    let request = record_of(&cleared(), &who());
+    assert_eq!(request.stream(), OwnStream::Session);
+    assert!(!request.fact_id.is_empty(), "a keyed clear");
+}
+
+/// Every record a runner sends up is the fact and key the daemon's own recorder writes for it, so moving a child under a runner records nothing twice and nothing new.
+#[test]
+fn every_record_goes_up_as_the_daemons_recorder_writes_it() {
+    for written in [completed(), bound(), fed(), cleared()] {
+        let request = record_of(&written, &who());
+        assert_eq!(
+            sent(&request),
+            Some(fact_of(&daemon_book(&written))),
+            "{written:?}"
+        );
+    }
+}

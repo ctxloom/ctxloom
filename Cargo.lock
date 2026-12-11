@@ -1338,6 +1338,7 @@ dependencies = [
  "run-control",
  "run-launcher",
  "run-ports",
+ "runner-core",
  "runs",
  "runs-application",
  "scheduler",

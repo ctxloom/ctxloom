@@ -83,7 +83,8 @@ impl RepoVersions for Repo {
     }
 }
 
-// version_constraint.go: the four kinds and their lockfile names.
+/// Each constraint kind has its lockfile name, parses back from it, and is a
+/// pin only when it is a sha or a tag.
 #[test]
 fn test_a_kind_has_a_name_and_is_a_pin_or_not() {
     for (kind, name, pin) in [
@@ -100,6 +101,8 @@ fn test_a_kind_has_a_name_and_is_a_pin_or_not() {
     assert_eq!(Kind::parse(""), None);
 }
 
+/// A commit name is seven to forty lowercase hex digits; shorter, longer,
+/// upper-case, non-hex and empty are not.
 #[test]
 fn test_a_commit_name_is_seven_to_forty_lowercase_hex_digits() {
     assert!(looks_like_commit("1234567"));
@@ -112,6 +115,9 @@ fn test_a_commit_name_is_seven_to_forty_lowercase_hex_digits() {
     assert!(!looks_like_commit(""));
 }
 
+/// A selector's kind is inferred from its shape: empty is a branch, hex a sha,
+/// version forms a version, and a bare name is left for the repository to
+/// decide.
 #[test]
 fn test_a_kind_is_inferred_from_the_shape_of_the_expression() {
     for (expr, kind) in [
@@ -133,6 +139,8 @@ fn test_a_kind_is_inferred_from_the_shape_of_the_expression() {
     }
 }
 
+/// An explicit kind prefix (branch:, tag:, sha:, version:) overrides what the
+/// text looks like and is stripped from it.
 #[test]
 fn test_an_explicit_prefix_overrides_the_shape() {
     assert_eq!(split_prefix("branch:1.0"), (Some(Kind::Branch), "1.0"));
@@ -143,7 +151,8 @@ fn test_an_explicit_prefix_overrides_the_shape() {
     assert_eq!(split_prefix(""), (None, ""));
 }
 
-// LockEntry.SelectorKind
+/// A lock entry's kind is the one recorded, else derived from its version or
+/// requested selector.
 #[test]
 fn test_an_entry_s_kind_is_the_recorded_one_else_derived() {
     assert_eq!(entry_kind(Some(Kind::Tag), "", ""), Kind::Tag);
@@ -154,7 +163,7 @@ fn test_an_entry_s_kind_is_the_recorded_one_else_derived() {
     assert_eq!(entry_kind(None, "", "1.2.3"), Kind::Version);
 }
 
-// ResolveConstraint: branch (empty is the default branch)
+/// An empty selector tracks the tip of the default branch.
 #[test]
 fn test_an_empty_selector_tracks_the_default_branch_tip() {
     let got = resolve("", &Repo::new()).expect("resolves");
@@ -163,6 +172,8 @@ fn test_an_empty_selector_tracks_the_default_branch_tip() {
     assert_eq!(got.version, "");
 }
 
+/// A branch: selector resolves to that branch's tip, and an unknown branch is
+/// refused.
 #[test]
 fn test_a_branch_selector_resolves_to_the_branch_tip() {
     let got = resolve("branch:dev", &Repo::new()).expect("resolves");
@@ -173,7 +184,8 @@ fn test_a_branch_selector_resolves_to_the_branch_tip() {
     assert!(resolve("branch:nope", &Repo::new()).is_err());
 }
 
-// A bare commit name is concrete.
+/// A bare commit name is concrete: it resolves through the repository as
+/// itself, as a sha.
 #[test]
 fn test_a_commit_selector_is_resolved_verbatim_through_the_repository() {
     let got = resolve("abc1234", &PassThrough).expect("resolves");
@@ -199,8 +211,8 @@ impl RepoVersions for PassThrough {
     }
 }
 
-// A tag wins a bare name (a pin); a branch otherwise (a track); an explicit
-// prefix overrides.
+/// A bare name is a tag (a pin) when the repository has one, else a branch (a
+/// track), and an explicit prefix overrides either.
 #[test]
 fn test_a_bare_name_is_a_tag_when_the_repository_has_one_else_a_branch() {
     let repo = Repo::new();
@@ -222,6 +234,8 @@ fn test_a_bare_name_is_a_tag_when_the_repository_has_one_else_a_branch() {
     );
 }
 
+/// When a repository cannot list its tags, resolution fails with that error
+/// instead of treating the name as no tag and falling back to a branch.
 #[test]
 fn test_a_failed_tag_listing_is_not_read_as_not_a_tag() {
     let mut repo = Repo::new();
@@ -233,6 +247,8 @@ fn test_a_failed_tag_listing_is_not_read_as_not_a_tag() {
     );
 }
 
+/// An exact version in any spelling (1.2.0, v1.2.0, =1.2.0, version:1.2.0)
+/// resolves to its tag, and a version with no tag is refused.
 #[test]
 fn test_an_exact_version_resolves_to_its_tag() {
     let repo = Repo::new();
@@ -250,8 +266,8 @@ fn test_an_exact_version_resolves_to_its_tag() {
     );
 }
 
-// version_constraint_test.go: TestResolveConstraint_SemverRangePicksHighest
-// (owner, 2026-11-04: ranges are semver ranges, the Cargo spelling).
+/// A semver range (the Cargo spelling) resolves to the newest tag it allows, as
+/// a version-kind pin (owner ruling 2026-11-04).
 #[test]
 fn test_a_version_range_resolves_to_the_newest_tag_it_allows() {
     let repo = Repo::tagged(&["v1.0.0", "v1.2.0", "v1.3.0", "v2.0.0"]);
@@ -272,7 +288,7 @@ fn test_a_version_range_resolves_to_the_newest_tag_it_allows() {
     }
 }
 
-// version_constraint_test.go: TestResolveConstraint_SemverNoMatch
+/// A range no tag satisfies is refused, and the error names the constraint.
 #[test]
 fn test_a_range_no_tag_satisfies_is_refused_with_the_constraint() {
     let repo = Repo::tagged(&["v1.0.0", "v1.5.0"]);
@@ -284,15 +300,15 @@ fn test_a_range_no_tag_satisfies_is_refused_with_the_constraint() {
     );
 }
 
-// version_constraint_test.go: TestResolveConstraint_SemverIgnoresNonSemverTags
+/// Tags that are not semver are not candidates for a range.
 #[test]
 fn test_a_range_ignores_tags_that_are_not_semver() {
     let repo = Repo::tagged(&["nightly", "latest", "v1.2.0", "release", "v1.3.0"]);
     assert_eq!(resolve("^1", &repo).expect("^1").version, "v1.3.0");
 }
 
-// Owner ruling, 2026-11-04: for 0.y.z a minor bump is the breaking one, so
-// ^0.3 does not reach 0.4.
+/// Below 1.0 a minor bump is the breaking one, so ^0.3 does not reach 0.4
+/// (owner ruling 2026-11-04).
 #[test]
 fn test_a_range_below_one_point_zero_stays_inside_its_minor() {
     let repo = Repo::tagged(&["v0.3.1", "v0.3.9", "v0.4.0"]);
@@ -305,8 +321,8 @@ fn test_a_range_below_one_point_zero_stays_inside_its_minor() {
     }
 }
 
-// An exact version is a pin, even where a newer tag exists: pins move only on
-// `deps upgrade --yes` (plan over Cargo's implicit caret on a bare version).
+/// A full version is an exact pin even where newer tags exist; pins move only
+/// on `deps upgrade --yes`.
 #[test]
 fn test_a_full_version_is_exact_even_where_newer_tags_exist() {
     let repo = Repo::tagged(&["v1.0.0", "v1.2.0", "v1.3.0"]);
@@ -317,9 +333,9 @@ fn test_a_full_version_is_exact_even_where_newer_tags_exist() {
     }
 }
 
-// Owner ruling, 2026-11-04: nothing is refused for its version not being
-// semver. A name that only looks like a version is a tag if the repository
-// has it, else a branch.
+/// Nothing is refused for its version not being semver: a name that only looks
+/// like a version is a tag if the repository has it, else a branch (owner
+/// ruling 2026-11-04).
 #[test]
 fn test_an_expression_that_looks_like_a_version_but_is_not_one_is_a_name() {
     let mut repo = Repo::new();
@@ -339,7 +355,8 @@ fn test_an_expression_that_looks_like_a_version_but_is_not_one_is_a_name() {
     );
 }
 
-// version_constraint_test.go: TestResolveConstraint_ForcedVersionRejectsUnparseableExpr
+/// A version: selector that is not a range is refused with the expression,
+/// under the not-a-range code.
 #[test]
 fn test_a_forced_version_that_is_not_a_range_is_refused_with_the_expression() {
     for expr in ["version:nightly", "version:", "version:1.x.y"] {
@@ -352,8 +369,8 @@ fn test_a_forced_version_that_is_not_a_range_is_refused_with_the_expression() {
     }
 }
 
-// The repository's own diagnostic is the resolution's cause: its code and
-// args reach the error, so the catalog renders it from its own message.
+/// A repository's own diagnostic is the resolution error's cause: its code and
+/// args reach the error, so the catalog renders it from its own message.
 #[test]
 fn test_a_repository_failure_carries_its_cause_s_code_and_args() {
     let mut repo = Repo::new();
@@ -365,6 +382,7 @@ fn test_a_repository_failure_carries_its_cause_s_code_and_args() {
     );
 }
 
+/// Each resolve error displays as its code and args, never English.
 #[test]
 fn test_every_resolve_error_is_its_code_and_args() {
     assert_eq!(
@@ -383,8 +401,8 @@ fn test_every_resolve_error_is_its_code_and_args() {
     );
 }
 
-// A version short of its minor or patch is a range, as Cargo reads it (plan
-// supersedes Go's Masterminds, where 1.2 is 1.2.x): ^1, ^1.2.
+/// A version short of its minor or patch is a caret range, as Cargo reads it,
+/// so 1 and 1.2 pick the newest 1.x.
 #[test]
 fn test_a_short_version_is_a_caret_range() {
     let repo = Repo::tagged(&["v1.0.0", "v1.2.0", "v1.3.0", "v2.0.0"]);

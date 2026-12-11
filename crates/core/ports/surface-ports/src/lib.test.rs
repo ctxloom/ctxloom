@@ -1,5 +1,7 @@
 use super::*;
 
+/// Every surface kind is found again by the name it reports; an unknown name
+/// finds none.
 #[test]
 fn test_a_kind_is_found_by_the_name_it_reports() {
     for kind in Kind::ALL {
@@ -8,6 +10,8 @@ fn test_a_kind_is_found_by_the_name_it_reports() {
     assert_eq!(Kind::parse("nothing"), None);
 }
 
+/// The kinds are listed in the order they are delivered, which is their sort
+/// order.
 #[test]
 fn test_the_kinds_are_listed_in_delivery_order() {
     let mut sorted = Kind::ALL;
@@ -15,6 +19,8 @@ fn test_the_kinds_are_listed_in_delivery_order() {
     assert_eq!(sorted, Kind::ALL);
 }
 
+/// A hook is a ctxloom callback only when it runs the bare ctxloom executable
+/// with the hook verb; other ctxloom verbs and shell lines are foreign.
 #[test]
 fn test_a_ctxloom_callback_is_the_bare_executable_running_hook() {
     let callback = Hook {
@@ -36,6 +42,8 @@ fn test_a_ctxloom_callback_is_the_bare_executable_running_hook() {
     assert!(!shell.is_callback());
 }
 
+/// Each kind of claim (section, JSON ops, whole file) reports the path of the
+/// file it is on.
 #[test]
 fn test_a_claim_names_the_file_it_is_on() {
     let section = Claim::Section {
@@ -99,6 +107,8 @@ impl EngineSurfaces for Plain {
     }
 }
 
+/// The registry finds an engine by name, lists names in registration order, and
+/// an empty registry lists none.
 #[test]
 fn test_the_registry_finds_an_engine_by_name_and_lists_them_in_order() {
     let registry = Registry::new(vec![
@@ -118,12 +128,16 @@ fn test_the_registry_finds_an_engine_by_name_and_lists_them_in_order() {
     assert!(Registry::default().names().is_empty());
 }
 
+/// Context rides a launch only when the engine says so; the default is that it
+/// does not.
 #[test]
 fn test_context_rides_a_launch_only_when_the_engine_says_so() {
     assert!(!Plain.context_rides_launch());
     assert!(Named("x", true).context_rides_launch());
 }
 
+/// A hook writes its members shared by every engine (type, command, args,
+/// prompt, timeout) in that order and omits the unset ones.
 #[test]
 fn test_a_hook_spells_its_shared_members_in_order() {
     let hook = Hook {
@@ -146,8 +160,8 @@ fn test_a_hook_spells_its_shared_members_in_order() {
     assert_eq!(bare, vec![("type", Json::text("command"))]);
 }
 
-// a callback is installed as `hook <engine> execute
-// <native event>`; the authored verb and the `--engine` suffix are gone.
+/// A callback is installed as `hook <engine> execute <native event>`; the
+/// authored verb and the `--engine` suffix are gone.
 #[test]
 fn test_a_callback_executes_the_engines_native_hook() {
     assert_eq!(
@@ -160,6 +174,8 @@ fn test_a_callback_executes_the_engines_native_hook() {
     );
 }
 
+/// Installing rewrites only a ctxloom callback into the execute form, keeping
+/// its other fields; a foreign hook is left as it was.
 #[test]
 fn test_only_a_callback_is_rewritten_to_the_execute_form_when_installed() {
     let callback = Hook {
@@ -187,8 +203,8 @@ fn test_only_a_callback_is_rewritten_to_the_execute_form_when_installed() {
     );
 }
 
-// Owner ruling 163: a callback runs the binary that installed it, by its file
-// name, whatever its author called it.
+/// A callback runs the binary that installed it, by its file name, whatever its
+/// author called it (owner ruling 163).
 #[test]
 fn test_a_callback_is_installed_to_run_the_program_it_is_given() {
     let callback = Hook {
@@ -201,13 +217,14 @@ fn test_a_callback_is_installed_to_run_the_program_it_is_given() {
     assert_eq!(installed.args, ["hook", "eng", "execute", "SessionStart"]);
 }
 
+/// An engine loses no unified hook event unless it says so.
 #[test]
 fn test_an_engine_declares_no_hook_losses_unless_it_says_so() {
     assert!(Plain.hook_losses().is_empty());
 }
 
-// By default only the context rides a launch, and only when the engine says
-// its context does.
+/// By default only the context rides a launch, and only when the engine says
+/// its context does.
 #[test]
 fn only_the_context_rides_a_launch_by_default() {
     assert!(!Plain.rides_launch(Kind::Context));
@@ -217,11 +234,9 @@ fn only_the_context_rides_a_launch_by_default() {
     }
 }
 
-#[test]
-fn test_ctxloom_server_is_started_with_mcp_serve() {
-    assert_eq!(ctxloom_server_args(), ["mcp", "serve"]);
-}
-
+/// A hosted child's ctxloom MCP server is started with `--no-wake`, because the
+/// daemon owns delivery to a session it hosts; otherwise it starts the same way
+/// as any other.
 #[test]
 fn test_a_hosted_childs_ctxloom_server_is_started_without_the_wake_poster() {
     assert_eq!(

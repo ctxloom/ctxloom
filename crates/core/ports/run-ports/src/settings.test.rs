@@ -37,6 +37,7 @@ fn with(auth: AuthSetting, session_home: SessionHome) -> EngineSettings {
     }
 }
 
+/// With no auth configured, the policy is the engine's own credentials.
 #[test]
 fn nothing_configured_is_the_engines_own_credentials() {
     let policy = EngineSettings::default().credentials(CLAUDE);
@@ -49,6 +50,8 @@ fn nothing_configured_is_the_engines_own_credentials() {
     assert_eq!(policy.login_source, None);
 }
 
+/// A configured env source is what authenticates both a child and the primary,
+/// replacing the engine's built-in names, and names no login file.
 #[test]
 fn a_configured_env_source_is_what_authenticates_a_child_and_the_primary() {
     let source = AuthSetting::Source {
@@ -63,6 +66,8 @@ fn a_configured_env_source_is_what_authenticates_a_child_and_the_primary() {
     assert_eq!(policy.login_file, None);
 }
 
+/// A configured source file is the primary's login and is never given to a
+/// child.
 #[test]
 fn a_source_file_is_the_primarys_login_and_never_a_childs() {
     let source = AuthSetting::Source {
@@ -75,6 +80,8 @@ fn a_source_file_is_the_primarys_login_and_never_a_childs() {
     assert_eq!(policy.login_source.as_deref(), Some("~/.acme/creds.json"));
 }
 
+/// A file-only source asks neither a child nor the primary for any environment
+/// variable.
 #[test]
 fn a_file_only_source_asks_a_child_for_nothing_it_can_be_given() {
     let source = AuthSetting::Source {
@@ -86,6 +93,7 @@ fn a_file_only_source_asks_a_child_for_nothing_it_can_be_given() {
     assert!(policy.primary_env.is_empty());
 }
 
+/// Auth set to none needs no credential and shares no login.
 #[test]
 fn none_needs_no_credential_and_shares_no_login() {
     let policy = with(AuthSetting::None, SessionHome::Session).credentials(CLAUDE);
@@ -93,6 +101,8 @@ fn none_needs_no_credential_and_shares_no_login() {
     assert_eq!(policy.login_file, None);
 }
 
+/// Auth set to login shares the user's login and asks for no environment
+/// variable.
 #[test]
 fn login_shares_the_login_whatever_the_environment_holds() {
     let policy = with(AuthSetting::Login, SessionHome::Session).credentials(CLAUDE);
@@ -101,6 +111,8 @@ fn login_shares_the_login_whatever_the_environment_holds() {
     assert_eq!(policy.login_source, None);
 }
 
+/// With the host's own home as the session home, the host has its own login and
+/// nothing is linked into it.
 #[test]
 fn the_hosts_own_home_has_its_own_login_and_nothing_is_linked_into_it() {
     let policy = with(AuthSetting::Builtin, SessionHome::Host).credentials(CLAUDE);
@@ -111,8 +123,9 @@ fn the_hosts_own_home_has_its_own_login_and_nothing_is_linked_into_it() {
     );
 }
 
-// Ruling 69: where the login is, in the user's home and in the session home,
-// and what to say without one, reach the policy as the engine said them.
+/// The credential policy carries where the login is in the user's home and the
+/// session home and what to say without one, as the engine said them (ruling
+/// 69).
 #[test]
 fn the_policy_carries_where_the_login_is_and_how_to_sign_in() {
     let policy = EngineSettings::default().credentials(OPENCODE);
@@ -136,11 +149,14 @@ fn the_policy_carries_where_the_login_is_and_how_to_sign_in() {
     assert_eq!(host.login_file, None);
 }
 
+/// The NONE credentials constant equals the derived default, so struct updates
+/// from it agree with Default.
 #[test]
 fn credentials_none_is_the_default() {
     assert_eq!(Credentials::NONE, Credentials::default());
 }
 
+/// Engine settings render names and paths only, never a credential value.
 #[test]
 fn settings_render_names_and_paths_only() {
     let settings = EngineSettings {
@@ -157,8 +173,9 @@ fn settings_render_names_and_paths_only() {
     );
 }
 
-// OD-41: the engine's own settings wait 300 seconds for an answer to an ask,
-// as the config's default does; nothing else of the default changes.
+/// By default an engine waits 300 seconds for an answer to an ask, as the
+/// config's default does, and the rest of the default is empty or built in
+/// (OD-41).
 #[test]
 fn test_the_default_settings_wait_five_minutes_for_an_answer() {
     let settings = EngineSettings::default();

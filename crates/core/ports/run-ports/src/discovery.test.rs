@@ -35,8 +35,9 @@ fn wire() -> daemon_proto::v1::Discovery {
     }
 }
 
-// The file is a local-record `Record` (JSON) whose extra fields are the
-// stamp and the home: any client of a local transport can read it.
+/// The discovery file is a local-record JSON whose extra fields are the stamp
+/// and home, so any client of a local transport can read it, and it round-
+/// trips.
 #[test]
 fn a_discovery_is_a_local_record_and_round_trips() {
     let bytes = sample().to_record().unwrap().encode();
@@ -48,8 +49,8 @@ fn a_discovery_is_a_local_record_and_round_trips() {
     assert_eq!(Discovery::decode(&bytes), Some(sample()));
 }
 
-// A record that names no stamp or no home is no discovery (one daemon per OS
-// account: a daemon without a home is no daemon of any).
+/// A record that names no stamp or no home is no discovery, since one daemon
+/// runs per OS account and a daemon with no home is no daemon of any.
 #[test]
 fn a_record_without_a_stamp_or_a_home_is_no_discovery() {
     let record = |stamp: &str, home: &str| {
@@ -63,15 +64,17 @@ fn a_record_without_a_stamp_or_a_home_is_no_discovery() {
     assert_eq!(Discovery::decode(&record("v1", "")), None);
 }
 
-// The upcaster: the file an older daemon wrote is the proto message in
-// protobuf's binary encoding. It is still read, so a daemon already running
-// when the client is upgraded is found.
+/// The discovery file an older daemon wrote in protobuf's binary encoding is
+/// still read, so a daemon already running when the client is upgraded is
+/// found.
 #[test]
 fn an_old_protobuf_file_is_read_as_the_discovery_it_was() {
     assert_eq!(Discovery::decode(&wire().encode_to_vec()), Some(sample()));
     assert_eq!(Discovery::load(&wire().encode_to_vec()), Ok(sample()));
 }
 
+/// Garbage, a plaintext or port-0 or empty endpoint, a missing certificate, a
+/// bad bearer, or a missing stamp or home all read as no discovery.
 #[test]
 fn anything_unreadable_is_no_discovery() {
     let with = |change: fn(&mut daemon_proto::v1::Discovery)| {
@@ -97,6 +100,9 @@ fn anything_unreadable_is_no_discovery() {
     }
 }
 
+/// A discovery file newer than this build reads is a typed too-new error to a
+/// loader, while a reader that only asks whether a usable daemon exists still
+/// says no.
 #[test]
 fn a_file_newer_than_this_build_reads_is_a_typed_too_new_error() {
     let mut message = wire();
@@ -112,6 +118,7 @@ fn a_file_newer_than_this_build_reads_is_a_typed_too_new_error() {
     assert_eq!(Discovery::decode(&message.encode_to_vec()), None);
 }
 
+/// A discovery file with no format stamp is refused as too old.
 #[test]
 fn an_unstamped_file_is_refused_as_too_old() {
     let mut message = wire();
@@ -125,7 +132,8 @@ fn an_unstamped_file_is_refused_as_too_old() {
     );
 }
 
-// The bearer is the user's: a Debug never shows it.
+/// A discovery's Debug withholds the user's bearer while still showing its
+/// stamp and endpoint.
 #[test]
 fn a_discoverys_debug_withholds_the_bearer() {
     let shown = format!("{:?}", sample());
@@ -135,11 +143,14 @@ fn a_discoverys_debug_withholds_the_bearer() {
     assert!(shown.contains("https://127.0.0.1:40123"), "{shown}");
 }
 
+/// The daemon's certificate lifetime is 2,592,000 seconds, about a month.
 #[test]
 fn the_daemons_certificate_lasts_about_a_month() {
     assert_eq!(DAEMON_CERT_LIFETIME_SECONDS, 2_592_000);
 }
 
+/// The daemon's directory and file names and the discovery format number are
+/// the ones existing installs hold.
 #[test]
 fn the_files_live_under_the_ctxloom_home() {
     assert_eq!(DAEMON_DIR, "daemon");

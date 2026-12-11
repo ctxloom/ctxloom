@@ -1,7 +1,8 @@
 use super::*;
 
-// Hook capture invariant: a delivery is settled when nothing more can come of
-// delivering the same book again; only a failure to reach the handler is not.
+/// A delivery is settled when delivering the same book again would change
+/// nothing; only a failure to reach the handler (unavailable or timed out) is
+/// not.
 #[test]
 fn only_a_delivery_that_did_not_reach_the_handler_is_unsettled() {
     for settled in [

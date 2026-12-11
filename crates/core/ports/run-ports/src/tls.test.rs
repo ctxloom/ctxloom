@@ -28,6 +28,7 @@ fn plan(bind_addr: IpAddr, told: &str, arrival: Arrival) -> BindPlan {
     }
 }
 
+/// A host run's certificate names the loopback addresses and no DNS names.
 #[test]
 fn the_host_run_names_the_loopback_addresses_only() {
     let names = CertNames::for_plan(&plan(loopback4(), "127.0.0.1", Arrival::Loopback));
@@ -35,6 +36,8 @@ fn the_host_run_names_the_loopback_addresses_only() {
     assert!(names.dns().is_empty());
 }
 
+/// A bridge run's certificate names the gateway address and the host's alias
+/// besides loopback.
 #[test]
 fn a_bridge_run_names_the_gateway_and_the_hosts_alias() {
     let gateway = IpAddr::V4(Ipv4Addr::new(172, 18, 0, 1));
@@ -43,6 +46,8 @@ fn a_bridge_run_names_the_gateway_and_the_hosts_alias() {
     assert_eq!(names.dns(), vec!["host.docker.internal".to_string()]);
 }
 
+/// A container host alias is a DNS name of the certificate, and a loopback bind
+/// is not listed twice.
 #[test]
 fn an_alias_is_a_name_and_a_loopback_bind_is_not_named_twice() {
     for alias in ["host.containers.internal", "host.lima.internal"] {
@@ -53,6 +58,8 @@ fn an_alias_is_a_name_and_a_loopback_bind_is_not_named_twice() {
     }
 }
 
+/// The certificate is passed in the environment as one line of base64 and
+/// round-trips, even for a large one.
 #[test]
 fn the_env_value_is_one_line_of_base64_and_round_trips() {
     let cert = PublicCert::from_der(SEQUENCE_DER.to_vec()).unwrap();
@@ -64,6 +71,8 @@ fn the_env_value_is_one_line_of_base64_and_round_trips() {
     assert_eq!(cert_from_env_value(&value).unwrap(), big);
 }
 
+/// An absent or empty certificate variable is a missing-certificate error, and
+/// a valid one reads.
 #[test]
 fn a_missing_or_empty_value_is_missing() {
     assert_eq!(cert_from_environment(None).unwrap_err(), CertError::Missing);
@@ -77,6 +86,8 @@ fn a_missing_or_empty_value_is_missing() {
     );
 }
 
+/// A garbled certificate value is malformed, reporting only its length and
+/// never echoing it.
 #[test]
 fn a_garbled_value_is_malformed_and_is_not_echoed() {
     for text in [
@@ -99,6 +110,8 @@ fn a_garbled_value_is_malformed_and_is_not_echoed() {
     }
 }
 
+/// Each certificate error displays as its code and args, and reports the same
+/// code.
 #[test]
 fn the_cert_errors_display_and_report_their_args_exactly() {
     assert_eq!(CertError::Missing.to_string(), "run-ports-cert-missing");
@@ -110,6 +123,7 @@ fn the_cert_errors_display_and_report_their_args_exactly() {
     assert_eq!(CertError::Missing.code(), "run-ports-cert-missing");
 }
 
+/// Certificate names are sorted and deduplicated.
 #[test]
 fn names_are_sorted_and_none_is_twice() {
     let names = CertNames::new(

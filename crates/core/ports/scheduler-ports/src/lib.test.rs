@@ -5,6 +5,8 @@ use angzarr_embedded::Timestamp;
 
 use crate::{Clock, FakeClock, RecordingWait, Wait};
 
+/// A fake clock reads the instant it was given, repeats it until set again, and
+/// never advances on its own.
 #[test]
 fn a_fake_clock_reads_what_was_set_and_moves_only_when_told() {
     let clock = FakeClock::at(100);
@@ -29,6 +31,8 @@ fn a_fake_clock_reads_what_was_set_and_moves_only_when_told() {
     );
 }
 
+/// Advancing the fake clock by a duration whose nanoseconds overflow a second
+/// carries them into the seconds.
 #[test]
 fn advancing_carries_nanoseconds_into_seconds() {
     let clock = FakeClock::at(10);
@@ -46,6 +50,8 @@ fn advancing_carries_nanoseconds_into_seconds() {
     );
 }
 
+/// A recording wait returns immediately, keeps each requested duration in
+/// order, and draws no jitter.
 #[test]
 fn a_recording_wait_returns_at_once_and_remembers_each_wait() {
     let wait = RecordingWait::new();
@@ -58,6 +64,8 @@ fn a_recording_wait_returns_at_once_and_remembers_each_wait() {
     assert_eq!(wait.draw(), 0.0);
 }
 
+/// An advancing wait moves its clock forward by the duration waited, so
+/// scheduler tests see time pass without sleeping.
 #[test]
 fn an_advancing_wait_moves_its_clock_by_what_it_waited() {
     let clock = FakeClock::at(0);

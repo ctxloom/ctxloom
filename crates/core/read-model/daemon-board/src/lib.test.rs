@@ -134,6 +134,8 @@ fn run_events() -> Vec<Any> {
     ]
 }
 
+/// A session on the board has the state its aggregate folds: harp, open
+/// incarnation and owner, findable by harp and counted.
 #[test]
 fn a_session_is_folded_as_its_aggregate_folds_it() {
     let mut board = Board::new();
@@ -149,6 +151,8 @@ fn a_session_is_folded_as_its_aggregate_folds_it() {
     assert_eq!(board.sessions().count(), 1);
 }
 
+/// A later book continues the session's stream, while one opened by a purge
+/// tombstone starts the fold afresh.
 #[test]
 fn a_later_book_continues_the_stream_and_one_after_a_tombstone_starts_it_afresh() {
     let mut board = Board::new();
@@ -175,6 +179,8 @@ fn a_later_book_continues_the_stream_and_one_after_a_tombstone_starts_it_afresh(
     );
 }
 
+/// A run keeps its state across books and the turns it ended, in order, with
+/// the interruption of the one cut short.
 #[test]
 fn a_run_keeps_its_state_and_the_turns_it_ended() {
     let mut board = Board::new();
@@ -220,8 +226,8 @@ fn a_run_keeps_its_state_and_the_turns_it_ended() {
     );
 }
 
-// A turn deliberately cut is folded with who asked, why, and the engine's
-// output in full; it is no failure and sets no last failure.
+/// A turn deliberately cut is folded with who asked, why, and the engine's
+/// output in full; it is no failure and sets no last failure.
 #[test]
 fn a_turn_interrupted_is_folded_with_who_why_and_the_engines_output() {
     let cut = RunEvent::TurnInterrupted(runs::TurnInterrupted {
@@ -258,8 +264,8 @@ fn a_turn_interrupted_is_folded_with_who_why_and_the_engines_output() {
     assert_eq!(fold.last_failure, None, "an interruption is no failure");
 }
 
-// A failure is no interruption, whatever its class: only the recorded
-// `TurnInterrupted` is one.
+/// A failed turn is never an interruption, whatever its failure class; only a
+/// recorded TurnInterrupted is one.
 #[test]
 fn a_failed_turn_is_no_interruption_whatever_its_class() {
     let interruption_of = |class| {
@@ -283,6 +289,7 @@ fn a_failed_turn_is_no_interruption_whatever_its_class() {
     assert_eq!(interruption_of(TurnFailureClass::EngineError), (true, None));
 }
 
+/// A run whose enqueue is not recorded is not live.
 #[test]
 fn an_unenqueued_run_is_not_live() {
     let mut board = Board::new();
@@ -293,6 +300,8 @@ fn an_unenqueued_run_is_not_live() {
     assert!(!board.run(ID, 1).unwrap().live());
 }
 
+/// A session or run whose stream was purged (a tombstone with nothing after it)
+/// leaves the board.
 #[test]
 fn a_purged_stream_leaves_the_board() {
     let mut board = Board::new();
@@ -312,6 +321,7 @@ fn a_purged_stream_leaves_the_board() {
     assert!(board.run(ID, 1).is_none());
 }
 
+/// An empty book later in a stream leaves the folded state as it was.
 #[test]
 fn an_empty_book_later_in_a_stream_changes_nothing() {
     let mut board = Board::new();
@@ -324,6 +334,8 @@ fn an_empty_book_later_in_a_stream_changes_nothing() {
     assert!(board.session(ID).is_some());
 }
 
+/// A book of another domain is ignored, while an event the board cannot read is
+/// an error rather than silently dropped.
 #[test]
 fn another_domain_is_passed_over_and_garble_is_an_error() {
     let mut board = Board::new();
@@ -340,6 +352,8 @@ fn another_domain_is_passed_over_and_garble_is_an_error() {
         .is_err());
 }
 
+/// The projector port folds a catch-up's books, and an unreadable event is
+/// refused with an error that names the type it could not read.
 #[test]
 fn the_port_folds_what_a_catch_up_hands_it() {
     let boards = Boards::default();
@@ -371,10 +385,9 @@ fn the_port_folds_what_a_catch_up_hands_it() {
     let _ = catch_up();
 }
 
-// Rule 6, R1 (owner rulings 2026-12-04, Q-R2): a clear is owed until the
-// daemon recorded that it handed it, and then it is retired: a restart that
-// folds the stream again does not owe it, and a later clear (a repurposed
-// task's) is still owed.
+/// A clear is owed until the daemon records that it handed it, then retired: a
+/// refold does not owe it again, and a later clear is still owed (owner rulings
+/// 2026-12-04, rule 6, R1 Q-R2).
 #[test]
 fn a_clear_handed_is_retired_and_a_later_clear_is_still_owed() {
     let asked = |id: &str| {
@@ -399,6 +412,8 @@ fn a_clear_handed_is_retired_and_a_later_clear_is_still_owed() {
     assert_eq!(board.clears(ID), ["c2".to_string()]);
 }
 
+/// A session keeps its child admissions in order (a legacy launch included) and
+/// its owed clears, and a purge starts them afresh.
 #[test]
 fn a_session_keeps_its_admissions_and_clears() {
     let admitted = ChildAdmitted {
@@ -467,8 +482,8 @@ fn a_session_keeps_its_admissions_and_clears() {
     );
 }
 
-// S32: the board's view of a session stream is its state as the session
-// aggregate folds it, the wire message.
+/// The board's projection of a session stream is the state the session
+/// aggregate folds, as its wire message (S32).
 #[test]
 fn the_projection_of_a_session_stream_is_its_state() {
     use prost::Message as _;
@@ -503,8 +518,8 @@ impl held_projection::Fill for Recording {
     }
 }
 
-// S32: a model made filled reads a gap through its fill: a session's book
-// that starts past where the model is asks for the pages before it.
+/// A model built with a fill reads a gap through it: a session book starting
+/// past where the model is asks for the pages before it (S32).
 #[test]
 fn a_filled_model_reads_a_gap_through_its_fill() {
     use angzarr_embedded::angzarr_router::hpb::ProjectRequest;
@@ -533,8 +548,8 @@ fn a_filled_model_reads_a_gap_through_its_fill() {
     assert_eq!(*fill.0.lock().unwrap(), [(0, 2)]);
 }
 
-// T19: the board keeps each session's last incarnation's end and its cause
-// (what the re-host step plans from); a later end replaces it.
+/// The board keeps each session's last incarnation end and its cause, which the
+/// re-host step plans from; a later end replaces it (T19).
 #[test]
 fn a_session_keeps_its_last_incarnations_end() {
     let mut board = Board::new();
@@ -574,9 +589,9 @@ fn a_session_keeps_its_last_incarnations_end() {
     assert_eq!(board.last_end("nobody"), None);
 }
 
-// Step 9 (owner ruling 2026-11-17): a run keeps how its last turn failed, in
-// its class and the engine's words, until a later turn of it completes; and
-// the words its end was recorded with (a launch that failed).
+/// A run keeps how its last turn failed, in class and the engine's words, until
+/// a later turn completes, and keeps the words its end was recorded with (owner
+/// ruling 2026-11-17, step 9).
 #[test]
 fn a_run_keeps_how_its_last_turn_failed_until_one_completes_and_its_ends_words() {
     let mut board = Board::new();
@@ -635,10 +650,8 @@ fn a_run_keeps_how_its_last_turn_failed_until_one_completes_and_its_ends_words()
     assert_eq!(fold.end_detail, "program not found: claude");
 }
 
-// A child of a store recorded the old way has its launch inputs on its
-// owner's `ChildLaunched`: the board finds the latest one recorded for a child
-// through the owner its mint names, as the launch a child's own
-// `AgentLaunched` records now.
+/// For a child of an old store, the launch is the latest ChildLaunched its
+/// owner recorded for it, found through the owner its mint names.
 #[test]
 fn a_childs_launch_is_the_latest_one_its_owner_recorded_for_it() {
     const KID: &str = "0c0c0c0c-0c0c-0c0c-0c0c-0c0c0c0c0c0c";
@@ -697,8 +710,8 @@ fn agent_launched(agent: &str) -> Any {
     .to_any()
 }
 
-// R9: a session's launch is its own stream's `AgentLaunched`, owned or not,
-// and it wins over the one a legacy owner record carries.
+/// A session's launch is the AgentLaunched on its own stream, owned or not, and
+/// it wins over a legacy owner record (R9).
 #[test]
 fn a_sessions_launch_is_the_one_its_own_stream_recorded() {
     let mut board = Board::new();
@@ -748,9 +761,8 @@ fn a_sessions_launch_is_the_one_its_own_stream_recorded() {
     );
 }
 
-// R9: a hand-off records the launch before the owner admits and before the
-// mint: a stream holding only its launch is no session, and becomes one when
-// it is minted.
+/// A hand-off records the launch before the mint, so a stream holding only its
+/// launch is no session until it is minted (R9).
 #[test]
 fn a_stream_holding_only_its_launch_is_no_session() {
     let mut board = Board::new();
@@ -826,9 +838,9 @@ fn distilling(answer: Option<&str>, written: bool) -> Board {
     board
 }
 
-// Owner 2026-11-28: a distill run whose answer is recorded and whose outcome
-// is not is due its write; one with no answer yet, one written, and an
-// ordinary run are not.
+/// A distill run with its answer recorded and no outcome is due its write; one
+/// with no answer yet, one already written and an ordinary run are not (owner
+/// 2026-11-28).
 #[test]
 fn a_distill_run_is_due_its_write_once_answered_and_until_its_outcome_is_recorded() {
     assert!(
@@ -853,9 +865,8 @@ fn a_distill_run_is_due_its_write_once_answered_and_until_its_outcome_is_recorde
     assert!(plain.distills_due().is_empty());
 }
 
-// A daemon hosts the runs of the record of a mode enqueued and not ended:
-// each as its session and its run's root, none once its end is recorded, and
-// none of another mode.
+/// The live runs of a mode are those enqueued and not ended, each as its
+/// session and run root; none once ended, and none of another mode.
 #[test]
 fn the_live_runs_of_a_mode_are_those_enqueued_and_not_ended() {
     let board = Boards::default();
@@ -950,6 +961,8 @@ fn lapsed_of(events: Vec<Any>, ended_incarnation: Option<u32>) -> Vec<crate::Lap
     board.lapsed()
 }
 
+/// A run ended because its lease lapsed is listed as lapsed until its own
+/// incarnation ends; another incarnation's end leaves it owed.
 #[test]
 fn a_run_ended_by_its_lapsed_lease_is_lapsed_until_its_incarnation_ends() {
     let expected = crate::Lapsed {
@@ -985,6 +998,9 @@ fn a_run_ended_by_its_lapsed_lease_is_lapsed_until_its_incarnation_ends() {
     .is_empty());
 }
 
+/// A run is lapsed only when ended by a lost runner or orphaned launch with the
+/// lease-expired detail; other causes, other details and a run not ended are
+/// not.
 #[test]
 fn a_run_that_ended_for_another_reason_is_not_lapsed() {
     assert!(lapsed_of(lapse(runs::EndCause::RunnerLoss, "some other detail"), None).is_empty());
@@ -992,6 +1008,8 @@ fn a_run_that_ended_for_another_reason_is_not_lapsed() {
     assert!(lapsed_of(run_events()[..1].to_vec(), None).is_empty());
 }
 
+/// A session lists the incarnations that ended, none before any ends, and an
+/// unknown session lists none.
 #[test]
 fn a_session_lists_the_incarnations_that_ended() {
     let mut board = Board::new();
@@ -1038,6 +1056,8 @@ impl held_projection::Fill for Down {
     }
 }
 
+/// The projector port reports its position and what awaits it, and names a
+/// stream it is behind on when the fill cannot supply the gap.
 #[test]
 fn the_port_reports_its_position_what_awaits_it_and_where_it_is_behind() {
     use held_projection::Behindness;
@@ -1057,6 +1077,7 @@ fn the_port_reports_its_position_what_awaits_it_and_where_it_is_behind() {
     assert_eq!(Behindness::behind(&boards).len(), 1);
 }
 
+/// A run is found by the text of its stream root; an unknown root finds none.
 #[test]
 fn a_run_is_found_by_its_stream_root_text() {
     let mut board = Board::new();
@@ -1107,6 +1128,9 @@ fn more(board: &mut Board, first: u64, events: Vec<SessionEvent>) {
         .unwrap();
 }
 
+/// An untitled live session with a prompt is owed a generated title carrying
+/// its session, project, harp, directory and first prompt, whether human-
+/// started or a delegated child.
 #[test]
 fn an_untitled_live_human_session_with_a_prompt_is_owed_a_title() {
     let board = prompted(Origin::Session, None, &["fix the build"]);
@@ -1125,6 +1149,8 @@ fn an_untitled_live_human_session_with_a_prompt_is_owed_a_title() {
     );
 }
 
+/// A session with no prompt, or only a blank one, has nothing to title and is
+/// not owed a title.
 #[test]
 fn a_session_with_no_prompt_yet_is_not_owed_a_title() {
     assert!(prompted(Origin::Session, None, &[])
@@ -1135,6 +1161,7 @@ fn a_session_with_no_prompt_yet_is_not_owed_a_title() {
         .is_empty());
 }
 
+/// A one-shot session is never owed a generated title.
 #[test]
 fn a_oneshot_session_is_never_owed_a_title() {
     assert!(prompted(Origin::Oneshot, None, &["x"])
@@ -1142,6 +1169,8 @@ fn a_oneshot_session_is_never_owed_a_title() {
         .is_empty());
 }
 
+/// A session titled at launch, titled by hand, or whose title was cleared is
+/// not owed a generated one; a clear counts as a title given.
 #[test]
 fn a_titled_or_launch_titled_session_is_not_owed() {
     assert!(prompted(Origin::Agent, Some("planning"), &["x"])
@@ -1169,6 +1198,7 @@ fn a_titled_or_launch_titled_session_is_not_owed() {
     assert!(board.titles_owed(NOW).is_empty());
 }
 
+/// A closed session is not owed a title.
 #[test]
 fn an_ended_session_is_not_owed() {
     let mut board = prompted(Origin::Session, None, &["x"]);
@@ -1183,6 +1213,8 @@ fn an_ended_session_is_not_owed() {
     assert!(board.titles_owed(NOW).is_empty());
 }
 
+/// The prompt a title is owed for is the first non-blank prompt, cut to the
+/// excerpt size without splitting a character.
 #[test]
 fn the_owed_prompt_is_the_first_nonblank_prompt_cut_to_the_excerpt() {
     let long = "\u{e9}".repeat(crate::TITLE_EXCERPT_BYTES);
@@ -1198,6 +1230,8 @@ fn the_owed_prompt_is_the_first_nonblank_prompt_cut_to_the_excerpt() {
     assert_eq!(crate::TITLE_EXCERPT_BYTES, 2048);
 }
 
+/// A retitle request owes even a titled session a new title until the titler
+/// run for that request is enqueued.
 #[test]
 fn a_retitle_owes_a_titled_session_a_title_until_its_titler_run_is_enqueued() {
     let mut board = prompted(Origin::Session, Some("mine"), &["x"]);
@@ -1228,6 +1262,8 @@ fn a_retitle_owes_a_titled_session_a_title_until_its_titler_run_is_enqueued() {
     assert!(board.titles_owed(NOW).is_empty(), "its run is enqueued");
 }
 
+/// A prompted, untitled, live session awaits a titler; one with no prompt has
+/// nothing to title.
 #[test]
 fn a_prompted_untitled_live_session_awaits_a_titler_and_one_without_a_prompt_does_not() {
     let board = prompted(Origin::Session, None, &["fix the build"]);
@@ -1236,6 +1272,7 @@ fn a_prompted_untitled_live_session_awaits_a_titler_and_one_without_a_prompt_doe
     assert!(board.awaiting_titler().is_empty(), "no prompt to title");
 }
 
+/// A session titled at launch and a one-shot session await no titler.
 #[test]
 fn a_session_titled_at_its_launch_or_a_one_shot_awaits_no_titler() {
     let launched = prompted(Origin::Session, Some("a launch title"), &["x"]);
@@ -1244,6 +1281,8 @@ fn a_session_titled_at_its_launch_or_a_one_shot_awaits_no_titler() {
     assert!(oneshot.awaiting_titler().is_empty());
 }
 
+/// A session whose titler failed no longer awaits one, because its failure
+/// record says why.
 #[test]
 fn a_session_whose_titler_failed_awaits_none_for_its_failure_says_why() {
     let mut board = prompted(Origin::Session, None, &["x"]);
@@ -1261,6 +1300,8 @@ fn a_session_whose_titler_failed_awaits_none_for_its_failure_says_why() {
     assert!(board.awaiting_titler().is_empty());
 }
 
+/// After a failed titler attempt the next attempt is owed (with the inputs it
+/// failed on), and a retitle request starts a new attempt count.
 #[test]
 fn a_session_whose_titler_failed_is_not_owed_that_attempt_again_but_a_retitle_is_new() {
     let mut board = prompted(Origin::Session, None, &["x"]);
@@ -1308,6 +1349,8 @@ fn a_session_whose_titler_failed_is_not_owed_that_attempt_again_but_a_retitle_is
     assert_eq!((owed[0].attempt, owed[0].retitle.as_str()), (2, "q1"));
 }
 
+/// An automatic titler run does not satisfy a retitle requested later; the
+/// retitle is still owed.
 #[test]
 fn an_automatic_titler_run_does_not_answer_a_later_retitle() {
     let mut board = prompted(Origin::Session, None, &["x"]);
@@ -1374,6 +1417,7 @@ fn titling(answer: Option<&str>, written: bool) -> Vec<Any> {
     events
 }
 
+/// Once a titler run is enqueued for a session, it is no longer owed a title.
 #[test]
 fn a_session_with_a_title_run_enqueued_is_no_longer_owed() {
     let mut board = prompted(Origin::Session, None, &["x"]);
@@ -1389,6 +1433,8 @@ fn a_session_with_a_title_run_enqueued_is_no_longer_owed() {
     assert!(board.titles_owed(NOW).is_empty());
 }
 
+/// A titler run with an answer is due its title written until the write is
+/// recorded; with no answer it is not due.
 #[test]
 fn a_title_run_is_due_until_title_written() {
     let due_of = |answer: Option<&str>, written: bool| {
@@ -1464,6 +1510,8 @@ fn attempt_run(attempt: u32, end: Option<runs::EndCause>, answered: bool) -> Vec
     events
 }
 
+/// A retryable titler failure owes the next attempt only after its backoff,
+/// which grows with each attempt.
 #[test]
 fn a_retryable_failure_owes_the_next_attempt_after_its_backoff_and_not_before() {
     let mut board = prompted(Origin::Session, None, &["x"]);
@@ -1490,6 +1538,8 @@ fn a_retryable_failure_owes_the_next_attempt_after_its_backoff_and_not_before() 
     assert_eq!(board.titles_owed(later(600))[0].attempt, 3);
 }
 
+/// The third retryable titler failure ends the retries for good, however long
+/// the wait.
 #[test]
 fn a_third_retryable_failure_ends_the_retries_for_good() {
     let mut board = prompted(Origin::Session, None, &["x"]);
@@ -1503,6 +1553,9 @@ fn a_third_retryable_failure_ends_the_retries_for_good() {
     assert!(board.titles_owed(later(i64::MAX / 2)).is_empty());
 }
 
+/// A needs-change failure has no backoff clock: the next attempt is owed at
+/// once, carrying the inputs it failed on so a caller can tell whether they
+/// changed.
 #[test]
 fn a_needs_change_failure_has_no_clock_and_carries_the_inputs_it_failed_on() {
     let mut board = prompted(Origin::Session, None, &["x"]);
@@ -1517,6 +1570,9 @@ fn a_needs_change_failure_has_no_clock_and_carries_the_inputs_it_failed_on() {
     assert_eq!(owed[0].needs_change_since.as_deref(), Some("agent=a"));
 }
 
+/// An attempt whose run is enqueued is asked and not owed again; after its
+/// failure the next attempt is owed and, once its run is enqueued, asked in
+/// turn.
 #[test]
 fn an_attempts_run_enqueued_is_asked_and_the_next_attempt_is_its_own() {
     let mut board = prompted(Origin::Session, None, &["x"]);
@@ -1546,10 +1602,10 @@ fn an_attempts_run_enqueued_is_asked_and_the_next_attempt_is_its_own() {
     assert!(board.titles_owed(later(100_000)).is_empty());
 }
 
-// D28 (owner ruling 2026-12-05) amends tiny-stubbed's "a lost run is retried
-// without counting": a run asked and lost is asked, so the same attempt is
-// never launched again (a second paid LLM call); it is a failed attempt for
-// the daemon to record, then retried under the backoff and the cap.
+/// A titler run asked and then lost (stopped, runner lost, drained, orphaned)
+/// is never launched again as the same attempt, since that would be a second
+/// paid LLM call; it is a failed attempt for the daemon to record (owner ruling
+/// 2026-12-05, D28).
 #[test]
 fn a_run_lost_to_a_stop_is_not_owed_again_as_the_same_attempt() {
     for cause in [
@@ -1579,9 +1635,8 @@ fn handed(attempt: u32) -> SessionEvent {
     })
 }
 
-// The launch is recorded before it is made: a handed attempt is asked even
-// when no run was ever enqueued for it, so a daemon that restarts does not
-// launch it again.
+/// The launch is recorded before it is made, so a handed attempt is asked even
+/// with no run enqueued, and a restarted daemon does not launch it again.
 #[test]
 fn a_handed_attempt_is_asked_and_never_owed_again() {
     let mut board = prompted(Origin::Session, None, &["x"]);
@@ -1591,8 +1646,8 @@ fn a_handed_attempt_is_asked_and_never_owed_again() {
     assert!(board.titles_owed(later(1_000_000)).is_empty());
 }
 
-// A lost run is a failed attempt: listed until the session records its
-// failure, which retires it (and is then retried under the backoff).
+/// A lost titler run is listed as a failed attempt until the session records
+/// its failure, which retires it and lets the next attempt follow the backoff.
 #[test]
 fn a_lost_run_is_a_failed_attempt_until_its_failure_is_recorded() {
     let mut board = prompted(Origin::Session, None, &["x"]);
@@ -1626,6 +1681,8 @@ fn a_lost_run_is_a_failed_attempt_until_its_failure_is_recorded() {
     );
 }
 
+/// A titler run that ended with its answer, or is still live, is not a lost
+/// attempt.
 #[test]
 fn a_run_with_an_answer_or_still_live_is_not_a_lost_attempt() {
     let mut board = prompted(Origin::Session, None, &["x"]);
@@ -1650,7 +1707,9 @@ fn a_run_with_an_answer_or_still_live_is_not_a_lost_attempt() {
     assert!(board.titles_lost().is_empty(), "live");
 }
 
-// The daemon died between the record and the launch: handed, no run.
+/// A handed attempt with no run (the daemon died between the record and the
+/// launch) is listed for a starting daemon, and is dropped from the list once
+/// its run is enqueued.
 #[test]
 fn a_handed_attempt_with_no_run_is_listed_for_a_daemon_at_its_start() {
     let mut board = prompted(Origin::Session, None, &["x"]);
@@ -1674,6 +1733,8 @@ fn a_handed_attempt_with_no_run_is_listed_for_a_daemon_at_its_start() {
     );
 }
 
+/// A titler run that ended with its answer leaves the session owed nothing
+/// further.
 #[test]
 fn a_run_that_ended_with_its_answer_is_not_lost() {
     let mut board = prompted(Origin::Session, None, &["x"]);
@@ -1688,6 +1749,8 @@ fn a_run_that_ended_with_its_answer_is_not_lost() {
     assert!(board.titles_owed(NOW).is_empty());
 }
 
+/// When the excerpt bound falls inside a multi-byte character, the character is
+/// dropped whole rather than split.
 #[test]
 fn the_excerpt_never_splits_a_character_at_the_bound() {
     // One ASCII byte shifts every two-byte character, so the bound falls
@@ -1698,10 +1761,9 @@ fn the_excerpt_never_splits_a_character_at_the_bound() {
     assert!(cut.starts_with("a\u{e9}"));
 }
 
-// R9: what a migration records on the children's own streams is the launch of
-// each child of a store recorded the old way that holds none of its own and
-// is minted or still held: not one that has its own, and not one that is
-// neither (its launch failed; it ended without being minted here).
+/// The launches a migration records on children's own streams are the legacy
+/// ones of children that hold none of their own and are minted or still held;
+/// not one with its own, and not one whose launch failed (R9).
 #[test]
 fn the_launches_a_migration_records_are_the_legacy_ones_a_child_can_still_use() {
     let id = |n: u8| {

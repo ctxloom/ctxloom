@@ -23,8 +23,8 @@ fn windows_length_with(n: usize) -> usize {
     windows_command_line(&session("claude", &"a".repeat(n)))
 }
 
-// Linux: one argument is at most MAX_ARG_STRLEN (32 pages, 131072 bytes) with
-// its terminating NUL: 131071 bytes fit, 131072 do not.
+/// On Linux one argument fits up to the kernel's per-string limit, counting its
+/// terminating NUL, and one byte more is refused.
 #[test]
 fn on_linux_one_argument_fits_up_to_max_arg_strlen() {
     assert_eq!(MAX_ARG_STRLEN, 131_072);
@@ -42,8 +42,8 @@ fn on_linux_one_argument_fits_up_to_max_arg_strlen() {
     );
 }
 
-// Bytes, not characters: a prompt of multi-byte letters is measured in the
-// bytes the kernel copies.
+/// A Linux argument is measured in bytes, not characters, as the kernel copies
+/// it.
 #[test]
 fn on_linux_an_argument_is_measured_in_bytes() {
     let letters = MAX_ARG_STRLEN / 2;
@@ -51,19 +51,8 @@ fn on_linux_an_argument_is_measured_in_bytes() {
     assert!(check_command_line("linux", &over).is_err());
 }
 
-// An environment string is copied as an argument is: one over the limit
-// fails as one.
-#[test]
-fn on_linux_an_environment_string_is_held_to_the_same_limit() {
-    let mut command = session("claude", "hello");
-    command
-        .env
-        .insert("BIG".to_string(), "v".repeat(MAX_ARG_STRLEN));
-    assert!(check_command_line("linux", &command).is_err());
-}
-
-// Windows: CreateProcess takes a command line of at most 32767 UTF-16 units,
-// its NUL included, measured as std quotes it.
+/// On Windows the whole command line fits up to CreateProcess's 32767 UTF-16
+/// units including the NUL, and one unit more is refused.
 #[test]
 fn on_windows_the_whole_command_line_fits_up_to_create_process_limit() {
     assert_eq!(WINDOWS_COMMAND_LINE, 32_767);
@@ -85,9 +74,8 @@ fn on_windows_the_whole_command_line_fits_up_to_create_process_limit() {
     );
 }
 
-// The quoting std's CreateProcess line is built with: the program quoted, an
-// argument with a space or tab (or none at all) quoted, a quote escaped, and
-// the backslashes before a quote (or a closing one) doubled.
+/// A Windows command line is measured as std quotes it: spaces, quotes and
+/// backslashes before quotes counted, and UTF-16 units rather than characters.
 #[test]
 fn a_windows_command_line_is_measured_as_std_quotes_it() {
     let line = |args: &[&str]| {
@@ -116,8 +104,8 @@ fn a_windows_command_line_is_measured_as_std_quotes_it() {
     assert_eq!(line(&["\u{1F600}"]), 6);
 }
 
-// A batch file is run through cmd.exe, whose escaping can double a
-// character: such a command is measured as if every character were escaped.
+/// A batch file runs through cmd.exe, whose escaping can double a character, so
+/// its command is measured as if every character were escaped.
 #[test]
 fn a_windows_batch_command_is_measured_as_if_every_character_were_escaped() {
     let prompt = "a".repeat(20_000);
@@ -133,8 +121,8 @@ fn a_windows_batch_command_is_measured_as_if_every_character_were_escaped() {
     }
 }
 
-// Linux's total is a quarter of the stack rlimit, which nothing here reads, so
-// only its per-string limit is checked; the other systems are not measured.
+/// Where no constant limit is known (other systems, and Linux's total) nothing
+/// is refused.
 #[test]
 fn where_no_constant_limit_is_known_nothing_is_refused() {
     let huge = session("claude", &"a".repeat(4 * 1024 * 1024));
@@ -143,9 +131,8 @@ fn where_no_constant_limit_is_known_nothing_is_refused() {
     }
 }
 
-// macOS: ARG_MAX bounds the argument and environment strings together, each
-// with its NUL. The prompt that fills the rest of the bound exactly fits; one
-// byte more does not; and no single string is limited on its own.
+/// On macOS the argument and environment strings together fit up to ARG_MAX,
+/// each with its NUL, and one byte more is refused.
 #[test]
 fn on_macos_the_arguments_and_environment_together_fit_up_to_arg_max() {
     assert_eq!(MACOS_ARG_MAX, 1_048_576);
@@ -170,7 +157,7 @@ fn on_macos_the_arguments_and_environment_together_fit_up_to_arg_max() {
     );
 }
 
-// The total is the sum, not the longest: many short arguments add up.
+/// On macOS the limit is on the sum, so many short arguments add up past it.
 #[test]
 fn on_macos_many_short_arguments_add_up_to_the_total() {
     let mut command = TurnCommand::new("claude");
@@ -180,7 +167,7 @@ fn on_macos_many_short_arguments_add_up_to_the_total() {
     assert_eq!(check_command_line("macos", &command), Ok(()));
 }
 
-// A child's turn has its prompt on stdin: stdin is not the command line.
+/// A turn's prompt on stdin does not count against the command line limits.
 #[test]
 fn stdin_is_not_the_command_line() {
     let mut turn = TurnCommand::new("claude");
@@ -190,6 +177,8 @@ fn stdin_is_not_the_command_line() {
     }
 }
 
+/// A too-long command is reported with its code and its os, measure, length and
+/// limit args.
 #[test]
 fn a_command_too_long_is_said_with_its_code_and_args() {
     let error = CommandTooLong {
@@ -213,8 +202,8 @@ fn a_command_too_long_is_said_with_its_code_and_args() {
     );
 }
 
-// An environment string is `NAME=value` with its NUL: `BIG=` and a value of
-// MAX_ARG_STRLEN - 5 bytes is the longest that fits, one byte more does not.
+/// A Linux environment string, NAME=value with its NUL, fits exactly up to the
+/// per-string limit and one byte more is refused.
 #[test]
 fn on_linux_an_environment_string_fits_exactly_up_to_the_limit() {
     let with_value = |n: usize| {
@@ -229,8 +218,8 @@ fn on_linux_an_environment_string_fits_exactly_up_to_the_limit() {
     assert!(check_command_line("linux", &with_value(MAX_ARG_STRLEN - 4)).is_err());
 }
 
-// A batch command's argument counts as every unit doubled plus its two
-// quotes: the program quoted, then each argument after a space.
+/// A batch command's argument counts as every unit doubled plus its two quotes,
+/// after the quoted program and a space.
 #[test]
 fn a_windows_batch_argument_counts_twice_its_units_and_two_quotes() {
     let mut command = TurnCommand::new("claude.cmd");

@@ -1,7 +1,8 @@
 use super::*;
 
-// remotes: `remote create`'s URL formats (cli/remote.go): shorthand, full
-// URLs, ssh converted to https, file URLs.
+/// A remote is stored under the address its URL format stands for: owner/repo
+/// is GitHub, ssh is converted to https, and file URLs and whitespace-padded
+/// input are accepted.
 #[test]
 fn test_a_remote_is_stored_under_the_address_its_url_formats_stand_for() {
     for (raw, stored) in [
@@ -25,8 +26,8 @@ fn test_a_remote_is_stored_under_the_address_its_url_formats_stand_for() {
     }
 }
 
-// remote.feature / remotes.go requireRepository: an address that names no
-// repository is refused where it is written.
+/// An address that names no repository is refused where it is written, naming
+/// the text given.
 #[test]
 fn test_an_address_that_names_no_repository_is_refused() {
     for raw in ["", "bundles", "f", "~/bundles.git", "https://", "git@host"] {
@@ -38,7 +39,9 @@ fn test_an_address_that_names_no_repository_is_refused() {
     }
 }
 
-// refuri.CanonicalRepoURL: one spelling per repository.
+/// Different spellings of one repository (scheme, case, trailing slash, .git,
+/// ssh, shorthand) share one repository key; different repositories and non-
+/// addresses do not.
 #[test]
 fn test_two_spellings_of_one_repository_share_a_key() {
     let spellings = [
@@ -66,8 +69,9 @@ fn test_two_spellings_of_one_repository_share_a_key() {
     assert!(!same_repository("https://h/o/r", "file:///h/o/r"));
 }
 
-// RepoCache.RepoDirForURL: every spelling of one repository caches in one
-// directory, and a degenerate address caches nowhere.
+/// Every spelling of a repository caches in one directory named by its host and
+/// path, a degenerate address caches nowhere, and nothing climbs out of the
+/// cache root.
 #[test]
 fn test_a_clone_is_cached_under_the_repository_s_host_and_path() {
     let segments = |url: &str| cache_segments(url);
@@ -97,9 +101,8 @@ fn test_a_clone_is_cached_under_the_repository_s_host_and_path() {
     );
 }
 
-// Owner ruling 2026-11-12: a ':' is '_' in every cache segment, on every OS,
-// so a port or a Windows drive gives one cache layout everywhere (Windows
-// refuses ':' in a file name).
+/// A colon in a cache segment is an underscore on every OS, so a port or a
+/// Windows drive gives one cache layout everywhere (owner ruling 2026-11-12).
 #[test]
 fn test_a_colon_in_a_cache_segment_is_an_underscore_on_every_os() {
     assert_eq!(
@@ -116,9 +119,9 @@ fn test_a_colon_in_a_cache_segment_is_an_underscore_on_every_os() {
     );
 }
 
-// Reference.CanonicalString: the lock key is the version-less canonical
-// reference; the repository path is kept as written, ".git" included (Go's
-// `profile show` of `https://h/o/r.git@bundles/x`).
+/// The lock key is the version-less canonical reference of a bundle, with the
+/// repository path kept as written; an unusable address or an empty bundle has
+/// none.
 #[test]
 fn test_the_canonical_reference_to_a_bundle_of_a_repository() {
     for (url, bundle, want) in [
@@ -149,6 +152,8 @@ fn test_the_canonical_reference_to_a_bundle_of_a_repository() {
     assert_eq!(canonical_ref("file:///x", ""), None);
 }
 
+/// Absolute and relative paths are local paths; bare words, owner/repo, URLs,
+/// home-relative paths and empty text are addresses.
 #[test]
 fn test_a_local_path_is_told_from_an_address() {
     for yes in ["/srv/bundles.git", "./bundles.git", "../bundles.git"] {
@@ -173,7 +178,8 @@ fn detail(raw: &str) -> String {
     }
 }
 
-// An address refused says which way it went wrong.
+/// A refused address says why: a bare word, an unsupported scheme or shape, a
+/// home-relative path, a local path, or a missing host and path.
 #[test]
 fn test_a_refused_address_says_which_way_it_went_wrong() {
     for raw in ["", "bundles"] {
@@ -199,6 +205,8 @@ fn test_a_refused_address_says_which_way_it_went_wrong() {
     assert!(detail("https://").contains("no host and path"));
 }
 
+/// Dot and dot-dot count as local paths while three dots, hidden names and a
+/// bare tilde do not.
 #[test]
 fn test_a_path_on_this_machine_is_recognised() {
     for raw in ["/a", "./a", "../a", ".", ".."] {
@@ -209,7 +217,8 @@ fn test_a_path_on_this_machine_is_recognised() {
     }
 }
 
-// Go's ParseOwnerRepo: a forge API's path segments.
+/// An http address names an owner and a repository, tolerating .git, a trailing
+/// slash and a port.
 #[test]
 fn test_an_http_address_names_an_owner_and_a_repository() {
     for (url, want) in [
@@ -226,6 +235,8 @@ fn test_an_http_address_names_an_owner_and_a_repository() {
     }
 }
 
+/// An address without exactly an owner and a repository, or not http, names
+/// none.
 #[test]
 fn test_an_address_that_is_not_an_owner_and_a_repository_names_none() {
     for url in [
@@ -242,6 +253,7 @@ fn test_an_address_that_is_not_an_owner_and_a_repository_names_none() {
     }
 }
 
+/// An empty owner or empty repository segment names none.
 #[test]
 fn test_an_empty_owner_or_an_empty_repository_names_none() {
     for url in [
@@ -345,11 +357,9 @@ const PINNED: &[Pinned] = &[
     ),
 ];
 
-// The lock key is persisted, so a change of how an address is parsed must not
-// move one: every address form the parser has accepted keeps exactly the key,
-// the stored text and the repository identity it has always had. The forms
-// with a query, a fragment or an escape are pinned as they are, odd as some
-// keys are, because a lockfile may already hold them.
+/// The lock key is persisted, so every address form the parser has accepted
+/// keeps exactly its stored text, repository key and lock key; odd forms are
+/// pinned as they are because a lockfile may hold them.
 #[test]
 fn test_every_accepted_address_form_keeps_the_key_it_has_always_had() {
     for &(raw, key, canonical) in PINNED {
@@ -371,9 +381,8 @@ fn test_every_accepted_address_form_keeps_the_key_it_has_always_had() {
     }
 }
 
-// The path of a repository is the URL's path: a query or a fragment is not
-// part of the repository's name, and a dot segment is resolved, as a URL
-// parser reads the address (the forge API is asked for this owner and name).
+/// A query, a fragment, a dot segment or user info is not part of the
+/// repository's owner or name, as a URL parser reads the address.
 #[test]
 fn test_a_query_a_fragment_or_a_dot_segment_is_not_part_of_the_owner_or_repository() {
     for url in [
@@ -392,7 +401,8 @@ fn test_a_query_a_fragment_or_a_dot_segment_is_not_part_of_the_owner_or_reposito
     }
 }
 
-// `?` and `#` end the authority, so these name host `github.com` and no path.
+/// A query or fragment straight after the host ends the authority, leaving no
+/// owner or repository.
 #[test]
 fn test_a_query_or_fragment_straight_after_the_host_leaves_no_owner_or_repository() {
     for url in [
@@ -403,8 +413,8 @@ fn test_a_query_or_fragment_straight_after_the_host_leaves_no_owner_or_repositor
     }
 }
 
-// An address a URL parser refuses (a port that is no port, a host with a `?`
-// in it) is refused where it is written, not stored to fail at the first fetch.
+/// An address a URL parser refuses (a bad port, a host containing a query) is
+/// refused where it is written rather than stored to fail at the first fetch.
 #[test]
 fn test_an_address_a_url_parser_refuses_is_not_stored() {
     for raw in [

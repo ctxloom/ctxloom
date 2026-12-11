@@ -38,8 +38,8 @@ bundles:
     kind: branch
 ";
 
-// lockfile_test.go: SaveAndLoad. Plan 8.6: a Go-written lock is read, and
-// rewritten byte for byte.
+/// A lock written by the Go implementation is read in full and rewritten byte
+/// for byte.
 #[test]
 fn test_a_lock_go_wrote_is_read_and_rewritten_byte_for_byte() {
     let lock = Lock::decode(GO_LOCK, "lock.yaml").expect("reads");
@@ -58,6 +58,8 @@ fn test_a_lock_go_wrote_is_read_and_rewritten_byte_for_byte() {
     assert_eq!(lock.encode(), GO_LOCK);
 }
 
+/// A lock is written with entries in key order and omits empty fields, an empty
+/// lock being just the stamp.
 #[test]
 fn test_the_lock_is_written_in_a_fixed_order_and_omits_what_is_empty() {
     let lock = lock_of(&[
@@ -73,8 +75,8 @@ fn test_the_lock_is_written_in_a_fixed_order_and_omits_what_is_empty() {
     assert_eq!(Lock::default().encode(), "schema_version: 3\n");
 }
 
-// lockfile_test.go: an unchanged lock reads and rewrites identically (the lock
-// records no time), whatever its entries.
+/// A lock reads back equal and rewrites identically, whatever its entries,
+/// since it records no time.
 #[test]
 fn test_a_lock_round_trips_through_its_own_text() {
     let mut held = entry();
@@ -89,8 +91,8 @@ fn test_a_lock_round_trips_through_its_own_text() {
     assert_eq!(again.encode(), text);
 }
 
-// lockfile_schemaver_test.go: a generation-2 lock still carries the two times
-// generation 3 dropped; migrating removes them and keeps pins and holds.
+/// A generation-2 lock is upcast by dropping its two time fields while keeping
+/// pins and holds, and is written as generation 3.
 #[test]
 fn test_a_generation_two_lock_loses_its_times_and_keeps_its_pins_and_holds() {
     let v2 = format!(
@@ -112,10 +114,9 @@ fn test_a_generation_two_lock_loses_its_times_and_keeps_its_pins_and_holds() {
     );
 }
 
-// A version the registry will not read is refused with its own codes
-// (`deps-too-new`, `deps-too-old`, which a client may match), the numbers
-// tidemark's registry judged: newer than the current one; unstamped, which is
-// version 0; and older than the oldest, 2.
+/// A lock newer than the current generation, unstamped, or older than the
+/// oldest is refused with its own too-new or too-old code and the generation
+/// numbers tidemark judged.
 #[test]
 fn test_a_lock_of_another_generation_is_refused_with_its_codes_and_the_registrys_numbers() {
     let newer = Lock::decode(
@@ -153,8 +154,8 @@ fn test_a_lock_of_another_generation_is_refused_with_its_codes_and_the_registrys
     }
 }
 
-// What is not a version at all is tidemark's to say too: a stamp that is no
-// non-negative integer, and a document whose root is no mapping.
+/// A stamp that is no non-negative integer, or a document whose root is no
+/// mapping, is refused as unreadable with tidemark's typed error as the cause.
 #[test]
 fn test_a_stamp_that_is_no_version_and_a_root_that_is_no_mapping_are_tidemarks_errors() {
     for (text, cause) in [
@@ -185,9 +186,8 @@ fn test_a_stamp_that_is_no_version_and_a_root_that_is_no_mapping_are_tidemarks_e
     }
 }
 
-// The 2 to 3 step removes the two keys, wherever they sit, and keeps every
-// other field of every entry: it is a read, so the text it was given is not
-// touched (decode takes it by reference and nothing writes).
+/// The 2-to-3 upcast removes the two time keys wherever they sit and keeps
+/// every other field of every entry.
 #[test]
 fn test_the_two_to_three_step_removes_locked_at_and_fetched_at_from_every_entry() {
     let other = "ctxloom+git://example.test/repo//bundles/tools";
@@ -217,8 +217,8 @@ fn test_the_two_to_three_step_removes_locked_at_and_fetched_at_from_every_entry(
     assert!(!written.contains("fetched_at"), "{written}");
 }
 
-// lockfile_test.go: Load_DocumentlessFileIsRefusedAsEmpty. A file with no
-// document is not the same as no lock.
+/// A lock file holding no document (blank, comment-only or null) is refused
+/// rather than read as an empty lock.
 #[test]
 fn test_a_lock_with_no_document_is_refused_not_read_as_empty() {
     for text in ["", "  \n\n", "# only a comment\n", "null\n"] {
@@ -232,8 +232,8 @@ fn test_a_lock_with_no_document_is_refused_not_read_as_empty() {
     }
 }
 
-// lockfile_test.go: Load_InvalidYAML; lockfile_strict_test.go: a field the
-// format does not model is refused, not dropped.
+/// A lock that is not YAML, or holds a field, kind or value the format does not
+/// model, is refused rather than having the field dropped.
 #[test]
 fn test_a_lock_that_is_not_yaml_or_models_nothing_it_has_is_refused() {
     for text in [
@@ -254,8 +254,8 @@ fn test_a_lock_that_is_not_yaml_or_models_nothing_it_has_is_refused() {
     }
 }
 
-// lockfile_strict_test.go: a key that is not its own bundle identity is
-// one no lookup reaches.
+/// An entry keyed by anything but its own bundle identity is refused, since no
+/// lookup would reach it.
 #[test]
 fn test_an_entry_not_keyed_by_its_identity_is_refused() {
     for key in [
@@ -276,19 +276,8 @@ fn test_an_entry_not_keyed_by_its_identity_is_refused() {
     }
 }
 
-// lockfile_held_test.go: a hold is serialized `held: true`; pinned alone is
-// no field.
-#[test]
-fn test_a_hold_is_the_held_field_and_nothing_else_is() {
-    let mut held = entry();
-    held.held = true;
-    assert!(lock_of(&[(KEY, held)])
-        .encode()
-        .contains("    held: true\n"));
-    assert!(!lock_of(&[(KEY, entry())]).encode().contains("held"));
-}
-
-// lockfile_guard_test.go
+/// Writing over a lock of a newer generation is refused, so an older ctxloom
+/// cannot clobber it.
 #[test]
 fn test_a_write_over_a_newer_lock_is_refused() {
     let current = "schema_version: 9\nbundles: {}\n";
@@ -310,6 +299,8 @@ fn test_a_write_over_a_newer_lock_is_refused() {
     );
 }
 
+/// Writing over a lock that cannot be read is refused, even when an empty lock
+/// is explicitly allowed.
 #[test]
 fn test_a_write_over_an_unreadable_lock_is_refused_whatever_is_written() {
     for allow_empty in [false, true] {
@@ -327,6 +318,8 @@ fn test_a_write_over_an_unreadable_lock_is_refused_whatever_is_written() {
     }
 }
 
+/// An empty lock does not replace a populated one unless the caller means it; a
+/// smaller populated lock may.
 #[test]
 fn test_an_empty_lock_does_not_replace_a_populated_one_unless_meant() {
     let populated = lock_of(&[(KEY, entry()), ("ctxloom+git://h/r//bundles/z", entry())]).encode();
@@ -353,6 +346,8 @@ fn test_an_empty_lock_does_not_replace_a_populated_one_unless_meant() {
     );
 }
 
+/// A write over no lock, an empty lock or into an empty lock needs no
+/// protection and is allowed.
 #[test]
 fn test_a_write_where_there_is_nothing_to_protect_is_allowed() {
     let empty = Lock::default();
@@ -367,6 +362,8 @@ fn test_a_write_where_there_is_nothing_to_protect_is_allowed() {
     );
 }
 
+/// Every YAML spelling of null (~, Null, NULL, null) is a lock with no
+/// document.
 #[test]
 fn test_every_spelling_of_null_is_a_lock_with_no_document() {
     for text in ["~\n", "Null\n", "NULL\n", "null", " ~ \n"] {
@@ -380,8 +377,8 @@ fn test_every_spelling_of_null_is_a_lock_with_no_document() {
     }
 }
 
-// OD-40, OQ-15: a Dependency's ID is the first 16 hex digits of its
-// identity's SHA-256.
+/// A dependency's id is the first sixteen hex digits of the SHA-256 of its
+/// identity (OD-40, OQ-15).
 #[test]
 fn test_a_dependency_id_is_sixteen_hex_digits_of_its_identitys_sha256() {
     // sha256("abc") = ba7816bf8f01cfea414140de5dae2223b00361a3...

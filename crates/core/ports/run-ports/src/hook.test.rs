@@ -20,6 +20,8 @@ fn token() -> Token {
     Token::from_bytes([0x5e; 32])
 }
 
+/// The endpoint told to a hook is an https URL of host and port, with an IPv6
+/// host in brackets.
 #[test]
 fn the_told_endpoint_is_an_https_url_of_host_and_port() {
     assert_eq!(
@@ -33,7 +35,8 @@ fn the_told_endpoint_is_an_https_url_of_host_and_port() {
     assert_eq!(endpoint_url("::1", 9).unwrap(), "https://[::1]:9");
 }
 
-// Port 0 is a request to bind, never a place to dial.
+/// Port 0 is a request to bind, never a place to dial, so it is refused whether
+/// built or parsed.
 #[test]
 fn port_zero_is_no_endpoint() {
     assert_eq!(
@@ -61,6 +64,7 @@ fn port_zero_is_no_endpoint() {
     assert!(parse_endpoint("https://h:1").is_ok());
 }
 
+/// A told endpoint URL parses back to the host and port it was built from.
 #[test]
 fn a_told_url_parses_back_to_the_dial() {
     for (host, port) in [
@@ -81,7 +85,8 @@ fn a_told_url_parses_back_to_the_dial() {
     }
 }
 
-// No downgrade: a plaintext endpoint is a typed refusal, not a dial.
+/// A plaintext http endpoint is a typed refusal, not a dial, so a hook is never
+/// downgraded.
 #[test]
 fn a_plaintext_endpoint_is_refused() {
     for text in [
@@ -105,6 +110,8 @@ fn a_plaintext_endpoint_is_refused() {
     );
 }
 
+/// Text that is not a listener URL is refused as malformed, and a well-formed
+/// URL of another scheme as a scheme error.
 #[test]
 fn what_is_not_a_listener_url_is_refused() {
     for text in [
@@ -136,7 +143,8 @@ fn what_is_not_a_listener_url_is_refused() {
     );
 }
 
-// NEW-DESIGN: the composite bearer is `<run>.<token hex>` and parses back.
+/// The composite bearer is the run, a dot and the token in hex, and parses back
+/// to them.
 #[test]
 fn the_bearer_is_the_run_and_the_token_and_parses_back() {
     let bearer = Bearer::compose(RUN_TEXT, &token());
@@ -149,8 +157,8 @@ fn the_bearer_is_the_run_and_the_token_and_parses_back() {
     assert_eq!(parsed, token());
 }
 
-// The user bearer is the token alone: no run, and nothing a run's bearer
-// parse takes for one.
+/// The user bearer is the token alone, which a run's bearer parse does not take
+/// for one, and it renders as redacted.
 #[test]
 fn the_user_bearer_is_the_token_alone() {
     let token = Token::from_bytes([0xab; 32]);
@@ -160,6 +168,8 @@ fn the_user_bearer_is_the_token_alone() {
     assert_eq!(format!("{bearer:?}"), "Bearer(redacted)");
 }
 
+/// A malformed bearer is refused with only its length, never echoing the
+/// secret.
 #[test]
 fn a_malformed_bearer_is_refused_without_echoing_it() {
     let secret = token().to_text().to_string();
@@ -184,8 +194,8 @@ fn a_malformed_bearer_is_refused_without_echoing_it() {
     }
 }
 
-// NEW-DESIGN (owner ruling 2026-11-09 item 16 and the "never a log line or
-// error message" rule): nothing a person or a log can render holds the secret.
+/// Nothing a person or a log can render holds the secret: not the bearer,
+/// token, hook environment or error (owner ruling 2026-11-09, item 16).
 #[test]
 fn the_secret_is_in_no_debug_display_or_error_rendering() {
     let secret = token().to_text().to_string();
@@ -211,7 +221,8 @@ fn the_secret_is_in_no_debug_display_or_error_rendering() {
         .contains(&secret));
 }
 
-// The four variables the interactive engine is given.
+/// The environment a hook is given holds the endpoint, the bearer, the run, the
+/// certificate and the session.
 #[test]
 fn the_hook_environment_is_the_endpoint_the_bearer_the_run_and_the_certificate() {
     let env = hook_environment(
@@ -243,7 +254,7 @@ fn the_hook_environment_is_the_endpoint_the_bearer_the_run_and_the_certificate()
     );
 }
 
-// The exact text of each error (code, then its args).
+/// Each endpoint error displays as its code and args exactly.
 #[test]
 fn the_endpoint_errors_display_and_report_their_args_exactly() {
     let malformed = EndpointError::Malformed {
@@ -277,6 +288,7 @@ fn the_endpoint_errors_display_and_report_their_args_exactly() {
     );
 }
 
+/// The bearer error displays as its code and reports only its length.
 #[test]
 fn the_bearer_error_displays_and_reports_its_length_exactly() {
     let error = BearerError::Malformed { length: 7 };
@@ -286,8 +298,8 @@ fn the_bearer_error_displays_and_reports_its_length_exactly() {
     assert_eq!(args[0].0, "length");
 }
 
-// An empty scheme and a scheme with an illegal character are malformed, not an
-// unsupported scheme; only a well-formed other scheme is `Scheme`.
+/// An empty scheme or one with an illegal character is malformed; only a well-
+/// formed other scheme is a scheme error.
 #[test]
 fn an_empty_or_illegal_scheme_is_malformed_and_a_legal_other_one_is_a_scheme_error() {
     for text in [
@@ -316,9 +328,9 @@ fn an_empty_or_illegal_scheme_is_malformed_and_a_legal_other_one_is_a_scheme_err
     }
 }
 
-// Review finding 6 (ruling 87): a hook addresses its facts to the session the
-// run names, told in the engine's environment like the run itself, and never
-// read from a file in the session's directory. Always the run's own value.
+/// A hook addresses its facts to the session the run names, told in the
+/// engine's environment like the run itself and never read from a file in the
+/// session's directory (review finding 6, ruling 87).
 #[test]
 fn the_runs_session_is_one_of_the_variables_a_hook_is_given() {
     assert_eq!(crate::SESSION_VARIABLE, "CTXLOOM_SESSION");
@@ -328,8 +340,8 @@ fn the_runs_session_is_one_of_the_variables_a_hook_is_given() {
     );
 }
 
-// Slice 4 U7 (s4-Q3, OD-13): a host run's engine is told its session and its
-// run, and none of the env-named arrival's variables, whatever it inherited.
+/// A host run's engine is told its session and run and none of the inherited
+/// hook variables, whatever it inherited (slice 4 U7, s4-Q3, OD-13).
 #[test]
 fn a_host_run_names_its_session_and_run_and_passes_on_no_inherited_hook_variable() {
     let mut env: std::collections::BTreeMap<String, String> = HOOK_VARIABLES
@@ -348,6 +360,8 @@ fn a_host_run_names_its_session_and_run_and_passes_on_no_inherited_hook_variable
     );
 }
 
+/// The listener variables are the endpoint, bearer and certificate, all of them
+/// hook variables.
 #[test]
 fn the_listener_variables_are_the_endpoint_the_bearer_and_the_certificate() {
     assert_eq!(
@@ -359,9 +373,9 @@ fn the_listener_variables_are_the_endpoint_the_bearer_and_the_certificate() {
     }
 }
 
-// R9: the delegation limit a session was granted is told in the environment
-// its MCP server inherits, and one inherited from the caller's own session is
-// never passed on.
+/// The delegation limit a session was granted is told in the environment its
+/// MCP server inherits, and one inherited from the caller's own session is
+/// never passed on (R9).
 #[test]
 fn a_host_run_is_told_its_delegation_limit_and_inherits_none() {
     let inherited = || {

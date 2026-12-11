@@ -2,10 +2,9 @@
 
 use super::newer;
 
-// "Newer" is the VERSION's semver precedence alone (the hash and a dirty
-// build's time order nothing): its numbers, then a release above its
-// pre-releases, which compare identifier by identifier (numbers by value
-// and below words; a longer list above its prefix).
+/// A stamp is newer only by its version's semver precedence (numbers, then a
+/// release above its pre-releases); the hash and a dirty build's time order
+/// nothing and a malformed stamp is never newer.
 #[test]
 fn newer_is_the_versions_semver_precedence() {
     for (own, daemon) in [

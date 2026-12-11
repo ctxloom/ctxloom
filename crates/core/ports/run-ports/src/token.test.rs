@@ -6,8 +6,8 @@ use crate::{Token, TokenDigest};
 
 const ZEROS: [u8; 32] = [0; 32];
 
-// The digest an event holds is the SHA-256 of the token's 32 bytes: the
-// digest of 32 zero bytes is a published value.
+/// The digest an event holds is the SHA-256 of the token's 32 bytes, checked
+/// against the published digest of 32 zero bytes.
 #[test]
 fn a_token_digests_to_the_sha256_a_journaled_event_holds() {
     let digest = Token::from_bytes(ZEROS).digest();
@@ -23,7 +23,8 @@ fn a_token_digests_to_the_sha256_a_journaled_event_holds() {
     assert_eq!(TokenDigest::from_slice(digest.as_bytes()), Some(digest));
 }
 
-// The token file holds 64 lowercase hexadecimal digits, and reads back.
+/// The token file holds 64 lowercase hex digits and reads back to the same
+/// token.
 #[test]
 fn a_token_round_trips_through_the_text_its_file_holds() {
     let token = Token::from_bytes([0xab; 32]);

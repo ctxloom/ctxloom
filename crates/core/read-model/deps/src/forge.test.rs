@@ -13,13 +13,15 @@ fn registry(forges: &str) -> Registry {
 
 const CORP: &str = "  corp:\n    type: github\n    base_url: https://ghe.corp.test\n    api_url: https://ghe.corp.test/api/v3\n    token_env: CORP_TOKEN\n";
 
+/// A forge kind is named as forges spell it in configuration: github and git.
 #[test]
 fn test_a_kind_is_named_as_forges_name_it() {
     assert_eq!(Kind::Github.name(), "github");
     assert_eq!(Kind::Git.name(), "git");
 }
 
-// forge.go resolveForge, step 3: github.com is GitHub, other hosts plain git.
+/// A github.com remote, in any scheme or case, is a GitHub forge on the public
+/// API that takes its token from GH_TOKEN or GITHUB_TOKEN.
 #[test]
 fn test_github_com_is_github_with_the_public_api_and_the_ambient_token() {
     for url in [
@@ -36,6 +38,8 @@ fn test_github_com_is_github_with_the_public_api_and_the_ambient_token() {
     }
 }
 
+/// A host that is not github.com and is not configured is plain git and names
+/// no token.
 #[test]
 fn test_any_other_host_is_plain_git_with_no_token() {
     for url in [
@@ -49,7 +53,7 @@ fn test_any_other_host_is_plain_git_with_no_token() {
     }
 }
 
-// forge.go resolveForge, step 1: an explicit label wins over the host.
+/// An explicit forge label on a remote wins over what its host would suggest.
 #[test]
 fn test_a_forge_label_wins_over_the_host() {
     assert_eq!(
@@ -59,7 +63,7 @@ fn test_a_forge_label_wins_over_the_host() {
     assert_eq!(resolve(GITHUB, "git", &registry("")).kind, Kind::Git);
 }
 
-// An explicit label this registry does not know falls through to the host.
+/// A forge label the registry does not know is ignored and the host decides.
 #[test]
 fn test_a_label_the_registry_does_not_have_falls_through_to_the_host() {
     assert_eq!(resolve(GITHUB, "nowhere", &registry("")).kind, Kind::Github);
@@ -69,6 +73,8 @@ fn test_a_label_the_registry_does_not_have_falls_through_to_the_host() {
     );
 }
 
+/// A configured forge brings its own base and API addresses and names its own
+/// token variable.
 #[test]
 fn test_a_configured_forge_carries_its_endpoint_and_names_its_token() {
     let resolved = resolve("https://ghe.corp.test/acme/hub", "corp", &registry(CORP));
@@ -85,9 +91,8 @@ fn test_a_configured_forge_carries_its_endpoint_and_names_its_token() {
     assert_eq!(resolved.api(), "https://ghe.corp.test/api/v3");
 }
 
-// Plan over Go (forge.go Token): a credential of github.com is not spent at
-// another host, so an Enterprise endpoint takes its token from its own
-// token_env alone.
+/// A credential for github.com is never spent at another host: an Enterprise
+/// endpoint takes its token from its own token_env alone, or from none.
 #[test]
 fn test_an_enterprise_endpoint_never_falls_back_to_the_ambient_github_token() {
     let resolved = resolve("https://ghe.corp.test/acme/hub", "corp", &registry(CORP));
@@ -97,8 +102,9 @@ fn test_an_enterprise_endpoint_never_falls_back_to_the_ambient_github_token() {
     assert_eq!(resolved.token_vars(), Vec::<&str>::new());
 }
 
-// forge.go resolveForge, step 2: no label, but the host (and port) is a
-// configured forge's server.
+/// A remote with no label is bound to the configured forge whose server has its
+/// host and port, treating www and the scheme's default port as the same
+/// server.
 #[test]
 fn test_a_remote_with_no_label_is_bound_by_its_host_and_port() {
     let by_host = resolve("https://ghe.corp.test/acme/hub", "", &registry(CORP));
@@ -113,6 +119,8 @@ fn test_a_remote_with_no_label_is_bound_by_its_host_and_port() {
     assert_eq!(default_port.token_env, "CORP_TOKEN");
 }
 
+/// When two configured forges share a server, the first in label order is
+/// taken, so the choice is stable.
 #[test]
 fn test_two_forges_on_one_server_are_taken_in_label_order() {
     let forges = "  zeta:\n    type: git\n    base_url: https://ghe.corp.test\n  alpha:\n    type: github\n    base_url: https://ghe.corp.test\n    token_env: ALPHA\n";
@@ -120,7 +128,8 @@ fn test_two_forges_on_one_server_are_taken_in_label_order() {
     assert_eq!(resolved.token_env, "ALPHA");
 }
 
-// forge.go MergeForges: a configured forge replaces the built-in of its label.
+/// A configured forge labelled github replaces the built-in one, its own token
+/// variable coming before the ambient ones.
 #[test]
 fn test_a_configured_github_forge_replaces_the_built_in_one() {
     let forges = "  github:\n    type: github\n    token_env: MY_TOKEN\n";
@@ -133,6 +142,8 @@ fn test_a_configured_github_forge_replaces_the_built_in_one() {
     assert_eq!(by_label.token_env, "MY_TOKEN");
 }
 
+/// Spelling the public GitHub API address out in configuration still counts as
+/// the public endpoint, with the ambient tokens.
 #[test]
 fn test_the_public_endpoint_written_out_is_still_the_public_one() {
     let forges = "  github:\n    type: github\n    api_url: https://api.github.com/\n";
@@ -141,6 +152,7 @@ fn test_the_public_endpoint_written_out_is_still_the_public_one() {
     assert_eq!(resolved.token_vars(), ["GH_TOKEN", "GITHUB_TOKEN"]);
 }
 
+/// A configured forge that names no type is plain git.
 #[test]
 fn test_a_configured_forge_that_names_no_type_is_plain_git() {
     let forges = "  corp:\n    base_url: https://ghe.corp.test\n";
@@ -150,7 +162,8 @@ fn test_a_configured_forge_that_names_no_type_is_plain_git() {
     );
 }
 
-// A forge that is plain git has no API and so no token.
+/// A plain-git forge has no API and so names no token, even where a token_env
+/// is configured.
 #[test]
 fn test_plain_git_names_no_token_whatever_it_is_configured_with() {
     let forges = "  corp:\n    type: git\n    token_env: CORP_TOKEN\n";
@@ -159,6 +172,8 @@ fn test_plain_git_names_no_token_whatever_it_is_configured_with() {
     assert_eq!(resolved.token_vars(), Vec::<&str>::new());
 }
 
+/// The registry lists every forge, built-in and configured, in label order with
+/// its kind and token variable.
 #[test]
 fn test_the_registry_lists_every_forge_by_label() {
     let forges = registry(CORP).forges();
@@ -173,6 +188,8 @@ fn test_the_registry_lists_every_forge_by_label() {
     assert_eq!(forges[2].kind, "github");
 }
 
+/// A github.com remote with no configured base address gets github.com as its
+/// base, other plain-git hosts get none, and a configured base is kept.
 #[test]
 fn test_github_com_without_a_configured_address_gets_its_own_as_the_base() {
     assert_eq!(
@@ -192,6 +209,8 @@ fn test_github_com_without_a_configured_address_gets_its_own_as_the_base() {
     );
 }
 
+/// An http server's own port is 80, and a bracketed IPv6 address has no port to
+/// mistake for one, so a remote and a forge on the same server still match.
 #[test]
 fn test_an_http_server_s_own_port_is_80_and_an_address_in_brackets_has_no_port() {
     let http = "  corp:\n    type: github\n    base_url: http://ghe.corp.test\n    token_env: T\n";

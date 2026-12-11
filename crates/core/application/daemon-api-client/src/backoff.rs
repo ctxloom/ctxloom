@@ -12,6 +12,11 @@ use std::time::Duration;
 /// shorter, and is its own).
 pub const DEFAULT_WAIT: Duration = Duration::from_secs(5 * 60);
 
+/// How long a connect-only client (run inside a session) waits in all for a
+/// daemon's supervisor to restart a daemon, unless it is told another
+/// (owner, 2026-12-10): the same variable as every client's sets it.
+pub const CHILD_DEFAULT_WAIT: Duration = Duration::from_secs(15 * 60);
+
 /// How many first delays a wait of `max` holds: the first delay is `max`
 /// over this, so five minutes is 50 ms.
 const FIRSTS_IN_WAIT: u32 = 6000;

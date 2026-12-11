@@ -9,10 +9,10 @@ use daemon_api_client::Backoff;
 use hook_sink_grpc::Health;
 
 use super::{
-    account_home, clock_offset, daemon_env, daemon_home, declared_harness, give_up_refusal,
-    holder_left, instance_lock, own_executable, replaced_at_its_path, request_id, tail_of,
-    under_home, wait_for_daemon, wait_of, Died, Holder, NotServing, Patience, Phase, Waited,
-    ACCOUNT_HOME_VARIABLE, CLOCK_OFFSET_VARIABLE, DELIVERY_MARGIN, HOOK_BOUND, SPAWN_WAIT,
+    account_home, await_restart, clock_offset, daemon_env, daemon_home, declared_harness,
+    give_up_refusal, holder_left, instance_lock, own_executable, replaced_at_its_path, request_id,
+    tail_of, under_home, wait_for_daemon, wait_of, Died, Holder, NotServing, Patience, Phase,
+    Waited, ACCOUNT_HOME_VARIABLE, CLOCK_OFFSET_VARIABLE, DELIVERY_MARGIN, HOOK_BOUND, SPAWN_WAIT,
     WAIT_VARIABLE,
 };
 
@@ -686,6 +686,118 @@ fn the_most_a_client_waits_is_read_from_its_variable_and_a_bad_value_is_refused(
     }
 }
 
+/// A connect-only client (run in a session) waits for a daemon's supervisor
+/// to restart a lost daemon: it looks until one serves, pausing by a backoff
+/// that doubles from its first delay to its cap, and answers once one does.
+#[test]
+fn a_connect_only_wait_looks_with_doubling_delays_until_a_restart_serves() {
+    let mut looks = 0;
+    let mut delays = Vec::new();
+    let served = await_restart(
+        patience(30_000, 1, 8, None),
+        || {
+            looks += 1;
+            if looks < 7 {
+                Health::Down
+            } else {
+                Health::Ready
+            }
+        },
+        pausing(&mut delays),
+        |_| panic!("a quiet wait says nothing"),
+    );
+    assert!(served);
+    assert_eq!(delays, [MS(1), MS(2), MS(4), MS(8), MS(8), MS(8)]);
+}
+
+/// Past its total a connect-only wait gives up: no daemon served, and it
+/// gave all the time it was given (and no more than that, plus a pause).
+#[test]
+fn a_connect_only_wait_gives_up_past_its_total() {
+    let started = Instant::now();
+    let served = await_restart(
+        patience(300, 1, 4, None),
+        || Health::Down,
+        std::thread::sleep,
+        |_| {},
+    );
+    assert!(!served);
+    assert!(started.elapsed() >= MS(300), "all of its time was given");
+    assert!(started.elapsed() < Duration::from_secs(5));
+}
+
+/// A connect-only wait says once, after its note time, what it waits for
+/// (the coded `daemon-waiting` note an agent's tool output shows), however
+/// long it goes on, and names the phase the daemon is in.
+#[test]
+fn a_connect_only_wait_says_once_what_it_waits_for() {
+    let mut said = Vec::new();
+    let served = await_restart(
+        patience(300, 1, 4, Some(20)),
+        || Health::Warming,
+        std::thread::sleep,
+        |phase| said.push(phase),
+    );
+    assert!(!served);
+    assert_eq!(said, [Phase::Warming]);
+}
+
+/// A connect-only client's default total is fifteen minutes (owner,
+/// 2026-12-10), the variable every client's wait is set by sets it, and a
+/// client outside a session keeps its five.
+#[test]
+fn a_connect_only_clients_default_wait_is_fifteen_minutes_and_the_variable_sets_it() {
+    let with = |session: bool, value: Option<&str>| {
+        let mut vars: Vec<(std::ffi::OsString, std::ffi::OsString)> = Vec::new();
+        if session {
+            vars.push((
+                run_ports::SESSION_VARIABLE.into(),
+                "projects/p/sessions/s".into(),
+            ));
+        }
+        if let Some(v) = value {
+            vars.push((WAIT_VARIABLE.into(), v.into()));
+        }
+        wait_of(&process_env::EnvSnapshot::from_parts(
+            os::Flavor::Unix,
+            Ok(std::path::PathBuf::from("/")),
+            std::path::PathBuf::from("/tmp"),
+            vars,
+        ))
+    };
+    assert_eq!(with(true, None), Ok(Duration::from_secs(900)));
+    assert_eq!(with(true, Some("7")), Ok(Duration::from_secs(7)));
+    assert_eq!(
+        with(false, None),
+        Ok(daemon_api_client::backoff::DEFAULT_WAIT)
+    );
+}
+
+/// A connect-only client's reach, finding no daemon, waits its configured
+/// total (here one second) for a restart before it declines with the coded
+/// `child-daemon-unreachable`; it spawns nothing in that time.
+#[tokio::test]
+async fn a_childs_reach_waits_its_total_for_a_restart_then_declines() {
+    use daemon_ports::{Daemons, Unreached};
+    let mut child = crate::fixtures::World::new("reach-child-waits");
+    child.set(run_ports::SESSION_VARIABLE, "projects/p/sessions/s");
+    child.set(WAIT_VARIABLE, "1");
+    let wiring = child.wiring();
+    let files = super::files_of(&wiring);
+    let started = Instant::now();
+    let Err(Unreached::Declined(refusal)) = super::Reach::new(&wiring, "v7").reach().await else {
+        panic!("a child that finds no daemon declines");
+    };
+    assert_eq!(refusal.code(), "ctxloom-compose-child-daemon-unreachable");
+    assert!(
+        started.elapsed() >= Duration::from_secs(1),
+        "it waited its total"
+    );
+    assert!(started.elapsed() < Duration::from_secs(30));
+    assert!(!crate::fixtures::exists(files.discovery_path()));
+    assert!(!crate::fixtures::exists(instance_lock(&wiring)));
+}
+
 /// A spawn that exited for any reason other than losing the lock has no daemon coming, so the wait ends at once as died.
 #[test]
 fn a_spawn_that_died_otherwise_ends_the_wait_at_once() {
@@ -1031,6 +1143,42 @@ fn a_childs_reach_delivers_no_hold_on_its_way_in_and_a_commands_does() {
         .flushes_on_the_way_in());
 }
 
+// Owner, 2026-12-09: a client run inside a session (CTXLOOM_SESSION set) is
+// connect-only. With no daemon serving, its reach is the coded decline, and
+// it creates no lock, discovery file or log: it spawned nothing.
+/// The child's wait for a restart is set short here (one second, against its
+/// fifteen-minute default) so the decline is reached; what it waits for is
+/// the next test's.
+#[tokio::test]
+async fn a_childs_reach_with_no_daemon_is_a_coded_decline_that_spawns_nothing() {
+    use daemon_ports::{Daemons, Unreached};
+    let mut child = crate::fixtures::World::new("reach-child-connect-only");
+    child.set(run_ports::SESSION_VARIABLE, "projects/p/sessions/s");
+    child.set(WAIT_VARIABLE, "1");
+    let wiring = child.wiring();
+    let files = super::files_of(&wiring);
+    let Err(Unreached::Declined(refusal)) = super::Reach::new(&wiring, "v7").reach().await else {
+        panic!("a child that finds no daemon declines");
+    };
+    assert_eq!(refusal.code(), "ctxloom-compose-child-daemon-unreachable");
+    assert!(!crate::fixtures::exists(files.discovery_path()));
+    assert!(!crate::fixtures::exists(files.log_path()));
+    assert!(!crate::fixtures::exists(instance_lock(&wiring)));
+}
+
+// The owner's terminal (no CTXLOOM_SESSION) keeps spawning: its reach is not
+// the child's decline.
+#[tokio::test]
+async fn a_commands_reach_with_no_daemon_is_not_the_childs_decline() {
+    use daemon_ports::{Daemons, Unreached};
+    let world = crate::fixtures::World::new("reach-command-spawns");
+    let wiring = world.wiring();
+    let reached = super::Reach::new(&wiring, "v7").reach().await;
+    if let Err(Unreached::Declined(refusal)) = reached {
+        assert_ne!(refusal.code(), "ctxloom-compose-child-daemon-unreachable");
+    }
+}
+
 /// The daemon log is named under `~` when it is below the home.
 #[test]
 fn the_log_is_said_under_the_home_when_it_is_below_it() {
@@ -1364,6 +1512,35 @@ fn a_hook_with_a_refused_autostart_finds_no_daemon() {
         super::hook_daemon(&world.env(), Duration::from_millis(50)),
         None
     );
+}
+
+// Owner, 2026-12-05: a hook never starts a daemon. A hook run inside a
+// session (CTXLOOM_SESSION set) that finds none is handed none (its callers
+// then hold their facts) and makes no start attempt. The attempt shows as a
+// side effect: a start removes the give-up record of another build (see
+// `an_autostart_removes_a_give_up_of_another_build_and_goes_on`), so the
+// child's hook leaves it standing, and creates no discovery file, log or lock.
+#[test]
+fn a_hook_of_a_session_with_no_daemon_finds_none_and_spawns_nothing() {
+    let mut child = crate::fixtures::World::new("hook-child-connect-only");
+    child.set(run_ports::SESSION_VARIABLE, "projects/p/sessions/s");
+    child.set(WAIT_VARIABLE, "600");
+    super::declare_build("v-own");
+    let files = recorded(&child, "v-older");
+    let wiring = child.wiring();
+    let started = Instant::now();
+    assert_eq!(
+        super::hook_daemon(&child.env(), Duration::from_millis(50)),
+        None
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "a hook never waits the child's quarter hour"
+    );
+    assert!(files.give_up().is_some(), "no start was attempted");
+    assert!(!crate::fixtures::exists(files.discovery_path()));
+    assert!(!crate::fixtures::exists(files.log_path()));
+    assert!(!crate::fixtures::exists(instance_lock(&wiring)));
 }
 
 /// After waiting on a lock holder, one still holding or supervised is no change, one with a give-up standing starts no daemon, and one that left with no give-up has its replacement started while the client holds the lock.

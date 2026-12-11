@@ -428,19 +428,53 @@ fn test_mcp_serve_offers_its_tools_without_reaching_a_daemon() {
     );
 }
 
-/// A call that has to start the daemon waits for it on a worker thread and
-/// says on stderr what it waits for: the process holds no lock on stderr
-/// that thread could wait on, so the call is answered and the note is said.
+/// A command outside a session (the owner's terminal, no `CTXLOOM_SESSION`)
+/// that has to start the daemon waits for it and says on stderr what it
+/// waits for, and is answered. (Before the connect-only ruling this was an
+/// MCP call's behaviour; an MCP server runs in a session and no longer
+/// starts a daemon, see the next test.)
 #[test]
-fn test_a_call_that_starts_the_daemon_says_its_wait_and_is_answered() {
+fn test_a_command_that_starts_the_daemon_says_its_wait_and_is_answered() {
+    let world = World::new();
+    let ran = world
+        .project
+        .run_with(&[IDLE, ("CTXLOOM_DAEMON_WAIT", "1")], &["session", "list"]);
+    assert_eq!(ran.code, 0, "{}", ran.said());
+    assert!(
+        ran.said().contains("ctxloom-compose-daemon-waiting"),
+        "{}",
+        ran.said()
+    );
+}
+
+/// A session's MCP server (`CTXLOOM_SESSION` set) is connect-only (owner,
+/// 2026-12-03): with no daemon serving, its call is answered as an error
+/// carrying the coded `child-daemon-unreachable`, and it starts none: no
+/// discovery file appears, and the server still ends cleanly.
+#[test]
+fn test_a_sessions_call_with_no_daemon_declines_and_starts_none() {
     let world = World::new();
     let session = "projects/amber-quiet-heron/sessions/brisk-copper-moth";
     let mut mcp = Mcp::for_session(&world.project, session, &[("CTXLOOM_DAEMON_WAIT", "1")]);
-    let answered = mcp.call("session_list", json!({}));
-    assert!(answered.get("content").is_some(), "{answered}");
+    let refused = mcp.call("session_list", json!({}));
+    assert_eq!(refused["isError"], true, "{refused}");
+    assert!(
+        refused
+            .to_string()
+            .contains("ctxloom-compose-child-daemon-unreachable"),
+        "{refused}"
+    );
     let (code, err) = mcp.finish();
     assert_eq!(code, 0, "{err}");
-    assert!(err.contains("ctxloom-compose-daemon-waiting"), "{err}");
+    assert!(
+        !super::files::exists(
+            world
+                .project
+                .home()
+                .join(".ctxloom/daemon/daemon.discovery")
+        ),
+        "no daemon was started"
+    );
 }
 
 /// S46: `session_list` answers the daemon's `ListSessions` as compact rows
@@ -696,17 +730,13 @@ const OLDER: &str = "v0.0.1-abcdef0";
 /// A stamp of a version above any this repository builds.
 const NEWER_STAMP: &str = "v99.0.0-abcdef0";
 
-/// OD-3 (owner, 2026-11-14), on the revision contract (owner rulings
-/// 2026-12-04, 2026-12-05): a session's call that offers a NEWER PACKAGE than an
-/// idle daemon accepts: the old daemon is asked to stop (a lifecycle call, which
-/// offers the daemon API's family alone; never a drain, OD-62; it hosts
-/// nothing, so it ends nothing) and exits, and this binary starts its own. The
-/// test's client offers a package newer than ANY daemon of this binary's
-/// revision accepts, so the call itself is then refused by the daemon it
-/// started, naming the package; in the field a newer client's own daemon
-/// accepts what it offers.
+/// A session's call (CTXLOOM_SESSION set) that offers a NEWER PACKAGE than
+/// the idle daemon accepts is refused, connect-only (owner, 2026-12-03; was:
+/// OD-3, the old daemon stopped and replaced): the answer is the version-skew
+/// error naming both stamps, the old daemon is neither stopped nor replaced,
+/// and the same daemon (same pid) still serves.
 #[test]
-fn test_a_newer_package_call_stops_an_idle_daemon_that_cannot_serve_it_and_starts_its_own() {
+fn test_a_sessions_newer_package_call_is_refused_and_leaves_the_daemon_serving() {
     if !super::files::exists("/proc/self/stat") {
         return;
     }
@@ -724,17 +754,45 @@ fn test_a_newer_package_call_stops_an_idle_daemon_that_cannot_serve_it_and_start
     );
     let refused = mcp.call("session_list", json!({}));
     assert_eq!(refused["isError"], true, "{refused}");
-    assert!(refused.to_string().contains(NEWER_PACKAGE), "{refused}");
+    assert!(
+        refused
+            .to_string()
+            .contains("daemon-api-client-version-skew"),
+        "{refused}"
+    );
+    assert!(
+        super::files::exists(format!("/proc/{}", old.pid)),
+        "the old daemon was not stopped"
+    );
+    assert_eq!(discovered(&world.project).pid, old.pid, "none replaced it");
+    let (code, err) = mcp.finish();
+    assert_eq!(code, 0, "{err}");
+}
+
+/// Outside a session (the owner's terminal, no `CTXLOOM_SESSION`) a command
+/// of a NEWER stamp meeting an idle daemon of an older one still replaces
+/// it: the old daemon is stopped and exits, and this binary starts its own.
+/// (The in-session counterpart is the test above.)
+#[test]
+fn test_a_command_of_a_newer_stamp_replaces_an_idle_older_daemon() {
+    if !super::files::exists("/proc/self/stat") {
+        return;
+    }
+    let world = World::new();
+    world.seed("amber-quiet-heron", &[]);
+    // The project's name is the daemon's: asking it keeps one serving.
+    world.project_name();
+    let old = discovered(&world.project);
+    let ran = world.project.run_with(
+        &[IDLE, ("CTXLOOM_TEST_STAMP", NEWER_STAMP)],
+        &["session", "list"],
+    );
+    assert_eq!(ran.code, 0, "{}", ran.said());
     assert!(
         gone_within(old.pid, Duration::from_secs(20)),
         "the old daemon stopped and exited"
     );
-    let new = discovered(&world.project);
-    // The daemon this binary started (the test stamp and packages are the
-    // client's alone: the daemon it starts serves with the binary's own).
-    assert_ne!(new.pid, old.pid, "another daemon serves");
-    let (code, err) = mcp.finish();
-    assert_eq!(code, 0, "{err}");
+    assert_ne!(discovered(&world.project).pid, old.pid, "another serves");
 }
 
 /// A call of a NEWER stamp that offers the daemon's packages is served by the

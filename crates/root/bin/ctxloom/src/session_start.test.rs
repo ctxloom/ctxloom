@@ -15,10 +15,21 @@ const NAMED: &str = "projects/amber-quiet-heron/sessions/brisk-copper-moth";
 /// Go's `operations.AgentSetupNudge` (agents.go, release/0.7): a project with
 /// profiles but no agents is nudged, on the user-notice channel of the
 /// envelope (`systemMessage`), never as model context.
+///
+/// The nudge is the daemon's answer to the hook. A hook run in a session
+/// never starts a daemon (owner, 2026-12-05), so the test starts one first,
+/// as the owner's terminal does (no `CTXLOOM_SESSION`), and the hook then
+/// connects to it.
 #[test]
 fn test_the_session_start_hook_nudges_a_project_with_profiles_and_no_agents() {
     let project = Project::initialized();
     project.profile("dev", "demo");
+    project
+        .run_with(
+            &[("CTXLOOM_DAEMON_IDLE_SECONDS", "60")],
+            &["daemon", "ensure"],
+        )
+        .succeeds();
     let ran = project.run_input(
         &["hook", "claude-code", "execute", "SessionStart"],
         r#"{"session_id":"s","hook_event_name":"SessionStart","source":"startup"}"#,

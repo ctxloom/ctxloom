@@ -9,8 +9,9 @@
 //! it is refused (`daemon-api-client-version-skew`, naming both stamps and what
 //! it hosts), a decline whose fix is `ctxloom daemon stop`, whichever stamp is
 //! newer (owner, OD-61/OD-62: nothing hands a daemon's work to another
-//! build's). [`reconcile_session`] is a session's MCP server's: it never ends
-//! what a daemon hosts, and it goes by `Daemon.accepts`, not by the stamp.
+//! build's). [`reconcile_session`] is a session's (its MCP server's, or any
+//! client run as a child of one): it never stops or replaces a daemon, and it
+//! goes by `Daemon.accepts`, not by the stamp.
 
 use std::fmt;
 
@@ -23,9 +24,9 @@ use exit_code::{Exit, ExitClass};
 pub enum Reconciled {
     /// The same stamp: it uses the daemon without asking it anything.
     Same,
-    /// A session's call of an older version than the daemon's: it uses the
-    /// daemon as it is, which agrees to its offer (and says so) and is
-    /// never asked anything.
+    /// A session's call of another stamp than the daemon's: it uses the
+    /// daemon as it is, which agrees to its offer (it is asked once, by
+    /// `GetDaemon`, and never stopped).
     Permitted,
     /// Another stamp, hosting nothing: it was asked to stop, and the client
     /// starts its own.
@@ -98,20 +99,14 @@ async fn stop_if_idle<A: DaemonApi>(
     }
 }
 
-/// OD-3 (owner, 2026-11-13, 2026-11-14: "don't stop the daemon, stop new
-/// invocations against the old daemon with an appropriate error message";
-/// OD-61/OD-62, 2026-11-15: no daemon is drained for its version), as a
-/// session's call (its MCP server) meets the serving daemon. It never ends
-/// what a daemon hosts. Of the same stamp, it is used. Otherwise the daemon
-/// is asked what it `accepts` (owner rulings 2026-12-04, O3/O4): one that
-/// agrees to the `offer` the call carries serves it, whatever either stamp
-/// ([`Reconciled::Permitted`]). One that cannot, because the offer names a
-/// NEWER package than it serves, is asked to stop if it hosts nothing (never
-/// `even_if_live`), so the caller starts its own and its call goes there; one
-/// that hosts runs (or refuses the stop for them) refuses the call
-/// ([`SkewError::Mismatch`]). A call below the daemon's floor is refused
-/// whatever the daemon hosts: a newer daemon is never replaced by an older
-/// client's.
+/// A session's call (its MCP server, and any client run as a child of a
+/// session) meets the serving daemon connect-only (owner, 2026-12-03; OD-61,
+/// OD-62: no daemon is drained or replaced for its version). It never ends or
+/// replaces one, idle or busy. Of the same stamp, it is used. Otherwise the
+/// daemon is asked what it `accepts` (owner rulings 2026-12-04, O3/O4): one
+/// that agrees to the `offer` the call carries serves it, whatever either
+/// stamp ([`Reconciled::Permitted`]). Any other refuses the call
+/// ([`SkewError::Mismatch`], exit 48), naming both stamps.
 pub async fn reconcile_session<A: DaemonApi>(
     api: &A,
     own: &str,
@@ -125,21 +120,14 @@ pub async fn reconcile_session<A: DaemonApi>(
         name: "daemon".to_string(),
     };
     let found = api.get_daemon(request).await.map_err(SkewError::Call)?;
-    let Err(refused) = daemon_api_contract::negotiate(&found.accepts, Some(&offer.text())) else {
-        return Ok(Reconciled::Permitted);
-    };
-    if refused
-        .refusal
-        .to_msg::<daemon_proto::v1::ClientRevisionNewer>()
-        .is_err()
-    {
-        return Err(SkewError::Mismatch {
+    match daemon_api_contract::negotiate(&found.accepts, Some(&offer.text())) {
+        Ok(_) => Ok(Reconciled::Permitted),
+        Err(_) => Err(SkewError::Mismatch {
             own: own.to_string(),
             daemon: daemon.to_string(),
             harps: Vec::new(),
-        });
+        }),
     }
-    stop_if_idle(api, own, daemon, found).await
 }
 
 impl fmt::Display for SkewError {

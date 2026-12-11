@@ -720,6 +720,13 @@ fn started(
     ),
     Failure,
 > {
+    // The one gate of every verb that starts a daemon (`ensure`, `start`,
+    // `resolve`): a client run in a session never starts one.
+    if ctxloom_compose::daemon::in_session(env) {
+        return Err(Failure::of(LibError::ChildDaemonStartRefused {
+            variable: run_ports::SESSION_VARIABLE.to_string(),
+        }));
+    }
     let files = files_of(wiring);
     reconciled(
         &files,

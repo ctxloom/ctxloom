@@ -628,14 +628,14 @@ fn serving_by(
 /// The user's daemon as a command reaches it (daemon-ports' `Daemons`,
 /// slice 2 step 6): the discovery file's, if it is live (health) and this
 /// home's; else, for a call, one spawned and waited for (S16's bound), a
-/// daemon of another version stopped first when it is idle (M3).
+/// daemon of another version stopped first when it is idle (M3). A child's
+/// reach (`CTXLOOM_SESSION` set, [`Reach::is_child`]) is connect-only: it
+/// spawns, stops and replaces no daemon.
 pub struct Reach<'a> {
     wiring: &'a Wiring,
     stamp: String,
-    /// Whether this reach never ends what a daemon hosts (OD-3: a session's
-    /// MCP server's calls): an idle daemon of an older version is asked to
-    /// stop, a newer one is used, and any other of another stamp refuses the
-    /// call.
+    /// Whether this reach is a session's MCP server's (it calls as an MCP
+    /// client). Whether it is connect-only is [`Reach::is_child`]'s.
     never_stops: bool,
     /// Whether reaching the daemon delivers the home's holds first, once a
     /// process (s4-Q14, H3): every command's but the `daemon` noun's own,
@@ -715,11 +715,10 @@ impl<'a> Reach<'a> {
         self.client(found)
     }
 
-    /// This reach as a session's call makes it (OD-3,
-    /// [`daemon_api_client::reconcile_session`]): a daemon that accepts what
-    /// this binary speaks used as it is, whatever its stamp; an idle one that
-    /// cannot serve a newer revision stopped and replaced by this binary's;
-    /// any other a typed mismatch; and nothing a daemon hosts ended.
+    /// This reach as a session's MCP server makes it
+    /// ([`daemon_api_client::reconcile_session`]): a daemon that accepts what
+    /// this binary speaks used as it is, whatever its stamp; any other a
+    /// typed mismatch; and no daemon stopped or replaced.
     pub fn never_stopping(self) -> Reach<'a> {
         Reach {
             never_stops: true,
@@ -728,14 +727,11 @@ impl<'a> Reach<'a> {
     }
 
     /// Whether this reach is a child's: a session's MCP server, or any
-    /// client run with `CTXLOOM_SESSION` set.
+    /// client run with `CTXLOOM_SESSION` set (owner, 2026-12-03). It is
+    /// connect-only: it never spawns a daemon and never stops or replaces
+    /// one for its version.
     fn is_child(&self) -> bool {
-        self.never_stops
-            || self
-                .wiring
-                .env()
-                .non_empty(run_ports::SESSION_VARIABLE)
-                .is_some()
+        self.never_stops || in_session(self.wiring.env())
     }
 
     /// Whether reaching the daemon delivers the home's holds first
@@ -744,6 +740,21 @@ impl<'a> Reach<'a> {
     /// home a container child mounts read-only.
     fn flushes_on_the_way_in(&self) -> bool {
         self.flushes && !self.is_child()
+    }
+
+    /// Whether a daemon serves by the time a child's wait for its supervisor's
+    /// restart is over ([`await_restart`], under the wiring's total).
+    fn restarted(&self, files: &DaemonFiles) -> bool {
+        await_restart(
+            Patience::standard(self.wiring.daemon_wait()),
+            || {
+                files
+                    .discovery()
+                    .map_or(Health::Down, |found| callable_health(&found))
+            },
+            std::thread::sleep,
+            say_waiting,
+        )
     }
 
     /// The daemon log's path as a person reads it: under `~` when it is
@@ -758,6 +769,14 @@ impl<'a> Reach<'a> {
             None => log.display().to_string(),
         }
     }
+}
+
+/// Whether `env` is a session's child's (`CTXLOOM_SESSION` set): a hook, an
+/// MCP server or any client run inside a session. Such a client only
+/// connects to the daemon (owner, 2026-12-03, 2026-12-05): every path that
+/// would start or replace one asks this first.
+pub fn in_session(env: &EnvSnapshot) -> bool {
+    env.non_empty(run_ports::SESSION_VARIABLE).is_some()
 }
 
 /// `below`, a path relative to the home, as a person reads it under `~`:
@@ -796,13 +815,22 @@ impl Daemons for Reach<'_> {
 
     async fn reach(&self) -> Result<daemon_client::DaemonClient, Unreached> {
         let files = files_of(self.wiring);
+        // A child starts no daemon, so one it does not find it waits for: its
+        // supervisor restarts a daemon that was lost, within the total
+        // ([`Wiring::daemon_wait`]; a child's default is fifteen minutes).
+        // This wait is the only bound between a tool's call and a restart:
+        // the per-call limit ([`CALL_WAIT`]) starts once a daemon is reached.
+        if self.is_child() && !self.restarted(&files) {
+            return Err(declined(LibError::ChildDaemonUnreachable {
+                variable: run_ports::SESSION_VARIABLE.to_string(),
+            }));
+        }
         if let Some(found) = serving_here(self.wiring, &files).map_err(declined)? {
             // Its answers' warnings heard (OD-55).
             let api = self.client(&found);
-            // OD-3: a session's call is served by a daemon that accepts what
-            // it offers, stops an idle one that cannot, and is refused by
-            // any other.
-            let reconciled = if self.never_stops {
+            // A child's call is served by a daemon that accepts what it
+            // offers and refused by any other: it never stops one.
+            let reconciled = if self.is_child() {
                 daemon_api_client::reconcile_session(
                     &api,
                     &self.stamp,
@@ -826,6 +854,13 @@ impl Daemons for Reach<'_> {
                 Err(daemon_api_client::SkewError::Call(_)) => {}
                 Err(busy) => return Err(declined(busy)),
             }
+        }
+        // The one gate: a child (CTXLOOM_SESSION set) only connects. It
+        // spawns nothing, so no installer's daemon swap is raced.
+        if self.is_child() {
+            return Err(declined(LibError::ChildDaemonUnreachable {
+                variable: run_ports::SESSION_VARIABLE.to_string(),
+            }));
         }
         let died = ensure(self.wiring, self.wiring.env());
         match serving_here(self.wiring, &files).map_err(declined)? {
@@ -1400,12 +1435,16 @@ pub fn live_patiently(
 /// The daemon a HOOK delivers to (S16, slice 4 §3.8 (ii)): the live one of
 /// this home its discovery file names, else one spawned and waited for, at
 /// most `wait`; none when none serves this home within it (none could be
-/// started, or the one serving serves another home).
+/// started, or the one serving serves another home). A hook run in a session
+/// ([`in_session`]) never spawns: it is handed none, and holds its facts.
 pub fn hook_daemon(env: &Arc<EnvSnapshot>, wait: Duration) -> Option<run_ports::Discovery> {
     let wiring = Wiring::new(Arc::clone(env)).ok()?;
     let files = files_of(&wiring);
     if let Some(found) = serving(&wiring, &files).ok()? {
         return Some(found);
+    }
+    if in_session(env) {
+        return None;
     }
     let _ = ensure_within(&wiring, env, wait);
     serving(&wiring, &files).ok().flatten()
@@ -1496,7 +1535,9 @@ pub fn refuse_real_home(_: &EnvSnapshot, _: &Path) -> Result<(), LibError> {
 /// The variable that sets the most a client waits for the daemon, in whole
 /// seconds above zero, read from the environment the wiring carries. Unset
 /// or empty, a command waits [`daemon_api_client::backoff::DEFAULT_WAIT`]
-/// (five minutes). The delays between its looks and when it says what it
+/// (five minutes), and a client run in a session ([`in_session`]), which
+/// waits for the daemon's supervisor rather than starting one,
+/// [`daemon_api_client::backoff::CHILD_DEFAULT_WAIT`] (fifteen). The delays between its looks and when it says what it
 /// waits for are computed from it ([`daemon_api_client::Backoff::for_deadline`]).
 pub const WAIT_VARIABLE: &str = "CTXLOOM_DAEMON_WAIT";
 
@@ -1505,7 +1546,10 @@ pub const WAIT_VARIABLE: &str = "CTXLOOM_DAEMON_WAIT";
 /// [`LibError::DaemonWaitInvalid`].
 pub fn wait_of(env: &EnvSnapshot) -> Result<Duration, LibError> {
     let Some(value) = env.non_empty(WAIT_VARIABLE) else {
-        return Ok(daemon_api_client::backoff::DEFAULT_WAIT);
+        return Ok(match in_session(env) {
+            true => daemon_api_client::backoff::CHILD_DEFAULT_WAIT,
+            false => daemon_api_client::backoff::DEFAULT_WAIT,
+        });
     };
     let text = value.to_string_lossy();
     match text.parse::<u64>() {
@@ -2030,6 +2074,32 @@ fn wait_for_daemon(
         }
         pause(backoff.next_delay().min(deadline - now));
     }
+}
+
+/// Whether a daemon serves within `patience`: a connect-only client's wait
+/// for the daemon's supervisor to restart a daemon it lost or never met. It
+/// only looks (`probe`), pausing between looks as the backoff says
+/// (`pause`), and says once (`note`) what it waits for; it starts nothing,
+/// so the wait has no spawn to watch and no lock holder to replace.
+fn await_restart(
+    patience: Patience,
+    probe: impl FnMut() -> Health,
+    pause: impl FnMut(Duration),
+    note: impl FnMut(Phase),
+) -> bool {
+    let waited = wait_for_daemon(
+        (patience, true),
+        probe,
+        || None,
+        || Holder::Stays,
+        |status| Died {
+            status,
+            tail: String::new(),
+        },
+        pause,
+        note,
+    );
+    waited == Waited::Serving
 }
 
 /// How a daemon a client spawned died before it served: its exit status,

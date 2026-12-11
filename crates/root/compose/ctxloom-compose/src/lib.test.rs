@@ -8,6 +8,7 @@ use super::{run_id, session_name};
 
 const SESSION: &str = "0197a5c0-1b6e-7a41-8c3d-5e2f4a9b7d10";
 
+/// A minted session name is two adjectives and a noun drawn from the harp word lists.
 #[test]
 fn test_a_session_name_is_two_adjectives_and_a_noun() {
     for _ in 0..20 {
@@ -19,6 +20,7 @@ fn test_a_session_name_is_two_adjectives_and_a_noun() {
     }
 }
 
+/// A run id is a deterministic UUID v5 of the session and incarnation, so the same pair always names the same run and a new incarnation a new one.
 #[test]
 fn test_a_run_id_is_uuid_v5_of_the_session_and_the_incarnation() {
     let id = run_id(SESSION, 1).unwrap();
@@ -27,6 +29,7 @@ fn test_a_run_id_is_uuid_v5_of_the_session_and_the_incarnation() {
     assert_ne!(run_id(SESSION, 2).unwrap(), id);
 }
 
+/// A session id that is no UUID cannot name a run and is refused.
 #[test]
 fn test_a_session_that_is_no_uuid_has_no_run() {
     assert!(run_id("jolly-mute-magma", 1).is_err());
@@ -56,9 +59,7 @@ use crate::fixtures::{
 
 pub use crate::fixtures::{enclosing_session, host_snapshot, without_enclosing_session, ENV_LOCK};
 
-// Run inside a ctxloom session (an agent's shell running `just test`), a test
-// starts from none of its variables: not its home, nor its listener, which a
-// hook under test would deliver to.
+/// Run inside a ctxloom session, a test starts without that session's variables (home, listener, bearer, engine config dirs), so a hook under test cannot deliver to the real daemon.
 #[test]
 fn test_a_test_starts_from_none_of_an_enclosing_session_s_variables() {
     let caller = EnvSnapshot::of([
@@ -79,10 +80,7 @@ fn test_a_test_starts_from_none_of_an_enclosing_session_s_variables() {
     assert_eq!(names, ["PATH", "LANG", "HOME"]);
 }
 
-// The host snapshot a test starts from reaches no real home: the
-// guard's CTXLOOM_DATA_DIR is dropped with the rest of the enclosing session's, so
-// the wiring would fall back to `<HOME>/.ctxloom`; HOME is the null device,
-// never the account's (the passwd entry's, not HOME, names the real one).
+/// The host snapshot a test starts from reaches no real home: CTXLOOM_DATA_DIR is dropped and HOME is the unwritable null device, never the account's.
 #[test]
 fn test_the_host_snapshot_resolves_no_home_under_the_real_one() {
     let snapshot = host_snapshot();
@@ -117,13 +115,7 @@ const GUARDED_HOMES: [&str; 8] = [
     "XDG_CACHE_HOME",
 ];
 
-// OD-34: the wiring's fixtures once started from the process's environment
-// with CTXLOOM_DATA_DIR in it (it outranks HOME), so a test run from the owner's
-// shell registered 85 temporary projects in the owner's real ctxloom home.
-// The run itself holds no such home now: nextest's setup script
-// `guard-homes` names each of these variables as a FILE, under which nothing
-// can be created, so a test that reads one from the process and writes under
-// it fails instead of writing into the caller's. Read only, never written.
+/// The test run inherits no home or state variable that names a writable path; the nextest setup names each as a file, so a test that wrote under one fails instead of writing into the caller's real ctxloom home.
 #[test]
 fn test_the_run_inherits_no_home_a_test_could_write_into() {
     let process = {
@@ -245,6 +237,7 @@ fn wired_library() -> Result<library_application::Library, LibError> {
     crate::library_build::build(&from_process()?)
 }
 
+/// With no override, ctxloom's home is `.ctxloom` under the user's home variable.
 #[test]
 fn test_the_home_is_the_home_variable_as_given() {
     let env = Env::new("home");
@@ -252,8 +245,7 @@ fn test_the_home_is_the_home_variable_as_given() {
     assert_eq!(wiring.home(), env.home().join(".ctxloom"));
 }
 
-// Owner ruling 2026-11-08: an interactive engine's hook processes run without
-// HOME, and find the home through CTXLOOM_DATA_DIR.
+/// An interactive engine's hook processes run without HOME, so with HOME unset the home comes from CTXLOOM_DATA_DIR.
 #[test]
 fn test_without_home_the_home_is_the_ctxloom_home_variable() {
     let mut env = Env::new("ctxloomhome");
@@ -264,9 +256,7 @@ fn test_without_home_the_home_is_the_ctxloom_home_variable() {
     assert_eq!(wiring.home(), env.dir.join("elsewhere"));
 }
 
-// An engine's HOME is not ctxloom's home (opencode's and a container's is the
-// session's directory); ctxloom's own home is CTXLOOM_DATA_DIR, which the run
-// names, and it wins.
+/// CTXLOOM_DATA_DIR outranks HOME, since an engine's HOME is its session directory, not ctxloom's home.
 #[test]
 fn test_the_ctxloom_home_variable_wins_over_home() {
     let mut env = Env::new("ctxloomwins");
@@ -282,8 +272,7 @@ fn dir_mode(path: &std::path::Path) -> Option<u32> {
     meta.mode.map(|mode| mode.bits() & 0o777)
 }
 
-// The home holds the store, the keys and every session: it is the user's
-// alone, whoever made it and whatever mode it was made with.
+/// Opening a wiring narrows a home made wider than 0700, since it holds the store, keys and every session and is the user's alone.
 #[test]
 fn test_opening_a_wiring_holds_a_wider_home_to_0700() {
     let mut world = crate::fixtures::World::new("widehome");
@@ -300,9 +289,7 @@ fn test_opening_a_wiring_holds_a_wider_home_to_0700() {
     }
 }
 
-// Opening a wiring is a read: it makes nothing, so a read-only command (the
-// HUD hook) leaves the home as it was and a process started with a HOME
-// that is not its own leaves no `.ctxloom` there.
+/// Opening a wiring is a read and creates no home, so a read-only command leaves nothing behind, even under a HOME that is not the process's own.
 #[test]
 fn test_opening_a_wiring_creates_no_home() {
     let mut world = crate::fixtures::World::new("missinghome");
@@ -313,7 +300,7 @@ fn test_opening_a_wiring_creates_no_home() {
     assert!(!crate::fixtures::exists(home.parent().unwrap()));
 }
 
-// An empty CTXLOOM_DATA_DIR names nothing: HOME is the home.
+/// An empty CTXLOOM_DATA_DIR names nothing, so the home falls back to HOME.
 #[test]
 fn test_an_empty_ctxloom_home_falls_back_to_home() {
     let mut env = Env::new("emptyfallsback");
@@ -322,6 +309,7 @@ fn test_an_empty_ctxloom_home_falls_back_to_home() {
     assert_eq!(wiring.home(), env.home().join(".ctxloom"));
 }
 
+/// With HOME unset, an empty CTXLOOM_DATA_DIR gives no home and is refused naming the home variable.
 #[test]
 fn test_an_empty_ctxloom_home_is_none() {
     let mut env = Env::new("emptyctxloomhome");
@@ -331,6 +319,7 @@ fn test_an_empty_ctxloom_home_is_none() {
     assert_eq!(from_process().err(), Some(LibError::NoHome { variable }));
 }
 
+/// With no usable home, whether the variable is unset or empty, the wiring is refused naming the variable.
 #[test]
 fn test_no_home_is_refused_naming_the_variable_whether_unset_or_empty() {
     let mut env = Env::new("nohome");
@@ -346,6 +335,7 @@ fn test_no_home_is_refused_naming_the_variable_whether_unset_or_empty() {
     assert_eq!(from_process().err(), Some(LibError::NoHome { variable }));
 }
 
+/// A home that is not valid UTF-8 is used byte for byte rather than rejected.
 #[test]
 fn test_a_home_that_is_not_utf_8_is_taken_as_it_is() {
     let mut env = Env::new("homebytes");
@@ -355,6 +345,7 @@ fn test_a_home_that_is_not_utf_8_is_taken_as_it_is() {
     assert_eq!(wiring.home(), Path::new(&odd).join(".ctxloom"));
 }
 
+/// A deleted working directory does not stop the wiring from being built; the surroundings then name `.` and only what needs the cwd fails.
 #[test]
 fn test_the_wiring_is_made_though_the_working_directory_is_gone_and_surroundings_say_dot() {
     if !removes_its_cwd() {
@@ -369,6 +360,7 @@ fn test_the_wiring_is_made_though_the_working_directory_is_gone_and_surroundings
     assert_eq!(wiring.surroundings().cwd, Path::new("."));
 }
 
+/// The surroundings are the root variable, the cwd, the home and the temp dir, read once as a snapshot; an empty root variable is passed on as given.
 #[test]
 fn test_the_surroundings_are_the_root_variable_the_cwd_the_home_and_the_temp_dir() {
     let mut env = Env::new("around");
@@ -405,6 +397,7 @@ fn test_the_surroundings_are_the_root_variable_the_cwd_the_home_and_the_temp_dir
     );
 }
 
+/// A CTXLOOM_ROOT that is not valid UTF-8 reads as unset.
 #[test]
 fn test_a_root_variable_that_is_not_utf_8_reads_as_unset() {
     let mut env = Env::new("rootbytes");
@@ -413,6 +406,7 @@ fn test_a_root_variable_that_is_not_utf_8_reads_as_unset() {
     assert_eq!(wiring.surroundings().root_env, None);
 }
 
+/// With no root and no project `.ctxloom` in reach, locating falls back to the home's app dir.
 #[test]
 fn test_locating_with_no_root_and_no_app_dir_is_the_homes() {
     let env = Env::new("locate-home");
@@ -423,6 +417,7 @@ fn test_locating_with_no_root_and_no_app_dir_is_the_homes() {
     assert_eq!(app.ignored_root, None);
 }
 
+/// Locating walks up from the working directory to the nearest `.ctxloom`, which is the project's.
 #[test]
 fn test_locating_walks_up_from_the_cwd_to_the_nearest_app_dir() {
     let env = Env::new("locate-walk");
@@ -435,8 +430,7 @@ fn test_locating_walks_up_from_the_cwd_to_the_nearest_app_dir() {
     assert_eq!(canonical(&app.path), canonical(env.work().join(".ctxloom")));
 }
 
-// The project directory is the one holding the app dir found; with no
-// project it falls back to the home's.
+/// The project directory is the one holding the app dir found, and is the home when there is no project.
 #[test]
 fn test_the_project_dir_holds_the_app_dir_found_and_is_the_home_without_one() {
     let env = Env::new("project-dir");
@@ -449,6 +443,7 @@ fn test_the_project_dir_holds_the_app_dir_found_and_is_the_home_without_one() {
     assert_eq!(canonical(wiring.project_dir()), canonical(env.work()));
 }
 
+/// The upward walk stops at the temp dir, so a `.ctxloom` there is not taken for a project.
 #[test]
 fn test_locating_stops_at_the_temp_dir_the_variable_names() {
     let mut env = Env::new("locate-tmp");
@@ -462,6 +457,7 @@ fn test_locating_stops_at_the_temp_dir_the_variable_names() {
     assert_eq!(app.source, Source::Home);
 }
 
+/// A CTXLOOM_ROOT naming a directory is the project; one that is not a directory is ignored, falls back to the home, and is reported.
 #[test]
 fn test_locating_honours_a_root_that_is_a_directory_and_says_one_that_is_not() {
     let mut env = Env::new("locate-root");
@@ -484,6 +480,7 @@ fn executable(dir: &Path, name: &str, mode: u32) {
     put_mode(dir.join(name), "#!/bin/sh\n", mode);
 }
 
+/// A program is found on the PATH in directory order and only as an executable file; a non-executable earlier match is skipped and a directory is no program.
 #[test]
 fn test_programs_are_found_on_the_path_in_its_order_and_only_if_executable_files() {
     if !runs_scripts() {
@@ -514,6 +511,7 @@ fn test_programs_are_found_on_the_path_in_its_order_and_only_if_executable_files
     assert_eq!(search.find("nosuch"), None);
 }
 
+/// A name containing a separator is that file itself, must be runnable, and the PATH is not searched for it, even when relative.
 #[test]
 fn test_a_name_with_a_separator_is_that_file_and_the_path_is_not_searched() {
     if !runs_scripts() {
@@ -546,9 +544,7 @@ fn test_a_name_with_a_separator_is_that_file_and_the_path_is_not_searched() {
     assert_eq!(search.find("./tool"), None);
 }
 
-// A Windows search finds a command by PATHEXT's extensions (`git` is
-// `git.exe`), each directory in turn, in PATHEXT's order; unix's by the name
-// alone.
+/// A Windows search finds a command by PATHEXT's extensions in order, directory by directory (`git` is `git.exe`); unix searches by the name alone.
 #[test]
 fn test_a_windows_search_finds_a_command_by_its_pathext_extensions() {
     let env = Env::new("pathext");
@@ -582,6 +578,7 @@ fn test_a_windows_search_finds_a_command_by_its_pathext_extensions() {
     drop(env);
 }
 
+/// With no PATH variable the search has no directories, so no program is found.
 #[test]
 fn test_with_no_path_variable_no_program_is_found() {
     let env = Env::new("nopath");
@@ -590,6 +587,7 @@ fn test_with_no_path_variable_no_program_is_found() {
     drop(env);
 }
 
+/// CTXLOOM_PROJECT_ID pins the project, whose registry store is `state.db` under the home (taskloom's; ctxloom's own is `ctxloom.db` beside it).
 #[test]
 fn test_the_project_is_the_one_the_environment_pins_and_its_store_is_state_db_under_the_home() {
     let mut env = Env::new("pinned");
@@ -605,6 +603,7 @@ fn test_the_project_is_the_one_the_environment_pins_and_its_store_is_state_db_un
     );
 }
 
+/// An explicitly named project beats the one the environment pins.
 #[test]
 fn test_an_explicit_project_beats_the_environments() {
     let mut env = Env::new("pinned-arg");
@@ -615,6 +614,7 @@ fn test_an_explicit_project_beats_the_environments() {
     assert_eq!(project.id, "asked");
 }
 
+/// An empty CTXLOOM_PROJECT_ID pins nothing: a read finds no project and a write mints a fresh three-word id.
 #[test]
 fn test_an_empty_project_variable_pins_nothing_and_a_read_finds_no_project() {
     let mut env = Env::new("pinned-empty");
@@ -627,6 +627,7 @@ fn test_an_empty_project_variable_pins_nothing_and_a_read_finds_no_project() {
     assert_eq!(minted.id.split('-').count(), 3, "a minted harp id");
 }
 
+/// A CTXLOOM_PROJECT_ID that is not valid UTF-8 pins nothing.
 #[test]
 fn test_a_project_variable_that_is_not_utf_8_pins_nothing() {
     let mut env = Env::new("pinned-bytes");
@@ -636,6 +637,7 @@ fn test_a_project_variable_that_is_not_utf_8_pins_nothing() {
     assert_eq!(identity.for_read(None).unwrap(), None);
 }
 
+/// CTXLOOM_ROOT sets the work root, and the project is marked inside that root's `.ctxloom`, never at the root or in the working directory.
 #[test]
 fn test_the_root_variable_makes_the_work_root_and_the_project_is_marked_there() {
     let mut env = Env::new("workroot");
@@ -673,6 +675,7 @@ fn two_repositories(env: &Env) -> (PathBuf, PathBuf) {
     (inherited, here)
 }
 
+/// A CTXLOOM_ROOT in another repository than the working directory gives way to the working directory's project, as the notice says, and the inherited root's project is untouched.
 #[test]
 fn test_an_inherited_root_in_another_repository_gives_way_to_the_projects_the_commands_name() {
     let mut env = Env::new("inherited-root");
@@ -697,6 +700,7 @@ fn test_an_inherited_root_in_another_repository_gives_way_to_the_projects_the_co
     );
 }
 
+/// The library sees the whole process environment as it was when wired; only CTXLOOM_DEGRADED=1 degrades it, and an already-wired library does not see later changes.
 #[test]
 fn test_the_libraries_environment_is_the_whole_process_environment_at_the_time_of_wiring() {
     let mut env = Env::new("library-env");
@@ -715,6 +719,7 @@ fn test_the_libraries_environment_is_the_whole_process_environment_at_the_time_o
     }
 }
 
+/// A CTXLOOM_CONFIG__ override in the environment reaches the library's configuration and is gone when unset.
 #[test]
 fn test_a_config_override_in_the_environment_reaches_the_library() {
     let mut env = Env::new("library-override");
@@ -734,12 +739,7 @@ fn test_a_config_override_in_the_environment_reaches_the_library() {
     );
 }
 
-/// The bug the pin documented (the library's environment was read with
-/// `std::env::vars`, which panics on any variable that is not UTF-8, so one
-/// such variable anywhere in the process's environment took the whole program
-/// down when the library was wired), fixed: the library is wired, the variable
-/// is none to it (overrides are text), and every other variable still reaches
-/// it.
+/// A non-UTF-8 variable anywhere in the environment no longer panics the wiring: the library is wired, the variable is none to it, and the other variables still reach it.
 #[test]
 fn test_a_variable_that_is_not_utf_8_does_not_stop_the_library_being_wired() {
     let mut env = Env::new("library-bytes");
@@ -756,6 +756,7 @@ fn test_a_variable_that_is_not_utf_8_does_not_stop_the_library_being_wired() {
     );
 }
 
+/// The compose catalog includes the shared crates' message catalogs (project-dir, duration-text, scheduler and its loop), and the diagnostic samples are non-empty.
 #[test]
 fn test_the_catalog_has_the_shared_project_dir_messages_and_the_samples_carry_its_error() {
     let sources = crate::catalog_sources();
@@ -786,6 +787,7 @@ fn test_the_catalog_has_the_shared_project_dir_messages_and_the_samples_carry_it
     );
 }
 
+/// The container runtime's diagnostic samples are re-exported through this crate, ahead of the isolation ports' own.
 #[test]
 fn test_the_container_runtimes_diagnostic_samples_are_taken_through_this_crate() {
     let through: Vec<String> = crate::container_diagnostic_samples()
@@ -803,11 +805,7 @@ fn test_the_container_runtimes_diagnostic_samples_are_taken_through_this_crate()
         .any(|code| code.starts_with("isolation-ports-")));
 }
 
-// Owner ruling 2026-11-14 (revising 2026-11-13's "only run and init mint"):
-// a command that must NAME its project mints its id at the resolved root;
-// a dry run never mints (`Minting::Never`), so it can never reach the
-// minting branch: in a project nothing has named it is refused and writes
-// nothing.
+/// A command that must name its project mints its id at the resolved root, while a dry run never mints: in an unnamed project it is refused and writes nothing.
 #[test]
 fn test_a_name_needing_read_mints_at_the_root_and_a_dry_run_never_does() {
     use super::Minting;
@@ -832,9 +830,7 @@ fn test_a_name_needing_read_mints_at_the_root_and_a_dry_run_never_does() {
     assert_eq!(read.project_id, named.project_id);
 }
 
-// A `--root` or `CTXLOOM_ROOT` naming a directory with no `.ctxloom` is a
-// project nobody has made: no read names it, registers it or marks it, and a
-// run is refused it; only `init` makes it.
+/// A root with no `.ctxloom` is a project nobody has made: no read names, registers or marks it, and only `init` makes it.
 #[test]
 fn test_a_root_with_no_ctxloom_directory_is_named_and_marked_by_no_read() {
     let mut world = crate::fixtures::world_without_programs("unmade-root");
@@ -851,6 +847,7 @@ fn test_a_root_with_no_ctxloom_directory_is_named_and_marked_by_no_read() {
     assert!(!exists(bare.join(".ctxloom")), "a read made `.ctxloom`");
 }
 
+/// A root holding a `.ctxloom` directory is a made project and a read registers it.
 #[test]
 fn test_a_root_with_a_ctxloom_directory_is_a_made_project() {
     let world = crate::fixtures::world_without_programs("made-root");

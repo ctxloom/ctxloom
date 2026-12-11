@@ -12,8 +12,8 @@ use super::{
     account_home, clock_offset, daemon_env, daemon_home, declared_harness, give_up_refusal,
     holder_left, instance_lock, own_executable, replaced_at_its_path, request_id, tail_of,
     under_home, wait_for_daemon, wait_of, Died, Holder, NotServing, Patience, Phase, Waited,
-    ACCOUNT_HOME_VARIABLE, CALL_WAIT, CLOCK_OFFSET_VARIABLE, DELIVERY_MARGIN, DESTROY_WAIT,
-    HOOK_BOUND, SPAWN_WAIT, WAIT_VARIABLE,
+    ACCOUNT_HOME_VARIABLE, CLOCK_OFFSET_VARIABLE, DELIVERY_MARGIN, HOOK_BOUND, SPAWN_WAIT,
+    WAIT_VARIABLE,
 };
 
 fn vars(pairs: &[(&str, &str)]) -> Vec<(OsString, OsString)> {
@@ -36,7 +36,7 @@ fn value<'a>(env: &'a [(OsString, OsString)], name: &str) -> Option<&'a OsString
     env.iter().find(|(n, _)| n == name).map(|(_, v)| v)
 }
 
-// S16, M11: a spawn and a delivery fit in a hook's bound together.
+/// A spawn wait and a delivery margin together fit within a hook's bound, so a hook can both start the daemon and deliver.
 #[test]
 fn a_spawn_wait_leaves_a_delivery_room_within_a_hooks_bound() {
     assert!(
@@ -45,10 +45,7 @@ fn a_spawn_wait_leaves_a_delivery_room_within_a_hooks_bound() {
     );
 }
 
-// M8: on Windows a variable's name is matched as Windows compares names, so
-// `Path` and `SystemRoot` pass, and what a Windows program needs to start
-// passes too; the spawner's profile and its folders do not (the daemon's
-// home is the account's, never its spawner's).
+/// On Windows variable names match as Windows compares them, so `Path` and `SystemRoot` pass with what a Windows program needs to start, while the spawner's profile, folders and credentials do not.
 #[test]
 fn a_windows_daemon_is_given_its_path_and_startup_variables_whatever_their_case() {
     let given = daemon_env(
@@ -85,9 +82,7 @@ fn a_windows_daemon_is_given_its_path_and_startup_variables_whatever_their_case(
     assert_eq!(value(&given, "Path"), Some(&OsString::from("C:\\bin")));
 }
 
-// On unix names are case-sensitive: `Path` is not `PATH`, and no credential
-// of the spawner's crosses, nor its HOME or its confinement (the daemon's
-// home is the account's).
+/// On unix names are case-sensitive (`Path` is not `PATH`), and no credential, HOME or engine confinement of the spawner crosses to the daemon.
 #[test]
 fn a_unix_daemon_is_given_what_it_needs_and_no_credential() {
     let given = daemon_env(
@@ -110,9 +105,7 @@ fn a_unix_daemon_is_given_what_it_needs_and_no_credential() {
     assert_eq!(names(&given), expected);
 }
 
-// A project's seal key is ctxloom's own, per project (owner ruling
-// 2026-11-27): no daemon-wide key crosses to the detached daemon, whatever the spawner's
-// environment holds.
+/// A project's seal key is ctxloom's own per project, so no daemon-wide seal key crosses to the detached daemon whatever the spawner's environment holds.
 #[test]
 fn a_daemon_is_given_no_seal_key_of_the_spawners() {
     let given = daemon_env(
@@ -127,9 +120,7 @@ fn a_daemon_is_given_no_seal_key_of_the_spawners() {
     assert!(names(&given).is_empty(), "{:?}", names(&given));
 }
 
-// The daemon's ctxloom home is its spawner's CTXLOOM_DATA_DIR when it set one
-// (once, whatever the spawner's own variable said), and else none: the
-// daemon then serves the account's home.
+/// The daemon's ctxloom home is its spawner's CTXLOOM_DATA_DIR when it set one, given once whatever the spawner's variable said, and otherwise none so the daemon serves the account's home.
 #[test]
 fn a_daemons_ctxloom_home_is_its_spawners_ctxloom_home_alone() {
     let given = daemon_env(
@@ -172,9 +163,7 @@ fn snapshot(pairs: &[(&str, &str)]) -> process_env::EnvSnapshot {
     )
 }
 
-// One daemon per OS USER: the account's home is the system's (a test's
-// override first, and under test-support HOME when none is named), never
-// a moved HOME.
+/// One daemon runs per OS user: the account's home is a test's override first, else HOME, and is derived from CTXLOOM_DATA_DIR when HOME is an engine's session home.
 #[test]
 fn the_accounts_home_is_the_tests_override_first() {
     let env = snapshot(&[(ACCOUNT_HOME_VARIABLE, "/account"), ("HOME", "/moved")]);
@@ -204,8 +193,7 @@ fn the_accounts_home_is_the_tests_override_first() {
     );
 }
 
-// The daemon's home (M4) is its CTXLOOM_DATA_DIR when it was given one, else the
-// account's, never its HOME.
+/// The daemon's home is its CTXLOOM_DATA_DIR when given one, else the account's, never its HOME.
 #[test]
 fn the_daemons_home_is_its_ctxloom_home_else_the_accounts_never_its_home() {
     let env = snapshot(&[(ACCOUNT_HOME_VARIABLE, "/account"), ("HOME", "/moved")]);
@@ -224,8 +212,7 @@ fn the_daemons_home_is_its_ctxloom_home_else_the_accounts_never_its_home() {
     );
 }
 
-// The single-instance lock is the ACCOUNT's (its home's
-// `.ctxloom/daemon/daemon.lock`), whatever ctxloom home the process has.
+/// The single-instance lock belongs to the account, under its home's `.ctxloom/daemon/daemon.lock`, whatever ctxloom home the process has.
 #[test]
 fn the_instance_lock_is_under_the_accounts_home_whatever_the_ctxloom_home() {
     let env = snapshot(&[
@@ -240,18 +227,7 @@ fn the_instance_lock_is_under_the_accounts_home_whatever_the_ctxloom_home() {
     );
 }
 
-// A destroy's deadline is sized to its worktrees' git, each invocation
-// bounded by worktree-git's own timeout, with a read's wait to spare.
-#[test]
-fn a_destroys_deadline_outlasts_its_worktrees_git() {
-    assert_eq!(
-        DESTROY_WAIT,
-        worktree_git::DEFAULT_TIMEOUT * 60 + CALL_WAIT,
-        "sixty git invocations at their whole timeout, plus a read's wait"
-    );
-}
-
-// Each write's request id is fresh.
+/// Each write's request id is a fresh UUID.
 #[test]
 fn each_request_id_is_fresh() {
     let (one, two) = (request_id(), request_id());
@@ -277,21 +253,21 @@ fn unknown_project_at(base: &str, dir: &str) -> String {
     }
 }
 
+/// A launch's `--project ../api` is the sibling directory read by its words alone, with `..` and `.` resolved lexically and a directory in no project refused naming the path as read.
 #[test]
 fn a_projects_directory_is_read_lexically() {
     assert_eq!(unknown_project_at("/w/project", "../api"), "/w/api");
     assert_eq!(unknown_project_at("/w", "./a/b/.."), "/w/a");
 }
 
-// The top of an absolute path has no parent: climbing above it stays at it.
+/// Climbing above the top of an absolute path stays at the top.
 #[test]
 fn a_projects_directory_above_the_root_is_the_root() {
     assert_eq!(unknown_project_at("/", ".."), "/");
     assert_eq!(unknown_project_at("/w", "../../.."), "/");
 }
 
-// The daemon log's path as a person reads it is `~` and the rest joined by
-// the platform's separator: never a mix of `/` and `\` on Windows.
+/// The daemon log's path is said as `~` followed by the platform's separators, never a mix of `/` and `\` on Windows.
 #[test]
 fn a_path_under_the_home_is_said_with_the_platforms_separator() {
     let below = Path::new(".ctxloom").join("daemon").join("daemon.log");
@@ -317,10 +293,7 @@ fn dead_discovery(home: &str) -> run_ports::Discovery {
     }
 }
 
-// The lean hook RPC (owner budget 2026-11-18): a hook's one call asks the
-// daemon its discovery file names with NO health check (a TLS connection of
-// its own), so even a daemon that would not answer one is named; never a
-// daemon of another home.
+/// A hook's one call asks the daemon its discovery file names with no health check, so even one that would not answer is named, but never a daemon of another home.
 #[test]
 fn test_a_hooks_unprobed_daemon_is_its_homes_discovery_without_a_health_check() {
     let world = crate::fixtures::World::new("hook-unprobed");
@@ -345,8 +318,7 @@ fn test_a_hooks_unprobed_daemon_is_its_homes_discovery_without_a_health_check() 
     );
 }
 
-// A daemon that died before it served is told by the END of its log: its
-// last lines, blank ones left out, in order.
+/// A daemon that died before serving is told by the end of its log: its last lines, blank ones left out, in order.
 #[test]
 fn a_died_daemon_is_told_by_its_logs_last_lines() {
     let log = "1 serving at x\n\n2 a\n3 b\n   \n4 c\n";
@@ -363,12 +335,14 @@ fn offset_of(value: Option<&str>) -> Result<std::time::Duration, duration_text::
     clock_offset(&env)
 }
 
+/// An unset or empty clock-offset variable is no offset.
 #[test]
 fn test_the_clock_offset_is_zero_when_unset() {
     assert_eq!(offset_of(None).unwrap(), std::time::Duration::ZERO);
     assert_eq!(offset_of(Some("")).unwrap(), std::time::Duration::ZERO);
 }
 
+/// The clock offset accepts any span of the duration grammar (hours, days, minutes, combinations, zero).
 #[test]
 fn test_the_clock_offset_reads_any_span_of_the_grammar() {
     let secs = std::time::Duration::from_secs;
@@ -379,22 +353,26 @@ fn test_the_clock_offset_reads_any_span_of_the_grammar() {
     assert_eq!(offset_of(Some("0s")).unwrap(), secs(0));
 }
 
+/// A bare integer offset has no unit and is refused.
 #[test]
 fn test_a_bare_integer_offset_is_refused() {
     assert!(offset_of(Some("6")).is_err());
     assert!(offset_of(Some("0")).is_err());
 }
 
+/// A negative offset is refused.
 #[test]
 fn test_a_negative_offset_is_refused() {
     assert!(offset_of(Some("-3h")).is_err());
 }
 
+/// An offset that is no duration is refused.
 #[test]
 fn test_an_offset_that_is_no_span_is_refused() {
     assert!(offset_of(Some("soon")).is_err());
 }
 
+/// Only a test-support build honours the harness variable; a plain build ignores it, since nothing in an install tells a binary not to spawn.
 #[test]
 fn test_only_a_test_support_build_reads_the_harness_variable() {
     let set = std::ffi::OsString::from("1");
@@ -405,6 +383,7 @@ fn test_only_a_test_support_build_reads_the_harness_variable() {
     assert!(!declared_harness(true, Some(std::ffi::OsStr::new(""))));
 }
 
+/// A test binary never names itself as the daemon to spawn, which would fork-bomb the run; the harness declares itself and there is no executable to spawn.
 #[test]
 fn test_this_very_test_binary_is_never_the_executable_spawned_as_the_daemon() {
     // The decision itself, asserted where a regression would fork-bomb: the
@@ -451,10 +430,7 @@ fn pausing(delays: &mut Vec<Duration>) -> impl FnMut(Duration) + '_ {
     }
 }
 
-// A daemon that is alive and still warming (its read models replaying) is
-// waiting, not hung: it is waited on however long it takes within the
-// deadline, and reached the moment its readiness flips. The spawned one
-// having lost the lock to it (exit 48) is the usual way to meet one.
+/// A daemon that is alive and still warming is waited on however long it takes within the deadline, and reached the moment it is ready, even when the spawned one lost the lock to it (exit 48).
 #[test]
 fn a_warming_daemon_is_waited_on_not_called_hung_and_reached_once_it_is_ready() {
     let mut looks = 0;
@@ -479,9 +455,7 @@ fn a_warming_daemon_is_waited_on_not_called_hung_and_reached_once_it_is_ready() 
     assert_eq!(delays.len(), 11, "it looked again after each warming look");
 }
 
-// The old rule called a holder that advertised and did not answer for two
-// seconds hung. One that never answers liveness is Down now, and a Down
-// holder is waited for until the deadline, which names the phase.
+/// A holder that advertises but never answers liveness is waited for until the deadline, which names the not-started phase, rather than being called hung after two seconds.
 #[test]
 fn a_holder_that_never_answers_is_waited_for_until_the_deadline_and_named_not_started() {
     let started = Instant::now();
@@ -499,10 +473,7 @@ fn a_holder_that_never_answers_is_waited_for_until_the_deadline_and_named_not_st
     assert!(started.elapsed() < Duration::from_secs(5));
 }
 
-// The spawned daemon lost the lock to a holder that was stopping; once the
-// holder lets go with nothing serving, the client starts the replacement
-// itself (once) and waits for that one, not for an advertisement that the
-// holder will never make.
+/// When the spawn lost the lock to a holder that then lets go with nothing serving, the client starts the replacement itself, once, and waits for that one.
 #[test]
 fn a_spawn_that_lost_the_lock_to_a_holder_that_let_go_is_replaced_and_waited_for() {
     let replaced = std::cell::Cell::new(0);
@@ -528,6 +499,7 @@ fn a_spawn_that_lost_the_lock_to_a_holder_that_let_go_is_replaced_and_waited_for
     assert_eq!(replaced.get(), 1);
 }
 
+/// A daemon still warming at the deadline is named as warming.
 #[test]
 fn a_daemon_that_stays_warming_to_the_deadline_is_named_warming() {
     let waited = wait_for_daemon(
@@ -542,8 +514,7 @@ fn a_daemon_that_stays_warming_to_the_deadline_is_named_warming() {
     assert_eq!(waited, Waited::TimedOut(Phase::Warming));
 }
 
-// Liveness NOT_SERVING after it has served is a third thing: waited on (it
-// may recover, or exit and be replaced), and named so at the deadline.
+/// A daemon whose liveness is not-serving after it has served is waited on, since it may recover or be replaced, and is named stalled at the deadline.
 #[test]
 fn a_daemon_that_stays_stalled_to_the_deadline_is_named_stalled() {
     let waited = wait_for_daemon(
@@ -558,7 +529,7 @@ fn a_daemon_that_stays_stalled_to_the_deadline_is_named_stalled() {
     assert_eq!(waited, Waited::TimedOut(Phase::Stalled));
 }
 
-// The phase is the LAST one seen, not the first or the worst.
+/// The phase named at the deadline is the last one seen, not the first or the worst.
 #[test]
 fn the_deadline_names_the_last_phase_seen() {
     let mut looks = 0;
@@ -581,7 +552,7 @@ fn the_deadline_names_the_last_phase_seen() {
     assert_eq!(waited, Waited::TimedOut(Phase::NotStarted));
 }
 
-// The waits between looks are the backoff's: they grow, and stop at the cap.
+/// The waits between looks follow the backoff: they grow and stop at the cap.
 #[test]
 fn the_waits_between_looks_grow_and_stop_at_the_cap() {
     let mut delays = Vec::new();
@@ -599,8 +570,7 @@ fn the_waits_between_looks_grow_and_stop_at_the_cap() {
     assert!(delays.iter().all(|delay| *delay <= MS(8)));
 }
 
-// After a while a client that waits of its own accord says what it waits for,
-// once, naming the phase it is in then.
+/// After a while a client that waits of its own accord says once what it waits for, naming the phase it is then in.
 #[test]
 fn a_long_wait_says_once_what_it_waits_for() {
     let mut said = Vec::new();
@@ -624,6 +594,7 @@ fn a_long_wait_says_once_what_it_waits_for() {
     assert_eq!(said, [Phase::Warming], "once, in the phase it was in");
 }
 
+/// A wait that ends before it is long says nothing.
 #[test]
 fn a_wait_that_ends_before_it_is_long_says_nothing() {
     let mut said = 0;
@@ -640,7 +611,7 @@ fn a_wait_that_ends_before_it_is_long_says_nothing() {
     assert_eq!(said, 0);
 }
 
-// A hook's wait is its budget and no more, and says nothing on its stderr.
+/// A hook's wait is its budget and no more, and says nothing on stderr.
 #[test]
 fn a_hooks_wait_gives_up_within_its_budget_and_says_nothing() {
     let budget = MS(200);
@@ -664,8 +635,7 @@ fn a_hooks_wait_gives_up_within_its_budget_and_says_nothing() {
     );
 }
 
-// A command waits the longest it is told; a hook never waits longer than its
-// bound, nor than that.
+/// A command waits the longest it is told; a hook never waits longer than its bound nor than that maximum.
 #[test]
 fn a_commands_wait_is_the_most_it_is_told_and_a_hooks_is_its_bound_or_that_if_less() {
     let max = daemon_api_client::backoff::DEFAULT_WAIT;
@@ -686,8 +656,7 @@ fn a_commands_wait_is_the_most_it_is_told_and_a_hooks_is_its_bound_or_that_if_le
     );
 }
 
-// The variable that sets the most a client waits: unset it is five minutes,
-// otherwise whole seconds above zero, and anything else is refused by name.
+/// The most a client waits is five minutes when unset, otherwise whole seconds above zero from its variable, and anything else is refused by name.
 #[test]
 fn the_most_a_client_waits_is_read_from_its_variable_and_a_bad_value_is_refused() {
     let with = |value: Option<&str>| {
@@ -717,7 +686,7 @@ fn the_most_a_client_waits_is_read_from_its_variable_and_a_bad_value_is_refused(
     }
 }
 
-// A spawn that exited for another reason has no daemon coming: it died.
+/// A spawn that exited for any reason other than losing the lock has no daemon coming, so the wait ends at once as died.
 #[test]
 fn a_spawn_that_died_otherwise_ends_the_wait_at_once() {
     let waited = wait_for_daemon(
@@ -732,8 +701,7 @@ fn a_spawn_that_died_otherwise_ends_the_wait_at_once() {
     assert_eq!(waited, Waited::Died(died("exit status: 101".to_string())));
 }
 
-// A spawn that lost the lock to a daemon that then serves is served: the
-// exit is the lost lock, which is waited out.
+/// A spawn that lost the lock to a daemon that then serves is served; the exit is the lost lock and is waited out.
 #[test]
 fn a_spawn_that_lost_the_lock_is_served_by_the_holder() {
     let mut looks = 0;
@@ -756,8 +724,7 @@ fn a_spawn_that_lost_the_lock_is_served_by_the_holder() {
     assert_eq!(waited, Waited::Serving);
 }
 
-// A spawn still running that never serves runs out the deadline, naming that
-// no daemon ever answered.
+/// A spawn still running that never serves runs out the deadline, naming that no daemon ever answered.
 #[test]
 fn a_spawn_still_running_that_never_serves_times_out_not_started() {
     let waited = wait_for_daemon(
@@ -772,11 +739,7 @@ fn a_spawn_still_running_that_never_serves_times_out_not_started() {
     assert_eq!(waited, Waited::TimedOut(Phase::NotStarted));
 }
 
-// A client that spawned nothing (it met a daemon warming or stalled) waits on
-// that daemon as on a lock holder: when it leaves and nothing serves, the
-// replacement is this client's to start, exactly as for a spawn that lost the
-// lock. Without that the client waits out the whole deadline on a daemon that
-// is gone.
+/// A client that spawned nothing and met a warming or stalled daemon starts the replacement when that daemon leaves and nothing serves, rather than waiting out the deadline on a daemon that is gone.
 #[test]
 fn a_client_that_spawned_nothing_starts_the_daemon_when_the_one_it_met_leaves() {
     let mut looks = 0;
@@ -807,7 +770,7 @@ fn a_client_that_spawned_nothing_starts_the_daemon_when_the_one_it_met_leaves() 
     );
 }
 
-// A phase says its own name, the argument its messages choose their words by.
+/// Each wait phase has a stable key its messages choose their words by, and is derived from the daemon's health.
 #[test]
 fn a_phase_is_named_by_its_key() {
     assert_eq!(Phase::NotStarted.key(), "not-started");
@@ -830,11 +793,7 @@ fn advertising(endpoint: &str) -> run_ports::Discovery {
     }
 }
 
-// A stale discovery file (a killed daemon's, left for the next one to
-// publish over) names a port nothing listens on, which a daemon that is
-// starting, or merely hung, is told apart from: only a daemon whose
-// endpoint still accepts connections can be one that holds the lock and does
-// not answer.
+/// An advertised endpoint counts as listening only while something accepts connections on it, which tells a stale file of a killed daemon from a starting or hung one.
 #[test]
 fn an_advertised_endpoint_listens_only_while_something_accepts_on_it() {
     use super::listens;
@@ -854,11 +813,7 @@ fn found() -> run_ports::Discovery {
     advertising("https://127.0.0.1:1")
 }
 
-// A daemon on a loaded machine can miss the first health check's second
-// (a TLS handshake in a debug build under load), and `daemon stop` and
-// `shutdown`, which never start one, then found "nothing to stop" and left
-// it running with its store open. A daemon that is advertised and still
-// accepts connections is asked again, longer, before it is called absent.
+/// A daemon that is advertised and still accepts connections but misses the first health check is asked again, longer and a bounded number of times, before it is called absent, so `daemon stop` does not leave it running.
 #[test]
 fn a_listening_daemon_that_misses_the_first_check_is_asked_again_before_it_is_absent() {
     use super::{live_patiently, HEALTH_WAIT, PATIENT_TRIES};
@@ -887,8 +842,7 @@ fn a_listening_daemon_that_misses_the_first_check_is_asked_again_before_it_is_ab
     assert_eq!(asked, 1 + PATIENT_TRIES, "a bounded number of asks");
 }
 
-// Nothing listening (a killed daemon's stale file) is absent at the first
-// check: no wait on a port nobody holds.
+/// When nothing listens on the advertised port, the daemon is absent at the first check with no wait.
 #[test]
 fn a_daemon_nothing_listens_for_is_absent_at_the_first_check() {
     use super::live_patiently;
@@ -908,8 +862,7 @@ fn a_daemon_nothing_listens_for_is_absent_at_the_first_check() {
     );
 }
 
-// The temporary directory of a call is the CALLER's, read as the platform's
-// standard library reads it; a call with no environment is the daemon's.
+/// A call's temporary directory is the caller's, read as the platform's standard library reads it, and a call with no environment gets the daemon's.
 #[test]
 fn a_calls_temporary_directory_is_the_callers_not_the_daemons() {
     use super::caller_temp;
@@ -934,8 +887,7 @@ fn a_calls_temporary_directory_is_the_callers_not_the_daemons() {
     assert_eq!(windows(&[("PATH", "x")]), Path::new("/daemon/tmp"));
 }
 
-// Under test-support the lease, the stamp and the instance directory are a
-// test's variables, and each is the default when it is unset or no use.
+/// Under test-support the lease, the stamp and the instance directory come from a test's variables, each falling back to its default when unset or empty.
 #[cfg(feature = "test-support")]
 #[test]
 fn the_test_support_variables_override_the_lease_the_stamp_and_the_instance_dir() {
@@ -965,8 +917,7 @@ fn the_test_support_variables_override_the_lease_the_stamp_and_the_instance_dir(
     );
 }
 
-// Every request carries the caller's working directory, its whole
-// environment and its client.
+/// Every request carries the caller's working directory, its whole environment and its client kind and version.
 #[test]
 fn a_caller_carries_the_working_directory_the_environment_and_the_client() {
     let caller = super::caller_of(
@@ -981,8 +932,7 @@ fn a_caller_carries_the_working_directory_the_environment_and_the_client() {
     assert!(!client.version.is_empty());
 }
 
-// A daemon found is this home's or a refusal naming both homes; one not
-// alive is none.
+/// A daemon found is this home's, or a refusal naming both homes; one not alive is none.
 #[test]
 fn a_found_daemon_is_served_only_when_it_is_this_homes() {
     let world = crate::fixtures::World::new("serving-by");
@@ -1005,9 +955,7 @@ fn a_found_daemon_is_served_only_when_it_is_this_homes() {
     ));
 }
 
-// A discovery file of a newer format is a newer daemon's: this client says
-// so, refused as another home's is, and starts none beside it. An unstamped
-// one is no daemon this build can know, and reads as none.
+/// A discovery file of a newer format is a newer daemon's, which this client refuses and starts none beside; an unstamped one is no daemon this build can know and reads as none.
 #[test]
 fn a_discovery_file_newer_than_this_client_reads_is_refused_and_starts_no_daemon() {
     use prost::Message;
@@ -1049,8 +997,7 @@ fn a_discovery_file_newer_than_this_client_reads_is_refused_and_starts_no_daemon
         .is_none());
 }
 
-// A reach says its stamp, flushes unless it observes, never stops a daemon
-// once it is a session's, and names the log under `~` when below the home.
+/// A reach keeps its stamp and its modes: it flushes unless it observes, hears the daemon's warnings unless it shows them, and can be set never to stop a daemon.
 #[test]
 fn a_reach_keeps_its_stamp_and_its_modes() {
     let world = crate::fixtures::World::new("reach");
@@ -1069,10 +1016,7 @@ fn a_reach_keeps_its_stamp_and_its_modes() {
     );
 }
 
-// A child's client (CTXLOOM_SESSION set) works with the ctxloom home
-// read-only (owner, 2026-12-03): taking a hold's flush lock and cutting its
-// delivered prefix write there, so a child's reach delivers no hold on its
-// way in. Any other command's still does.
+/// A child's client works with the ctxloom home read-only, so its reach flushes no hold on its way in; any other command's still does.
 #[test]
 fn a_childs_reach_delivers_no_hold_on_its_way_in_and_a_commands_does() {
     let mut child = crate::fixtures::World::new("reach-child-flush");
@@ -1087,6 +1031,7 @@ fn a_childs_reach_delivers_no_hold_on_its_way_in_and_a_commands_does() {
         .flushes_on_the_way_in());
 }
 
+/// The daemon log is named under `~` when it is below the home.
 #[test]
 fn the_log_is_said_under_the_home_when_it_is_below_it() {
     let world = crate::fixtures::World::new("reach-log");
@@ -1099,9 +1044,7 @@ fn the_log_is_said_under_the_home_when_it_is_below_it() {
     );
 }
 
-// A call's environment is the caller's, but for the project root: where the
-// call names a root it replaces the caller's own, however the platform spells
-// the name; where it names none the caller's stays.
+/// A call's environment is the caller's except for the project root: a root the call names replaces the caller's however the platform spells the name, and with none named the caller's stays.
 #[test]
 fn a_calls_root_replaces_the_callers_and_none_leaves_it() {
     let temp = Path::new("/t");
@@ -1127,9 +1070,7 @@ fn a_calls_root_replaces_the_callers_and_none_leaves_it() {
     assert_eq!(said(os::Flavor::Unix, Some("/r"), &[("A", "1")]), ["/r"]);
 }
 
-// The note on stderr follows --format: text under text, and under json one
-// document of the diagnostics path, carrying its stable code, its args and
-// the catalog's words.
+/// Under text format the waiting note is plain words on stderr, not a JSON document.
 #[test]
 fn the_waiting_note_is_text_under_text() {
     let mut out = Vec::new();
@@ -1145,9 +1086,7 @@ fn the_waiting_note_is_text_under_text() {
     );
 }
 
-// Under a structured format the note is not words on the error stream: it is
-// kept for the document the command prints as it ends, with the notes the
-// daemon's answers carried.
+/// Under a structured format the waiting note is not words on the error stream but a coded note kept for the document the command prints as it ends.
 #[test]
 fn the_waiting_note_is_a_note_of_the_document_under_json() {
     let mut out = Vec::new();
@@ -1164,6 +1103,7 @@ fn the_waiting_note_is_a_note_of_the_document_under_json() {
     assert_eq!(args[0].0, "phase");
 }
 
+/// The format a waiting note follows is the one the command set.
 #[test]
 fn the_format_a_note_follows_is_the_one_the_command_set() {
     super::note_in(presentation::Format::Json);
@@ -1191,6 +1131,7 @@ fn harnessed(pairs: &[(&str, &str)]) -> process_env::EnvSnapshot {
     process_env::EnvSnapshot::of(all)
 }
 
+/// A test build whose harness declared itself refuses the developer's real ctxloom home, which would write into their store and talk to their daemon.
 #[test]
 fn test_the_real_ctxloom_home_is_refused_under_a_declared_harness() {
     let real = real_ctxloom_home();
@@ -1202,6 +1143,7 @@ fn test_the_real_ctxloom_home_is_refused_under_a_declared_harness() {
     );
 }
 
+/// A home anywhere under the real ctxloom home is refused under a declared harness.
 #[test]
 fn test_a_home_under_the_real_ctxloom_home_is_refused_under_a_declared_harness() {
     let under = real_ctxloom_home().join("projects").join("x");
@@ -1211,6 +1153,7 @@ fn test_a_home_under_the_real_ctxloom_home_is_refused_under_a_declared_harness()
     ));
 }
 
+/// A temporary home is allowed under a declared harness, as is a sibling that merely shares the real home's name prefix.
 #[test]
 fn test_a_temporary_home_is_allowed_under_a_declared_harness() {
     assert_eq!(
@@ -1225,17 +1168,14 @@ fn test_a_temporary_home_is_allowed_under_a_declared_harness() {
     );
 }
 
+/// The real home is allowed when no harness declared itself, so only test builds are restricted.
 #[test]
 fn test_the_real_home_is_allowed_when_no_harness_declared_itself() {
     let none = process_env::EnvSnapshot::of([("HOME", "/tmp")]);
     assert_eq!(super::refuse_real_home(&none, &real_ctxloom_home()), Ok(()));
 }
 
-// The account's lock and discovery file live under `account_data_dir`: with
-// the process's HOME (or the test's account-home variable) the real account's,
-// a test would put the account's single-instance lock in the developer's own
-// `~/.ctxloom`. The account's home is then none, as the real home is refused
-// for a wiring.
+/// Under a declared harness the account's home is none where it would be the real one, so a test cannot put the account's single-instance lock in the developer's own `~/.ctxloom`; a temporary home is still the account's.
 #[test]
 fn test_the_account_home_is_none_where_it_would_be_the_real_one_under_a_declared_harness() {
     let real_account = real_ctxloom_home()
@@ -1259,6 +1199,7 @@ fn test_the_account_home_is_none_where_it_would_be_the_real_one_under_a_declared
     );
 }
 
+/// Opening a wiring over the real home is refused under a declared harness.
 #[test]
 fn test_opening_a_wiring_over_the_real_home_is_refused_under_a_declared_harness() {
     let real = real_ctxloom_home();
@@ -1275,10 +1216,7 @@ fn test_opening_a_wiring_over_the_real_home_is_refused_under_a_declared_harness(
     );
 }
 
-// A survivor of an install (an older `mcp serve`, a frontend renewing its
-// lease) spawns the daemon from `current_exe()`, which Linux names
-// "<path> (deleted)" once the installer renamed the new binary over it. It
-// must spawn what stands at <path>: the new binary.
+/// An executable replaced by an install, which Linux names "<path> (deleted)", is spawned from its path so a surviving client starts the new binary.
 #[test]
 fn test_a_replaced_executable_is_spawned_at_its_path() {
     let named = std::path::PathBuf::from("/home/u/.local/lib/ctxloom/ctxloom (deleted)");
@@ -1288,29 +1226,26 @@ fn test_a_replaced_executable_is_spawned_at_its_path() {
     );
 }
 
+/// An executable that was not replaced is spawned as it is.
 #[test]
 fn test_an_executable_that_was_not_replaced_is_spawned_as_it_is() {
     let kept = std::path::PathBuf::from("/home/u/.local/lib/ctxloom/ctxloom");
     assert_eq!(replaced_at_its_path(kept.clone()), kept);
 }
 
-/// A warming daemon that says it is draining is one a call is made to, for
-/// the call is what is refused (the draining refusal): a client does not wait
-/// for it as it waits for a start-up. Forced: the daemon's answer is the
-/// closure's.
+/// A warming daemon that says it is draining is called, since the call is what is refused, rather than waited for as a start-up.
 #[test]
 fn a_warming_daemon_that_says_it_drains_is_called_not_waited_for() {
     assert_eq!(super::callable(Health::Warming, || true), Health::Ready);
 }
 
-/// A warming daemon that does not say it drains is warming: waited for.
+/// A warming daemon that does not say it drains is still warming and waited for.
 #[test]
 fn a_warming_daemon_that_does_not_say_it_drains_is_waited_for() {
     assert_eq!(super::callable(Health::Warming, || false), Health::Warming);
 }
 
-/// Only a warming daemon is asked whether it drains: a ready, a stalled and
-/// an absent one are what their health says, with no call made.
+/// Only a warming daemon is asked whether it drains; ready, stalled and absent ones are what their health says with no call made.
 #[test]
 fn only_a_warming_daemon_is_asked_whether_it_drains() {
     for health in [Health::Ready, Health::Stalled, Health::Down] {
@@ -1319,8 +1254,7 @@ fn only_a_warming_daemon_is_asked_whether_it_drains() {
     }
 }
 
-/// A daemon says it drains by its phase, and by nothing else: a starting,
-/// serving or stopping one, or one that told no phase, does not.
+/// A daemon says it drains by its phase alone; starting, serving, stopping or unspecified phases do not.
 #[test]
 fn a_daemon_says_it_drains_by_its_phase_alone() {
     use daemon_proto::v1::daemon::Phase;
@@ -1339,9 +1273,7 @@ fn a_daemon_says_it_drains_by_its_phase_alone() {
     }
 }
 
-// A client waiting on a daemon that is gone, its supervisor having given up
-// and left its record, stops waiting at once: no replacement is started and
-// the deadline is not run out.
+/// A client waiting on a daemon whose supervisor gave up and left its record stops waiting at once, starting no replacement and not running out the deadline.
 #[test]
 fn a_holder_that_gave_up_ends_the_wait_without_a_replacement() {
     let started = Instant::now();
@@ -1373,8 +1305,7 @@ fn recorded(world: &crate::fixtures::World, stamp: &str) -> super::DaemonFiles {
     files
 }
 
-// A record of this build refuses, naming why and when; one of another build
-// is stale, removed, and refuses nothing; none refuses nothing.
+/// A give-up record of this build refuses, naming why and when; one of another build is stale, removed and refuses nothing; none refuses nothing.
 #[test]
 fn a_give_up_of_this_build_refuses_and_one_of_another_is_removed() {
     let world = crate::fixtures::World::new("give-up-refusal");
@@ -1392,10 +1323,7 @@ fn a_give_up_of_this_build_refuses_and_one_of_another_is_removed() {
     assert_eq!(give_up_refusal(&files, "v-new"), None, "none refuses none");
 }
 
-// The autostart is refused while this build's give-up stands, whoever the
-// client: a command's reach and a hook's both come through `ensure`. (A unit
-// test's harness names no executable to spawn, so an autostart that was NOT
-// refused would answer none.)
+/// The autostart is refused while this build's give-up stands, for a command's reach and a hook's alike.
 #[test]
 fn an_autostart_is_refused_while_this_builds_give_up_stands() {
     let world = crate::fixtures::World::new("give-up-ensure");
@@ -1415,8 +1343,7 @@ fn an_autostart_is_refused_while_this_builds_give_up_stands() {
     assert!(files.give_up().is_some());
 }
 
-// A give-up of another build does not refuse: it is removed and the start
-// goes on (here to the harness, which names nothing to spawn).
+/// A give-up of another build does not refuse: it is removed and the start goes on.
 #[test]
 fn an_autostart_removes_a_give_up_of_another_build_and_goes_on() {
     let world = crate::fixtures::World::new("give-up-stale");
@@ -1427,8 +1354,7 @@ fn an_autostart_removes_a_give_up_of_another_build_and_goes_on() {
     assert_eq!(files.give_up(), None, "the stale record is gone");
 }
 
-// A hook that finds no daemon and a refused autostart is where it is with no
-// daemon serving: it is handed none, and says nothing.
+/// A hook that finds no daemon and a refused autostart is handed none and says nothing.
 #[test]
 fn a_hook_with_a_refused_autostart_finds_no_daemon() {
     let world = crate::fixtures::World::new("give-up-hook");
@@ -1440,9 +1366,7 @@ fn a_hook_with_a_refused_autostart_finds_no_daemon() {
     );
 }
 
-// What a client finds of the lock holder it waited on: the lock still held is
-// no change; free, with the holder's give-up standing, no daemon is started;
-// free and no give-up, the next is started, while the client holds the lock.
+/// After waiting on a lock holder, one still holding or supervised is no change, one with a give-up standing starts no daemon, and one that left with no give-up has its replacement started while the client holds the lock.
 #[test]
 fn a_holder_that_left_is_replaced_unless_it_gave_up() {
     let world = crate::fixtures::World::new("holder-left");

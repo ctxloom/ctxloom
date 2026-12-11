@@ -35,8 +35,7 @@ fn spec(auth: AuthSetting, session_home: SessionHome, permissions: ChildPermissi
     }
 }
 
-// Every field, every credential source, both homes and both answers to a
-// permission ask survive the wire.
+/// Every child-spec field, every credential source, both homes and both answers to a permission ask survive the runner wire unchanged, so a runner starts the engine as the daemon planned.
 #[test]
 fn a_child_spec_reads_back_as_it_was_sent() {
     let sources = [
@@ -59,9 +58,7 @@ fn a_child_spec_reads_back_as_it_was_sent() {
     }
 }
 
-// A spec that says nothing of a choice reads as the safe one: asks refused,
-// the session's own home, the engine's built-in credential, the default
-// approval timeout.
+/// A spec that says nothing of a choice reads as the safe one: asks refused, the session's own home, the built-in credential and the default approval timeout.
 #[test]
 fn a_child_spec_silent_on_a_choice_reads_as_the_safe_default() {
     let read = child_spec_of(v1::ChildSpec::default());

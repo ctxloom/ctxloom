@@ -8,9 +8,7 @@ use daemon_ports::Daemons;
 
 use crate::hook_library::HookDaemons;
 
-// Its first reach is the discovery file's daemon, unprobed; a second (the
-// first answered unreachable) probes, and a daemon that is not live, with
-// none to be started, is not reached.
+/// A hook's first reach goes to the discovery file's daemon unprobed; a second reach probes, and a daemon that is not live with none to start is not reached.
 #[test]
 fn test_a_hooks_first_reach_trusts_the_discovery_file_and_a_second_probes() {
     let world = crate::fixtures::World::new("hook-trusting");

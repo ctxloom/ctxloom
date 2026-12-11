@@ -23,6 +23,7 @@ fn ask(name: &str, child: &str, rule: &str, state: &str) -> v1::Approval {
     }
 }
 
+/// Listing for a session covers every waiting ask of the session's whole project, with no root filter.
 #[test]
 fn test_project_listing_a_session_is_its_whole_projects_waiting_asks_whatever_their_root() {
     let listing = project_listing("projects/calm-quiet-heron/sessions/amber-swift-owl").unwrap();
@@ -31,11 +32,13 @@ fn test_project_listing_a_session_is_its_whole_projects_waiting_asks_whatever_th
     assert!(listing.waiting);
 }
 
+/// A name that is not a session name yields no listing.
 #[test]
 fn test_project_listing_a_name_that_is_no_session_is_none() {
     assert!(project_listing("amber-swift-owl").is_none());
 }
 
+/// A waiting ask is announced once by name; seeing it again announces nothing.
 #[test]
 fn test_a_waiting_ask_is_told_once_by_its_name() {
     let mut told = AsksTold::default();
@@ -49,6 +52,7 @@ fn test_a_waiting_ask_is_told_once_by_its_name() {
     assert!(told.news(&waiting).is_empty(), "the same ask again");
 }
 
+/// A newly arrived ask is announced, and one that left and reappears in a racing listing is not announced a second time.
 #[test]
 fn test_an_ask_that_arrives_later_is_told_and_one_that_left_is_not_told_again() {
     let mut told = AsksTold::default();
@@ -62,6 +66,7 @@ fn test_an_ask_that_arrives_later_is_told_and_one_that_left_is_not_told_again() 
     assert!(told.news(&[first, second]).is_empty());
 }
 
+/// Only waiting asks are announced; answered, expired, withdrawn or stateless ones never are.
 #[test]
 fn test_an_ask_that_is_not_waiting_is_never_told() {
     let mut told = AsksTold::default();
@@ -72,6 +77,7 @@ fn test_an_ask_that_is_not_waiting_is_never_told() {
     }
 }
 
+/// The waiting count includes only asks in the waiting state.
 #[test]
 fn test_count_waiting_counts_only_the_waiting() {
     let listed = [

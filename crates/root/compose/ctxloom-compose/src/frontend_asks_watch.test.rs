@@ -133,8 +133,7 @@ impl Watch {
     }
 }
 
-// An idle terminal asks the daemon for nothing: one stream is opened, and
-// however long it then says nothing, no second call is made.
+/// An idle terminal asks the daemon for nothing: one stream is opened, and however long it then stays silent no second call is made.
 #[tokio::test(start_paused = true)]
 async fn an_idle_terminal_makes_no_periodic_calls() {
     let daemon = Daemon::default();
@@ -151,8 +150,7 @@ async fn an_idle_terminal_makes_no_periodic_calls() {
     assert_eq!(watch.heard(), vec![Vec::<String>::new()]);
 }
 
-// What the daemon pushes is told at once: the poll that follows the push is
-// the one that hears it, and no time has passed.
+/// What the daemon pushes is told at once, with no polling interval.
 #[tokio::test(start_paused = true)]
 async fn a_new_ask_reaches_the_terminal_without_a_poll() {
     let daemon = Daemon::default();
@@ -172,8 +170,7 @@ async fn a_new_ask_reaches_the_terminal_without_a_poll() {
     assert_eq!(daemon.opens(), 1);
 }
 
-// A stream the daemon ended (it went) is opened again after the backoff, and
-// not before: the next daemon's list is heard.
+/// A stream the daemon ended is reopened after the backoff and not before, and the next daemon's list is heard.
 #[tokio::test(start_paused = true)]
 async fn a_broken_stream_is_opened_again_after_the_backoff_and_not_before() {
     let daemon = Daemon::default();
@@ -191,8 +188,7 @@ async fn a_broken_stream_is_opened_again_after_the_backoff_and_not_before() {
     assert_eq!(watch.heard().len(), 1, "the new daemon's list is heard");
 }
 
-// A daemon that does not serve the watch (an older one) has nothing to say
-// of asks: the watch ends, and asks nothing again.
+/// A daemon that does not implement the watch (an older one) ends it, and the watch never asks again.
 #[tokio::test(start_paused = true)]
 async fn a_daemon_that_does_not_serve_the_watch_is_left_alone() {
     let daemon = Daemon::default();
@@ -204,8 +200,7 @@ async fn a_daemon_that_does_not_serve_the_watch_is_left_alone() {
     assert_eq!(daemon.opens(), 1);
 }
 
-// No daemon to open it on (none serves): it is asked again after the
-// backoff, not at once.
+/// With no daemon to open a stream on, the watch retries after the backoff rather than at once.
 #[tokio::test(start_paused = true)]
 async fn no_daemon_is_asked_again_after_the_backoff_and_not_before() {
     let daemon = Daemon::default();
@@ -219,7 +214,7 @@ async fn no_daemon_is_asked_again_after_the_backoff_and_not_before() {
     assert_eq!(daemon.opens(), 2);
 }
 
-// The TUI being over ends the watch, whatever it is waiting on.
+/// The watch ends when the terminal is over, whatever it was waiting on.
 #[tokio::test(start_paused = true)]
 async fn the_watch_ends_when_the_terminal_is_over() {
     let daemon = Daemon::default();

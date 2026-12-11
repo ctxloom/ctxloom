@@ -14,6 +14,7 @@ fn text(args: Vec<(&str, Arg)>) -> String {
     text
 }
 
+/// An error displays as its code and arguments so an uncatalogued one still says something.
 #[test]
 fn an_error_displays_as_its_code_and_arguments_not_as_nothing() {
     let shown = LibError::NoHome {
@@ -24,6 +25,7 @@ fn an_error_displays_as_its_code_and_arguments_not_as_nothing() {
     assert!(shown.contains("HOME"), "{shown}");
 }
 
+/// Each error exposes the named arguments its message renders, and every sample carries at least one.
 #[test]
 fn each_error_carries_the_arguments_its_message_names() {
     let no_home = LibError::NoHome {
@@ -58,6 +60,7 @@ fn each_error_carries_the_arguments_its_message_names() {
     }
 }
 
+/// The diagnostic samples list the same codes whether or not test support is built, since a cargo feature adds code and never a variant.
 #[test]
 fn the_samples_are_the_same_whether_or_not_test_support_is_built() {
     // A cargo feature is additive: it adds code, never a variant. The test
@@ -103,8 +106,7 @@ fn the_samples_are_the_same_whether_or_not_test_support_is_built() {
     );
 }
 
-// Owner ruling 2026-11-14: a dry run's names in a project nothing has named
-// are a decline (48), naming the root; every other wiring error failed (32).
+/// A dry run's names in a project nothing has named are a decline (48) naming the root; other wiring errors failed (32).
 #[test]
 fn a_dry_runs_names_in_an_unnamed_project_are_a_decline_naming_its_root() {
     use cli_support::{Exit, ExitClass};
@@ -119,7 +121,7 @@ fn a_dry_runs_names_in_an_unnamed_project_are_a_decline_naming_its_root() {
     assert_eq!(other.exit(), Exit::FAILED);
 }
 
-// A run in a named root with no `.ctxloom` is a decline (48) naming the root.
+/// A run in a named root with no `.ctxloom` is a decline (48) naming the root.
 #[test]
 fn a_run_in_a_root_with_no_project_is_a_decline_naming_its_root() {
     use cli_support::{Exit, ExitClass};
@@ -130,8 +132,7 @@ fn a_run_in_a_root_with_no_project_is_a_decline_naming_its_root() {
     assert!(text(unmade.args()).contains("/work/app"));
 }
 
-// An ambiguous devcontainer is a decline (48): the project's state forbids
-// choosing, and a retry changes nothing. One that cannot be read failed (32).
+/// An ambiguous devcontainer is a decline (48) since a retry changes nothing; an unreadable one is a failure (32).
 #[test]
 fn an_ambiguous_devcontainer_is_a_decline_and_an_unreadable_one_a_failure() {
     use cli_support::{Exit, ExitClass};
@@ -146,8 +147,7 @@ fn an_ambiguous_devcontainer_is_a_decline_and_an_unreadable_one_a_failure() {
     assert_eq!(unreadable.exit(), Exit::FAILED);
 }
 
-// Giving up on the daemon is a failure (32), not a decline: a retry may find
-// it. It names the phase the daemon was last seen in, and how long was given.
+/// Giving up on the daemon is a failure (32), not a decline, since a retry may find it; it names the phase last seen and the time given.
 #[test]
 fn giving_up_on_the_daemon_is_a_failure_that_names_the_phase_and_the_time_given() {
     use cli_support::{Exit, ExitClass};
@@ -162,9 +162,7 @@ fn giving_up_on_the_daemon_is_a_failure_that_names_the_phase_and_the_time_given(
     }
 }
 
-// A home config the daemon cannot read is a failure (32), never the exit a
-// spawner reads as "lost the lock, wait for the holder" (48): the client
-// stops waiting, and the log's last line names the config.
+/// A home config the daemon cannot read is a failure (32), never the exit a spawner reads as "wait for the lock holder", so the client stops waiting and the log names the config.
 #[test]
 fn an_unreadable_home_config_is_a_failure_no_spawner_waits_on() {
     use cli_support::{Exit, ExitClass};

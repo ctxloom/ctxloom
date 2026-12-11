@@ -38,6 +38,7 @@ fn fact_of(book: &angzarr_embedded::v1::CommandBook) -> (String, String, Vec<u8>
     )
 }
 
+/// Each frontend report becomes a fact on its run's stream with the type, payload and key the launcher itself uses, so a resend is a duplicate.
 #[test]
 fn each_report_is_its_run_s_fact_keyed_as_the_launcher_keys_its_own() {
     let started = report_book(&launch(), &Report::Started { pid: 4242 }).unwrap();
@@ -84,9 +85,7 @@ fn each_report_is_its_run_s_fact_keyed_as_the_launcher_keys_its_own() {
     }
 }
 
-// A report is a fact on its run's stream and its session's: a run or session
-// id that is no UUID names none, so no report is made (it would be recorded
-// on the nil UUID's stream), and the frontend is told it was lost.
+/// A run or session id that is no UUID makes no report, since it would land on the nil UUID's stream, and the frontend is told it was lost.
 #[test]
 fn a_report_of_a_run_or_session_id_that_is_no_uuid_is_not_made() {
     let started = Report::Started { pid: 1 };
@@ -100,7 +99,7 @@ fn a_report_of_a_run_or_session_id_that_is_no_uuid_is_not_made() {
     }
 }
 
-// Slice 4: what a report's one attempt came to, as the frontend is told it.
+/// What a report's single attempt came to (delivered, held, or lost) is what the frontend is told.
 #[test]
 fn a_reports_holding_is_what_the_frontend_is_told() {
     use run_control::frontend::Reported;
@@ -142,6 +141,7 @@ fn a_reports_holding_is_what_the_frontend_is_told() {
     assert!(matches!(reported_of(None), Reported::Lost { .. }));
 }
 
+/// A report's external id is read back from its command book, and an empty book has none.
 #[test]
 fn a_reports_external_id_is_its_books() {
     let book = report_book(&launch(), &Report::Started { pid: 7 }).unwrap();
@@ -152,6 +152,7 @@ fn a_reports_external_id_is_its_books() {
     );
 }
 
+/// A frontend stopped at the daemon's ask says so with the stopped-by-daemon notice.
 #[test]
 fn a_frontend_says_why_it_stopped() {
     assert!(matches!(
@@ -177,6 +178,7 @@ fn asks_record(wiring: &crate::Wiring) -> String {
         .unwrap_or_default()
 }
 
+/// Each new waiting ask rings the bell once and is recorded, followed by the look; the same asks again ring nothing and record only another look.
 #[test]
 fn test_a_look_rings_the_bell_once_for_each_new_ask_and_records_it_then_the_look() {
     let world = crate::fixtures::World::new("asks");

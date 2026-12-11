@@ -12,6 +12,7 @@ fn tree() -> (file_system::Rooted, FsHostTree) {
     (fixtures::root(), FsHostTree::over(fixtures::fs()))
 }
 
+/// Kind reads a path without following links, naming a symlink as a link and an absent path as none.
 #[test]
 fn kind_names_a_link_and_never_follows_it() {
     let (root, tree) = tree();
@@ -33,6 +34,7 @@ fn kind_names_a_link_and_never_follows_it() {
     assert_eq!(tree.kind(&base.join("nope")), Ok(None));
 }
 
+/// Entries lists a single directory level, reporting links as links rather than their targets.
 #[test]
 fn entries_lists_one_directory_with_links_named() {
     let (root, tree) = tree();
@@ -53,6 +55,7 @@ fn entries_lists_one_directory_with_links_named() {
     );
 }
 
+/// A small file reads, while a link, a directory or an absent path is refused.
 #[test]
 fn a_small_file_is_read_and_a_link_or_directory_is_refused() {
     let (root, tree) = tree();
@@ -74,6 +77,7 @@ fn a_small_file_is_read_and_a_link_or_directory_is_refused() {
     assert!(tree.read_small_file(&base.join("absent")).is_err());
 }
 
+/// Ensure-dir creates one directory under an existing parent.
 #[test]
 fn ensure_dir_makes_one_level_under_an_existing_parent() {
     let (root, tree) = tree();
@@ -86,6 +90,7 @@ fn ensure_dir_makes_one_level_under_an_existing_parent() {
     assert_eq!(tree.kind(&base.join("p/cache")), Ok(Some(TreeKind::Dir)));
 }
 
+/// Ensure-dir under an absent parent fails and creates nothing.
 #[test]
 fn ensure_dir_never_makes_a_parent() {
     let (root, tree) = tree();
@@ -97,6 +102,7 @@ fn ensure_dir_never_makes_a_parent() {
     assert_eq!(tree.kind(&base.join("absent")), Ok(None));
 }
 
+/// Ensure-dir refuses a parent that is a symlink, so nothing is created through a link.
 #[test]
 fn ensure_dir_refuses_a_parent_that_is_a_link() {
     let (root, tree) = tree();
@@ -112,6 +118,7 @@ fn ensure_dir_refuses_a_parent_that_is_a_link() {
     assert_eq!(tree.kind(&base.join("real/cache")), Ok(None));
 }
 
+/// Ensure-marker writes the project id file, which reads back as the id.
 #[test]
 fn ensure_marker_writes_the_id_and_reads_it_back() {
     let (root, tree) = tree();

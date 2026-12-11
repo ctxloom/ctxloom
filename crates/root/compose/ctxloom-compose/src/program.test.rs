@@ -2,6 +2,7 @@ use std::path::Path;
 
 use super::Program;
 
+/// The program is the running executable's directory and file name, which hook callbacks are built from.
 #[test]
 fn test_the_program_is_the_executables_directory_and_file_name() {
     assert_eq!(
@@ -16,6 +17,7 @@ fn test_the_program_is_the_executables_directory_and_file_name() {
     );
 }
 
+/// When the executable's path is unknown, the program is the authored name with no directory.
 #[test]
 fn test_an_unknown_executable_is_the_authored_name_and_no_directory() {
     assert_eq!(
@@ -28,6 +30,7 @@ fn test_an_unknown_executable_is_the_authored_name_and_no_directory() {
     assert_eq!(Program::at(Some(Path::new("/")), "").name, "ctxloom");
 }
 
+/// The running program is derived from the real current executable.
 #[test]
 fn test_the_running_program_is_this_test_executable() {
     let exe = std::env::current_exe().unwrap();
@@ -39,9 +42,7 @@ fn test_the_running_program_is_this_test_executable() {
     assert_eq!(running.name, bare, "{running:?}");
 }
 
-// Owner ruling 2026-11-12 (163 and 164 amended): the platform's executable
-// suffix is no part of the name, so every callback is `ctxloom hook ...` on
-// every OS.
+/// The platform's executable suffix is no part of the name, so every callback is `ctxloom hook ...` on every OS; only that suffix at the end is stripped, and a name that is the suffix alone falls back to the authored one.
 #[test]
 fn test_the_platforms_executable_suffix_is_no_part_of_the_name() {
     let windows = Program::at(Some(Path::new("C:/Users/a/bin/ctxloom.exe")), ".exe");

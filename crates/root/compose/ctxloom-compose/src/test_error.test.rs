@@ -2,6 +2,7 @@
 
 use super::*;
 
+/// Each test error keeps its stable code and argument names, which the message catalog renders it from.
 #[test]
 fn each_test_error_has_its_stable_code_and_its_arguments() {
     let samples = diagnostic_samples();
@@ -37,6 +38,7 @@ fn each_test_error_has_its_stable_code_and_its_arguments() {
     );
 }
 
+/// A test error displays as its code and arguments, so an uncatalogued error is still diagnosable.
 #[test]
 fn a_test_error_displays_as_its_code_and_arguments() {
     let shown = TestError::Findings { count: 7 }.to_string();

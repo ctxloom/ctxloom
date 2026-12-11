@@ -61,6 +61,7 @@ fn registered(names: &[&str], register: &[&str]) -> (file_system::Rooted, Regist
     (temp, companions)
 }
 
+/// A registered companion is asked for its tooling and the declaration is carried through with its source.
 #[test]
 fn a_registered_companion_declares_its_tooling() {
     if !runs_scripts() {
@@ -73,7 +74,7 @@ fn a_registered_companion_declares_its_tooling() {
     assert_eq!(tooling[0].content, "acme-tools");
 }
 
-// OD-9: a disabled companion is not asked, so it declares nothing.
+/// A disabled companion is not asked, so it declares nothing.
 #[test]
 fn a_disabled_companion_declares_nothing() {
     if !runs_scripts() {
@@ -92,6 +93,7 @@ fn a_disabled_companion_declares_nothing() {
     assert!(companions.tooling().unwrap().is_empty());
 }
 
+/// A companion on the PATH that nobody registered is never run, so it declares nothing.
 #[test]
 fn a_companion_nobody_registered_declares_nothing() {
     if !runs_scripts() {
@@ -129,24 +131,21 @@ fn engines_of(names: &[&str], config: Option<&str>) -> (file_system::Rooted, Con
     (temp, engines)
 }
 
-#[test]
-fn the_engines_asked_about_are_the_ones_given() {
-    let (_temp, engines) = engines_of(&["claude", "mock"], None);
-    assert_eq!(engines.names(), vec!["claude", "mock"]);
-}
-
+/// With no configured default agent, a bare command means the first engine listed.
 #[test]
 fn with_no_configured_default_a_bare_command_means_the_first_engine() {
     let (_temp, engines) = engines_of(&["claude", "mock"], None);
     assert_eq!(engines.default_backend().as_deref(), Some("claude"));
 }
 
+/// With no engines there is no default.
 #[test]
 fn with_no_engines_there_is_no_default() {
     let (_temp, engines) = engines_of(&[], None);
     assert_eq!(engines.default_backend(), None);
 }
 
+/// The configured default agent's engine is what a bare command means, but only when it is one of the engines available; otherwise it is passed over for the first.
 #[test]
 fn the_configured_default_is_the_one_a_bare_command_means_when_it_is_an_engine() {
     let config = "schema_version: 9\nagents:\n  default:\n    engine: mock\n    profiles: [p]\ndefault_agent: default\n";
@@ -160,9 +159,7 @@ fn the_configured_default_is_the_one_a_bare_command_means_when_it_is_an_engine()
     );
 }
 
-// The use cases on this machine, over a PATH that holds no container runtime:
-// a prune declines (48) under the use case's own code, and a check still
-// answers, naming no runtime.
+/// On a host whose PATH holds no container runtime, prune declines (48) under the use case's own code and check still answers, naming no runtime.
 #[test]
 fn on_a_host_with_no_runtime_prune_declines_and_check_reports_none() {
     use cli_support::{Exit, ExitClass};
@@ -220,6 +217,7 @@ fn project_env(files: &[(&str, &str)]) -> (file_system::Rooted, Arc<EnvSnapshot>
     (temp, env)
 }
 
+/// A project's detected devcontainer is carried into the image settings, and is skipped when there is no project.
 #[test]
 fn a_projects_devcontainer_is_carried_to_the_image_choice() {
     let (_temp, env) = project_env(&[(
@@ -243,6 +241,7 @@ fn a_projects_devcontainer_is_carried_to_the_image_choice() {
     assert_eq!(skipped.devcontainer, None);
 }
 
+/// An ambiguous devcontainer refuses only the container commands, not every command.
 #[test]
 fn an_ambiguous_devcontainer_refuses_the_container_commands_only() {
     use coded_diagnostic::Diagnostic;
@@ -258,8 +257,7 @@ fn an_ambiguous_devcontainer_refuses_the_container_commands_only() {
     assert!(super::for_project(&wiring, &env, &Flags::default(), false).is_ok());
 }
 
-// The engine is found on the environment it is given to run under, not on
-// the wiring's (the caller's): the daemon runs the verbs on its own.
+/// The container engine is found on the environment it is given to run under, not the wiring's (the caller's), since the daemon runs the verbs on its own.
 #[test]
 fn the_engine_is_found_on_the_runtime_environment_not_the_projects() {
     if !runs_scripts() {

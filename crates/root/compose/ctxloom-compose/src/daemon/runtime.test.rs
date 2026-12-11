@@ -14,6 +14,7 @@ use super::{build, workers_for, BlockingParks, DAEMON_STACK, MIN_WORKERS};
 /// Only a hang is bounded by this; nothing waits on it to pass.
 const HANG: Duration = Duration::from_secs(60);
 
+/// The daemon runtime has one worker per CPU but never fewer than the minimum.
 #[test]
 fn workers_are_the_cpus_and_never_fewer_than_the_minimum() {
     assert_eq!(MIN_WORKERS, 4);
@@ -103,10 +104,7 @@ async fn served<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) ->
     .unwrap()
 }
 
-// N turns parked on a runtime of FEW workers (more turns than workers): an
-// unrelated request AND a steer to one of the parked children still
-// complete. A parked turn that took a worker would leave none. Forced with
-// hold points; the bound only turns a hang into a failure.
+/// Parked turns do not hold runtime workers: with more turns parked than workers, an unrelated request and a steer to a parked child still complete.
 #[test]
 fn an_unrelated_request_and_a_steer_complete_while_more_turns_than_workers_are_parked() {
     let few = 2;
@@ -185,9 +183,7 @@ fn deep(depth: usize) -> usize {
 const DEPTH: usize = 6 * 1024;
 const _: () = assert!(DEPTH * 1024 > 2 * 1024 * 1024 && DEPTH * 1536 < DAEMON_STACK);
 
-// A deep call on the pool the requests run on, and on a worker, needs more
-// than a default thread's stack: it passes only with the daemon's set on
-// every thread the builder makes.
+/// Every thread the runtime builds carries the daemon's larger stack; a call deeper than a default thread's 2 MiB stack passes on both the blocking pool and a worker.
 #[test]
 fn a_deep_call_on_the_blocking_pool_and_on_a_worker_has_the_daemons_stack() {
     let runtime = build(2).unwrap();

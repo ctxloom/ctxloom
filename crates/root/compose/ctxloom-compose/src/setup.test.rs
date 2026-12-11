@@ -1,9 +1,6 @@
 //! The setup use cases, wired.
 
-// Claim C (owner's principle): doctor sets up and evaluates with the machinery
-// of an actual run. An agent whose profile names a bundle installed from a
-// remote runs (the daemon's child plan and a hosted run read the remotes), so
-// doctor must not report it unresolvable.
+/// Doctor evaluates with the machinery of a real run, so an agent whose profile names a bundle installed from a remote is not reported unresolvable.
 #[test]
 fn doctor_resolves_an_agent_naming_a_remote_installed_bundle_as_a_run_does() {
     let (root, dir) = crate::fixtures::project_with_a_remote_bundle();

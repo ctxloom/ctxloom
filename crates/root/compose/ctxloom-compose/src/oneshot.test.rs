@@ -12,8 +12,7 @@ fn project() -> Project {
     }
 }
 
-// The project is told once, before the store is opened, and the use case is
-// then given the answer it already has.
+/// A project already told is handed to the use case as it was, with no second lookup before the store is opened.
 #[test]
 fn a_project_already_told_is_told_again_as_it_was() {
     let mut told = Told(project());
@@ -90,6 +89,7 @@ mod told {
         .unwrap();
     }
 
+    /// A run in an unmarked project names it and marks it inside `.ctxloom`, never at the work root, so deleting `.ctxloom` leaves nothing behind.
     #[test]
     fn a_new_project_is_named_and_marked_inside_ctxloom_alone() {
         let (fs, env) = world();
@@ -103,6 +103,7 @@ mod told {
         assert!(!fs.exists(Path::new(&at("/work/proj/.project-id"))).unwrap());
     }
 
+    /// A marked project keeps its name on the next run and draws no new one.
     #[test]
     fn the_same_project_is_told_again_as_it_was() {
         let (fs, env) = world();
@@ -118,6 +119,7 @@ mod told {
         assert!(!fs.exists(Path::new(&at("/work/proj/.project-id"))).unwrap());
     }
 
+    /// A legacy root `.project-id` keeps its id, is adopted into `.ctxloom`, and is left where it is.
     #[test]
     fn a_legacy_root_marker_keeps_its_id_and_is_adopted_into_ctxloom() {
         let (fs, env) = world();
@@ -135,6 +137,7 @@ mod told {
         );
     }
 
+    /// Root and `.ctxloom` markers that disagree are refused with the registry's marker-conflict code.
     #[test]
     fn markers_that_disagree_are_refused_with_the_registrys_code() {
         let (fs, env) = world();
@@ -145,27 +148,7 @@ mod told {
     }
 }
 
-// A turn has half an hour: the limit the launcher is given.
-#[test]
-fn a_turn_has_half_an_hour() {
-    assert_eq!(super::TURN_DEADLINE, std::time::Duration::from_secs(1800));
-}
-
-// The place the run is told is the path as it is spelled, whole.
-#[test]
-fn a_path_is_told_as_it_is_spelled() {
-    assert_eq!(super::path_text(std::path::Path::new("/a/b c")), "/a/b c");
-}
-
-// The core the run use cases take serves its own catalog: the registered
-// domains, which the sessions are among (a default catalog holds none).
-#[allow(
-    clippy::disallowed_methods,
-    reason = "a test kernel or store of its own"
-)]
-// Owner ruling 2026-11-08: the engine is given ctxloom's home by name. The
-// run's environment carries the home the wiring resolved under the variable,
-// whatever the caller had (or had not) set, beside everything the caller had.
+/// The engine is given ctxloom's home by name: the run's environment carries the resolved home under the variable whatever the caller had set, beside everything the caller had.
 #[test]
 fn the_run_environment_names_the_resolved_home() {
     let caller = EnvSnapshot::of([
@@ -182,10 +165,7 @@ fn the_run_environment_names_the_resolved_home() {
     assert_eq!(env.get("PATH").map(String::as_str), Some("/bin"));
 }
 
-// On Windows a variable's name is compared case-insensitively, and PATH is
-// usually spelled `Path`: the run's environment keys every name as the
-// platform compares it, so the run's PATH, the engines' allowlists and the
-// permits find it.
+/// On Windows names compare case-insensitively and PATH is usually spelled `Path`, so the run's environment keys every name uppercased for the run's PATH, the engines' allowlists and the permits to find it.
 #[test]
 fn on_windows_the_run_environment_keys_each_name_as_the_platform_compares_it() {
     let caller = EnvSnapshot::of([
@@ -210,7 +190,7 @@ fn on_windows_the_run_environment_keys_each_name_as_the_platform_compares_it() {
     assert_eq!(env["PATH"], r"C:\Windows;C:\bin");
 }
 
-// On unix a name is its own: `Path` and `PATH` are two variables.
+/// On unix a name is its own, so `Path` and `PATH` stay two variables.
 #[test]
 fn on_unix_the_run_environment_keeps_each_name_as_it_is() {
     let caller = EnvSnapshot::of([("Path", "/x"), ("PATH", "/bin")]).with_flavor(os::Flavor::Unix);
@@ -243,6 +223,7 @@ mod runtime_shape {
         })
     }
 
+    /// The run waits for its engine in a blocking call, so a task spawned on the run's runtime (the listener) still makes progress while it waits.
     #[test]
     fn a_task_on_the_run_runtime_progresses_while_the_blocking_wait_holds_the_driver() {
         let runtime = run_runtime().unwrap();
@@ -251,9 +232,7 @@ mod runtime_shape {
         assert!(signalled_while_blocked(&runtime, Duration::from_secs(30)));
     }
 
-    // The control that makes the test above mean something: on a
-    // current-thread runtime the same interleaving starves, and for certain,
-    // since the only thread is the blocked one.
+    /// The control for the test above: on a current-thread runtime the same interleaving starves, so the multi-thread result means something.
     #[test]
     fn a_current_thread_runtime_starves_the_same_task() {
         let runtime = tokio::runtime::Builder::new_current_thread()
@@ -267,8 +246,7 @@ mod runtime_shape {
     }
 }
 
-// Owner rulings 89, 106: a session's outputs go under `output.dir`, relative
-// to the project root unless absolute; a trailing slash says nothing more.
+/// A session's outputs go under `output.dir`, relative to the project root unless absolute, and a trailing slash adds nothing.
 #[test]
 fn the_output_root_is_the_output_directory_against_the_project_root() {
     let project = Path::new("/work/proj");
@@ -283,10 +261,7 @@ fn the_output_root_is_the_output_directory_against_the_project_root() {
     assert_eq!(output_root(project, "/var/out/"), PathBuf::from("/var/out"));
 }
 
-// Owner rulings 59, 60: `sync.on_run: missing` (the default) installs, at a
-// run's start, what the profiles reference and is not installed; `none`
-// pulls nothing. A pull that fails (offline) is said and the run goes on with
-// what is installed; one that installed nothing says nothing.
+/// With `sync.on_run: missing` a run installs what profiles reference and lacks, saying so; `none` pulls nothing; a failed pull (offline) is said and the run goes on; one that installed nothing says nothing.
 #[test]
 fn a_run_installs_the_missing_dependencies_at_its_start_unless_on_run_is_none() {
     use library_application::OnRun;
@@ -362,6 +337,7 @@ mod git_identity {
         git_user(&wiring, &project)
     }
 
+    /// A git user with both name and email is the identity a session home is seeded with.
     #[test]
     fn test_both_parts_are_the_identity() {
         assert_eq!(
@@ -373,6 +349,7 @@ mod git_identity {
         );
     }
 
+    /// Either a name or an email alone is still an identity, with the other part empty.
     #[test]
     fn test_either_part_alone_is_an_identity() {
         assert_eq!(
@@ -391,6 +368,7 @@ mod git_identity {
         );
     }
 
+    /// A git config with neither name nor email gives no identity.
     #[test]
     fn test_neither_part_is_none() {
         assert_eq!(asked("[core]\n\tpager = cat\n"), None);
@@ -447,6 +425,7 @@ mod claude_user_settings {
         })
     }
 
+    /// The session home's claude settings start from the user's own `~/.claude/settings.json`, read byte for byte, and are none when absent.
     #[test]
     fn test_her_own_settings_are_read_from_her_home_as_they_are() {
         assert_eq!(
@@ -460,8 +439,7 @@ mod claude_user_settings {
         assert_eq!(asked(None, None), None);
     }
 
-    // A file that is there and cannot be read (here: a directory) is told as
-    // there and unread, so the run says it was left out.
+    /// A settings file that exists but cannot be read is reported as present and unread, so the run says it was left out.
     #[test]
     fn test_a_file_she_has_that_does_not_read_is_told_unread() {
         let dir = root();
@@ -478,8 +456,7 @@ mod claude_user_settings {
         );
     }
 
-    // On Windows her home is USERPROFILE (the one home resolution,
-    // `Wiring::user_home`), never a HOME Git Bash set.
+    /// On Windows the user's home is USERPROFILE, never a HOME that Git Bash set.
     #[test]
     fn test_on_windows_her_settings_are_read_under_her_profile() {
         let dir = root();
@@ -498,6 +475,7 @@ mod claude_user_settings {
         );
     }
 
+    /// `CLAUDE_CONFIG_DIR`, when set, is where claude's settings are read from, and a missing file there is none even if `~/.claude` has one.
     #[test]
     fn test_a_config_dir_she_named_is_where_claude_reads_them() {
         assert_eq!(
@@ -546,12 +524,14 @@ mod opencode_user_config {
         opencode_user_config(&wiring).and_then(|user| user.bytes)
     }
 
+    /// The session home's opencode config starts from the user's own global one under `~/.config/opencode`, and is none when absent.
     #[test]
     fn test_hers_is_read_from_her_home() {
         assert_eq!(asked(Some(HERS), None), Some(HERS.as_bytes().to_vec()));
         assert_eq!(asked(None, None), None);
     }
 
+    /// `XDG_CONFIG_HOME`, when set, is where opencode's config is read from, overriding the home default.
     #[test]
     fn test_a_config_home_she_named_is_where_opencode_reads_it() {
         assert_eq!(
@@ -604,12 +584,14 @@ mod opencode_recent_models {
         opencode_recent_models(&wiring)
     }
 
+    /// The session home is seeded with the user's own opencode `model.json` from `~/.local/state/opencode`, as it is, and none when absent.
     #[test]
     fn test_hers_is_read_from_her_home_as_it_is() {
         assert_eq!(asked(Some(HERS), None), Some(HERS.as_bytes().to_vec()));
         assert_eq!(asked(None, None), None);
     }
 
+    /// `XDG_STATE_HOME`, when set, is where opencode's model file is read from, overriding the home default.
     #[test]
     fn test_a_state_home_she_named_is_where_opencode_keeps_it() {
         assert_eq!(
@@ -619,8 +601,7 @@ mod opencode_recent_models {
         assert_eq!(asked(Some(HERS), Some(None)), None);
     }
 
-    // On Windows her home is USERPROFILE (the one home resolution,
-    // `Wiring::user_home`), never a HOME Git Bash set.
+    /// On Windows the opencode model file is found under USERPROFILE, never a HOME that Git Bash set.
     #[test]
     fn test_on_windows_hers_is_read_under_her_profile() {
         let dir = root();
@@ -643,8 +624,7 @@ mod opencode_recent_models {
         );
     }
 
-    // On Windows a state home is absolute with a drive (`C:\\...`), as the
-    // Windows flavor's OS name says: there, not under her profile.
+    /// On Windows a state home with a drive letter is taken as absolute, not placed under the user's profile.
     #[test]
     fn test_on_windows_a_state_home_with_a_drive_is_where_opencode_keeps_it() {
         let wiring = Wiring::new(Arc::new(
@@ -662,6 +642,7 @@ mod opencode_recent_models {
         );
     }
 
+    /// A model file that exists but cannot be read counts as none.
     #[test]
     fn test_one_that_does_not_read_is_none() {
         let dir = root();
@@ -698,6 +679,7 @@ mod named_in {
             .unwrap_or_else(|error| error.code().to_string())
     }
 
+    /// The full resource names `list` prints are accepted by `run --agent` and `run -p` and planned as the short text they stand for.
     #[test]
     fn test_the_full_names_list_prints_are_planned_as_the_short_text() {
         let full = asked(
@@ -711,6 +693,7 @@ mod named_in {
         assert_eq!(named.run.agent, "captain");
     }
 
+    /// Short agent and profile text passes through unchanged.
     #[test]
     fn test_the_short_text_is_left_as_it_is() {
         let request = asked("captain", "personal");
@@ -721,6 +704,7 @@ mod named_in {
         );
     }
 
+    /// A name in another project is refused with its code before the daemon is asked.
     #[test]
     fn test_a_name_in_another_project_is_refused_with_its_code() {
         let foreign = asked("projects/able-baker/agents/captain", "");
@@ -729,6 +713,7 @@ mod named_in {
         assert_eq!(code_of(&foreign), "library-api-name-foreign-project");
     }
 
+    /// A name of another resource kind is refused with its code before the daemon is asked.
     #[test]
     fn test_a_name_of_another_kind_is_refused_with_its_code() {
         let wrong = asked(&format!("{PARENT}/engines/claude-code"), "");

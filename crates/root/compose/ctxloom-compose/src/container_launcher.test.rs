@@ -90,6 +90,7 @@ impl RunnerLauncher for Hosting {
     }
 }
 
+/// Dropping a child's handle removes its container by name, so none is left behind.
 #[test]
 fn a_childs_container_is_removed_by_name_when_its_handle_is_let_go() {
     let inner = Arc::new(Hosting::default());
@@ -102,6 +103,7 @@ fn a_childs_container_is_removed_by_name_when_its_handle_is_let_go() {
     assert_eq!(commands[before].args, ["rm", "-f", "ctxloom-kid-r1"]);
 }
 
+/// A container is removed only once when the child is waited for and then dropped.
 #[test]
 fn a_childs_container_is_removed_once_when_it_is_waited_for_and_then_let_go() {
     let inner = Arc::new(Hosting::default());
@@ -197,6 +199,7 @@ fn child(cwd: Option<&str>) -> Launch {
     launch
 }
 
+/// A child's container is created from its validated spec, then started attached, and a failed start removes what was created.
 #[test]
 fn a_child_is_created_from_its_validated_spec_then_started_attached() {
     let inner = Arc::new(Recording::default());
@@ -221,6 +224,7 @@ fn a_child_is_created_from_its_validated_spec_then_started_attached() {
     );
 }
 
+/// The child's environment values go to the engine CLI's environment and never into the visible argv.
 #[test]
 fn an_environment_value_is_given_to_the_engine_and_never_to_the_argv() {
     let inner = Arc::new(Recording::default());
@@ -242,6 +246,7 @@ impl ContainerHosts for NoEngine {
     }
 }
 
+/// With no container engine a child is refused deterministically and nothing falls back to starting on the host.
 #[test]
 fn a_child_whose_engine_cannot_be_found_starts_nothing_on_the_host() {
     let inner = Arc::new(Recording::default());
@@ -264,6 +269,7 @@ fn a_child_whose_engine_cannot_be_found_starts_nothing_on_the_host() {
     assert!(inner.0.lock().unwrap().is_empty());
 }
 
+/// A child with no working directory has no project to contain, so nothing starts.
 #[test]
 fn a_child_with_no_directory_starts_nothing() {
     let inner = Arc::new(Recording::default());
@@ -272,6 +278,7 @@ fn a_child_with_no_directory_starts_nothing() {
     assert!(inner.0.lock().unwrap().is_empty());
 }
 
+/// Only a child launch is containerised; any other launch kind is refused and starts nothing.
 #[test]
 fn a_launch_that_is_no_childs_starts_nothing() {
     let inner = Arc::new(Recording::default());
@@ -282,6 +289,7 @@ fn a_launch_that_is_no_childs_starts_nothing() {
     assert!(inner.0.lock().unwrap().is_empty());
 }
 
+/// A child naming a variable the engine CLI itself uses would collide with it, so the launch is refused.
 #[test]
 fn a_child_naming_a_variable_of_the_engines_own_starts_nothing() {
     let inner = Arc::new(Recording::default());
@@ -294,6 +302,7 @@ fn a_child_naming_a_variable_of_the_engines_own_starts_nothing() {
     assert!(inner.0.lock().unwrap().is_empty());
 }
 
+/// A child's HOME and similar path variables are passed as literal `-e` arguments to the create, never through the engine CLI's own environment.
 #[test]
 fn a_childs_path_variables_are_literals_in_the_create_and_not_the_engines_environment() {
     let inner = Arc::new(Recording::default());
@@ -310,10 +319,7 @@ fn a_childs_path_variables_are_literals_in_the_create_and_not_the_engines_enviro
     assert!(!commands[0].env.contains_key("HOME"));
 }
 
-// The daemon always gives a child a `PATH` (led by its program's directory),
-// and the engine CLI has its own: the two never meet. The child's names
-// directories of the host, the image has its own, and the program is found
-// on that; the engine CLI keeps the one it was probed with.
+/// A child's PATH names host directories, so it is neither a collision nor passed to the container; the engine CLI keeps the PATH it was probed with and the image supplies its own.
 #[test]
 fn a_childs_path_is_neither_a_collision_nor_given_to_its_container() {
     let inner = Arc::new(Recording::default());
@@ -333,6 +339,7 @@ fn a_childs_path_is_neither_a_collision_nor_given_to_its_container() {
     );
 }
 
+/// The start command carries the engine's environment and none of the child's secret values.
 #[test]
 fn the_start_carries_the_engines_environment_and_none_of_the_childs_values() {
     let inner = Arc::new(Recording::default());
@@ -356,8 +363,7 @@ impl ContainerHosts for Arc<Asked> {
     }
 }
 
-// The engine and the directory the child works in are what its host is
-// chosen for: the project's own image follows from the second.
+/// The container host is chosen by the child's engine and the directory it works in, from which the project's own image follows.
 #[test]
 fn a_childs_host_is_asked_for_its_engine_and_its_project() {
     let asked = Arc::new(Asked::default());
@@ -397,10 +403,7 @@ fn with_secret_file() -> Launch {
     launch
 }
 
-// `${file:}` in a container: the file is bound read-only at /run/secrets/NAME,
-// and neither the value nor even its name travels in the create's argv or in
-// the engine CLI's environment; the engine is started through a shell that
-// reads the file into the variable.
+/// A `${file:}` secret is bound read-only at /run/secrets/NAME, and neither its value nor its name travels in the create's argv or the engine CLI's environment.
 #[test]
 fn a_file_source_is_mounted_read_only_at_run_secrets_and_its_value_is_never_given() {
     let inner = Arc::new(Recording::default());
@@ -431,6 +434,7 @@ fn a_file_source_is_mounted_read_only_at_run_secrets_and_its_value_is_never_give
     );
 }
 
+/// With a secret file the engine is started through a shell that reads the mounted file into the variable before running the program.
 #[test]
 fn a_contained_engine_with_a_secret_file_is_started_through_a_shell_that_reads_it() {
     let inner = Arc::new(Recording::default());
@@ -454,6 +458,7 @@ fn a_contained_engine_with_a_secret_file_is_started_through_a_shell_that_reads_i
     );
 }
 
+/// A child with no secret file starts as its own program with no shell wrapper and no secrets mount.
 #[test]
 fn a_child_with_no_secret_file_is_started_as_its_program_and_names_no_secret_mount() {
     let inner = Arc::new(Recording::default());
@@ -471,8 +476,7 @@ fn with_session_home(home: &str) -> Launch {
     launch
 }
 
-// The engine of a contained child runs in the home ctxloom prepared for it,
-// so the container is given that directory, rw, where the host has it.
+/// The home ctxloom prepared for a contained child is mounted read-write into its container where the host has it.
 #[test]
 fn a_childs_prepared_home_is_mounted_in_its_container() {
     let inner = Arc::new(Recording::default());
@@ -490,9 +494,7 @@ fn a_childs_prepared_home_is_mounted_in_its_container() {
     assert!(create[at].contains(SESSION_HOME), "{}", create[at]);
 }
 
-// Owner ruling 2026-12-08: an engine's HOME on the host is the user's own, and
-// that directory does not exist in the container. The container's HOME is its
-// own: the session home, mounted where the host has it.
+/// A container's HOME is the mounted session home, not the user's host home, which does not exist in the container.
 #[test]
 fn a_childs_container_home_is_the_mounted_session_home_not_the_hosts() {
     let inner = Arc::new(Recording::default());
@@ -506,8 +508,7 @@ fn a_childs_container_home_is_the_mounted_session_home_not_the_hosts() {
     assert_eq!(homes, vec![&format!("HOME={SESSION_HOME}")], "{create:?}");
 }
 
-// What is not under the ctxloom home is not ctxloom's own session home (the
-// user's real home, under `session_home: host`) and is never mounted.
+/// A session home outside the ctxloom home, such as the user's real home under `session_home: host`, is never mounted and the launch is refused.
 #[test]
 fn a_home_outside_the_ctxloom_home_is_refused_and_starts_nothing() {
     let inner = Arc::new(Recording::default());
@@ -518,6 +519,7 @@ fn a_home_outside_the_ctxloom_home_is_refused_and_starts_nothing() {
     assert!(inner.0.lock().unwrap().is_empty());
 }
 
+/// A child with no prepared home mounts none.
 #[test]
 fn a_child_with_no_prepared_home_mounts_none() {
     let inner = Arc::new(Recording::default());
@@ -558,6 +560,7 @@ fn with_endpoint(endpoint: &str) -> Launch {
     launch
 }
 
+/// The installed static ctxloom is bound read-only at /usr/local/bin/ctxloom, where the image's PATH finds it.
 #[test]
 fn the_installed_static_ctxloom_is_mounted_read_only_where_the_images_path_finds_it() {
     let inner = Arc::new(Recording::default());
@@ -574,6 +577,7 @@ fn the_installed_static_ctxloom_is_mounted_read_only_where_the_images_path_finds
     );
 }
 
+/// A missing or unrunnable guest binary refuses the launch deterministically, naming the path and the guest-unusable code, before any container is created.
 #[test]
 fn a_child_with_no_runnable_guest_is_refused_at_the_launch_and_nothing_is_created() {
     let inner = Arc::new(Recording::default());
@@ -597,6 +601,7 @@ fn a_child_with_no_runnable_guest_is_refused_at_the_launch_and_nothing_is_create
     );
 }
 
+/// A child whose daemon endpoint is the host's loopback cannot reach the daemon from a container, so the launch is refused before creating one.
 #[test]
 fn a_child_whose_daemon_endpoint_is_the_hosts_loopback_is_refused_at_the_launch() {
     let inner = Arc::new(Recording::default());
@@ -619,6 +624,7 @@ fn a_child_whose_daemon_endpoint_is_the_hosts_loopback_is_refused_at_the_launch(
     );
 }
 
+/// A unix-socket daemon endpoint passes the reachability check and the container is created.
 #[test]
 fn a_child_whose_daemon_endpoint_is_a_socket_passes_the_reach_check() {
     let inner = Arc::new(Recording::default());
@@ -629,6 +635,7 @@ fn a_child_whose_daemon_endpoint_is_a_socket_passes_the_reach_check() {
     assert!(!inner.0.lock().unwrap().is_empty(), "it was created");
 }
 
+/// Without a guest the launcher mounts no ctxloom but still refuses a loopback daemon endpoint.
 #[test]
 fn a_launcher_given_no_guest_mounts_no_ctxloom_and_still_refuses_an_unreachable_daemon() {
     let inner = Arc::new(Recording::default());
@@ -653,6 +660,7 @@ fn network_of(inner: &Arc<Recording>) -> String {
     create[at + 1].clone()
 }
 
+/// A child with no host ports gets the pasta network with no forwards.
 #[test]
 fn a_child_with_no_host_ports_states_pasta_and_forwards_nothing() {
     let inner = Arc::new(Recording::default());
@@ -660,6 +668,7 @@ fn a_child_with_no_host_ports_states_pasta_and_forwards_nothing() {
     assert_eq!(network_of(&inner), "pasta");
 }
 
+/// Each host port a child asks for is forwarded as one pasta TCP forward.
 #[test]
 fn a_childs_host_ports_are_forwarded_one_pasta_forward_each() {
     let inner = Arc::new(Recording::default());
@@ -669,6 +678,7 @@ fn a_childs_host_ports_are_forwarded_one_pasta_forward_each() {
     assert_eq!(network_of(&inner), "pasta:-T,11434,-T,8080");
 }
 
+/// A forwarded host port that is the daemon's own would expose it to the child, so the launch is refused.
 #[test]
 fn a_host_port_that_is_the_daemons_own_starts_nothing() {
     let inner = Arc::new(Recording::default());

@@ -179,25 +179,51 @@ fn the_generated_key_is_private_to_its_owner() {
     }
 }
 
-/// A project's .env naming seal keys changes nothing: the stored key stands and no key from
-/// the .env rides beside it.
+/// Plants a `.env` holding `text` in every directory `key_set` touches under `home`: ctxloom's
+/// home, `keys/`, the project's key directory and its legacy directory. A key read from any of
+/// them would be a key the stored file does not hold.
+fn plant_dotenvs(home: &Path, text: &str) -> Vec<std::path::PathBuf> {
+    let key_dir = stored_key_path(home, "p-1").parent().unwrap().to_path_buf();
+    let dirs = [
+        home.to_path_buf(),
+        key_dir.parent().unwrap().to_path_buf(),
+        key_dir,
+        legacy_key_path(home, "p-1").parent().unwrap().to_path_buf(),
+    ];
+    dirs.iter()
+        .map(|dir| {
+            let path = dir.join(".env");
+            put_at(&path, text);
+            path
+        })
+        .collect()
+}
+
+/// A `.env` naming seal keys, in every directory the key lookup touches, changes nothing: the
+/// stored key stands and no key from a `.env` rides beside it.
 #[test]
 fn the_canary_test_template_free() {
     let home = home();
     store_key(home.root(), KEY);
-    let root = project(Some(&format!(
-        "CTXLOOM_SEAL_KEY={OTHER}\nCTXLOOM_SEAL_KEY_PREVIOUS={OLD}\nexport CTXLOOM_SEAL_KEY={OTHER}\n"
-    )));
+    let dotenvs = plant_dotenvs(
+        home.root(),
+        &format!(
+            "CTXLOOM_SEAL_KEY={OTHER}\nCTXLOOM_SEAL_KEY_PREVIOUS={OLD}\nexport CTXLOOM_SEAL_KEY={OTHER}\n"
+        ),
+    );
     let set = StoredSecrets::new(host(), home.root())
         .key_set("demo", &evidence())
         .unwrap();
-    assert!(host().exists(&root.root().join(".env")).unwrap());
+    for dotenv in &dotenvs {
+        assert!(host().exists(dotenv).unwrap(), "{dotenv:?} is still there");
+    }
     assert_eq!(
         set.current().id,
         keys(KEY).current().id,
         "the stored key stands"
     );
     assert_ne!(set.current().id, keys(OTHER).current().id);
+    assert_ne!(set.current().id, keys(OLD).current().id);
     assert!(
         set.earlier().is_empty(),
         "no key of the .env rides beside it"
@@ -384,15 +410,18 @@ fn a_stored_key_that_others_could_read_is_made_private() {
     assert_eq!(mode_of(&path).unwrap(), os::Mode::from_bits(0o600));
 }
 
-/// With no stored key, a .env naming one is no help: a key is generated instead.
+/// With no stored key, a `.env` naming one, in every directory the key lookup touches, is no
+/// help: a key is generated instead, and it is the one stored.
 #[test]
 fn a_dotenv_naming_a_key_does_not_become_the_projects_key() {
     let home = home();
-    let _root = project(Some(&format!("CTXLOOM_SEAL_KEY={OTHER}\n")));
+    plant_dotenvs(home.root(), &format!("CTXLOOM_SEAL_KEY={OTHER}\n"));
     let set = StoredSecrets::new(host(), home.root())
         .key_set("demo", &evidence())
         .unwrap();
     assert_ne!(set.current().id, keys(OTHER).current().id);
+    let stored = read_text(&stored_key_path(home.root(), "p-1"));
+    assert_ne!(stored.trim(), OTHER, "the stored key is a generated one");
 }
 
 /// The key digest used as a memo stamp reflects the key's content, so a same-length

@@ -1,0 +1,184 @@
+//! One runner process, from its start to its engine's end: it reads and
+//! removes its bootstrap token, dials and attaches, starts its engine as
+//! the launch context says, and carries what passes between the daemon and
+//! the machine until the engine has ended for good.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use file_system::Fs;
+use local_record::PublicCert;
+use run_ports::{ChildEngine, Engine as _, RunnerLauncher};
+use runs_application::Identity;
+
+use super::engine::ChildHalf;
+use super::link::{self, Unlinked};
+use super::machine;
+
+/// What a runner is started with (design 2.4): where the daemon listens and
+/// the certificate it answers with, the file its one-time bootstrap token
+/// is in, whom it hosts, the engine, and where that engine keeps its
+/// transcripts. No secret is in its arguments.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunnerArgs {
+    pub endpoint: String,
+    /// The daemon's certificate (`PublicCert::to_base64`).
+    pub cert: String,
+    pub bootstrap: PathBuf,
+    /// The run, and its session, as UUID text.
+    pub run: String,
+    pub session: String,
+    pub engine: String,
+    pub transcripts: Option<String>,
+}
+
+/// Why a runner did not host its engine.
+#[derive(Debug)]
+pub enum Unhosted {
+    /// Its bootstrap token, its certificate or its ids do not read.
+    Unreadable(String),
+    /// No engine of that name is composed.
+    NoEngine(String),
+    /// The daemon was not reached.
+    Undialed(String),
+    /// The daemon did not attach it.
+    Unattached(String),
+    /// The launch context does not read as a launch.
+    Unlaunchable(String),
+}
+
+fn uuid(text: &str) -> Result<angzarr_embedded::v1::Uuid, Unhosted> {
+    let parsed =
+        uuid::Uuid::parse_str(text).map_err(|e| Unhosted::Unreadable(format!("{text}: {e}")))?;
+    Ok(angzarr_embedded::v1::Uuid {
+        value: parsed.as_bytes().to_vec().into(),
+    })
+}
+
+/// The child half of the engine `name`, composed as a launch's are: it is
+/// started from the launch the daemon made, so no setting of its own is read.
+fn child_engine(name: &str, program: &str) -> Result<Arc<dyn ChildEngine>, Unhosted> {
+    let claude = engine_claude::Claude::calling(program);
+    if claude.name() == name {
+        return Ok(Arc::new(claude));
+    }
+    let opencode = engine_opencode::Opencode::calling(program);
+    if opencode.name() == name {
+        return Ok(Arc::new(opencode));
+    }
+    Err(Unhosted::NoEngine(name.to_string()))
+}
+
+/// The launch context `wire` as the machine takes it: driven, its grant,
+/// restart policy and outage settings the defaults until the daemon sends
+/// them (the daemon restarts its children itself meanwhile).
+fn context_of(
+    wire: &daemon_proto::runner::LaunchContext,
+) -> Result<runner_core::LaunchContext, Unhosted> {
+    let unlaunchable = |why: String| Unhosted::Unlaunchable(why);
+    let lifted: daemon_proto::v1::Launch = wire
+        .launch
+        .as_ref()
+        .map(daemon_proto::lift)
+        .transpose()
+        .map_err(|e| unlaunchable(format!("{e:?}")))?
+        .ok_or_else(|| unlaunchable("no launch".to_string()))?;
+    let launch = daemon_api_contract::launch::from_wire(&lifted)
+        .ok_or_else(|| unlaunchable("a launch of no known kind".to_string()))?;
+    Ok(runner_core::LaunchContext {
+        launch,
+        face: runner_core::Face::Driven,
+        one_turn: wire.one_turn,
+        grant: runner_core::Grant::default(),
+        restart: runner_core::RestartPolicy {
+            mode: runner_core::RestartMode::Never,
+            max: 0,
+            window: std::time::Duration::ZERO,
+            backoff_first: std::time::Duration::ZERO,
+            backoff_max: std::time::Duration::ZERO,
+        },
+        outage: runner_core::Outage {
+            notice_after: std::time::Duration::ZERO,
+            grace: std::time::Duration::ZERO,
+        },
+        resume_note: wire.resume_note_path.clone(),
+    })
+}
+
+/// Host the engine `args` name until it has ended for good. `program` is
+/// the ctxloom binary the engine's callbacks run; `say` is the runner's log.
+pub fn run(
+    fs: &dyn Fs,
+    args: &RunnerArgs,
+    program: &str,
+    launcher: Arc<dyn RunnerLauncher>,
+    say: impl Fn(String) + Send + 'static,
+) -> Result<(), Unhosted> {
+    let bootstrap = fs
+        .read_to_string(&args.bootstrap)
+        .map_err(|e| Unhosted::Unreadable(format!("{}: {e}", args.bootstrap.display())))?;
+    // Spent at the first attach: nothing of it is left at rest.
+    let _ = fs.remove_file(&args.bootstrap);
+    let cert = PublicCert::from_base64(&args.cert)
+        .map_err(|e| Unhosted::Unreadable(format!("the certificate: {e:?}")))?;
+    let who = Identity {
+        run: uuid(&args.run)?,
+        session: uuid(&args.session)?,
+        incarnation: 0,
+        harp: String::new(),
+        depth: 0,
+    };
+    let child = child_engine(&args.engine, program)?;
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| Unhosted::Undialed(e.to_string()))?;
+    runtime.block_on(async move {
+        let channel = local_dial::pinned_channel(&args.endpoint, &cert, link::DIAL_TIMEOUT)
+            .await
+            .map_err(|e| Unhosted::Undialed(coded_diagnostic::Diagnostic::code(&e).to_string()))?;
+        let attached = link::attach(channel.clone(), bootstrap.trim(), &args.session)
+            .await
+            .map_err(|unlinked| match unlinked {
+                Unlinked::Attach(status) => Unhosted::Unattached(status.message().to_string()),
+                Unlinked::NoWelcome => Unhosted::Unattached("no welcome".to_string()),
+                Unlinked::Dismissed(why) => Unhosted::Unattached(format!("dismissed: {why}")),
+            })?;
+        let context = context_of(&attached.context)?;
+        let spec = attached
+            .context
+            .child
+            .clone()
+            .map(crate::daemon::child_spec_of)
+            .ok_or_else(|| Unhosted::Unlaunchable("no child spec".to_string()))?;
+        let (inputs, machine_inputs) = std::sync::mpsc::channel();
+        let (up, from_machine) = tokio::sync::mpsc::unbounded_channel();
+        let engine = ChildHalf {
+            child,
+            spec,
+            launcher,
+            inputs: inputs.clone(),
+            control: None,
+        };
+        let machine = std::thread::spawn(move || machine::run(context, engine, machine_inputs, up));
+        let orders = tokio::spawn(link::orders(
+            channel.clone(),
+            attached.attach_key.clone(),
+            attached.down,
+            inputs,
+        ));
+        link::upward(
+            channel,
+            attached.attach_key,
+            who,
+            args.transcripts.clone(),
+            attached.up,
+            from_machine,
+            say,
+        )
+        .await;
+        orders.abort();
+        let _ = machine.join();
+        Ok(())
+    })
+}

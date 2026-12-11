@@ -10,8 +10,8 @@ use std::time::Duration;
 use run_ports::{ChildError, Exit, Launch, LaunchKind, Stdio, TurnCommand};
 
 use crate::{
-    Clock, Engine, Face, Fact, Grant, LaunchContext, Link, Message, Outage, Queued, RestartMode,
-    RestartPolicy, Runner, Up,
+    Cause, Clock, Engine, Face, Fact, Grant, LaunchContext, Link, Message, Outage, Queued,
+    RestartMode, RestartPolicy, Runner, Up,
 };
 
 /// What the engine was asked to do, in order.
@@ -68,6 +68,17 @@ impl FakeEngine {
             .collect()
     }
 
+    /// `message` told, as its answer says.
+    fn answered(&self, message: &Message) -> Result<Queued, String> {
+        let mut state = self.0.borrow_mut();
+        state.did.push(Did::Tell(message.clone()));
+        state
+            .answers
+            .get(&message.id)
+            .cloned()
+            .unwrap_or(Ok(Queued::Written))
+    }
+
     /// Answer message `id` with `answer` from now on.
     pub(crate) fn answer(&self, id: &str, answer: Result<Queued, String>) {
         self.0.borrow_mut().answers.insert(id.to_string(), answer);
@@ -92,25 +103,23 @@ impl Engine for FakeEngine {
         Ok(4000 + state.next_pid)
     }
 
-    fn tell(&mut self, message: &Message) -> Result<Queued, String> {
-        let mut state = self.0.borrow_mut();
-        state.did.push(Did::Tell(message.clone()));
-        state
-            .answers
-            .get(&message.id)
-            .cloned()
-            .unwrap_or(Ok(Queued::Written))
+    fn tell(&mut self, _: &Cause, message: &Message) -> Result<Queued, String> {
+        self.answered(message)
+    }
+
+    fn warn(&mut self, message: &Message) -> Result<Queued, String> {
+        self.answered(message)
     }
 
     fn close_input(&mut self) {
         self.0.borrow_mut().did.push(Did::CloseInput);
     }
 
-    fn interrupt(&mut self) {
+    fn interrupt(&mut self, _: &Cause) {
         self.0.borrow_mut().did.push(Did::Interrupt);
     }
 
-    fn clear(&mut self, clear_id: &str) {
+    fn clear(&mut self, clear_id: &str, _: &Cause) {
         self.0
             .borrow_mut()
             .did

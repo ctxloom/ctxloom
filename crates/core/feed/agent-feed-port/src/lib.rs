@@ -106,8 +106,8 @@ impl Recorded {
     /// names no page, and for any other gate. Only the runner's engine feed
     /// takes it; `just lint-feed-cited` refuses it anywhere else.
     pub fn cited(gate: Gate, cause: &Cause) -> Option<Recorded> {
-        let _ = (gate, cause);
-        None
+        let citable = matches!(gate, Gate::TurnQueued | Gate::ClearHanded);
+        (citable && !cause.stream.is_empty()).then_some(Recorded { gate })
     }
 
     /// The gate whose fact it is the right for.

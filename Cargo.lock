@@ -1359,6 +1359,7 @@ dependencies = [
  "tidemark-prost",
  "time",
  "tokio",
+ "tonic",
  "trust",
  "uuid",
  "worktree-git",

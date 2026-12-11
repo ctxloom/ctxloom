@@ -19,10 +19,12 @@ pub mod files;
 pub mod flush;
 pub mod giveup;
 pub mod heard;
+mod runner_hosts;
 mod runner_spec;
 mod runner_streams;
 pub use runner_spec::{child_spec_of, child_spec_wire, launch_context_wire};
 pub mod runtime;
+pub use runner_hosts::{DaemonReach, ProcessHosts, RUNNER_VERB};
 pub use runner_streams::RegistryStreams;
 
 use files::{instance_lock_path, DaemonFiles};
@@ -1769,6 +1771,11 @@ fn spawn_daemon(
     #[cfg(feature = "test-support")]
     if let Some(start) = env.non_empty(START_VARIABLE) {
         kept.push((START_VARIABLE.into(), start.to_os_string()));
+    }
+    // A test's hosting switch is its daemon's (session-runner R4).
+    #[cfg(feature = "test-support")]
+    if let Some(hosting) = env.non_empty(HOSTING_VARIABLE) {
+        kept.push((HOSTING_VARIABLE.into(), hosting.to_os_string()));
     }
     // The daemon runs in its home, so a home not made yet (`just install`'s
     // `~/.ctxloom-rs` on a new machine) is made first, 0700 as the daemon

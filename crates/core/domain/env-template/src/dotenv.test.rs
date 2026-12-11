@@ -1,5 +1,7 @@
 use super::*;
 
+/// A dotenv file parses names, comments, the export prefix and bare, single-quoted and
+/// double-quoted values with their escape rules.
 #[test]
 fn test_names_comments_export_and_the_three_value_forms() {
     let got = parse(
@@ -15,6 +17,8 @@ fn test_names_comments_export_and_the_three_value_forms() {
     assert!(got.skipped.is_empty(), "{got:?}");
 }
 
+/// A malformed dotenv line is skipped and reported by line number without stopping the
+/// lines after it.
 #[test]
 fn test_a_malformed_line_is_skipped_and_counted_by_number() {
     let got = parse("OK=1\nno equals here\n=novalue\n1BAD=x\nC=\"unclosed\nD='x' junk\nE=2\n");
@@ -25,6 +29,8 @@ fn test_a_malformed_line_is_skipped_and_counted_by_number() {
     );
 }
 
+/// A later dotenv line overrides an earlier one for the same name, and Debug output
+/// never shows a value.
 #[test]
 fn test_a_later_line_of_a_name_wins_and_debug_names_only() {
     let got = parse("A=first\nA=second-secret-not-real\n");
@@ -35,6 +41,8 @@ fn test_a_later_line_of_a_name_wins_and_debug_names_only() {
     assert!(!format!("{got:?}").contains("second-secret"));
 }
 
+/// A comment may follow a closing quote, with or without a space, without becoming part
+/// of the value.
 #[test]
 fn test_a_closing_quote_may_be_followed_by_a_comment() {
     let got = parse("A='x' # why\nB=\"y\"#why\n");

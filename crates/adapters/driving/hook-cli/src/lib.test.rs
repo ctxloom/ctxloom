@@ -2,10 +2,9 @@
 
 use super::*;
 
-// the noun is `hook <engine> execute <hook-name>`,
-// hidden; `session-bind`, `hud`, `session-start` and `skill-mates` are no
-// longer verbs (they became `hook claude-code execute SessionStart`,
-// `... statusline`, `... SessionStart` and `... PostToolUse`).
+/// The noun is the hidden `hook <engine> execute <hook-name>`; `session-bind`, `hud`, `session-
+/// start` and `skill-mates` are no longer verbs (they became `hook claude-code execute
+/// SessionStart`, `... statusline`, `... SessionStart` and `... PostToolUse`).
 #[test]
 fn test_the_hook_noun_is_hidden_and_executes_an_engines_hook() {
     let noun = noun();
@@ -29,6 +28,8 @@ fn test_the_hook_noun_is_hidden_and_executes_an_engines_hook() {
     );
 }
 
+/// The CLI validates nothing about the engine (the registry refuses an unknown one, so hook-cli
+/// holds no engine knowledge), and the old verbs no longer parse as commands.
 #[test]
 fn test_the_engine_is_any_name_the_registry_will_judge_and_the_old_verbs_are_gone() {
     // The CLI validates nothing about the engine: the registry refuses an

@@ -14,9 +14,8 @@ fn model(raw: &str) -> StatusPayload {
     }
 }
 
-// Go: TestAgentSession_ModelName: an agent may send `model` as an object
-// (Claude's {display_name|name|id}) or as a bare string, preferring
-// display_name, then name, then id.
+/// An agent may send `model` as an object or as a bare string; the name is display_name, then name,
+/// then id, and empty when absent.
 #[test]
 fn the_model_name_is_resolved_from_an_object_or_a_bare_string() {
     for (raw, want) in [
@@ -33,8 +32,8 @@ fn the_model_name_is_resolved_from_an_object_or_a_bare_string() {
     }
 }
 
-// Go: TestFormatHud_HarpDisplay: the harp is in the statusline when set, with
-// its glyph; none when unset or empty.
+/// The harp appears in the statusline with its glyph when set, and no harp section appears when it
+/// is empty.
 #[test]
 fn the_harp_is_shown_with_its_glyph_when_there_is_one() {
     let out = render(&StatusPayload::default(), "swift-amber-falcon", 0, 0);
@@ -47,25 +46,8 @@ fn the_harp_is_shown_with_its_glyph_when_there_is_one() {
     assert!(!out.contains('\u{2301}'), "no harp, no section: {out}");
 }
 
-#[test]
-fn the_sections_compose() {
-    let payload = StatusPayload {
-        model: serde_json::json!({"display_name": "Claude Sonnet"}),
-        context_window: ContextWindow {
-            used_percentage: Some(42.0),
-        },
-        cost: Cost {
-            total_cost_usd: 1.23,
-        },
-        worktree: Worktree::default(),
-    };
-    let out = render(&payload, "bold-crimson-thunder", 0, 0);
-    for want in ["Claude Sonnet", "42%", "$1.23", "bold-crimson-thunder"] {
-        assert!(out.contains(want), "{want:?} in {out:?}");
-    }
-}
-
-// Go's exact line: ANSI colors, sections joined with " │ " (U+2502).
+/// The full line is exact: ANSI colours, sections joined with " │ " (U+2502), in model, context
+/// bar, cost, harp, worktree order.
 #[test]
 fn the_line_is_gos_byte_for_byte() {
     let payload = StatusPayload {
@@ -94,7 +76,7 @@ fn the_line_is_gos_byte_for_byte() {
     assert_eq!(render(&payload, "brisk-copper-moth", 0, 0), want);
 }
 
-// Go: a worktree with no branch shows its name.
+/// A worktree with no branch shows its name in the branch slot.
 #[test]
 fn a_worktree_without_a_branch_shows_its_name() {
     let payload = StatusPayload {
@@ -110,16 +92,14 @@ fn a_worktree_without_a_branch_shows_its_name() {
     );
 }
 
-// Go: TestFormatHud_NeverEmptyOnSuccess: "a sparse session JSON plus no
-// resolvable ctxloom config previously made the statusline vanish, which looks
-// identical to a broken install".
+/// A sparse payload with no resolvable sections still prints `ctxloom`, because an empty statusline
+/// looks identical to a broken install.
 #[test]
 fn a_sparse_payload_still_says_ctxloom() {
     assert_eq!(render(&StatusPayload::default(), "", 0, 0), "ctxloom");
 }
 
-// Go: a null used_percentage (a session with no usage yet) renders nothing,
-// "exactly as a zero did before it became distinguishable from one".
+/// A null or zero used_percentage (a session with no usage yet) renders no bar.
 #[test]
 fn a_null_or_zero_usage_renders_no_bar() {
     assert_eq!(
@@ -132,16 +112,16 @@ fn a_null_or_zero_usage_renders_no_bar() {
     );
 }
 
-// Go: runHookHud: "Fault tolerant: output minimal HUD on read error / parse
-// error."
+/// A payload that is empty or not JSON yields the `ctxloom` sentinel: the statusline is fault
+/// tolerant on read and parse errors.
 #[test]
 fn a_payload_that_is_not_json_is_the_sentinel() {
     assert_eq!(hud("not json", "amber-swift-owl", 0, 0), "ctxloom");
     assert_eq!(hud("", "amber-swift-owl", 0, 0), "ctxloom");
 }
 
-// session_hooks.feature: model and context from the engine, the harp from
-// ctxloom's own.
+/// The statusline carries the engine's model and context from the payload and the harp from
+/// ctxloom's own.
 #[test]
 fn the_engine_s_half_and_ctxloom_s_are_both_there() {
     let out = hud(
@@ -155,7 +135,7 @@ fn the_engine_s_half_and_ctxloom_s_are_both_there() {
     }
 }
 
-// Go: TestContextBar.
+/// The context bar is eight cells filled in proportion to usage and clamped at full above 100%.
 #[test]
 fn the_bar_is_eight_cells_filled_in_proportion_and_clamped() {
     for (pct, filled, unfilled) in [(0.0, 0, 8), (50.0, 4, 4), (100.0, 8, 0), (125.0, 8, 0)] {
@@ -173,7 +153,7 @@ fn the_bar_is_eight_cells_filled_in_proportion_and_clamped() {
     }
 }
 
-// Go: TestContextBarColor.
+/// The bar is green below 60%, yellow from 60% to below 80%, and red from 80%.
 #[test]
 fn the_color_follows_the_thresholds() {
     assert_eq!(bar_color(0.0), GREEN);
@@ -184,8 +164,8 @@ fn the_color_follows_the_thresholds() {
     assert_eq!(bar_color(99.0), RED);
 }
 
-// Owner ruling 2026-11-24: the count of the project's waiting asks closes
-// the line, singular for one, and is absent when none wait.
+/// The count of the project's waiting asks closes the line, in the singular for one (owner ruling
+/// 2026-11-24).
 #[test]
 fn one_waiting_ask_is_said_in_the_singular_after_the_rest() {
     let out = hud(r#"{"model":{"display_name":"Opus 5"}}"#, "", 1, 0);
@@ -201,6 +181,7 @@ fn one_waiting_ask_is_said_in_the_singular_after_the_rest() {
     );
 }
 
+/// Several waiting asks are said in the plural.
 #[test]
 fn several_waiting_asks_are_said_in_the_plural() {
     let out = hud("{}", "", 3, 0);
@@ -210,12 +191,15 @@ fn several_waiting_asks_are_said_in_the_plural() {
     );
 }
 
+/// With no waiting ask the line gains no asks section.
 #[test]
 fn no_waiting_ask_adds_nothing() {
     assert_eq!(asks_waiting(0), None);
     assert!(!hud(r#"{"model":{"display_name":"Opus 5"}}"#, "", 0, 0).contains("waiting"));
 }
 
+/// A payload that is not JSON still carries the waiting-asks count, so asks are never hidden by a
+/// bad payload.
 #[test]
 fn a_payload_that_is_not_json_still_says_the_waiting_asks() {
     assert_eq!(
@@ -224,8 +208,8 @@ fn a_payload_that_is_not_json_still_says_the_waiting_asks() {
     );
 }
 
-// The outbox's count, said where the asks are: a person at the TUI learns
-// that records are held, with the daemon down or up.
+/// The outbox's count of held records is said in the line, so a person at the TUI learns records
+/// are held, with the daemon down or up.
 #[test]
 fn held_records_are_said_with_their_count() {
     let said = held_waiting(3).expect("three held say something");
@@ -236,12 +220,15 @@ fn held_records_are_said_with_their_count() {
     );
 }
 
+/// With nothing held the line gains no held section.
 #[test]
 fn nothing_held_adds_nothing() {
     assert_eq!(held_waiting(0), None);
     assert_eq!(hud("{}", "", 0, 0), "ctxloom");
 }
 
+/// Held records show on a payload that is not statusline JSON, alongside the waiting asks when both
+/// exist.
 #[test]
 fn held_records_show_on_a_payload_that_is_not_statusline_json() {
     let said = held_waiting(2).unwrap();

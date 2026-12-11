@@ -39,6 +39,8 @@ impl HookService for Service {
     }
 }
 
+/// The statusline is rendered in the CLI from the engine's payload and the harp, with no service
+/// call and no warnings.
 #[test]
 fn the_statusline_is_rendered_here_and_records_nothing() {
     let out = statusline(HUD_PAYLOAD, "brisk-copper-moth", 0, 0);
@@ -51,11 +53,15 @@ fn the_statusline_is_rendered_here_and_records_nothing() {
     assert!(out.warnings.is_empty());
 }
 
+/// A statusline payload that is not JSON prints the bare `ctxloom` sentinel rather than failing, so
+/// a broken payload never blanks the line.
 #[test]
 fn a_statusline_that_does_not_parse_is_the_sentinel_never_an_error() {
     assert_eq!(statusline("not json", "", 0, 0).stdout, "ctxloom");
 }
 
+/// Executing a hook name asks the application with the engine, native name, payload and harp as
+/// given, and prints the answer it returns.
 #[test]
 fn a_name_is_the_applications_answer_for_that_engine() {
     let service = Service {
@@ -85,6 +91,8 @@ fn a_name_is_the_applications_answer_for_that_engine() {
     );
 }
 
+/// When the application reports no usable harp, nothing goes to stdout and one no-usable-harp
+/// warning is returned, so the engine gets no context for a session ctxloom cannot address.
 #[test]
 fn a_session_with_no_usable_harp_warns_and_emits_nothing() {
     let service = Service {
@@ -105,6 +113,7 @@ fn a_session_with_no_usable_harp_warns_and_emits_nothing() {
     );
 }
 
+/// A refusal from the application (an unknown engine) comes back as the error with its stable code.
 #[test]
 fn the_applications_refusal_is_returned() {
     let service = Service {
@@ -131,9 +140,9 @@ impl std::io::Write for Log {
     }
 }
 
-/// Tests that a hook's answer is written and then flushed, and nothing else
-/// is sent for it: there is no acknowledgement after the print (the daemon
-/// recorded what the context carries before it handed it).
+/// A hook's answer is written and then flushed, and nothing else is sent for it: there is no
+/// acknowledgement after the print, because the daemon recorded what the context carries before it
+/// handed it over (rule 6).
 #[test]
 fn the_answer_is_written_and_flushed_and_nothing_is_acknowledged() {
     let log = std::rc::Rc::new(RefCell::new(Vec::new()));
@@ -145,8 +154,7 @@ fn the_answer_is_written_and_flushed_and_nothing_is_acknowledged() {
     assert_eq!(*log.borrow(), ["write {\"context\":1}", "flush"]);
 }
 
-/// Tests that a write that fails, and a flush that fails, are the print's
-/// error, returned to the caller.
+/// A write that fails, and a flush that fails, are the print's error, returned to the caller.
 #[test]
 fn a_failed_write_or_flush_is_the_prints_error() {
     struct Broken;
@@ -175,6 +183,7 @@ fn a_failed_write_or_flush_is_the_prints_error() {
     assert!(deliver(&outcome, &mut FailsFlush).is_err());
 }
 
+/// The statusline entry appends the count of waiting asks to the line and records nothing.
 #[test]
 fn the_statusline_entry_says_the_waiting_asks_and_records_nothing() {
     let out = statusline(HUD_PAYLOAD, "brisk-copper-moth", 2, 0);

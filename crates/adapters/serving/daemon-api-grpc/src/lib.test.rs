@@ -2007,7 +2007,8 @@ async fn the_user_bearer_and_no_bearer_are_unauthenticated_on_a_runs_listener() 
     }
 }
 
-/// An RPC off a run's table is answered PERMISSION_DENIED naming it, and its use case never runs.
+/// An RPC off a run's table is refused as permission denied, naming it, and its use case never
+/// runs.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_runs_bearer_is_denied_an_rpc_off_the_table() {
     let calls = Arc::new(Scripted::default());

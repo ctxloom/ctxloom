@@ -609,8 +609,8 @@ async fn two_listeners_on_port_zero_get_two_ports() {
     b.stop().await.unwrap();
 }
 
-/// A request over the size limit is refused before it is decoded (OUT_OF_RANGE) and writes nothing
-/// (owner additions, item 3).
+/// A request over the size limit is refused as out of range before it is decoded, and writes
+/// nothing (owner additions, item 3).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_request_over_the_size_limit_is_refused_and_writes_nothing() {
     let world = World::new().await;

@@ -279,8 +279,8 @@ async fn the_bootstrap_token_records_nothing() {
     assert_eq!(world.run_pages().await, before);
 }
 
-/// A Record that names none of the runner's own streams is INVALID_ARGUMENT under its own stream-
-/// missing code.
+/// A Record that names none of the runner's own streams is refused as an invalid argument under
+/// its own stream-missing code.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_record_naming_no_stream_is_malformed() {
     let world = World::new().await;
@@ -418,7 +418,8 @@ async fn a_command_its_session_refuses_is_an_ok_answer_carrying_the_refusal() {
     assert_eq!(world.session_pages().await, before, "nothing was written");
 }
 
-/// A Send whose session is not UUID text is INVALID_ARGUMENT under its own id-malformed code.
+/// A Send whose session is not UUID text is refused as an invalid argument under its own
+/// id-malformed code.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_send_naming_a_session_that_is_not_a_uuid_is_malformed() {
     let world = World::new().await;

@@ -70,6 +70,8 @@ fn asked() -> Asked {
     }
 }
 
+/// The create-run request carries the caller's cwd, env, client, flags and one-shot line, and
+/// the daemon side reads the same line back out of it.
 #[test]
 fn test_a_create_request_carries_the_whole_line_and_reads_back_as_it() {
     let asked = asked();
@@ -91,6 +93,7 @@ fn test_a_create_request_carries_the_whole_line_and_reads_back_as_it() {
     assert_eq!(format!("{one_shot:?}"), format!("{:?}", asked.request));
 }
 
+/// An empty profile is sent as no profile at all, and reads back as empty.
 #[test]
 fn test_a_create_request_with_no_profile_names_none() {
     let mut asked = asked();
@@ -117,6 +120,8 @@ fn every_arg() -> Report {
         .arg("after", "007")
 }
 
+/// A diagnostic's args, nested causes included, flatten to dotted name and value pairs the way
+/// angzarr flattens a cause.
 #[test]
 fn test_args_flatten_as_angzarr_flattens_a_cause() {
     let flat: Vec<(String, String)> = flat_args(&every_arg())
@@ -139,12 +144,15 @@ fn test_args_flatten_as_angzarr_flattens_a_cause() {
     assert_eq!(flat, want);
 }
 
+/// Flattened args rebuild into the same report, with integer args and nested causes intact.
 #[test]
 fn test_flattened_args_are_rebuilt_whole_integers_and_causes_included() {
     let rebuilt = report_of("outer-code", &flat_args(&every_arg()));
     assert_eq!(rebuilt, every_arg());
 }
 
+/// A wire exit status maps to its exit-code block (ok, would-change, failed, refused, signal);
+/// a status outside every block is a failure.
 #[test]
 fn test_an_end_names_the_exit_by_its_block() {
     assert_eq!(exit_of(0), Exit::OK);
@@ -162,6 +170,8 @@ fn test_an_end_names_the_exit_by_its_block() {
     }
 }
 
+/// A hosted error crosses the wire as its code, args, exit and refusals, and comes back with
+/// all of them intact.
 #[test]
 fn test_an_error_crosses_as_its_code_args_exit_and_refusals() {
     // What the daemon says of a run refused for two reasons, one of them fatal.
@@ -208,6 +218,7 @@ fn test_an_error_crosses_as_its_code_args_exit_and_refusals() {
     );
 }
 
+/// A run end with exit 0 and no code is an answer; a non-zero exit or a code makes it an error.
 #[test]
 fn test_an_answered_end_is_no_error() {
     assert!(error_of(&answered()).is_none());
@@ -223,6 +234,7 @@ fn test_an_answered_end_is_no_error() {
     .is_some());
 }
 
+/// A notice crosses the wire as its code and args and rebuilds to the same report.
 #[test]
 fn test_a_notice_crosses_as_its_code_and_args() {
     let notice = library_application::Notice::Finding {
@@ -236,6 +248,8 @@ fn test_a_notice_crosses_as_its_code_and_args() {
     assert_eq!(Report::of(&back), Report::of(&notice));
 }
 
+/// A stopping signal reports the status a shell gives a process that signal ended (128 plus the
+/// signal number).
 #[test]
 fn test_a_signal_is_a_shells_status() {
     assert_eq!(status_of("SIGHUP"), 129);
@@ -243,6 +257,8 @@ fn test_a_signal_is_a_shells_status() {
     assert_eq!(status_of("SIGTERM"), 143);
 }
 
+/// A session resource name yields its harp and stable id; a string that is no session name
+/// yields none.
 #[test]
 fn test_a_session_name_gives_its_harp_and_stable_id() {
     let (harp, id) = session_of(SESSION).expect("a session's name");
@@ -442,6 +458,8 @@ fn now<'a>(signal: &str) -> Heard<'a> {
     Box::pin(async move { signal })
 }
 
+/// A hosted one-shot answers with the run's reply, its session's harp and id and its engine,
+/// passes notices on, and asks for no stop.
 #[tokio::test]
 async fn test_a_hosted_one_shot_answers_its_reply_under_its_session() {
     let fake = Fake::new(
@@ -463,6 +481,8 @@ async fn test_a_hosted_one_shot_answers_its_reply_under_its_session() {
     );
 }
 
+/// A run the daemon ended at creation reports its notices and its end without the client
+/// watching a stream.
 #[tokio::test]
 async fn test_a_run_that_ended_before_it_was_hosted_says_its_notices_and_its_end() {
     let refused = hosted(
@@ -490,6 +510,7 @@ async fn test_a_run_that_ended_before_it_was_hosted_says_its_notices_and_its_end
     assert_eq!(codes, ["before"]);
 }
 
+/// A run that fails on the daemon ends the command with the daemon's own code, exit and args.
 #[tokio::test]
 async fn test_a_hosted_run_that_failed_ends_the_command_as_it_failed() {
     let failed = hosted(
@@ -507,6 +528,8 @@ async fn test_a_hosted_run_that_failed_ends_the_command_as_it_failed() {
     assert_eq!(Report::of(&error), Report::of(&failed));
 }
 
+/// A run that ends answered without ever replying is an empty-answer error, not a blank
+/// success.
 #[tokio::test]
 async fn test_an_answered_end_with_no_reply_is_an_empty_answer() {
     let fake = Fake::new(Ok(placed()), vec![end(answered())]);
@@ -517,6 +540,8 @@ async fn test_an_answered_end_with_no_reply_is_an_empty_answer() {
     assert_eq!(error.code(), RunControlError::EmptyAnswer.code());
 }
 
+/// A signal heard during the turn sends exactly one stop request, keyed by the run, and the
+/// command ends with the signal's exit.
 #[tokio::test]
 async fn test_a_signal_during_the_turn_asks_the_daemon_to_stop_the_run_once() {
     let stopped = RunControlError::Stopped {
@@ -551,6 +576,8 @@ async fn test_a_signal_during_the_turn_asks_the_daemon_to_stop_the_run_once() {
     );
 }
 
+/// A signal that arrives before the daemon has placed the run is held and sent as a stop once
+/// the run exists.
 #[tokio::test]
 async fn test_a_signal_heard_before_the_run_is_placed_is_sent_once_it_is() {
     let mut fake = Fake::new(Ok(placed()), vec![end(answered())]);
@@ -565,6 +592,8 @@ async fn test_a_signal_heard_before_the_run_is_placed_is_sent_once_it_is() {
     assert_eq!(fake.stops.lock().unwrap().len(), 1);
 }
 
+/// A stop the daemon never receives is reported as not delivered, and the run is still followed
+/// to its end.
 #[tokio::test]
 async fn test_a_stop_that_cannot_reach_the_daemon_is_said_and_the_run_followed() {
     let mut fake = Fake::new(Ok(placed()), vec![reply("late"), end(answered())]);
@@ -581,6 +610,7 @@ async fn test_a_stop_that_cannot_reach_the_daemon_is_said_and_the_run_followed()
     assert_eq!(fake.stops.lock().unwrap().len(), 1, "asked once");
 }
 
+/// A run stream that stops before an end event, or cannot be watched at all, fails the command.
 #[tokio::test]
 async fn test_a_stream_that_breaks_before_the_end_fails_the_command() {
     let fake = Fake::new(Ok(placed()), vec![notice("n")]);
@@ -601,6 +631,8 @@ async fn test_a_stream_that_breaks_before_the_end_fails_the_command() {
     assert_eq!(error.exit(), Exit::FAILED);
 }
 
+/// A create the daemon refuses ends the command refused, and one it does not implement ends it
+/// failed.
 #[tokio::test]
 async fn test_a_create_the_daemon_refused_ends_the_command_refused() {
     let fake = Fake::new(
@@ -631,6 +663,8 @@ async fn test_a_create_the_daemon_refused_ends_the_command_refused() {
     assert_eq!(error.exit(), Exit::FAILED);
 }
 
+/// When no daemon can be reached, the command ends with the reach's own code and exit: failed
+/// if not started, refused if declined.
 #[test]
 fn test_no_daemon_ends_the_command_as_the_reach_says() {
     let error = RunControlError::Unreached(daemon_ports::Unreached::NotStarted {
@@ -645,9 +679,9 @@ fn test_no_daemon_ends_the_command_as_the_reach_says() {
     assert_eq!(declined.code(), "x-y");
 }
 
-// Pages are discrete: a client keeps the last COMPLETE page it was given, so a
-// stream cut right after a page with several events resumes at that page,
-// takes none of its events twice and loses none.
+/// Pages are discrete: a client keeps the last COMPLETE page it was given, so a
+/// stream cut right after a page with several events resumes at that page,
+/// takes none of its events twice and loses none.
 #[test]
 fn test_a_resume_right_after_a_page_of_several_events_takes_each_event_once() {
     let mut pages = Pages::default();
@@ -667,6 +701,7 @@ fn test_a_resume_right_after_a_page_of_several_events_takes_each_event_once() {
     assert_eq!(pages.resume(), 5);
 }
 
+/// A stream cut between pages resumes after the last complete page and takes no event twice.
 #[test]
 fn test_a_stream_cut_between_pages_resumes_after_the_last_complete_one() {
     let mut pages = Pages::default();
@@ -678,9 +713,9 @@ fn test_a_stream_cut_between_pages_resumes_after_the_last_complete_one() {
     assert!(pages.admit(3), "what follows is new");
 }
 
-// A stop addresses the run's own stream or none: a run named by something
-// that is no UUID gets no stop sent (it would be recorded on the nil
-// UUID's stream), and the caller is told the stop did not go.
+/// A stop addresses the run's own stream or none: a run named by something
+/// that is no UUID gets no stop sent (it would be recorded on the nil
+/// UUID's stream), and the caller is told the stop did not go.
 #[tokio::test]
 async fn a_stop_of_a_run_that_is_no_uuid_is_not_sent_and_says_so() {
     let fake = Fake::new(Ok(v1::Run::default()), Vec::new());

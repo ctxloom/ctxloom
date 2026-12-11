@@ -115,13 +115,20 @@ fn id(name: &str, event: &HookEvent) -> String {
 }
 
 /// `delivered`, the capture facts one flush of `name`'s hold sent, as its
-/// stream records them: the outbox signal's "draining" first, keyed by the
-/// first, and its "flushed" last, keyed by the last.
+/// stream records them: the outbox signal's "draining" right after the
+/// first (said once a record settled), keyed by it, and its "flushed" last,
+/// keyed by the last.
 fn signalled(name: &str, delivered: Vec<String>) -> Vec<String> {
     let root = root_of(name).hyphenated().to_string();
     let draining = format!("outbox-draining:{root}:{}", delivered[0]);
     let flushed = format!("outbox-flushed:{root}:{}", delivered[delivered.len() - 1]);
-    [vec![draining], delivered, vec![flushed]].concat()
+    [
+        delivered[..1].to_vec(),
+        vec![draining],
+        delivered[1..].to_vec(),
+        vec![flushed],
+    ]
+    .concat()
 }
 
 /// The external ids of the facts `name`'s stream recorded, in order.

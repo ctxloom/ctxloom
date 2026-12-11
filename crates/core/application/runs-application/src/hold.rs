@@ -62,6 +62,14 @@ use crate::capture::{embedded_instant, observe, Observation};
 /// it delivers are taken again, a bounded number of times.
 pub const TAKE_ROUNDS: usize = 8;
 
+/// How many held records one hook delivers before it appends its own facts
+/// behind what is left. A delivery is one RPC (about 25 ms on an idle
+/// machine, seconds under load), so a fixed count bounds what a hook spends
+/// on its session's backlog independently of the hold's size and of the
+/// clock; at 8 an idle hook spends about 200 ms. A count, not a time, so the
+/// bound holds under a clock that does not move.
+pub const HOOK_SLICE: usize = 8;
+
 /// The hook's time, as its driving adapter reads the clock.
 pub trait HookClock {
     /// What is left of the hook's bound for delivering.
@@ -311,7 +319,9 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Holding<'a, H, C> {
         sink: &S,
         report: &mut HoldReport,
     ) -> bool {
-        let done = Flush::new(self.held, self.clock).session(root, daemon, sink);
+        let done = Flush::new(self.held, self.clock)
+            .sliced(HOOK_SLICE)
+            .session(root, daemon, sink);
         report.flushed.extend(done.flushed);
         report.outbox = done.outbox;
         done.left == Left::Nothing
@@ -419,6 +429,9 @@ pub enum Left {
     /// Facts kept arriving while it was delivered: [`TAKE_ROUNDS`] takes
     /// were not enough.
     Rounds,
+    /// The flush's slice of deliveries was spent with deliverable records
+    /// still held ([`Flush::sliced`]).
+    Slice,
     /// The hold could not be used.
     Failed(HoldError),
 }
@@ -470,12 +483,30 @@ impl SessionFlush {
 pub struct Flush<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> {
     held: &'a H,
     clock: &'a C,
+    /// The most held records one session's flush delivers; none: all it
+    /// can within the clock.
+    slice: Option<usize>,
 }
 
 impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Flush<'a, H, C> {
     /// A flush of the holds `held` keeps, within `clock`'s time.
     pub fn new(held: &'a H, clock: &'a C) -> Flush<'a, H, C> {
-        Flush { held, clock }
+        Flush {
+            held,
+            clock,
+            slice: None,
+        }
+    }
+
+    /// This flush delivering at most `records` held records of a session,
+    /// then stopping with [`Left::Slice`] if more wait: a hook's bound on
+    /// what it spends on its session's backlog.
+    #[must_use]
+    pub fn sliced(self, records: usize) -> Flush<'a, H, C> {
+        Flush {
+            slice: Some(records),
+            ..self
+        }
     }
 
     /// Deliver, through `sink` to a daemon of stamp `daemon`, what every
@@ -596,6 +627,51 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Flush<'a, H, C> {
         (!delivery.settled()).then_some(Left::Unsettled(delivery))
     }
 
+    /// The batch's "draining", said once, after its first record settled:
+    /// `Some(left)` when the flush must stop here.
+    fn drain_once<S: FactSink + CommandSink + ?Sized>(
+        &self,
+        said: &mut bool,
+        session: &Uuid,
+        sink: &S,
+        deliverable: &[&Pending],
+        tally: &mut Tally,
+    ) -> Option<Left> {
+        if std::mem::replace(said, true) {
+            return None;
+        }
+        let stopped = self.say_draining(session, sink, deliverable);
+        if stopped.is_none() {
+            tally.drained = true;
+        }
+        stopped
+    }
+
+    /// Deliver one held record: a command through the command sink, in the
+    /// place it was held (it never overtakes a fact held before it, and a
+    /// fact held after it waits for it), a fact through the fact sink. `None`
+    /// for a record that is no fact of this session's stream: never
+    /// delivered, never dropped either (H3), but set aside. `Err` when the
+    /// time is spent.
+    fn send<S: FactSink + CommandSink + ?Sized>(
+        &self,
+        entry: &Pending,
+        sink: &S,
+    ) -> Result<Option<Delivery>, Left> {
+        if entry.command.is_none() && entry.book.is_none() {
+            return Ok(None);
+        }
+        let within = self.clock.remaining();
+        if within.is_zero() {
+            return Err(Left::OutOfTime);
+        }
+        Ok(Some(match (&entry.command, &entry.book) {
+            (Some(command), _) => sink.deliver_command(command, within),
+            (None, Some(book)) => sink.deliver(book.clone(), entry.offer.as_ref(), within),
+            (None, None) => unreachable!("a record with neither is returned above"),
+        }))
+    }
+
     fn rounds<S: FactSink + CommandSink + ?Sized>(
         &self,
         root: &uuid::Uuid,
@@ -631,15 +707,9 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Flush<'a, H, C> {
                 .iter()
                 .filter(|p| up_to_date(daemon, &p.stamp))
                 .collect();
-            if !deliverable.is_empty() {
-                if let Some(left) = self.say_draining(session, sink, &deliverable) {
-                    return match batch.settle(|_| true) {
-                        Ok(_) => left,
-                        Err(error) => Left::Failed(error),
-                    };
-                }
-                tally.drained = true;
-            }
+            // "Draining" is said once a record of this batch has settled, so
+            // a flush that settles nothing adds no event to the stream.
+            let mut said = deliverable.is_empty();
             let mut fates = vec![Fate::Keep; pending.len()];
             let mut removed = false;
             let mut stopped = None;
@@ -647,38 +717,34 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Flush<'a, H, C> {
                 if !up_to_date(daemon, &entry.stamp) {
                     continue;
                 }
+                if self.slice.is_some_and(|slice| tally.attempted >= slice) {
+                    stopped = Some(Left::Slice);
+                    break;
+                }
                 let external_id = entry.external_id.clone();
                 tally.last_key.clone_from(&external_id);
-                // A held command is delivered through the command sink, in
-                // the place it was held: it never overtakes a fact held
-                // before it, and a fact held after it waits for it.
-                let delivery = if let Some(command) = &entry.command {
-                    let within = self.clock.remaining();
-                    if within.is_zero() {
-                        stopped = Some(Left::OutOfTime);
+                let sent = match self.send(entry, sink) {
+                    Ok(sent) => sent,
+                    Err(left) => {
+                        stopped = Some(left);
                         break;
                     }
-                    sink.deliver_command(command, within)
-                } else {
-                    // No fact of this session's stream: never delivered,
-                    // never dropped either (H3), but set aside.
-                    let Some(book) = entry.book.clone() else {
-                        fates[i] = Fate::SetAside;
-                        removed = true;
-                        tally.set_aside += 1;
-                        flushed.push(Kept {
-                            external_id,
-                            outcome: Outcome::NotHeld(NotHeld::Foreign),
-                        });
-                        continue;
-                    };
-                    let within = self.clock.remaining();
-                    if within.is_zero() {
-                        stopped = Some(Left::OutOfTime);
-                        break;
-                    }
-                    sink.deliver(book, entry.offer.as_ref(), within)
                 };
+                let Some(delivery) = sent else {
+                    fates[i] = Fate::SetAside;
+                    removed = true;
+                    tally.set_aside += 1;
+                    flushed.push(Kept {
+                        external_id,
+                        outcome: Outcome::NotHeld(NotHeld::Foreign),
+                    });
+                    stopped = self.drain_once(&mut said, session, sink, &deliverable, tally);
+                    if stopped.is_some() {
+                        break;
+                    }
+                    continue;
+                };
+                tally.attempted += 1;
                 if !delivery.settled() {
                     stopped = Some(Left::Unsettled(delivery));
                     break;
@@ -698,6 +764,10 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Flush<'a, H, C> {
                     external_id,
                     outcome: Outcome::Delivered(delivery),
                 });
+                stopped = self.drain_once(&mut said, session, sink, &deliverable, tally);
+                if stopped.is_some() {
+                    break;
+                }
             }
             if let Err(error) = tally.settle(batch, &pending, &fates) {
                 return Left::Failed(error);
@@ -777,6 +847,9 @@ fn oldest_of<'a>(instants: impl Iterator<Item = &'a Timestamp>) -> Option<Timest
 struct Tally {
     /// A "draining" was said and settled: a "flushed" is owed.
     drained: bool,
+    /// How many held records the flush has sent to the daemon, settled or
+    /// not, across its rounds.
+    attempted: usize,
     delivered: u32,
     duplicate: u32,
     set_aside: u32,

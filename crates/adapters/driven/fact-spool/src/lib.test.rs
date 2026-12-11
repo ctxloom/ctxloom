@@ -698,8 +698,8 @@ fn race_an_append_during_a_flush_is_kept_and_the_prefix_not_redelivered() {
     assert_eq!(held(&spool, &s), ["e"]);
 }
 
-// (d) Of several processes taking one hold at once exactly one takes it;
-// every other skips, at once, and changes nothing.
+/// (d) Of several processes taking one hold at once exactly one takes it;
+/// every other skips, at once, and changes nothing.
 #[test]
 fn race_one_taker_takes_a_hold_and_every_other_skips() {
     let (fs, spool) = spool();
@@ -715,11 +715,15 @@ fn race_one_taker_takes_a_hold_and_every_other_skips() {
     for other in others {
         assert!(other.join().unwrap(), "skipped");
     }
-    let before = fs.read(&spool.hold_path(&s)).unwrap();
+    let before = fs.read(&spool.index_path(&s)).unwrap();
     assert_eq!(first.cut(1).unwrap(), Settled::Cut { kept: 1 });
     let after = spool.take(&s).unwrap().expect("free once settled");
     assert_eq!(ids(after.entries()), ["b"], "cut once");
-    assert_ne!(before, fs.read(&spool.hold_path(&s)).unwrap());
+    assert_ne!(
+        before,
+        fs.read(&spool.index_path(&s)).unwrap(),
+        "a prefix cut moves the index's head"
+    );
 }
 
 // (d') A flush lock held by another process (here, by the test itself on
@@ -951,7 +955,15 @@ fn a_hold_that_cannot_be_read_fails_and_is_never_taken_for_none() {
     let (fs, spool) = spool();
     let s = root(1);
     hold_all(&spool, &s, &["a"]);
-    let faulty = faulty(&fs, &[(Op::Read, hold_name(&s), DENIED)]);
+    // The hold is read whole, or opened to read from an offset: neither may
+    // be taken for "no hold".
+    let faulty = faulty(
+        &fs,
+        &[
+            (Op::Read, hold_name(&s), DENIED),
+            (Op::Open, hold_name(&s), DENIED),
+        ],
+    );
     is_io(faulty.is_empty(&s));
     is_io(faulty.take(&s).map(|b| b.map(|b| b.entries().len())));
 }
@@ -1476,4 +1488,273 @@ fn a_count_of_a_hold_of_another_format_is_a_format_error() {
         spool.count(&s).unwrap_err(),
         HoldError::Format { .. }
     ));
+}
+
+// --- H5: appends do not read the hold whole --------------------------------
+
+/// A file system that counts the bytes `read` hands back, so a test can say
+/// how much of a hold a call read.
+#[derive(Debug)]
+struct Counting {
+    inner: Arc<Rooted>,
+    read: std::sync::atomic::AtomicU64,
+}
+
+impl Counting {
+    fn over(inner: &Arc<Rooted>) -> Arc<Counting> {
+        Arc::new(Counting {
+            inner: Arc::clone(inner),
+            read: std::sync::atomic::AtomicU64::new(0),
+        })
+    }
+
+    /// The bytes read since the last call.
+    fn take_read(&self) -> u64 {
+        self.read.swap(0, std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+impl Fs for Counting {
+    fn cwd(&self) -> Result<&Path, file_system::CwdError> {
+        self.inner.cwd()
+    }
+    fn os(&self) -> &dyn os::Os {
+        self.inner.os()
+    }
+    fn read(&self, path: &Path) -> std::io::Result<Vec<u8>> {
+        let bytes = self.inner.read(path)?;
+        self.read
+            .fetch_add(bytes.len() as u64, std::sync::atomic::Ordering::SeqCst);
+        Ok(bytes)
+    }
+    fn read_to_string(&self, path: &Path) -> std::io::Result<String> {
+        let text = self.inner.read_to_string(path)?;
+        self.read
+            .fetch_add(text.len() as u64, std::sync::atomic::Ordering::SeqCst);
+        Ok(text)
+    }
+    fn write_atomic(
+        &self,
+        path: &Path,
+        bytes: &[u8],
+        perms: file_system::Perms,
+    ) -> std::io::Result<()> {
+        self.inner.write_atomic(path, bytes, perms)
+    }
+    fn open(&self, path: &Path, how: Open) -> std::io::Result<std::fs::File> {
+        self.inner.open(path, how)
+    }
+    fn create_dir_all(&self, path: &Path, mode: Mode) -> std::io::Result<()> {
+        self.inner.create_dir_all(path, mode)
+    }
+    fn remove_file(&self, path: &Path) -> std::io::Result<()> {
+        self.inner.remove_file(path)
+    }
+    fn remove_dir(&self, path: &Path) -> std::io::Result<()> {
+        self.inner.remove_dir(path)
+    }
+    fn remove_dir_all(&self, path: &Path) -> std::io::Result<()> {
+        self.inner.remove_dir_all(path)
+    }
+    fn rename(&self, from: &Path, to: &Path) -> std::io::Result<()> {
+        self.inner.rename(from, to)
+    }
+    fn set_permissions(&self, path: &Path, mode: Mode) -> std::io::Result<()> {
+        self.inner.set_permissions(path, mode)
+    }
+    fn read_dir(&self, path: &Path) -> std::io::Result<Vec<file_system::Entry>> {
+        self.inner.read_dir(path)
+    }
+    fn metadata(&self, path: &Path) -> std::io::Result<file_system::Meta> {
+        self.inner.metadata(path)
+    }
+    fn symlink_metadata(&self, path: &Path) -> std::io::Result<file_system::Meta> {
+        self.inner.symlink_metadata(path)
+    }
+    fn exists(&self, path: &Path) -> std::io::Result<bool> {
+        self.inner.exists(path)
+    }
+    fn canonicalize(&self, path: &Path) -> std::io::Result<PathBuf> {
+        self.inner.canonicalize(path)
+    }
+    fn symlink_dir(&self, target: &Path, link: &Path) -> std::io::Result<()> {
+        self.inner.symlink_dir(target, link)
+    }
+    fn read_link(&self, link: &Path) -> std::io::Result<PathBuf> {
+        self.inner.read_link(link)
+    }
+    fn make_temp_dir(&self, parent: &Path, prefix: &str) -> std::io::Result<PathBuf> {
+        self.inner.make_temp_dir(parent, prefix)
+    }
+    fn real_path(&self, path: &Path) -> std::io::Result<PathBuf> {
+        self.inner.real_path(path)
+    }
+    fn same_file(&self, file: &std::fs::File, path: &Path) -> std::io::Result<bool> {
+        self.inner.same_file(file, path)
+    }
+}
+
+/// The most bytes a call that should cost O(1) may read through `Fs::read`:
+/// the small index beside a hold, not the hold.
+const CONSTANT_READ: u64 = 512;
+
+/// A hold of `n` records, over a counting file system.
+fn counted_hold(n: usize) -> (Arc<Rooted>, Arc<Counting>, Spool, Uuid) {
+    let rooted = Arc::new(Rooted::temp().unwrap());
+    let counting = Counting::over(&rooted);
+    let spool = Spool::at_home(counting.clone(), &home());
+    let s = root(1);
+    for i in 0..n {
+        assert_eq!(spool.hold(&s, fact(&format!("r{i}"))).unwrap(), Held::Kept);
+    }
+    counting.take_read();
+    (rooted, counting, spool, s)
+}
+
+/// H5: appending one record to a hold reads O(1) bytes, whatever the hold's
+/// size: a hold of 20 and one of 400 records read the same few bytes.
+#[test]
+fn appending_one_record_to_a_hold_reads_a_constant_number_of_bytes() {
+    for n in [20, 400] {
+        let (_fs, counting, spool, s) = counted_hold(n);
+        assert_eq!(spool.hold(&s, fact("new")).unwrap(), Held::Kept);
+        let read = counting.take_read();
+        assert!(
+            read <= CONSTANT_READ,
+            "an append to a hold of {n} records read {read} bytes"
+        );
+    }
+}
+
+/// H5: the statusline's count and the emptiness check read O(1) bytes of a
+/// hold of many records, and still say how many it holds.
+#[test]
+fn counting_and_the_emptiness_check_read_a_constant_number_of_bytes() {
+    let (_fs, counting, spool, s) = counted_hold(400);
+    assert_eq!(spool.count(&s).unwrap(), 400);
+    assert!(counting.take_read() <= CONSTANT_READ, "count");
+    assert!(!spool.is_empty(&s).unwrap());
+    assert!(counting.take_read() <= CONSTANT_READ, "is_empty");
+    assert!(!spool.holds_command(&s, "msg:").unwrap());
+    assert!(counting.take_read() <= CONSTANT_READ, "holds_command");
+}
+
+/// H5: a settle that cuts a delivered prefix does not rewrite the hold: the
+/// hold file is never written atomically again, and the rest is taken in
+/// order.
+#[test]
+fn a_settle_that_cuts_a_prefix_does_not_rewrite_the_hold() {
+    let rooted = Arc::new(Rooted::temp().unwrap());
+    let recording = Arc::new(Recording::over(rooted));
+    let spool = Spool::at_home(recording.clone(), &home());
+    let s = root(1);
+    let names: Vec<String> = (0..40).map(|i| format!("r{i:02}")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    hold_all(&spool, &s, &names);
+    let before = recording.calls().len();
+    let batch = spool.take(&s).unwrap().unwrap();
+    assert_eq!(batch.cut(10).unwrap(), Settled::Cut { kept: 30 });
+    let path = spool.hold_path(&s);
+    let rewrites = recording.calls()[before..]
+        .iter()
+        .filter(|c| **c == Call::WriteAtomic(path.clone()))
+        .count();
+    assert_eq!(rewrites, 0, "a prefix cut is an offset, not a rewrite");
+    assert_eq!(held(&spool, &s), names[10..]);
+    assert_eq!(spool.count(&s).unwrap(), 30);
+}
+
+/// H5: a hold written before the index existed (frames only, no sidecar) is
+/// still read whole, appended to, counted and settled, and gains an index.
+#[test]
+fn a_hold_with_no_index_is_read_appended_to_and_settled() {
+    let (fs, spool) = spool();
+    let s = root(1);
+    fs.create_dir_all(spool.dir(), super::PRIVATE_DIR).unwrap();
+    let mut bytes = MAGIC.to_vec();
+    for id in ["a", "b", "c"] {
+        bytes.extend(frame::frame(&HeldEntry::Fact(fact(id))));
+    }
+    fs.write_atomic(
+        &spool.hold_path(&s),
+        &bytes,
+        file_system::Perms::Exact(Mode::PRIVATE_FILE),
+    )
+    .unwrap();
+    assert_eq!(spool.count(&s).unwrap(), 3);
+    hold_all(&spool, &s, &["d"]);
+    let batch = spool.take(&s).unwrap().unwrap();
+    assert_eq!(ids(batch.entries()), ["a", "b", "c", "d"]);
+    assert_eq!(batch.cut(2).unwrap(), Settled::Cut { kept: 2 });
+    assert_eq!(held(&spool, &s), ["c", "d"]);
+}
+
+/// H5: a record appended by a process that does not know the index (the file
+/// grew past what the index covers) is found, counted and taken in order.
+#[test]
+fn a_record_appended_behind_the_indexs_back_is_found() {
+    let (fs, spool) = spool();
+    let s = root(1);
+    hold_all(&spool, &s, &["a", "b"]);
+    let raw = frame::frame(&HeldEntry::Fact(fact("c")));
+    append_raw(&fs, &spool.hold_path(&s), &raw);
+    assert_eq!(spool.count(&s).unwrap(), 3);
+    hold_all(&spool, &s, &["d"]);
+    assert_eq!(held(&spool, &s), ["a", "b", "c", "d"]);
+}
+
+/// H5: a torn append past the index is cut by the next append, and nothing
+/// is set aside.
+#[test]
+fn a_torn_tail_past_the_index_is_cut_by_the_next_append() {
+    let (fs, spool) = spool();
+    let s = root(1);
+    hold_all(&spool, &s, &["a", "b"]);
+    let whole = frame::frame(&HeldEntry::Fact(fact("c")));
+    append_raw(&fs, &spool.hold_path(&s), &whole[..whole.len() - 3]);
+    hold_all(&spool, &s, &["d"]);
+    assert_eq!(held(&spool, &s), ["a", "b", "d"]);
+    assert_eq!(spool.count(&s).unwrap(), 3);
+    assert!(!names(&fs, spool.dir())
+        .iter()
+        .any(|n| n.contains("corrupt")));
+}
+
+/// H5: a hold replaced behind a stale index (another binary's rewrite) is
+/// read as it is now, not as the index remembers it.
+#[test]
+fn a_hold_rewritten_behind_a_stale_index_is_read_as_it_is() {
+    let (fs, spool) = spool();
+    let s = root(1);
+    hold_all(&spool, &s, &["a", "b", "c"]);
+    let mut bytes = MAGIC.to_vec();
+    for id in ["x", "y"] {
+        bytes.extend(frame::frame(&HeldEntry::Fact(fact(id))));
+    }
+    fs.write_atomic(
+        &spool.hold_path(&s),
+        &bytes,
+        file_system::Perms::Exact(Mode::PRIVATE_FILE),
+    )
+    .unwrap();
+    assert_eq!(spool.count(&s).unwrap(), 2);
+    hold_all(&spool, &s, &["z"]);
+    assert_eq!(held(&spool, &s), ["x", "y", "z"]);
+}
+
+/// H5: records cut off the front are reclaimed: after many cuts the hold
+/// file does not keep every record ever held.
+#[test]
+fn a_hold_cut_again_and_again_does_not_grow_without_bound() {
+    let (fs, spool) = spool();
+    let s = root(1);
+    for round in 0..50 {
+        hold_all(&spool, &s, &[&format!("a{round}"), &format!("b{round}")]);
+        let batch = spool.take(&s).unwrap().unwrap();
+        let all_but_one = batch.entries().len() - 1;
+        batch.cut(all_but_one).unwrap();
+    }
+    let size = fs.read(&spool.hold_path(&s)).unwrap().len() as u64;
+    assert!(size < 10 * framed("a0"), "the hold file is {size} bytes");
+    assert_eq!(spool.count(&s).unwrap(), 1);
 }

@@ -113,6 +113,8 @@ fn conflict() -> String {
     .to_string()
 }
 
+/// Exporting a project's seal key writes it to the named file and answers only the key's id, never
+/// the key itself.
 #[tokio::test]
 async fn export_writes_the_key_to_the_named_file_and_answers_only_its_id() {
     let home = fixtures::root();
@@ -128,6 +130,7 @@ async fn export_writes_the_key_to_the_named_file_and_answers_only_its_id() {
     assert!(!format!("{answer:?}").contains(KEY));
 }
 
+/// Exporting the key of a project the daemon does not know is the unregistered refusal.
 #[tokio::test]
 async fn export_of_an_unregistered_project_is_the_unregistered_refusal() {
     let home = fixtures::root();
@@ -139,6 +142,7 @@ async fn export_of_an_unregistered_project_is_the_unregistered_refusal() {
     assert_eq!(code_of(&error), unregistered());
 }
 
+/// A registered project that has no project id is treated as unregistered when exporting.
 #[tokio::test]
 async fn export_of_a_project_with_no_id_is_the_unregistered_refusal() {
     let home = fixtures::root();
@@ -150,6 +154,8 @@ async fn export_of_a_project_with_no_id_is_the_unregistered_refusal() {
     assert_eq!(code_of(&error), unregistered());
 }
 
+/// Exporting from a project that holds no key is the no-key refusal, and neither the destination
+/// file nor a key directory is created.
 #[tokio::test]
 async fn export_of_a_project_with_no_key_is_the_no_key_refusal_and_makes_none() {
     let home = fixtures::root();
@@ -164,6 +170,8 @@ async fn export_of_a_project_with_no_key_is_the_no_key_refusal_and_makes_none() 
     assert!(!fixtures::fs().exists(&home.root().join("keys")).unwrap());
 }
 
+/// A relative or empty key path is refused for export and import, since it would resolve against
+/// the daemon's own directory rather than the caller's.
 #[tokio::test]
 async fn a_relative_path_is_refused_so_it_is_never_the_daemons_directory() {
     let home = fixtures::root();
@@ -185,6 +193,8 @@ async fn a_relative_path_is_refused_so_it_is_never_the_daemons_directory() {
     assert_eq!(code_of(&error), key_file());
 }
 
+/// Importing a key into a project with none installs it, and importing the same key again installs
+/// nothing and answers the same key id.
 #[tokio::test]
 async fn import_installs_a_key_when_the_project_has_none_and_is_a_no_op_after() {
     let home = fixtures::root();
@@ -209,6 +219,8 @@ async fn import_installs_a_key_when_the_project_has_none_and_is_a_no_op_after() 
     );
 }
 
+/// Importing a different key over one the project holds is the conflict refusal and leaves the held
+/// key untouched.
 #[tokio::test]
 async fn import_of_a_different_key_is_the_conflict_refusal_and_keeps_the_key() {
     let home = fixtures::root();
@@ -227,6 +239,8 @@ async fn import_of_a_different_key_is_the_conflict_refusal_and_keeps_the_key() {
     );
 }
 
+/// A key refusal never carries key material, neither the held key nor the offered one, in its debug
+/// or display text.
 #[tokio::test]
 async fn a_refusal_never_carries_the_key() {
     let home = fixtures::root();
@@ -242,6 +256,7 @@ async fn a_refusal_never_carries_the_key() {
     assert!(!said.contains(KEY) && !said.contains(OTHER), "{said}");
 }
 
+/// Replacing a project's key installs the named key over the one held (destructive build only).
 #[cfg(feature = "purge")]
 #[tokio::test]
 async fn replace_installs_the_named_key_over_the_one_held() {

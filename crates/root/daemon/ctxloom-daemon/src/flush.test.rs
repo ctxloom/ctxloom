@@ -214,8 +214,8 @@ fn sorted_roots() -> Vec<uuid::Uuid> {
     roots
 }
 
-// A command on its way in delivers what every session of its home holds,
-// each in its own order, and leaves no hold behind.
+/// A command on its way in delivers what every session of its home holds, each in its own held
+/// order with the outbox draining/flushed signals around, and leaves no hold behind (s4-Q14, H3).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_command_delivers_every_sessions_hold_in_held_order() {
     let edge = kernel().await;
@@ -246,8 +246,8 @@ async fn a_command_delivers_every_sessions_hold_in_held_order() {
     assert!(held.sessions().unwrap().is_empty(), "no hold is left");
 }
 
-// A fact the hold dropped past its bound is delivered as the gap fact, in
-// its place: after what was held before it.
+/// A fact the hold dropped past its bound is delivered as the gap fact in its place, after what was
+/// held before it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_gap_is_delivered_in_its_place() {
     let edge = kernel().await;
@@ -282,8 +282,7 @@ async fn a_gap_is_delivered_in_its_place() {
     );
 }
 
-// A command older than the serving daemon delivers nothing, and leaves
-// every hold as it was.
+/// A command older than the serving daemon delivers nothing and leaves every hold as it was.
 #[test]
 fn an_older_command_delivers_nothing() {
     let held = spool();
@@ -314,8 +313,8 @@ fn an_older_command_delivers_nothing() {
     assert_eq!(held_ids(&held, ONE), vec![id(ONE, &prompt("p1"))]);
 }
 
-// A flush whose bound is already spent delivers nothing more and leaves
-// every hold as it was, so a command never stalls on it.
+/// A flush whose time bound is already spent delivers nothing more and leaves every hold as it was,
+/// so a command never stalls on it.
 #[test]
 fn a_spent_bound_delivers_nothing() {
     let held = spool();
@@ -373,10 +372,8 @@ impl CommandSink for Costing {
     }
 }
 
-// The bound a command's flush gets is wide enough for a full hold of ten
-// facts on a slow host: each delivery paying 450 ms (a thread and a TLS
-// handshake each; Linux pays about 55 ms) is 4.5 s, so every fact is
-// delivered and nothing stays held. A bound of 2 s leaves facts held.
+/// The flush bound is wide enough for a full hold of ten facts on a slow host (450 ms a delivery,
+/// 4.5 s in all), so every fact is delivered and none stays held.
 #[test]
 fn the_flush_bound_holds_ten_facts_at_a_slow_hosts_cost() {
     let held = spool();
@@ -390,16 +387,14 @@ fn the_flush_bound_holds_ten_facts_at_a_slow_hosts_cost() {
     assert_eq!(held_ids(&held, ONE), Vec::<String>::new());
 }
 
-// The documented figure: a change to the bound is a change to this.
+/// The flush bound is the documented five seconds; changing it is changing this figure.
 #[test]
 fn the_flush_bound_is_five_seconds() {
     assert_eq!(FLUSH_BOUND, Duration::from_secs(5));
 }
 
-// Two commands at once over the real hold and its flock, forced: the
-// second runs INSIDE the first one's first delivery. It cannot take the
-// hold the first is delivering (its flush lock), so it skips it and never
-// waits; it delivers the other session's. Every fact is recorded once.
+/// When two commands flush at once, the second cannot take the hold the first is delivering, so it
+/// skips it without waiting and delivers the other session's, and every fact is recorded once.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn two_commands_at_once_one_flushes_a_hold_the_other_skips_it() {
     let edge = kernel().await;
@@ -445,7 +440,7 @@ async fn two_commands_at_once_one_flushes_a_hold_the_other_skips_it() {
     assert!(held.sessions().unwrap().is_empty());
 }
 
-// The way in is once a process: the first ask is the first, never again.
+/// The way in is once per process: only the first ask is the first.
 #[test]
 fn the_way_in_is_once() {
     let way_in = WayIn::new();
@@ -454,8 +449,8 @@ fn the_way_in_is_once() {
     assert!(!way_in.first());
 }
 
-// With no daemon serving the home, the frontend's flush (U5's call) starts
-// none and delivers nothing.
+/// With no daemon serving the home, the frontend's flush starts none and delivers nothing (U5's
+/// call).
 #[test]
 fn with_no_daemon_serving_nothing_is_flushed() {
     let temp = crate::fixtures::root();
@@ -504,9 +499,8 @@ fn held_files(held: &fact_spool::Spool) -> Vec<(uuid::Uuid, u32, u64)> {
         .collect()
 }
 
-// The daemon finally refuses what a session holds: each record goes to the
-// hold's set-aside part, not into the void, and the flush says it ONCE for
-// the session, naming its harp, how many and why.
+/// What the daemon finally refuses goes to the hold's set-aside part instead of the void, and the
+/// flush says it once per session with the harp, the count and the reason (H3, no silent drop).
 #[test]
 fn what_the_daemon_refuses_is_set_aside_and_said_once_a_session() {
     let held = spool();
@@ -538,9 +532,9 @@ fn what_the_daemon_refuses_is_set_aside_and_said_once_a_session() {
     );
 }
 
-// A fact the daemon refuses as unliftable (its client's offer is below the
-// daemon's floor) is set aside carrying the refusal's code and args, said
-// through the catalog at the edge, not English built where it was refused.
+/// A fact the daemon refuses as unliftable (the client's offer is below its floor) is set aside
+/// carrying the refusal's code and args, to be said through the catalog at the edge rather than as
+/// English built where it was refused.
 #[test]
 fn a_fact_refused_unliftable_is_set_aside_with_the_refusals_code_and_args() {
     use coded_diagnostic::{Arg, Diagnostic};
@@ -588,8 +582,8 @@ fn a_fact_refused_unliftable_is_set_aside_with_the_refusals_code_and_args() {
     assert_eq!(named, ["package", "floor", "accepts"]);
 }
 
-// A parked record and one that is no fact of its hold's session are set
-// aside too, each reason said once, in held order.
+/// A parked record, and one that is no fact of its hold's session, are set aside too, each reason
+/// said once, in held order.
 #[test]
 fn a_parked_and_a_foreign_record_are_set_aside_each_reason_said_once() {
     let held = spool();
@@ -627,8 +621,8 @@ fn a_parked_and_a_foreign_record_are_set_aside_each_reason_said_once() {
     assert!(held.is_empty(&root_of(ONE)).unwrap());
 }
 
-// A flush that delivered everything says only that the session's hold is
-// clear (Q-N4); one that did not run says nothing.
+/// A flush that delivered everything says only that the session's hold is clear, and one that did
+/// not run says nothing (Q-N4).
 #[test]
 fn a_flush_that_delivered_everything_says_the_hold_is_clear() {
     let held = spool();
@@ -648,9 +642,9 @@ fn clear(session: &str, delivered: u64, duplicate: u64, set_aside: u64) -> Said 
     })
 }
 
-// Q-N4: a flush that settled with a record passed over (one of a ctxloom
-// newer than this command) says the session's hold is QUEUED, how many
-// remain; one the daemon stopped answering mid-way says it is DRAINING.
+/// A flush that settled with a record passed over (one from a newer ctxloom) says the hold is
+/// queued with how many remain, and one the daemon stopped answering mid-way says it is draining
+/// (Q-N4).
 #[test]
 fn a_flush_says_queued_when_records_remain_and_draining_when_the_daemon_stopped() {
     let newer = |name: &str, event: &HookEvent| {
@@ -714,7 +708,7 @@ fn a_flush_says_queued_when_records_remain_and_draining_when_the_daemon_stopped(
     );
 }
 
-// What the way in set aside is said once: taken, it is gone.
+/// What the way in set aside is said once: taking the notices empties them.
 #[test]
 fn what_is_to_be_said_is_taken_once() {
     let notice = Said::SetAside(HeldSetAside {
@@ -727,9 +721,8 @@ fn what_is_to_be_said_is_taken_once() {
     assert!(take_said().is_empty());
 }
 
-// s4-Q14, H3 follow-up: a hold of a session the daemon has no record of
-// (never minted, or destroyed) is set aside, never "applied" into nothing,
-// and said like the other reasons.
+/// A hold of a session the daemon has no record of (never minted or destroyed) is set aside and
+/// said, never applied into nothing (s4-Q14, H3 follow-up).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_hold_of_a_session_the_daemon_has_no_record_of_is_set_aside_and_said() {
     const NOBODY: &str = "projects/amber-quiet-heron/sessions/never-minted-wren";
@@ -773,9 +766,8 @@ fn start_flush(edge: &Arc<TheEdge>, stamp: &str) -> (StartFlush<TheEdge>, fact_s
     (flush, held)
 }
 
-// The named exception's flush delivers ONE session's hold (the judged
-// run's), in held order, through the daemon's own edge, and leaves every
-// other session's hold where it is.
+/// The daemon's start flush delivers only the judged run's session hold, in held order through its
+/// own edge, and leaves every other session's hold untouched (OD-59 (2)).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_starts_flush_delivers_the_judged_sessions_hold_alone() {
     use daemon_application::StartHolds;
@@ -804,9 +796,8 @@ async fn the_starts_flush_delivers_the_judged_sessions_hold_alone() {
     assert_eq!(held_ids(&held, TWO), [id(TWO, &prompt("q1"))]);
 }
 
-// A record this daemon is not up to date for (held by a newer ctxloom)
-// stays held, and the flush says so: the sweep then judges the run as
-// before, `runner-lost`.
+/// A record held by a newer ctxloom than the daemon stays held and the start flush says so, so the
+/// sweep then judges the run as before, `runner-lost`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_starts_flush_leaves_a_newer_ctxloom_s_record_and_says_so() {
     use daemon_application::StartHolds;
@@ -824,8 +815,8 @@ async fn the_starts_flush_leaves_a_newer_ctxloom_s_record_and_says_so() {
     assert_eq!(held_ids(&held, ONE), [id(ONE, &prompt("p1"))]);
 }
 
-// A session the hold has nothing of says nothing, and one that is no
-// session id is left, said.
+/// The start flush of a session with nothing held is whole, and one given something that is no
+/// session id leaves it and says so.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_starts_flush_of_an_empty_hold_is_whole_and_of_no_id_is_left() {
     use daemon_application::StartHolds;
@@ -838,8 +829,8 @@ async fn the_starts_flush_of_an_empty_hold_is_whole_and_of_no_id_is_left() {
     assert_eq!(none.left.as_deref(), Some("not-a-session is no session id"));
 }
 
-// Each reason a flush left something is said; a final refusal is counted
-// set aside, apart from what was delivered.
+/// Each reason a start flush left something is said, and a final refusal is counted as set aside,
+/// apart from what was delivered.
 #[test]
 fn a_start_flush_says_why_it_left_what_it_left() {
     let flushed = |left: Left| SessionFlush {

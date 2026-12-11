@@ -75,6 +75,8 @@ impl Lab {
 
 const PODMAN_ABSENT_IMAGE: &str = "[ \"$1\" = image ] && exit 1; exit 0";
 
+/// A container check finds the engine on the daemon's PATH and never the caller's, so the image it
+/// speaks of is the one a launch starts from.
 #[test]
 fn a_check_finds_the_engine_on_the_daemons_path_not_the_callers() {
     if !ctxloom_compose::fixtures::runs_scripts() {
@@ -96,6 +98,8 @@ fn a_check_finds_the_engine_on_the_daemons_path_not_the_callers() {
     );
 }
 
+/// A build streams the engine's stdout and stderr lines as events and ends with the built-image
+/// result as the last event.
 #[test]
 fn a_build_tells_the_engines_output_then_the_image_it_built() {
     if !ctxloom_compose::fixtures::runs_scripts() {
@@ -134,6 +138,8 @@ fn a_build_tells_the_engines_output_then_the_image_it_built() {
     }
 }
 
+/// A failed build is reported as a coded diagnostic carrying the tail of the engine's stderr, so
+/// the cause is visible to the caller.
 #[test]
 fn a_failed_build_is_said_with_the_tail_of_the_engines_stderr() {
     if !ctxloom_compose::fixtures::runs_scripts() {
@@ -165,6 +171,7 @@ fn a_failed_build_is_said_with_the_tail_of_the_engines_stderr() {
     }
 }
 
+/// A machine with no container engine refuses the build instead of failing it.
 #[test]
 fn a_machine_with_no_engine_is_a_refusal_not_a_failure() {
     let lab = lab();
@@ -176,6 +183,8 @@ fn a_machine_with_no_engine_is_a_refusal_not_a_failure() {
     assert!(matches!(refused, ApiError::Refused(_)), "{refused:?}");
 }
 
+/// A prune plan (not applied) names each stale image as a would-remove event and runs no image
+/// removal.
 #[test]
 fn a_prune_plan_names_each_image_and_removes_none() {
     if !ctxloom_compose::fixtures::runs_scripts() {

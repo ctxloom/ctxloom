@@ -38,7 +38,8 @@ impl Clock {
 
 const PAST: u64 = HOLD_LIMIT.as_secs() + 2;
 
-// The warning names the lock, the holder and how long: what a wedge needs.
+/// A hold seen past the limit is reported with its lock name, its holder thread and its age, which
+/// is what a wedge diagnosis needs.
 #[test]
 fn a_hold_seen_past_the_limit_is_said_with_its_lock_its_holder_and_its_age() {
     let mut clock = Clock::new();
@@ -56,7 +57,7 @@ fn a_hold_seen_past_the_limit_is_said_with_its_lock_its_holder_and_its_age() {
     );
 }
 
-// A hold is said once while it lasts, not at every look.
+/// A long hold is reported once while it lasts, not at every look.
 #[test]
 fn a_hold_already_said_is_not_said_again() {
     let mut clock = Clock::new();
@@ -65,7 +66,8 @@ fn a_hold_already_said_is_not_said_again() {
     assert!(clock.look(PAST + 1, vec![hold(1, "round")]).is_empty());
 }
 
-// The end of a long hold is said too: a stall that cleared is not a wedge.
+/// The end of a reported long hold is reported too, once, so a stall that cleared is not mistaken
+/// for a wedge.
 #[test]
 fn a_said_hold_that_ends_is_said_to_have_ended() {
     let mut clock = Clock::new();
@@ -80,7 +82,7 @@ fn a_said_hold_that_ends_is_said_to_have_ended() {
     assert!(clock.look(PAST + 2, Vec::new()).is_empty(), "said once");
 }
 
-// A hold that ends before it was said leaves no line: it was no long hold.
+/// A hold that ends before it was reported leaves no line, since it was no long hold.
 #[test]
 fn a_hold_that_ends_young_is_not_said_at_all() {
     let mut clock = Clock::new();
@@ -88,6 +90,8 @@ fn a_hold_that_ends_young_is_not_said_at_all() {
     assert!(clock.look(1, Vec::new()).is_empty());
 }
 
+/// A new hold of the same lock is a new finding, reported in its own turn after the first one
+/// ended.
 #[test]
 fn another_hold_of_the_same_lock_is_a_new_finding() {
     let mut clock = Clock::new();
@@ -99,8 +103,8 @@ fn another_hold_of_the_same_lock_is_a_new_finding() {
     assert_eq!(later.len(), 1, "the second is said in its turn: {later:?}");
 }
 
-// tokio names its blocking-pool threads as it names its async workers, so the
-// warning says the side: whether the hold parks an async worker.
+/// The warning says whether the hold was taken on the blocking side or in a task on an async
+/// worker, since only the latter parks a worker.
 #[test]
 fn a_hold_said_past_the_limit_says_on_which_side_it_was_taken() {
     let mut clock = Clock::new();

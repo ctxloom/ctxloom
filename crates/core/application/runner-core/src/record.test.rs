@@ -20,8 +20,8 @@ fn bound(native_id: &str, transcript_path: &str) -> Written {
     ))
 }
 
-// The engine naming its conversation is the session's bind, the transcript
-// named after it where the engine writes them; none named where it does not.
+/// The engine naming its conversation is written as the session's bind, with the transcript path
+/// named after it where the engine writes one and empty where it does not.
 #[test]
 fn a_bound_conversation_is_the_sessions_bind_of_its_transcript() {
     let fact = Fact::EngineSessionBound {
@@ -31,8 +31,8 @@ fn a_bound_conversation_is_the_sessions_bind_of_its_transcript() {
     assert_eq!(written(&fact, None), [bound("n1", "")]);
 }
 
-// A clear is the session's cleared conversation, keyed by the conversation
-// after it, then that conversation's bind; a clear naming none is neither.
+/// A clear is written as the session's cleared-conversation record keyed by the conversation after
+/// it, then that conversation's bind; a clear naming no conversation writes nothing.
 #[test]
 fn a_clear_is_recorded_then_the_bind_of_the_conversation_after_it() {
     let cleared = Fact::ConversationCleared {
@@ -53,8 +53,8 @@ fn a_clear_is_recorded_then_the_bind_of_the_conversation_after_it() {
     assert_eq!(written(&unnamed, Some("/t")), []);
 }
 
-// A turn's start and its end are the run's, the turn's number left for the
-// run to resolve from the messages it queued.
+/// A turn's start and each kind of end (answered, failed, cut) are written as the run's own
+/// records, with the turn number left for the run to resolve from the messages it queued.
 #[test]
 fn a_turns_start_and_end_are_the_runs() {
     let started = Fact::TurnStarted {
@@ -126,9 +126,8 @@ fn a_turns_start_and_end_are_the_runs() {
     );
 }
 
-// Each failure class of a turn is the run's class of the same name.
-// A message the runner fed is the run's fed record, the turn it names the
-// page that queued it, so the daemon's buffer drops it as it would its own.
+/// A message the runner fed is written as the run's fed record, naming the page that queued it, so
+/// the daemon's buffer drops it as it would its own.
 #[test]
 fn a_fed_message_is_the_runs_fed_record_of_its_queueing_page() {
     let fact = Fact::TurnFed {
@@ -148,6 +147,7 @@ fn a_fed_message_is_the_runs_fed_record_of_its_queueing_page() {
     );
 }
 
+/// Every engine failure class maps to the run's failure class of the same name.
 #[test]
 fn each_failure_class_is_the_runs_of_its_name() {
     let classes = [
@@ -185,8 +185,8 @@ fn each_failure_class_is_the_runs_of_its_name() {
     }
 }
 
-// The engine's end is the run's exit: a signal with no code of its own is
-// recorded as code -1, a code with no signal as signal 0.
+/// An engine exit with a signal and no code is recorded as code -1, and one with a code and no
+/// signal as signal 0.
 #[test]
 fn an_exit_is_the_runs_with_what_it_lacks_filled() {
     let signalled = Fact::RunExited {
@@ -212,8 +212,7 @@ fn an_exit_is_the_runs_with_what_it_lacks_filled() {
     assert_eq!(written(&coded, None), [exited(3, 0)]);
 }
 
-// What the engine says is the fact a runner, or the daemon hosting it,
-// writes; an interrupt's answer is no fact.
+/// Each engine observation maps to the runner fact it stands for; an interrupt's answer is no fact.
 #[test]
 fn what_the_engine_says_is_its_fact() {
     let exit = Exit {
@@ -281,9 +280,8 @@ fn url_of(record: &Written) -> String {
     }
 }
 
-// Every record a runner's fact is written as is a type the runner gate lets
-// a runner record: a runner-hosted child's facts are not refused at its own
-// gate.
+/// Every record a runner fact is written as is a type the runner gate lets a runner record, so a
+/// runner-hosted child's facts are never refused at its own gate.
 #[test]
 fn every_record_a_runners_fact_is_written_as_is_on_the_runners_list() {
     let exit = Exit {

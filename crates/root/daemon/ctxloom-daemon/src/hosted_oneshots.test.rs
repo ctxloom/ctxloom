@@ -1,5 +1,7 @@
 //! The daemon's hosted one-shots over its real core.
 
+/// The daemon's in-process core serves a catalog that includes the sessions domain, and closes
+/// cleanly as a run's end closes it (ruling 131).
 #[allow(
     clippy::disallowed_methods,
     reason = "a test kernel or store of its own"
@@ -31,9 +33,8 @@ fn the_core_serves_the_catalog_of_its_domains() {
     // Closed, not dropped (ruling 131), as a run's end closes it.
     runtime.block_on(core.close()).unwrap();
 }
-// Owner, 2026-11-19: every run's launcher waits for a turn on a parked
-// blocking thread, never an async worker (`equipped`, which `runs_over`
-// builds each launcher through).
+/// Every run's launcher, once equipped, waits for a turn on a parked blocking thread and never on
+/// an async worker, while a bare launcher parks nothing (owner ruling 2026-11-19).
 #[allow(
     clippy::disallowed_methods,
     reason = "a test kernel or store of its own"
@@ -99,9 +100,8 @@ fn ended(error: run_application::RunError) -> run_application::Done<run_control:
     }
 }
 
-// A titler that could not be hosted, or ended without an answer, records its
-// failure on the session it was for, as the attempt it was; a person's run,
-// or an answered titler, records none.
+/// A titler that could not be hosted or ended without an answer records its failure on its session
+/// as the attempt it was; a person's run or an answered titler records none.
 #[test]
 fn a_failed_titler_records_the_failure_its_error_codes() {
     use run_application::{Done, RunError};
@@ -128,9 +128,9 @@ fn a_failed_titler_records_the_failure_its_error_codes() {
     assert!(super::title_failure(&titler(), &answered).is_none());
 }
 
-// The kind comes from the error's own variant, never from its text: a launch
-// the plan or the run's rules refuse needs a change; an end without an answer
-// may do better later; an end the daemon caused is no failure.
+/// A titler failure's kind comes from the error's variant, never its text: a refused launch or bad
+/// id needs a change, an end without an answer is retryable, and a stop the daemon caused is no
+/// failure.
 #[test]
 fn a_titlers_failure_kind_is_taken_from_the_variant_of_its_error() {
     use run_application::RunError;

@@ -95,6 +95,8 @@ async fn pages(edge: &TheEdge) -> Vec<EventPage> {
 
 // ------------------------------------------------------------------ EdgeSink
 
+/// The in-process sink applies a fact to the session's stream, and delivering the same fact again
+/// answers a duplicate and adds no page.
 #[tokio::test]
 async fn the_in_process_sink_applies_a_fact_and_answers_its_redelivery_duplicate() {
     let (_, edge) = world().await;
@@ -114,6 +116,8 @@ async fn the_in_process_sink_applies_a_fact_and_answers_its_redelivery_duplicate
     assert_eq!(pages(&edge).await.len(), before + 1);
 }
 
+/// A fact addressed to a domain the edge does not serve is refused, not reported as unavailable, so
+/// it is not retried.
 #[tokio::test]
 async fn a_domain_the_edge_does_not_serve_is_refused_not_unavailable() {
     let (_, edge) = world().await;
@@ -126,9 +130,9 @@ async fn a_domain_the_edge_does_not_serve_is_refused_not_unavailable() {
     ));
 }
 
-// s4-Q14, H3 follow-up: the in-process sink answers a capture fact
-// addressed to a session the store has no record of as the daemon's
-// listener does: no such session, never applied.
+/// A capture fact addressed to a session the store has no record of is answered "no such session"
+/// and never applied, as the daemon's listener answers it, while a live session's fact is applied
+/// as ever (s4-Q14, H3 follow-up).
 #[tokio::test]
 async fn a_fact_to_a_session_with_no_record_is_no_such_session() {
     let (_, edge) = world().await;
@@ -146,6 +150,8 @@ async fn a_fact_to_a_session_with_no_record_is_no_such_session() {
     );
 }
 
+/// A fact that loses every optimistic-concurrency race is parked instead of failing or being
+/// dropped.
 #[tokio::test]
 async fn a_fact_that_loses_every_race_is_parked() {
     let (store, edge) = world().await;
@@ -188,8 +194,8 @@ impl Edge for Silent {
     }
 }
 
-// The race this concerns: nobody answers. The sink gives up at its deadline
-// and does not wait for the answer.
+/// A sink whose edge never answers gives up at its deadline with a timeout and does not wait for
+/// the answer.
 #[test]
 fn an_edge_that_never_answers_is_timed_out_at_the_deadline() {
     let sink = EdgeSink::new(Arc::new(Silent));
@@ -201,6 +207,8 @@ fn an_edge_that_never_answers_is_timed_out_at_the_deadline() {
     assert!(started.elapsed() < Duration::from_secs(5));
 }
 
+/// The sink of a hook process that has no listener answers unavailable, naming the missing
+/// listener.
 #[test]
 fn the_sink_of_a_hook_process_without_a_listener_is_unavailable() {
     assert!(matches!(
@@ -244,6 +252,9 @@ fn batch() -> HookEvent {
     }
 }
 
+/// A hook records each of its observations on the session its environment names, and the engine
+/// firing the same hook again records each only once; no session directory exists, since a hook's
+/// session comes from its run's environment (ruling 87).
 #[tokio::test]
 async fn a_hook_records_its_observations_on_the_session_its_harp_names() {
     let (_, edge) = world().await;
@@ -263,6 +274,8 @@ async fn a_hook_records_its_observations_on_the_session_its_harp_names() {
     assert_eq!(pages(&edge).await.len(), before + 2);
 }
 
+/// A hook with no listener names each observation it could not record by its key, saying the
+/// listener is not running for the first and that the rest were not tried.
 #[test]
 fn a_hook_with_no_listener_names_each_observation_it_could_not_record() {
     let recording = HookRecording::new(Unreachable, RunIds::from_environment(Some(SESSION)));
@@ -282,6 +295,7 @@ fn a_hook_with_no_listener_names_each_observation_it_could_not_record() {
     assert!(dropped(&missed[1]).why.contains("not tried"), "{missed:?}");
 }
 
+/// A hook whose run names no session records nothing and says so, naming the harp.
 #[test]
 fn a_hook_whose_run_names_no_session_records_nothing_and_says_so() {
     let recording = HookRecording::new(Unreachable, RunIds::from_environment(None));
@@ -290,6 +304,8 @@ fn a_hook_whose_run_names_no_session_records_nothing_and_says_so() {
     assert!(dropped(&missed[0]).why.contains(HARP), "{missed:?}");
 }
 
+/// A hook answer with no event, or with an event that yields no observation, records nothing and
+/// reports nothing missed.
 #[test]
 fn an_answer_without_an_event_or_an_observable_one_records_nothing() {
     let recording = HookRecording::new(Unreachable, RunIds::from_environment(Some(SESSION)));
@@ -321,6 +337,8 @@ fn offer() -> daemon_proto::Packages {
 const A_CERT: &str = "MAMBAgM=";
 const ENDPOINT: &str = "https://127.0.0.1:9";
 
+/// The hook's environment makes the listener sink only when endpoint, bearer and certificate are
+/// all present and well formed; any missing or malformed part makes an unreachable sink.
 #[test]
 fn the_hook_environment_makes_the_listener_sink_only_when_it_is_whole() {
     let whole = HookSink::from_environment(Some(ENDPOINT), Some(A_BEARER), Some(A_CERT), offer());
@@ -343,8 +361,9 @@ fn the_hook_environment_makes_the_listener_sink_only_when_it_is_whole() {
     ));
 }
 
-// No fallback: an endpoint and a bearer with no usable certificate are a typed
-// refusal (said as not recorded) that sends nothing (not plaintext, not the system's roots).
+/// An endpoint and bearer with no usable certificate are a typed refusal, said as not recorded,
+/// that sends nothing and never leaks the bearer: no fallback to plaintext or to the system's
+/// roots.
 #[test]
 fn a_missing_or_garbled_certificate_is_refused_and_nothing_is_sent() {
     for (cert, why) in [
@@ -366,7 +385,7 @@ fn a_missing_or_garbled_certificate_is_refused_and_nothing_is_sent() {
     }
 }
 
-// No downgrade: an http endpoint is refused by the sink, whatever the rest.
+/// An http endpoint is refused by the sink whatever else is set, so there is no downgrade from TLS.
 #[test]
 fn a_plaintext_endpoint_is_refused_not_dialed() {
     let sink = HookSink::from_environment(
@@ -381,6 +400,8 @@ fn a_plaintext_endpoint_is_refused_not_dialed() {
     }
 }
 
+/// A hook sink built from an environment with nothing set answers unavailable and says the listener
+/// is not running.
 #[test]
 fn an_unreachable_hook_sink_says_the_listener_is_not_running() {
     let sink = HookSink::from_environment(None, None, None, offer());
@@ -390,6 +411,8 @@ fn an_unreachable_hook_sink_says_the_listener_is_not_running() {
     }
 }
 
+/// A listener sink at a port nobody listens on answers unavailable saying it cannot reach the
+/// daemon, and never puts the bearer in the message.
 #[test]
 fn a_listener_hook_sink_at_a_dead_port_is_unavailable_and_keeps_the_bearer_out() {
     let sink =
@@ -403,6 +426,8 @@ fn a_listener_hook_sink_at_a_dead_port_is_unavailable_and_keeps_the_bearer_out()
     }
 }
 
+/// A hook recording over a dead listener says the daemon is unreachable for the first observation
+/// and marks the rest not tried, instead of dialing again for each.
 #[test]
 fn a_hook_recording_over_a_dead_listener_says_unavailable_once_and_stops_trying() {
     let sink =
@@ -427,9 +452,9 @@ fn closed_url() -> String {
 
 // ------------------------------------------------- RunIds (review finding 6)
 
-// Ruling 87: a hook's session is the run's, as its environment names it
-// (`CTXLOOM_SESSION`), never read from a file in the session's directory:
-// the same id whatever harp the hook says (a rename does not lose it).
+/// A hook's session is the run's, as its environment names it, never read from a file in the
+/// session's directory, so the same id comes back whatever harp the hook says and a rename does not
+/// lose it (ruling 87).
 #[test]
 fn a_hooks_session_is_the_one_its_environment_names_whatever_the_harp() {
     let ids = RunIds::from_environment(Some(SESSION));
@@ -437,9 +462,8 @@ fn a_hooks_session_is_the_one_its_environment_names_whatever_the_harp() {
     assert_eq!(ids.session_of("renamed-since"), Some(session_id()));
 }
 
-// Slice 3 step 1 (s3-Q3, ruled): `CTXLOOM_SESSION` carries the session's
-// resource name, and a hook derives the stable id from it, the UUIDv5 the
-// session's stream is rooted on: no second variable, no lookup.
+/// `CTXLOOM_SESSION` carries the session's resource name, and the hook derives the stable UUIDv5
+/// the session's stream is rooted on from it, with no second variable and no lookup (s3-Q3).
 #[test]
 fn a_hooks_session_is_the_uuidv5_of_the_resource_name_its_environment_names() {
     let name = "projects/amber-quiet-heron/sessions/amber-swift-owl";
@@ -450,6 +474,8 @@ fn a_hooks_session_is_the_uuidv5_of_the_resource_name_its_environment_names() {
     );
 }
 
+/// An environment with no session, an empty one or one that is not a session resource name yields
+/// no session id.
 #[test]
 fn an_environment_that_names_no_usable_session_is_none() {
     for held in [
@@ -464,22 +490,6 @@ fn an_environment_that_names_no_usable_session_is_none() {
             "{held:?}"
         );
     }
-}
-
-// Ruling 87: with no session directory at all (no metadata.json is written),
-// a hook still records on its run's session.
-#[tokio::test]
-async fn a_hook_records_on_its_runs_session_with_no_session_directory() {
-    let (_, edge) = world().await;
-    let recording = HookRecording::new(
-        EdgeSink::new(Arc::clone(&edge)),
-        RunIds::from_environment(Some(SESSION)),
-    );
-    let before = pages(&edge).await.len();
-    assert!(recording
-        .record("PostToolBatch", HARP, &answer(batch()))
-        .is_empty());
-    assert_eq!(pages(&edge).await.len(), before + 2);
 }
 
 /// The daemon's listener over `edge`: the user's gate for `bearer`, on a
@@ -514,9 +524,9 @@ async fn a_daemon(
     (listener, discovery)
 }
 
-// The separation model: at the daemon a hook presents the USER bearer its
-// discovery file names (the run's own bearer is not asked for), and a
-// discovery whose bearer the daemon did not mint delivers nothing there.
+/// At the daemon a hook presents the user bearer its discovery file names (the run's own bearer is
+/// not asked for), and a discovery whose bearer the daemon did not mint is refused and delivers
+/// nothing.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_hook_presents_the_user_bearer_its_discovery_names_to_the_daemon() {
     let (_store, edge) = world().await;
@@ -546,11 +556,9 @@ async fn a_hook_presents_the_user_bearer_its_discovery_names_to_the_daemon() {
     listener.stop().await.unwrap();
 }
 
-// A held command is delivered to the daemon the discovery file names, as
-// its facts are, by the same user bearer: the coordinator takes it (its book
-// keyed as it was held), the same key again is a DUPLICATE, and a bearer the
-// daemon did not mint leaves it held (unlike a fact, a command is not set
-// aside for a credential a later discovery read may fix).
+/// A held command is delivered to the daemon its discovery names by the same user bearer: the same
+/// key again is a duplicate, and a bearer the daemon did not mint leaves it held rather than set
+/// aside, since a later discovery read may fix the credential.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_held_command_is_delivered_to_the_daemon_its_discovery_names() {
     let (_store, edge) = world().await;
@@ -735,9 +743,9 @@ async fn recorded(edge: &TheEdge) -> Vec<String> {
         .collect()
 }
 
-// Owner 2026-11-15 (H-Q9 folded in): a SessionStart's bind of the engine's
-// conversation reaches the daemon as every capture fact does, and the
-// session is bound to it; none is written in the hook's own process.
+/// A SessionStart's bind of the engine's conversation reaches the daemon as every capture fact
+/// does, and the session is bound to it, none written in the hook's own process (owner 2026-11-15,
+/// H-Q9).
 #[tokio::test]
 async fn a_session_starts_bind_is_delivered_to_the_daemon_and_binds_the_session() {
     let (_, edge) = world().await;
@@ -760,8 +768,8 @@ async fn a_session_starts_bind_is_delivered_to_the_daemon_and_binds_the_session(
     );
 }
 
-// A hook whose daemon is older than it (H-Q1) holds its facts, delivers
-// nothing, and says each held, naming both versions.
+/// A hook whose daemon is older than it holds its facts, delivers nothing, and says each is held,
+/// naming both versions (H-Q1).
 #[tokio::test]
 async fn a_hook_newer_than_its_daemon_holds_its_facts_and_says_so() {
     let (_, edge) = world().await;
@@ -784,8 +792,8 @@ async fn a_hook_newer_than_its_daemon_holds_its_facts_and_says_so() {
     }
 }
 
-// A hook that reaches no daemon (none serves, none could be started) holds
-// (H-Q2), and says why, within the bound it was given.
+/// A hook that reaches no daemon (none serves, none could be started) holds its fact and says why,
+/// having asked for at most a client's spawn wait (H-Q2).
 #[test]
 fn a_hook_that_reaches_no_daemon_holds_and_says_why() {
     let held = spool();
@@ -807,9 +815,9 @@ fn a_hook_that_reaches_no_daemon_holds_and_says_why() {
     );
 }
 
-// The spawn wait is what the hook's bound leaves a delivery's margin of:
-// S16's ten seconds, or the engine's own budget where it is shorter
-// (MessageDisplay's five); a bound no longer than the margin leaves no wait.
+/// The spawn wait is what the hook's bound leaves after a delivery margin: ten seconds, or the
+/// engine's own budget where shorter (MessageDisplay's five), and none when the bound is no longer
+/// than the margin.
 #[test]
 fn a_hooks_spawn_wait_is_what_its_bound_leaves() {
     assert_eq!(
@@ -829,8 +837,8 @@ fn a_hooks_spawn_wait_is_what_its_bound_leaves() {
     );
 }
 
-// H-Q5 revised: an up-to-date hook delivers its session's hold first, in
-// held order, then its own fact, and the hold is gone.
+/// An up-to-date hook delivers its session's hold first, in held order, then its own fact, and the
+/// hold is gone (H-Q5 revised).
 #[tokio::test]
 async fn an_up_to_date_hook_delivers_what_its_session_holds_then_its_own() {
     let (_, edge) = world().await;
@@ -859,11 +867,9 @@ async fn an_up_to_date_hook_delivers_what_its_session_holds_then_its_own() {
     assert!(held.is_empty(&root()).unwrap(), "nothing is held");
 }
 
-// Two hooks of one session at once, over the real hold and its flock: the
-// second fires INSIDE the first one's delivery of the held fact. It cannot
-// take the hold (the first holds its flush lock), so it holds behind; the
-// first takes it again and delivers it before its own. Each fact once, in
-// held order.
+/// Two hooks of one session at once, over the real hold and its lock: the second, firing inside the
+/// first's delivery, cannot take the hold so it holds behind, and the first delivers it before its
+/// own, each fact once in held order.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn two_hooks_of_one_session_at_once_record_each_fact_once_in_held_order() {
     let (_, edge) = world().await;
@@ -981,14 +987,9 @@ fn mint_book() -> angzarr_embedded::v1::CommandBook {
     )
 }
 
-// The owner's condition on "no such session": a fact is decided on its
-// aggregate's stream folded FRESH from the store, so a session another
-// process minted a moment ago is seen. Forced over the real one-file store
-// (sqlite) with two handles, the daemon's and another process's: the
-// daemon's listener first answers a capture fact for the session "no such
-// session" (it has loaded that empty stream once), then the other process
-// mints the session, and the very next delivery through the listener is
-// applied, never "no such session" from a cached fold.
+/// A fact is decided on its aggregate's stream folded fresh from the store, so a session another
+/// process minted just after the listener answered "no such session" is applied on the very next
+/// delivery and not refused from a cached fold (owner's condition for H3).
 #[allow(
     clippy::disallowed_methods,
     reason = "a test kernel or store of its own"

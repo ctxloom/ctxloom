@@ -42,8 +42,8 @@ fn pairs(world: &World) -> Vec<(String, String)> {
         .collect()
 }
 
-// doctor is diagnosed at the caller's directory, with the daemon's stamp:
-// its version row says it, and its setup row finds the caller's project.
+/// Doctor is diagnosed at the caller's directory with the daemon's build stamp in its version row,
+/// and `--deps` narrows it to this machine's checks alone (step 10c U5, U6).
 #[test]
 fn doctor_is_diagnosed_at_the_callers_directory() {
     let world = project();
@@ -75,8 +75,8 @@ fn doctor_is_diagnosed_at_the_callers_directory() {
     assert_eq!(only.checks.len(), 1, "{:?}", only.checks);
 }
 
-// init prompt is the setup interview of the caller's catalog, as it has
-// always been printed (a line after it).
+/// `init prompt` answers the setup interview of the caller's catalog, ending in a newline as it has
+/// always been printed.
 #[test]
 fn init_prompt_is_the_callers_interview() {
     let world = project();
@@ -97,9 +97,8 @@ fn init_prompt_is_the_callers_interview() {
     );
 }
 
-// doctor.feature: the credentials row is read from the caller's
-// environment (moved from the in-process command's test): a warn without
-// the token (the primary signs in), ok with it.
+/// The doctor credentials row is read from the caller's environment: a warning without the token
+/// (the primary signs in) and ok with it (doctor.feature; owner ruling 2026-11-19).
 #[test]
 fn doctors_credentials_row_reads_the_callers_environment() {
     let world = project();
@@ -127,7 +126,8 @@ fn doctors_credentials_row_reads_the_callers_environment() {
     assert_eq!(row(&env).status, "ok");
 }
 
-// doctor --check engine-wiring reads the caller's project: its work directory is there.
+/// `doctor --check engine-wiring` reads the caller's project: its work directory is the caller's
+/// and its backends are listed.
 #[test]
 fn manage_check_reads_the_callers_project() {
     let world = project();
@@ -169,8 +169,8 @@ fn auth_status(world: &World, env: &[(String, String)]) -> v1::GetAuthStatusResp
     }
 }
 
-// `init`'s token guide reads the caller's environment, never the daemon's: the
-// agents' credential is exported there or it is not, and never its value.
+/// The `init` token guide reads the caller's environment, never the daemon's, and says only whether
+/// the credential is exported, never its value.
 #[test]
 fn the_auth_status_reads_the_callers_environment() {
     let world = project_with(
@@ -190,9 +190,8 @@ fn the_auth_status_reads_the_callers_environment() {
     );
 }
 
-// An engine in use whose source is a file alone authenticates no child (owner
-// ruling 64): the status names it as the refusal a child's run meets, by code
-// and args, for the client to say in its own catalog.
+/// An engine whose credential source is a file alone authenticates no child, so the auth status
+/// names it as that refusal by code and args (owner ruling 64).
 #[test]
 fn a_file_only_source_is_said_as_the_refusal_a_childs_run_meets() {
     let world = project_with(

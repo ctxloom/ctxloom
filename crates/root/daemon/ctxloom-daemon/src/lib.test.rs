@@ -7,9 +7,9 @@ use std::path::Path;
 use super::{logger, served_exit};
 use ctxloom_compose::daemon::{caller_env, caller_temp, caller_wiring, spawn_waits_on};
 
-// The daemon cluster's cap (owner ruling, 2026-11-18): `daemon serve` that
-// lost the single-instance lock to another daemon is a decline (20, a lock
-// another process holds); one that could not serve failed (32).
+/// `daemon serve` that lost the single-instance lock to another daemon exits as a decline (20, a
+/// lock another process holds), and one that could not serve exits as a failure (32) (owner ruling
+/// 2026-11-18, daemon cluster's cap).
 #[test]
 fn a_daemon_that_lost_the_lock_declines_and_one_that_could_not_serve_failed() {
     use super::serve::Unserved;
@@ -28,9 +28,9 @@ fn a_daemon_that_lost_the_lock_declines_and_one_that_could_not_serve_failed() {
         Some(Exit::FAILED)
     );
 }
-// The same ruling: a client whose spawned daemon has exited waits on only
-// when it lost the lock to another daemon (that one advertises); any other
-// exit, or a signal's, means no daemon is coming of it, and the wait ends.
+/// A client whose spawned daemon exited waits on only when it lost the lock to another daemon,
+/// which advertises; any other exit or a signal means no daemon is coming and the wait ends (same
+/// ruling).
 #[test]
 fn a_spawn_wait_goes_on_only_for_a_daemon_that_lost_the_lock() {
     use super::serve::Unserved;
@@ -42,9 +42,9 @@ fn a_spawn_wait_goes_on_only_for_a_daemon_that_lost_the_lock() {
     assert!(!spawn_waits_on(Some(0)), "it served and exited");
     assert!(!spawn_waits_on(None), "a signal ended it");
 }
-// T21, S7: a launch hands the daemon where its launcher finds its user's
-// settings (her claude config dir, her XDG bases), and nothing else of the
-// launcher's in that place.
+/// A launch hands the daemon where its launcher finds its user's settings (claude config dir, XDG
+/// bases) and nothing else of the launcher's environment, including no credentials and no empty
+/// values (T21, S7).
 #[test]
 fn a_launch_names_where_its_launcher_finds_its_users_settings() {
     let caller: BTreeMap<String, String> = [
@@ -62,9 +62,8 @@ fn a_launch_names_where_its_launcher_finds_its_users_settings() {
         ["CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME"]
     );
 }
-// j000100's exit: the daemon's log is opened where it starts and written
-// through that handle, never made again by its path (owner, 2026-11-17): a
-// line said once the log, or its home, is removed makes nothing there.
+/// The daemon's log is opened where it starts and written through that handle, so a line said after
+/// the log or its home was removed recreates nothing (j000100; owner 2026-11-17).
 #[test]
 fn the_log_is_opened_at_the_start_and_never_made_again() {
     let root = crate::fixtures::root();
@@ -93,11 +92,9 @@ fn the_log_is_opened_at_the_start_and_never_made_again() {
         "made again"
     );
 }
-// Step 10a U2 (the one per-call builder): a call the daemon serves (a
-// library read, a child's plan, a hosted run) is read as a process at the
-// caller's directory in the caller's environment, with ctxloom's own home
-// as its home and the caller's home its own; a project named for it is its
-// `CTXLOOM_ROOT` over the caller's, as the platform compares names.
+/// A call the daemon serves is read as a process at the caller's directory and environment, with
+/// ctxloom's own home as its home and the caller's home its own; a named project becomes
+/// `CTXLOOM_ROOT` over the caller's, as the platform compares names (step 10a U2).
 #[test]
 fn a_callers_process_has_ctxlooms_home_and_keeps_the_callers_own() {
     let own = Path::new("C:\\own");
@@ -144,9 +141,8 @@ fn vars_of(pairs: &[(&str, &str)]) -> Vec<(std::ffi::OsString, std::ffi::OsStrin
         .map(|(name, value)| ((*name).into(), (*value).into()))
         .collect()
 }
-// Owner, 2026-11-18: a call's temporary directory is the caller's, read
-// from her environment as the platform's standard library reads it, never
-// the daemon's own.
+/// A call's temporary directory is the caller's, read from its environment as the platform's
+/// standard library reads it, never the daemon's own (owner ruling 2026-11-18).
 #[test]
 fn a_calls_temporary_directory_is_the_callers() {
     use os::Flavor::{Unix, Windows};
@@ -177,6 +173,7 @@ fn a_calls_temporary_directory_is_the_callers() {
     let snapshot = caller_env(Unix, own, ("/work", None), [("TMPDIR", "/her/tmp")]);
     assert_eq!(snapshot.temp_dir(), Path::new("/her/tmp"));
 }
+/// A call carrying no environment falls back to the daemon's own temporary directory.
 #[test]
 fn a_call_with_no_environment_is_in_the_daemons_temporary_directory() {
     let own = Path::new("/daemon-tmp");
@@ -185,11 +182,8 @@ fn a_call_with_no_environment_is_in_the_daemons_temporary_directory() {
     let snapshot = caller_env(os::Flavor::Unix, own, ("/work", None), []);
     assert_eq!(snapshot.temp_dir(), own);
 }
-// Claim B: the daemon plans a child of a project as a process there would,
-// which reads the bundles installed from its remotes. A profile naming one
-// must resolve, as `ctxloom run --dry-run` resolves it; with no remotes in the
-// child's library the bundle reads as not installed and the plan has a fatal
-// finding, which the enqueue then counts as `runs-launch-refused`.
+/// The daemon plans a child as a process in its project would, so a profile naming a bundle
+/// installed from a remote resolves instead of raising a fatal finding (claim B).
 #[test]
 fn a_childs_plan_reads_the_bundles_installed_from_remotes() {
     let (root, dir) = crate::fixtures::project_with_a_remote_bundle();
@@ -218,9 +212,9 @@ use super::hosted_engines;
 use ::process_env::EnvSnapshot;
 use ctxloom_compose::Wiring;
 
-// T18: the daemon hosts a child on claude or opencode, each by its name;
-// OD-58: they are the engines granted every delivery, so a child adapter
-// added here is granted there too.
+/// The daemon hosts children on claude-code and opencode by name, and those are exactly the child
+/// engines the sessions policy grants every delivery, so an adapter added here is granted there too
+/// (T18, OD-58).
 #[test]
 fn the_daemon_hosts_children_on_claude_and_opencode() {
     let env = EnvSnapshot::of([(ctxloom_compose::fixtures::home_var(), "/nowhere")]);
@@ -233,9 +227,8 @@ fn the_daemon_hosts_children_on_claude_and_opencode() {
     assert_eq!(names, session_policies::CHILD_ENGINES);
 }
 
-// The sessions domain decides what a child takes from its engine's table
-// (`sessions::engine_deliveries`); each hosted engine's adapter declares the
-// same, so a send the aggregate accepts is one the adapter can write.
+/// Each hosted engine's adapter declares the same deliveries as the sessions domain's table, so a
+/// send the aggregate accepts is one the adapter can write.
 #[test]
 fn the_sessions_table_of_deliveries_is_the_adapters() {
     let env = EnvSnapshot::of([(ctxloom_compose::fixtures::home_var(), "/nowhere")]);
@@ -282,10 +275,9 @@ fn prepared(engine: &dyn run_ports::Engine) -> Vec<(String, String)> {
         })
         .collect()
 }
-// One session-setup path (owner, 2026-11-12): the hosted engines are
-// composed as every launch's are: their callbacks run the running program
-// (`calling`, ruling 163), claude's settings start from hers (ruling 169)
-// and opencode seeds her recent models (ruling 167).
+/// The hosted engines are composed as every launch's are: callbacks run the running program,
+/// claude's settings start from the user's, and opencode seeds the user's recent models (owner
+/// 2026-11-12; rulings 163, 169, 167).
 #[test]
 fn the_hosted_engines_are_composed_as_every_launchs_are() {
     let dir = ctxloom_compose::fixtures::root();
@@ -337,11 +329,8 @@ fn the_hosted_engines_are_composed_as_every_launchs_are() {
     );
 }
 
-// The daemon's catalogs render each project-move sample it hands the binary
-// (`ctxloom test diagnostics` composes both): the move's messages reach the
-// binary because this crate hands them over. The store's samples carry
-// angzarr's codes, whose catalog the binary adds; its catalog test renders
-// those.
+/// The daemon's catalog renders each of its five project-move error samples, so the move's messages
+/// reach the binary that composes the catalogs.
 #[test]
 fn the_daemons_catalog_renders_every_move_sample_it_hands_the_binary() {
     let catalog = presentation::Catalog::en_us(&super::catalog_sources()).expect("a catalog");

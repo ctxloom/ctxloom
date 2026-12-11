@@ -12,8 +12,8 @@ fail() { echo "FAIL nats-install.selftest: $*" >&2; exit 1; }
 
 version=v9.9.9
 top=$tmp/top
-mkdir -p "$top/scripts" "$top/crates/root/lib/ctxloom-wiring" "$tmp/lib"
-printf 'version=%s\n' "$version" > "$top/crates/root/lib/ctxloom-wiring/nats-server.pin"
+mkdir -p "$top/scripts" "$top/crates/root/compose/ctxloom-compose" "$tmp/lib"
+printf 'version=%s\n' "$version" > "$top/crates/root/compose/ctxloom-compose/nats-server.pin"
 
 # A fake nats-server of $1's version; $2 the file.
 fake() { printf '#!/bin/sh\necho "nats-server: %s"\n' "$1" > "$2"; chmod +x "$2"; }

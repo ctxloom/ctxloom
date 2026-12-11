@@ -17,6 +17,7 @@ use std::time::Duration;
 
 use ctxloom_compose::{LibError, Wiring};
 
+use super::broker_status::BrokerStatus;
 use super::pid;
 use super::stop_error::StopError;
 use super::supervise_run;
@@ -24,7 +25,8 @@ use super::*;
 use ctxloom_compose::daemon::giveup::GiveUp;
 
 schema!(
-    /// `daemon status` and `daemon stop`'s value: the daemons.
+    /// `daemon status` and `daemon stop`'s value: the daemons, and in
+    /// `status` the supervisor's broker beside them (`broker`).
     DaemonListSchema = "ctxloom.cli.v1.DaemonList"
 );
 schema!(
@@ -130,12 +132,17 @@ pub(crate) fn noun() -> Command {
 #[derive(Serialize)]
 struct DaemonList<'a> {
     daemons: Vec<&'a daemon_proto::v1::Daemon>,
+    /// The supervisor's broker, where it has one (`status` only): its state,
+    /// and for a give-up its code. No token is ever here.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    broker: Option<&'a BrokerStatus>,
 }
 
 impl<'a> DaemonList<'a> {
     fn of(daemon: Option<&'a daemon_proto::v1::Daemon>) -> Self {
         Self {
             daemons: daemon.into_iter().collect(),
+            broker: None,
         }
     }
 }
@@ -149,6 +156,7 @@ struct Status(
     Vec<String>,
     Vec<String>,
     Option<GiveUp>,
+    Option<BrokerStatus>,
 );
 
 impl Status {
@@ -159,6 +167,7 @@ impl Status {
         found: Option<daemon_proto::v1::Daemon>,
         catalog: &Catalog,
         gave_up: Option<GiveUp>,
+        broker: Option<BrokerStatus>,
     ) -> Self {
         let warnings = found
             .as_ref()
@@ -168,16 +177,23 @@ impl Status {
             .as_ref()
             .map(|daemon| probe_whys(daemon, catalog))
             .unwrap_or_default();
-        Status(found, warnings, whys, gave_up)
+        Status(found, warnings, whys, gave_up, broker)
     }
 }
 
 impl Render for Status {
     fn json(&self) -> impl Serialize + '_ {
-        DaemonList::of(self.0.as_ref())
+        DaemonList {
+            broker: self.4.as_ref(),
+            ..DaemonList::of(self.0.as_ref())
+        }
     }
 
     fn text(&self, out: &mut dyn Write) -> std::io::Result<()> {
+        let broker = |out: &mut dyn Write| match &self.4 {
+            Some(broker) => write!(out, "{}", broker.text()),
+            None => Ok(()),
+        };
         let Some(daemon) = &self.0 else {
             writeln!(out, "no ctxloom daemon is serving")?;
             // The record is the supervisor's, for the build it names; the
@@ -191,16 +207,17 @@ impl Render for Status {
                     gave_up.why
                 )?;
             }
-            return Ok(());
+            return broker(out);
         };
         // DRAFT text: a daemon that holds the lock and does not answer its
         // health check (hung).
         if daemon.health == daemon_proto::v1::daemon::Health::NotServing as i32 {
-            return writeln!(
+            writeln!(
                 out,
                 "NOT_SERVING: a ctxloom daemon (pid {}), ctxloom {}, holds the lock at {} but does not answer its health check; stop it with `kill -TERM {}`",
                 daemon.pid, daemon.version, daemon.endpoint, daemon.pid
-            );
+            )?;
+            return broker(out);
         }
         writeln!(
             out,
@@ -231,7 +248,7 @@ impl Render for Status {
         for run in &daemon.runs {
             writeln!(out, "hosting {} ({})", run.harp, run.session)?;
         }
-        Ok(())
+        broker(out)
     }
 }
 
@@ -274,6 +291,31 @@ fn not_serving(
         health: daemon_proto::v1::daemon::Health::NotServing as i32,
         ..daemon_proto::v1::Daemon::default()
     })
+}
+
+/// `daemon status`: the daemon as it says itself, or none serving, with what
+/// the supervisor gave up on and its broker.
+fn status(
+    wiring: &Wiring,
+    stamp: &str,
+    speaker: &Speaker<'_>,
+    out: &mut dyn Write,
+) -> Result<Exit, Failure> {
+    // It shows the daemon's warnings itself (OD-52): it hears none.
+    let reach = Reach::new(wiring, stamp).observing().showing_warnings();
+    let found = block_on(client_reaching(wiring, reach).status())?.map_err(called)?;
+    let files = files_of(wiring);
+    let found = found.or_else(|| not_serving(&files));
+    let gave_up = files.give_up();
+    let broker = BrokerStatus::of(&files, files.supervisor().is_some(), &|pid| {
+        !pid::exited(pid)
+    });
+    said_list(
+        speaker,
+        out,
+        &Status::in_words(found, speaker, gave_up, broker),
+    )?;
+    Ok(Exit::OK)
 }
 
 /// How a stop was asked.
@@ -534,16 +576,7 @@ pub(crate) fn run(
         // serves (S14): neither starts one.
         // They look at the daemon and change nothing: no hold is delivered
         // on their way in (H3).
-        DaemonVerb::Status => {
-            // It shows the daemon's warnings itself (OD-52): it hears none.
-            let reach = Reach::new(&wiring, stamp).observing().showing_warnings();
-            let found = block_on(client_reaching(&wiring, reach).status())?.map_err(called)?;
-            let files = files_of(&wiring);
-            let found = found.or_else(|| not_serving(&files));
-            let gave_up = files.give_up();
-            said_list(speaker, out, &Status::in_words(found, speaker, gave_up))?;
-            Ok(Exit::OK)
-        }
+        DaemonVerb::Status => status(&wiring, stamp, speaker, out),
         DaemonVerb::Stop {
             duration,
             even_if_live,

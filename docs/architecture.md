@@ -304,7 +304,13 @@ say whether NOT_SERVING means starting or leaving. `daemon status` shows it.
   crash never touches it. Past the cap the supervisor gives up on the broker
   (`broker.gaveup`, `ctxloom-wiring-broker-gave-up`) and KEEPS supervising the
   server, which serves without a live broker until the next supervisor. At a
-  stop the server ends first, then the broker. Nothing in the daemon
+  stop the server ends first, then the broker. `daemon status` says it
+  (`broker.rs`'s state read from `broker.pid`, the record and `broker.gaveup`:
+  starting, ready, restarting, gave-up with its code; json under `broker`
+  beside `daemons`, never the token), and `ctxloom doctor`'s `broker` row
+  checks the sibling exists, is the pinned version and is the pinned file
+  (SHA-256 of the file, the pin's `binary-sha256-*` rows; `-missing`,
+  `-version` and `-altered` codes in its detail). Nothing in the daemon
   publishes or subscribes through it yet: it is supervised and unused.
 - **The stalled-stop kill.** A plain `daemon stop` of a daemon that holds the
   store but does not answer its health check waits `stalled::GRACE`, then kills

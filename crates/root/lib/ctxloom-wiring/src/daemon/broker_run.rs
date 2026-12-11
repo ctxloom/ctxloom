@@ -24,13 +24,7 @@ use super::broker_error::BrokerError;
 use super::pid;
 use super::supervise_run::said;
 
-/// The pin: the version this build runs, and the archives' checksums.
-const PIN: &str = include_str!("../../nats-server.pin");
-
-/// The sibling's file name, with the platform's executable suffix.
-pub(crate) fn sibling_name() -> String {
-    format!("nats-server{}", std::env::consts::EXE_SUFFIX)
-}
+pub(crate) use ctxloom_compose::daemon::broker_pin::{inspect, pinned_version, sibling_of, Found};
 
 /// How long the broker is given to answer one JetStream request.
 const LOOK_BOUND: Duration = Duration::from_secs(2);
@@ -44,18 +38,6 @@ const ORPHAN_BOUND: Duration = Duration::from_secs(5);
 const MAX_FILE_STORE: &str = "1GB";
 const MAX_MEMORY_STORE: &str = "64MB";
 const LOG_SIZE_LIMIT: &str = "10MB";
-
-/// The version the pin names, `v2.14.10`.
-pub(crate) fn pinned_version() -> &'static str {
-    PIN.lines()
-        .find_map(|line| line.strip_prefix("version="))
-        .unwrap_or_default()
-}
-
-/// Where the sibling is: beside `executable`, never searched for on PATH.
-pub(crate) fn sibling_of(executable: &Path) -> PathBuf {
-    executable.with_file_name(sibling_name())
-}
 
 /// The broker as `files` and the sibling at `sibling` make it.
 pub(crate) struct Real<'f> {
@@ -83,23 +65,6 @@ impl<'f> Real<'f> {
             fixed: std::cell::RefCell::new(None),
         }
     }
-}
-
-/// What `<sibling> --version` says, as the version: `v2.14.10`.
-fn version_of(sibling: &Path) -> Result<String, String> {
-    let out = Command::new(sibling)
-        .arg("--version")
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .map_err(|e| e.to_string())?;
-    let said = String::from_utf8_lossy(&out.stdout);
-    said.trim()
-        .rsplit(' ')
-        .next()
-        .filter(|version| !version.is_empty())
-        .map(str::to_string)
-        .ok_or_else(|| "it said no version".to_string())
 }
 
 /// A fresh token: 256 bits of the OS entropy, in hex.
@@ -179,17 +144,26 @@ impl Real<'_> {
             .clear_broker_ports()
             .and_then(|()| self.files.make_broker_dirs())
             .map_err(|e| fail("the broker's directories", &e))?;
-        if !self.files.is_file(&self.sibling) {
-            return Err(self.missing());
-        }
-        let expected = pinned_version();
-        let found = version_of(&self.sibling).map_err(|e| fail("its version", &e))?;
-        if found != expected {
-            return Err(Unstarted::Permanent(BrokerError::Version {
-                path: self.sibling.display().to_string(),
-                found,
-                expected: expected.to_string(),
-            }));
+        let path = self.sibling.display().to_string();
+        let sha256 = ctxloom_compose::daemon::broker_pin::pinned_binary_sha256();
+        match inspect(self.files.fs(), &self.sibling, pinned_version(), sha256) {
+            Found::Sound => {}
+            Found::Missing => return Err(self.missing()),
+            Found::Unreadable(why) => return Err(fail("the sibling", &why)),
+            Found::Version { found } => {
+                return Err(Unstarted::Permanent(BrokerError::Version {
+                    path,
+                    found,
+                    expected: pinned_version().to_string(),
+                }))
+            }
+            Found::Altered { found, expected } => {
+                return Err(Unstarted::Permanent(BrokerError::Altered {
+                    path,
+                    found,
+                    expected,
+                }))
+            }
         }
         if first {
             let token = minted().map_err(|e| fail("a token", &e))?;

@@ -816,3 +816,99 @@ fn the_engine_wiring_row_warns_of_a_delivery_its_file_no_longer_shows() {
     assert!(row.detail.contains("hooks (claude-code)"), "{}", row.detail);
     assert!(row.remedy.contains("materialize"), "{}", row.remedy);
 }
+
+fn found(on: bool, sibling: checks::Sibling) -> checks::BrokerFindings {
+    checks::BrokerFindings { on, sibling }
+}
+
+fn at(path: &str) -> String {
+    path.to_string()
+}
+
+/// A sibling that is the pinned version and file is ok, whichever way the
+/// switch is.
+#[test]
+fn test_a_sound_sibling_is_ok_with_the_switch_on_or_off() {
+    for on in [true, false] {
+        let row = checks::broker(&found(
+            on,
+            checks::Sibling::Sound {
+                path: at("/l/nats-server"),
+                version: at("v2.14.10"),
+            },
+        ));
+        assert_eq!((row.check.as_str(), row.status), ("broker", Status::Ok));
+        assert!(row.detail.contains("v2.14.10"), "{}", row.detail);
+    }
+}
+
+/// Where the home runs a broker, a missing, wrong-version, altered or
+/// unreadable sibling fails, with the supervisor's own code in the detail
+/// and `just install` as the remedy.
+#[test]
+fn test_a_wrong_sibling_fails_where_the_broker_is_on_naming_its_code() {
+    let cases = [
+        (
+            checks::Sibling::Missing {
+                path: at("/l/nats-server"),
+            },
+            "ctxloom-wiring-broker-missing",
+        ),
+        (
+            checks::Sibling::Version {
+                path: at("/l/nats-server"),
+                found: at("v2.9.0"),
+                expected: at("v2.14.10"),
+            },
+            "ctxloom-wiring-broker-version",
+        ),
+        (
+            checks::Sibling::Altered {
+                path: at("/l/nats-server"),
+                found: at("aa"),
+                expected: at("bb"),
+            },
+            "ctxloom-wiring-broker-altered",
+        ),
+        (
+            checks::Sibling::Unreadable {
+                path: at("/l/nats-server"),
+                why: at("permission denied"),
+            },
+            "ctxloom-wiring-broker-missing",
+        ),
+    ];
+    for (sibling, code) in cases {
+        let row = checks::broker(&found(true, sibling));
+        assert_eq!(row.status, Status::Fail, "{}", row.detail);
+        assert!(row.detail.contains(code), "{code}: {}", row.detail);
+        assert!(row.remedy.contains("just install"), "{}", row.remedy);
+    }
+}
+
+/// Where the home runs no broker, a missing sibling is only said (nothing
+/// needs it), and a sibling that is there but wrong is a warning.
+#[test]
+fn test_a_wrong_sibling_does_not_fail_where_the_broker_is_off() {
+    let missing = checks::broker(&found(
+        false,
+        checks::Sibling::Missing {
+            path: at("/l/nats-server"),
+        },
+    ));
+    assert_eq!(missing.status, Status::Info);
+    assert!(
+        missing.detail.contains("daemon.broker is off"),
+        "{}",
+        missing.detail
+    );
+    let altered = checks::broker(&found(
+        false,
+        checks::Sibling::Altered {
+            path: at("/l/nats-server"),
+            found: at("aa"),
+            expected: at("bb"),
+        },
+    ));
+    assert_eq!(altered.status, Status::Warn);
+}

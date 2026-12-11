@@ -731,3 +731,29 @@ fn a_doctor_reporting_the_holds_has_their_row_before_the_stated_limit() {
     // Doctor's json says the row as the others are said.
     assert!(!report.failed(), "a warning is advisory");
 }
+
+/// A doctor asked what the supervisor's broker is has the `broker` row, just
+/// before the stated limit; one not asked has none.
+#[test]
+fn a_doctor_reporting_the_broker_has_its_row_before_the_stated_limit() {
+    let mem = project();
+    let report = doctor(&mem, true)
+        .reporting_broker(Box::new(|| crate::BrokerFindings {
+            on: true,
+            sibling: crate::Sibling::Missing {
+                path: "/l/nats-server".to_string(),
+            },
+        }))
+        .report(false);
+    let markers: Vec<&str> = report.checks.iter().map(|c| c.check.as_str()).collect();
+    let n = markers.len();
+    assert_eq!(
+        markers[n - 2..],
+        ["broker", "engine-ingestion"],
+        "{markers:?}"
+    );
+    assert_eq!(row(&report, "broker").status, Status::Fail);
+    assert!(report.failed());
+    let plain = doctor(&mem, true).report(false);
+    assert!(!plain.checks.iter().any(|c| c.check == "broker"));
+}

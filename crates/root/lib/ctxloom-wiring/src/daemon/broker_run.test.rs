@@ -16,7 +16,7 @@ use super::super::broker_error::BrokerError;
 use super::super::pid;
 use super::super::supervise::{Ended, Phase, Seen};
 use super::super::supervise_run::{machine_time, machine_wall, supervise, Start, Time};
-use super::{config_text, jetstream_answers, pinned_version, sibling_of, Real};
+use super::{config_text, jetstream_answers, pinned_version, Real};
 use ctxloom_compose::daemon::Health;
 
 fn is_file(path: &Path) -> bool {
@@ -391,16 +391,6 @@ fn test_an_orphaned_broker_is_killed_and_its_store_wiped_at_the_next_start() {
         "the orphan was killed"
     );
     let _ = orphan.kill();
-}
-
-// The sibling is looked for beside the executable, never on PATH.
-#[test]
-fn test_the_sibling_is_beside_the_executable() {
-    let exe = Path::new("/home/u/.local/lib/ctxloom/ctxloom");
-    assert_eq!(
-        sibling_of(exe),
-        Path::new("/home/u/.local/lib/ctxloom").join(super::sibling_name())
-    );
 }
 
 // The config says loopback, a port the server picks, the token, the store

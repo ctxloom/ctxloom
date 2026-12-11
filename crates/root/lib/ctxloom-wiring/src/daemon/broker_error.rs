@@ -13,6 +13,12 @@ pub enum BrokerError {
         found: String,
         expected: String,
     },
+    /// It says the pinned version, and its bytes are not the pinned file's.
+    Altered {
+        path: String,
+        found: String,
+        expected: String,
+    },
     /// It was started and did not answer JetStream within the bound.
     Unready { seconds: u64 },
     /// The supervisor stopped restarting it.
@@ -32,6 +38,7 @@ impl Diagnostic for BrokerError {
         match self {
             BrokerError::Missing { .. } => code!("broker-missing"),
             BrokerError::Version { .. } => code!("broker-version"),
+            BrokerError::Altered { .. } => code!("broker-altered"),
             BrokerError::Unready { .. } => code!("broker-unready"),
             BrokerError::GaveUp { .. } => code!("broker-gave-up"),
         }
@@ -41,6 +48,15 @@ impl Diagnostic for BrokerError {
         match self {
             BrokerError::Missing { path } => vec![("path", path.as_str().into())],
             BrokerError::Version {
+                path,
+                found,
+                expected,
+            } => vec![
+                ("path", path.as_str().into()),
+                ("found", found.as_str().into()),
+                ("expected", expected.as_str().into()),
+            ],
+            BrokerError::Altered {
                 path,
                 found,
                 expected,
@@ -66,6 +82,11 @@ pub fn samples() -> Vec<Box<dyn Diagnostic>> {
             path: "/home/u/.local/lib/ctxloom/nats-server".to_string(),
             found: "v2.9.0".to_string(),
             expected: "v2.14.10".to_string(),
+        }),
+        Box::new(BrokerError::Altered {
+            path: "/home/u/.local/lib/ctxloom/nats-server".to_string(),
+            found: "aa".to_string(),
+            expected: "bb".to_string(),
         }),
         Box::new(BrokerError::Unready { seconds: 20 }),
         Box::new(BrokerError::GaveUp {

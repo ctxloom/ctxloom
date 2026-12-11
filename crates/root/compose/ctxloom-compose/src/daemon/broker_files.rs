@@ -103,13 +103,6 @@ impl DaemonFiles {
         found.get("nats")?.get(0)?.as_str().map(str::to_string)
     }
 
-    /// Whether `path` is a file.
-    pub fn is_file(&self, path: &std::path::Path) -> bool {
-        self.fs
-            .metadata(path)
-            .is_ok_and(|meta| meta.kind == file_system::Kind::File)
-    }
-
     /// Write the server's config, 0600: it holds the token, which never
     /// goes on the command line.
     pub fn write_broker_conf(&self, text: &str) -> std::io::Result<()> {

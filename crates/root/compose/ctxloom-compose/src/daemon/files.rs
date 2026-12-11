@@ -132,6 +132,11 @@ impl DaemonFiles {
         self.instance.as_ref()
     }
 
+    /// The file system these files are on.
+    pub fn fs(&self) -> &dyn Fs {
+        self.fs.as_ref()
+    }
+
     /// The directory of the single-instance lock and the discovery file.
     pub(super) fn instance_dir(&self) -> &Path {
         self.lock.parent().unwrap_or(&self.dir)

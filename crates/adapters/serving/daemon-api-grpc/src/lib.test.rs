@@ -46,6 +46,8 @@ struct Scripted {
     /// The requester each `SendMessage` and `CloseSession` reached the use
     /// case with, and the owner each `CreateHandOff` did.
     requesters: Mutex<Vec<String>>,
+    /// How many `StopDaemon` calls reached the use case.
+    stops: Mutex<u32>,
 }
 
 /// A latch every parked use case waits on, and the channel each says it
@@ -125,6 +127,7 @@ impl Calls for Scripted {
     }
 
     fn stop_daemon(&self, _: v1::StopDaemonRequest) -> Answer<'_, v1::Daemon> {
+        *self.stops.lock().unwrap() += 1;
         Box::pin(async {
             Err(ApiRefusal::of(&v1::DaemonHosting {
                 runs: 1,
@@ -1465,7 +1468,8 @@ async fn a_session_watch_streams_its_signals_behind_the_bearer() {
     assert_eq!(status.code(), Code::Unauthenticated);
 }
 
-/// CreateHandOff is served, answering its use case's answer (S10).
+/// CreateHandOff is served, answering its use case's answer for the project the request named
+/// (S10). No other hand-off RPC exists to serve.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn the_hand_offs_are_served() {
     let mut client = CtxloomClient::new(serve(Arc::default()).await);
@@ -1474,6 +1478,7 @@ async fn the_hand_offs_are_served() {
             v1::CreateHandOffRequest {
                 parent: "projects/calm-otter".to_string(),
                 hand_off_id: "c1".to_string(),
+                project: "projects/calm-otter".to_string(),
                 ..v1::CreateHandOffRequest::default()
             },
             BEARER,
@@ -1482,6 +1487,7 @@ async fn the_hand_offs_are_served() {
         .unwrap()
         .into_inner();
     assert_eq!(created.name, "projects/calm-otter/handOffs/c1");
+    assert_eq!(created.project, "projects/calm-otter");
 }
 
 /// Scripted use cases whose daemon stands warning of `codes`, each a
@@ -2012,6 +2018,7 @@ async fn a_runs_bearer_is_denied_an_rpc_off_the_table() {
         .unwrap_err();
     assert_eq!(status.code(), Code::PermissionDenied);
     assert_eq!(status.message(), "daemon-api-outside-run-scope");
+    assert_eq!(*calls.stops.lock().unwrap(), 0, "its use case never ran");
 }
 
 /// The seal-key RPCs (export, import, replace) are denied to a run's bearer as outside its scope.

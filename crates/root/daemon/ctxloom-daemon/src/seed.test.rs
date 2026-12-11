@@ -222,3 +222,20 @@ fn a_seeded_session_has_claimed_its_name() {
     Harness(&wiring).seed_session(&seed()).unwrap();
     assert_eq!(held(), 1);
 }
+
+/// A project is born under its one id: named for the first time it is named
+/// by its own id, so nothing of it is ever keyed by a second id for a daemon's
+/// start to move.
+#[test]
+fn a_new_project_is_named_by_its_own_id() {
+    let world = World::new("seed-names-by-id");
+    let wiring = world.wiring();
+    Harness(&wiring).seed_session(&seed()).unwrap();
+    let (project, harp) = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(Harness(&wiring).named(None))
+        .unwrap();
+    assert_eq!(harp, project.id);
+}

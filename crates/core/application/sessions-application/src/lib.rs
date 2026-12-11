@@ -26,7 +26,7 @@ pub use dispatch::{failed as dispatch_failed, refused, Dispatch, Sending, Sent};
 pub use error::diagnostic_samples;
 pub use error::{AppError, DestroysAuthored, DestroysHeld, Refusal, CATALOGS, EN_US};
 pub use ports::{Project, Timestamp};
-pub use projects::{name_through, ProjectHarp};
+pub use projects::{name_through, name_with, ProjectHarp};
 #[cfg(feature = "purge")]
 pub use purge::{purge, Announcing};
 pub use registry::{registry, DEFAULT_RETENTION_DAYS};

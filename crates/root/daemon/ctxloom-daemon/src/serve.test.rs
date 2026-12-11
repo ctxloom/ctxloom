@@ -2065,6 +2065,14 @@ fn a_daemon_start_moves_a_project_the_store_already_names_apart_from_its_id() {
         lock_free: true,
         ..crate::seed::Seed::default()
     };
+    // Split by hand: a project is born named by its own id, so the one this
+    // test moves is named apart before its session is planted.
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(crate::store_tests::Harness(&wiring).named_apart("pretended-climatic-remake"))
+        .unwrap();
     crate::store_tests::Harness(&wiring)
         .seed_session(&seed)
         .unwrap();

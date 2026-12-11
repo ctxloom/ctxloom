@@ -60,11 +60,27 @@ fn step_id(project_id: &str, step: &str) -> Uuid {
     Uuid::from_bytes(*uuid::Uuid::new_v5(&root, step.as_bytes()).as_bytes())
 }
 
-/// Name a project through the owner of the store (ONE WRITER): the project's
-/// harp claimed and then named by commands SENT, each under the id derived
-/// from the project and the harp (so a rerun, or another sender, is a
-/// DUPLICATE), the stream read back from the owner.
+/// Name a project through the owner of the store, by its own id first
+/// (`harps` after it): a project's id and its harp are one name, so nothing
+/// of it is keyed by a second id that a daemon's start would have to move.
+/// See [`name_with`].
 pub async fn name_through<K: Dispatch>(
+    sink: &mut K,
+    project: &Project,
+    harps: &[String],
+) -> Result<ProjectHarp, AppError> {
+    let candidates: Vec<String> = std::iter::once(project.id.clone())
+        .chain(harps.iter().cloned())
+        .collect();
+    name_with(sink, project, &candidates).await
+}
+
+/// Name a project through the owner of the store (ONE WRITER): the first of
+/// `harps` that no other project holds claimed and then named by commands
+/// SENT, each under the id derived from the project and the harp (so a
+/// rerun, or another sender, is a DUPLICATE), the stream read back from the
+/// owner. A project already named keeps its harp.
+pub async fn name_with<K: Dispatch>(
     sink: &mut K,
     project: &Project,
     harps: &[String],

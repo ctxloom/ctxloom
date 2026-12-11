@@ -1587,10 +1587,10 @@ fn key_of(book: &CommandBook) -> String {
     external_id(book)
 }
 
-// Q-N4: a flush of a non-empty hold says "draining" LIVE before it delivers
-// the held batch, then "flushed" after it settled: draining carries how many
-// records it takes, the oldest's age and the first key; flushed carries what
-// became of them and what is still held, keyed by the last key delivered.
+/// Q-N4: a flush of a non-empty hold says "draining" LIVE once the first held
+/// record of the batch has settled, then "flushed" after it settled: draining carries how many
+/// records it takes, the oldest's age and the first key; flushed carries what
+/// became of them and what is still held, keyed by the last key delivered.
 #[test]
 fn a_flush_of_a_nonempty_hold_records_draining_then_flushed_with_the_counts() {
     let memory = Memory::holding(vec![
@@ -1615,13 +1615,13 @@ fn a_flush_of_a_nonempty_hold_records_draining_then_flushed_with_the_counts() {
     assert_eq!(
         *sink.order.borrow(),
         [
-            vec![key_of(&draining)],
             ids_of(&prompt("p1")),
+            vec![key_of(&draining)],
             ids_of(&prompt("p2")),
             vec![key_of(&flushed)],
         ]
         .concat(),
-        "draining first, flushed last, the held facts between"
+        "draining after the first record, flushed last"
     );
     assert_eq!(*sink.signals.borrow(), [draining, flushed]);
 }
@@ -1704,9 +1704,9 @@ fn a_flush_with_nothing_to_deliver_records_no_signal() {
     }
 }
 
-// "Draining" is never itself held, and a failed send of it stops the drain:
-// nothing is delivered, the hold is untouched (the queue stays queued), and
-// no "flushed" follows.
+/// "Draining" is never itself held, and a failed send of it stops the drain:
+/// the record that settled before it is cut, the rest stays (the queue stays
+/// queued), and no "flushed" follows.
 #[test]
 fn a_draining_that_is_not_settled_stops_the_flush_and_leaves_the_hold() {
     let memory = Memory::holding(vec![
@@ -1719,18 +1719,19 @@ fn a_draining_that_is_not_settled_stops_the_flush_and_leaves_the_hold() {
     assert_eq!(done.left, Left::Unsettled(Delivery::TimedOut));
     assert_eq!(
         *sink.order.borrow(),
-        vec![key_of(&draining_book(2, None, &prompt("p1")))]
+        [
+            ids_of(&prompt("p1")),
+            vec![key_of(&draining_book(2, None, &prompt("p1")))],
+        ]
+        .concat()
     );
-    assert_eq!(
-        ids_held(&memory),
-        [ids_of(&prompt("p1")), ids_of(&prompt("p2"))].concat()
-    );
+    assert_eq!(ids_held(&memory), ids_of(&prompt("p2")));
     assert!(!memory.calls().contains(&"hold"), "never itself held");
 }
 
-// A delivery left unsettled mid-batch means the daemon is not answering: no
-// "flushed" is sent into it. The next flush sends the same "draining" key
-// (a DUPLICATE) and its own "flushed".
+/// A delivery left unsettled mid-batch means the daemon is not answering: no
+/// "flushed" is sent into it. The next flush sends the same "draining" key
+/// (a DUPLICATE) and its own "flushed".
 #[test]
 fn an_unsettled_delivery_mid_batch_sends_no_flushed() {
     let memory = Memory::holding(vec![
@@ -1743,8 +1744,8 @@ fn an_unsettled_delivery_mid_batch_sends_no_flushed() {
     assert_eq!(
         *sink.order.borrow(),
         [
-            vec![key_of(&draining_book(2, None, &prompt("p1")))],
             ids_of(&prompt("p1")),
+            vec![key_of(&draining_book(2, None, &prompt("p1")))],
             ids_of(&prompt("p2")),
         ]
         .concat()
@@ -1968,4 +1969,100 @@ fn a_command_of_a_newer_ctxloom_than_the_daemon_is_passed_over() {
     Flush::new(&memory, &clock).session(&root(), OWN, &sink);
     assert!(sink.commands.borrow().is_empty());
     assert_eq!(memory.entries(), vec![command_of("msg:one", NEWER)]);
+}
+
+/// H1: a hook spends at most one slice of its clock on its session's
+/// backlog, however large the hold: it delivers `HOOK_SLICE` held records,
+/// holds its own facts behind the rest and returns. The hold keeps its order.
+#[test]
+fn a_hook_of_a_session_with_a_large_hold_delivers_at_most_one_slice_of_it() {
+    let events: Vec<HookEvent> = (0..200).map(|i| prompt(&format!("h{i}"))).collect();
+    let mut delivered_by_size = Vec::new();
+    for n in [20, 200] {
+        let memory = Memory::holding(events[..n].iter().map(|e| held_of(e, OWN)).collect());
+        let clock = long();
+        let sink = Sink::new();
+        let report = Holding::new(&memory, &clock, OWN, NAME).record(
+            &session(),
+            &turn_end("p1"),
+            daemon(OWN, &sink),
+        );
+        delivered_by_size.push(sink.delivered().len());
+        assert_eq!(
+            outcomes(&report.own),
+            vec![Outcome::HeldBehind],
+            "the hook's own fact waits behind the rest of the hold"
+        );
+        let held = ids_held(&memory);
+        assert_eq!(
+            held.len(),
+            n - HOOK_SLICE + 1,
+            "the slice is cut, the rest stays, the own fact is last"
+        );
+        assert_eq!(held[0], ids_of(&events[HOOK_SLICE])[0], "held order kept");
+        assert_eq!(held.last(), ids_of(&turn_end("p1")).last());
+    }
+    assert_eq!(
+        delivered_by_size,
+        vec![HOOK_SLICE; 2],
+        "the slice does not grow with the hold"
+    );
+}
+
+/// H1: a hold of exactly one slice is cleared by the hook, so its own facts
+/// are delivered, not held.
+#[test]
+fn a_hold_no_larger_than_a_slice_is_cleared_and_the_hooks_own_facts_delivered() {
+    let events: Vec<HookEvent> = (0..HOOK_SLICE).map(|i| prompt(&format!("h{i}"))).collect();
+    let memory = Memory::holding(events.iter().map(|e| held_of(e, OWN)).collect());
+    let clock = long();
+    let sink = Sink::new();
+    let report = Holding::new(&memory, &clock, OWN, NAME).record(
+        &session(),
+        &turn_end("p1"),
+        daemon(OWN, &sink),
+    );
+    assert_eq!(
+        outcomes(&report.own),
+        vec![Outcome::Delivered(Delivery::Applied)]
+    );
+    assert!(memory.entries().is_empty());
+}
+
+/// H4: a flush whose first held delivery is not settled says no "draining":
+/// it adds no event to the session stream.
+#[test]
+fn a_flush_that_settles_no_record_says_no_draining() {
+    let memory = Memory::holding(vec![
+        held_of(&prompt("p1"), OWN),
+        held_of(&prompt("p2"), OWN),
+    ]);
+    let clock = long();
+    let sink = Sink::new().answering([Delivery::TimedOut]);
+    let done = Flush::new(&memory, &clock).session(&root(), OWN, &sink);
+    assert_eq!(done.left, Left::Unsettled(Delivery::TimedOut));
+    assert!(
+        sink.signals.borrow().is_empty(),
+        "no draining and no flushed for a flush that settled nothing"
+    );
+    assert_eq!(done.outbox, None);
+}
+
+/// H4: "draining" is said once per batch that settles at least one record,
+/// after the first record settled and before the next is delivered.
+#[test]
+fn draining_is_said_once_after_the_first_record_settles() {
+    let memory = Memory::holding(vec![
+        held_of(&prompt("p1"), OWN),
+        held_of(&prompt("p2"), OWN),
+    ]);
+    let clock = long();
+    let sink = Sink::new();
+    Flush::new(&memory, &clock).session(&root(), OWN, &sink);
+    let signals = sink.signals.borrow();
+    assert_eq!(signals.len(), 2, "one draining and one flushed");
+    assert_eq!(signals[0], draining_book(2, None, &prompt("p1")));
+    let order = sink.order.borrow();
+    assert_eq!(order[0], ids_of(&prompt("p1"))[0], "first record first");
+    assert_eq!(order[1], key_of(&signals[0]), "draining right behind it");
 }

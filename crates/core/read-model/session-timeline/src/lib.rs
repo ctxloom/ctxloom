@@ -41,7 +41,7 @@ pub const SOURCES: [&str; 2] = [SESSION_DOMAIN, APPROVALS_DOMAIN];
 pub const KEPT: usize = 2000;
 
 /// One entry of a session's timeline.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Debug, PartialEq)]
 pub struct Entry {
     /// The order this timeline received it in, from 1: what a watch says it
     /// has told up to.
@@ -49,6 +49,24 @@ pub struct Entry {
     pub time: Timestamp,
     /// What it says, typed; its `seq` is `n - 1`.
     pub log: v1::LogEntry,
+}
+
+impl Clone for Entry {
+    fn clone(&self) -> Entry {
+        #[cfg(test)]
+        CLONES.with(|count| count.set(count.get() + 1));
+        Entry {
+            n: self.n,
+            time: self.time,
+            log: self.log.clone(),
+        }
+    }
+}
+
+// How many entries this thread has cloned: the seam a test counts through.
+#[cfg(test)]
+thread_local! {
+    static CLONES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// One session's entries, oldest first.
@@ -351,10 +369,21 @@ impl TimelineIndex {
 
     /// The entries of `session` received after `n`, oldest first.
     pub fn after(&self, session: &str, n: u64) -> Vec<Entry> {
-        self.entries(session)
-            .into_iter()
-            .filter(|entry| entry.n > n)
-            .collect()
+        // Entries sit in time order, not `n` order (a late fact with an older
+        // time slots in earlier), so no binary search on `n`: scan by
+        // reference and clone only what is newer.
+        self.sessions
+            .get(session)
+            .map(|timeline| {
+                let newer: Vec<Entry> = timeline
+                    .entries
+                    .iter()
+                    .filter(|entry| entry.n > n)
+                    .cloned()
+                    .collect();
+                newer
+            })
+            .unwrap_or_default()
     }
 }
 

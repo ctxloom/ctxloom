@@ -38,6 +38,10 @@ use file_system::Fs;
 
 use crate::SharedCore;
 
+#[path = "store_export_files.rs"]
+mod files;
+use files::{io, merged, Hashed};
+
 /// The export's directory, when the caller names none: the store's own
 /// path with this after it (`ctxloom.db.export`), beside the store.
 const DEFAULT_DIR_SUFFIX: &str = ".export";
@@ -186,6 +190,25 @@ where
     pub(crate) default_dir: PathBuf,
 }
 
+impl StoreExporter<angzarr_embedded::angzarr_store_sqlite::SqliteStore> {
+    /// The daemon's: over its core and the store under the ctxloom home
+    /// `home`, an export with no directory named going beside that store.
+    /// Its share of the core is let go with the API's, before the core is
+    /// closed.
+    pub(crate) fn over(
+        core: &crate::InProcessCore<angzarr_embedded::angzarr_store_sqlite::SqliteStore>,
+        fs: &Arc<dyn Fs>,
+        home: &Path,
+    ) -> Arc<dyn StoreExports> {
+        let store = ctxloom_store_sqlite::Stores::new(Arc::clone(fs), home.to_path_buf()).path();
+        Arc::new(StoreExporter {
+            core: core.share(),
+            fs: Arc::clone(fs),
+            default_dir: default_dir(&store),
+        })
+    }
+}
+
 impl<S> StoreExports for StoreExporter<S>
 where
     S: Store + Processed + ListStreams + Export + Migrations + Send + Sync + 'static,
@@ -215,7 +238,34 @@ where
     }
 }
 
-/// Export `core`'s store to the new directory `target` on `fs`.
+/// The export's files, by name, in the order they are written: the
+/// manifest last.
+const JSONL: &str = "store.jsonl";
+const DIGEST: &str = "digest.jsonl";
+const DESCRIPTORS: &str = "descriptors.binpb";
+const MANIFEST: &str = "manifest.json";
+
+/// What the manifest says it is: its `format`, and its `formatVersion`.
+const MANIFEST_FORMAT: &str = "ctxloom-store-export";
+const MANIFEST_VERSION: u32 = 1;
+
+/// The `FileDescriptorSet` of every package whose messages the store holds
+/// (each aggregate's events and snapshots, the commands and facts a dead
+/// letter keeps), each with its imports.
+const APP_SETS: [&[u8]; 7] = [
+    sessions_proto::FILE_DESCRIPTOR_SET,
+    runs_proto::FILE_DESCRIPTOR_SET,
+    approvals_proto::FILE_DESCRIPTOR_SET,
+    trust_proto::FILE_DESCRIPTOR_SET,
+    library_domain_proto::FILE_DESCRIPTOR_SET,
+    user_settings_proto::FILE_DESCRIPTOR_SET,
+    scheduler_proto::FILE_DESCRIPTOR_SET,
+];
+
+/// Export `core`'s store to the new directory `target` on `fs` (its parent
+/// made if need be). The ledger is judged first; the files are staged beside
+/// the target and renamed onto it once all are written, so a refusal leaves
+/// nothing at the target and nothing staged.
 pub(crate) async fn export_to<S>(
     core: &SharedCore<S>,
     fs: &dyn Fs,
@@ -224,16 +274,198 @@ pub(crate) async fn export_to<S>(
 where
     S: Store + Processed + ListStreams + Export + Migrations + Send + Sync + 'static,
 {
-    let _ = (core, fs, target);
-    todo!("the store's export")
+    let store = core.store();
+    let applied = store.applied().await.map_err(ExportError::from)?;
+    let ledger = angzarr_store_transfer::check_ledger(&store.migrations(), &applied)?;
+    match fs.symlink_metadata(target) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(io(target)(e)),
+        Ok(_) => {
+            return Err(StoreExportError::Exists {
+                path: target.display().to_string(),
+            })
+        }
+    }
+    let parent = target.parent().unwrap_or_else(|| Path::new("/"));
+    fs.create_dir_all(parent, os::Mode::from_bits(0o700))
+        .map_err(io(parent))?;
+    let staging = fs
+        .make_temp_dir(parent, ".ctxloom-store-export-")
+        .map_err(io(parent))?;
+    let placed = match staged(core, fs, &staging, ledger).await {
+        Ok(counts) => fs
+            .rename_noreplace(&staging, target)
+            .map(|()| counts)
+            .map_err(|e| match e.kind() {
+                std::io::ErrorKind::AlreadyExists => StoreExportError::Exists {
+                    path: target.display().to_string(),
+                },
+                _ => io(target)(e),
+            }),
+        Err(refused) => Err(refused),
+    };
+    let counts = match placed {
+        Ok(counts) => counts,
+        Err(refused) => {
+            // The staging directory is this export's alone.
+            let _ = fs.remove_dir_all(&staging);
+            return Err(refused);
+        }
+    };
+    fs.sync_dir(parent).map_err(io(parent))?;
+    Ok(Exported {
+        path: target.to_path_buf(),
+        files: [JSONL, DIGEST, DESCRIPTORS, MANIFEST]
+            .map(str::to_string)
+            .to_vec(),
+        records: counts.records,
+        streams: counts.streams,
+        digested: counts.digested,
+    })
+}
+
+/// What the staged files hold, as the answer counts it.
+struct Counts {
+    records: u64,
+    streams: u64,
+    digested: u64,
+}
+
+/// The four files written into `dir`: the JSONL, the digest (judged against
+/// the JSONL's end), the descriptors, then the manifest.
+async fn staged<S>(
+    core: &SharedCore<S>,
+    fs: &dyn Fs,
+    dir: &Path,
+    ledger: Vec<u64>,
+) -> Result<Counts, StoreExportError>
+where
+    S: Store + Processed + ListStreams + Export + Migrations + Send + Sync + 'static,
+{
+    let store = core.store();
+    let pool = angzarr_store_transfer::descriptor_pool(&APP_SETS)?;
+    let mut jsonl = Hashed::create(fs, &dir.join(JSONL))?;
+    let end = angzarr_store_transfer::export(store, &pool, &mut jsonl).await?;
+    let jsonl = jsonl.finish(fs, JSONL)?;
+    let folded = digest(core).await?;
+    let mut lines = Vec::new();
+    angzarr_store_transfer::write_digest(&folded, &pool, &mut lines)?;
+    let parsed: Vec<DigestLine> = lines
+        .split(|b| *b == b'\n')
+        .filter(|line| !line.is_empty())
+        .map(serde_json::from_slice)
+        .collect::<Result<_, _>>()
+        .map_err(|e| io(&dir.join(DIGEST))(std::io::Error::other(e)))?;
+    agree(&end, &parsed)?;
+    let digest = Hashed::written(fs, &dir.join(DIGEST), &lines)?.finish(fs, DIGEST)?;
+    let descriptors = Hashed::written(fs, &dir.join(DESCRIPTORS), &merged(&APP_SETS)?)?
+        .finish(fs, DESCRIPTORS)?;
+    let counts = Counts {
+        records: end.records.0,
+        streams: end.streams.len() as u64,
+        digested: folded.len() as u64,
+    };
+    let manifest = serde_json::json!({
+        "format": MANIFEST_FORMAT,
+        "formatVersion": MANIFEST_VERSION,
+        "export": {
+            "format": angzarr_store_transfer::FORMAT,
+            "formatVersion": angzarr_store_transfer::FORMAT_VERSION,
+            "generation": angzarr_store_transfer::GENERATION,
+            "store": Export::backend(store),
+        },
+        "ledger": ledger,
+        "files": [jsonl, digest, descriptors],
+        "counts": {
+            "records": counts.records,
+            "streams": counts.streams,
+            "digested": counts.digested,
+        },
+    });
+    let manifest = serde_json::to_vec_pretty(&manifest)
+        .map_err(|e| io(&dir.join(MANIFEST))(std::io::Error::other(e)))?;
+    Hashed::written(fs, &dir.join(MANIFEST), &manifest)?.finish(fs, MANIFEST)?;
+    Ok(counts)
+}
+
+/// Every stream of each aggregate the daemon registers (`core_link`'s
+/// registry), folded as the kernel loads it. A stream of an aggregate left
+/// out here is caught by [`agree`] as undigested, never passed over.
+async fn digest<S>(
+    core: &SharedCore<S>,
+) -> Result<Vec<angzarr_store_transfer::Digested>, StoreExportError>
+where
+    S: Store + Processed + ListStreams + Send + Sync + 'static,
+{
+    let kernel = core.kernel();
+    let store = core.store();
+    let mut all = Vec::new();
+    macro_rules! fold {
+        ($($aggregate:ty),* $(,)?) => {$(
+            let folded = kernel
+                .fold_digest::<$aggregate, S>(store)
+                .await
+                .map_err(|e| StoreExportError::Fold {
+                    domain: <$aggregate as angzarr_embedded::Domain>::NAME.to_string(),
+                    detail: e.to_string(),
+                })?;
+            all.extend(folded.into_iter().map(|f| angzarr_store_transfer::Digested {
+                cover: f.cover,
+                head: f.head,
+                state: f.state,
+            }));
+        )*};
+    }
+    fold!(
+        sessions::SessionAggregate,
+        sessions::NameClaimAggregate,
+        sessions::ProjectAggregate,
+        sessions::ProjectNameAggregate,
+        runs::RunAggregate,
+        trust::TrustAggregate,
+        library_tree::LibraryAggregate,
+        user_settings::SettingsAggregate,
+        distill_runs::DistillRunAggregate,
+        store_migrations::StoreMigrationAggregate,
+        approvals::ApprovalAggregate,
+        approvals::ApprovalNameAggregate,
+        scheduler::SchedulerAggregate,
+    );
+    Ok(all)
 }
 
 /// That the digest describes exactly the rows exported: every stream the
 /// export holds pages of is digested at the head it was exported at, and
 /// every digested stream is one the export holds.
 pub(crate) fn agree(end: &End, digest: &[DigestLine]) -> Result<(), StoreExportError> {
-    let _ = (end, digest);
-    todo!("the digest's agreement with the export")
+    let exported: std::collections::BTreeMap<String, (u64, u64)> = end
+        .streams
+        .iter()
+        .map(|s| (s.cover.to_string(), (s.pages.0, s.head.0)))
+        .collect();
+    let mut digested = std::collections::BTreeSet::new();
+    for line in digest {
+        let stream = line.cover.to_string();
+        match exported.get(&stream) {
+            None => return Err(StoreExportError::Undigested { stream }),
+            Some(&(_, head)) if head != line.head.0 => {
+                return Err(StoreExportError::Moved {
+                    stream,
+                    exported: head,
+                    digested: line.head.0,
+                })
+            }
+            Some(_) => {}
+        }
+        digested.insert(stream);
+    }
+    match exported
+        .into_iter()
+        .find(|(stream, (pages, _))| *pages > 0 && !digested.contains(stream))
+    {
+        Some((stream, _)) => Err(StoreExportError::Undigested { stream }),
+        None => Ok(()),
+    }
 }
 
 #[cfg(test)]

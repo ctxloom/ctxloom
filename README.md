@@ -179,6 +179,28 @@ of the key a project already has changes nothing; a different key is refused.
 after which anything the old key sealed no longer opens. Not available in the
 default `ctxloom` build; this exists only in `ctxloom-purge`.
 
+### Exporting the store: `ctxloom store export`
+
+The store (`~/.ctxloom/ctxloom.db`) holds every session, run and approval the
+daemon has recorded. A ctxloom whose stored format changes cannot open an
+older store; it imports an export of it instead, written by the older
+ctxloom:
+
+```
+ctxloom store export                 # writes ~/.ctxloom/ctxloom.db.export
+ctxloom store export --to <dir>      # writes a NEW directory <dir>
+```
+
+The daemon reads the store and writes the directory itself; the store is only
+read, so this is in every build. The directory holds `store.jsonl` (every row),
+`digest.jsonl` (every stream folded as this build folds it, which the importing
+build compares with its own fold), `descriptors.binpb` (the message
+descriptors the rows are read through) and `manifest.json` (each file with its
+size and SHA-256, written last). An export never writes into or over an
+existing directory, and is refused, leaving nothing behind, for a store this
+build did not migrate, a message still waiting to be delivered, or a stream
+written while it ran (export again once nothing is running).
+
 ## Licence
 
 Apache-2.0 OR BSD-3-Clause, at your option: see [LICENSE-APACHE](LICENSE-APACHE) and

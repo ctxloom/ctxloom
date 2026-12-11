@@ -29,6 +29,8 @@ Feature: a bare noun — it lists, or prints its usage, the same with or without
         | project key --format json    | export |
         | --format text project key    | import |
         | daemon                       | status |
+        | store                        | export |
+        | store --format text          | export |
         | daemon --format text         | status |
 
   Rule: A bare group with a list verb runs it, flag or no flag

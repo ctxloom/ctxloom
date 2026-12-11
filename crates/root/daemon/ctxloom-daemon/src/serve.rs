@@ -1033,16 +1033,8 @@ async fn start(
     .running_containers(super::container_work::workers(home, temp, env))
     // `session worktrees`, in every build (a listing removes nothing).
     .scratching(Arc::new(ProjectScratches::at(fs, home, temp)))
-    // `store export`, in every build (it reads the store and destroys
-    // nothing): the daemon alone opens the store (ONE WRITER). Its share of
-    // the core is let go with the API's, before the core is closed.
-    .exporting(Arc::new(super::store_export::StoreExporter {
-        core: core.share(),
-        fs: Arc::clone(fs),
-        default_dir: super::store_export::default_dir(
-            &Stores::new(Arc::clone(fs), home.to_path_buf()).path(),
-        ),
-    }));
+    // `store export`, in every build: it reads the store (ONE WRITER).
+    .exporting(super::store_export::StoreExporter::over(core, fs, home));
     #[cfg(feature = "purge")]
     let api = api.destroying(
         Arc::new(super::places::ProjectPlaces::at(fs, home, temp)),

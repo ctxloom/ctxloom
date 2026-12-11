@@ -21,10 +21,22 @@
 //! still names the file locked and takes the lock again if not, so a taker
 //! that raced the removal locks the file made anew, never an orphan.
 //!
-//! A settle rewrites the hold (a 0600 temporary renamed over it) to the
-//! records kept, then whatever was appended after the snapshot, and only
-//! when the hold still begins with the bytes snapshotted: a hold discarded
-//! (and held anew) meanwhile is left as it is. A crash between delivering
+//! `<root>.held.idx` is the hold's INDEX (`index`): where its live records
+//! begin and end, how many there are, and the frame headers that say the
+//! index belongs to this file. An append, a count, an emptiness check and a
+//! take read the index and the bytes past what it covers, never the hold
+//! whole; an index that is missing, torn or stale is not believed and the
+//! hold is scanned whole once, as holds were before the index existed
+//! (those files need no migration: the frames are unchanged).
+//!
+//! A settle that delivered a PREFIX of what it took moves the index's head
+//! and rewrites nothing; any other cut, and one that leaves the cut bytes
+//! outnumbering the live ones, rewrites the hold (a 0600 temporary renamed
+//! over it) to the records kept, then whatever was appended after the
+//! snapshot. It acts only when the hold still has the snapshot's first and
+//! last frames where they were: a hold discarded (and held anew) meanwhile
+//! is left as it is. A crash that loses a head move leaves the cut records
+//! to be delivered again, each a DUPLICATE. A crash between delivering
 //! and settling leaves the snapshot's records to be delivered again, each
 //! a DUPLICATE by its external id.
 //!
@@ -45,9 +57,10 @@
 //! profile's ACL holds them (M8).
 
 mod frame;
+mod index;
 
 use std::collections::BTreeMap;
-use std::io::{self, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -62,7 +75,8 @@ use run_ports::{
 };
 use uuid::Uuid;
 
-use frame::{Scan, Tail, MAGIC};
+use frame::{Scan, Tail, HEADER, MAGIC};
+use index::{header_of, Index, Kind};
 
 /// The holds' directory's mode: its owner's alone (os's own constant is
 /// test support only, so the store's opener spells it too).
@@ -205,6 +219,7 @@ impl Spool {
         _append: &Locked,
         flush: Option<&Locked>,
     ) -> Result<(), HoldError> {
+        remove(&*self.fs, &self.index_path(session))?;
         remove(&*self.fs, &self.append_lock_path(session))?;
         let flush_path = self.flush_lock_path(session);
         if flush.is_some() || self.flush_lock(session)?.is_some() {
@@ -251,10 +266,11 @@ impl Spool {
         })
     }
 
-    /// Under the append lock: the hold read, its torn tail cut and its
+    /// Under the append lock: the hold read WHOLE, its torn tail cut and its
     /// corruption set aside, so what is on disk is its valid prefix.
-    /// `None` when there is no hold.
-    fn repaired(&self, session: &Uuid) -> Result<Option<(Vec<u8>, Scan)>, HoldError> {
+    /// `None` when there is no hold. The slow path: a hold with a believed
+    /// index is [`Spool::live`]d without it.
+    fn repair_whole(&self, session: &Uuid) -> Result<Option<(Vec<u8>, Scan)>, HoldError> {
         let path = self.hold_path(session);
         let Some(mut bytes) = self.read(&path)? else {
             return Ok(None);
@@ -262,6 +278,12 @@ impl Spool {
         let scan = self.scan(&path, &bytes)?;
         if scan.tail == Tail::Corrupt {
             self.set_aside(session, &bytes[scan.valid_end..])?;
+        }
+        if bytes.is_empty() {
+            // An empty file is an empty hold whose creation tore.
+            bytes = MAGIC.to_vec();
+            self.write(&path, &bytes)?;
+            return Ok(Some((bytes, scan)));
         }
         if scan.legacy {
             // An older format is made the current one before anything is
@@ -311,6 +333,184 @@ impl Spool {
             .map_err(|e| io_error(path, &e))
     }
 
+    /// `session`'s index, beside its hold.
+    pub fn index_path(&self, session: &Uuid) -> PathBuf {
+        self.dir.join(format!("{session}.held.idx"))
+    }
+
+    /// `len` bytes of `path` from `at`; none when the file does not have
+    /// them (so a caller deciding whether to believe an index never fails
+    /// on one).
+    fn peek(&self, path: &Path, at: u64, len: usize) -> Option<Vec<u8>> {
+        let mut file = self.fs.open(path, Open::Read).ok()?;
+        file.seek(SeekFrom::Start(at)).ok()?;
+        let mut bytes = vec![0; len];
+        file.read_exact(&mut bytes).ok()?;
+        Some(bytes)
+    }
+
+    /// As [`Spool::peek`], failing the call when the bytes are not there.
+    fn read_at(&self, path: &Path, at: u64, len: usize) -> Result<Vec<u8>, HoldError> {
+        self.peek(path, at, len).ok_or_else(|| {
+            io_error(
+                path,
+                &io::Error::new(io::ErrorKind::UnexpectedEof, "hold shorter than read"),
+            )
+        })
+    }
+
+    /// The hold's index, when it is believed: whole, within the hold, and
+    /// the frames it names are the hold's own (a hold rewritten behind it
+    /// does not carry its two frame headers where it says). `len` is the
+    /// hold's size.
+    fn believed(&self, session: &Uuid, path: &Path, len: u64) -> Option<Index> {
+        let bytes = self.fs.read(&self.index_path(session)).ok()?;
+        let index = Index::decode(&bytes)?;
+        if index.head < MAGIC.len() as u64 || index.head > index.end || index.end > len {
+            return None;
+        }
+        if index.entries == 0 {
+            return (index.head == index.end).then_some(index);
+        }
+        let names = |at: u64, header: &[u8; HEADER]| {
+            at >= index.head
+                && at + HEADER as u64 <= index.end
+                && self.peek(path, at, HEADER).as_deref() == Some(&header[..])
+        };
+        (names(index.head, &index.head_hdr) && names(index.last_start, &index.last_hdr))
+            .then_some(index)
+    }
+
+    /// The index of a hold it describes to its last byte: what a reader that
+    /// takes no lock can answer from alone.
+    fn believed_whole(&self, session: &Uuid, path: &Path) -> Option<Index> {
+        let len = self.fs.metadata(path).ok()?.len;
+        self.believed(session, path, len)
+            .filter(|index| index.end == len)
+    }
+
+    /// Records `index`. The index is derived data: an append updates it with
+    /// a plain overwrite (a torn one fails its CRC and the hold is scanned),
+    /// a settle that moves `head` writes it atomically so a cut is not
+    /// undone; one that cannot be written is removed, never left stale.
+    fn write_index(&self, session: &Uuid, index: &Index, durable: bool) {
+        let path = self.index_path(session);
+        let bytes = index.encode();
+        let wrote = if durable {
+            self.fs
+                .write_atomic(&path, &bytes, Perms::Exact(Mode::PRIVATE_FILE))
+        } else {
+            self.fs
+                .open(&path, Open::Create(Mode::PRIVATE_FILE))
+                .and_then(|mut file| file.write_all(&bytes))
+        };
+        if wrote.is_err() {
+            // Best effort: a stale index is refused by `believed`, and with
+            // none the hold is scanned whole.
+            drop(remove(&*self.fs, &path));
+        }
+    }
+
+    /// Under the append lock: the hold as it is, repaired, its index
+    /// current. A believed index costs a stat, the index and the bytes
+    /// appended since it was written; none costs one scan of the hold.
+    fn live(&self, session: &Uuid) -> Result<Option<Live>, HoldError> {
+        let path = self.hold_path(session);
+        let len = match self.fs.metadata(&path) {
+            Ok(meta) => meta.len,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(io_error(&path, &e)),
+        };
+        self.fs
+            .set_permissions(&path, Mode::PRIVATE_FILE)
+            .map_err(|e| restrict_error(&path, &e))?;
+        match self.believed(session, &path, len) {
+            Some(index) if index.end == len => Ok(Some(Live { index, len })),
+            Some(index) => self.caught_up(session, &path, index, len).map(Some),
+            None => self.rebuilt(session),
+        }
+    }
+
+    /// `index`'s hold has bytes past what it covers: scan those alone, cut a
+    /// torn tail, set corruption aside, and index what is whole.
+    fn caught_up(
+        &self,
+        session: &Uuid,
+        path: &Path,
+        mut index: Index,
+        len: u64,
+    ) -> Result<Live, HoldError> {
+        let past = self.read_at(path, index.end, (len - index.end) as usize)?;
+        let scan = frame::scan_frames(&past, self.longest());
+        if scan.tail == Tail::Corrupt {
+            self.set_aside(session, &past[scan.valid_end..])?;
+        }
+        let valid = index.end + scan.valid_end as u64;
+        if scan.tail != Tail::Clean {
+            let file = self
+                .fs
+                .open(path, Open::Append(Mode::PRIVATE_FILE))
+                .map_err(|e| io_error(path, &e))?;
+            file.set_len(valid).map_err(|e| io_error(path, &e))?;
+            self.fs
+                .sync_file(&file, path)
+                .map_err(|e| io_error(path, &e))?;
+        }
+        for (entry, range) in &scan.entries {
+            index.push(index.end, &past[range.clone()], kind_of(entry));
+        }
+        self.write_index(session, &index, false);
+        Ok(Live { index, len: valid })
+    }
+
+    /// No believed index: the hold read whole and repaired, then indexed.
+    fn rebuilt(&self, session: &Uuid) -> Result<Option<Live>, HoldError> {
+        let Some((bytes, scan)) = self.repair_whole(session)? else {
+            return Ok(None);
+        };
+        let index = index_of(&bytes, &scan);
+        self.write_index(session, &index, false);
+        Ok(Some(Live {
+            index,
+            len: bytes.len() as u64,
+        }))
+    }
+
+    /// `scan`, a hold read whole, without the records already cut off its
+    /// front, when the hold's index says where they end.
+    fn skip_cut(&self, session: &Uuid, path: &Path, len: u64, scan: &mut Scan) {
+        if let Some(index) = self.believed(session, path, len) {
+            scan.entries
+                .retain(|(_, range)| range.start as u64 >= index.head);
+        }
+    }
+
+    /// The hold and its index removed.
+    fn remove_hold(&self, session: &Uuid) -> Result<(), HoldError> {
+        remove(&*self.fs, &self.hold_path(session))?;
+        remove(&*self.fs, &self.index_path(session))
+    }
+
+    /// `framed`, a record of `kind`, added to the hold `live` describes
+    /// (none: it is made), and the index told.
+    fn appended(
+        &self,
+        session: &Uuid,
+        live: Option<Live>,
+        framed: &[u8],
+        kind: Kind,
+    ) -> Result<(), HoldError> {
+        let path = self.hold_path(session);
+        self.append(&path, live.is_none(), framed)?;
+        let (mut index, start) = live.map_or_else(
+            || (Index::empty_at(MAGIC.len() as u64), MAGIC.len() as u64),
+            |live| (live.index, live.len),
+        );
+        index.push(start, framed, kind);
+        self.write_index(session, &index, false);
+        Ok(())
+    }
+
     /// The bytes every hold of the home takes but `session`'s.
     fn others_bytes(&self, session: &Uuid) -> Result<u64, HoldError> {
         let own = format!("{session}.held");
@@ -355,10 +555,10 @@ impl Spool {
         })
     }
 
-    /// `framed` added to the end of `path`, which holds `held` bytes
-    /// (none: it is made, its magic first).
-    fn append(&self, path: &Path, held: usize, framed: &[u8]) -> Result<(), HoldError> {
-        if held == 0 {
+    /// `framed` added to the end of `path` (`creating`: it is made, its magic
+    /// first).
+    fn append(&self, path: &Path, creating: bool, framed: &[u8]) -> Result<(), HoldError> {
+        if creating {
             let mut bytes = MAGIC.to_vec();
             bytes.extend_from_slice(framed);
             return self.write(path, &bytes);
@@ -379,11 +579,11 @@ impl HeldFacts for Spool {
     fn hold(&self, session: &Uuid, fact: HeldFact) -> Result<Held, HoldError> {
         self.private_dir()?;
         let append = self.append_lock(session)?;
-        let path = self.hold_path(session);
-        let held = self.repaired(session)?.map_or(0, |(bytes, _)| bytes.len());
+        let live = self.live(session)?;
+        let held = live.map_or(0, |live| live.size());
         let framed = frame::frame(&HeldEntry::Fact(fact.clone()));
         let Some(bound) = self.past_bound(session, held, framed.len())? else {
-            self.append(&path, held, &framed)?;
+            self.appended(session, live, &framed, Kind::Fact)?;
             return Ok(Held::Kept);
         };
         let gap = frame::frame(&HeldEntry::Gap(HeldGap {
@@ -394,7 +594,7 @@ impl HeldFacts for Spool {
         }));
         let room = held.max(MAGIC.len()) as u64 + gap.len() as u64 <= self.longest();
         if room {
-            self.append(&path, held, &gap)?;
+            self.appended(session, live, &gap, Kind::Gap)?;
         }
         self.reap_unheld(session, &append, None)?;
         Ok(Held::Full { bound, gap: room })
@@ -403,11 +603,11 @@ impl HeldFacts for Spool {
     fn hold_command(&self, session: &Uuid, command: HeldCommand) -> Result<Held, HoldError> {
         self.private_dir()?;
         let append = self.append_lock(session)?;
-        let path = self.hold_path(session);
-        let held = self.repaired(session)?.map_or(0, |(bytes, _)| bytes.len());
+        let live = self.live(session)?;
+        let held = live.map_or(0, |live| live.size());
         let framed = frame::frame(&HeldEntry::Command(command));
         let Some(bound) = self.past_bound(session, held, framed.len())? else {
-            self.append(&path, held, &framed)?;
+            self.appended(session, live, &framed, Kind::Command)?;
             return Ok(Held::Kept);
         };
         // A command is never dropped for a gap: it is refused, whole, and
@@ -422,12 +622,16 @@ impl HeldFacts for Spool {
         // view) changes nothing and waits for nothing. A torn tail in the
         // middle of an append is the valid prefix.
         let path = self.hold_path(session);
+        if let Some(index) = self.believed_whole(session, &path) {
+            return Ok(u64::from(index.awaiting));
+        }
         let bytes = match self.fs.read(&path) {
             Ok(bytes) => bytes,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(0),
             Err(e) => return Err(io_error(&path, &e)),
         };
-        let scan = self.scan(&path, &bytes)?;
+        let mut scan = self.scan(&path, &bytes)?;
+        self.skip_cut(session, &path, bytes.len() as u64, &mut scan);
         Ok(scan
             .entries
             .iter()
@@ -437,12 +641,19 @@ impl HeldFacts for Spool {
 
     fn holds_command(&self, session: &Uuid, prefix: &str) -> Result<bool, HoldError> {
         let path = self.hold_path(session);
+        if self
+            .believed_whole(session, &path)
+            .is_some_and(|index| index.commands == 0)
+        {
+            return Ok(false);
+        }
         let bytes = match self.fs.read(&path) {
             Ok(bytes) => bytes,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
             Err(e) => return Err(io_error(&path, &e)),
         };
-        let scan = self.scan(&path, &bytes)?;
+        let mut scan = self.scan(&path, &bytes)?;
+        self.skip_cut(session, &path, bytes.len() as u64, &mut scan);
         Ok(scan.entries.iter().any(
             |(entry, _)| matches!(entry, HeldEntry::Command(command) if command.key.starts_with(prefix)),
         ))
@@ -452,12 +663,19 @@ impl HeldFacts for Spool {
         self.private_dir()?;
         let append = self.append_lock(session)?;
         let path = self.hold_path(session);
+        if let Some(index) = self.believed_whole(session, &path) {
+            return Ok(index.entries == 0);
+        }
         match self.read(&path)? {
             None => {
                 self.reap(session, &append, None)?;
                 Ok(true)
             }
-            Some(bytes) => Ok(self.scan(&path, &bytes)?.entries.is_empty()),
+            Some(bytes) => {
+                let mut scan = self.scan(&path, &bytes)?;
+                self.skip_cut(session, &path, bytes.len() as u64, &mut scan);
+                Ok(scan.entries.is_empty())
+            }
         }
     }
 
@@ -479,24 +697,25 @@ impl HeldFacts for Spool {
         let Some(flush) = self.flush_lock(session)? else {
             return Ok(None);
         };
-        let (snapshot, scan) = {
+        let taken = {
             let append = self.append_lock(session)?;
-            match self.repaired(session)? {
-                Some((bytes, scan)) => (bytes, scan),
+            match self.live(session)? {
+                Some(live) => {
+                    let path = self.hold_path(session);
+                    let head = live.index.head;
+                    let snapshot = self.read_at(&path, head, (live.len - head) as usize)?;
+                    let scan = frame::scan_frames(&snapshot, self.longest());
+                    Some((snapshot, scan, head))
+                }
                 None => {
                     self.reap(session, &append, Some(&flush))?;
-                    (
-                        Vec::new(),
-                        Scan {
-                            entries: Vec::new(),
-                            valid_end: 0,
-                            tail: Tail::Clean,
-                            legacy: false,
-                        },
-                    )
+                    None
                 }
             }
         };
+        let existed = taken.is_some();
+        let (snapshot, scan, head) = taken.unwrap_or_else(|| (Vec::new(), no_records(), 0));
+        let kinds = scan.entries.iter().map(|(e, _)| kind_of(e)).collect();
         let (entries, frames) = scan.entries.into_iter().unzip();
         Ok(Some(Batch::new(
             entries,
@@ -505,6 +724,9 @@ impl HeldFacts for Spool {
                 session: *session,
                 snapshot,
                 frames,
+                kinds,
+                head,
+                existed,
                 _flush: flush,
             }),
         )))
@@ -517,7 +739,10 @@ impl HeldFacts for Spool {
         let facts = match self.read(&path)? {
             None => 0,
             Some(bytes) => match frame::scan(&bytes, self.longest()) {
-                Ok(scan) => count_facts(&scan),
+                Ok(mut scan) => {
+                    self.skip_cut(session, &path, bytes.len() as u64, &mut scan);
+                    count_facts(&scan)
+                }
                 Err(_) => 0,
             },
         };
@@ -528,7 +753,7 @@ impl HeldFacts for Spool {
                 remove(&*self.fs, &self.dir.join(&*name))?;
             }
         }
-        remove(&*self.fs, &path)?;
+        self.remove_hold(session)?;
         self.reap(session, &append, None)?;
         Ok(facts)
     }
@@ -570,10 +795,11 @@ impl HeldFacts for Spool {
             };
             let summary = found.entry(root).or_insert_with(|| blank(root));
             summary.bytes = bytes.len() as u64;
-            let Ok(scan) = frame::scan(&bytes, self.longest()) else {
+            let Ok(mut scan) = frame::scan(&bytes, self.longest()) else {
                 summary.unreadable = true;
                 continue;
             };
+            self.skip_cut(&root, &path, bytes.len() as u64, &mut scan);
             summary.bad_tail = scan.tail != Tail::Clean;
             for (entry, _) in &scan.entries {
                 let at = frame::held_at(entry);
@@ -598,14 +824,33 @@ impl HeldFacts for Spool {
     }
 }
 
+/// A hold as it is under the append lock: its index, current, and its size.
+#[derive(Clone, Copy)]
+struct Live {
+    index: Index,
+    len: u64,
+}
+
+impl Live {
+    /// The bytes the hold holds that are not cut: what its bounds count.
+    fn size(&self) -> usize {
+        (self.len - (self.index.head - MAGIC.len() as u64)) as usize
+    }
+}
+
 /// A taken hold, waiting to be told what to keep; it holds the flush lock.
 struct Settling {
     spool: Spool,
     session: Uuid,
-    /// The hold's bytes when taken (none: there was no hold).
+    /// The hold's live bytes when taken, from `head`.
     snapshot: Vec<u8>,
     /// Each record's frame in the snapshot.
     frames: Vec<std::ops::Range<usize>>,
+    kinds: Vec<Kind>,
+    /// Where the snapshot began in the hold file.
+    head: u64,
+    /// There was a hold to take (an empty one is a hold).
+    existed: bool,
     _flush: Locked,
 }
 
@@ -614,43 +859,163 @@ impl Settle for Settling {
         let spool = &self.spool;
         let append = spool.append_lock(&self.session)?;
         let path = spool.hold_path(&self.session);
-        let Some(now) = spool.read(&path)? else {
-            spool.reap(&self.session, &append, Some(&self._flush))?;
-            return Ok(if self.snapshot.is_empty() {
-                Settled::Emptied
-            } else {
-                Settled::Replaced
-            });
+        let len = match spool.fs.metadata(&path) {
+            Ok(meta) => meta.len,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                spool.reap(&self.session, &append, Some(&self._flush))?;
+                return Ok(if self.existed {
+                    Settled::Replaced
+                } else {
+                    Settled::Emptied
+                });
+            }
+            Err(e) => return Err(io_error(&path, &e)),
         };
-        if self.snapshot.is_empty() || !now.starts_with(&self.snapshot) {
+        spool
+            .fs
+            .set_permissions(&path, Mode::PRIVATE_FILE)
+            .map_err(|e| restrict_error(&path, &e))?;
+        if !self.existed || !self.intact(&path, len) {
             return Ok(Settled::Replaced);
         }
-        let mut kept = 0;
-        let mut rewritten = MAGIC.to_vec();
-        let mut aside = Vec::new();
-        for (frame, fate) in self.frames.iter().zip(fates) {
-            match fate {
-                Fate::Keep => {
-                    rewritten.extend_from_slice(&self.snapshot[frame.clone()]);
-                    kept += 1;
-                }
-                // Its frame as it was, beside the hold, as corruption is
-                // (s4-Q14, H3: no silent drop).
-                Fate::SetAside => aside.extend_from_slice(&self.snapshot[frame.clone()]),
-                Fate::Cut => {}
-            }
-        }
+        let after = self.head + self.snapshot.len() as u64;
+        let kept = fates.iter().filter(|f| **f == Fate::Keep).count();
+        let aside: Vec<u8> = self
+            .frames
+            .iter()
+            .zip(fates)
+            .filter(|(_, fate)| **fate == Fate::SetAside)
+            .flat_map(|(frame, _)| self.snapshot[frame.clone()].iter().copied())
+            .collect();
         if !aside.is_empty() {
             spool.set_aside(&self.session, &aside)?;
         }
-        rewritten.extend_from_slice(&now[self.snapshot.len()..]);
-        if rewritten.len() == MAGIC.len() {
-            remove(&*spool.fs, &path)?;
+        if kept == 0 && len == after {
+            spool.remove_hold(&self.session)?;
             spool.reap(&self.session, &append, Some(&self._flush))?;
             return Ok(Settled::Emptied);
         }
-        spool.write(&path, &rewritten)?;
+        if !self.cut_prefix(&path, len, fates)? {
+            self.rewrite(&path, after, fates)?;
+        }
         Ok(Settled::Cut { kept })
+    }
+}
+
+impl Settling {
+    /// The hold still begins, at `head`, with the records taken: its first
+    /// and last frame headers are where the snapshot has them.
+    fn intact(&self, path: &Path, len: u64) -> bool {
+        if len < self.head + self.snapshot.len() as u64 {
+            return false;
+        }
+        let (Some(first), Some(last)) = (self.frames.first(), self.frames.last()) else {
+            return true;
+        };
+        [first, last].into_iter().all(|frame| {
+            self.spool
+                .peek(path, self.head + frame.start as u64, HEADER)
+                .as_deref()
+                == Some(&self.snapshot[frame.start..frame.start + HEADER])
+        })
+    }
+
+    /// When the fates cut a prefix of the snapshot and keep the rest, the
+    /// cut is moving `head` in the index: nothing is rewritten. `false` when
+    /// the cut is not a prefix, the index cannot say it, or the dead bytes
+    /// before `head` have grown past the live ones (the hold is rewritten,
+    /// which reclaims them).
+    fn cut_prefix(&self, path: &Path, len: u64, fates: &[Fate]) -> Result<bool, HoldError> {
+        let cut = fates
+            .iter()
+            .position(|f| *f == Fate::Keep)
+            .unwrap_or(fates.len());
+        if fates.len() != self.frames.len() || fates[cut..].iter().any(|f| *f != Fate::Keep) {
+            return Ok(false);
+        }
+        if cut == 0 {
+            return Ok(true);
+        }
+        let spool = &self.spool;
+        let Some(mut index) = spool.believed(&self.session, path, len) else {
+            return Ok(false);
+        };
+        let new_head = self.head + self.frames[cut - 1].end as u64;
+        let dead = new_head - MAGIC.len() as u64;
+        if index.head != self.head || dead > len - new_head {
+            return Ok(false);
+        }
+        let next = match self.frames.get(cut) {
+            Some(frame) => Some(header_of(&self.snapshot[frame.start..])),
+            None if new_head < index.end => spool
+                .peek(path, new_head, HEADER)
+                .and_then(|bytes| bytes.try_into().ok()),
+            None => None,
+        };
+        if next.is_none() && index.entries as usize > cut {
+            return Ok(false);
+        }
+        index.cut(&self.kinds[..cut], new_head, next);
+        spool
+            .fs
+            .write_atomic(
+                &spool.index_path(&self.session),
+                &index.encode(),
+                Perms::Exact(Mode::PRIVATE_FILE),
+            )
+            .map_err(|e| io_error(&spool.index_path(&self.session), &e))?;
+        Ok(true)
+    }
+
+    /// The hold rewritten to the records kept, then whatever was appended
+    /// after the snapshot (from `after`), and indexed anew. The slow path of
+    /// a cut that is no prefix, or that reclaims the cut bytes.
+    fn rewrite(&self, path: &Path, after: u64, fates: &[Fate]) -> Result<(), HoldError> {
+        let spool = &self.spool;
+        let now = spool.read(path)?.unwrap_or_default();
+        let mut rewritten = MAGIC.to_vec();
+        for (frame, fate) in self.frames.iter().zip(fates) {
+            if *fate == Fate::Keep {
+                rewritten.extend_from_slice(&self.snapshot[frame.clone()]);
+            }
+        }
+        rewritten.extend_from_slice(&now[after as usize..]);
+        remove(&*spool.fs, &spool.index_path(&self.session))?;
+        spool.write(path, &rewritten)?;
+        if let Ok(scan) = frame::scan(&rewritten, spool.longest()) {
+            spool.write_index(&self.session, &index_of(&rewritten, &scan), false);
+        }
+        Ok(())
+    }
+}
+
+/// What a record counts as in the index.
+fn kind_of(entry: &HeldEntry) -> Kind {
+    match entry {
+        HeldEntry::Fact(_) => Kind::Fact,
+        HeldEntry::Gap(_) => Kind::Gap,
+        HeldEntry::Command(_) => Kind::Command,
+    }
+}
+
+/// The index of `bytes`, a hold whole as `scan` read it.
+fn index_of(bytes: &[u8], scan: &Scan) -> Index {
+    let floor = MAGIC.len() as u64;
+    let mut index = Index::empty_at(floor);
+    for (entry, range) in &scan.entries {
+        index.push(range.start as u64, &bytes[range.clone()], kind_of(entry));
+    }
+    index.end = (scan.valid_end as u64).max(floor);
+    index
+}
+
+/// What a take of no hold reads.
+fn no_records() -> Scan {
+    Scan {
+        entries: Vec::new(),
+        valid_end: 0,
+        tail: Tail::Clean,
+        legacy: false,
     }
 }
 

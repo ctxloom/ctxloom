@@ -290,6 +290,8 @@ impl World {
     }
 }
 
+/// A capture fact presented with the user's bearer is applied: it adds one page to the session's
+/// stream, the TurnEnded event, answers the events it caused, and touches no other watched stream.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_capture_fact_with_the_user_bearer_is_applied_to_the_session_stream() {
     let world = World::new().await;
@@ -362,8 +364,8 @@ where
     }
 }
 
-// What stands in front of the coordinator sees every request to it: the
-// daemon judges each call's offer there.
+/// What stands in front of the coordinator sees every request to it, so the daemon judges each
+/// call's offer there; one call is seen once.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_front_stands_before_the_coordinator_and_sees_each_request() {
     let world = World::new().await;
@@ -395,6 +397,8 @@ async fn the_front_stands_before_the_coordinator_and_sees_each_request() {
     listener.stop().await.unwrap();
 }
 
+/// A fact sent again under the same origin id answers Duplicate and writes no page, so a resend
+/// never doubles a record.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_same_origin_again_is_a_duplicate_and_writes_no_page() {
     let world = World::new().await;
@@ -418,6 +422,8 @@ async fn the_same_origin_again_is_a_duplicate_and_writes_no_page() {
     listener.stop().await.unwrap();
 }
 
+/// A missing, wrong, run-shaped, malformed or other-scheme credential is UNAUTHENTICATED and writes
+/// nothing.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_credential_that_does_not_identify_is_unauthenticated_and_writes_nothing() {
     let world = World::new().await;
@@ -445,9 +451,9 @@ async fn a_credential_that_does_not_identify_is_unauthenticated_and_writes_nothi
     listener.stop().await.unwrap();
 }
 
-/// A refusal of the gate after identify is answered as the kernel answers a
-/// domain that is not there, whatever the reason: a probe learns nothing of
-/// which streams, types or domains exist.
+/// A refusal of the gate after identify is answered as the kernel answers a domain that is not
+/// there, whatever the reason, so a probe learns nothing of which streams, types or domains exist;
+/// nothing is written.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn what_the_gate_forbids_is_answered_as_an_unknown_domain_and_writes_nothing() {
     let world = World::new().await;
@@ -516,12 +522,8 @@ fn world_fact(session: &Uuid, id: &str) -> CommandBook {
     .book(session)
 }
 
-/// The run waits for its engine in a blocking call on the thread that drives
-/// it. Here that thread blocks until a hook's client, on a thread of its own,
-/// has delivered a fact: the answer exists only if the listener's tasks run
-/// on another worker meanwhile. The block is the forcing, so nothing waits for
-/// a time; a listener that depended on the blocked thread never answers and
-/// the test never ends (the join below is the hang it would be).
+/// The listener answers a hook's fact while the thread that drives the run is blocked waiting for
+/// its engine; one that depended on that thread would never answer and the test would hang.
 #[test]
 fn the_listener_serves_while_the_thread_that_drives_the_run_is_blocked() {
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -566,6 +568,8 @@ async fn tcp_client(addr: SocketAddr) -> CommandHandlerCoordinatorServiceClient<
     CommandHandlerCoordinatorServiceClient::new(connect(addr).await)
 }
 
+/// The listener serves over loopback TCP on the port it was given in place of port 0, and a capture
+/// fact sent to it adds one page to the session stream.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_capture_fact_over_tcp_is_applied_to_the_session_stream() {
     let world = World::new().await;
@@ -590,6 +594,7 @@ async fn a_capture_fact_over_tcp_is_applied_to_the_session_stream() {
     listener.stop().await.unwrap();
 }
 
+/// Two listeners asking for port 0 are given two different ports.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn two_listeners_on_port_zero_get_two_ports() {
     let world = World::new().await;
@@ -604,8 +609,8 @@ async fn two_listeners_on_port_zero_get_two_ports() {
     b.stop().await.unwrap();
 }
 
-// Owner additions (3): a request over the limit is refused before it is
-// decoded and writes nothing; the refusal says nothing of the token.
+/// A request over the size limit is refused before it is decoded (OUT_OF_RANGE) and writes nothing
+/// (owner additions, item 3).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_request_over_the_size_limit_is_refused_and_writes_nothing() {
     let world = World::new().await;
@@ -640,6 +645,8 @@ async fn a_request_over_the_size_limit_is_refused_and_writes_nothing() {
     listener.stop().await.unwrap();
 }
 
+/// An authentication failure's status shows neither the real token, its digest, nor the one
+/// attempted, so a refusal leaks nothing to a prober.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_authentication_failure_says_nothing_of_the_token_or_its_digest() {
     let world = World::new().await;
@@ -701,8 +708,8 @@ fn fact_of_encoded_size(world: &World, size: usize) -> CommandBook {
     panic!("no fact encodes to exactly {size} bytes");
 }
 
-// The limit is exactly 1 MiB: a request of that size is admitted, one byte
-// more is refused undecoded.
+/// The request limit is exactly 1 MiB: a request of that size is admitted, one byte more is refused
+/// undecoded.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_request_limit_is_exactly_one_mebibyte() {
     assert_eq!(crate::MAX_REQUEST_BYTES, 1_048_576);
@@ -728,11 +735,10 @@ async fn the_request_limit_is_exactly_one_mebibyte() {
     listener.stop().await.unwrap();
 }
 
-// The separation model: the daemon's listener has one principal, the user.
-// Her bearer is admitted for any session's facts and commands; a run's
-// composite bearer (`<run>.<hex>`, which no host run mints any more), and a
-// bearer it did not mint, are a bare UNAUTHENTICATED that says nothing of
-// why (S11).
+/// The daemon's listener has one principal, the user: the user's bearer is admitted for any
+/// session's facts, while a run's composite bearer, the user's secret in another form, a bearer it
+/// did not mint and garbage are each a bare UNAUTHENTICATED that says nothing of why and writes
+/// nothing (S11).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_daemons_listener_admits_the_user_bearer_alone() {
     let world = World::new().await;
@@ -787,9 +793,9 @@ async fn the_daemons_listener_admits_the_user_bearer_alone() {
     listener.stop().await.unwrap();
 }
 
-// The standard health probe is the one call the daemon's listener answers
-// with no token (liveness is asked by a client that has none yet); a command
-// with none is still refused, and nothing it carried is applied.
+/// The standard health probe is the one call answered with no token, since liveness is asked by a
+/// client that has none yet; a command with no token is still refused and nothing it carried is
+/// applied.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_bare_health_probe_is_serving_and_a_bare_command_is_unauthenticated() {
     let world = World::new().await;
@@ -934,10 +940,9 @@ mod runners {
         listener
     }
 
-    // A runner dials the daemon's one listener: it attaches with its
-    // bootstrap token, is answered its attach key, and records a fact with
-    // it. The same key reaches nothing of the user's: the coordinator's
-    // Handle refuses it.
+    /// A runner dials the daemon's one listener, attaches with its bootstrap token, is answered its
+    /// attach key and records a fact with it; the same key reaches nothing of the user's, since the
+    /// coordinator's Handle refuses it.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_runner_attaches_and_records_over_the_listener_and_nothing_else() {
         let world = World::new().await;
@@ -1007,7 +1012,7 @@ mod runners {
         listener.stop().await.unwrap();
     }
 
-    // The user's bearer is not a runner's: the runner service refuses it.
+    /// The user's bearer is not a runner's: the runner service refuses it as UNAUTHENTICATED.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn the_users_bearer_records_nothing_as_a_runner() {
         let world = World::new().await;

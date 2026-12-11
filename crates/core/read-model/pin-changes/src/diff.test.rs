@@ -1,5 +1,6 @@
 use super::*;
 
+/// A changed line is shown as a unified-diff hunk with its surrounding context lines.
 #[test]
 fn test_a_changed_line_is_shown_with_its_context() {
     assert_eq!(
@@ -8,13 +9,14 @@ fn test_a_changed_line_is_shown_with_its_context() {
     );
 }
 
+/// Identical texts, including two empty ones, produce no diff at all.
 #[test]
 fn test_the_same_text_has_no_diff() {
     assert_eq!(unified_diff("p", "a\nb\n", "a\nb\n"), "");
     assert_eq!(unified_diff("p", "", ""), "");
 }
 
-// A first pin: the whole file is added.
+/// A file added from nothing is a hunk of only added lines, as for a first pin.
 #[test]
 fn test_a_file_that_is_added_is_all_plus_lines() {
     assert_eq!(
@@ -23,6 +25,7 @@ fn test_a_file_that_is_added_is_all_plus_lines() {
     );
 }
 
+/// A file removed to nothing is a hunk of only removed lines.
 #[test]
 fn test_a_file_that_is_removed_is_all_minus_lines() {
     assert_eq!(
@@ -31,6 +34,7 @@ fn test_a_file_that_is_removed_is_all_minus_lines() {
     );
 }
 
+/// Context is three lines either side, and changes further apart than that become separate hunks.
 #[test]
 fn test_context_is_three_lines_and_far_apart_changes_are_two_hunks() {
     let before: String = (1..=20).map(|n| format!("l{n}\n")).collect();
@@ -42,6 +46,7 @@ fn test_context_is_three_lines_and_far_apart_changes_are_two_hunks() {
     );
 }
 
+/// Changes close enough for their context to meet share one hunk.
 #[test]
 fn test_changes_within_context_of_each_other_share_a_hunk() {
     let before: String = (1..=10).map(|n| format!("l{n}\n")).collect();
@@ -54,6 +59,7 @@ fn test_changes_within_context_of_each_other_share_a_hunk() {
     );
 }
 
+/// An inserted line is shown with its context, and a missing final newline is not counted as a change of lines.
 #[test]
 fn test_an_inserted_line_and_a_missing_final_newline() {
     assert_eq!(
@@ -75,7 +81,7 @@ fn text(lines: &[String]) -> String {
     lines.iter().map(|l| format!("{l}\n")).collect()
 }
 
-// `diff -U3` of the same two texts (headers aside).
+/// Hunk headers carry the right line numbers when the changes follow a long common start, matching `diff -U3`.
 #[test]
 fn test_changes_after_a_common_start_keep_their_line_numbers() {
     let before = "p1\np2\np3\np4\np5\nkeep1\nold1\nkeep2\nkeep3\nold2\nkeep4\ns1\ns2\ns3\ns4\ns5\n";
@@ -86,6 +92,7 @@ fn test_changes_after_a_common_start_keep_their_line_numbers() {
     );
 }
 
+/// Lines the two texts share between changes are kept as context inside the hunk rather than split out.
 #[test]
 fn test_lines_in_common_between_changes_are_kept_as_context() {
     let before = "h1\nh2\nh3\nh4\na\nx\nb\ny\nc\nz\nt1\nt2\nt3\nt4\n";
@@ -96,6 +103,7 @@ fn test_lines_in_common_between_changes_are_kept_as_context() {
     );
 }
 
+/// A hunk range of one line is written without its length, as unified diff does.
 #[test]
 fn test_a_one_line_range_is_written_without_its_length() {
     assert_eq!(
@@ -104,6 +112,7 @@ fn test_a_one_line_range_is_written_without_its_length() {
     );
 }
 
+/// When lines are added or removed before a common end, the old and new range lengths differ and each side is numbered correctly.
 #[test]
 fn test_lines_added_or_removed_before_a_common_end_are_numbered_on_each_side() {
     assert_eq!(
@@ -116,9 +125,7 @@ fn test_lines_added_or_removed_before_a_common_end_are_numbered_on_each_side() {
     );
 }
 
-// The work is bounded, because the texts are untrusted (script files of a
-// remote tree): a pair whose lines are all different and numerous is given up
-// on at the deadline, and the diff still accounts for every line of both texts.
+/// Texts come from remote trees and are untrusted, so a large pair with nothing in common is given up on at the deadline yet the diff still rebuilds both texts exactly.
 #[test]
 fn test_a_pathological_pair_finishes_and_still_rebuilds_both_texts() {
     let before = numbered("old", 60_000);
@@ -134,8 +141,7 @@ fn test_a_pathological_pair_finishes_and_still_rebuilds_both_texts() {
     assert_eq!(apply(&a, &diff, Side::Backward), b);
 }
 
-// A middle with nothing in common still sits between the common start and end, with
-// three lines of each as context and the hunk's ranges counting them.
+/// A middle with nothing in common still sits between the common start and end, with three lines of context each side counted in the hunk's ranges.
 #[test]
 fn test_a_replaced_middle_keeps_three_lines_of_context_each_side() {
     let mut before = vec![
@@ -221,8 +227,7 @@ fn apply<'a>(base: &[&'a str], diff: &'a str, side: Side) -> Vec<&'a str> {
     out
 }
 
-// The diff is a minimal edit: the lines it removes and adds are exactly those
-// outside a longest common subsequence of the two texts.
+/// For random small texts the diff is a minimal edit: it changes exactly the lines outside a longest common subsequence, and applying it forward or backward rebuilds the other text.
 #[test]
 fn test_a_diff_removes_and_adds_only_what_is_outside_a_longest_common_subsequence() {
     let alphabet = ["a", "b", "c", "d"];

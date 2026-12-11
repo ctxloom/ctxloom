@@ -25,7 +25,7 @@ fn changed(from: &Bundle, to: &Bundle) -> Vec<(&'static str, String, Change)> {
         .collect()
 }
 
-// pin_change.go valueFingerprint: sha256("secret-SCRIPT-ONE") starts 8d352d65.
+/// A secret value is shown only as the first eight hex digits of its sha-256, so a change is visible without disclosing the value.
 #[test]
 fn test_a_value_is_stood_in_for_by_the_start_of_its_digest() {
     assert_eq!(fingerprint("secret-SCRIPT-ONE"), "<8d352d65>");
@@ -33,6 +33,7 @@ fn test_a_value_is_stood_in_for_by_the_start_of_its_digest() {
     assert_eq!(fingerprint(""), "<e3b0c442>");
 }
 
+/// A bundle diffed against nothing lists every item as added, grouped in the fixed kind order and sorted by name within a kind.
 #[test]
 fn test_a_bundle_against_nothing_adds_everything_in_kind_order() {
     let to = bundle(&[
@@ -61,6 +62,7 @@ fn test_a_bundle_against_nothing_adds_everything_in_kind_order() {
     );
 }
 
+/// Items are classified as added, removed or modified, unchanged ones are left out, and a bundle against itself has no changes.
 #[test]
 fn test_added_removed_and_modified_items_are_told_apart() {
     let from = bundle(&[
@@ -84,7 +86,7 @@ fn test_added_removed_and_modified_items_are_told_apart() {
     assert!(changed(&to, &to).is_empty());
 }
 
-// mcpExec: the command, args, env and headers, the values fingerprinted.
+/// An MCP server shows its command, args and env before and after with env values fingerprinted, so a reviewer sees what it will run and no secret value appears.
 #[test]
 fn test_an_mcp_server_shows_what_it_runs_and_never_a_value() {
     let from = bundle(&[(
@@ -119,6 +121,7 @@ fn test_an_mcp_server_shows_what_it_runs_and_never_a_value() {
     assert!(!shown.contains("secret-SCRIPT"), "{shown}");
 }
 
+/// A remote MCP server shows its url and its headers with the values fingerprinted, and has no earlier spec when newly added.
 #[test]
 fn test_a_remote_mcp_server_shows_its_url_and_fingerprinted_headers() {
     let to = bundle(&[(
@@ -132,8 +135,7 @@ fn test_a_remote_mcp_server_shows_its_url_and_fingerprinted_headers() {
     assert!(items[0].exec.as_ref().expect("exec").before.is_none());
 }
 
-// hookExec: a hook that runs a command shows it; one that runs none has no
-// spec.
+/// A hook that runs a command shows that command and its args before and after.
 #[test]
 fn test_a_hook_shows_its_command_and_args() {
     let from = bundle(&[(
@@ -160,6 +162,7 @@ fn test_a_hook_shows_its_command_and_args() {
     );
 }
 
+/// An item that runs nothing, such as a fragment, has no exec spec.
 #[test]
 fn test_an_item_that_runs_nothing_has_no_exec() {
     let to = bundle(&[("fragments/a.md", "a\n")]);

@@ -4,11 +4,15 @@ use coded_diagnostic::Diagnostic;
 
 use crate::{diagnostic_samples, LibraryTreeRejection, EN_US, LIBRARY_DOMAIN};
 
+/// The library domain name is the stable string `library`, which stored streams are
+/// keyed under.
 #[test]
 fn the_domain_name_is_library() {
     assert_eq!(LIBRARY_DOMAIN, "library");
 }
 
+/// Every diagnostic code carries the crate prefix, has an en-US message and uses its
+/// args.
 #[test]
 fn every_diagnostic_has_a_message_and_its_code_is_prefixed() {
     let (name, catalog) = EN_US;
@@ -27,6 +31,8 @@ fn every_diagnostic_has_a_message_and_its_code_is_prefixed() {
     assert_eq!(diagnostic_samples().len(), 7);
 }
 
+/// A plan's rejection carries the plan's own code and args, so the caller sees the
+/// plan's diagnostic.
 #[test]
 fn a_plans_rejection_speaks_as_the_plans_own_diagnostic() {
     let rejected = LibraryTreeRejection::PlanRejected {
@@ -47,6 +53,7 @@ fn a_plans_rejection_speaks_as_the_plans_own_diagnostic() {
     assert!(args[1].starts_with("kind="), "{args:?}");
 }
 
+/// Each rejection names its args in a fixed order for the catalog message.
 #[test]
 fn each_rejection_names_its_args() {
     let names = |r: LibraryTreeRejection| -> Vec<String> {
@@ -75,6 +82,7 @@ fn each_rejection_names_its_args() {
     );
 }
 
+/// A rejection's code and its display begin with the crate-prefixed code.
 #[test]
 fn rejections_display_their_code() {
     assert_eq!(

@@ -42,6 +42,7 @@ impl Trusts for Settings {
     }
 }
 
+/// The trust etag is stable for the same settings and differs for any change to them, including a boundary shift between entries.
 #[test]
 fn an_etag_names_the_settings_and_changes_with_any_of_them() {
     let one = [setting("engines.claude-code.command", "/opt/a")];
@@ -54,6 +55,7 @@ fn an_etag_names_the_settings_and_changes_with_any_of_them() {
     assert_ne!(etag_of(&two), etag_of(&joined));
 }
 
+/// GetTrust previews the settings read at the project's registered root, sorted by path, with the etag of what it showed; an unregistered project and a malformed name are refused.
 #[tokio::test]
 async fn get_trust_previews_at_the_registered_root_sorted_with_its_etag() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -103,9 +105,9 @@ async fn get_trust_previews_at_the_registered_root_sorted_with_its_etag() {
     assert_eq!(invalid.name, "projects/calm-quiet-heron");
 }
 
-// Step 10 U11: the preview reads the project's own layer at its
-// registered root, so that tree is observed BEFORE it is read, as a read's
-// is (nothing in the daemon reads a library tree outside the observation).
+/// Step 10 U11: the preview reads the project's own layer at its
+/// registered root, so that tree is observed BEFORE it is read, as a read's
+/// is (nothing in the daemon reads a library tree outside the observation).
 #[tokio::test]
 async fn get_trust_observes_the_projects_tree_before_it_reads_its_settings() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -132,6 +134,7 @@ async fn get_trust_observes_the_projects_tree_before_it_reads_its_settings() {
     assert_eq!(*settings.scans_at_read.lock().unwrap(), vec![1]);
 }
 
+/// A daemon wired with no trust reader fails GetTrust and ListTrusts, and trusts no project for a launch.
 #[tokio::test]
 async fn a_daemon_that_reads_no_trust_fails_both_calls() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -165,6 +168,7 @@ async fn sent(
         .unwrap();
 }
 
+/// A granted trust is listed and shown trusted with its actor and grant time, and is trusted for launches until a revoke takes it away.
 #[tokio::test]
 async fn a_granted_trust_is_listed_and_shown_until_it_is_revoked() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -227,6 +231,7 @@ async fn a_granted_trust_is_listed_and_shown_until_it_is_revoked() {
     assert!(!api.trusts("calm-otter"));
 }
 
+/// A draining daemon refuses GetTrust and ListTrusts with the draining refusal.
 #[tokio::test]
 async fn a_draining_daemon_refuses_both_calls() {
     let f = fixture(vec!["calm-quiet-heron"]);

@@ -195,6 +195,7 @@ pub(crate) async fn caught(f: &Fixture, index: &PendingApprovals) {
         .unwrap();
 }
 
+/// An ask is recorded with the engine, timeout and tool the daemon knows, named under its root session's project; a retry of the same engine request is the same approval, and it is read back and listed under its root.
 #[tokio::test]
 async fn an_ask_is_recorded_with_what_the_daemon_knows_and_named_under_its_root_project() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -255,6 +256,7 @@ async fn an_ask_is_recorded_with_what_the_daemon_knows_and_named_under_its_root_
     assert!(elsewhere.approvals.is_empty());
 }
 
+/// An ask skips names other asks already hold and fails when no free name is left.
 #[tokio::test]
 async fn a_name_another_ask_holds_is_passed_over_and_none_free_fails() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -267,6 +269,7 @@ async fn a_name_another_ask_holds_is_passed_over_and_none_free_fails() {
     assert!(matches!(none, Err(ApiError::Failed { .. })), "{none:?}");
 }
 
+/// An ask whose approval timeout is zero is recorded already expired.
 #[tokio::test]
 async fn an_ask_with_no_time_is_expired_at_once() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -276,6 +279,7 @@ async fn an_ask_with_no_time_is_expired_at_once() {
     assert_eq!(made.timeout_seconds, 0);
 }
 
+/// An ask for a session with no recorded run is refused as not hosted, and one for an unknown session as not found.
 #[tokio::test]
 async fn an_ask_of_a_session_not_hosted_or_unknown_is_refused() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -288,10 +292,10 @@ async fn an_ask_of_a_session_not_hosted_or_unknown_is_refused() {
     assert_eq!(found.name, "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b");
 }
 
-// The ask stream is rooted on its session's id, so a session whose id is no
-// UUID (here the nil UUID, which a stream can be minted at and an index can
-// hold) is refused under the stream-id code, never as a request id: the
-// caller sent no request id wrong.
+/// The ask stream is rooted on its session's id, so a session whose id is no
+/// UUID (here the nil UUID, which a stream can be minted at and an index can
+/// hold) is refused under the stream-id code, never as a request id: the
+/// caller sent no request id wrong.
 #[tokio::test]
 async fn an_ask_of_a_session_whose_id_is_no_uuid_is_refused_as_a_stream_id() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -311,6 +315,7 @@ async fn an_ask_of_a_session_whose_id_is_no_uuid_is_refused_as_a_stream_id() {
     assert_eq!(invalid.id, nil);
 }
 
+/// A daemon wired with no approvals recorder fails create, get, wait and list instead of answering for nothing.
 #[tokio::test]
 async fn a_daemon_that_records_no_ask_fails_every_approvals_call() {
     let f = fixture(vec![]);
@@ -332,6 +337,7 @@ async fn a_daemon_that_records_no_ask_fails_every_approvals_call() {
     assert!(matches!(listed, Err(ApiError::Failed { .. })));
 }
 
+/// Get and wait of an ask nobody asked, or a name that is no ask, are refused as unknown by the approvals domain.
 #[tokio::test]
 async fn an_ask_nobody_asked_is_refused_unknown_by_the_approvals_domain() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -353,9 +359,9 @@ async fn an_ask_nobody_asked_is_refused_unknown_by_the_approvals_domain() {
     }
 }
 
-// An ask takes its run, engine and approval timeout from the streams: the
-// run's recorded spec and the mint's engine. The loop remembers nothing of
-// the child.
+/// An ask takes its run, engine and approval timeout from the streams: the
+/// run's recorded spec and the mint's engine. The loop remembers nothing of
+/// the child.
 #[tokio::test]
 async fn an_ask_takes_its_run_engine_and_timeout_from_the_record_not_the_loops_memory() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -392,6 +398,7 @@ fn settling(
     }
 }
 
+/// A wait on an ask stays pending, with no thread, while the ask waits and resolves when a fold settles it.
 #[tokio::test]
 async fn a_wait_is_answered_once_its_ask_is_settled_and_not_before() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -429,6 +436,7 @@ async fn a_wait_is_answered_once_its_ask_is_settled_and_not_before() {
     assert_eq!(got.state, "withdrawn");
 }
 
+/// Every approvals call is still served while the daemon drains, since the user's answer must still get through.
 #[tokio::test]
 async fn every_approvals_call_is_served_while_the_daemon_drains() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -470,6 +478,7 @@ async fn every_approvals_call_is_served_while_the_daemon_drains() {
         .unwrap();
 }
 
+/// A stream's pages form a book whose next sequence follows the last page, and is zero for no pages.
 #[test]
 fn a_streams_pages_are_a_book_whose_next_follows_the_last() {
     let cover = Cover {
@@ -499,8 +508,8 @@ pub(crate) fn answer(name: &str, option: &str, id: &str) -> v1::AnswerApprovalRe
     }
 }
 
-// The daemon owns the key and the root: the client names the ask and the
-// option; the same id sent again is one answer.
+/// The daemon owns the key and the root: the client names the ask and the
+/// option; the same id sent again is one answer.
 #[tokio::test]
 async fn an_answer_names_the_ask_and_its_option_and_sent_again_is_one_answer() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -531,6 +540,7 @@ async fn an_answer_names_the_ask_and_its_option_and_sent_again_is_one_answer() {
     );
 }
 
+/// An answer sent with no request id is given one and applies.
 #[tokio::test]
 async fn an_answer_with_no_id_is_given_one() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -544,8 +554,8 @@ async fn an_answer_with_no_id_is_given_one() {
     assert_eq!(answered.applied, Some(true));
 }
 
-// The approvals domain refuses a settled ask and an option it did not offer,
-// each with what it says, as the daemon has it.
+/// The approvals domain refuses a settled ask and an option it did not offer,
+/// each with what it says, as the daemon has it.
 #[tokio::test]
 async fn an_answer_to_a_settled_ask_or_an_option_not_offered_is_refused_by_the_domain() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -572,6 +582,7 @@ async fn an_answer_to_a_settled_ask_or_an_option_not_offered_is_refused_by_the_d
     assert_eq!(settled.how, "answered (deny)");
 }
 
+/// An answer to an ask nobody asked is refused as unknown.
 #[tokio::test]
 async fn an_answer_to_an_ask_nobody_asked_is_refused_unknown() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -587,9 +598,9 @@ async fn an_answer_to_an_ask_nobody_asked_is_refused_unknown() {
     assert!(!unknown.ask_id.is_empty());
 }
 
-// viewless-porridge: `WaitApproval` is awaited on the edge's own task (the
-// wait lasts as long as the user takes), so its reads of the approval index
-// take the lock on the blocking side, never on the async worker.
+/// viewless-porridge: `WaitApproval` is awaited on the edge's own task (the
+/// wait lasts as long as the user takes), so its reads of the approval index
+/// take the lock on the blocking side, never on the async worker.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_wait_on_an_approval_reads_the_index_on_the_blocking_side() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -624,6 +635,7 @@ fn ready_now<F: std::future::Future>(future: std::pin::Pin<&mut F>) -> Option<F:
     }
 }
 
+/// A watch of a project's waiting asks opens with the current list and then stays pending, with no timer, until the asks change.
 #[tokio::test]
 async fn a_watch_of_asks_opens_with_the_list_and_is_idle_until_the_asks_change() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -638,6 +650,7 @@ async fn a_watch_of_asks_opens_with_the_list_and_is_idle_until_the_asks_change()
     );
 }
 
+/// A new ask reaches the watch when its event folds, not when it is recorded and not by polling.
 #[tokio::test]
 async fn a_new_ask_reaches_the_watch_when_it_folds_with_no_poll() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -657,6 +670,7 @@ async fn a_new_ask_reaches_the_watch_when_it_folds_with_no_poll() {
     assert_eq!(told.approvals, vec![made]);
 }
 
+/// A fold that leaves the watched listing unchanged is not told to the watcher again.
 #[tokio::test]
 async fn a_fold_that_leaves_the_listing_as_it_was_is_not_told_again() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -672,6 +686,7 @@ async fn a_fold_that_leaves_the_listing_as_it_was_is_not_told_again() {
     assert!(ready_now(next.as_mut()).is_none());
 }
 
+/// A daemon wired with no approvals recorder refuses a watch of asks.
 #[tokio::test]
 async fn a_watch_of_asks_is_refused_by_a_daemon_that_records_none() {
     let f = fixture(vec!["calm-quiet-heron"]);

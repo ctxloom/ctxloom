@@ -69,8 +69,8 @@ fn trash(path: &str) -> Shape {
     }
 }
 
-// Step 10b U9: a clean takes each cache tree present, each relative to its
-// tree; one alone is a lone trash, several one sequence, none nothing.
+/// Step 10b U9: a clean takes each cache tree present, each relative to its
+/// tree; one alone is a lone trash, several one sequence, none nothing.
 #[test]
 fn test_a_clean_takes_each_cache_tree_present() {
     let of = |present: &[bool; 3]| shape_of(&report(present), &Caches).unwrap();
@@ -85,9 +85,9 @@ fn test_a_clean_takes_each_cache_tree_present() {
     );
 }
 
-// Its answer says each target as its report always has, those present as
-// the spec's targets; an apply took each present, a preview names the
-// command that applies it.
+/// Its answer says each target as its report always has, those present as
+/// the spec's targets; an apply took each present, a preview names the
+/// command that applies it.
 #[test]
 fn test_a_clean_answers_its_targets_taken_or_to_take() {
     let preview = response(&report(&[true, false, true]), false);

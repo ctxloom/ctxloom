@@ -12,15 +12,15 @@ fn behind(projector: &'static str, as_of: Option<i64>) -> Behind {
     }
 }
 
-// Nothing behind, nothing said: a normal answer stays quiet.
+/// Nothing behind, nothing said: a normal answer stays quiet.
 #[test]
 fn a_read_of_projections_that_are_not_behind_says_nothing() {
     assert!(AsOf::of_reads(&["session-index"], &[]).is_empty());
     assert!(AsOf::of_reads(&["session-index"], &[behind("board", Some(5))]).is_empty());
 }
 
-// A read of a projection that is behind says the newest instant folded on the
-// streams it is behind on, as a notice naming the projector and the time.
+/// A read of a projection that is behind says the newest instant folded on the
+/// streams it is behind on, as a notice naming the projector and the time.
 #[test]
 fn a_read_of_a_projection_behind_says_the_newest_instant_it_folded() {
     let notices = AsOf::of_reads(
@@ -49,7 +49,7 @@ fn a_read_of_a_projection_behind_says_the_newest_instant_it_folded() {
     );
 }
 
-// A projection behind that folded nothing of the stream has no instant to say.
+/// A projection behind that folded nothing of the stream has no instant to say.
 #[test]
 fn a_projection_behind_with_no_instant_says_nothing() {
     assert!(AsOf::of_reads(&["session-index"], &[behind("session-index", None)]).is_empty());

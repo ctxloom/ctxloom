@@ -5,6 +5,7 @@ use daemon_proto::v1;
 
 use super::{after_step, step_path, ForeignAnswer};
 
+/// A foreign file under the project root is named relative to it (any separator style); a sibling sharing the root's name prefix, a home record, or a file with no project is named as it is.
 #[test]
 fn a_foreign_file_below_the_project_is_named_from_its_root_and_any_other_as_it_is() {
     assert_eq!(step_path("/work/demo", "/work/demo/CLAUDE.md"), "CLAUDE.md");
@@ -33,12 +34,14 @@ fn a_foreign_file_below_the_project_is_named_from_its_root_and_any_other_as_it_i
     assert_eq!(step_path("/work/demo", "/work/demo"), "/work/demo");
 }
 
+/// The kill point after a foreign step is named `step-N`, counting from one.
 #[test]
 fn the_point_after_a_foreign_step_is_named_by_its_place_from_one() {
     assert_eq!(after_step(1), "step-1");
     assert_eq!(after_step(2), "step-2");
 }
 
+/// A foreign answer says the notices of the read that planned it before its own, for both uninstall and materialize.
 #[test]
 fn an_answer_says_the_reads_notices_before_its_own() {
     let notice = |code: &str| v1::Notice {
@@ -63,6 +66,7 @@ fn an_answer_says_the_reads_notices_before_its_own() {
     assert_eq!(said.notices.len(), 1);
 }
 
+/// A removal resumed from its intent alone rebuilds the outside-file operation with a keep boundary at the file's own directory or the project root, never above the filesystem root.
 #[test]
 fn a_removal_resumed_from_its_intent_alone_empties_nothing_above_its_root() {
     let removed = |root: &str, path: &str| match super::removal(root, path) {
@@ -145,9 +149,9 @@ fn uninstall(id: &str) -> v1::UninstallManageRequest {
     }
 }
 
-// A foreign write is keyed by its request id: one that is no UUID is refused
-// as written, not replaced by a fresh id, and nothing is made; the same UUID
-// sent twice is made once.
+/// A foreign write is keyed by its request id: one that is no UUID is refused
+/// as written, not replaced by a fresh id, and nothing is made; the same UUID
+/// sent twice is made once.
 #[tokio::test]
 async fn a_foreign_write_under_a_request_id_that_is_no_uuid_is_refused_and_makes_nothing() {
     use crate::Calls;
@@ -159,6 +163,7 @@ async fn a_foreign_write_under_a_request_id_that_is_no_uuid_is_refused_and_makes
     assert!(w.operations.log.lock().unwrap().is_empty(), "nothing made");
 }
 
+/// Retrying a foreign write under the same request id makes its files once, not twice.
 #[tokio::test]
 async fn a_foreign_write_retried_under_its_request_id_is_made_once() {
     use crate::Calls;

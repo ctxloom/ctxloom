@@ -95,9 +95,9 @@ fn env() -> Option<v1::EnvVars> {
     })
 }
 
-// Step 10c U5 (D1): doctor, its engine-wiring read and init prompt are
-// each answered by the setup use cases at the caller's directory, in its
-// environment, never in the daemon's own place.
+/// Step 10c U5 (D1): doctor, its engine-wiring read and init prompt are
+/// each answered by the setup use cases at the caller's directory, in its
+/// environment, never in the daemon's own place.
 #[tokio::test]
 async fn each_setup_read_is_answered_where_the_caller_stands() {
     let told = Arc::new(Told::default());
@@ -186,8 +186,8 @@ async fn each_setup_read_is_answered_where_the_caller_stands() {
     );
 }
 
-// A daemon given no setup use cases answers no setup read: it fails,
-// naming why, and never answers an empty report.
+/// A daemon given no setup use cases answers no setup read: it fails,
+/// naming why, and never answers an empty report.
 #[tokio::test]
 async fn a_daemon_with_no_setup_reads_fails_them() {
     let api = fixture(vec![]).api.reading(Arc::new(Rooted));
@@ -201,9 +201,9 @@ async fn a_daemon_with_no_setup_reads_fails_them() {
     assert!(matches!(failed, ApiError::Failed { .. }), "{failed:?}");
 }
 
-// A re-run of `init` says whether it gave `.ctxloom/.gitignore` ctxloom's
-// entries; the retry of a write applied before (no answer of its own) says it
-// from whether the write was applied.
+/// A re-run of `init` says whether it gave `.ctxloom/.gitignore` ctxloom's
+/// entries; the retry of a write applied before (no answer of its own) says it
+/// from whether the write was applied.
 #[test]
 fn a_gitignore_install_answers_whether_it_wrote() {
     use library_api::served_writes::Wrote;

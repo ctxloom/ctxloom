@@ -21,6 +21,7 @@ fn made(languages: &[Language], runtime: &str) -> SetupWrites {
     )
 }
 
+/// The default setup creates each profile under the project, in order, with the orchestrator carrying its delegation bundle and the working profile none.
 #[test]
 fn test_each_profile_is_a_create_under_the_project_with_its_includes() {
     let made = made(&[Language::Rust], "host");
@@ -54,6 +55,7 @@ fn test_each_profile_is_a_create_under_the_project_with_its_includes() {
         .is_empty());
 }
 
+/// Every agent the setup creates names its engine, its runtime and exactly one profile.
 #[test]
 fn test_every_agent_carries_the_engine_and_the_runtime_explicitly() {
     let made = made(&[Language::Go], "container-rootless");
@@ -69,6 +71,7 @@ fn test_every_agent_carries_the_engine_and_the_runtime_explicitly() {
     assert_eq!(made.agents[1].agent.as_ref().unwrap().profiles, ["working"]);
 }
 
+/// The setup makes the orchestrator the project's default agent.
 #[test]
 fn test_the_orchestrator_is_made_the_default_agent() {
     let made = made(&[], "host");
@@ -77,6 +80,7 @@ fn test_the_orchestrator_is_made_the_default_agent() {
     assert_eq!(default.parent, PARENT);
 }
 
+/// With no runtime chosen the setup creates the profiles but no agents and no default agent.
 #[test]
 fn test_without_a_runtime_the_profiles_are_made_and_no_agent_is() {
     let made = made(&[Language::Python], "");
@@ -85,6 +89,7 @@ fn test_without_a_runtime_the_profiles_are_made_and_no_agent_is() {
     assert!(made.default_agent.is_none());
 }
 
+/// Each setup write gets its own request id derived from the init's, so a retried init finds each write again and no two share one.
 #[test]
 fn test_each_write_has_its_own_request_id_derived_from_the_inits() {
     let made = made(&[Language::Rust], "host");
@@ -98,6 +103,7 @@ fn test_each_write_has_its_own_request_id_derived_from_the_inits() {
     assert_eq!(ids.len(), unique.len(), "no two writes share an id");
 }
 
+/// An init that gave no request id derives none for its writes.
 #[test]
 fn test_an_init_with_no_request_id_derives_none() {
     let request = v1::InitProjectRequest::default();
@@ -105,6 +111,7 @@ fn test_an_init_with_no_request_id_derives_none() {
     assert!(made.profiles.iter().all(|p| p.request_id.is_empty()));
 }
 
+/// The default profile is edited to add the general bundles, under a derived request id so a retry finds the edit.
 #[test]
 fn test_the_default_profile_is_edited_to_add_the_general_bundles_under_the_project() {
     let request = v1::InitProjectRequest {
@@ -128,6 +135,7 @@ fn test_the_default_profile_is_edited_to_add_the_general_bundles_under_the_proje
     assert!(edit.add_parents.is_empty() && edit.remove_bundles.is_empty());
 }
 
+/// Each created profile names `default` as its parent, so the library accepts it.
 #[test]
 fn test_each_created_profile_carries_its_parent_so_the_library_accepts_it() {
     let made = made(&[Language::Rust], "host");

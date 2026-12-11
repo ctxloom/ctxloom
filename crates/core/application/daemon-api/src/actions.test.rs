@@ -70,8 +70,8 @@ fn pending_of(session: &v1::Session) -> Vec<(String, String)> {
         .collect()
 }
 
-// The simplest use: a wake to a child lands pending under the id the
-// client gave, and the same id sent again is the same message.
+/// The simplest use: a wake to a child lands pending under the id the
+/// client gave, and the same id sent again is the same message.
 #[tokio::test]
 async fn a_wake_is_recorded_under_the_clients_id_and_sent_again_is_one_message() {
     let f = fixture_folding(vec!["calm-quiet-heron"]);
@@ -103,6 +103,7 @@ async fn a_wake_is_recorded_under_the_clients_id_and_sent_again_is_one_message()
     );
 }
 
+/// A send with no message id is given one, and sending again under that id applies nothing.
 #[tokio::test]
 async fn a_send_with_no_id_is_given_one_the_client_can_send_again() {
     let f = fixture_folding(vec!["calm-quiet-heron"]);
@@ -121,7 +122,7 @@ async fn a_send_with_no_id_is_given_one_the_client_can_send_again() {
     assert_eq!(again.applied, Some(false));
 }
 
-// A child on claude takes a steer from its owner, named as the requester.
+/// A child on claude takes a steer from its owner, named as the requester.
 #[tokio::test]
 async fn a_steer_from_the_owner_is_taken_by_the_child_it_owns() {
     let f = fixture_folding(vec!["calm-quiet-heron"]);
@@ -141,6 +142,7 @@ async fn a_steer_from_the_owner_is_taken_by_the_child_it_owns() {
     assert_eq!(shown.pending[0].sender, ROOT_NAME);
 }
 
+/// A delivery word that is neither wake nor steer, and a target name that is no session name, are each refused as an invalid name.
 #[tokio::test]
 async fn a_word_that_is_no_delivery_is_refused_as_a_name_invalid_for_it() {
     let f = fixture_folding(vec!["calm-quiet-heron"]);
@@ -154,9 +156,9 @@ async fn a_word_that_is_no_delivery_is_refused_as_a_name_invalid_for_it() {
     assert_eq!(bad.name, "nonsense");
 }
 
-// The terminal wake: a primary no MCP server watches takes no send an agent
-// or the user makes, said as its own typed refusal; nothing is written. The
-// request has no way to ask for the daemon-only record-without-wake.
+/// The terminal wake: a primary no MCP server watches takes no send an agent
+/// or the user makes, said as its own typed refusal; nothing is written. The
+/// request has no way to ask for the daemon-only record-without-wake.
 #[tokio::test]
 async fn a_wake_to_a_primary_nobody_watches_is_refused_and_writes_nothing() {
     let f = fixture_folding(vec!["calm-quiet-heron"]);
@@ -175,6 +177,7 @@ async fn a_wake_to_a_primary_nobody_watches_is_refused_and_writes_nothing() {
     assert!(shown.pending.is_empty());
 }
 
+/// A closed session takes no message, and a session nobody recorded is refused as missing.
 #[tokio::test]
 async fn a_closed_session_takes_no_message_and_a_session_nobody_recorded_is_not_found() {
     let f = fixture_folding(vec!["calm-quiet-heron"]);
@@ -197,8 +200,8 @@ fn close(name: &str) -> v1::CloseSessionRequest {
     }
 }
 
-// A close is keyed by its session: the second is the first's duplicate and
-// says it applied nothing.
+/// A close is keyed by its session: the second is the first's duplicate and
+/// says it applied nothing.
 #[tokio::test]
 async fn a_close_closes_the_session_and_a_second_close_applies_nothing() {
     let f = fixture_folding(vec!["calm-quiet-heron"]);
@@ -210,6 +213,7 @@ async fn a_close_closes_the_session_and_a_second_close_applies_nothing() {
     assert_eq!(again.applied, Some(false));
 }
 
+/// Closing a session nobody recorded is refused as not found, naming it.
 #[tokio::test]
 async fn a_close_of_a_session_nobody_recorded_is_not_found() {
     let f = fixture_folding(vec!["calm-quiet-heron"]);
@@ -226,8 +230,8 @@ fn stop(name: &str) -> v1::StopSessionRequest {
     }
 }
 
-// A stop is the run's own command, keyed by the run it is on; the session
-// stays open and a second stop of that run applies nothing.
+/// A stop is the run's own command, keyed by the run it is on; the session
+/// stays open and a second stop of that run applies nothing.
 #[tokio::test]
 async fn a_stop_asks_the_hosted_sessions_run_to_stop_once() {
     let f = fixture_folding(vec!["calm-quiet-heron"]);
@@ -241,6 +245,7 @@ async fn a_stop_asks_the_hosted_sessions_run_to_stop_once() {
     assert_eq!(again.applied, Some(false));
 }
 
+/// Stopping a terminal session, or one whose run already ended, is refused with a typed refusal of its own for each.
 #[tokio::test]
 async fn a_stop_of_a_terminal_session_or_an_ended_one_is_refused_in_its_own_words() {
     let f = fixture_folding(vec!["calm-quiet-heron"]);
@@ -254,8 +259,8 @@ async fn a_stop_of_a_terminal_session_or_an_ended_one_is_refused_in_its_own_word
     assert_eq!(over.harp, "ended-primary");
 }
 
-// The domain decides who may steer: a session that does not own the target
-// is refused `NotOwner`, naming it, as the kernel coded it.
+/// The domain decides who may steer: a session that does not own the target
+/// is refused `NotOwner`, naming it, as the kernel coded it.
 #[tokio::test]
 async fn a_steer_from_a_session_that_does_not_own_the_target_is_refused_naming_it() {
     let f = fixture_folding(vec!["calm-quiet-heron"]);
@@ -268,8 +273,8 @@ async fn a_steer_from_a_session_that_does_not_own_the_target_is_refused_naming_i
     assert_eq!(refusal.requester, uid(stranger));
 }
 
-// A session closed by another command is already closed: a close under the
-// daemon's own key still answers it closed, and says it applied nothing.
+/// A session closed by another command is already closed: a close under the
+/// daemon's own key still answers it closed, and says it applied nothing.
 #[tokio::test]
 async fn a_close_of_a_session_closed_another_way_applies_nothing() {
     let f = fixture_folding(vec!["calm-quiet-heron"]);
@@ -278,17 +283,6 @@ async fn a_close_of_a_session_closed_another_way_applies_nothing() {
     let closed = f.api.close_session(close(CHILD_NAME)).await.unwrap();
     assert_eq!(closed.applied, Some(false));
     assert!(closed.session.unwrap().closed);
-}
-
-// A primary nobody watches cannot be woken, so a send to it is refused
-// whatever its delivery.
-#[tokio::test]
-async fn a_send_to_a_primary_nobody_watches_is_refused_not_wakeable() {
-    let f = fixture_folding(vec!["calm-quiet-heron"]);
-    family(&f).await;
-    let (_, refusal): (_, sessions_proto::v1::SessionNotWakeable) =
-        refused(f.api.send_message(send(ROOT_NAME, "wake", "i-1")).await);
-    assert_eq!(refusal.harp, "amber-quiet-heron");
 }
 
 // ---------------------------------------------------------------- RenewLease
@@ -309,8 +303,8 @@ fn renewal(run: &str, holder: &str) -> v1::RenewLeaseRequest {
     }
 }
 
-// A frontend's renewal reaches the daemon's liveness and goes no further: the
-// daemon records nothing for it.
+/// A frontend's renewal reaches the daemon's liveness and goes no further: the
+/// daemon records nothing for it.
 #[tokio::test]
 async fn a_renewal_reaches_the_liveness_and_records_nothing() {
     let f = fixture_folding(vec![]);
@@ -334,6 +328,7 @@ async fn a_renewal_reaches_the_liveness_and_records_nothing() {
     );
 }
 
+/// A lease renewal missing its run or its holder is refused.
 #[tokio::test]
 async fn a_renewal_with_no_run_or_holder_is_refused() {
     let f = fixture_folding(vec![]);
@@ -345,6 +340,7 @@ async fn a_renewal_with_no_run_or_holder_is_refused() {
     assert!(api.renew_lease(renewal("run-1", "")).await.is_err());
 }
 
+/// A daemon with no liveness tracker does not serve a lease renewal.
 #[tokio::test]
 async fn a_renewal_to_a_daemon_with_no_liveness_is_not_served() {
     let f = fixture_folding(vec![]);

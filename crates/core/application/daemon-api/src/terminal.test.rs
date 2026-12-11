@@ -139,6 +139,7 @@ async fn resolved() -> crate::server::tests::Fixture {
     f
 }
 
+/// A terminal-mode CreateRun is prepared in its project with the caller's directory and environment, and answers the run with its launch and the notices said before the terminal started.
 #[tokio::test]
 async fn a_terminal_run_is_prepared_in_its_project_and_answered_with_its_launch() {
     let f = resolved().await;
@@ -183,6 +184,7 @@ async fn a_terminal_run_is_prepared_in_its_project_and_answered_with_its_launch(
     assert_eq!(request.request.run.agent, "dev");
 }
 
+/// A terminal run refused before its launch answers its end code with no launch.
 #[tokio::test]
 async fn a_terminal_run_that_ended_before_its_launch_answers_its_end() {
     let f = resolved().await;
@@ -201,6 +203,7 @@ async fn a_terminal_run_that_ended_before_its_launch_answers_its_end() {
     assert_eq!(run.end.map(|e| e.code), Some("runs-no-prompt".to_string()));
 }
 
+/// A daemon wired with no terminal host fails a terminal-mode CreateRun instead of answering for nothing.
 #[tokio::test]
 async fn a_daemon_that_prepares_no_session_fails_a_terminal_run() {
     let f = resolved().await;

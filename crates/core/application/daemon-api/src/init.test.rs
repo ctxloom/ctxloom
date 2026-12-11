@@ -16,6 +16,7 @@ use super::{
 };
 use daemon_api_contract::{ApiError, ApiRefusal};
 
+/// Every need init asks is optional, and each keeps its kind (ask, choose, confirm) with its suggestion, choices and companion id.
 #[test]
 fn test_every_need_init_asks_is_optional_and_keeps_its_kind() {
     let asked: Vec<v1::Need> = needs::needs(&["mempalace".to_string()], true)
@@ -38,6 +39,7 @@ fn test_every_need_init_asks_is_optional_and_keeps_its_kind() {
     assert_eq!(asked[2].id, "companion:mempalace");
 }
 
+/// Init's answers are read by need id and kind (text, chosen, confirmed), and an answer with no value is dropped.
 #[test]
 fn test_the_answers_are_read_by_their_need_and_kind() {
     let answer = |id: &str, answer: v1::answer::Answer| v1::Answer {
@@ -63,6 +65,7 @@ fn test_the_answers_are_read_by_their_need_and_kind() {
     );
 }
 
+/// The checkout's harp is staged as `state/checkout` beside the scaffold's own files.
 #[test]
 fn test_the_checkout_harp_is_staged_with_the_scaffold() {
     let shape = with_checkout(
@@ -89,6 +92,7 @@ fn test_the_checkout_harp_is_staged_with_the_scaffold() {
     );
 }
 
+/// A retried init finds its checkout tree in the create step of its recorded intent, and finds none when the intent has no steps.
 #[test]
 fn test_a_retry_finds_its_tree_in_its_intent() {
     let name = "projects/calm-otter/checkouts/brisk-copper-moth/library";
@@ -139,8 +143,8 @@ fn intent(steps: Vec<library_tree::Step>) -> library_tree::Intent {
     }
 }
 
-// Each write init makes beside the project is keyed by the init's own request
-// id, so its retry finds each as it left it; none where the init has none.
+/// Each write init makes beside the project is keyed by the init's own request
+/// id, so its retry finds each as it left it; none where the init has none.
 #[test]
 fn test_a_write_beside_the_project_is_keyed_by_the_inits_request_id() {
     let init = "0192c3a0-7b1e-7a10-8a3e-5d2f4c6b8a90";
@@ -158,6 +162,7 @@ fn test_a_write_beside_the_project_is_keyed_by_the_inits_request_id() {
     assert_eq!(derived_id("not-a-uuid", "remote:personal"), "");
 }
 
+/// Companion answers are translated to what init-application reads (yes, no, free text, none for a non-companion) and yield the accepted companions.
 #[test]
 fn test_the_companion_answers_are_read_as_init_application_reads_them() {
     let answer = |id: &str, answer: Option<v1::answer::Answer>| v1::Answer {
@@ -198,9 +203,9 @@ fn test_the_companion_answers_are_read_as_init_application_reads_them() {
     );
 }
 
-// A companion whose program is not on the caller's machine is `missing`,
-// naming the program: the write's own typed code is what init matches, not a
-// string of its own.
+/// A companion whose program is not on the caller's machine is `missing`,
+/// naming the program: the write's own typed code is what init matches, not a
+/// string of its own.
 #[test]
 fn test_a_companion_whose_program_is_missing_is_reported_missing_with_its_program() {
     use coded_diagnostic::Diagnostic as _;
@@ -222,8 +227,8 @@ fn test_a_companion_whose_program_is_missing_is_reported_missing_with_its_progra
     assert_eq!(result.error, None);
 }
 
-// A write that would not register is said in its own words: a declined
-// write by its cause's code and args, a failure by the daemon's.
+/// A write that would not register is said in its own words: a declined
+/// write by its cause's code and args, a failure by the daemon's.
 #[test]
 fn test_a_write_init_could_not_make_is_said_in_its_own_words() {
     use coded_diagnostic::Diagnostic as _;
@@ -252,6 +257,7 @@ fn test_a_write_init_could_not_make_is_said_in_its_own_words() {
     assert!(failed.text.contains("disk full"), "{failed:?}");
 }
 
+/// A checkout tree's project is the project's resource name.
 #[test]
 fn test_the_project_a_tree_is_of_is_its_resource_name() {
     let tree =
@@ -297,6 +303,7 @@ fn offers(rust: bool, installed: &[&str]) -> (Vec<String>, Vec<v1::Notice>) {
     super::companion_offers(rust, |name| installed.contains(&name))
 }
 
+/// A Rust project with every companion installed is offered all four, local-pins included, and hinted nothing.
 #[test]
 fn test_a_rust_project_with_local_pins_installed_is_offered_it() {
     let (offered, notices) = offers(true, &["ltk", "taskloom", "reprise", "local-pins"]);
@@ -304,6 +311,7 @@ fn test_a_rust_project_with_local_pins_installed_is_offered_it() {
     assert!(notices.is_empty(), "{notices:?}");
 }
 
+/// A Rust project without local-pins installed is hinted it, with its install command, after the lead-in, and is not offered it.
 #[test]
 fn test_a_rust_project_without_local_pins_is_hinted_it_and_not_offered_it() {
     let (offered, notices) = offers(true, &["ltk", "taskloom", "reprise"]);
@@ -320,6 +328,7 @@ fn test_a_rust_project_without_local_pins_is_hinted_it_and_not_offered_it() {
     );
 }
 
+/// A project that is not Rust is neither offered nor hinted local-pins.
 #[test]
 fn test_a_project_that_is_not_rust_neither_offers_nor_hints_local_pins() {
     let (offered, notices) = offers(false, &["local-pins"]);
@@ -330,6 +339,7 @@ fn test_a_project_that_is_not_rust_neither_offers_nor_hints_local_pins() {
     }
 }
 
+/// Each shipped companion that is not installed is hinted exactly once with its install command and is not offered.
 #[test]
 fn test_each_shipped_companion_that_is_missing_is_hinted_with_its_install_command() {
     for missing in library::companion::SHIPPED {
@@ -349,6 +359,7 @@ fn test_each_shipped_companion_that_is_missing_is_hinted_with_its_install_comman
     }
 }
 
+/// The companion lead-in notice comes once, ahead of the hints, when any hint follows.
 #[test]
 fn test_the_lead_in_comes_once_before_the_hints_when_any_follow() {
     let (_, notices) = offers(true, &[]);
@@ -358,13 +369,6 @@ fn test_the_lead_in_comes_once_before_the_hints_when_any_follow() {
     assert_eq!(codes.iter().filter(|code| **code == intro).count(), 1);
     assert_eq!(codes.len(), 5, "the lead-in and four hints: {codes:?}");
     assert!(codes[1..].iter().all(|code| *code == hint_code()));
-}
-
-#[test]
-fn test_with_everything_installed_there_is_no_lead_in_and_no_hint() {
-    let (offered, notices) = offers(true, &["ltk", "taskloom", "reprise", "local-pins"]);
-    assert_eq!(offered.len(), 4);
-    assert!(notices.is_empty(), "{notices:?}");
 }
 
 /// A library whose root records `id` as its project's (the marker).
@@ -475,6 +479,7 @@ async fn named_by(
     (id, state)
 }
 
+/// Init at a root with no project marker mints a new project id and registers it at that root.
 #[tokio::test]
 async fn test_init_with_no_marker_mints_a_new_project_id() {
     let (id, state) = named_for(None, None).await;
@@ -482,6 +487,7 @@ async fn test_init_with_no_marker_mints_a_new_project_id() {
     assert_eq!(state.root, crate::server::tests::ROOT);
 }
 
+/// Init at a root whose marker names a project the registry knows keeps that id and the project's existing name.
 #[tokio::test]
 async fn test_init_keeps_the_id_its_marker_records_when_the_registry_knows_it() {
     let (id, state) = named_for(Some("calm-otter"), Some("calm-otter")).await;
@@ -489,6 +495,7 @@ async fn test_init_keeps_the_id_its_marker_records_when_the_registry_knows_it() 
     assert_eq!(state.harp, "calm-quiet-heron", "the project keeps its name");
 }
 
+/// Init at a root whose marker names an id the registry does not know registers that id.
 #[tokio::test]
 async fn test_init_registers_the_id_its_marker_records_when_the_registry_does_not_know_it() {
     let (id, state) = named_for(Some("deflected-sultry-viability"), None).await;
@@ -496,6 +503,7 @@ async fn test_init_registers_the_id_its_marker_records_when_the_registry_does_no
     assert_eq!(state.root, crate::server::tests::ROOT);
 }
 
+/// Completing a half-made `.ctxloom` keeps the project id its marker records, and the project's name.
 #[tokio::test]
 async fn test_completing_a_half_made_ctxloom_keeps_the_id_its_marker_records() {
     let (id, state) = named_by(Some("calm-otter"), Some("calm-otter"), true).await;

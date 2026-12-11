@@ -10,8 +10,8 @@ fn run() -> RunFold {
     RunFold::default()
 }
 
-// The grant journaled at the run's enqueue is the session's, its names and
-// its document; a run that journaled none has none.
+/// The grant journaled at the run's enqueue is the session's, its names and
+/// its document; a run that journaled none has none.
 #[test]
 fn the_grant_is_the_runs_journaled_one() {
     let mut fold = run();
@@ -29,8 +29,8 @@ fn the_grant_is_the_runs_journaled_one() {
     );
 }
 
-// A turn that ran into its rate limit is said by its class, its engine's
-// words and the notice that says nothing tries it again and how to resume.
+/// A turn that ran into its rate limit is said by its class, its engine's
+/// words and the notice that says nothing tries it again and how to resume.
 #[test]
 fn a_rate_limited_turn_is_said_with_how_to_resume_it() {
     let mut fold = run();
@@ -58,7 +58,7 @@ fn a_rate_limited_turn_is_said_with_how_to_resume_it() {
     );
 }
 
-// Each turn class has a word of its own.
+/// Each turn class has a word of its own.
 #[test]
 fn each_turn_class_is_its_word() {
     for (class, kind) in [
@@ -81,8 +81,8 @@ fn each_turn_class_is_its_word() {
     }
 }
 
-// A run that never started is launch-failed, said in its launcher's words,
-// a child's as the child's engine; it outranks a turn's failure.
+/// A run that never started is launch-failed, said in its launcher's words,
+/// a child's as the child's engine; it outranks a turn's failure.
 #[test]
 fn a_run_that_never_started_is_launch_failed_in_its_launchers_words() {
     let mut fold = run();
@@ -113,7 +113,7 @@ fn a_run_that_never_started_is_launch_failed_in_its_launchers_words() {
     );
 }
 
-// A run that ended otherwise, with no failed turn, says no failure.
+/// A run that ended otherwise, with no failed turn, says no failure.
 #[test]
 fn a_run_that_ended_well_says_none() {
     let mut fold = run();
@@ -136,8 +136,8 @@ fn cut_turn(by: Option<(&str, &str)>, cause: &str) -> RunFold {
     fold
 }
 
-// The one line an agent reads of a cut turn: who and why. The engine's output
-// is there only when a person asked for the detail.
+/// The one line an agent reads of a cut turn: who and why. The engine's output
+/// is there only when a person asked for the detail.
 #[test]
 fn an_interrupted_turn_is_said_by_whom_and_why_and_its_output_only_on_request() {
     let user = cut_turn(None, "interrupted");
@@ -150,7 +150,7 @@ fn an_interrupted_turn_is_said_by_whom_and_why_and_its_output_only_on_request() 
     assert_eq!(detailed.output, "STOP what you are doing");
 }
 
-// A session that interrupted is named by its harp, else by its id.
+/// A session that interrupted is named by its harp, else by its id.
 #[test]
 fn an_interrupting_session_is_named_by_its_harp() {
     let by_session = cut_turn(Some(("p", "s-1")), "interrupted");
@@ -163,8 +163,8 @@ fn an_interrupting_session_is_named_by_its_harp() {
     assert_eq!(unknown.by, "s-1");
 }
 
-// Only the last turn's end is said: a later turn that ended any other way
-// clears it, and a run with no ended turn has none.
+/// Only the last turn's end is said: a later turn that ended any other way
+/// clears it, and a run with no ended turn has none.
 #[test]
 fn only_the_last_turns_interruption_is_said() {
     assert_eq!(interruption_of(&run(), false, |_| None), None);

@@ -62,8 +62,8 @@ fn children(of: &[&str]) -> Vec<Child> {
 
 // -------------------------------------------------------------- delivery
 
-// S-a: an idle run takes every pending message in one turn, keyed by the
-// message that starts it.
+/// An idle live run is given every pending message in one wake turn keyed by the message that
+/// starts it, addressed to the run's own cover.
 #[test]
 fn an_idle_run_is_given_every_pending_message_keyed_by_the_first() {
     let pending = [
@@ -80,16 +80,15 @@ fn an_idle_run_is_given_every_pending_message_keyed_by_the_first() {
     assert_eq!(turn.command_id(), sessions::command_id("send:w1"));
 }
 
-// Nothing pending, nothing delivered.
+/// With no pending messages nothing is delivered, whether or not a turn is in flight.
 #[test]
 fn nothing_pending_delivers_nothing() {
     assert_eq!(deliver(&gate(true, false), &[]), None);
     assert_eq!(deliver(&gate(true, true), &[]), None);
 }
 
-// A turn in flight is acted on by the first steer, urgent or interrupt
-// pending, ALONE: the run's gate judges each message by its own mode, and a
-// wake waits for the turn's end.
+/// While a turn is in flight only the first steer, urgent or interrupt message is delivered, alone,
+/// and a pending wake waits for the turn's end.
 #[test]
 fn a_turn_in_flight_is_given_the_first_message_that_acts_on_it_alone() {
     let pending = [
@@ -105,7 +104,8 @@ fn a_turn_in_flight_is_given_the_first_message_that_acts_on_it_alone() {
     assert_eq!(deliver(&gate(true, true), &waiting), None);
 }
 
-// Each acting delivery is told to the run as itself, with its sender.
+/// A message that acts on a turn in flight is told to the run under its own delivery kind and with
+/// its sender as the requester.
 #[test]
 fn a_message_that_acts_on_the_turn_in_flight_carries_its_delivery_and_sender() {
     for (delivery, turn_delivery) in [
@@ -129,16 +129,16 @@ fn a_message_that_acts_on_the_turn_in_flight_carries_its_delivery_and_sender() {
     }
 }
 
-// S-a: no live run, no turn (the wake owed an incarnation; its start runs the
-// policy again).
+/// With no live run no turn is queued, since the wake is owed an incarnation whose start runs the
+/// policy again.
 #[test]
 fn no_turn_is_queued_without_a_live_run() {
     let pending = [message("w1", Delivery::Wake)];
     assert_eq!(deliver(&gate(false, false), &pending), None);
 }
 
-// S-d: re-run from 0 on the same state, the policy answers the same key, so
-// the run answers it DUPLICATE.
+/// Re-running the delivery policy over the same state answers the same keyed turn, so the run
+/// answers it DUPLICATE.
 #[test]
 fn the_same_state_gives_the_same_keyed_turn() {
     let pending = [
@@ -160,7 +160,8 @@ fn the_same_state_gives_the_same_keyed_turn() {
 
 // --------------------------------------------------------------- cascade
 
-// D29: the owner's close closes every child it holds, keyed by both.
+/// An owner's close yields one close per child it holds, each keyed by owner and child and
+/// addressed to the child's session.
 #[test]
 fn an_owners_close_closes_each_child_it_holds() {
     let closes = cascade(&at(OWNER), &children(&[CHILD, OTHER]));
@@ -182,6 +183,8 @@ fn an_owners_close_closes_each_child_it_holds() {
     );
 }
 
+/// A child's close is told to its owner as the child ending, keyed by owner and child and carrying
+/// the cause.
 #[test]
 fn a_childs_close_ends_it_on_its_owner() {
     let end = child_ended(
@@ -209,8 +212,9 @@ fn ended(notice_parent: bool) -> IncarnationEnded {
     }
 }
 
-// The notice: a child's end that notices its parent mails the owner a wake,
-// its message id its key.
+/// A child's end that notices its parent mails the owner a wake keyed by child and incarnation, and
+/// nothing is sent when the owner takes no wake, the end does not notice the parent, or no
+/// deliveries are offered.
 #[test]
 fn a_childs_end_wakes_its_owner_keyed_by_the_child_and_incarnation() {
     let every = [Delivery::Wake, Delivery::Steer, Delivery::Interrupt];
@@ -244,9 +248,8 @@ fn a_childs_end_wakes_its_owner_keyed_by_the_child_and_incarnation() {
 
 // ------------------------------------------------------------- the drain
 
-// OD-54: a draining daemon steers a busy child with the approved guidance,
-// the session's own steer (the one delivery path), keyed by the child and
-// its run, so a redelivery records it once.
+/// A draining daemon steers a busy child with the approved guidance as a steer keyed by child and
+/// run, and gives none to an engine that takes no steer.
 #[test]
 fn the_drains_guidance_is_a_steer_to_the_child_keyed_by_its_run() {
     let every = [Delivery::Wake, Delivery::Steer, Delivery::Interrupt];
@@ -292,7 +295,8 @@ fn launched() -> AgentLaunch {
     }
 }
 
-// K2, D19: the child is claimed and minted in the TARGET store, for its owner.
+/// A launch claims the child's name and mints the child in the target project's store for its
+/// owner, with both rooted on the same stream and keyed by owner and child.
 #[test]
 fn a_launch_mints_the_child_in_the_target_store_for_its_owner() {
     let mint = launch(&at(OWNER), &admitted(), &launched()).unwrap();
@@ -325,6 +329,7 @@ fn a_launch_mints_the_child_in_the_target_store_for_its_owner() {
     );
 }
 
+/// A launched title rides to the child's mint, and a launch with none mints a child with none.
 #[test]
 fn the_launch_policy_mints_the_child_with_its_launched_title() {
     let titled = AgentLaunch {
@@ -337,8 +342,8 @@ fn the_launch_policy_mints_the_child_with_its_launched_title() {
     assert_eq!(plain.mint.command.title, None);
 }
 
-// The axes a launch named ride to the child's mint as given; a launch that
-// named none mints a child that names none (the daemon settles it as before).
+/// The runtime and workspace a launch named ride to the child's mint as given, and a launch naming
+/// none mints a child naming none.
 #[test]
 fn the_launch_policy_mints_the_child_with_the_axes_its_launch_named() {
     let named = AgentLaunch {
@@ -359,6 +364,8 @@ fn the_launch_policy_mints_the_child_with_the_axes_its_launch_named() {
     );
 }
 
+/// A refused launch is recorded on the owner's stream keyed by owner and child, carrying the child
+/// and the refusal reason.
 #[test]
 fn a_refused_launch_is_recorded_on_the_owner_keyed_by_both() {
     let failed = launch_failed(&at(OWNER), &at(CHILD), "sessions-names-taken").unwrap();
@@ -370,8 +377,8 @@ fn a_refused_launch_is_recorded_on_the_owner_keyed_by_both() {
 
 // --------------------------------------------------------------- destroy
 
-// M3: before the purge, each child is closed and the owner forgets the
-// destroyed session.
+/// A destroy closes each child under an owner-destroyed cause and tells the owner to forget the
+/// destroyed session, and an unowned session has nothing to forget.
 #[test]
 fn a_destroy_closes_the_children_and_tells_the_owner_to_forget() {
     let plan = destroy(&at(CHILD), Some(&at(OWNER)), &children(&[OTHER]));
@@ -441,9 +448,8 @@ fn sent(
     }
 }
 
-// Two policies race to close one child (the owner's cascade and its
-// destroy), and the cascade is redelivered: the child is closed once, the
-// second policy records nothing, the redelivery is a DUPLICATE.
+/// When the owner's cascade and its destroy race to close one child, the child closes once, the
+/// second records nothing, and the cascade's redelivery is a DUPLICATE.
 #[test]
 fn a_cascade_racing_a_destroy_and_its_redelivery_close_the_child_once() {
     let mut child = child_stream();
@@ -458,8 +464,8 @@ fn a_cascade_racing_a_destroy_and_its_redelivery_close_the_child_once() {
     assert_eq!(sent(&mut child, by_cascade.book()), None, "a duplicate");
 }
 
-// A notice redelivered (the daemon restarted and re-ran the policy from 0)
-// is one message.
+/// A notice redelivered after the daemon re-ran the policy from the start is one message, the
+/// second send a DUPLICATE.
 #[test]
 fn a_notice_redelivered_is_one_message() {
     let mut owner = child_stream();
@@ -475,8 +481,8 @@ fn a_notice_redelivered_is_one_message() {
     assert_eq!(sent(&mut owner, sent_notice.book()), None);
 }
 
-// A notice to the owner is the daemon's own and is recorded even when the
-// owner has no watch open; the drain's guidance to a child is not.
+/// The notice to an owner is recorded even when the owner has no watch open, while the drain's
+/// guidance to a child is not.
 #[test]
 fn only_the_owners_notice_is_recorded_for_an_owner_nobody_watches() {
     let every = [Delivery::Wake, Delivery::Steer, Delivery::Interrupt];
@@ -488,9 +494,8 @@ fn only_the_owners_notice_is_recorded_for_an_owner_nobody_watches() {
 
 // ------------------------------------------------- who a message is from
 
-// A message the daemon minted (a notice, the drain's guidance) is told
-// apart from one the user sent by its id; the ids the policies mint are
-// always told, and no other id is.
+/// A message the daemon minted (a notice or the drain's guidance) is recognised by its id prefix,
+/// and ids a user could send are not.
 #[test]
 fn a_message_the_daemon_minted_is_told_by_its_id() {
     let every = [Delivery::Wake, Delivery::Steer, Delivery::Interrupt];

@@ -79,12 +79,12 @@ jobs:
       # The Windows target for check-windows. The toolchain is made the
       # default too: `just selftest` runs the gates on fixture workspaces
       # outside the checkout, which rust-toolchain.toml does not reach.
-      - uses: ctxloom/ci/.github/actions/setup-rust@ba52f8f2308a064c587f9b8b781de5f3bfdd8851 # main 2026-12-11
+      - uses: ctxloom/ci/.github/actions/setup-rust@47a01d2b9e25b1c845534eb598274ed755cf1576 # main 2026-12-11
         with:
           tools: just@1.40.0,cargo-nextest@0.9.146,cargo-deny@0.20.2,cargo-sweep@0.8.0,cargo-machete@0.9.1
           targets: x86_64-pc-windows-gnu
-      - uses: ctxloom/ci/.github/actions/setup-protoc@ba52f8f2308a064c587f9b8b781de5f3bfdd8851 # main 2026-12-11
-      - uses: ctxloom/ci/.github/actions/setup-ltk@ba52f8f2308a064c587f9b8b781de5f3bfdd8851 # main 2026-12-11
+      - uses: ctxloom/ci/.github/actions/setup-protoc@47a01d2b9e25b1c845534eb598274ed755cf1576 # main 2026-12-11
+      - uses: ctxloom/ci/.github/actions/setup-ltk@47a01d2b9e25b1c845534eb598274ed755cf1576 # main 2026-12-11
       # The opencode plugin's tests run it under node.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -137,7 +137,7 @@ jobs:
       - run: just check-windows
       - run: just selftest
       - if: failure()
-        uses: ctxloom/ci/.github/actions/gate-logs@ba52f8f2308a064c587f9b8b781de5f3bfdd8851 # main 2026-12-11
+        uses: ctxloom/ci/.github/actions/gate-logs@47a01d2b9e25b1c845534eb598274ed755cf1576 # main 2026-12-11
         with:
           name: linux
 
@@ -157,12 +157,12 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: ctxloom/ci/.github/actions/setup-rust@ba52f8f2308a064c587f9b8b781de5f3bfdd8851 # main 2026-12-11
+      - uses: ctxloom/ci/.github/actions/setup-rust@47a01d2b9e25b1c845534eb598274ed755cf1576 # main 2026-12-11
         with:
           tools: just@1.40.0,cargo-nextest@0.9.146
           cache-key: mutants
-      - uses: ctxloom/ci/.github/actions/setup-protoc@ba52f8f2308a064c587f9b8b781de5f3bfdd8851 # main 2026-12-11
-      - uses: ctxloom/ci/.github/actions/setup-cherenkov@ba52f8f2308a064c587f9b8b781de5f3bfdd8851 # main 2026-12-11
+      - uses: ctxloom/ci/.github/actions/setup-protoc@47a01d2b9e25b1c845534eb598274ed755cf1576 # main 2026-12-11
+      - uses: ctxloom/ci/.github/actions/setup-cherenkov@47a01d2b9e25b1c845534eb598274ed755cf1576 # main 2026-12-11
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
@@ -180,7 +180,7 @@ jobs:
           fi
           just mutants-pr "$BASE"
       - if: failure()
-        uses: ctxloom/ci/.github/actions/gate-logs@ba52f8f2308a064c587f9b8b781de5f3bfdd8851 # main 2026-12-11
+        uses: ctxloom/ci/.github/actions/gate-logs@47a01d2b9e25b1c845534eb598274ed755cf1576 # main 2026-12-11
         with:
           name: mutants-pr
 
@@ -196,10 +196,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ctxloom/ci/.github/actions/setup-rust@ba52f8f2308a064c587f9b8b781de5f3bfdd8851 # main 2026-12-11
+      - uses: ctxloom/ci/.github/actions/setup-rust@47a01d2b9e25b1c845534eb598274ed755cf1576 # main 2026-12-11
         with:
           tools: just@1.40.0,cargo-nextest@0.9.146
-      - uses: ctxloom/ci/.github/actions/setup-protoc@ba52f8f2308a064c587f9b8b781de5f3bfdd8851 # main 2026-12-11
+      - uses: ctxloom/ci/.github/actions/setup-protoc@47a01d2b9e25b1c845534eb598274ed755cf1576 # main 2026-12-11
       # The opencode plugin's tests run it under node.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -223,7 +223,7 @@ jobs:
           echo "test gates: memory cap: none (TESTS_MEMORY_MAX=none): this runner's VM is the job's alone"
           just test
       - if: failure()
-        uses: ctxloom/ci/.github/actions/gate-logs@ba52f8f2308a064c587f9b8b781de5f3bfdd8851 # main 2026-12-11
+        uses: ctxloom/ci/.github/actions/gate-logs@47a01d2b9e25b1c845534eb598274ed755cf1576 # main 2026-12-11
         with:
           name: macos
 
@@ -242,10 +242,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ctxloom/ci/.github/actions/setup-rust@ba52f8f2308a064c587f9b8b781de5f3bfdd8851 # main 2026-12-11
+      - uses: ctxloom/ci/.github/actions/setup-rust@47a01d2b9e25b1c845534eb598274ed755cf1576 # main 2026-12-11
         with:
           tools: just@1.40.0,cargo-nextest@0.9.146
-      - uses: ctxloom/ci/.github/actions/setup-protoc@ba52f8f2308a064c587f9b8b781de5f3bfdd8851 # main 2026-12-11
+      - uses: ctxloom/ci/.github/actions/setup-protoc@47a01d2b9e25b1c845534eb598274ed755cf1576 # main 2026-12-11
       # jq: the build's engine and flavour checks and nextest's setup script read
       # cargo's JSON with it (the runner image has it).
       - name: Tool versions
@@ -267,6 +267,6 @@ jobs:
           echo "test gates: memory cap: none (TESTS_MEMORY_MAX=none): this runner's VM is the job's alone"
           just test
       - if: failure()
-        uses: ctxloom/ci/.github/actions/gate-logs@ba52f8f2308a064c587f9b8b781de5f3bfdd8851 # main 2026-12-11
+        uses: ctxloom/ci/.github/actions/gate-logs@47a01d2b9e25b1c845534eb598274ed755cf1576 # main 2026-12-11
         with:
           name: windows

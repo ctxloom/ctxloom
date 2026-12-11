@@ -26,13 +26,13 @@ permissions:
 
 jobs:
   binaries:
-    uses: ctxloom/ci/.github/workflows/binaries.yml@ba52f8f2308a064c587f9b8b781de5f3bfdd8851 # main 2026-12-11
+    uses: ctxloom/ci/.github/workflows/binaries.yml@47a01d2b9e25b1c845534eb598274ed755cf1576 # main 2026-12-11
     with:
       bin: ctxloom
       profile: ci-artifact
 
   binaries-purge:
-    uses: ctxloom/ci/.github/workflows/binaries.yml@ba52f8f2308a064c587f9b8b781de5f3bfdd8851 # main 2026-12-11
+    uses: ctxloom/ci/.github/workflows/binaries.yml@47a01d2b9e25b1c845534eb598274ed755cf1576 # main 2026-12-11
     with:
       bin: ctxloom-purge
       profile: ci-artifact

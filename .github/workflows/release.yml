@@ -35,14 +35,14 @@ permissions:
 
 jobs:
   binaries:
-    uses: ctxloom/ci/.github/workflows/binaries.yml@ba52f8f2308a064c587f9b8b781de5f3bfdd8851 # main 2026-12-11
+    uses: ctxloom/ci/.github/workflows/binaries.yml@47a01d2b9e25b1c845534eb598274ed755cf1576 # main 2026-12-11
     with:
       bin: ctxloom
       profile: release
       nats-pin: crates/root/compose/ctxloom-compose/nats-server.pin
 
   binaries-purge:
-    uses: ctxloom/ci/.github/workflows/binaries.yml@ba52f8f2308a064c587f9b8b781de5f3bfdd8851 # main 2026-12-11
+    uses: ctxloom/ci/.github/workflows/binaries.yml@47a01d2b9e25b1c845534eb598274ed755cf1576 # main 2026-12-11
     with:
       bin: ctxloom-purge
       profile: release
@@ -54,10 +54,10 @@ jobs:
     needs: [binaries, binaries-purge]
     permissions:
       contents: write # the release job alone creates the release
-    uses: ctxloom/ci/.github/workflows/release.yml@ba52f8f2308a064c587f9b8b781de5f3bfdd8851 # main 2026-12-11
+    uses: ctxloom/ci/.github/workflows/release.yml@47a01d2b9e25b1c845534eb598274ed755cf1576 # main 2026-12-11
     with:
       bin: ctxloom
-      ci-ref: ba52f8f2308a064c587f9b8b781de5f3bfdd8851
+      ci-ref: 47a01d2b9e25b1c845534eb598274ed755cf1576
       nats-server: true
       # Four archives and four debug files, for each of the two flavours.
       expected-files: 16

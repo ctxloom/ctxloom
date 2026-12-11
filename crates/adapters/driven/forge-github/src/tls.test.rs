@@ -20,6 +20,7 @@ fn suites(provider: &rustls::crypto::CryptoProvider) -> Vec<rustls::CipherSuite>
     provider.cipher_suites.iter().map(|s| s.suite()).collect()
 }
 
+/// The HTTPS client's crypto provider is ring, not another backend.
 #[test]
 fn test_the_provider_is_ring() {
     let config = config(vec![a_root()], Vec::new()).expect("a config");
@@ -29,6 +30,7 @@ fn test_the_provider_is_ring() {
     );
 }
 
+/// A system store that holds no trusted root is refused with a message that says so.
 #[test]
 fn test_a_store_with_no_root_is_refused_saying_so() {
     let refused = config(Vec::new(), Vec::new()).expect_err("no root");
@@ -38,6 +40,7 @@ fn test_a_store_with_no_root_is_refused_saying_so() {
     );
 }
 
+/// When the empty store came with its own errors, the refusal appends what the store said.
 #[test]
 fn test_a_store_with_no_root_says_what_the_store_answered() {
     let refused = config(Vec::new(), vec!["no such file".to_string()]).expect_err("no root");
@@ -47,6 +50,7 @@ fn test_a_store_with_no_root_says_what_the_store_answered() {
     );
 }
 
+/// One unparseable root is skipped without discarding the good ones; only a store of nothing but garbage fails.
 #[test]
 fn test_a_root_that_does_not_parse_is_passed_over_and_the_others_kept() {
     let garbled = CertificateDer::from(vec![0x30, 0x03, 0x01, 0x01, 0xff]);
@@ -54,6 +58,7 @@ fn test_a_root_that_does_not_parse_is_passed_over_and_the_others_kept() {
     assert!(config(vec![garbled, a_root()], vec!["one unreadable".to_string()]).is_ok());
 }
 
+/// The host's real certificate store yields a usable TLS config.
 #[test]
 fn test_the_system_store_of_this_host_gives_a_config() {
     platform().expect("the host's trusted roots");

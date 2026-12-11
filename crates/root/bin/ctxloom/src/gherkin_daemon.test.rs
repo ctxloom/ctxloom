@@ -103,6 +103,11 @@ pub(super) struct State {
     second: Option<PathBuf>,
     /// The daemon's round period, in milliseconds, when a step set one.
     poll_ms: Option<u64>,
+    /// Whether the daemon the scenario starts is run by its supervisor
+    /// (`daemon supervise`), which starts the server again after a crash.
+    supervised: bool,
+    /// The daemon directory of a supervised daemon, ended with the scenario.
+    supervised_dir: Option<PathBuf>,
     /// A stand-in `opencode`, when a scenario hosts a child on it.
     opencode_stub: Option<PathBuf>,
     /// Processes that hold sessions' locks until the scenario ends.
@@ -265,6 +270,11 @@ impl Drop for State {
             let _ = daemon.kill();
             let _ = daemon.wait();
         }
+        // A supervised server is its supervisor's child, no child of the
+        // scenario: it ends with the scenario, not at the lifeline's leisure.
+        if let Some(dir) = self.supervised_dir.take() {
+            end_supervised_in(&dir);
+        }
     }
 }
 
@@ -324,6 +334,16 @@ fn start_daemon_serving(w: &mut World, idle: u64, more: &[&str]) {
     let idle = idle.to_string();
     let poll = w.daemon_spec.poll_ms.map(|ms| ms.to_string());
     let mut args = vec!["daemon", "serve", "--idle-seconds", &idle];
+    if w.daemon_spec.supervised {
+        // The supervisor takes only the idle time: a scenario that sets a
+        // round period or a server option is of a bare server.
+        assert!(
+            poll.is_none() && more.is_empty(),
+            "a supervised daemon takes no server options"
+        );
+        args = vec!["daemon", "supervise", "--idle-seconds", &idle];
+        w.daemon_spec.supervised_dir = Some(daemon_dir(w));
+    }
     if let Some(poll) = &poll {
         args.extend(["--poll-ms", poll]);
     }
@@ -2471,6 +2491,15 @@ fn discovery_if_serving(w: &World) -> Option<run_ports::Discovery> {
 /// The daemon directory's switch that kills a test-support daemon once a
 /// write it was sent is applied, before it is answered.
 const DIE_AFTER_APPLY: &str = "test-die-after-apply";
+
+/// The daemon the scenario starts next is run by its supervisor
+/// (`ctxloom daemon supervise`, as a client's spawn runs it), so one killed
+/// under a call is started again by it: the restart a session's client waits
+/// for. A bare `daemon serve` has no supervisor, and nothing restarts it.
+#[given("the daemon is run by its supervisor")]
+fn daemon_supervised(w: &mut World) {
+    w.daemon_spec.supervised = true;
+}
 
 #[given(expr = "a child {string} that is open and idle")]
 fn child_idle(w: &mut World, child: String) {
@@ -6708,6 +6737,19 @@ fn tool_answered_by_restart(w: &mut World) {
     );
     let events = session_events(w, "brisk-copper-moth");
     assert_eq!(count_of(&events, "SessionClosed"), 1, "{events:?}");
+    // No client started the restart: the supervisor that ran the killed
+    // server is alive, and it is the one that runs the server now serving.
+    let dir = daemon_dir(w);
+    let supervisor = pid_in(&dir, "supervisor.pid").expect("a supervisor recorded");
+    assert!(
+        alive(supervisor),
+        "the supervisor outlived the server it restarted"
+    );
+    assert_eq!(
+        pid_in(&dir, "server.pid"),
+        Some(discovery_now(w).pid),
+        "the serving daemon is the supervisor's server"
+    );
 }
 
 /// The text an engine answers an Edit elicitation with.

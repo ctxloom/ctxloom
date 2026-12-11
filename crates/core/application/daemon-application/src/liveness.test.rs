@@ -37,6 +37,7 @@ fn liveness() -> (Arc<Moved>, Liveness) {
     (Arc::clone(&clock), Liveness::new(clock))
 }
 
+/// A lease is still live up to and including its full time since first sight.
 #[test]
 fn a_lease_seen_within_its_time_has_not_lapsed() {
     let (clock, live) = liveness();
@@ -45,6 +46,8 @@ fn a_lease_seen_within_its_time_has_not_lapsed() {
     assert!(live.lapsed(&[open("a")]).is_empty(), "exactly its time");
 }
 
+/// A holder that has said nothing for longer than its lease time lapses, and
+/// the lapse names its run and holder.
 #[test]
 fn a_silent_holder_lapses_once_its_time_has_passed() {
     let (clock, live) = liveness();
@@ -56,6 +59,8 @@ fn a_silent_holder_lapses_once_its_time_has_passed() {
     );
 }
 
+/// A renewal restarts the lease clock, so the holder lapses only a full time
+/// after its last renewal.
 #[test]
 fn a_renewal_keeps_a_holder_alive_for_its_time_again() {
     let (clock, live) = liveness();
@@ -68,6 +73,8 @@ fn a_renewal_keeps_a_holder_alive_for_its_time_again() {
     assert_eq!(live.lapsed(&[open("a")]).len(), 1);
 }
 
+/// A restarted daemon knows nothing of past renewals, so each open lease gets
+/// its full time from first sight and only the unrenewed one lapses.
 #[test]
 fn a_restarted_daemon_gives_each_open_lease_its_time_from_first_sight() {
     let (clock, live) = liveness();
@@ -80,6 +87,8 @@ fn a_restarted_daemon_gives_each_open_lease_its_time_from_first_sight() {
     assert_eq!(lapsed, [("b".to_string(), "frontend:7".to_string())]);
 }
 
+/// A lease that closes is forgotten, so a later lease for the same run does not
+/// inherit the old silence.
 #[test]
 fn a_lease_no_longer_open_is_forgotten_and_a_new_one_starts_fresh() {
     let (clock, live) = liveness();
@@ -89,6 +98,8 @@ fn a_lease_no_longer_open_is_forgotten_and_a_new_one_starts_fresh() {
     assert!(live.lapsed(&[open("a")]).is_empty(), "seen anew, not stale");
 }
 
+/// A renewal from a frontend that is not the lease's holder does not extend the
+/// holder's life.
 #[test]
 fn a_renewal_by_one_that_does_not_hold_the_lease_keeps_nothing_alive() {
     let (clock, live) = liveness();

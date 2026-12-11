@@ -918,10 +918,10 @@ async fn events(edge: &TestEdge, cover: &Cover) -> Vec<angzarr_embedded::Any> {
         .collect()
 }
 
-// T18: a child is started on its engine, its session home prepared in its
-// project, with its launcher's environment, ctxloom's home, `PATH` led by the
-// program's directory, and the run's own hook variables; its start is
-// recorded on its run with the pid the spawn gave.
+/// T18: a child is started on its engine, its session home prepared in its
+/// project, with its launcher's environment, ctxloom's home, `PATH` led by the
+/// program's directory, and the run's own hook variables; its start is
+/// recorded on its run with the pid the spawn gave.
 #[tokio::test]
 async fn a_child_is_started_with_its_launchers_environment_and_the_runs_hooks() {
     let world = World::hosting().await;
@@ -1024,7 +1024,7 @@ async fn started_on(os: &str, path: &str, user_home: Option<&str>) -> run_ports:
     started[0].clone()
 }
 
-// A launcher that sent no `PATH`: the program's directory is the whole of it.
+/// A launcher that sent no `PATH`: the program's directory is the whole of it.
 #[tokio::test]
 async fn a_child_given_no_path_is_given_the_programs_directory_alone() {
     let spec = started_on("linux", "", None).await;
@@ -1032,9 +1032,9 @@ async fn a_child_given_no_path_is_given_the_programs_directory_alone() {
     assert_eq!(spec.user_home, None);
 }
 
-// On Windows the program's directory leads the `PATH` joined as Windows
-// joins it, and the user's home the root resolved (`USERPROFILE` there) is
-// the child's, as a value, never its environment's `HOME`.
+/// On Windows the program's directory leads the `PATH` joined as Windows
+/// joins it, and the user's home the root resolved (`USERPROFILE` there) is
+/// the child's, as a value, never its environment's `HOME`.
 #[tokio::test]
 async fn a_childs_path_is_joined_as_its_platform_joins_it_and_it_is_told_her_home() {
     let spec = started_on("windows", r"C:\Windows", Some(r"C:\Users\her")).await;
@@ -1076,9 +1076,9 @@ impl run_ports::RunnerLauncher for Finds {
     }
 }
 
-// T10: a hosted child is made by the one launch: its engine's command with
-// the engine's environment entries applied (never over the HOME and PATH the
-// daemon sets), its program found, and it is started as made.
+/// T10: a hosted child is made by the one launch: its engine's command with
+/// the engine's environment entries applied (never over the HOME and PATH the
+/// daemon sets), its program found, and it is started as made.
 #[tokio::test]
 async fn a_hosted_childs_launch_has_its_program_found_and_its_entries_applied() {
     let mut world = World::new(Box::new(Plans));
@@ -1178,8 +1178,8 @@ impl run_ports::RunnerLauncher for FindsNothing {
     }
 }
 
-// A hosted child whose launch prepares nothing ends its run launch-failed
-// carrying the cause as its code and args, not only as the English detail.
+/// A hosted child whose launch prepares nothing ends its run launch-failed
+/// carrying the cause as its code and args, not only as the English detail.
 #[tokio::test]
 async fn a_hosted_child_that_cannot_be_prepared_ends_its_run_with_the_causes_code_and_args() {
     use coded_diagnostic::Diagnostic;
@@ -1295,10 +1295,10 @@ impl ChildPlans for Permitted {
     }
 }
 
-// Rulings 133-137 and the owner's ruling of 2026-12-02: a hosted child's
-// session home is prepared with its agent's own permissions document for the
-// engine as the engine gives it to a child (`ChildEngine::permissions_document`,
-// claude's denying its own messaging and subagents), with no document too.
+/// Rulings 133-137 and the owner's ruling of 2026-12-02: a hosted child's
+/// session home is prepared with its agent's own permissions document for the
+/// engine as the engine gives it to a child (`ChildEngine::permissions_document`,
+/// claude's denying its own messaging and subagents), with no document too.
 #[tokio::test]
 async fn a_hosted_childs_home_is_prepared_with_its_agents_permissions_as_a_childs() {
     let mut world = World::new(Box::new(Permitted));
@@ -1322,10 +1322,10 @@ async fn a_hosted_childs_home_is_prepared_with_its_agents_permissions_as_a_child
     );
 }
 
-// Step 9 (owner ruling 2026-11-17): a hosted child's run journals what it
-// was given, its servers by name (ctxloom's own) and its agent's document as
-// the engine gives it to a child (owner ruling 2026-12-02), in its
-// RunEnqueued.
+/// Step 9 (owner ruling 2026-11-17): a hosted child's run journals what it
+/// was given, its servers by name (ctxloom's own) and its agent's document as
+/// the engine gives it to a child (owner ruling 2026-12-02), in its
+/// RunEnqueued.
 #[tokio::test]
 async fn a_hosted_childs_run_journals_what_it_was_given() {
     let mut world = World::new(Box::new(Permitted));
@@ -1384,10 +1384,10 @@ impl ChildPlans for Surfaced {
     }
 }
 
-// Merge item 3 (main into the daemon line, 2026-11-13; the owner's "one
-// session-setup path"): a hosted child is set up by the one function every
-// launch is, so its home is prepared with its run agent's surfaces, and its
-// engine is told the live project as CTXLOOM_ROOT.
+/// Merge item 3 (main into the daemon line, 2026-11-13; the owner's "one
+/// session-setup path"): a hosted child is set up by the one function every
+/// launch is, so its home is prepared with its run agent's surfaces, and its
+/// engine is told the live project as CTXLOOM_ROOT.
 #[tokio::test]
 async fn a_hosted_child_is_set_up_with_its_surfaces_and_told_the_project() {
     let mut world = World::new(Box::new(Surfaced));
@@ -1413,9 +1413,9 @@ async fn a_hosted_child_is_set_up_with_its_surfaces_and_told_the_project() {
     assert_eq!(spec.cwd.as_deref(), Some("/work"), "no axis: the project");
 }
 
-// T21: each launch's engine is composed for it, from where ITS launcher
-// finds its user's settings (S7), never once for the daemon: the child is
-// prepared and started with the engine so composed.
+/// T21: each launch's engine is composed for it, from where ITS launcher
+/// finds its user's settings (S7), never once for the daemon: the child is
+/// prepared and started with the engine so composed.
 #[tokio::test]
 async fn each_launch_is_composed_from_its_launchers_places() {
     let mut world = World::new(Box::new(Plans));
@@ -1545,9 +1545,9 @@ async fn launched_running(
     (asked, started[0].env.clone())
 }
 
-// Owner, 2026-11-18: a hosted child runs its LAUNCHER's program, not the
-// daemon's: its engine is composed calling it (its hooks, its statusline)
-// and its engine's PATH leads with the launcher's directory.
+/// Owner, 2026-11-18: a hosted child runs its LAUNCHER's program, not the
+/// daemon's: its engine is composed calling it (its hooks, its statusline)
+/// and its engine's PATH leads with the launcher's directory.
 #[tokio::test]
 async fn a_hosted_child_runs_its_launchers_program() {
     let program = crate::Program {
@@ -1559,8 +1559,8 @@ async fn a_hosted_child_runs_its_launchers_program() {
     assert_eq!(env["PATH"], "/opt/client/bin:/usr/bin");
 }
 
-// A launcher that named no program leaves the daemon's own: its directory
-// leads the child's PATH.
+/// A launcher that named no program leaves the daemon's own: its directory
+/// leads the child's PATH.
 #[tokio::test]
 async fn a_hosted_child_whose_launcher_named_no_program_runs_the_daemons() {
     let (asked, env) = launched_running(None).await;
@@ -1568,11 +1568,11 @@ async fn a_hosted_child_whose_launcher_named_no_program_runs_the_daemons() {
     assert_eq!(env["PATH"], "/daemon/bin:/usr/bin");
 }
 
-// What the child says is recorded as its run's facts: its engine's session
-// bound (its transcript where the engine keeps them), and its exit, which
-// ends its run and its incarnation and lets it go. A round that heard
-// something did something; one that heard nothing and had nothing to do
-// did not.
+/// What the child says is recorded as its run's facts: its engine's session
+/// bound (its transcript where the engine keeps them), and its exit, which
+/// ends its run and its incarnation and lets it go. A round that heard
+/// something did something; one that heard nothing and had nothing to do
+/// did not.
 #[tokio::test]
 async fn what_a_child_says_is_recorded_and_its_exit_ends_it() {
     let mut world = World::hosting().await;
@@ -1625,9 +1625,9 @@ async fn what_a_child_says_is_recorded_and_its_exit_ends_it() {
     assert_eq!(world.daemon.hosting(), 0, "let go");
 }
 
-// Owner 2026-11-15 (clears captured, typed): a child's clear is in its
-// session's record, then the bind of the conversation after it; a clear
-// that names no conversation records neither.
+/// Owner 2026-11-15 (clears captured, typed): a child's clear is in its
+/// session's record, then the bind of the conversation after it; a clear
+/// that names no conversation records neither.
 #[tokio::test]
 async fn a_childs_clear_is_recorded_before_the_bind_of_its_new_conversation() {
     let mut world = World::hosting().await;
@@ -1652,8 +1652,8 @@ async fn a_childs_clear_is_recorded_before_the_bind_of_its_new_conversation() {
     assert_eq!(said, ["clear n2 clear", "bind n2"]);
 }
 
-// A turn queued on the hosted run is fed to its child once: the message that
-// starts it with its own delivery, the rest joined to it as steers.
+/// A turn queued on the hosted run is fed to its child once: the message that
+/// starts it with its own delivery, the rest joined to it as steers.
 #[tokio::test]
 async fn a_queued_turn_is_fed_its_first_message_then_the_rest_joined() {
     let mut world = World::hosting().await;
@@ -1679,10 +1679,10 @@ async fn a_queued_turn_is_fed_its_first_message_then_the_rest_joined() {
     );
 }
 
-// Rule 6, R2 (owner rulings 2026-12-04): a feed that fails on the second of
-// three messages resumes at the second on the next round; the first, which
-// the child took, is not sent to its LLM again. The failed send is forced
-// (the engine refuses `m2` for three rounds), never timed.
+/// Rule 6, R2 (owner rulings 2026-12-04): a feed that fails on the second of
+/// three messages resumes at the second on the next round; the first, which
+/// the child took, is not sent to its LLM again. The failed send is forced
+/// (the engine refuses `m2` for three rounds), never timed.
 #[tokio::test]
 async fn a_partial_feed_resumes_from_the_first_unsent_message() {
     let mut world = World::hosting().await;
@@ -1813,8 +1813,8 @@ async fn queued_and_never_fed_on(
         .unwrap();
 }
 
-// Rule 6 (owner redesign 2026-12-05): a turn is fed in the round its queueing
-// is recorded, and its fed record follows the feed.
+/// Rule 6 (owner redesign 2026-12-05): a turn is fed in the round its queueing
+/// is recorded, and its fed record follows the feed.
 #[tokio::test]
 async fn a_turn_is_fed_in_the_round_its_queueing_is_recorded() {
     let mut world = World::hosting().await;
@@ -1833,8 +1833,8 @@ async fn a_turn_is_fed_in_the_round_its_queueing_is_recorded() {
     );
 }
 
-// A resent QueueTurn is a DUPLICATE and feeds nothing again: the turn was
-// recorded (and fed) by the first.
+/// A resent QueueTurn is a DUPLICATE and feeds nothing again: the turn was
+/// recorded (and fed) by the first.
 #[tokio::test]
 async fn a_duplicate_queue_turn_feeds_nothing_twice() {
     let mut world = World::hosting().await;
@@ -1875,8 +1875,8 @@ async fn a_duplicate_queue_turn_feeds_nothing_twice() {
     );
 }
 
-// A turn recorded and not fed (its process died between the two) is fed on a
-// later round, from the buffer, and recorded fed.
+/// A turn recorded and not fed (its process died between the two) is fed on a
+/// later round, from the buffer, and recorded fed.
 #[tokio::test]
 async fn a_turn_recorded_but_not_fed_is_fed_on_a_later_round() {
     let mut world = World::hosting().await;
@@ -1904,8 +1904,8 @@ async fn a_turn_recorded_but_not_fed_is_fed_on_a_later_round() {
     );
 }
 
-// A turn that starts and ends before the board folded its queueing records
-// its start and end all the same: the run resolves the turn's number.
+/// A turn that starts and ends before the board folded its queueing records
+/// its start and end all the same: the run resolves the turn's number.
 #[tokio::test]
 async fn a_fast_turns_start_and_end_are_recorded_before_the_board_folds_its_queueing() {
     let world = World::hosting().await;
@@ -1932,8 +1932,8 @@ async fn a_fast_turns_start_and_end_are_recorded_before_the_board_folds_its_queu
     assert_eq!(recorded, [("started", queued[0]), ("completed", queued[0])]);
 }
 
-// R2 with the buffer: a feed that stops at the second of three records the
-// prefix it fed, and the rest, fed later, is recorded as its own range.
+/// R2 with the buffer: a feed that stops at the second of three records the
+/// prefix it fed, and the rest, fed later, is recorded as its own range.
 #[tokio::test]
 async fn a_partial_feed_records_the_prefix_it_fed_and_later_the_rest() {
     let mut world = World::hosting().await;
@@ -1975,10 +1975,10 @@ async fn a_partial_feed_records_the_prefix_it_fed_and_later_the_rest() {
     );
 }
 
-// A turn the run recorded before a drain began is fed while it drains: it is
-// recorded, and the child is owed it. What is delivered now is held but for
-// the drain's own guidance; a message sent after the drain began is not given
-// a turn.
+/// A turn the run recorded before a drain began is fed while it drains: it is
+/// recorded, and the child is owed it. What is delivered now is held but for
+/// the drain's own guidance; a message sent after the drain began is not given
+/// a turn.
 #[tokio::test]
 async fn a_draining_daemon_still_feeds_a_turn_already_recorded() {
     let mut world = World::hosting().await;
@@ -2003,9 +2003,9 @@ async fn a_draining_daemon_still_feeds_a_turn_already_recorded() {
     );
 }
 
-// Rule 6 (owner redesign 2026-12-05): a run that ended with a turn recorded
-// and never fed (its daemon died between the two) gives its messages back,
-// and the next incarnation is handed them.
+/// Rule 6 (owner redesign 2026-12-05): a run that ended with a turn recorded
+/// and never fed (its daemon died between the two) gives its messages back,
+/// and the next incarnation is handed them.
 #[tokio::test]
 async fn an_ended_runs_unfed_messages_are_delivered_to_the_next_run() {
     let mut world = killed_with_a_bound_child().await;
@@ -2095,10 +2095,10 @@ async fn start_up(world: &mut World) {
         .unwrap();
 }
 
-// One-time migration (owner 2026-12-05): a turn recorded before the buffer
-// existed was fed, or lost, by the daemon that recorded it: the first start
-// records it fed, so the buffer does not hand it to the child, and records the
-// marker.
+/// One-time migration (owner 2026-12-05): a turn recorded before the buffer
+/// existed was fed, or lost, by the daemon that recorded it: the first start
+/// records it fed, so the buffer does not hand it to the child, and records the
+/// marker.
 #[tokio::test]
 async fn the_migration_records_a_historical_turn_fed_and_nothing_historical_is_fed() {
     let mut world = pre_upgrade_history().await;
@@ -2120,9 +2120,9 @@ async fn the_migration_records_a_historical_turn_fed_and_nothing_historical_is_f
     );
 }
 
-// A turn recorded on a run that had already ended is as historical as any: its
-// fed record is accepted on the ended run, so its messages are not given back
-// to the next one.
+/// A turn recorded on a run that had already ended is as historical as any: its
+/// fed record is accepted on the ended run, so its messages are not given back
+/// to the next one.
 #[tokio::test]
 async fn the_migration_records_the_turn_of_an_ended_run_fed_too() {
     let mut world = pre_upgrade_history().await;
@@ -2145,9 +2145,9 @@ async fn the_migration_records_the_turn_of_an_ended_run_fed_too() {
     assert_eq!(migrations_applied(&world).await, 1);
 }
 
-// The migration runs once: a start after it does nothing, and a turn recorded
-// after the marker and never fed (a crash) is fed, to the next incarnation,
-// as the buffer does.
+/// The migration runs once: a start after it does nothing, and a turn recorded
+/// after the marker and never fed (a crash) is fed, to the next incarnation,
+/// as the buffer does.
 #[tokio::test]
 async fn a_second_start_migrates_nothing_and_a_crash_recovery_turn_after_the_marker_is_fed() {
     let mut world = pre_upgrade_history().await;
@@ -2182,7 +2182,7 @@ async fn a_second_start_migrates_nothing_and_a_crash_recovery_turn_after_the_mar
     );
 }
 
-// A message's delivery as the child takes it: one to one.
+/// A message's delivery as the child takes it: one to one.
 #[test]
 fn a_messages_delivery_is_the_childs_one_to_one() {
     use crate::daemon::child_delivery;
@@ -2196,11 +2196,11 @@ fn a_messages_delivery_is_the_childs_one_to_one() {
     }
 }
 
-// One session-setup path (owner, 2026-11-12): a hosted child's home is set
-// up by the same code as every other session's: what its engine merges into
-// is read back and merged, each seed is written once (one there is left as
-// it is), and, in a session home, the user's git identity is its
-// `.gitconfig`.
+/// One session-setup path (owner, 2026-11-12): a hosted child's home is set
+/// up by the same code as every other session's: what its engine merges into
+/// is read back and merged, each seed is written once (one there is left as
+/// it is), and, in a session home, the user's git identity is its
+/// `.gitconfig`.
 #[tokio::test]
 async fn a_hosted_childs_home_is_set_up_as_every_sessions_is() {
     let mut world = World::new(Box::new(Plans));
@@ -2229,7 +2229,7 @@ async fn a_hosted_childs_home_is_set_up_as_every_sessions_is() {
     );
 }
 
-// The daemon exiting ends every child it hosts.
+/// The daemon exiting ends every child it hosts.
 #[tokio::test]
 async fn ending_all_ends_each_hosted_child() {
     let mut world = World::hosting().await;
@@ -2237,8 +2237,8 @@ async fn ending_all_ends_each_hosted_child() {
     assert_eq!(world.engine.asked.lock().unwrap().ends, 1);
 }
 
-// K2's compensation: a launched child that cannot be planned, on its first
-// incarnation, is a launch its owner is told failed.
+/// K2's compensation: a launched child that cannot be planned, on its first
+/// incarnation, is a launch its owner is told failed.
 #[tokio::test]
 async fn an_owner_is_told_its_childs_launch_failed() {
     struct Failing;
@@ -2280,8 +2280,8 @@ async fn an_owner_is_told_its_childs_launch_failed() {
     assert!(failed, "{:?}", world.session_events(OWNER).await);
 }
 
-// GetDaemon (slice 2 step 5): the runs it hosts, each by its session and
-// its run.
+/// GetDaemon (slice 2 step 5): the runs it hosts, each by its session and
+/// its run.
 #[tokio::test]
 async fn the_hosted_runs_are_named_by_session_and_run() {
     let world = World::hosting().await;
@@ -2291,8 +2291,8 @@ async fn the_hosted_runs_are_named_by_session_and_run() {
     );
 }
 
-// M9: a child the daemon hosts is its own live run, whatever its locks
-// probe: it is never swept as another process's whose owner is gone.
+/// M9: a child the daemon hosts is its own live run, whatever its locks
+/// probe: it is never swept as another process's whose owner is gone.
 #[tokio::test]
 async fn a_hosted_child_is_live_and_never_swept_as_another_processs() {
     let mut world = World::new(Box::new(Plans));
@@ -2356,9 +2356,9 @@ async fn hosting_from_within(plans: &ForAgent, period: Option<std::time::Duratio
     world
 }
 
-// T6: a child's start READS what its launch recorded (a start after a daemon
-// restart reads it again); the child is planned for the agent the launch
-// names, and started with the environment it was launched with.
+/// T6: a child's start READS what its launch recorded (a start after a daemon
+/// restart reads it again); the child is planned for the agent the launch
+/// names, and started with the environment it was launched with.
 #[tokio::test]
 async fn a_childs_start_reads_its_launch_from_the_record() {
     let plans = ForAgent::default();
@@ -2372,9 +2372,9 @@ async fn a_childs_start_reads_its_launch_from_the_record() {
     );
 }
 
-// Step 9 (S19's `session stop`, OD-57): a hosted child whose run is asked to
-// stop has its engine ended, once; its exit ends its incarnation `stopped`;
-// the child stays open, its hand-off kept for its next run.
+/// Step 9 (S19's `session stop`, OD-57): a hosted child whose run is asked to
+/// stop has its engine ended, once; its exit ends its incarnation `stopped`;
+/// the child stays open, its hand-off kept for its next run.
 #[tokio::test]
 async fn a_hosted_childs_run_asked_to_stop_is_ended_and_the_child_stays_open() {
     let plans = ForAgent::default();
@@ -2445,10 +2445,10 @@ async fn lease_events(world: &World) -> Vec<String> {
         .collect()
 }
 
-// A hosted child's run is held by its daemon's lease from its enqueue, and
-// the daemon records no renewal of it, however long it hosts the run: the
-// lease it holds is no lapse's to end, and the daemon needs no proof of
-// itself.
+/// A hosted child's run is held by its daemon's lease from its enqueue, and
+/// the daemon records no renewal of it, however long it hosts the run: the
+/// lease it holds is no lapse's to end, and the daemon needs no proof of
+/// itself.
 #[tokio::test]
 async fn test_a_hosted_childs_lease_is_the_daemons_and_never_renewed() {
     let mut world = World::hosting().await;
@@ -2475,9 +2475,9 @@ async fn test_a_hosted_childs_lease_is_the_daemons_and_never_renewed() {
     );
 }
 
-// Once its daemon is gone (killed: nothing renews), the next daemon's start
-// holds `daemon.lock`, so the lease a daemon held is no one's: the run is
-// lost and ended at once.
+/// Once its daemon is gone (killed: nothing renews), the next daemon's start
+/// holds `daemon.lock`, so the lease a daemon held is no one's: the run is
+/// lost and ended at once.
 #[tokio::test]
 async fn test_a_child_no_daemon_holds_is_lost_at_the_next_start() {
     let world = World::hosting().await;
@@ -2494,8 +2494,8 @@ async fn test_a_child_no_daemon_holds_is_lost_at_the_next_start() {
         .any(|event| matches!(event, RunEvent::RunEnded(_))));
 }
 
-// U6: its session's lock is let go once it exits; one another holds keeps
-// it from starting at all (nothing enqueued), tried again later.
+/// U6: its session's lock is let go once it exits; one another holds keeps
+/// it from starting at all (nothing enqueued), tried again later.
 #[tokio::test]
 async fn a_childs_session_lock_is_let_go_at_its_exit_and_one_held_elsewhere_starts_nothing() {
     let mut world = World::hosting().await;
@@ -2643,9 +2643,9 @@ impl ChildPlans for TrustSeen {
     }
 }
 
-// Step 8 U2 (ruling 142): a hosted child is planned with its project's
-// trust as the daemon's index has it, so a trusted project's own settings
-// apply to it and an untrusted one's are held back.
+/// Step 8 U2 (ruling 142): a hosted child is planned with its project's
+/// trust as the daemon's index has it, so a trusted project's own settings
+/// apply to it and an untrusted one's are held back.
 #[tokio::test]
 async fn a_hosted_child_is_planned_with_its_projects_trust() {
     for grant in [false, true] {
@@ -2778,9 +2778,9 @@ async fn in_a_worktree(removal: isolation_ports::Removal) -> (World, Arc<Checkou
 /// What the daemon logged.
 type Log = Arc<Mutex<Vec<String>>>;
 
-// The defect of 2026-11-18: a hosted child's checkout is asked of its
-// project's workspaces in the environment its LAUNCHER sent, so its git sees
-// her `GIT_*` and `SSH_AUTH_SOCK`, never the daemon's own alone.
+/// The defect of 2026-11-18: a hosted child's checkout is asked of its
+/// project's workspaces in the environment its LAUNCHER sent, so its git sees
+/// her `GIT_*` and `SSH_AUTH_SOCK`, never the daemon's own alone.
 #[tokio::test]
 async fn a_childs_checkout_is_asked_in_its_launchers_environment() {
     let (_world, checkouts, _) = in_a_worktree(isolation_ports::Removal::Removed).await;
@@ -2795,10 +2795,10 @@ async fn a_childs_checkout_is_asked_in_its_launchers_environment() {
     );
 }
 
-// s4-Q11: a hosted child follows its agent's `workspace`: its axis is
-// recorded at its mint, it is placed in a checkout of its session's own
-// (under ctxloom's home), started there, and its start records the
-// checkout as where it works.
+/// s4-Q11: a hosted child follows its agent's `workspace`: its axis is
+/// recorded at its mint, it is placed in a checkout of its session's own
+/// (under ctxloom's home), started there, and its start records the
+/// checkout as where it works.
 #[tokio::test]
 async fn a_worktree_agents_child_is_minted_on_its_axis_and_works_in_its_checkout() {
     let (world, checkouts, _) = in_a_worktree(isolation_ports::Removal::Removed).await;
@@ -2836,9 +2836,9 @@ async fn a_worktree_agents_child_is_minted_on_its_axis_and_works_in_its_checkout
     assert_eq!(workspaces, [CHECKOUT]);
 }
 
-// s4-Q11: at its exit its checkout is let go WIP-safe through the port: the
-// files the launch placed taken out, then the port's removal (never
-// forced); a checkout holding work is left, and said with its branch.
+/// s4-Q11: at its exit its checkout is let go WIP-safe through the port: the
+/// files the launch placed taken out, then the port's removal (never
+/// forced); a checkout holding work is left, and said with its branch.
 #[tokio::test]
 async fn a_childs_checkout_holding_work_is_kept_at_its_close_and_said() {
     let (mut world, checkouts, said) = in_a_worktree(isolation_ports::Removal::Left(
@@ -2870,8 +2870,8 @@ async fn a_childs_checkout_holding_work_is_kept_at_its_close_and_said() {
     );
 }
 
-// OD-19: the start's sweep lets a lost run's checkout go WIP-safe, only one
-// under ctxloom's own worktrees; the project itself is never removed.
+/// OD-19: the start's sweep lets a lost run's checkout go WIP-safe, only one
+/// under ctxloom's own worktrees; the project itself is never removed.
 #[tokio::test]
 async fn the_starts_sweep_releases_a_lost_childs_checkout_and_never_the_project() {
     let (world, checkouts, said) = in_a_worktree(isolation_ports::Removal::Removed).await;
@@ -2976,9 +2976,9 @@ async fn owed(world: &World) -> Vec<(u32, String)> {
         .collect()
 }
 
-// T19, S18: a killed daemon's child is swept (its run lost) by the next
-// start, then re-hosted as its session's next incarnation, cause `rehost`,
-// and started again resuming its own conversation (its bound native id).
+/// T19, S18: a killed daemon's child is swept (its run lost) by the next
+/// start, then re-hosted as its session's next incarnation, cause `rehost`,
+/// and started again resuming its own conversation (its bound native id).
 #[tokio::test]
 async fn a_killed_daemons_child_is_rehosted_resuming_its_own_conversation() {
     let mut world = killed_with_a_bound_child().await;
@@ -3020,10 +3020,10 @@ pub(crate) async fn ask_clear(world: &World, clear_id: &str) {
         .await;
 }
 
-// Rule 6, R1 (owner rulings 2026-12-04, Q-R2, Q-R5): a clear its child's
-// last incarnation took is not handed again when the daemon restarts and
-// rehosts the child resuming its conversation; the clear is gone from the
-// context it cleared, and a second one would clear what the task put there.
+/// Rule 6, R1 (owner rulings 2026-12-04, Q-R2, Q-R5): a clear its child's
+/// last incarnation took is not handed again when the daemon restarts and
+/// rehosts the child resuming its conversation; the clear is gone from the
+/// context it cleared, and a second one would clear what the task put there.
 #[tokio::test]
 async fn a_rehosted_child_is_not_cleared_again_for_a_clear_its_last_incarnation_took() {
     let mut world = World::hosting().await;
@@ -3053,11 +3053,11 @@ async fn a_rehosted_child_is_not_cleared_again_for_a_clear_its_last_incarnation_
     );
 }
 
-// Rule 6, R1: a clear whose `ClearHanded` the coordinator answers DUPLICATE
-// (it was handed, in a life the board has not folded the record of yet) is
-// given no token, so no clear reaches the engine. Forced: the record is made
-// before the request, so the board owes the clear that the stream says was
-// handed.
+/// Rule 6, R1: a clear whose `ClearHanded` the coordinator answers DUPLICATE
+/// (it was handed, in a life the board has not folded the record of yet) is
+/// given no token, so no clear reaches the engine. Forced: the record is made
+/// before the request, so the board owes the clear that the stream says was
+/// handed.
 #[tokio::test]
 async fn a_clear_already_handed_gives_no_token_and_reaches_no_engine() {
     let mut world = World::hosting().await;
@@ -3081,8 +3081,8 @@ async fn a_clear_already_handed_gives_no_token_and_reaches_no_engine() {
     );
 }
 
-// Rule 6, R1: the clear is recorded BEFORE it is handed, so one the engine
-// refuses is lost, never handed again by a later round.
+/// Rule 6, R1: the clear is recorded BEFORE it is handed, so one the engine
+/// refuses is lost, never handed again by a later round.
 #[tokio::test]
 async fn a_clear_the_engine_refused_is_not_handed_again() {
     let mut world = World::hosting().await;
@@ -3250,37 +3250,40 @@ fn flawed_daemon(world: &World, edge: Arc<Flawed>) -> Daemon<Flawed> {
     })
 }
 
-// Rule 6, R1: the clear's `ClearHanded` COMMITTED and only something after the
-// commit failed (a projector, a policy step): that is the first recording, so
-// the clear is handed, once. A retry of it is answered DUPLICATE and would
-// hand nothing, so the clear must not be left for one.
+/// Rule 6, R1: the clear's `ClearHanded` COMMITTED and only something after the
+/// commit failed (a projector, a policy step): that is the first recording, so
+/// the clear is handed, once. A retry of it is answered DUPLICATE and would
+/// hand nothing, so the clear must not be left for one.
 #[tokio::test]
 async fn a_clear_whose_record_committed_before_a_projector_failed_is_handed_once() {
     assert_eq!(clears_through(Flaw::Projection).await, 1);
 }
 
+/// Rule 6, R1: when only a policy step after the clear's committed record
+/// failed, the clear is still handed once, since the retry is answered
+/// DUPLICATE.
 #[tokio::test]
 async fn a_clear_whose_record_committed_before_a_policy_step_failed_is_handed_once() {
     assert_eq!(clears_through(Flaw::Downstream).await, 1);
 }
 
-// A failure that committed nothing is retried, and the retry is the first
-// recording: handed once, by the retry.
+/// A failure that committed nothing is retried, and the retry is the first
+/// recording: handed once, by the retry.
 #[tokio::test]
 async fn a_clear_whose_record_was_not_committed_is_handed_once_by_the_retry() {
     assert_eq!(clears_through(Flaw::Kernel).await, 1);
 }
 
-// S47: a child re-hosted 60 times in the hour before its loss is not
-// re-hosted again: it stays ended, and its owner is told it ended.
+/// S47: a child re-hosted 60 times in the hour before its loss is not
+/// re-hosted again: it stays ended, and its owner is told it ended.
 #[tokio::test]
 async fn a_child_past_its_rehost_budget_stays_ended_and_its_owner_is_told() {
     past_the_rehost_budget(true).await;
 }
 
-// The notice is the daemon's own: an owner nobody watches at that instant
-// (its watcher reopens a moment after the daemon starts) is still told, the
-// notice recorded without a wake for its next prompt to deliver.
+/// The notice is the daemon's own: an owner nobody watches at that instant
+/// (its watcher reopens a moment after the daemon starts) is still told, the
+/// notice recorded without a wake for its next prompt to deliver.
 #[tokio::test]
 async fn a_child_past_its_rehost_budget_tells_an_owner_nobody_watches() {
     past_the_rehost_budget(false).await;
@@ -3346,7 +3349,7 @@ async fn past_the_rehost_budget(owner_watched: bool) {
     assert!(notice.1.starts_with("child kid ended"), "{}", notice.1);
 }
 
-// A hosted child's turn is in flight from its queue until its end.
+/// A hosted child's turn is in flight from its queue until its end.
 #[tokio::test]
 async fn a_hosted_childs_turn_is_in_flight_until_it_ends() {
     let mut world = World::hosting().await;
@@ -3420,10 +3423,10 @@ fn wake(id: &str) -> sessions::SendMessage {
     }
 }
 
-// OD-54: a daemon handing over ends an idle child at once;
-// at its exit its incarnation ends `drained` (not `runner-exit`), its
-// hand-off is KEPT for the daemon that re-hosts it, and, hosting nothing
-// more, it may exit.
+/// OD-54: a daemon handing over ends an idle child at once;
+/// at its exit its incarnation ends `drained` (not `runner-exit`), its
+/// hand-off is KEPT for the daemon that re-hosts it, and, hosting nothing
+/// more, it may exit.
 #[tokio::test]
 async fn a_draining_daemon_ends_an_idle_child_at_once_keeping_its_launch() {
     let mut world = idle_bound_child().await;
@@ -3481,9 +3484,9 @@ async fn messages_sent(world: &World) -> Vec<(String, Delivery, String)> {
         .collect()
 }
 
-// OD-54 (1): a busy child is STEERED with the approved guidance, the
-// session's own steer delivered as any is, joining the turn in flight; it is
-// ended once that turn, which carries the guidance, ends, and only then.
+/// OD-54 (1): a busy child is STEERED with the approved guidance, the
+/// session's own steer delivered as any is, joining the turn in flight; it is
+/// ended once that turn, which carries the guidance, ends, and only then.
 #[tokio::test]
 async fn a_draining_daemon_steers_a_busy_child_and_ends_it_once_its_guidance_turn_ends() {
     let mut world = hosting_from(&ForAgent::default()).await;
@@ -3537,7 +3540,7 @@ async fn a_draining_daemon_steers_a_busy_child_and_ends_it_once_its_guidance_tur
     assert_eq!(ended(&world, CHILD).await, [(1, "drained".to_string())]);
 }
 
-// OD-54 (1): an idle child is ended at once, given no guidance.
+/// OD-54 (1): an idle child is ended at once, given no guidance.
 #[tokio::test]
 async fn a_draining_daemon_gives_an_idle_child_no_guidance() {
     let mut world = idle_bound_child().await;
@@ -3555,9 +3558,9 @@ async fn a_draining_daemon_gives_an_idle_child_no_guidance() {
     assert_eq!(world.engine.asked.lock().unwrap().ends, 1);
 }
 
-// OD-54: a busy child whose turn ends before its guidance is delivered is
-// given the guidance first (its turn, as a wake to an idle child), and only
-// then ended, so no guidance is left pending for the next daemon.
+/// OD-54: a busy child whose turn ends before its guidance is delivered is
+/// given the guidance first (its turn, as a wake to an idle child), and only
+/// then ended, so no guidance is left pending for the next daemon.
 #[tokio::test]
 async fn a_child_idle_before_its_guidance_was_delivered_is_given_it_before_it_is_ended() {
     let mut world = hosting_from(&ForAgent::default()).await;
@@ -3587,7 +3590,7 @@ async fn a_child_idle_before_its_guidance_was_delivered_is_given_it_before_it_is
     assert_eq!(world.engine.asked.lock().unwrap().ends, 1);
 }
 
-// OD-54 (2): the hand-over's period is five minutes, a named constant.
+/// OD-54 (2): the hand-over's period is five minutes, a named constant.
 #[test]
 fn the_hand_over_period_is_five_minutes() {
     assert_eq!(
@@ -3596,10 +3599,10 @@ fn the_hand_over_period_is_five_minutes() {
     );
 }
 
-// OD-54 (2): a child still busy once the hand-over's period has passed on
-// the daemon's clock is handed over automatically: ended once, its turn in
-// flight cut, its incarnation ended `drained`, its hand-off kept; the next
-// daemon re-hosts it on its own conversation.
+/// OD-54 (2): a child still busy once the hand-over's period has passed on
+/// the daemon's clock is handed over automatically: ended once, its turn in
+/// flight cut, its incarnation ended `drained`, its hand-off kept; the next
+/// daemon re-hosts it on its own conversation.
 #[tokio::test]
 async fn a_child_still_busy_after_the_period_is_handed_over_its_turn_cut() {
     let mut world = hosting_from(&ForAgent::default()).await;
@@ -3643,8 +3646,8 @@ async fn a_child_still_busy_after_the_period_is_handed_over_its_turn_cut() {
     assert_eq!(started[1].resume.as_deref(), Some("n1"));
 }
 
-// OD-54 (2): the period is the daemon's to be given (a test's is short),
-// timed from the hand-over's start, not the daemon's.
+/// OD-54 (2): the period is the daemon's to be given (a test's is short),
+/// timed from the hand-over's start, not the daemon's.
 #[tokio::test]
 async fn the_hand_over_period_is_the_one_given_timed_from_the_hand_over() {
     let period = std::time::Duration::from_secs(2);
@@ -3659,10 +3662,10 @@ async fn the_hand_over_period_is_the_one_given_timed_from_the_hand_over() {
     assert_eq!(world.engine.asked.lock().unwrap().ends, 1);
 }
 
-// Owner, 2026-11-15: a timeout changed while the drain runs (the root
-// reads `daemon.drain_timeout` again at each round) is honoured by the
-// drain in progress, still timed from the hand-over's start: shortened, a
-// busy child is handed over at the new period's end; lengthened, it waits.
+/// Owner, 2026-11-15: a timeout changed while the drain runs (the root
+/// reads `daemon.drain_timeout` again at each round) is honoured by the
+/// drain in progress, still timed from the hand-over's start: shortened, a
+/// busy child is handed over at the new period's end; lengthened, it waits.
 #[tokio::test]
 async fn a_period_changed_during_the_drain_is_the_drains() {
     use std::time::Duration;
@@ -3694,8 +3697,8 @@ async fn a_period_changed_during_the_drain_is_the_drains() {
     );
 }
 
-// A drain with nothing hosted has nothing to steer: its first round is not
-// busy (it reports busy only for what it did).
+/// A drain with nothing hosted has nothing to steer: its first round is not
+/// busy (it reports busy only for what it did).
 #[tokio::test]
 async fn a_draining_daemon_hosting_nothing_is_not_busy() {
     let mut world = World::new(Box::new(Plans));
@@ -3704,8 +3707,8 @@ async fn a_draining_daemon_hosting_nothing_is_not_busy() {
     assert!(!world.tick().await, "and after it");
 }
 
-// OD-54 (2): the drain warns at once, in the daemon's log: each busy
-// child steered, and when it is handed over at the latest.
+/// OD-54 (2): the drain warns at once, in the daemon's log: each busy
+/// child steered, and when it is handed over at the latest.
 #[tokio::test]
 async fn a_draining_daemon_warns_at_once_of_each_busy_child() {
     let mut world = hosting_from(&ForAgent::default()).await;
@@ -3723,9 +3726,9 @@ async fn a_draining_daemon_warns_at_once_of_each_busy_child() {
     );
 }
 
-// s4-Q4: a daemon handing over delivers nothing more: a wake sent to an
-// idle child stays pending (the daemon that re-hosts it delivers it), and
-// the child is ended, not given a turn.
+/// s4-Q4: a daemon handing over delivers nothing more: a wake sent to an
+/// idle child stays pending (the daemon that re-hosts it delivers it), and
+/// the child is ended, not given a turn.
 #[tokio::test]
 async fn a_draining_daemon_delivers_no_message() {
     let mut world = idle_bound_child().await;
@@ -3747,9 +3750,9 @@ async fn a_draining_daemon_delivers_no_message() {
     assert_eq!(world.engine.asked.lock().unwrap().ends, 1);
 }
 
-// s4-Q4, s4-Q5: the daemon after a drain re-hosts the child it handed
-// over as its next incarnation, cause `drain`, resuming its own
-// conversation.
+/// s4-Q4, s4-Q5: the daemon after a drain re-hosts the child it handed
+/// over as its next incarnation, cause `drain`, resuming its own
+/// conversation.
 #[tokio::test]
 async fn the_next_daemon_rehosts_a_drained_child_resuming_its_conversation() {
     let mut world = idle_bound_child().await;
@@ -3776,8 +3779,8 @@ async fn the_next_daemon_rehosts_a_drained_child_resuming_its_conversation() {
     assert_eq!(world.daemon.hosting(), 1);
 }
 
-// `daemon stop --even-if-live` (the escalation) ends a child as before: its
-// incarnation ends `runner-exit`, and no daemon re-hosts it.
+/// `daemon stop --even-if-live` (the escalation) ends a child as before: its
+/// incarnation ends `runner-exit`, and no daemon re-hosts it.
 #[tokio::test]
 async fn a_child_ended_by_an_escalation_is_not_handed_over() {
     let mut world = idle_bound_child().await;
@@ -3837,12 +3840,12 @@ async fn one_shot_stops(world: &World) -> Vec<String> {
         .collect()
 }
 
-// U8c (owner, 2026-11-15): a one-shot a draining daemon hosts is left to
-// run within the hand-over's period, and once the period has passed on
-// the daemon's clock, still running, it is asked to stop as `daemon stop
-// --even-if-live` asks one (SIGTERM, so its caller exits 143): a
-// `RequestStop` on its run's stream, once, said in the log. Its hosting
-// thread follows the stream and stops its engine.
+/// U8c (owner, 2026-11-15): a one-shot a draining daemon hosts is left to
+/// run within the hand-over's period, and once the period has passed on
+/// the daemon's clock, still running, it is asked to stop as `daemon stop
+/// --even-if-live` asks one (SIGTERM, so its caller exits 143): a
+/// `RequestStop` on its run's stream, once, said in the log. Its hosting
+/// thread follows the stream and stops its engine.
 #[tokio::test]
 async fn a_one_shot_still_running_after_the_period_is_asked_to_stop() {
     let period = std::time::Duration::from_secs(2);
@@ -3950,9 +3953,9 @@ async fn launched_into(outputs: Outputs, project: &str, root: &str, same_project
     world
 }
 
-// Step 8 U2b: a child launched into another project keeps its outputs in
-// THAT project's output folder, as its config says, under its own harp:
-// read in its project with the environment its launcher handed.
+/// Step 8 U2b: a child launched into another project keeps its outputs in
+/// THAT project's output folder, as its config says, under its own harp:
+/// read in its project with the environment its launcher handed.
 #[tokio::test]
 async fn a_child_in_another_project_keeps_its_outputs_in_its_projects_folder() {
     let asked = Arc::new(Mutex::new(Vec::new()));
@@ -3980,9 +3983,9 @@ async fn a_child_in_another_project_keeps_its_outputs_in_its_projects_folder() {
     );
 }
 
-// Owner ruling 2026-11-16: a child of its owner's own project keeps its
-// outputs in its OWN folder, `<output.dir>/<its harp>`, never its owner's
-// (`/work/out`): one rule for every child, as for every session.
+/// Owner ruling 2026-11-16: a child of its owner's own project keeps its
+/// outputs in its OWN folder, `<output.dir>/<its harp>`, never its owner's
+/// (`/work/out`): one rule for every child, as for every session.
 #[tokio::test]
 async fn a_child_in_its_owners_project_keeps_its_outputs_in_its_own_folder() {
     let asked = Arc::new(Mutex::new(Vec::new()));
@@ -4010,8 +4013,8 @@ async fn a_child_in_its_owners_project_keeps_its_outputs_in_its_own_folder() {
     assert_eq!(asked.lock().unwrap()[0].0, "/work");
 }
 
-// Step 8 U2b: a child whose project's output folder cannot be read is not
-// minted: its owner is told the launch failed, and holds it no longer.
+/// Step 8 U2b: a child whose project's output folder cannot be read is not
+/// minted: its owner is told the launch failed, and holds it no longer.
 #[tokio::test]
 async fn a_child_whose_projects_output_folder_cannot_be_read_is_not_launched() {
     let world = launched_across(Outputs {
@@ -4040,8 +4043,8 @@ async fn a_child_whose_projects_output_folder_cannot_be_read_is_not_launched() {
     );
 }
 
-// Step 8 U4: a hosted child's loadout records the agent it was launched for,
-// where its asks read it.
+/// Step 8 U4: a hosted child's loadout records the agent it was launched for,
+/// where its asks read it.
 #[tokio::test]
 async fn a_hosted_child_records_the_agent_its_launch_names() {
     let plans = ForAgent::default();
@@ -4097,9 +4100,9 @@ async fn observed(world: &World, tree: &library_tree::TreeName) {
         .unwrap();
 }
 
-// A hosted child's loadout covers the library trees it draws on as they stood
-// when it was planned: the home's and its own project's checkouts', never
-// another project's.
+/// A hosted child's loadout covers the library trees it draws on as they stood
+/// when it was planned: the home's and its own project's checkouts', never
+/// another project's.
 #[tokio::test]
 async fn a_hosted_childs_loadout_covers_the_home_and_its_projects_trees_only() {
     let mut world = World::new(Box::new(Plans));
@@ -4160,8 +4163,8 @@ impl ChildPlans for DevPlans {
     }
 }
 
-// With no agent handed, a hosted child's loadout names the agent its plan
-// settled.
+/// With no agent handed, a hosted child's loadout names the agent its plan
+/// settled.
 #[tokio::test]
 async fn a_hosted_child_with_no_handed_agent_records_its_plans() {
     let mut world = World::new(Box::new(DevPlans));
@@ -4210,9 +4213,9 @@ fn handed_to_child(world: &World) -> Vec<(String, ChildDelivery)> {
     world.engine.asked.lock().unwrap().sent.clone()
 }
 
-// Idle, a restart is carried out at once: the engine ended, in a round that
-// says it did something, its incarnation ended `restarted`, the next owed
-// for `restart` and started resuming `n1`.
+/// Idle, a restart is carried out at once: the engine ended, in a round that
+/// says it did something, its incarnation ended `restarted`, the next owed
+/// for `restart` and started resuming `n1`.
 #[tokio::test]
 async fn a_restart_asked_of_an_idle_child_is_carried_out_at_once() {
     let mut world = idle_bound_child().await;
@@ -4234,8 +4237,8 @@ async fn a_restart_asked_of_an_idle_child_is_carried_out_at_once() {
     assert_eq!(world.daemon.hosting(), 1);
 }
 
-// Active, it is PARKED: the turn in flight is never cut; the restart is
-// carried out at the turn's end.
+/// Active, it is PARKED: the turn in flight is never cut; the restart is
+/// carried out at the turn's end.
 #[tokio::test]
 async fn a_restart_asked_of_a_busy_child_waits_for_its_turn_to_end() {
     let mut world = hosting_from(&ForAgent::default()).await;
@@ -4263,9 +4266,9 @@ async fn a_restart_asked_of_a_busy_child_waits_for_its_turn_to_end() {
     assert_eq!(started[1].resume.as_deref(), Some("n1"));
 }
 
-// A destroy of a live session ends its run through the kernel (the reaper's
-// `RecordRunnerLost`) while its engine still runs: the daemon ends the engine
-// it hosts, once, and the incarnation is not ended twice.
+/// A destroy of a live session ends its run through the kernel (the reaper's
+/// `RecordRunnerLost`) while its engine still runs: the daemon ends the engine
+/// it hosts, once, and the incarnation is not ended twice.
 #[tokio::test]
 async fn a_hosted_child_whose_run_was_ended_under_it_has_its_engine_ended() {
     let mut world = idle_bound_child().await;
@@ -4279,7 +4282,7 @@ async fn a_hosted_child_whose_run_was_ended_under_it_has_its_engine_ended() {
     assert_eq!(world.engine.asked.lock().unwrap().ends, 1, "ended once");
 }
 
-// Asked twice, or replayed after it was carried out, it restarts once.
+/// Asked twice, or replayed after it was carried out, it restarts once.
 #[tokio::test]
 async fn a_request_asked_twice_or_replayed_restarts_once() {
     let mut world = idle_bound_child().await;
@@ -4302,8 +4305,8 @@ async fn a_request_asked_twice_or_replayed_restarts_once() {
     );
 }
 
-// The engine exiting with no turn end (a dropped hook, a crash) forces Idle:
-// the restart owed proceeds.
+/// The engine exiting with no turn end (a dropped hook, a crash) forces Idle:
+/// the restart owed proceeds.
 #[tokio::test]
 async fn an_engine_exit_without_a_turn_end_lets_a_parked_restart_proceed() {
     let mut world = hosting_from(&ForAgent::default()).await;
@@ -4323,7 +4326,7 @@ async fn an_engine_exit_without_a_turn_end_lets_a_parked_restart_proceed() {
     assert_eq!(started[1].resume.as_deref(), Some("n1"));
 }
 
-// A parked agent does not block another's launch.
+/// A parked agent does not block another's launch.
 #[tokio::test]
 async fn a_second_agents_launch_is_not_blocked_while_the_first_is_parked() {
     let mut world = hosting_from(&ForAgent::default()).await;
@@ -4341,8 +4344,8 @@ async fn a_second_agents_launch_is_not_blocked_while_the_first_is_parked() {
     );
 }
 
-// While parked: a steer still reaches the turn in flight; a wake waits
-// and starts the resumed session's first turn.
+/// While parked: a steer still reaches the turn in flight; a wake waits
+/// and starts the resumed session's first turn.
 #[tokio::test]
 async fn a_parked_child_takes_a_steer_and_holds_a_wake_for_the_resumed_session() {
     let mut world = hosting_from(&ForAgent::default()).await;
@@ -4404,8 +4407,8 @@ async fn a_parked_child_takes_a_steer_and_holds_a_wake_for_the_resumed_session()
     assert_eq!(queued, vec![vec!["i-1".to_string()]]);
 }
 
-// A daemon restarted mid-park (its folds start from 0, its hosting lost):
-// the restart owed is in the stream and is honoured exactly once.
+/// A daemon restarted mid-park (its folds start from 0, its hosting lost):
+/// the restart owed is in the stream and is honoured exactly once.
 #[tokio::test]
 async fn a_restart_owed_survives_the_daemon_and_is_honoured_once() {
     let mut world = killed_with_a_bound_child().await;
@@ -4434,8 +4437,8 @@ async fn a_restart_owed_survives_the_daemon_and_is_honoured_once() {
     assert_eq!(world.engine.started.lock().unwrap().len(), 2, "not again");
 }
 
-// The projector is the daemon's: it outlives the engine's exit, and a second
-// restart of the new incarnation is a second restart.
+/// The projector is the daemon's: it outlives the engine's exit, and a second
+/// restart of the new incarnation is a second restart.
 #[tokio::test]
 async fn a_restarted_child_can_be_restarted_again() {
     let mut world = idle_bound_child().await;
@@ -4467,9 +4470,9 @@ async fn a_restarted_child_can_be_restarted_again() {
     );
 }
 
-// A daemon handing over restarts nothing: it ends the idle child to hand it
-// over (`drained`), the restart still owed in its stream for the daemon that
-// re-hosts it, which resumes it for the cause `restart`.
+/// A daemon handing over restarts nothing: it ends the idle child to hand it
+/// over (`drained`), the restart still owed in its stream for the daemon that
+/// re-hosts it, which resumes it for the cause `restart`.
 #[tokio::test]
 async fn a_draining_daemon_hands_a_child_owed_a_restart_over_and_restarts_none() {
     let mut world = idle_bound_child().await;
@@ -4504,9 +4507,9 @@ async fn a_draining_daemon_hands_a_child_owed_a_restart_over_and_restarts_none()
 
 const PRIMARY: &str = "5f0c7a52-4444-5444-8444-000000000004";
 
-// Only an engine this daemon hosts is ended: a primary (its own terminal
-// session, run by its `ctxloom run` process) owed a restart is not, and no
-// child hosted here is ended in its stead.
+/// Only an engine this daemon hosts is ended: a primary (its own terminal
+/// session, run by its `ctxloom run` process) owed a restart is not, and no
+/// child hosted here is ended in its stead.
 #[tokio::test]
 async fn a_restart_owed_to_an_engine_this_daemon_does_not_host_ends_no_other() {
     let mut world = idle_bound_child().await;
@@ -4586,6 +4589,9 @@ async fn spec_of(world: &World, incarnation: u32) -> runs::LaunchSpec {
         .unwrap_or_else(|| panic!("run {incarnation} was enqueued with no launch spec"))
 }
 
+/// A hosted child's run enqueue records what its plan decided: model, context,
+/// git identity and its environment by name with each value sealed, never in
+/// the clear.
 #[tokio::test]
 async fn a_hosted_childs_enqueue_records_what_its_plan_decided() {
     let world = World::hosting().await;
@@ -4645,6 +4651,8 @@ impl ChildPlans for Remodelled {
     }
 }
 
+/// A re-host after a config edit records its own plan on the new incarnation's
+/// run, and the first incarnation's recorded plan is left as it launched.
 #[tokio::test]
 async fn a_rehost_after_a_config_edit_records_its_own_plan_and_leaves_the_first() {
     let mut world = killed_with_a_bound_child().await;
@@ -4766,9 +4774,9 @@ async fn distill_run(world: &World, answer: Option<&str>) -> Cover {
     cover
 }
 
-// Owner 2026-11-28: the loop writes a distill run once its answer is
-// recorded, and what it came to is recorded on the run's stream; a run with
-// no answer yet is not due, and one written is never written again.
+/// Owner 2026-11-28: the loop writes a distill run once its answer is
+/// recorded, and what it came to is recorded on the run's stream; a run with
+/// no answer yet is not due, and one written is never written again.
 #[tokio::test]
 async fn a_distill_runs_recorded_answer_is_written_once_and_its_outcome_recorded() {
     let mut world = World::new(Box::new(Plans));
@@ -4915,8 +4923,8 @@ impl crate::OneShotHost for Held {
     }
 }
 
-// What a daemon hosts is its children and its one-shots together: one of
-// each is two, and a one-shot let go leaves the child.
+/// What a daemon hosts is its children and its one-shots together: one of
+/// each is two, and a one-shot let go leaves the child.
 #[tokio::test]
 async fn a_daemon_hosts_its_children_and_its_one_shots_together() {
     let mut world = World::hosting().await;
@@ -5016,7 +5024,7 @@ async fn prompt_the_person(world: &World, prompt: &str) {
         .unwrap();
 }
 
-// A live untitled session with a prompt is owed a titler, hosted once.
+/// A live untitled session with a prompt is owed a titler, hosted once.
 #[tokio::test]
 async fn an_untitled_session_with_a_prompt_has_its_titler_hosted_once() {
     let mut t = titling(true).await;
@@ -5034,8 +5042,8 @@ async fn an_untitled_session_with_a_prompt_has_its_titler_hosted_once() {
     assert_eq!(t.asked.lock().unwrap().len(), 1, "asked once");
 }
 
-// No titler agent declared: nothing is hosted, and the session keeps its
-// literal title.
+/// No titler agent declared: nothing is hosted, and the session keeps its
+/// literal title.
 #[tokio::test]
 async fn a_project_that_declares_no_titler_hosts_none() {
     let mut t = titling(false).await;
@@ -5045,8 +5053,8 @@ async fn a_project_that_declares_no_titler_hosts_none() {
     assert!(t.hosted.lock().unwrap().is_empty());
 }
 
-// A session no launch recorded (a primary a person started) hands the titler
-// nothing: its environment is empty, never the daemon's own.
+/// A session no launch recorded (a primary a person started) hands the titler
+/// nothing: its environment is empty, never the daemon's own.
 #[tokio::test]
 async fn a_primary_sessions_titler_is_given_no_hand_off() {
     let mut t = titling(true).await;
@@ -5089,8 +5097,8 @@ async fn title_handed(world: &World) -> Vec<sessions::OneShotHanded> {
         .collect()
 }
 
-// D28 (owner ruling 2026-12-05): the launch is recorded before it is made,
-// once for the attempt, so a resend (a restart that replays) launches nothing.
+/// D28 (owner ruling 2026-12-05): the launch is recorded before it is made,
+/// once for the attempt, so a resend (a restart that replays) launches nothing.
 #[tokio::test]
 async fn a_titler_launch_is_recorded_handed_before_it_is_made_once() {
     let mut t = titling(true).await;
@@ -5108,8 +5116,8 @@ async fn a_titler_launch_is_recorded_handed_before_it_is_made_once() {
     assert_eq!(t.hosted.lock().unwrap().len(), 1, "launched once");
 }
 
-// A DUPLICATE launches nothing: the attempt was handed in a life this one
-// replays, and the board this daemon reads has not folded the record yet.
+/// A DUPLICATE launches nothing: the attempt was handed in a life this one
+/// replays, and the board this daemon reads has not folded the record yet.
 #[tokio::test]
 async fn a_titler_attempt_already_handed_launches_nothing() {
     let mut t = titling(true).await;
@@ -5193,9 +5201,9 @@ async fn lost_titler_run(world: &World, attempt: u32) {
         .unwrap();
 }
 
-// The daemon dies between a one-shot's answer and its record: the launch was
-// recorded, the answer was not. No second launch is made (it would be a second
-// paid LLM call); the lost run is a failed attempt, retried under the backoff.
+/// The daemon dies between a one-shot's answer and its record: the launch was
+/// recorded, the answer was not. No second launch is made (it would be a second
+/// paid LLM call); the lost run is a failed attempt, retried under the backoff.
 #[tokio::test]
 async fn a_titler_lost_between_its_answer_and_its_record_is_not_launched_again() {
     let mut t = titling(true).await;
@@ -5227,8 +5235,8 @@ async fn a_titler_lost_between_its_answer_and_its_record_is_not_launched_again()
     );
 }
 
-// The daemon died between the record and the launch: handed, and no run was
-// enqueued. A daemon at its start counts it a failed attempt.
+/// The daemon died between the record and the launch: handed, and no run was
+/// enqueued. A daemon at its start counts it a failed attempt.
 #[tokio::test]
 async fn a_titler_handed_and_never_enqueued_is_a_failed_attempt_at_the_next_start() {
     let mut t = titling(true).await;
@@ -5268,8 +5276,8 @@ async fn a_titler_handed_and_never_enqueued_is_a_failed_attempt_at_the_next_star
     );
 }
 
-// A launch the root refuses is recorded on the session as the failure its
-// kind says, once for the attempt, and nothing is hosted.
+/// A launch the root refuses is recorded on the session as the failure its
+/// kind says, once for the attempt, and nothing is hosted.
 #[tokio::test]
 async fn a_titler_launch_the_root_declines_is_recorded_as_a_failure_of_its_kind() {
     let mut t = titling_as(Reply::Declined {
@@ -5302,8 +5310,8 @@ async fn a_titler_launch_the_root_declines_is_recorded_as_a_failure_of_its_kind(
     );
 }
 
-// A needs-change failure waits for what it depended on to change: the same
-// inputs host nothing and record nothing; different ones host the next attempt.
+/// A needs-change failure waits for what it depended on to change: the same
+/// inputs host nothing and record nothing; different ones host the next attempt.
 #[tokio::test]
 async fn a_needs_change_failure_is_tried_again_only_when_its_inputs_change() {
     let mut t = titling_as(Reply::Declined {
@@ -5416,8 +5424,8 @@ async fn title_events(world: &World) -> Vec<sessions::TitleSet> {
         .collect()
 }
 
-// The answer is offered to its session, which records it as a generated
-// title once, and the run records it was dealt with.
+/// The answer is offered to its session, which records it as a generated
+/// title once, and the run records it was dealt with.
 #[tokio::test]
 async fn a_titlers_answer_becomes_the_sessions_generated_title_once() {
     let mut t = titling(true).await;
@@ -5446,8 +5454,8 @@ async fn a_titlers_answer_becomes_the_sessions_generated_title_once() {
     assert_eq!(title_events(&t.world).await.len(), 1, "once");
 }
 
-// An earlier rename wins: the session decides, and records nothing of the
-// suggestion.
+/// An earlier rename wins: the session decides, and records nothing of the
+/// suggestion.
 #[tokio::test]
 async fn a_suggested_title_loses_to_an_earlier_rename() {
     let mut t = titling(true).await;
@@ -5534,9 +5542,9 @@ async fn close_mid_turn(world: &mut World, requester: Option<SessionRef>) -> Vec
     ended(world, CHILD).await
 }
 
-// Owner 2026-12-02: an owner that closes its own child mid-turn is told
-// nothing of it: not the turn the close cut, not the run's end. Its run ends
-// `closed`.
+/// Owner 2026-12-02: an owner that closes its own child mid-turn is told
+/// nothing of it: not the turn the close cut, not the run's end. Its run ends
+/// `closed`.
 #[tokio::test]
 async fn a_child_its_owner_closed_mid_turn_tells_its_owner_nothing() {
     let mut world = hosting_from(&ForAgent::default()).await;
@@ -5546,8 +5554,8 @@ async fn a_child_its_owner_closed_mid_turn_tells_its_owner_nothing() {
     assert_eq!(owner_notices(&world).await, Vec::<String>::new());
 }
 
-// Owner 2026-12-02: a child the user closed mid-turn is told to its owner
-// once, as the run's end `closed`; the turn the close cut is no failure.
+/// Owner 2026-12-02: a child the user closed mid-turn is told to its owner
+/// once, as the run's end `closed`; the turn the close cut is no failure.
 #[tokio::test]
 async fn a_child_the_user_closed_mid_turn_is_told_to_its_owner_once() {
     let mut world = hosting_from(&ForAgent::default()).await;
@@ -5637,6 +5645,8 @@ async fn hosting_in(runtime: &str, contained: Option<Arc<dyn run_ports::RunnerLa
     world
 }
 
+/// A child whose session runs on a container runtime is started through the
+/// container launcher.
 #[tokio::test]
 async fn a_child_on_a_container_runtime_is_started_through_the_container_launcher() {
     let world = hosting_in("container-rootless", Some(Arc::new(Contains))).await;
@@ -5646,6 +5656,8 @@ async fn a_child_on_a_container_runtime_is_started_through_the_container_launche
     );
 }
 
+/// A child on the host runtime is started through the host launcher even when a
+/// container launcher is available.
 #[tokio::test]
 async fn a_child_on_the_host_is_started_through_the_host_launcher_whatever_is_contained() {
     let world = hosting_in("host", Some(Arc::new(Contains))).await;
@@ -5655,6 +5667,8 @@ async fn a_child_on_the_host_is_started_through_the_host_launcher_whatever_is_co
     );
 }
 
+/// A container-runtime child with no container launcher is not started at all,
+/// rather than falling back to the host.
 #[tokio::test]
 async fn a_child_on_a_container_runtime_is_never_started_on_the_host() {
     let world = hosting_in("container-rootless", None).await;
@@ -5662,10 +5676,10 @@ async fn a_child_on_a_container_runtime_is_never_started_on_the_host() {
     assert!(world.engine.started.lock().unwrap().is_empty());
 }
 
-// A message the first run queued and never fed is given back when that run
-// ends, and the next run of the same daemon process carries it: "was it
-// delivered" is the projection's answer, not a process-local note that
-// outlives the run.
+/// A message the first run queued and never fed is given back when that run
+/// ends, and the next run of the same daemon process carries it: "was it
+/// delivered" is the projection's answer, not a process-local note that
+/// outlives the run.
 #[tokio::test]
 async fn a_message_given_back_by_an_ended_run_is_queued_again_to_the_next_run() {
     let mut world = idle_bound_child().await;
@@ -5693,9 +5707,9 @@ async fn a_message_given_back_by_an_ended_run_is_queued_again_to_the_next_run() 
     assert_eq!(queued, vec![ids(&["m1", "w2"])]);
 }
 
-// A message the engine only HELD behind a turn in flight is not fed: when the
-// engine exits with it still held, it is given back to the next run, never
-// recorded fed and lost.
+/// A message the engine only HELD behind a turn in flight is not fed: when the
+/// engine exits with it still held, it is given back to the next run, never
+/// recorded fed and lost.
 #[tokio::test]
 async fn a_message_held_by_an_engine_that_exits_is_queued_again_to_the_next_run() {
     let mut world = idle_bound_child().await;
@@ -5821,9 +5835,9 @@ async fn launch_migrations_applied(world: &World) -> usize {
     events(&world.edge, &cover).await.len()
 }
 
-// R9: the first start of a daemon over a store recorded the old way records
-// each child's launch on its OWN stream, from the legacy record its owner
-// holds: the same inputs, launched by its owner.
+/// R9: the first start of a daemon over a store recorded the old way records
+/// each child's launch on its OWN stream, from the legacy record its owner
+/// holds: the same inputs, launched by its owner.
 #[tokio::test]
 async fn the_migration_records_a_legacy_childs_launch_on_its_own_stream() {
     let mut world = legacy_store().await;
@@ -5841,8 +5855,8 @@ async fn the_migration_records_a_legacy_childs_launch_on_its_own_stream() {
     assert_eq!(launch_migrations_applied(&world).await, 1, "the marker");
 }
 
-// R9: the migration run twice records once: a second start finds the marker,
-// and the keyed fact answers a resend DUPLICATE besides.
+/// R9: the migration run twice records once: a second start finds the marker,
+/// and the keyed fact answers a resend DUPLICATE besides.
 #[tokio::test]
 async fn the_migration_run_twice_records_once() {
     let mut world = legacy_store().await;
@@ -5853,8 +5867,8 @@ async fn the_migration_run_twice_records_once() {
     assert_eq!(launch_migrations_applied(&world).await, 1);
 }
 
-// R9: a child that already holds its own launch is left alone, so a store
-// that is part new, part old migrates only the old part.
+/// R9: a child that already holds its own launch is left alone, so a store
+/// that is part new, part old migrates only the old part.
 #[tokio::test]
 async fn the_migration_leaves_a_child_with_its_own_launch_alone() {
     let mut world = legacy_store().await;
@@ -5874,8 +5888,8 @@ async fn the_migration_leaves_a_child_with_its_own_launch_alone() {
     assert_eq!(launches[0].agent, "recorded-by-the-hand-off");
 }
 
-// R9: a launch whose child was never minted and is held no more (the launch
-// failed) leaves no record on a stream that never was a session.
+/// R9: a launch whose child was never minted and is held no more (the launch
+/// failed) leaves no record on a stream that never was a session.
 #[tokio::test]
 async fn the_migration_records_nothing_for_a_launch_that_failed() {
     let mut world = World::new(Box::new(Plans));
@@ -5897,8 +5911,8 @@ async fn the_migration_records_nothing_for_a_launch_that_failed() {
     assert!(own_launches(&world, CHILD).await.is_empty());
 }
 
-// R9: two concurrent launches at the limit admit exactly one: the owner's
-// own stream is the arbiter, whichever the scheduler runs first.
+/// R9: two concurrent launches at the limit admit exactly one: the owner's
+/// own stream is the arbiter, whichever the scheduler runs first.
 #[tokio::test]
 async fn two_concurrent_launches_at_the_limit_admit_exactly_one() {
     let world = World::new(Box::new(Plans));
@@ -5941,9 +5955,9 @@ async fn two_concurrent_launches_at_the_limit_admit_exactly_one() {
     assert_eq!(admitted, 1);
 }
 
-// R9: what a hosted child's engine denies it is what its LAUNCH's grant says:
-// a child launched with a grant denying nothing is given its agent's document
-// as the engine has it, not the denials every child used to get.
+/// R9: what a hosted child's engine denies it is what its LAUNCH's grant says:
+/// a child launched with a grant denying nothing is given its agent's document
+/// as the engine has it, not the denials every child used to get.
 #[tokio::test]
 async fn a_hosted_child_is_denied_what_its_grant_denies() {
     let mut world = World::new(Box::new(Permitted));
@@ -5963,8 +5977,8 @@ async fn a_hosted_child_is_denied_what_its_grant_denies() {
     );
 }
 
-// R9: a child whose launch recorded no grant (a store recorded the old way)
-// is granted what an owned child always was.
+/// R9: a child whose launch recorded no grant (a store recorded the old way)
+/// is granted what an owned child always was.
 #[tokio::test]
 async fn a_hosted_child_whose_launch_names_no_grant_is_denied_as_an_owned_child_is() {
     let mut world = World::new(Box::new(Permitted));
@@ -5984,8 +5998,8 @@ async fn a_hosted_child_whose_launch_names_no_grant_is_denied_as_an_owned_child_
     );
 }
 
-// R9: a child not yet minted has its environment opened with the key of the
-// project ITS admission names, never another child's of the same owner.
+/// R9: a child not yet minted has its environment opened with the key of the
+/// project ITS admission names, never another child's of the same owner.
 #[tokio::test]
 async fn an_unminted_childs_inputs_are_opened_for_the_project_its_own_admission_names() {
     let mut world = World::new(Box::new(Plans));

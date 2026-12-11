@@ -244,6 +244,9 @@ fn exited(code: i32) -> Seen {
     }
 }
 
+/// A terminal launch is recorded with the session lock path and project id, not
+/// spawned; the run's start is the pid the frontend reports once it does,
+/// polled for at the recheck pace.
 #[test]
 fn test_the_launch_is_handed_over_with_the_session_lock_and_its_start_is_the_frontend_s_pid() {
     let told = told();
@@ -273,6 +276,8 @@ fn test_the_launch_is_handed_over_with_the_session_lock_and_its_start_is_the_fro
     );
 }
 
+/// A launch the frontend reports as failed to start comes back as that failure,
+/// keeping its deterministic flag and detail.
 #[test]
 fn test_a_launch_the_frontend_never_started_is_its_failure() {
     let reports = Script::of(vec![Seen {
@@ -288,6 +293,8 @@ fn test_a_launch_the_frontend_never_started_is_its_failure() {
     assert_eq!(failure.detail, "no such program");
 }
 
+/// A frontend that never reports its start is given up on after the start
+/// bound, as a non-deterministic failure naming the time waited.
 #[test]
 fn test_a_frontend_that_never_reports_its_start_is_given_up_after_the_bound() {
     let reports = Script::of(vec![Seen::default()]);
@@ -299,6 +306,7 @@ fn test_a_frontend_that_never_reports_its_start_is_given_up_after_the_bound() {
     assert!(clock.elapsed() < START_WITHIN + super::RECHECK * 2);
 }
 
+/// The run's exit status is the one the frontend reported, code and signal.
 #[test]
 fn test_the_exit_is_the_frontend_s_report() {
     let reports = Script::of(vec![started(7), started(7), exited(3)]);
@@ -309,9 +317,9 @@ fn test_the_exit_is_the_frontend_s_report() {
     assert_eq!(output.exit.signal, None);
 }
 
-// An idle frontend waits on the store's commit: the pause is only the bound
-// of the wait, never a poll, and each read is armed before it is made so a
-// commit between the read and the wait is not missed.
+/// An idle frontend waits on the store's commit: the pause is only the bound
+/// of the wait, never a poll, and each read is armed before it is made so a
+/// commit between the read and the wait is not missed.
 #[test]
 fn test_a_waiting_frontend_arms_before_each_read_and_waits_long() {
     let reports = Script::of(vec![started(7), started(7), started(7), exited(3)]);
@@ -328,6 +336,8 @@ fn test_a_waiting_frontend_arms_before_each_read_and_waits_long() {
     assert_eq!(*clock.armed.lock().unwrap() - armed_before_finish, 3);
 }
 
+/// A session closed while its frontend runs records one stop on the run's
+/// stream, however many reads still see it closed.
 #[test]
 fn test_the_session_closed_tells_the_frontend_to_stop_once() {
     let record = Arc::new(Recording::default());
@@ -356,6 +366,8 @@ fn test_the_session_closed_tells_the_frontend_to_stop_once() {
     );
 }
 
+/// The frontend launcher refuses a child launch and any turn or terminal
+/// launch, and only answers program lookups.
 #[test]
 fn test_a_turn_or_a_child_is_not_this_launcher_s() {
     let (frontended, _) = frontended(told(), Script::of(Vec::new()));
@@ -391,6 +403,8 @@ fn last_told(host: &Host) -> Told {
     host.told.lock().unwrap().last().cloned().unwrap()
 }
 
+/// Creating a terminal session answers its prepared run and launch, and a stop
+/// told through it is recorded on that run.
 #[test]
 fn test_create_answers_the_prepared_launch_and_a_stop_is_recorded_on_the_run() {
     let (host, terminals, record) = host(vec![Some("run-1")]);
@@ -411,6 +425,7 @@ fn test_create_answers_the_prepared_launch_and_a_stop_is_recorded_on_the_run() {
     );
 }
 
+/// Telling a stop twice records it once.
 #[test]
 fn test_a_stop_told_twice_is_one_stop() {
     let (host, terminals, record) = host(vec![Some("run-1")]);
@@ -421,6 +436,8 @@ fn test_a_stop_told_twice_is_one_stop() {
     assert_eq!(record.stops.lock().unwrap().len(), 1);
 }
 
+/// A session that ended before its launch was ready answers its create call
+/// with its end event alone.
 #[test]
 fn test_a_session_that_ended_before_its_launch_answers_its_end_and_records_nothing() {
     let (_, terminals, record) = host(vec![None]);
@@ -435,9 +452,9 @@ fn test_a_session_that_ended_before_its_launch_answers_its_end_and_records_nothi
     let _ = record;
 }
 
-// What the daemon says after its frontend's exit is the run's own fact, once:
-// the checkout it could not take and the workspace it could not have, and
-// nothing it said before the terminal started.
+/// What the daemon says after its frontend's exit is the run's own fact, once:
+/// the checkout it could not take and the workspace it could not have, and
+/// nothing it said before the terminal started.
 #[test]
 fn test_what_a_session_says_after_its_exit_is_recorded_on_its_run() {
     use library_application::Notice;

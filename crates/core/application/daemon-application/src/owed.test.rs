@@ -26,8 +26,8 @@ fn loadout() -> SessionLoadout {
     }
 }
 
-// A library event's change: an observation's paths (a rename's both), a
-// step's; another event changes nothing.
+/// A library event's change: an observation's paths (a rename's both), a
+/// step's; another event changes nothing.
 #[test]
 fn an_event_s_change_names_its_paths() {
     let observed = library_tree::LibraryEvent::TreeObserved(library_tree::TreeObserved {
@@ -222,9 +222,9 @@ async fn tree_cause(edge: &TestEdge) -> String {
         .unwrap_or_default()
 }
 
-// The handler tells each live session a change touches; the SESSION records
-// what it is owed, once, though a daemon after it replays everything (every
-// fact is keyed, so a repeat is a DUPLICATE).
+/// The handler tells each live session a change touches; the SESSION records
+/// what it is owed, once, though a daemon after it replays everything (every
+/// fact is keyed, so a repeat is a DUPLICATE).
 #[tokio::test]
 async fn a_change_is_recorded_owed_once_on_the_session_it_touches() {
     let edge = Arc::new(TestEdge::new());
@@ -258,8 +258,8 @@ async fn a_change_is_recorded_owed_once_on_the_session_it_touches() {
     assert_eq!(owed(&edge).await, first);
 }
 
-// A session on another tree, one that is ended and one with no loadout are
-// told nothing it records.
+/// A session on another tree, one that is ended and one with no loadout are
+/// told nothing it records.
 #[tokio::test]
 async fn a_change_on_a_tree_a_session_does_not_draw_on_owes_it_nothing() {
     let edge = Arc::new(TestEdge::new());
@@ -271,8 +271,8 @@ async fn a_change_on_a_tree_a_session_does_not_draw_on_owes_it_nothing() {
     assert!(owed(&edge).await.is_empty());
 }
 
-// A change the session's context covers is owed nothing: the session
-// decides it on the positions its own events hold.
+/// A change the session's context covers is owed nothing: the session
+/// decides it on the positions its own events hold.
 #[tokio::test]
 async fn a_change_the_context_covers_is_not_owed() {
     let edge = Arc::new(TestEdge::new());
@@ -284,9 +284,9 @@ async fn a_change_the_context_covers_is_not_owed() {
     assert!(owed(&edge).await.is_empty(), "{:?}", owed(&edge).await);
 }
 
-// A change recorded between a session's plan and its loadout (past the
-// positions the plan was assembled at) is owed at the loadout, whichever of
-// the two the handler meets first.
+/// A change recorded between a session's plan and its loadout (past the
+/// positions the plan was assembled at) is owed at the loadout, whichever of
+/// the two the handler meets first.
 #[tokio::test]
 async fn a_change_between_the_plan_and_the_loadout_is_owed_at_the_loadout() {
     for library_first in [true, false] {

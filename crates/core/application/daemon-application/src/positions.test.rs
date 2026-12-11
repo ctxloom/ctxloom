@@ -49,8 +49,8 @@ async fn last_cause(edge: &TestEdge) -> String {
         .unwrap_or_default()
 }
 
-// A loadout's positions: each wanted tree at its latest sequence that
-// changed a path; a tree not wanted is left out.
+/// A loadout's positions: each wanted tree at its latest sequence that
+/// changed a path; a tree not wanted is left out.
 #[tokio::test]
 async fn a_tree_s_position_is_its_latest_change() {
     let edge = Arc::new(TestEdge::new());

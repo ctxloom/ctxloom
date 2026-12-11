@@ -224,10 +224,10 @@ fn causes(ends: &[RunEvent]) -> Vec<runs::EndCause> {
         .collect()
 }
 
-// (1) A daemon killed under a live TUI: the next daemon's start finds the
-// run's lease a live frontend's, ends nothing and adopts the run; the
-// frontend's exit report then ends the incarnation `runner-exit` and lets the
-// checkout go WIP-safe, as the first daemon would have.
+/// (1) A daemon killed under a live TUI: the next daemon's start finds the
+/// run's lease a live frontend's, ends nothing and adopts the run; the
+/// frontend's exit report then ends the incarnation `runner-exit` and lets the
+/// checkout go WIP-safe, as the first daemon would have.
 #[tokio::test]
 async fn test_a_new_daemon_adopts_a_live_tuis_run_and_its_exit_ends_the_incarnation_and_the_checkout(
 ) {
@@ -261,8 +261,8 @@ async fn test_a_new_daemon_adopts_a_live_tuis_run_and_its_exit_ends_the_incarnat
     assert!(said.contains("adopted"), "{said}");
 }
 
-// The adopted run's lease is judged from the new daemon's first sight of it,
-// and the start records nothing for it: a grace is in memory, not an event.
+/// The adopted run's lease is judged from the new daemon's first sight of it,
+/// and the start records nothing for it: a grace is in memory, not an event.
 #[tokio::test]
 async fn test_a_new_daemon_adopts_a_runs_lease_and_records_nothing() {
     let rig = Rig::new();
@@ -276,11 +276,11 @@ async fn test_a_new_daemon_adopts_a_runs_lease_and_records_nothing() {
     assert_eq!(events(&rig.edge, &rig.run()).await.len(), before);
 }
 
-// U5's start-report race, forced: the daemon is killed between the
-// frontend's plan request and its start report. The frontend took the run's
-// lease BEFORE it asked, so the next daemon's start reads it a frontend's:
-// the run is not orphaned but adopted, and once the frontend reports its
-// start and its exit the incarnation ends `runner-exit`.
+/// U5's start-report race, forced: the daemon is killed between the
+/// frontend's plan request and its start report. The frontend took the run's
+/// lease BEFORE it asked, so the next daemon's start reads it a frontend's:
+/// the run is not orphaned but adopted, and once the frontend reports its
+/// start and its exit the incarnation ends `runner-exit`.
 #[tokio::test]
 async fn test_a_daemon_started_between_the_plan_and_the_start_report_reads_the_frontend_alive() {
     let rig = Rig::new();
@@ -309,11 +309,11 @@ async fn test_a_daemon_started_between_the_plan_and_the_start_report_reads_the_f
     assert_eq!(rig.removed(), [format!("/work {CHECKOUT}")]);
 }
 
-// A frontend gone without reporting stops renewing its lease; the
-// scheduler's alarm ends the run (runner loss, the TUI having started), and
-// what follows is the daemon's follow-up of every lapsed run: the adoption
-// lets the run go, and the incarnation ends `orphaned` with the checkout
-// let go.
+/// A frontend gone without reporting stops renewing its lease; the
+/// scheduler's alarm ends the run (runner loss, the TUI having started), and
+/// what follows is the daemon's follow-up of every lapsed run: the adoption
+/// lets the run go, and the incarnation ends `orphaned` with the checkout
+/// let go.
 #[tokio::test]
 async fn test_an_adopted_frontend_that_stops_renewing_has_its_run_ended_by_the_lapse() {
     let rig = Rig::new();
@@ -343,9 +343,9 @@ async fn test_an_adopted_frontend_that_stops_renewing_has_its_run_ended_by_the_l
     assert_eq!(causes(&rig.run_ends().await), [runs::EndCause::RunnerLoss]);
 }
 
-// A frontend that died before its start (its lease lapsing, no start
-// recorded) leaves its run orphaned, its incarnation `orphaned`, and nothing
-// to release: it never had a checkout.
+/// A frontend that died before its start (its lease lapsing, no start
+/// recorded) leaves its run orphaned, its incarnation `orphaned`, and nothing
+/// to release: it never had a checkout.
 #[tokio::test]
 async fn test_an_adopted_run_whose_frontend_died_before_its_start_is_orphaned() {
     let rig = Rig::new();
@@ -372,8 +372,8 @@ async fn test_an_adopted_run_whose_frontend_died_before_its_start_is_orphaned() 
     assert!(rig.removed().is_empty(), "it never had a checkout");
 }
 
-// The idle count never takes an adopted run: its end path is the adoption's,
-// and counting runs judges none.
+/// The idle count never takes an adopted run: its end path is the adoption's,
+/// and counting runs judges none.
 #[tokio::test]
 async fn test_the_idle_count_leaves_an_adopted_run_to_its_end_path() {
     let rig = Rig::new();
@@ -387,8 +387,8 @@ async fn test_the_idle_count_leaves_an_adopted_run_to_its_end_path() {
     assert!(rig.run_ends().await.is_empty(), "not swept as lost");
 }
 
-// A run its daemon held the lease of (the daemon that prepared it, killed
-// before its frontend took over) has no live holder: the start loses it.
+/// A run its daemon held the lease of (the daemon that prepared it, killed
+/// before its frontend took over) has no live holder: the start loses it.
 #[tokio::test]
 async fn test_a_run_the_killed_daemon_held_is_lost_at_the_start_not_adopted() {
     let rig = Rig::new();
@@ -407,7 +407,7 @@ async fn test_a_run_the_killed_daemon_held_is_lost_at_the_start_not_adopted() {
     );
 }
 
-// Adoption is the start's: a start tried again adopts nothing twice.
+/// Adoption is the start's: a start tried again adopts nothing twice.
 #[tokio::test]
 async fn a_start_tried_again_adopts_a_run_once() {
     let rig = Rig::new();
@@ -502,12 +502,12 @@ async fn exit_codes(rig: &Rig) -> Vec<Option<i32>> {
         .collect()
 }
 
-// OD-59 (2), owner 2026-11-16 ("ALLOW the check"): a TUI frontend that
-// exited while no daemon served left its exit report in its session's hold,
-// and its frontend's lease still its own. The next daemon's start delivers that session's hold
-// BEFORE its sweep judges the run, so the run ends as the report says (its
-// exit code, `runner-exit`, through the adoption's end path: the incarnation
-// ended and the checkout let go), never `runner-lost`.
+/// OD-59 (2), owner 2026-11-16 ("ALLOW the check"): a TUI frontend that
+/// exited while no daemon served left its exit report in its session's hold,
+/// and its frontend's lease still its own. The next daemon's start delivers that session's hold
+/// BEFORE its sweep judges the run, so the run ends as the report says (its
+/// exit code, `runner-exit`, through the adoption's end path: the incarnation
+/// ended and the checkout let go), never `runner-lost`.
 #[tokio::test]
 async fn the_start_delivers_a_held_exit_report_before_it_judges_the_run() {
     let rig = Rig::new();
@@ -545,10 +545,10 @@ async fn the_start_delivers_a_held_exit_report_before_it_judges_the_run() {
     assert!(!said.contains("runner-lost"), "{said}");
 }
 
-// A hold the start cannot deliver whole (a record of a newer ctxloom, one
-// that does not read, one set aside) leaves a run no frontend holds the
-// lease of to the sweep: `runner-lost`, and the log says why the hold did
-// not save it.
+/// A hold the start cannot deliver whole (a record of a newer ctxloom, one
+/// that does not read, one set aside) leaves a run no frontend holds the
+/// lease of to the sweep: `runner-lost`, and the log says why the hold did
+/// not save it.
 #[tokio::test]
 async fn a_hold_the_start_cannot_deliver_leaves_the_run_lost_and_says_so() {
     let rig = Rig::new();
@@ -588,8 +588,8 @@ async fn a_hold_the_start_cannot_deliver_leaves_the_run_lost_and_says_so() {
     );
 }
 
-// The start reads no hold of a session whose run it does not judge, and a
-// hold that held nothing says nothing.
+/// The start reads no hold of a session whose run it does not judge, and a
+/// hold that held nothing says nothing.
 #[tokio::test]
 async fn the_start_asks_only_the_judged_runs_holds_and_an_empty_one_says_nothing() {
     let rig = Rig::new();
@@ -671,6 +671,9 @@ async fn both_reports_held(left: Option<&str>) -> (Rig, Daemon<TestEdge>) {
     (rig, daemon)
 }
 
+/// An adopted run whose start and exit reports were both held is ended `runner-
+/// exit` and its checkout released in the session's own project directory, with
+/// the release logged.
 #[tokio::test]
 async fn an_adopted_owed_run_whose_reports_were_both_held_releases_its_checkout_in_its_project() {
     let (rig, daemon) = both_reports_held(None).await;
@@ -683,6 +686,8 @@ async fn an_adopted_owed_run_whose_reports_were_both_held_releases_its_checkout_
     );
 }
 
+/// A checkout still holding work is asked to go but never forced, and the log
+/// says why it was left.
 #[tokio::test]
 async fn an_adopted_owed_run_whose_reports_were_both_held_leaves_a_checkout_holding_work_and_says_so(
 ) {
@@ -715,10 +720,10 @@ fn swept_at(workspace: &str, project_dir: &str) -> run_launcher::Swept {
     }
 }
 
-// OD-19: a lost run's checkout is let go only when it is a checkout of
-// ctxloom's own, in its checkouts' trees, for a project that is known: never
-// a checkouts directory itself, anything outside them, or a run with no
-// project.
+/// OD-19: a lost run's checkout is let go only when it is a checkout of
+/// ctxloom's own, in its checkouts' trees, for a project that is known: never
+/// a checkouts directory itself, anything outside them, or a run with no
+/// project.
 #[test]
 fn test_only_a_checkout_under_the_worktrees_for_a_known_project_is_released() {
     let rig = Rig::new();
@@ -760,9 +765,9 @@ fn test_only_a_checkout_under_the_worktrees_for_a_known_project_is_released() {
     );
 }
 
-// The start's flush of a judged run's hold says what it did not deliver, as
-// the log will say it if the run is later ended: only what is not whole, and
-// only the parts that are so (no "0 set aside").
+/// The start's flush of a judged run's hold says what it did not deliver, as
+/// the log will say it if the run is later ended: only what is not whole, and
+/// only the parts that are so (no "0 set aside").
 #[tokio::test]
 async fn test_a_graced_runs_hold_is_remembered_unflushed_only_when_not_whole_and_says_what_is_left()
 {

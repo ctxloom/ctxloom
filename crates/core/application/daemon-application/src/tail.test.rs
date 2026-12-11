@@ -1,7 +1,6 @@
-//! A watch follows its stream from a position (pattern 2, P4). Each test
-//! fails today: [`RunTail`] is a skeleton that reports nothing, and the
-//! one-shot table's `Watch` (the row it replaces) blocks a thread per
-//! watcher on a `Condvar`.
+//! A watch follows its stream from a position (pattern 2, P4): it reports a
+//! run's events in order, resumes from a position, and parks no blocking
+//! thread per watcher.
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -130,6 +129,8 @@ fn is_end(logged: &Logged) -> bool {
     matches!(logged.event.event, Some(v1::run_event::Event::End(_)))
 }
 
+/// A watch reports every event of its stream in sequence order and ends after
+/// the end event.
 #[tokio::test]
 async fn test_a_watch_reports_its_streams_events_in_order_and_ends_at_the_end() {
     let stream = Arc::new(Stream::default());
@@ -144,6 +145,8 @@ async fn test_a_watch_reports_its_streams_events_in_order_and_ends_at_the_end() 
     assert_eq!(sequences, vec![0, 1, 2]);
 }
 
+/// A client that heard two events resumes at its position and hears the rest,
+/// none twice and none lost.
 #[tokio::test]
 async fn test_a_watch_resumed_at_its_position_reports_what_follows_once() {
     // Row removed: one_shot.rs `table`/`ended` (a watch a restart cannot
@@ -168,6 +171,8 @@ async fn test_a_watch_resumed_at_its_position_reports_what_follows_once() {
     assert_eq!(heard, vec![2, 3]);
 }
 
+/// A run the daemon never hosted, or has forgotten, is still watched: the
+/// stream is the record, so an ended run replays from it alone.
 #[tokio::test]
 async fn test_a_watch_of_an_ended_run_is_served_from_its_stream_alone() {
     // Row removed: one_shot.rs `table` (and `ENDED_KEPT`): the stream is the
@@ -185,6 +190,8 @@ async fn test_a_watch_of_an_ended_run_is_served_from_its_stream_alone() {
     assert!(tail.next().await.unwrap().is_none());
 }
 
+/// A watch with nothing to report waits as a task and hears an event appended
+/// later.
 #[tokio::test]
 async fn test_a_watch_waits_for_an_event_without_a_thread_and_hears_it() {
     // Row removed: one_shot.rs `changed: Condvar` (a wake channel).
@@ -200,6 +207,9 @@ async fn test_a_watch_waits_for_an_event_without_a_thread_and_hears_it() {
     assert_eq!(heard.map(|l| l.sequence), Some(0));
 }
 
+/// Two hundred and fifty-six watches all hear one event on a runtime with a
+/// single blocking thread, so a watch is a task and never parks a blocking
+/// thread.
 #[test]
 fn test_many_concurrent_watches_hold_no_blocking_thread() {
     // Rows removed: the blocking-pool pump per watch (`spawn_blocking` in
@@ -239,6 +249,8 @@ fn stop(stream: &Stream, reason: &str) {
     }));
 }
 
+/// A run's host learns of a stop from the stop recorded on the run's own
+/// stream, so the stop of a run another daemon hosted still reaches it.
 #[tokio::test]
 async fn test_a_stop_is_followed_from_the_run_stream_when_it_is_recorded() {
     // Row removed: one_shot.rs `table` as a table of stop handles (D4): the
@@ -262,6 +274,7 @@ async fn test_a_stop_is_followed_from_the_run_stream_when_it_is_recorded() {
     assert_eq!(reason.as_deref(), Some("SIGTERM"));
 }
 
+/// A stop follower that starts after the stop was recorded finds it at once.
 #[tokio::test]
 async fn test_a_stop_already_recorded_is_found_by_a_follower_that_starts_late() {
     let stream = Arc::new(Stream::default());
@@ -273,6 +286,8 @@ async fn test_a_stop_already_recorded_is_found_by_a_follower_that_starts_late() 
     assert_eq!(reason.as_deref(), Some("SIGINT"));
 }
 
+/// A stop follower of a run that ended with no stop returns none rather than
+/// waiting past the end.
 #[tokio::test]
 async fn test_a_stop_follower_of_a_run_that_ended_unstopped_ends_with_none() {
     // A run that ended with no stop leaves its follower nothing to wait for.
@@ -291,9 +306,9 @@ async fn test_a_stop_follower_of_a_run_that_ended_unstopped_ends_with_none() {
     assert_eq!(reason, None);
 }
 
-// Pages are discrete (owner 2026-11-27): a page's events are one unit, so a
-// watch's position moves past a page only once all of it was reported, and a
-// resume right after a page with several events repeats none and loses none.
+/// Pages are discrete (owner 2026-11-27): a page's events are one unit, so a
+/// watch's position moves past a page only once all of it was reported, and a
+/// resume right after a page with several events repeats none and loses none.
 #[tokio::test]
 async fn test_a_resume_right_after_a_page_of_several_events_repeats_none_and_skips_none() {
     let stream = Arc::new(Stream::default());
@@ -334,8 +349,8 @@ async fn test_a_resume_right_after_a_page_of_several_events_repeats_none_and_ski
     assert!(after.next().await.unwrap().is_none());
 }
 
-// A follower reads when its stream grew, once, and while it idles reads
-// nothing: every read it makes is after a growth it was woken by.
+/// A follower reads when its stream grew, once, and while it idles reads
+/// nothing: every read it makes is after a growth it was woken by.
 #[tokio::test]
 async fn test_a_watch_reads_once_per_growth_and_never_while_idle() {
     let stream = Arc::new(Stream::default());
@@ -356,6 +371,8 @@ async fn test_a_watch_reads_once_per_growth_and_never_while_idle() {
     assert_eq!(stream.reads.load(Ordering::SeqCst), before + 1);
 }
 
+/// A stop follower reads its stream once per growth and not at all while idle,
+/// so waiting costs no polling.
 #[tokio::test]
 async fn test_a_stop_follower_reads_once_per_growth_and_never_while_idle() {
     let stream = Arc::new(Stream::default());
@@ -384,6 +401,8 @@ async fn test_a_stop_follower_reads_once_per_growth_and_never_while_idle() {
     assert_eq!(reason.as_deref(), Some("SIGTERM"));
 }
 
+/// An unreadable stream is an error for both a watch and a stop follower, not
+/// an empty stream.
 #[tokio::test]
 async fn test_a_stream_that_cannot_be_read_is_an_error_for_a_watch_and_a_stop_follower() {
     let stream = Arc::new(Stream::default());
@@ -396,6 +415,8 @@ async fn test_a_stream_that_cannot_be_read_is_an_error_for_a_watch_and_a_stop_fo
         .is_err());
 }
 
+/// A growth wait that fails ends the watch with an error instead of leaving it
+/// waiting forever.
 #[tokio::test]
 async fn test_a_wait_that_fails_is_an_error_not_a_wait_forever() {
     let stream = Arc::new(Stream::default());
@@ -428,8 +449,8 @@ fn quick(pauses: &Arc<AtomicUsize>) -> Retry {
     )
 }
 
-// A store that fails fewer times in a row than the follower tries is no
-// reason to stop the run: the follower goes on following.
+/// A store that fails fewer times in a row than the follower tries is no
+/// reason to stop the run: the follower goes on following.
 #[tokio::test]
 async fn test_a_store_that_fails_fewer_times_than_the_tries_keeps_the_run_going() {
     let stream = Arc::new(Stream::default());
@@ -454,8 +475,8 @@ async fn test_a_store_that_fails_fewer_times_than_the_tries_keeps_the_run_going(
     assert_eq!(reason.as_deref(), Some("SIGTERM"));
 }
 
-// Failures that are not in a row do not add up: a follower that lives long
-// meets a transient error now and then.
+/// Failures that are not in a row do not add up: a follower that lives long
+/// meets a transient error now and then.
 #[tokio::test]
 async fn test_failures_that_are_not_in_a_row_do_not_add_up() {
     let stream = Arc::new(Stream::default());
@@ -477,8 +498,8 @@ async fn test_failures_that_are_not_in_a_row_do_not_add_up() {
     following.abort();
 }
 
-// A store that keeps failing is an error after the follower's tries, which
-// the host answers by stopping the run.
+/// A store that keeps failing is an error after the follower's tries, which
+/// the host answers by stopping the run.
 #[tokio::test]
 async fn test_a_store_that_keeps_failing_is_an_error_after_its_tries() {
     let stream = Arc::new(Stream::default());

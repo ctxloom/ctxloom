@@ -153,10 +153,10 @@ fn monorepo() -> (Project, Engine, PathBuf, PathBuf) {
     (project, engine, app, lib)
 }
 
-// Ruling 1: from a subfolder with a `.ctxloom` of its own, a run mints and
-// records there, and a session listing and a library json read from it name
-// that subfolder's project; from a subfolder with none, all three name the
-// top's.
+/// Ruling 1: from a subfolder with a `.ctxloom` of its own, a run mints and
+/// records there, and a session listing and a library json read from it name
+/// that subfolder's project; from a subfolder with none, all three name the
+/// top's.
 #[test]
 fn test_runs_sessions_and_library_reads_name_the_nearest_ctxloom_project() {
     if !files::runs_scripts() {
@@ -200,8 +200,8 @@ fn test_runs_sessions_and_library_reads_name_the_nearest_ctxloom_project() {
     assert_eq!(sessions_name(&project, &app, &env), [app_project]);
 }
 
-// Ruling 1: `CTXLOOM_ROOT` still overrides, for the run, the sessions and the
-// library reads alike, from a subfolder that has a `.ctxloom` of its own.
+/// Ruling 1: `CTXLOOM_ROOT` still overrides, for the run, the sessions and the
+/// library reads alike, from a subfolder that has a `.ctxloom` of its own.
 #[test]
 fn test_ctxloom_root_overrides_the_nearest_ctxloom_for_all_three() {
     if !files::runs_scripts() {
@@ -223,11 +223,11 @@ fn test_ctxloom_root_overrides_the_nearest_ctxloom_for_all_three() {
     assert_eq!(sessions_name(&project, &app, &env), [named]);
 }
 
-// Ruling 2 (owner, 2026-11-14): a fresh project's json read that names it
-// mints its id at the ROOT, from a subfolder too, and nowhere else; a
-// session listing there names no project and writes nothing (nothing is
-// recorded in a project with no id, so it lists none: session.feature's "A
-// fresh project has recorded nothing"). A later run is of the same project.
+/// Ruling 2 (owner, 2026-11-14): a fresh project's json read that names it
+/// mints its id at the ROOT, from a subfolder too, and nowhere else; a
+/// session listing there names no project and writes nothing (nothing is
+/// recorded in a project with no id, so it lists none: session.feature's "A
+/// fresh project has recorded nothing"). A later run is of the same project.
 #[test]
 fn test_a_fresh_projects_json_read_mints_at_the_root_and_names_it() {
     if !files::runs_scripts() {
@@ -285,8 +285,8 @@ fn test_a_fresh_projects_json_read_mints_at_the_root_and_names_it() {
     );
 }
 
-// Owner: "dry run should *not* mint". In a fresh project a dry run, json or
-// text, writes nothing: not the project's id, not anything else.
+/// Owner: "dry run should *not* mint". In a fresh project a dry run, json or
+/// text, writes nothing: not the project's id, not anything else.
 #[test]
 fn test_a_dry_run_in_a_fresh_project_writes_nothing() {
     let project = Project::bare();
@@ -311,12 +311,12 @@ fn test_a_dry_run_in_a_fresh_project_writes_nothing() {
     }
 }
 
-// Owner rulings 2026-11-14: a json dry run asks the daemon for its names
-// ("dry run *absolutely* calls (and spawns, if necessary) a daemon"), but
-// never mints: in a project nothing has named, its `Run.name` is left out
-// and its references keep their configured text; once the project is named,
-// its run is named under it and its agent, engine and profiles are resource
-// names.
+/// Owner rulings 2026-11-14: a json dry run asks the daemon for its names
+/// ("dry run *absolutely* calls (and spawns, if necessary) a daemon"), but
+/// never mints: in a project nothing has named, its `Run.name` is left out
+/// and its references keep their configured text; once the project is named,
+/// its run is named under it and its agent, engine and profiles are resource
+/// names.
 #[test]
 fn test_a_json_dry_run_is_named_once_its_project_is_and_unnamed_before() {
     // In git: a library read outside it is refused (step 10a, G1).
@@ -367,8 +367,8 @@ fn daemon_discovery(project: &Project) -> PathBuf {
 /// A daemon a test's command starts idles out soon after.
 const IDLE_SOON: (&str, &str) = ("CTXLOOM_DAEMON_IDLE_SECONDS", "15");
 
-// Owner ruling 2026-11-14: EVERY dry run calls the daemon, spawning it if
-// needed, text or json alike. With none serving, a text dry run starts one.
+/// Owner ruling 2026-11-14: EVERY dry run calls the daemon, spawning it if
+/// needed, text or json alike. With none serving, a text dry run starts one.
 #[test]
 fn test_a_text_dry_run_with_no_daemon_starts_one() {
     // In git: a dry run is a library read, refused outside it (step 10a, G1).
@@ -397,9 +397,9 @@ fn test_a_text_dry_run_with_no_daemon_starts_one() {
     );
 }
 
-// Owner ruling 2026-11-14: a dry run in a project nothing has named calls
-// the daemon too (it has nothing to resolve, so it is only reached), and
-// still mints nothing: the project's tree is as it was.
+/// Owner ruling 2026-11-14: a dry run in a project nothing has named calls
+/// the daemon too (it has nothing to resolve, so it is only reached), and
+/// still mints nothing: the project's tree is as it was.
 #[test]
 fn test_an_unnamed_projects_dry_run_starts_a_daemon_and_writes_nothing() {
     for format in ["json", "text"] {
@@ -430,9 +430,9 @@ fn test_an_unnamed_projects_dry_run_starts_a_daemon_and_writes_nothing() {
     }
 }
 
-// A dry run whose daemon cannot be started fails as every daemon client's
-// command does: exit 32, the client's error naming the daemon's log. A
-// file where the daemon's directory goes: no daemon can start there.
+/// A dry run whose daemon cannot be started fails as every daemon client's
+/// command does: exit 32, the client's error naming the daemon's log. A
+/// file where the daemon's directory goes: no daemon can start there.
 #[test]
 fn test_a_dry_run_whose_daemon_cannot_start_fails_with_the_clients_error() {
     for named in [true, false] {
@@ -466,8 +466,8 @@ fn test_a_dry_run_whose_daemon_cannot_start_fails_with_the_clients_error() {
     }
 }
 
-// Ruling 2: `init` mints the project's id at its root, after which a json
-// read names the project.
+/// Ruling 2: `init` mints the project's id at its root, after which a json
+/// read names the project.
 #[test]
 fn test_init_names_the_project_a_read_then_names() {
     let project = Project::configured();
@@ -484,12 +484,12 @@ fn test_init_names_the_project_a_read_then_names() {
     );
 }
 
-// Owner ruling 2026-11-19 (batch 3, amending the smoke fix): a repository
-// deleted and made again at the same path (another root commit), with no
-// `.ctxloom` of its own, is initialized and RE-BOUND: the root is bound to
-// the id the daemon names, replacing the home index's old binding, and the
-// root's next command works. The old project's rows stay under the old id.
-// DRAFT (spec text under the owner's standing ruling).
+/// Owner ruling 2026-11-19 (batch 3, amending the smoke fix): a repository
+/// deleted and made again at the same path (another root commit), with no
+/// `.ctxloom` of its own, is initialized and RE-BOUND: the root is bound to
+/// the id the daemon names, replacing the home index's old binding, and the
+/// root's next command works. The old project's rows stay under the old id.
+/// DRAFT (spec text under the owner's standing ruling).
 #[test]
 fn test_an_init_where_another_repository_was_registered_rebinds_the_root() {
     let project = Project::bare_in_git();
@@ -537,9 +537,9 @@ fn test_an_init_where_another_repository_was_registered_rebinds_the_root() {
     assert_eq!(listed.code, 0, "and it is usable: {}", listed.said());
 }
 
-// PROJECT_MARKER's contract: a project that already has taskloom's root
-// `.project-id` keeps that id, adopted into `.ctxloom/project-id`, the root
-// marker left in place.
+/// PROJECT_MARKER's contract: a project that already has taskloom's root
+/// `.project-id` keeps that id, adopted into `.ctxloom/project-id`, the root
+/// marker left in place.
 #[test]
 fn test_an_init_on_a_root_with_only_a_legacy_project_id_keeps_and_adopts_it() {
     let project = Project::bare_in_git();
@@ -560,8 +560,8 @@ fn test_an_init_on_a_root_with_only_a_legacy_project_id_keeps_and_adopts_it() {
     );
 }
 
-// Markers that disagree are refused (`marker-conflict`), as the registry
-// refuses them; init does not pick one.
+/// Markers that disagree are refused (`marker-conflict`), as the registry
+/// refuses them; init does not pick one.
 #[test]
 fn test_an_init_where_the_legacy_and_ctxloom_markers_disagree_is_refused() {
     let project = Project::bare_in_git();
@@ -572,11 +572,11 @@ fn test_an_init_where_the_legacy_and_ctxloom_markers_disagree_is_refused() {
     assert!(init.said().contains("marker-conflict"), "{}", init.said());
 }
 
-// Owner ruling 2026-11-19 (init answers one message): a `.ctxloom` that is
-// there and has no project named yet (a fresh clone's: no `project-id`, no
-// binding in the home's index) still has its `--remote` registered by the
-// apply: the daemon names the project for it, the answer carries the id, and
-// the root is bound to it, so the next command works.
+/// Owner ruling 2026-11-19 (init answers one message): a `.ctxloom` that is
+/// there and has no project named yet (a fresh clone's: no `project-id`, no
+/// binding in the home's index) still has its `--remote` registered by the
+/// apply: the daemon names the project for it, the answer carries the id, and
+/// the root is bound to it, so the next command works.
 #[test]
 fn test_an_init_remote_on_an_unnamed_ctxloom_names_the_project_and_registers_it() {
     let project = Project::bare_in_git();
@@ -617,9 +617,9 @@ fn test_an_init_remote_on_an_unnamed_ctxloom_names_the_project_and_registers_it(
     assert_eq!(listed.code, 0, "and it is usable: {}", listed.said());
 }
 
-// A root that HAS a `.ctxloom` of its own naming a project that another
-// repository's root commit registered is a genuine identity conflict: still
-// refused, exit 48, nothing changed.
+/// A root that HAS a `.ctxloom` of its own naming a project that another
+/// repository's root commit registered is a genuine identity conflict: still
+/// refused, exit 48, nothing changed.
 #[test]
 fn test_a_command_where_the_roots_ctxloom_names_another_repositorys_project_is_refused() {
     let project = Project::bare_in_git();

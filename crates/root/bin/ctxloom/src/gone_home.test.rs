@@ -46,6 +46,7 @@ fn hook_over_a_missing_home(root: &Path, lifeline: &Path) -> crate::tests::Ran {
     crate::tests::Ran::of(child.wait_with_output().expect("the hook finishes"))
 }
 
+/// A hook run under the lifeline of a test that has ended is refused, and recreates neither the test's home nor its project state.
 #[test]
 fn test_a_hook_of_an_ended_test_makes_neither_its_home_nor_a_daemon() {
     let root = files::root();
@@ -70,6 +71,7 @@ fn test_a_hook_of_an_ended_test_makes_neither_its_home_nor_a_daemon() {
     );
 }
 
+/// A hook run under a live test's lifeline over a missing home succeeds and makes a fresh home.
 #[test]
 fn test_a_hook_of_a_running_test_makes_its_home() {
     let root = files::root();

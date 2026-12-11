@@ -1652,6 +1652,7 @@ fn host_spelled(value: &str) -> String {
     }
 }
 
+/// Stripping project names removes a project's harp whole, so a word inside it (`unrelated`) is not mistaken for output elsewhere.
 #[test]
 fn a_project_name_holding_the_word_is_not_taken_for_it() {
     let output =
@@ -1671,6 +1672,7 @@ fn a_project_name_holding_the_word_is_not_taken_for_it() {
 mod tests {
     use super::*;
 
+    /// The typed command line is `ctxloom` followed by the arguments as they ran.
     #[test]
     fn test_the_typed_line_is_the_arguments_that_ran() {
         assert_eq!(
@@ -1679,6 +1681,7 @@ mod tests {
         );
     }
 
+    /// The typed line shell-quotes an argument with spaces or quotes, and an empty one, so it reads as what ran.
     #[test]
     fn test_the_typed_line_quotes_a_word_the_shell_would_split() {
         assert_eq!(
@@ -1687,6 +1690,7 @@ mod tests {
         );
     }
 
+    /// A typed line splits back into the exact arguments it was made from.
     #[test]
     fn test_the_typed_line_splits_back_into_the_arguments() {
         let args = ["engine", "list", "--name", "a b"];

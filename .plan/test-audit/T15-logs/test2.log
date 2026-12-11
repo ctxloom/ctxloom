@@ -1,0 +1,43 @@
+FAIL test-pkg: tests failed: 831 tests run: 830 passed (19 slow), 1 timed out, 0 skipped (full log: target/logs/test-pkg.log)
+TIMEOUT ctxloom::bin/ctxloom tests::gherkin_features::features::cli::deck
+info: experimental features enabled: setup-scripts
+       SETUP [      1/2] build-binaries: scripts/nextest-build-binaries.sh
+  SETUP PASS [   9.584s] build-binaries: scripts/nextest-build-binaries.sh
+       SETUP [      2/2] guard-homes: scripts/nextest-guard-homes.sh
+  SETUP PASS [   0.013s] guard-homes: scripts/nextest-guard-homes.sh
+ TERMINATING [>300.000s] ctxloom::bin/ctxloom tests::gherkin_features::features::cli::deck
+    Feature: deck — what the user's daemon hosts, live: a table of sessions, and the asks and log of the one selected
+    Rule: The JSON stream begins with a snapshot, then says what changes
+    Feature: deck — what the user's daemon hosts, live: a table of sessions, and the asks and log of the one selected
+    Rule: The JSON stream begins with a snapshot, then says what changes
+        Scenario: With nothing hosted the snapshot is empty, and the stream stays open
+         ✔  Given an initialized ctxloom project
+         ✔  And a ctxloom daemon is serving for this home, hosting nothing
+         ✔  When I start "ctxloom deck --format json" and read its output as it streams
+         ✔  Then its first line is exactly '{"snapshot":{}}'
+         ✔  And the command is still running a second later
+    [Summary]
+    1 feature
+    1 rule
+    1 scenario (1 passed)
+    5 steps (5 passed)
+    Feature: deck — what the user's daemon hosts, live: a table of sessions, and the asks and log of the one selected
+    Rule: The JSON stream begins with a snapshot, then says what changes
+        Scenario: The first line is a snapshot of this project's live sessions, with their agent, profiles, tags, engine and owner
+         ✔  Given an initialized ctxloom project
+         ✔  And a child "brisk-copper-moth" of "amber-quiet-heron" launched on agent "reviewer" with profile "review", whose loadout loaded the bundle "team-rules"
+         ✔  When I start "ctxloom deck --format json" and read its output as it streams
+         ✔  Then its first line has "snapshot" set, and no other field
+         ✔  And the first line reports "snapshot.sessions[name$=/sessions/brisk-copper-moth].state" as "STATE_LIVE"
+         ✔  And the first line reports "snapshot.sessions[name$=/sessions/brisk-copper-moth].owner" containing "/sessions/amber-quiet-heron"
+         ✔  And the first line reports "snapshot.sessions[name$=/sessions/brisk-copper-moth].agent" as "reviewer"
+         ✔  And the first line reports "snapshot.sessions[name$=/sessions/brisk-copper-moth].profiles[0]" as "review"
+         ✔  And the first line reports "snapshot.sessions[name$=/sessions/brisk-copper-moth].tags[0]" as "team-rules"
+         ✔  And the first line reports "snapshot.sessions[name$=/sessions/brisk-copper-moth].engine" as "claude-code"
+         ✔  And the first line reports "snapshot.sessions[name$=/sessions/brisk-copper-moth].state_change_time" containing "Z"
+    [Summary]
+    1 feature
+    1 rule
+    1 scenario (1 passed)
++1500 more lines, see the log
+exit=100

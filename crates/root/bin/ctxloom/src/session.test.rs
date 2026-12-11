@@ -171,7 +171,7 @@ fn state(word: &str) -> String {
 
 // ------------------------------------------------------ "Reading the record"
 
-// session.feature: "The bare noun lists what has been recorded".
+/// session.feature: "The bare noun lists what has been recorded".
 #[test]
 fn test_the_bare_noun_lists() {
     let home = Home::new();
@@ -181,7 +181,7 @@ fn test_the_bare_noun_lists() {
     assert!(said(&ran).contains(HARP), "{}", ran.said());
 }
 
-// session.feature: "--all reaches past the current project".
+/// session.feature: "--all reaches past the current project".
 #[test]
 fn test_all_reaches_past_the_current_project() {
     let home = Home::new();
@@ -195,9 +195,9 @@ fn test_all_reaches_past_the_current_project() {
     assert_eq!(got, ["amber-swift-owl", "calm-dusty-wren"]);
 }
 
-// session.feature: "A fresh project has recorded nothing", three examples: no
-// --format at all takes the derived default off a terminal (json); an explicit
-// one wins in both directions.
+/// session.feature: "A fresh project has recorded nothing", three examples: no
+/// --format at all takes the derived default off a terminal (json); an explicit
+/// one wins in both directions.
 #[test]
 fn test_a_fresh_project_has_recorded_nothing() {
     let home = Home::new();
@@ -218,8 +218,8 @@ fn test_a_fresh_project_has_recorded_nothing() {
     }
 }
 
-// session.feature: "Reading the record touches nothing": a read of a fresh
-// home creates no store.
+/// session.feature: "Reading the record touches nothing": a read of a fresh
+/// home creates no store.
 #[test]
 fn test_reading_creates_nothing() {
     let home = Home::new();
@@ -257,8 +257,8 @@ fn test_reading_creates_nothing() {
     }
 }
 
-// session.feature: "Showing a session prints its record, titled by its first
-// prompt".
+/// session.feature: "Showing a session prints its record, titled by its first
+/// prompt".
 #[test]
 fn test_showing_a_session_prints_its_record_titled_by_its_first_prompt() {
     let home = Home::new();
@@ -278,8 +278,8 @@ fn test_showing_a_session_prints_its_record_titled_by_its_first_prompt() {
     );
 }
 
-// session.feature: "The listing takes each session's state from its lock, not
-// its end stamp": the index says ended; the lock says running.
+/// session.feature: "The listing takes each session's state from its lock, not
+/// its end stamp": the index says ended; the lock says running.
 #[test]
 fn test_the_listing_takes_each_sessions_state_from_its_lock() {
     let home = Home::new();
@@ -311,8 +311,8 @@ fn test_the_listing_takes_each_sessions_state_from_its_lock() {
     assert!(text.stdout.contains("STATE"), "{}", text.stdout);
 }
 
-// session.feature: "--state keeps only the sessions in that state", both
-// listings.
+/// session.feature: "--state keeps only the sessions in that state", both
+/// listings.
 #[test]
 fn test_state_keeps_only_the_sessions_in_that_state() {
     let home = Home::new();
@@ -380,7 +380,7 @@ fn test_state_keeps_only_the_sessions_in_that_state() {
     }
 }
 
-// session.feature: "--state refuses a word that is not a state".
+/// session.feature: "--state refuses a word that is not a state".
 #[test]
 fn test_state_refuses_a_word_that_is_not_a_state() {
     let home = Home::new();
@@ -395,8 +395,8 @@ fn test_state_refuses_a_word_that_is_not_a_state() {
 
 // ----------------------------------------------------------------- j001200
 
-// j001200: "A phrase from the question she asked finds the session that
-// answered it", beside an unrelated session the search could have returned.
+/// j001200: "A phrase from the question she asked finds the session that
+/// answered it", beside an unrelated session the search could have returned.
 #[test]
 fn test_a_phrase_from_the_first_prompt_finds_the_session() {
     let home = Home::new();
@@ -408,7 +408,7 @@ fn test_a_phrase_from_the_first_prompt_finds_the_session() {
     assert_eq!(by_title.len(), 2);
 }
 
-// j001200: "A query that matches nothing says so rather than printing nothing".
+/// j001200: "A query that matches nothing says so rather than printing nothing".
 #[test]
 fn test_a_query_that_matches_nothing_says_so() {
     let home = Home::new();
@@ -434,8 +434,8 @@ fn test_a_query_that_matches_nothing_says_so() {
 
 // ------------------------------------------------------------------- keep
 
-// session.feature: "A kept transcript is refused at any age, and the listing
-// says it is kept" (the listing and the destroyer; --undo releases it).
+/// session.feature: "A kept transcript is refused at any age, and the listing
+/// says it is kept" (the listing and the destroyer; --undo releases it).
 #[test]
 fn test_keep_marks_the_listing_and_undo_releases_it() {
     if !crate::tests::files::needs_purge() {
@@ -473,6 +473,7 @@ fn test_keep_marks_the_listing_and_undo_releases_it() {
     assert!(!files::exists(home.native_file(HARP)));
 }
 
+/// Keeping a session that was never recorded fails, naming the harp.
 #[test]
 fn test_keeping_a_session_nobody_recorded_fails_naming_it() {
     let home = Home::new();
@@ -483,7 +484,7 @@ fn test_keeping_a_session_nobody_recorded_fails_naming_it() {
 
 // ----------------------------------------------------------------- remove
 
-// session.feature: "Delete reports before it removes".
+/// session.feature: "Delete reports before it removes".
 #[test]
 fn test_remove_reports_before_it_removes() {
     if !crate::tests::files::needs_purge() {
@@ -504,8 +505,8 @@ fn test_remove_reports_before_it_removes() {
     assert!(said(&listed).contains(HARP), "{}", listed.said());
 }
 
-// session.feature: "--yes removes the index entry and the transcript", and
-// leaves the output dir (the human's).
+/// session.feature: "--yes removes the index entry and the transcript", and
+/// leaves the output dir (the human's).
 #[test]
 fn test_remove_yes_takes_the_index_entry_and_the_transcript_and_leaves_the_output_dir() {
     if !crate::tests::files::needs_purge() {
@@ -522,9 +523,9 @@ fn test_remove_yes_takes_the_index_entry_and_the_transcript_and_leaves_the_outpu
     assert!(!said(&listed).contains(HARP), "{}", listed.said());
 }
 
-// Owner ruling 98: `session remove` DESTROYS the session (what `session
-// purge` did): its authored files and its whole directory go with its
-// native history, its lock too, and its events: nothing shows it afterwards.
+/// Owner ruling 98: `session remove` DESTROYS the session (what `session
+/// purge` did): its authored files and its whole directory go with its
+/// native history, its lock too, and its events: nothing shows it afterwards.
 #[test]
 fn test_remove_yes_destroys_the_whole_session_its_directory_lock_and_events() {
     if !crate::tests::files::needs_purge() {
@@ -563,8 +564,8 @@ fn test_remove_yes_destroys_the_whole_session_its_directory_lock_and_events() {
     );
 }
 
-// Owner ruling 98: one deleting verb. `session purge` is gone: an unknown
-// verb, refused, touching nothing.
+/// Owner ruling 98: one deleting verb. `session purge` is gone: an unknown
+/// verb, refused, touching nothing.
 #[test]
 fn test_there_is_no_session_purge() {
     let home = Home::new();
@@ -583,8 +584,8 @@ fn test_there_is_no_session_purge() {
     );
 }
 
-// session.feature: "A transcript within its retention is refused by every
-// destroyer": a session that finished an hour ago.
+/// session.feature: "A transcript within its retention is refused by every
+/// destroyer": a session that finished an hour ago.
 #[test]
 fn test_remove_within_the_retention_is_refused() {
     if !crate::tests::files::needs_purge() {
@@ -617,8 +618,8 @@ fn test_remove_within_the_retention_is_refused() {
     assert!(files::exists(home.native_file("brisk-copper-moth")));
 }
 
-// session.feature: "A session the lock cannot prove finished is refused, and
-// the escape is named", and "--even-if-live sweeps it anyway".
+/// session.feature: "A session the lock cannot prove finished is refused, and
+/// the escape is named", and "--even-if-live sweeps it anyway".
 #[test]
 fn test_remove_of_a_session_the_lock_cannot_prove_dead_is_refused_and_the_escape_is_named() {
     if !crate::tests::files::needs_purge() {
@@ -673,7 +674,7 @@ fn test_remove_of_a_session_the_lock_cannot_prove_dead_is_refused_and_the_escape
 
 // --------------------------------------------------------------- transcript
 
-// session.feature: "The bare sub-noun lists which sessions have a transcript".
+/// session.feature: "The bare sub-noun lists which sessions have a transcript".
 #[test]
 fn test_the_bare_transcript_lists() {
     let home = Home::new();
@@ -683,7 +684,7 @@ fn test_the_bare_transcript_lists() {
     assert!(said(&ran).contains(HARP), "{}", ran.said());
 }
 
-// session.feature: "A session with no captured transcript is still named".
+/// session.feature: "A session with no captured transcript is still named".
 #[test]
 fn test_a_session_with_no_captured_transcript_is_still_named() {
     let home = Home::new();
@@ -694,7 +695,7 @@ fn test_a_session_with_no_captured_transcript_is_still_named() {
     assert!(ran.stdout.contains("false"), "{}", ran.said());
 }
 
-// session.feature: "The harp is a positional, and an unknown one fails".
+/// session.feature: "The harp is a positional, and an unknown one fails".
 #[test]
 fn test_the_transcript_listing_of_an_unknown_harp_fails() {
     let home = Home::new();
@@ -703,8 +704,8 @@ fn test_the_transcript_listing_of_an_unknown_harp_fails() {
     assert!(said(&ran).contains("no-such-harp"), "{}", ran.said());
 }
 
-// session.feature: "Show prints the whole transcript and exits, ready for a
-// pipe": every line of stdout is a JSON object.
+/// session.feature: "Show prints the whole transcript and exits, ready for a
+/// pipe": every line of stdout is a JSON object.
 #[test]
 fn test_transcript_show_prints_the_whole_transcript_for_a_pipe() {
     let home = Home::new();
@@ -731,7 +732,7 @@ fn test_transcript_show_prints_the_whole_transcript_for_a_pipe() {
     );
 }
 
-// Go: errNoCapturedTranscript.
+/// Go: errNoCapturedTranscript.
 #[test]
 fn test_transcript_show_of_a_session_with_no_transcript_fails() {
     let home = Home::new();
@@ -746,8 +747,8 @@ fn test_transcript_show_of_a_session_with_no_transcript_fails() {
 
 // -------------------------------------------------------------------- rename
 
-// session.feature: "A rename sets the title, and the harp, its directory and
-// its output folder stay" (S55): a harp is permanent.
+/// session.feature: "A rename sets the title, and the harp, its directory and
+/// its output folder stay" (S55): a harp is permanent.
 #[test]
 fn test_a_rename_sets_the_title_and_moves_nothing() {
     let home = Home::new();
@@ -771,7 +772,7 @@ fn test_a_rename_sets_the_title_and_moves_nothing() {
     assert_eq!(harps(&listed), [HARP.to_string()]);
 }
 
-// session.feature: "Renaming a session nobody recorded fails".
+/// session.feature: "Renaming a session nobody recorded fails".
 #[test]
 fn test_renaming_a_session_nobody_recorded_fails_naming_it() {
     let home = Home::new();
@@ -780,7 +781,7 @@ fn test_renaming_a_session_nobody_recorded_fails_naming_it() {
     assert!(said(&ran).contains("no-such-harp"), "{}", ran.said());
 }
 
-// session.feature: "The harp-changing edit is gone".
+/// session.feature: "The harp-changing edit is gone".
 #[test]
 fn test_the_harp_changing_edit_is_gone() {
     let home = Home::new();
@@ -794,11 +795,11 @@ fn test_the_harp_changing_edit_is_gone() {
 
 const SESSION_START: &str = r#"{"session_id":"vendor-session-42","transcript_path":"/tmp/vendor/transcript.jsonl","hook_event_name":"SessionStart"}"#;
 
-// session_hooks.feature: "Binding a session records the harp both in the
-// transcript and in the index", through the one callback form,
-// `hook claude-code execute SessionStart`: the marker on stdout (parsed ALONE as
-// JSON, as context) and the binding in the index, delivered to the user's
-// daemon as every capture fact is (owner 2026-11-15, H-Q9).
+/// session_hooks.feature: "Binding a session records the harp both in the
+/// transcript and in the index", through the one callback form,
+/// `hook claude-code execute SessionStart`: the marker on stdout (parsed ALONE as
+/// JSON, as context) and the binding in the index, delivered to the user's
+/// daemon as every capture fact is (owner 2026-11-15, H-Q9).
 #[test]
 fn test_executing_session_start_binds_the_session_and_emits_the_marker() {
     let home = Home::new();
@@ -838,8 +839,8 @@ fn test_executing_session_start_binds_the_session_and_emits_the_marker() {
     assert_eq!(shown["rotations"].as_array().unwrap().len(), 1);
 }
 
-// Go: TestBindSession_RotationRepointsTheBinding, through the hook: /clear
-// fires SessionStart again with a new session.
+/// Go: TestBindSession_RotationRepointsTheBinding, through the hook: /clear
+/// fires SessionStart again with a new session.
 #[test]
 fn test_a_second_bind_with_a_new_session_rotates_the_binding() {
     let home = Home::new();
@@ -866,8 +867,8 @@ fn test_a_second_bind_with_a_new_session_rotates_the_binding() {
     assert_eq!(shown["rotations"][0]["native_id"], "vendor-session-42");
 }
 
-// Go: operations.BindSession no-ops a harp absent from the index: the hook
-// never fails an engine's startup over it.
+/// Go: operations.BindSession no-ops a harp absent from the index: the hook
+/// never fails an engine's startup over it.
 #[test]
 fn test_binding_a_harp_nobody_recorded_still_emits_the_marker_and_exits_0() {
     let home = Home::new();

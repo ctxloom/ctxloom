@@ -1306,6 +1306,7 @@ fn test_a_screen_that_has_drawn_nothing_has_not_opened() {
     assert!(opened(&mut screen, soon).is_err());
 }
 
+/// The deck's screen counts as opened once it has drawn a frame.
 #[test]
 fn test_a_screen_that_has_drawn_a_frame_has_opened() {
     let mut screen = screen_of(vec![drawn(&[])]);
@@ -1313,6 +1314,7 @@ fn test_a_screen_that_has_drawn_a_frame_has_opened() {
     assert!(opened(&mut screen, soon).is_ok());
 }
 
+/// A search of the screen as it stands looks at the newest frame alone, not at what an older frame showed.
 #[test]
 fn test_the_screen_as_it_stands_is_its_newest_frame_alone() {
     let mut screen = screen_of(vec![drawn(&["bell"]), drawn(&[])]);

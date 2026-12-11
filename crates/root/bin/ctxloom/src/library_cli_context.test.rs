@@ -13,13 +13,13 @@ fn parent(project: &Project) -> String {
 
 // ---------------------------------------------------------------- context assemble
 
-// There is no Go CLI for `context assemble`: Go serves it as the MCP tool
-// `assemble_context` over `operations.AssembleContext`, whose behaviour these
-// hold the command to (operations/premise_test.go: TestAssembleContext_
-// ExplicitAskLoadsPremisedFragment, _UnknownAskIsReportedMissing,
-// _PremisedFragmentIsWithheldAndIndexed; operations/context.go
-// refuseEmptySelection). The command's own shape (the verb, `-p -f -t`, the
-// result's fields) is a question for the owner, in the S1 report.
+/// There is no Go CLI for `context assemble`: Go serves it as the MCP tool
+/// `assemble_context` over `operations.AssembleContext`, whose behaviour these
+/// hold the command to (operations/premise_test.go: TestAssembleContext_
+/// ExplicitAskLoadsPremisedFragment, _UnknownAskIsReportedMissing,
+/// _PremisedFragmentIsWithheldAndIndexed; operations/context.go
+/// refuseEmptySelection). The command's own shape (the verb, `-p -f -t`, the
+/// result's fields) is a question for the owner, in the S1 report.
 #[test]
 fn test_context_assemble_holds_a_premised_fragment_back_unless_it_is_named() {
     let project = Project::initialized().on_gos_catalog();
@@ -62,6 +62,7 @@ fn test_context_assemble_holds_a_premised_fragment_back_unless_it_is_named() {
 
 // ---------------------------------------------------------------- config.premised (its helpers are library_cli.test.rs's)
 
+/// By default, and with `premised=on-demand`, a premised fragment is held back from the assembled context and listed in the index at its end.
 #[test]
 fn test_context_assemble_on_demand_ends_with_the_index_of_what_it_held_back() {
     let project = demo_with_a_premise();
@@ -77,9 +78,9 @@ fn test_context_assemble_on_demand_ends_with_the_index_of_what_it_held_back() {
     }
 }
 
-// The index tells the agent to run `ctxloom bundle fragment show <name>` for each
-// name it chose (owner ruling of 2026-11-12): each name it gives is one that
-// command shows.
+/// The index tells the agent to run `ctxloom bundle fragment show <name>` for each
+/// name it chose (owner ruling of 2026-11-12): each name it gives is one that
+/// command shows.
 #[test]
 fn test_each_name_in_the_index_is_one_fragment_show_shows() {
     let project = demo_with_a_premise();
@@ -106,6 +107,7 @@ fn test_each_name_in_the_index_is_one_fragment_show_shows() {
     }
 }
 
+/// With `premised=always`, every premised fragment is loaded and no premise index is appended.
 #[test]
 fn test_context_assemble_with_premised_always_loads_every_fragment_and_no_index() {
     let project = demo_with_a_premise();
@@ -123,6 +125,7 @@ fn test_context_assemble_with_premised_always_loads_every_fragment_and_no_index(
     loaded_and_unindexed(ran.json()["assembled_context"]["context"].as_str().unwrap());
 }
 
+/// An unknown `config.premised` value is a usage refusal naming the key.
 #[test]
 fn test_a_premised_word_nobody_knows_is_refused() {
     let project = demo_with_a_premise();
@@ -138,8 +141,8 @@ fn test_a_premised_word_nobody_knows_is_refused() {
     ran.contains("config.premised");
 }
 
-// premise_test.go: an unknown ask is reported missing, not silently empty; an
-// ask that loads nothing at all is refused (context.go refuseEmptySelection).
+/// premise_test.go: an unknown ask is reported missing, not silently empty; an
+/// ask that loads nothing at all is refused (context.go refuseEmptySelection).
 #[test]
 fn test_context_assemble_reports_a_missing_ask_and_refuses_one_that_loads_nothing() {
     let project = demo_with_testing();

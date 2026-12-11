@@ -12,9 +12,9 @@ use super::surfaces::additional_context;
 /// as `CTXLOOM_SESSION` carries it (s3-Q3).
 const NAMED: &str = "projects/amber-quiet-heron/sessions/brisk-copper-moth";
 
-// Go's `operations.AgentSetupNudge` (agents.go, release/0.7): a project with
-// profiles but no agents is nudged, on the user-notice channel of the
-// envelope (`systemMessage`), never as model context.
+/// Go's `operations.AgentSetupNudge` (agents.go, release/0.7): a project with
+/// profiles but no agents is nudged, on the user-notice channel of the
+/// envelope (`systemMessage`), never as model context.
 #[test]
 fn test_the_session_start_hook_nudges_a_project_with_profiles_and_no_agents() {
     let project = Project::initialized();
@@ -40,7 +40,7 @@ fn test_the_session_start_hook_nudges_a_project_with_profiles_and_no_agents() {
     );
 }
 
-// Go's `AgentSetupNudge`: once an agent exists the nudge goes silent.
+/// Go's `AgentSetupNudge`: once an agent exists the nudge goes silent.
 #[test]
 fn test_the_session_start_hook_is_silent_once_an_agent_exists() {
     let project = Project::initialized();

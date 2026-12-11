@@ -35,8 +35,8 @@ pub(super) fn demo_with_testing() -> Project {
 
 // ---------------------------------------------------------------- fault_tolerance.feature
 
-// fault_tolerance.feature: Scenario: A malformed config is refused by name,
-// not read around
+/// fault_tolerance.feature: Scenario: A malformed config is refused by name,
+/// not read around
 #[test]
 fn test_a_malformed_config_is_refused_by_name() {
     let project = Project::initialized().on_gos_catalog();
@@ -49,8 +49,8 @@ fn test_a_malformed_config_is_refused_by_name() {
         .contains("config.yaml");
 }
 
-// fault_tolerance.feature: Scenario: A profile referencing a missing bundle
-// is refused like a run; --degraded previews past it
+/// fault_tolerance.feature: Scenario: A profile referencing a missing bundle
+/// is refused like a run; --degraded previews past it
 #[test]
 fn test_a_profile_referencing_a_missing_bundle_is_refused_like_a_run() {
     let project = Project::initialized().on_gos_catalog();
@@ -88,7 +88,7 @@ fn test_a_profile_referencing_a_missing_bundle_is_refused_like_a_run() {
         .contains("does-not-exist");
 }
 
-// fault_tolerance.feature: Scenario: An unknown fragment reference fails cleanly
+/// fault_tolerance.feature: Scenario: An unknown fragment reference fails cleanly
 #[test]
 fn test_an_unknown_fragment_reference_fails_cleanly() {
     let project = Project::initialized().on_gos_catalog();
@@ -105,7 +105,7 @@ fn test_an_unknown_fragment_reference_fails_cleanly() {
         .contains("Available fragments: example");
 }
 
-// fault_tolerance.feature: Scenario: A garbage reference fails cleanly
+/// fault_tolerance.feature: Scenario: A garbage reference fails cleanly
 #[test]
 fn test_a_garbage_reference_fails_cleanly() {
     let project = Project::initialized().on_gos_catalog();

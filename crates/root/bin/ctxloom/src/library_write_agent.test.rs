@@ -38,8 +38,8 @@ fn with_dev() -> Project {
     project
 }
 
-// agent.feature: Scenario Outline: Creating a binding records every axis, and
-// the listing reads each one back
+/// agent.feature: Scenario Outline: Creating a binding records every axis, and
+/// the listing reads each one back
 #[test]
 fn test_creating_a_binding_records_every_axis_and_the_listing_reads_each_one_back() {
     for flags in FORMATS {
@@ -96,8 +96,8 @@ fn test_creating_a_binding_records_every_axis_and_the_listing_reads_each_one_bac
     }
 }
 
-// operations.SetAgent (documented condition): the entry as Go writes it, keys
-// sorted in every map, the rest of the file untouched; the entry in json.
+/// operations.SetAgent (documented condition): the entry as Go writes it, keys
+/// sorted in every map, the rest of the file untouched; the entry in json.
 #[test]
 fn test_a_binding_is_written_with_sorted_keys_and_the_rest_of_the_file_is_kept() {
     let project = with_dev();
@@ -178,8 +178,8 @@ fn test_a_binding_is_written_with_sorted_keys_and_the_rest_of_the_file_is_kept()
     );
 }
 
-// agent.feature: Scenario Outline: Create refuses an existing name, and leaves
-// the live binding untouched
+/// agent.feature: Scenario Outline: Create refuses an existing name, and leaves
+/// the live binding untouched
 #[test]
 fn test_create_refuses_an_existing_name_and_leaves_the_live_binding_untouched() {
     for flags in FORMATS {
@@ -218,8 +218,8 @@ fn test_create_refuses_an_existing_name_and_leaves_the_live_binding_untouched() 
     }
 }
 
-// agent.feature: Scenario Outline: Edit refuses a name no agent has, and
-// creates nothing
+/// agent.feature: Scenario Outline: Edit refuses a name no agent has, and
+/// creates nothing
 #[test]
 fn test_edit_refuses_a_name_no_agent_has_and_creates_nothing() {
     for flags in FORMATS {
@@ -241,8 +241,8 @@ fn test_edit_refuses_a_name_no_agent_has_and_creates_nothing() {
     }
 }
 
-// agent.feature: Scenario Outline: An edit naming only --runtime leaves every
-// other axis intact
+/// agent.feature: Scenario Outline: An edit naming only --runtime leaves every
+/// other axis intact
 #[test]
 fn test_an_edit_naming_only_runtime_leaves_every_other_axis_intact() {
     for flags in FORMATS {
@@ -310,8 +310,8 @@ fn test_an_edit_naming_only_runtime_leaves_every_other_axis_intact() {
     }
 }
 
-// agent.feature: Scenario Outline: Setting a surface delivery preference
-// records it in the binding
+/// agent.feature: Scenario Outline: Setting a surface delivery preference
+/// records it in the binding
 #[test]
 fn test_setting_a_surface_delivery_preference_records_it_in_the_binding() {
     for flags in FORMATS {
@@ -348,8 +348,8 @@ fn test_setting_a_surface_delivery_preference_records_it_in_the_binding() {
     }
 }
 
-// agent.feature: Scenario: Selecting a root for a surface kind records it in
-// the binding
+/// agent.feature: Scenario: Selecting a root for a surface kind records it in
+/// the binding
 #[test]
 fn test_selecting_a_root_for_a_surface_kind_records_it_in_the_binding() {
     let project = with_dev();
@@ -376,8 +376,8 @@ fn test_selecting_a_root_for_a_surface_kind_records_it_in_the_binding() {
     project.file_contains(CONFIG, "mcp: project-root");
 }
 
-// agent.feature: Scenario: A root the engine does not offer is refused, and
-// the binding is left alone
+/// agent.feature: Scenario: A root the engine does not offer is refused, and
+/// the binding is left alone
 #[test]
 fn test_a_root_the_engine_does_not_offer_is_refused_and_the_binding_is_left_alone() {
     let project = with_dev();
@@ -407,7 +407,7 @@ fn test_a_root_the_engine_does_not_offer_is_refused_and_the_binding_is_left_alon
     assert_eq!(project.read(CONFIG), before);
 }
 
-// agent.feature: Scenario: There is no flag that gives an agent an auth mode
+/// agent.feature: Scenario: There is no flag that gives an agent an auth mode
 #[test]
 fn test_there_is_no_flag_that_gives_an_agent_an_auth_mode() {
     let project = with_dev();
@@ -429,11 +429,11 @@ fn test_there_is_no_flag_that_gives_an_agent_an_auth_mode() {
     project.file_lacks(CONFIG, "auth:");
 }
 
-// operations.SetAgent (documented conditions): what an agent write refuses
-// and writes nothing for: an engine nothing defines, a runtime that is not
-// an axis, a binding with neither an engine nor a profile, an env that would
-// not do what it says, and the `--permissions` flag, which is gone (owner
-// ruling 138: the engine's own document is written in the config).
+/// operations.SetAgent (documented conditions): what an agent write refuses
+/// and writes nothing for: an engine nothing defines, a runtime that is not
+/// an axis, a binding with neither an engine nor a profile, an env that would
+/// not do what it says, and the `--permissions` flag, which is gone (owner
+/// ruling 138: the engine's own document is written in the config).
 #[test]
 fn test_an_agent_write_refuses_what_it_cannot_honour_and_writes_nothing() {
     let project = with_dev();
@@ -485,8 +485,8 @@ fn test_an_agent_write_refuses_what_it_cannot_honour_and_writes_nothing() {
     assert_eq!(project.read(CONFIG), before);
 }
 
-// agent.feature: Scenario: Create records the declared host environment, and
-// show reads it back
+/// agent.feature: Scenario: Create records the declared host environment, and
+/// show reads it back
 #[test]
 fn test_create_records_the_declared_host_environment_and_show_reads_it_back() {
     let project = with_dev();
@@ -514,6 +514,7 @@ fn test_create_records_the_declared_host_environment_and_show_reads_it_back() {
 
 // agent.feature: Scenario: An edit passing an empty --env clears the names
 
+/// An agent edit passing an empty `--env` clears the agent's declared environment names.
 #[test]
 fn test_an_edit_passing_an_empty_env_clears_the_names_and_clears_nothing_else_it_names() {
     let project = with_dev();
@@ -539,9 +540,9 @@ fn test_an_edit_passing_an_empty_env_clears_the_names_and_clears_nothing_else_it
         .lacks("ALPHA_TOKEN");
 }
 
-// agent.feature: Scenario: An agent can no longer be given an engine home
-// (the retired name); its session_home is its own again (owner ruling of
-// 2026-11-13, superseding 44(b) for this key), written by `--session-home`.
+/// agent.feature: Scenario: An agent can no longer be given an engine home
+/// (the retired name); its session_home is its own again (owner ruling of
+/// 2026-11-13, superseding 44(b) for this key), written by `--session-home`.
 #[test]
 fn test_an_agent_takes_its_session_home_and_no_engine_home() {
     let project = with_dev();
@@ -576,8 +577,8 @@ fn test_an_agent_takes_its_session_home_and_no_engine_home() {
     assert_eq!(shown["session_home"], "session", "{shown}");
 }
 
-// agent.feature: Scenario: With nothing bound, the report says so; naming an
-// agent binds it
+/// agent.feature: Scenario: With nothing bound, the report says so; naming an
+/// agent binds it
 #[test]
 fn test_with_nothing_bound_the_report_says_so_and_naming_an_agent_binds_it() {
     let project = with_dev();
@@ -610,8 +611,8 @@ fn test_with_nothing_bound_the_report_says_so_and_naming_an_agent_binds_it() {
         .contains("does not support it yet");
 }
 
-// agent.feature: Scenario: Naming an agent that does not exist yet warns, and
-// still binds it
+/// agent.feature: Scenario: Naming an agent that does not exist yet warns, and
+/// still binds it
 #[test]
 fn test_naming_an_agent_that_does_not_exist_yet_warns_and_still_binds_it() {
     let project = with_dev();
@@ -622,7 +623,7 @@ fn test_naming_an_agent_that_does_not_exist_yet_warns_and_still_binds_it() {
     project.file_contains(CONFIG, "default_agent: ghost");
 }
 
-// agent.feature: Scenario Outline: Bare remove reports and destroys nothing
+/// agent.feature: Scenario Outline: Bare remove reports and destroys nothing
 #[test]
 fn test_bare_agent_remove_reports_and_destroys_nothing() {
     for flags in FORMATS {
@@ -652,8 +653,8 @@ fn test_bare_agent_remove_reports_and_destroys_nothing() {
     }
 }
 
-// agent.feature: Scenario Outline: --yes takes the binding out of the config
-// it was written to
+/// agent.feature: Scenario Outline: --yes takes the binding out of the config
+/// it was written to
 #[test]
 fn test_yes_takes_the_binding_out_of_the_config_it_was_written_to() {
     for flags in FORMATS {
@@ -694,8 +695,8 @@ fn test_yes_takes_the_binding_out_of_the_config_it_was_written_to() {
         .contains("No agents defined");
 }
 
-// agent.feature: Scenario: Removing a binding nobody defined fails rather
-// than reporting success
+/// agent.feature: Scenario: Removing a binding nobody defined fails rather
+/// than reporting success
 #[test]
 fn test_removing_a_binding_nobody_defined_fails_rather_than_reporting_success() {
     let project = with_dev();
@@ -709,8 +710,8 @@ fn test_removing_a_binding_nobody_defined_fails_rather_than_reporting_success() 
         .contains("nosuchagent");
 }
 
-// agent.feature: Scenario: The listing and the write summary show the engine
-// blocks as the config holds them (owner ruling 67)
+/// agent.feature: Scenario: The listing and the write summary show the engine
+/// blocks as the config holds them (owner ruling 67)
 #[test]
 fn test_the_listing_and_the_write_summary_show_the_engine_blocks_in_the_config_s_shape() {
     let project = with_dev();
@@ -745,8 +746,8 @@ fn test_the_listing_and_the_write_summary_show_the_engine_blocks_in_the_config_s
     assert!(reviewer.get("model").is_none(), "{listed}");
 }
 
-// agent.feature: Scenario: A setting written for an agent that names no
-// engine names the block it went to (owner ruling 68)
+/// agent.feature: Scenario: A setting written for an agent that names no
+/// engine names the block it went to (owner ruling 68)
 #[test]
 fn test_a_setting_written_for_an_agent_that_names_no_engine_names_the_block() {
     let project = with_dev();

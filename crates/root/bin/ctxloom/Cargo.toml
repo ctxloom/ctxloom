@@ -138,8 +138,6 @@ fixture-program.workspace = true
 presentation = { workspace = true, features = ["test-support"] }
 # A GitHub API on a local port, for the acceptance tests: no network.
 forge-github = { workspace = true, features = ["test-support"] }
-# Already pinned in the workspace: the word lists the ids are checked against.
-harp-core.workspace = true
 cucumber.workspace = true
 # Records a passing `@cast` scenario as an asciicast (gherkin_cast.test.rs).
 popcorn-pickle = { git = "https://github.com/benjaminabbitt/popcorn-pickle", rev = "df0e76ab23d2ee57985121d55f07061c2a08e5fd" }

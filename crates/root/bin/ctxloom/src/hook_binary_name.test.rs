@@ -70,6 +70,7 @@ fn project() -> Project {
     project
 }
 
+/// A one-shot run of a binary under another file name registers hooks that call that name, and they resolve and record the prompt in the session's transcript.
 #[test]
 fn test_a_one_shot_of_a_renamed_binary_registers_hooks_that_call_it_and_they_resolve() {
     if !files::runs_scripts() {
@@ -153,6 +154,7 @@ fn commands_of(doc: &Value, event: &str) -> Vec<String> {
         .collect()
 }
 
+/// A renamed binary materializes hooks and a statusline calling it by its own name, none calling bare `ctxloom`, and doctor's engine-wiring check counts them as present.
 #[test]
 fn test_a_renamed_binary_materializes_hooks_and_a_statusline_that_call_it_and_checks_them_as_its_own(
 ) {

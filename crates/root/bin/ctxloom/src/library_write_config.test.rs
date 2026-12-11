@@ -28,8 +28,8 @@ const SEED_PROFILE: &str = library::write::scaffold::SEED_PROFILE;
 
 const CLAUDE_CONFIG: &str = "agents:\n  default:\n    engine:\n      use: claude-code\n    profiles:\n      - default\n    runtime:\n      use: host\ndefault_agent: default\nschema_version: 11\n";
 
-// config.feature: what a project starts with: the config, the remotes
-// registry and the seeded profile, written by `init --bare`.
+/// config.feature: what a project starts with: the config, the remotes
+/// registry and the seeded profile, written by `init --bare`.
 #[test]
 fn test_init_scaffolds_the_config_the_remotes_registry_and_the_seeded_profile() {
     let project = Project::bare();
@@ -71,8 +71,8 @@ fn test_init_scaffolds_the_config_the_remotes_registry_and_the_seeded_profile() 
         .contains("default");
 }
 
-// cli/config.go create (documented condition), now `init --engine`: the engine
-// the scaffold records; one nobody knows is refused and nothing is written.
+/// cli/config.go create (documented condition), now `init --engine`: the engine
+/// the scaffold records; one nobody knows is refused and nothing is written.
 #[test]
 fn test_init_records_the_engine_it_is_given_and_refuses_one_nobody_knows() {
     for engine in ["mock", "opencode", "mock-launch"] {
@@ -94,8 +94,8 @@ fn test_init_records_the_engine_it_is_given_and_refuses_one_nobody_knows() {
     project.file_is_absent(".ctxloom");
 }
 
-// config.feature: Scenario: Editing a project with no config says so and names
-// the fix
+/// config.feature: Scenario: Editing a project with no config says so and names
+/// the fix
 #[test]
 fn test_editing_a_project_with_no_config_says_so_and_names_the_fix() {
     // Step 10b U3: `config edit` is the daemon's write; the use case's
@@ -111,10 +111,10 @@ fn test_editing_a_project_with_no_config_says_so_and_names_the_fix() {
     }
 }
 
-// cli/config.go edit (documented condition): the config file is handed to
-// $VISUAL, else $EDITOR (resolved from the environment alone, so a config
-// that does not load can still be mended), and what the editor leaves is the
-// file; an editor that fails is an error.
+/// cli/config.go edit (documented condition): the config file is handed to
+/// $VISUAL, else $EDITOR (resolved from the environment alone, so a config
+/// that does not load can still be mended), and what the editor leaves is the
+/// file; an editor that fails is an error.
 #[test]
 fn test_edit_opens_the_config_in_the_editor_of_the_environment() {
     if !files::runs_scripts() {
@@ -171,10 +171,10 @@ fn test_edit_opens_the_config_in_the_editor_of_the_environment() {
         .contains("does not support it yet");
 }
 
-// operations.Update (documented condition, plan §10 S2): a write replaces the
-// section it owns whole, with its keys sorted, and moves nothing else: not
-// the comments, not the order of the sections, not a key ctxloom does not
-// model.
+/// operations.Update (documented condition, plan §10 S2): a write replaces the
+/// section it owns whole, with its keys sorted, and moves nothing else: not
+/// the comments, not the order of the sections, not a key ctxloom does not
+/// model.
 #[test]
 fn test_a_config_write_is_a_section_merge_with_sorted_keys() {
     let project = Project::initialized();
@@ -207,9 +207,9 @@ fn test_a_config_write_is_a_section_merge_with_sorted_keys() {
     assert!(after.ends_with("default_agent: ghost\n"), "{after}");
 }
 
-// operations.Update / readExistingConfig (documented condition, plan §10 S2):
-// a config that does not parse is not healed: the command stops and the file
-// is as the user has it.
+/// operations.Update / readExistingConfig (documented condition, plan §10 S2):
+/// a config that does not parse is not healed: the command stops and the file
+/// is as the user has it.
 #[test]
 fn test_a_config_write_never_heals_a_corrupt_file() {
     for corrupt in [
@@ -252,8 +252,8 @@ fn test_a_config_write_never_heals_a_corrupt_file() {
     );
 }
 
-// D15 (plan): a config of another generation than the binary reads is not
-// rewritten either; the refusal says what to do.
+/// D15 (plan): a config of another generation than the binary reads is not
+/// rewritten either; the refusal says what to do.
 #[test]
 fn test_a_config_write_refuses_a_config_of_another_generation() {
     for body in ["schema_version: 12\n", "schema_version: 1\n"] {

@@ -13,9 +13,9 @@
 
 use super::library::Project;
 
-// cmd/ctxloom/loadout_test.go TestLoadout_YAML_IsAValidLoadout (documented
-// condition): the document has a `run:` bundle with ctxloom's own MCP entry,
-// served by the running session's endpoint, with nothing to launch.
+/// cmd/ctxloom/loadout_test.go TestLoadout_YAML_IsAValidLoadout (documented
+/// condition): the document has a `run:` bundle with ctxloom's own MCP entry,
+/// served by the running session's endpoint, with nothing to launch.
 #[test]
 fn test_the_loadout_is_a_loadout_document_with_ctxloom_served_by_the_session_endpoint() {
     let project = Project::initialized();
@@ -50,8 +50,8 @@ fn test_the_loadout_is_a_loadout_document_with_ctxloom_served_by_the_session_end
     );
 }
 
-// loadout_cmd.go (documented condition): the command carries its own --format,
-// yaml by default; the same document either way.
+/// loadout_cmd.go (documented condition): the command carries its own --format,
+/// yaml by default; the same document either way.
 #[test]
 fn test_the_loadout_is_yaml_by_default_and_the_same_document_either_way() {
     let project = Project::initialized();
@@ -67,9 +67,9 @@ fn test_the_loadout_is_yaml_by_default_and_the_same_document_either_way() {
     assert_eq!(outside.stdout, bare.stdout);
 }
 
-// Step 10a U2: the daemon's `GetLoadout`, asked as the home's: a probe in a
-// directory that is no project and no git repository names, mints and
-// observes no project there: no identity, library or repository is made.
+/// Step 10a U2: the daemon's `GetLoadout`, asked as the home's: a probe in a
+/// directory that is no project and no git repository names, mints and
+/// observes no project there: no identity, library or repository is made.
 #[test]
 fn test_the_loadout_outside_a_project_leaves_the_directory_as_it_was() {
     let empty = Project::bare();
@@ -79,9 +79,9 @@ fn test_the_loadout_outside_a_project_leaves_the_directory_as_it_was() {
     }
 }
 
-// loadout_cmd.go (documented condition): `text` and every other format but
-// yaml and json are refused, naming the one document format it has; nothing
-// is printed. (`json` is the envelope: envelope_documents.test.rs.)
+/// loadout_cmd.go (documented condition): `text` and every other format but
+/// yaml and json are refused, naming the one document format it has; nothing
+/// is printed. (`json` is the envelope: envelope_documents.test.rs.)
 #[test]
 fn test_every_other_format_is_refused_naming_yaml() {
     let project = Project::initialized();
@@ -93,9 +93,9 @@ fn test_every_other_format_is_refused_naming_yaml() {
     }
 }
 
-// D24 / D8 (plan): the owner's prose, and the MCP tool it names, are withheld
-// until the cut list is known; this test fails the day the text is copied
-// without the owner's word (new design, not traceable to a Go scenario).
+/// D24 / D8 (plan): the owner's prose, and the MCP tool it names, are withheld
+/// until the cut list is known; this test fails the day the text is copied
+/// without the owner's word (new design, not traceable to a Go scenario).
 #[test]
 fn test_the_owners_text_is_withheld_until_the_cut_list_is_known() {
     let project = Project::initialized();

@@ -27,8 +27,8 @@ fn notes_with_local_fragment(world: &World) {
     world.project.fragment("notes", "demo-local-note");
 }
 
-// search.feature: Scenario Outline: One query answers from both sources, and
-// each flag narrows it to one
+/// search.feature: Scenario Outline: One query answers from both sources, and
+/// each flag narrows it to one
 #[test]
 fn test_one_query_answers_from_both_sources_and_each_flag_narrows_it_to_one() {
     for flags in FORMATS {
@@ -72,7 +72,7 @@ fn test_one_query_answers_from_both_sources_and_each_flag_narrows_it_to_one() {
     }
 }
 
-// search.feature: Scenario Outline: Narrowing to bundles searches upstream alone
+/// search.feature: Scenario Outline: Narrowing to bundles searches upstream alone
 #[test]
 fn test_narrowing_to_bundles_searches_upstream_alone() {
     for flags in FORMATS {
@@ -97,8 +97,8 @@ fn test_narrowing_to_bundles_searches_upstream_alone() {
     }
 }
 
-// New design (plan 8.2 `search --remote`, S3): a remote hit names the remote it
-// is published by and the reference that installs it (Go's SearchRemoteEntry).
+/// New design (plan 8.2 `search --remote`, S3): a remote hit names the remote it
+/// is published by and the reference that installs it (Go's SearchRemoteEntry).
 #[test]
 fn test_a_remote_search_hit_names_its_remote_and_the_reference_that_installs_it() {
     let mut world = World::initialized();
@@ -112,7 +112,7 @@ fn test_a_remote_search_hit_names_its_remote_and_the_reference_that_installs_it(
     assert_eq!(entries(&doc, "local"), 0);
 }
 
-// bundle.feature: Scenario: Pushing a bundle to a plain git remote lands its tree there
+/// bundle.feature: Scenario: Pushing a bundle to a plain git remote lands its tree there
 #[test]
 fn test_pushing_a_bundle_to_a_plain_git_remote_lands_its_tree_there() {
     let mut world = World::initialized();
@@ -137,8 +137,8 @@ fn test_pushing_a_bundle_to_a_plain_git_remote_lands_its_tree_there() {
     assert!(held("demo", "fragments/demo-frag.md").contains("Demo fragment content."));
 }
 
-// bundle.feature: Scenario: Moving a bundle into another project lands it in
-// that project's content tree
+/// bundle.feature: Scenario: Moving a bundle into another project lands it in
+/// that project's content tree
 #[test]
 fn test_moving_a_bundle_into_another_project_lands_it_in_that_project_s_content_tree() {
     let world = World::initialized();
@@ -174,8 +174,8 @@ fn test_moving_a_bundle_into_another_project_lands_it_in_that_project_s_content_
     world.run(&["bundle", "list"]).succeeds().lacks("demo");
 }
 
-// bundle.feature: Scenario: A destination that is neither a remote nor a
-// directory is refused, and the source stays
+/// bundle.feature: Scenario: A destination that is neither a remote nor a
+/// directory is refused, and the source stays
 #[test]
 fn test_a_destination_that_is_neither_a_remote_nor_a_directory_is_refused_and_the_source_stays() {
     let world = World::initialized();
@@ -190,9 +190,9 @@ fn test_a_destination_that_is_neither_a_remote_nor_a_directory_is_refused_and_th
     assert!(source.contains("# Example Fragment"));
 }
 
-// New design (plan 8.2 `bundle move`, S3; Go's MoveBundle ordering): a move to
-// a remote publishes first and removes the source only once the remote holds
-// it.
+/// New design (plan 8.2 `bundle move`, S3; Go's MoveBundle ordering): a move to
+/// a remote publishes first and removes the source only once the remote holds
+/// it.
 #[test]
 fn test_moving_a_bundle_to_a_remote_publishes_it_then_removes_the_source() {
     let mut world = World::initialized();
@@ -216,8 +216,8 @@ fn test_moving_a_bundle_to_a_remote_publishes_it_then_removes_the_source() {
         .is_none());
 }
 
-// bundle.feature: Scenario: Holding a local bundle reports it is not
-// lockfile-tracked
+/// bundle.feature: Scenario: Holding a local bundle reports it is not
+/// lockfile-tracked
 #[test]
 fn test_holding_a_local_bundle_reports_it_is_not_lockfile_tracked() {
     let world = World::initialized();
@@ -229,8 +229,8 @@ fn test_holding_a_local_bundle_reports_it_is_not_lockfile_tracked() {
     world.run(&["deps", "hold", "demo", "--undo"]).succeeds();
 }
 
-// deps.feature (hold): a name that is neither a local bundle nor a locked
-// entry is refused, not reported as held (Go: reportNothingToHold).
+/// deps.feature (hold): a name that is neither a local bundle nor a locked
+/// entry is refused, not reported as held (Go: reportNothingToHold).
 #[test]
 fn test_holding_a_name_that_is_nothing_is_refused() {
     let world = World::initialized();
@@ -244,8 +244,8 @@ fn test_holding_a_name_that_is_nothing_is_refused() {
 // not implement them (they are `#[ignore]`d so the gates stay green; each says
 // what is missing). They are listed in the slice report.
 
-// Owner ruling, 2026-11-04 (plan 8.2 `deps`): a semver range in a profile
-// reference resolves to the newest matching tag, by the semver spec.
+/// Owner ruling, 2026-11-04 (plan 8.2 `deps`): a semver range in a profile
+/// reference resolves to the newest matching tag, by the semver spec.
 #[test]
 fn test_a_range_constraint_pulls_the_newest_matching_tag() {
     let mut world = World::initialized();
@@ -271,9 +271,9 @@ fn test_a_range_constraint_pulls_the_newest_matching_tag() {
         .contains("^1.0");
 }
 
-// Owner ruling, 2026-11-04: the `deps upgrade` disclosure classifies a pin
-// change as breaking, compatible or unknown; it never refuses for a version
-// that is not semver.
+/// Owner ruling, 2026-11-04: the `deps upgrade` disclosure classifies a pin
+/// change as breaking, compatible or unknown; it never refuses for a version
+/// that is not semver.
 #[test]
 fn test_an_upgrade_across_a_major_is_disclosed_as_breaking() {
     let mut world = World::initialized();
@@ -291,6 +291,7 @@ fn test_an_upgrade_across_a_major_is_disclosed_as_breaking() {
         .contains("[breaking]");
 }
 
+/// An upgrade of a branch pin with no semver tag anywhere is disclosed as `[unknown]`, not refused.
 #[test]
 fn test_an_upgrade_of_a_branch_with_no_semver_anywhere_is_disclosed_as_unknown() {
     let mut world = World::pulled_dev();
@@ -314,7 +315,7 @@ fn forge_registry(api: &str, remotes: &str) -> String {
     )
 }
 
-// remote.feature `discover`, plan 8.2: `remote discover` uses the GitHub API.
+/// remote.feature `discover`, plan 8.2: `remote discover` uses the GitHub API.
 #[test]
 fn test_discover_lists_repositories_from_a_forge() {
     let stub = Stub::github(None, "");
@@ -345,6 +346,7 @@ fn test_discover_lists_repositories_from_a_forge() {
         .lacks("dotfiles");
 }
 
+/// `remote discover` refuses a source other than github, saying only github is searchable.
 #[test]
 fn test_discover_refuses_a_source_that_cannot_be_searched() {
     let world = World::initialized();
@@ -356,8 +358,8 @@ fn test_discover_refuses_a_source_that_cannot_be_searched() {
         .contains("only \"github\" is searchable");
 }
 
-// Owner rule (2026-11-04): the token is read from the environment (the forge's
-// token_env), is sent to the forge, and is never said back.
+/// Owner rule (2026-11-04): the token is read from the environment (the forge's
+/// token_env), is sent to the forge, and is never said back.
 #[test]
 fn test_the_forge_s_token_is_read_from_the_environment_and_never_said_back() {
     let stub = Stub::github(None, "");
@@ -377,6 +379,7 @@ fn test_the_forge_s_token_is_read_from_the_environment_and_never_said_back() {
     assert_eq!(stub.requests()[1].header("authorization"), None);
 }
 
+/// A forge search the forge refuses fails with the forge's reason and never prints the token.
 #[test]
 fn test_a_search_the_forge_refused_fails_with_the_reason_and_not_the_token() {
     let stub = Stub::replying(403, r#"{"message":"API rate limit exceeded"}"#);
@@ -389,7 +392,7 @@ fn test_a_search_the_forge_refused_fails_with_the_reason_and_not_the_token() {
     assert!(!ran.stdout.contains(TOKEN) && !ran.stderr.contains(TOKEN));
 }
 
-// bundle.feature `push --pr`, plan 8.2: `bundle push --pr` via Forge.
+/// bundle.feature `push --pr`, plan 8.2: `bundle push --pr` via Forge.
 #[test]
 fn test_push_with_pr_opens_a_pull_request() {
     let stub = Stub::github(Some(TOKEN), "");
@@ -447,7 +450,7 @@ fn test_push_with_pr_opens_a_pull_request() {
     );
 }
 
-// publish.go pullRequestSupport: plain git has no API to open one through.
+/// publish.go pullRequestSupport: plain git has no API to open one through.
 #[test]
 fn test_push_with_pr_to_a_plain_git_remote_is_refused_and_says_how() {
     let mut world = World::initialized();
@@ -462,6 +465,7 @@ fn test_push_with_pr_to_a_plain_git_remote_is_refused_and_says_how() {
         .contains("ctxloom remote edit origin --forge github");
 }
 
+/// `bundle push --pr` with no token set fails naming the variable to set, and sends the forge nothing.
 #[test]
 fn test_push_with_pr_without_a_token_says_which_variable_to_set_and_asks_nothing() {
     let stub = Stub::github(Some(TOKEN), "");

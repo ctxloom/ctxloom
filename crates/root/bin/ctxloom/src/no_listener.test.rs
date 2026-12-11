@@ -151,6 +151,7 @@ fn stop_daemon(project: &Project) {
     let _ = project.run(&["daemon", "stop"]);
 }
 
+/// A one-shot run serves no per-run listener and hands its engine no listener endpoint, bearer or certificate.
 #[test]
 fn test_a_one_shot_serves_no_listener_and_tells_its_engine_none() {
     let Some((project, bin, path)) = project() else {
@@ -178,6 +179,7 @@ fn test_a_one_shot_serves_no_listener_and_tells_its_engine_none() {
     no_listener(&seen.expect("the engine ran"));
 }
 
+/// A terminal session serves no per-run listener and hands its engine no listener endpoint, bearer or certificate.
 #[test]
 fn test_a_terminal_session_serves_no_listener_and_tells_its_engine_none() {
     let Some((project, bin, path)) = project() else {
@@ -193,10 +195,10 @@ fn test_a_terminal_session_serves_no_listener_and_tells_its_engine_none() {
     no_listener(&seen.expect("the engine ran"));
 }
 
-// A hook the engine runs after its daemon is gone starts a daemon of its own,
-// which only the lifeline of the test that began it ends (a test killed, or
-// its home removed and made again by that late hook, leaves it to its idle
-// limit): the engine is handed it, as the daemon is.
+/// A hook the engine runs after its daemon is gone starts a daemon of its own,
+/// which only the lifeline of the test that began it ends (a test killed, or
+/// its home removed and made again by that late hook, leaves it to its idle
+/// limit): the engine is handed it, as the daemon is.
 #[test]
 fn test_a_one_shot_hands_its_engine_the_lifeline_of_its_test() {
     let Some((project, bin, path)) = project() else {

@@ -1038,6 +1038,7 @@ fn the_setup_nouns_writes_are_writes_and_their_reads_are_not() {
     ));
 }
 
+/// A command line's recorded verb is its noun and verb path without flags or arguments: `init`, `bundle create`, `project materialize`.
 #[test]
 fn an_init_with_flags_is_the_verb_init() {
     assert_eq!(verb_of("ctxloom init --bare --format json"), "init");

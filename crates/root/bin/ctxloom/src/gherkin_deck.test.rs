@@ -484,12 +484,14 @@ mod race {
             "name": "projects/p/sessions/brisk-copper-moth", "state": state}}})
     }
 
+    /// An empty deck snapshot does not report the session live.
     #[test]
     fn test_an_empty_snapshot_is_not_a_line_reporting_the_session_live() {
         let empty = json!({"snapshot": {}});
         assert!(!reports_session_state(&empty, "brisk-copper-moth", "LIVE"));
     }
 
+    /// The first snapshot line can be empty, so a path check on it alone misses the session; scanning later lines finds it live.
     #[test]
     fn test_the_old_binding_took_the_empty_snapshot_the_session_never_shows_in() {
         // The old steps: the first line with "snapshot" set, then its path.
@@ -507,6 +509,7 @@ mod race {
             .any(|l| reports_session_state(l, "brisk-copper-moth", "LIVE")));
     }
 
+    /// A `session_changed` line moving the session to LIVE reports it live.
     #[test]
     fn test_a_change_of_the_session_to_live_is_reported_live() {
         assert!(reports_session_state(
@@ -516,6 +519,7 @@ mod race {
         ));
     }
 
+    /// A change to another state, or of another session, does not report the session live.
     #[test]
     fn test_a_change_of_another_session_or_state_is_not_reported() {
         assert!(!reports_session_state(
@@ -530,6 +534,7 @@ mod race {
         ));
     }
 
+    /// A snapshot listing the session as LIVE reports it live.
     #[test]
     fn test_a_snapshot_holding_the_session_live_is_reported_live() {
         let line = json!({"snapshot": {"sessions": [

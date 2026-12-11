@@ -6,8 +6,8 @@ use super::library_cli::*;
 
 // ---------------------------------------------------------------- cli/run.feature
 
-// run.feature: Scenario: An agent binding and a hand-assembled profile cannot
-// both decide the context
+/// run.feature: Scenario: An agent binding and a hand-assembled profile cannot
+/// both decide the context
 #[test]
 fn test_an_agent_and_a_profile_cannot_both_decide_the_context() {
     let project = Project::initialized().on_gos_catalog();
@@ -31,9 +31,9 @@ fn test_an_agent_and_a_profile_cannot_both_decide_the_context() {
     ran.contains("none of the others can be");
 }
 
-// Ruling 153: a distinguishing success is returned only under
-// `--detailed-exitcode`: a dry run that would launch is 17 with it and 0
-// without; a read is 16 with it and 0 without, and a refusal is 48 either way.
+/// Ruling 153: a distinguishing success is returned only under
+/// `--detailed-exitcode`: a dry run that would launch is 17 with it and 0
+/// without; a read is 16 with it and 0 without, and a refusal is 48 either way.
 #[test]
 fn test_a_dry_run_that_would_launch_is_17_only_under_detailed_exitcode() {
     let project = demo_with_testing();
@@ -49,8 +49,8 @@ fn test_a_dry_run_that_would_launch_is_17_only_under_detailed_exitcode() {
     assert_eq!(refused.code, 48, "{}", refused.said());
 }
 
-// run.feature: Scenario: A dry run shows the composed context without
-// launching a model
+/// run.feature: Scenario: A dry run shows the composed context without
+/// launching a model
 #[test]
 fn test_a_dry_run_shows_the_composed_context_without_launching_a_model() {
     let project = demo_with_testing();
@@ -87,8 +87,8 @@ fn test_a_dry_run_shows_the_composed_context_without_launching_a_model() {
         .contains("FRAGMENT-BODY-testing");
 }
 
-// run.feature: Scenario: An explicit tag selection matching nothing fails
-// loudly, not silently
+/// run.feature: Scenario: An explicit tag selection matching nothing fails
+/// loudly, not silently
 #[test]
 fn test_an_explicit_tag_selection_matching_nothing_fails_loudly() {
     let project = demo_with_testing();
@@ -98,9 +98,9 @@ fn test_an_explicit_tag_selection_matching_nothing_fails_loudly() {
         .contains("no-such-tag-anywhere");
 }
 
-// run.feature: `ctxloom run [prompt...]` is a session: the engine is launched
-// in her terminal with the plan's context and the prompt as its opening. The
-// engine here is a stub first on PATH, never the real one.
+/// run.feature: `ctxloom run [prompt...]` is a session: the engine is launched
+/// in her terminal with the plan's context and the prompt as its opening. The
+/// engine here is a stub first on PATH, never the real one.
 #[test]
 fn test_a_run_that_is_not_a_dry_run_launches_the_engine_with_the_context_and_the_prompt() {
     if !files::runs_scripts() {
@@ -128,6 +128,7 @@ fn test_a_run_that_is_not_a_dry_run_launches_the_engine_with_the_context_and_the
 
 // ---------------------------------------------------------------- config.premised (its helpers are library_cli.test.rs's)
 
+/// A dry run holds premised fragments back and indexes them by default, and loads them all once the config file sets `premised: always`.
 #[test]
 fn test_a_dry_run_honours_premised_from_the_config_file() {
     let project = demo_with_a_premise();
@@ -163,6 +164,7 @@ echo '{"type":"system","subtype":"init","session_id":"9d764b45-a56a-48d7-ac9d-c2
 echo '{"type":"result","subtype":"success","is_error":false,"result":"PREMISED-REPLY","session_id":"9d764b45-a56a-48d7-ac9d-c2a16c5669f1"}'
 "#;
 
+/// A one-shot run hands its engine the context `premised` decides: held back and indexed under on-demand, all loaded under always.
 #[test]
 fn test_a_one_shot_hands_the_engine_the_context_premised_decides() {
     if !files::runs_scripts() {

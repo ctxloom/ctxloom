@@ -25,8 +25,8 @@ fn demo_with_tools(project: &Project, description: &str) {
     );
 }
 
-// mcp.feature: Scenario: Editing a bundle's MCP server writes the editor's
-// result back
+/// mcp.feature: Scenario: Editing a bundle's MCP server writes the editor's
+/// result back
 #[test]
 fn test_editing_a_bundles_mcp_server_writes_the_editors_result_back() {
     let project = Project::with_editor(Editor::Command);
@@ -43,8 +43,8 @@ fn test_editing_a_bundles_mcp_server_writes_the_editors_result_back() {
         .file_contains(&format!("{DEMO}/mcp/tools.yaml"), "KEEP-THESE-NOTES");
 }
 
-// mcp.feature: Scenario: Editing an MCP server that does not exist fails
-// instead of creating one
+/// mcp.feature: Scenario: Editing an MCP server that does not exist fails
+/// instead of creating one
 #[test]
 fn test_editing_an_mcp_server_that_does_not_exist_fails_instead_of_creating_one() {
     let project = Project::with_editor(Editor::Command);
@@ -61,10 +61,10 @@ fn test_editing_an_mcp_server_that_does_not_exist_fails_instead_of_creating_one(
     assert_eq!(project.tree(DEMO), before);
 }
 
-// cli/bundle_items.go runBundleMCPEdit (documented condition): an editor that
-// changes nothing says so; one that empties the file, or leaves what is not a
-// server, is refused and the server survives; json, asked for by name, is
-// `UpdateMcpServerResponse` (OD-40).
+/// cli/bundle_items.go runBundleMCPEdit (documented condition): an editor that
+/// changes nothing says so; one that empties the file, or leaves what is not a
+/// server, is refused and the server survives; json, asked for by name, is
+/// `UpdateMcpServerResponse` (OD-40).
 #[test]
 fn test_an_mcp_edit_that_changes_nothing_or_breaks_the_server_leaves_it_alone() {
     let project = Project::initialized();
@@ -105,8 +105,8 @@ fn test_an_mcp_edit_that_changes_nothing_or_breaks_the_server_leaves_it_alone() 
     assert_eq!(marker.tree(DEMO), before);
 }
 
-// mcp.feature: Scenario: A name the bundle lacks is created as a remote
-// server
+/// mcp.feature: Scenario: A name the bundle lacks is created as a remote
+/// server
 #[test]
 fn test_a_name_the_bundle_lacks_is_created_as_a_remote_server() {
     let project = Project::initialized();
@@ -145,8 +145,8 @@ fn test_a_name_the_bundle_lacks_is_created_as_a_remote_server() {
     project.file_contains(&format!("{DEMO}/mcp/tools.yaml"), "KEEP-THIS-ARGUMENT");
 }
 
-// mcp.feature: Scenario: Updating an existing server replaces its arguments
-// and keeps what was not passed
+/// mcp.feature: Scenario: Updating an existing server replaces its arguments
+/// and keeps what was not passed
 #[test]
 fn test_updating_an_existing_server_replaces_its_arguments_and_keeps_what_was_not_passed() {
     let project = Project::initialized();
@@ -184,8 +184,8 @@ fn test_updating_an_existing_server_replaces_its_arguments_and_keeps_what_was_no
     assert_eq!(text.stdout, "Set MCP server \"tools\" in bundle \"demo\"\n");
 }
 
-// mcp.feature: Scenario: Clearing the old target in the same call moves a
-// server to a remote endpoint
+/// mcp.feature: Scenario: Clearing the old target in the same call moves a
+/// server to a remote endpoint
 #[test]
 fn test_clearing_the_old_target_in_the_same_call_moves_a_server_to_a_remote_endpoint() {
     let project = Project::initialized();
@@ -209,8 +209,8 @@ fn test_clearing_the_old_target_in_the_same_call_moves_a_server_to_a_remote_endp
     );
 }
 
-// mcp.feature: Scenario: A set that would leave two targets is refused and
-// saves nothing
+/// mcp.feature: Scenario: A set that would leave two targets is refused and
+/// saves nothing
 #[test]
 fn test_a_set_that_would_leave_two_targets_is_refused_and_saves_nothing() {
     let project = Project::initialized();
@@ -244,8 +244,8 @@ fn test_a_set_that_would_leave_two_targets_is_refused_and_saves_nothing() {
         .contains("bundle not found: nodemo");
 }
 
-// mcp.feature: Scenario Outline: The bare noun lists the servers a project
-// registers
+/// mcp.feature: Scenario Outline: The bare noun lists the servers a project
+/// registers
 #[test]
 fn test_the_bare_noun_lists_what_mcp_server_list_lists() {
     let project = Project::initialized().on_gos_catalog();

@@ -740,6 +740,21 @@ impl<'a> Reach<'a> {
         self.flushes && !self.is_child()
     }
 
+    /// Whether a daemon serves by the time a child's wait for its supervisor's
+    /// restart is over ([`await_restart`], under the wiring's total).
+    fn restarted(&self, files: &DaemonFiles) -> bool {
+        await_restart(
+            Patience::standard(self.wiring.daemon_wait()),
+            || {
+                files
+                    .discovery()
+                    .map_or(Health::Down, |found| callable_health(&found))
+            },
+            std::thread::sleep,
+            say_waiting,
+        )
+    }
+
     /// The daemon log's path as a person reads it: under `~` when it is
     /// below the home.
     fn log(&self, files: &DaemonFiles) -> String {
@@ -798,6 +813,16 @@ impl Daemons for Reach<'_> {
 
     async fn reach(&self) -> Result<daemon_client::DaemonClient, Unreached> {
         let files = files_of(self.wiring);
+        // A child starts no daemon, so one it does not find it waits for: its
+        // supervisor restarts a daemon that was lost, within the total
+        // ([`Wiring::daemon_wait`]; a child's default is fifteen minutes).
+        // This wait is the only bound between a tool's call and a restart:
+        // the per-call limit ([`CALL_WAIT`]) starts once a daemon is reached.
+        if self.is_child() && !self.restarted(&files) {
+            return Err(declined(LibError::ChildDaemonUnreachable {
+                variable: run_ports::SESSION_VARIABLE.to_string(),
+            }));
+        }
         if let Some(found) = serving_here(self.wiring, &files).map_err(declined)? {
             // Its answers' warnings heard (OD-55).
             let api = self.client(&found);
@@ -1508,7 +1533,9 @@ pub fn refuse_real_home(_: &EnvSnapshot, _: &Path) -> Result<(), LibError> {
 /// The variable that sets the most a client waits for the daemon, in whole
 /// seconds above zero, read from the environment the wiring carries. Unset
 /// or empty, a command waits [`daemon_api_client::backoff::DEFAULT_WAIT`]
-/// (five minutes). The delays between its looks and when it says what it
+/// (five minutes), and a client run in a session ([`in_session`]), which
+/// waits for the daemon's supervisor rather than starting one,
+/// [`daemon_api_client::backoff::CHILD_DEFAULT_WAIT`] (fifteen). The delays between its looks and when it says what it
 /// waits for are computed from it ([`daemon_api_client::Backoff::for_deadline`]).
 pub const WAIT_VARIABLE: &str = "CTXLOOM_DAEMON_WAIT";
 
@@ -1517,7 +1544,10 @@ pub const WAIT_VARIABLE: &str = "CTXLOOM_DAEMON_WAIT";
 /// [`LibError::DaemonWaitInvalid`].
 pub fn wait_of(env: &EnvSnapshot) -> Result<Duration, LibError> {
     let Some(value) = env.non_empty(WAIT_VARIABLE) else {
-        return Ok(daemon_api_client::backoff::DEFAULT_WAIT);
+        return Ok(match in_session(env) {
+            true => daemon_api_client::backoff::CHILD_DEFAULT_WAIT,
+            false => daemon_api_client::backoff::DEFAULT_WAIT,
+        });
     };
     let text = value.to_string_lossy();
     match text.parse::<u64>() {
@@ -2042,6 +2072,32 @@ fn wait_for_daemon(
         }
         pause(backoff.next_delay().min(deadline - now));
     }
+}
+
+/// Whether a daemon serves within `patience`: a connect-only client's wait
+/// for the daemon's supervisor to restart a daemon it lost or never met. It
+/// only looks (`probe`), pausing between looks as the backoff says
+/// (`pause`), and says once (`note`) what it waits for; it starts nothing,
+/// so the wait has no spawn to watch and no lock holder to replace.
+fn await_restart(
+    patience: Patience,
+    probe: impl FnMut() -> Health,
+    pause: impl FnMut(Duration),
+    note: impl FnMut(Phase),
+) -> bool {
+    let waited = wait_for_daemon(
+        (patience, true),
+        probe,
+        || None,
+        || Holder::Stays,
+        |status| Died {
+            status,
+            tail: String::new(),
+        },
+        pause,
+        note,
+    );
+    waited == Waited::Serving
 }
 
 /// How a daemon a client spawned died before it served: its exit status,

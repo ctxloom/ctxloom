@@ -28,10 +28,14 @@ fn test_the_hosted_entrys_flag_is_the_servers_no_wake() {
 // wait) block, and a blocked worker serves no other call. Reached from a
 // runtime of one thread, with a daemon that accepts and never answers (its
 // probes run their whole second), a task beside the reach still runs.
+/// A session's reach waits for the daemon's restart up to its total (here
+/// one second by `CTXLOOM_DAEMON_WAIT`, against a quarter hour by default),
+/// so the test reaches its end; the runtime is still free all that time.
 #[tokio::test(flavor = "current_thread")]
 async fn test_a_reach_waiting_on_a_daemon_leaves_the_runtime_free_to_run_other_tasks() {
     use daemon_api_client::Daemons as _;
-    let world = crate::fixtures::World::new("reach-free");
+    let mut world = crate::fixtures::World::new("reach-free");
+    world.set(ctxloom_compose::daemon::WAIT_VARIABLE, "1");
     let wiring = world.wiring();
     let holder = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let discovery = run_ports::Discovery {

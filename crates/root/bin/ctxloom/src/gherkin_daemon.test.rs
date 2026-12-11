@@ -6687,38 +6687,25 @@ fn tool_call(w: &mut World, owner: String, tool: String, child: String) {
 
 /// A session's MCP server never starts a daemon (owner, 2026-12-05), so a
 /// daemon killed under its write is replaced only by the daemon's own
-/// supervisor, which restarts it after a crash. The server's retry meets one
-/// of two states, by timing, and each is held to what it must be: no daemon
-/// yet (the tool declines with `code`, and the discovery file still names the
-/// killed daemon), or the supervisor's restart already serving (the tool is
-/// answered `closed`, by a daemon of another pid). Either way the close was
-/// applied once.
-#[then(
-    expr = "the tool declined with {string}, or was answered by the supervisor's restart, and the close was applied once"
-)]
-fn tool_declined_or_supervised(w: &mut World, code: String) {
-    let answered = w.daemon_spec.tool.clone().expect("a tool was called");
+/// supervisor. The server waits for that restart (exponential backoff, up to
+/// a total of fifteen minutes, owner 2026-12-10), so the retry is ANSWERED
+/// whatever the timing: the tool is answered `closed`, by a daemon of another
+/// pid than the killed one, and the close was applied once.
+#[then("the tool was answered by the supervisor's restart, and the close was applied once")]
+fn tool_answered_by_restart(w: &mut World) {
+    let session = tool_session(w);
+    assert_eq!(session["closed"], true, "{session}");
     let old = w
         .daemon_spec
         .before_kill
         .clone()
         .expect("a daemon was killed");
-    if answered["isError"] == true {
-        assert!(answered.to_string().contains(&code), "{code}: {answered}");
-        assert_eq!(
-            discovery_now(w).pid,
-            old.pid,
-            "the tool started no daemon: {}",
-            daemon_log_text(w)
-        );
-    } else {
-        assert_eq!(tool_session(w)["closed"], true, "{answered}");
-        assert_ne!(
-            discovery_now(w).pid,
-            old.pid,
-            "the restart is another daemon"
-        );
-    }
+    assert_ne!(
+        discovery_now(w).pid,
+        old.pid,
+        "the restart is another daemon: {}",
+        daemon_log_text(w)
+    );
     let events = session_events(w, "brisk-copper-moth");
     assert_eq!(count_of(&events, "SessionClosed"), 1, "{events:?}");
 }

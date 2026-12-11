@@ -5,7 +5,7 @@
 use angzarr_embedded::markup::DomainMessage;
 use angzarr_embedded::testing::{Harness, Samples};
 use angzarr_embedded::v1::{CommandBook, Cover, Uuid};
-use angzarr_embedded::{Any, Failure, Handled, Payload, Registry};
+use angzarr_embedded::{Failure, Handled, Payload, Registry};
 
 use crate::{
     claude_options, fact_book, AnswerApproval, ApprovalAggregate, ApprovalAnswered, ApprovalAsked,
@@ -156,6 +156,8 @@ fn asked_event(fact: RecordApprovalAsked) -> ApprovalEvent {
     })
 }
 
+/// An ask is recorded once with everything it was told, a redelivery or the same ask
+/// under another key records nothing, and the ask then waits.
 #[test]
 fn an_ask_is_recorded_once_with_all_it_was_told() {
     let mut harness = ask();
@@ -173,6 +175,8 @@ fn an_ask_is_recorded_once_with_all_it_was_told() {
     assert_eq!(harness.state().state().status, crate::Status::Waiting);
 }
 
+/// An ask with a zero timeout expires in the same decision that records it, so a later
+/// answer is refused as already expired.
 #[test]
 fn an_ask_with_no_time_is_expired_in_the_same_decide() {
     let mut harness = ask();
@@ -193,6 +197,8 @@ fn an_ask_with_no_time_is_expired_in_the_same_decide() {
     );
 }
 
+/// An answer records the kind of the option chosen, and a second answer is refused as
+/// already settled.
 #[test]
 fn an_ask_is_answered_once_with_the_kind_of_its_option() {
     let mut harness = ask();
@@ -246,6 +252,7 @@ fn an_ask_journaled_with_a_raw_excerpt_of_a_written_body_still_decodes_and_folds
     );
 }
 
+/// Answering an ask that was never recorded is refused as unknown.
 #[test]
 fn an_answer_to_no_ask_is_refused_unknown() {
     let mut harness = ask();
@@ -257,6 +264,8 @@ fn an_answer_to_no_ask_is_refused_unknown() {
     );
 }
 
+/// An option the ask did not offer is refused with the options it does offer, and the
+/// ask keeps waiting.
 #[test]
 fn an_option_the_ask_does_not_offer_is_refused_naming_those_it_does() {
     let mut harness = ask();
@@ -276,6 +285,8 @@ fn an_option_the_ask_does_not_offer_is_refused_naming_those_it_does() {
     assert_eq!(harness.state().state().status, crate::Status::Waiting);
 }
 
+/// An engine that cannot relay a message refuses an answer carrying one, while the same
+/// answer without a message is accepted.
 #[test]
 fn a_message_with_an_acp_answer_is_refused_and_a_claude_deny_carries_one() {
     let mut harness = ask();
@@ -292,6 +303,8 @@ fn a_message_with_an_acp_answer_is_refused_and_a_claude_deny_carries_one() {
     assert!(answer(&mut harness, "deny", "").is_ok());
 }
 
+/// A waiting ask can be withdrawn once, a second withdrawal records nothing, and an
+/// answer afterwards is refused as withdrawn.
 #[test]
 fn a_waiting_ask_is_withdrawn_and_a_settled_one_records_nothing() {
     let mut harness = ask();
@@ -327,6 +340,7 @@ fn a_waiting_ask_is_withdrawn_and_a_settled_one_records_nothing() {
     );
 }
 
+/// Withdrawing an ask that was never recorded records nothing.
 #[test]
 fn a_withdrawal_of_no_ask_records_nothing() {
     let mut harness = ask();
@@ -338,16 +352,15 @@ fn a_withdrawal_of_no_ask_records_nothing() {
         fact(&mut harness, withdrawn, "approval-withdrawn:x"),
         vec![]
     );
-    let _ = Any::default();
 }
 
-// Its expiry (U5, D11): the scheduler's reached alarm, re-checked against
-// the ask's own state.
+// Expiry: the scheduler's reached alarm, re-checked against the ask's own
+// state.
 mod expiry {
     use angzarr_embedded::Timestamp;
     use scheduler::RecordAlarmReached;
 
-    use super::{answer, ask, asked_with, bash, cover, fact, ASK};
+    use super::{answer, ask, asked_with, bash, fact, ASK};
     use crate::{
         expiry_alarm, ApprovalEvent, ApprovalExpired, ApprovalsRejection, RecordApprovalWithdrawn,
         Status,
@@ -364,6 +377,8 @@ mod expiry {
         }
     }
 
+    /// An ask with a timeout records its expiry alarm id and an expiry instant of its
+    /// recording plus the timeout.
     #[test]
     fn an_ask_with_a_time_runs_out_at_its_recording_plus_its_time() {
         let mut harness = ask();
@@ -388,6 +403,7 @@ mod expiry {
         );
     }
 
+    /// An ask with no timeout records neither an alarm id nor an expiry instant.
     #[test]
     fn an_ask_with_no_time_arms_nothing() {
         let mut harness = ask();
@@ -397,6 +413,8 @@ mod expiry {
         assert_eq!(state.expires, None);
     }
 
+    /// The ask's own alarm reached at its expiry instant expires a waiting ask once,
+    /// and a second reach records nothing.
     #[test]
     fn its_own_alarm_at_its_instant_expires_a_waiting_ask_once() {
         let mut harness = ask();
@@ -421,6 +439,8 @@ mod expiry {
         );
     }
 
+    /// A reached alarm records nothing when no ask exists, is another alarm, is before
+    /// the instant, or the ask is already answered or withdrawn.
     #[test]
     fn another_alarm_another_instant_or_a_settled_ask_records_nothing() {
         let mut harness = ask();
@@ -472,12 +492,11 @@ mod expiry {
             fact(&mut harness, reached(&ours(), at), "withdrawn-reach"),
             vec![]
         );
-        let _ = cover();
     }
 }
 
-// Every status survives its anchor, with the option an answer chose, and
-// the fields the anchor once lacked: the run, the alarm, the expiry.
+/// Every status, with the chosen option and the run, alarm and expiry fields, survives
+/// the anchor round trip, as does an empty ask.
 #[test]
 fn an_ask_in_every_status_is_the_ask_its_anchor_restores() {
     for status in [
@@ -512,8 +531,8 @@ fn an_ask_in_every_status_is_the_ask_its_anchor_restores() {
     );
 }
 
-// The snapshot of a folded ask restores the ask the fold made, and an
-// answered one stays answered.
+/// A snapshot of a folded ask restores the ask the fold made, and an answered ask stays
+/// answered.
 #[test]
 fn an_ask_restored_from_its_snapshot_is_the_ask_the_fold_made() {
     use angzarr_embedded::markup::Snapshots;

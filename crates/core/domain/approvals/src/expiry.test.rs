@@ -89,6 +89,8 @@ fn asked(timeout_seconds: u32) -> ApprovalAsked {
     }
 }
 
+/// An expiry alarm is named from its ask's stream root and fires at the recording time
+/// plus the ask's timeout.
 #[test]
 fn an_expiry_alarm_is_named_by_its_asks_stream() {
     assert_eq!(
@@ -110,6 +112,8 @@ fn an_expiry_alarm_is_named_by_its_asks_stream() {
     );
 }
 
+/// An ask with a timeout arms its expiry alarm at the recording instant plus the
+/// timeout.
 #[test]
 fn an_ask_with_a_time_arms_its_expiry_at_its_recording_plus_its_time() {
     assert_eq!(
@@ -128,11 +132,14 @@ fn an_ask_with_a_time_arms_its_expiry_at_its_recording_plus_its_time() {
     );
 }
 
+/// An ask with no timeout arms no expiry, so it waits indefinitely.
 #[test]
 fn an_ask_with_no_time_arms_nothing() {
     assert_eq!(sent(asked(0)), vec![]);
 }
 
+/// An answer or a withdrawal cancels the expiry alarm, and an expiry has nothing left
+/// to cancel.
 #[test]
 fn an_answer_or_a_withdrawal_cancels_the_expiry() {
     let cancel = vec![(
@@ -159,6 +166,8 @@ fn an_answer_or_a_withdrawal_cancels_the_expiry() {
     assert_eq!(sent(ApprovalExpired {}), vec![]);
 }
 
+/// The alarm delivery policy is named for the approvals aggregate and is distinct from
+/// the arming policy.
 #[test]
 fn the_delivery_is_the_approvals_own() {
     assert_eq!(

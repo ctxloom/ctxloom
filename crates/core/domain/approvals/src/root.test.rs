@@ -1,10 +1,14 @@
 use super::*;
 
+/// An ask's key is built from its run and its engine's request id, so a resend of the
+/// same request has the same key.
 #[test]
 fn an_asks_key_names_its_run_and_its_engines_request() {
     assert_eq!(ask_key("r-1", "toolu_1"), "approval:r-1:toolu_1");
 }
 
+/// An ask's stream root is the UUIDv5 of its key under the session's namespace, so
+/// distinct requests get distinct streams.
 #[test]
 fn an_asks_root_is_the_uuidv5_of_its_session_and_its_key() {
     let session = "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b";
@@ -19,8 +23,8 @@ fn an_asks_root_is_the_uuidv5_of_its_session_and_its_key() {
     );
 }
 
-// A session id that is no UUID names no namespace: the ask is refused, not
-// rooted under the nil namespace where every such session's asks would meet.
+/// A session id that is no UUID, or is the nil UUID, is refused, so asks of unrelated
+/// sessions never meet under one namespace.
 #[test]
 fn an_ask_of_a_session_id_that_is_no_uuid_is_refused_not_rooted_under_the_nil_namespace() {
     for session in ["not a uuid", "", "00000000-0000-0000-0000-000000000000"] {
@@ -33,11 +37,14 @@ fn an_ask_of_a_session_id_that_is_no_uuid_is_refused_not_rooted_under_the_nil_na
     }
 }
 
+/// An ask's name is its id with an `ask-` prefix.
 #[test]
 fn an_asks_name_begins_ask() {
     assert_eq!(ask_name("tidy-wren"), "ask-tidy-wren");
 }
 
+/// An approval's resource name parses and prints back unchanged, roots its name claim
+/// on itself, and refuses any other shape.
 #[test]
 fn an_approvals_resource_name_reads_back_and_roots_its_claim_on_itself() {
     let name = ApprovalName::parse("projects/amber/approvals/ask-tidy-wren").unwrap();
@@ -59,6 +66,8 @@ fn an_approvals_resource_name_reads_back_and_roots_its_claim_on_itself() {
     }
 }
 
+/// A fact book carries the fact payload and its external id, which is what makes a
+/// resend a duplicate.
 #[test]
 fn a_fact_book_carries_its_fact_and_its_external_id() {
     let cover = angzarr_embedded::v1::Cover {

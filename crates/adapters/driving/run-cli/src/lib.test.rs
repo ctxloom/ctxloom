@@ -158,6 +158,7 @@ fn go_on(
     }
 }
 
+/// `--one-shot` is detected on the `run` line, and a line without it is not a one-shot.
 #[test]
 fn the_one_shot_flag_is_read_from_the_line() {
     let program = Command::new("ctxloom").subcommand(with_one_shot(library_run()));
@@ -172,7 +173,7 @@ fn the_one_shot_flag_is_read_from_the_line() {
     assert!(!is_one_shot(no.subcommand_matches("run").unwrap()));
 }
 
-// run.feature: the mode has one spelling.
+/// The one-shot mode has a single spelling, so `--print` stays an unknown flag.
 #[test]
 fn a_flag_that_is_not_the_modes_name_is_still_unknown() {
     let program = Command::new("ctxloom").subcommand(with_one_shot(library_run()));
@@ -181,6 +182,7 @@ fn a_flag_that_is_not_the_modes_name_is_still_unknown() {
         .is_err());
 }
 
+/// The trailing words join into the prompt, the global flags ride along, and the reply is written as wrapped text.
 #[test]
 fn the_prompt_words_are_the_prompt_and_the_reply_is_written_as_text() {
     let mut service = Double::answering("THE-REPLY\n\n");
@@ -196,6 +198,7 @@ fn the_prompt_words_are_the_prompt_and_the_reply_is_written_as_text() {
     assert!(service.asked[0].0.degraded, "the global flags ride along");
 }
 
+/// Under JSON the reply document names the harp, session, engine and answer, plan notices are notes of the document, and stderr stays empty.
 #[test]
 fn the_reply_as_json_names_the_session_that_made_it() {
     let mut service = Double::answering("THE-REPLY");
@@ -229,6 +232,7 @@ fn the_reply_as_json_names_the_session_that_made_it() {
     );
 }
 
+/// Piped stdin is the prompt only when no words and no saved command gave one; a saved command is the prompt and stdin is not read.
 #[test]
 fn a_prompt_piped_in_is_read_only_when_nothing_else_gave_one() {
     let mut service = Double::answering("A");
@@ -261,6 +265,7 @@ fn a_prompt_piped_in_is_read_only_when_nothing_else_gave_one() {
     assert_eq!(service.asked[0].1.run.saved_command, "review");
 }
 
+/// Agent, profile, fragments, tags, workspace and engine flags all land in the request, and the engine is also asked of the plan.
 #[test]
 fn every_selection_flag_reaches_the_request() {
     let mut service = Double::answering("A");
@@ -302,7 +307,7 @@ fn every_selection_flag_reaches_the_request() {
     assert!(!asked.run.no_context);
 }
 
-// OD-38: `--no-context` reaches the request, a one-shot's and a session's.
+/// `--no-context` reaches the request for a one-shot and for a session alike.
 #[test]
 fn no_context_reaches_the_request() {
     let mut service = Double::answering("A");
@@ -329,6 +334,7 @@ fn hosted(cause: &dyn Diagnostic, exit: Exit, refusals: Vec<Report>) -> RunContr
     }))
 }
 
+/// A refusal ends the command with its own code and exit, writes no reply, and lists no sub-refusals when it is a single one.
 #[test]
 fn a_refusal_ends_the_command_with_its_code_and_exit_and_writes_no_reply() {
     let mut service = Double::failing(hosted(&RunRejection::NoPrompt, Exit::REFUSED, Vec::new()));
@@ -338,9 +344,7 @@ fn a_refusal_ends_the_command_with_its_code_and_exit_and_writes_no_reply() {
     assert!(ran.refusals.is_empty(), "a single refusal lists nothing");
 }
 
-// Owner rulings 73a, 73b: an aggregate refusal ends the command with its own
-// code and exit, and hands on each refusal it holds, in check order, for the
-// command line to list.
+/// An aggregate refusal ends with its own code and exit (refused or fatal findings) and hands on each refusal it holds in check order for the command line to list.
 #[test]
 fn an_aggregate_refusal_hands_on_each_refusal_in_check_order() {
     for (fatal_findings, exit) in [(0, 48), (2, 49)] {
@@ -370,6 +374,7 @@ fn an_aggregate_refusal_hands_on_each_refusal_in_check_order() {
     }
 }
 
+/// A plan the library refused ends the command with the library's code and refused exit.
 #[test]
 fn a_plan_the_library_refused_keeps_its_exit() {
     let mut service = Double::failing(hosted(
@@ -391,6 +396,7 @@ fn a_plan_the_library_refused_keeps_its_exit() {
     );
 }
 
+/// Plan notices go to stderr in text mode and never mix into the reply on stdout.
 #[test]
 fn what_the_plan_noticed_is_said_on_the_error_stream_not_the_reply() {
     let mut service = Double::answering("THE-REPLY");
@@ -404,6 +410,7 @@ fn what_the_plan_noticed_is_said_on_the_error_stream_not_the_reply() {
     assert!(!ran.out.contains("a notice"));
 }
 
+/// Each of this crate's diagnostics has an en-US message that uses its `ext_err_txt` arg.
 #[test]
 fn every_diagnostic_has_a_message_using_exactly_its_args() {
     for sample in super::diagnostic_samples() {
@@ -459,6 +466,7 @@ fn ended(code: Option<i32>) -> Ended {
     }
 }
 
+/// An interactive session passes the line's profile and prompt to the service, prints nothing on stdout (the engine had the terminal), and exits as the engine did, mapped to ctxloom's classes.
 #[test]
 fn a_session_asks_with_the_line_prints_nothing_and_exits_as_the_engine_did() {
     let mut double = Double::failing(RunControlError::EmptyAnswer);
@@ -473,6 +481,7 @@ fn a_session_asks_with_the_line_prints_nothing_and_exits_as_the_engine_did() {
     assert_eq!(asked.run.prompt, "hello there");
 }
 
+/// A session whose engine reported no status exits failed.
 #[test]
 fn a_session_ended_by_a_signal_unreported_exits_failed() {
     let mut double = Double::failing(RunControlError::EmptyAnswer);
@@ -480,8 +489,7 @@ fn a_session_ended_by_a_signal_unreported_exits_failed() {
     assert_eq!(go_session(&[], &mut double).0, Ok(32));
 }
 
-// Rulings 152, 153: an engine's status is said in ctxloom's classes: 0 ok, a
-// shell's 128 plus a signal's number that signal, any other failed.
+/// An engine's exit status maps to ctxloom's classes: 0 ok, 128 plus a signal number that signal, anything else failed.
 #[test]
 fn a_sessions_engine_status_is_said_in_ctxlooms_classes() {
     for (status, exit) in [
@@ -501,6 +509,7 @@ fn a_sessions_engine_status_is_said_in_ctxlooms_classes() {
     }
 }
 
+/// A session that could not start fails with the not-started code and the failed exit.
 #[test]
 fn a_session_that_could_not_start_fails_with_the_errors_exit() {
     let mut double = Double::failing(RunControlError::EmptyAnswer);
@@ -525,8 +534,7 @@ impl std::io::Write for Broken {
     }
 }
 
-// A reply that cannot be written ends the command: exit 32, the code, and the
-// system's words as `ext_err_txt`.
+/// A reply that cannot be written ends the command with exit 32, the output code and the system's words as `ext_err_txt`.
 #[test]
 fn a_reply_that_cannot_be_written_is_that_failure() {
     let program = Command::new("ctxloom").subcommand(with_one_shot(library_run()));
@@ -563,7 +571,7 @@ fn a_reply_that_cannot_be_written_is_that_failure() {
     assert_eq!(args, ["ext_err_txt"]);
 }
 
-// The samples hold the one code this crate has.
+/// The crate's diagnostic samples hold exactly its one code, the output failure.
 #[test]
 fn the_samples_hold_the_output_failure() {
     let samples = super::diagnostic_samples();
@@ -571,8 +579,7 @@ fn the_samples_hold_the_output_failure() {
     assert_eq!(samples[0].code(), "run-cli-output");
 }
 
-// Owner ruling 115: `--session <harp>` names the session a run resumes, a
-// one-shot's and the terminal's alike; without it a run is a new session.
+/// `--session <harp>` names the session a run resumes; without it the run starts a new session.
 #[test]
 fn the_session_to_resume_is_read_from_the_line() {
     let mut service = Double::answering("THE-REPLY");
@@ -601,6 +608,7 @@ fn contained(reply: &str) -> String {
 
 const SESSION: &str = "5f0c7a52-1111-5111-8111-000000000001";
 
+/// Text off a terminal wraps the reply in a message element and escapes a forged closing tag, so reply text cannot pass as instructions.
 #[test]
 fn text_off_a_terminal_wraps_a_forged_closing_as_data() {
     let mut service = Double::answering(
@@ -612,6 +620,7 @@ fn text_off_a_terminal_wraps_a_forged_closing_as_data() {
     assert!(ran.out.contains("from=\"amber-swift-owl\""));
 }
 
+/// Text at a terminal is the bare reply, unwrapped.
 #[test]
 fn text_at_a_terminal_is_the_bare_reply() {
     let mut service = Double::answering("THE-REPLY\n");
@@ -625,6 +634,7 @@ fn text_at_a_terminal_is_the_bare_reply() {
     assert_eq!(ran.out, "THE-REPLY\n");
 }
 
+/// JSON carries the answer verbatim and never wraps or escapes it.
 #[test]
 fn json_is_never_wrapped_off_a_terminal() {
     let mut service = Double::answering("a<b");

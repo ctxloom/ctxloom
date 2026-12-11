@@ -71,6 +71,7 @@ fn entries(scan: &Scan) -> Vec<HeldEntry> {
     scan.entries.iter().map(|(e, _)| e.clone()).collect()
 }
 
+/// A hold file reads back exactly the records that were framed, in order, with a clean tail, and each record's byte range is its frame end to end.
 #[test]
 fn a_hold_reads_back_what_was_framed_in_order() {
     let mut gen = Gen::new(1);
@@ -90,6 +91,7 @@ fn a_hold_reads_back_what_was_framed_in_order() {
     }
 }
 
+/// A frame is a little-endian length, a CRC32 of the payload, then the payload, under the `CTXHELD` magic at the current format byte.
 #[test]
 fn a_frame_is_its_length_its_crc_and_its_payload() {
     let entry = Gen::new(2).entry();
@@ -102,6 +104,7 @@ fn a_frame_is_its_length_its_crc_and_its_payload() {
     assert_eq!(MAGIC[7], 3, "the format");
 }
 
+/// A hold that is empty or only its magic has no records and a clean tail, while a creation that tore inside the magic reads as torn at offset zero.
 #[test]
 fn an_empty_hold_is_its_magic_or_nothing() {
     for bytes in [&b""[..], &MAGIC[..]] {
@@ -116,6 +119,7 @@ fn an_empty_hold_is_its_magic_or_nothing() {
     assert_eq!((scan.tail, scan.valid_end), (Tail::Torn, 0));
 }
 
+/// Bytes that are not a hold (JSON, a short stray string) or carry a newer format byte are unreadable, never mistaken for an empty hold.
 #[test]
 fn a_file_that_is_no_hold_or_of_another_format_is_unreadable() {
     let mut future = MAGIC.to_vec();
@@ -125,6 +129,7 @@ fn a_file_that_is_no_hold_or_of_another_format_is_unreadable() {
     }
 }
 
+/// A record whose CRC does not match is corruption that keeps the records before it and ends the valid prefix at that record.
 #[test]
 fn a_bad_crc_is_corruption_after_the_records_before_it() {
     let mut gen = Gen::new(3);
@@ -137,6 +142,7 @@ fn a_bad_crc_is_corruption_after_the_records_before_it() {
     assert_eq!((scan.tail, scan.valid_end), (Tail::Corrupt, third.start));
 }
 
+/// A record length beyond the configured bound is corruption, while the same length within a larger bound is only a torn tail waiting for more bytes.
 #[test]
 fn a_length_past_the_bound_is_corruption_and_one_within_it_a_torn_tail() {
     let entry = Gen::new(4).entry();
@@ -150,8 +156,7 @@ fn a_length_past_the_bound_is_corruption_and_one_within_it_a_torn_tail() {
     assert_eq!((within.tail, within.valid_end), (Tail::Torn, good));
 }
 
-// The bound is the longest record a hold has: a record exactly that long
-// is read, one byte longer is corruption.
+/// A record exactly as long as the bound is read, and one byte longer is corruption.
 #[test]
 fn a_record_exactly_at_the_bound_is_read_and_one_past_it_is_corruption() {
     let entry = Gen::new(5).entry();
@@ -165,6 +170,7 @@ fn a_record_exactly_at_the_bound_is_read_and_one_past_it_is_corruption() {
     assert_eq!((past.tail, past.valid_end), (Tail::Corrupt, MAGIC.len()));
 }
 
+/// A frame with a valid CRC whose payload does not decode as a record, or is empty, is corruption.
 #[test]
 fn a_payload_that_is_no_record_is_corruption() {
     for payload in [vec![0xff, 0xff, 0xff], Vec::new()] {
@@ -178,9 +184,7 @@ fn a_payload_that_is_no_record_is_corruption() {
     }
 }
 
-// Property: a hold cut at ANY byte (an append that crashed) reads back
-// exactly the records wholly before the cut, its tail torn (or clean on a
-// record's boundary), never corrupt.
+/// Over generated holds, cutting the file at any byte (a crashed append) reads back exactly the whole records before the cut, with a torn tail, or a clean one on a record boundary, and never corruption.
 #[test]
 fn property_a_hold_cut_anywhere_is_its_whole_records_and_a_torn_tail() {
     for seed in 0..40 {
@@ -209,9 +213,7 @@ fn property_a_hold_cut_anywhere_is_its_whole_records_and_a_torn_tail() {
     }
 }
 
-// Property: a byte flipped anywhere in a record keeps every record before
-// it, and reads that record as no record (corrupt, or torn when the flip
-// made its length run past the end).
+/// Over generated holds, flipping any single bit keeps every record before the damaged one and reports the tail as not clean.
 #[test]
 fn property_a_flipped_byte_keeps_the_records_before_it() {
     for seed in 0..60 {
@@ -233,6 +235,7 @@ fn property_a_flipped_byte_keeps_the_records_before_it() {
     }
 }
 
+/// The hold time of an entry is read from the fact, gap or command itself.
 #[test]
 fn held_at_is_the_records_own() {
     let at = Some(Timestamp {
@@ -278,8 +281,7 @@ fn book_command() -> HeldEntry {
     })
 }
 
-// A command is a record beside the facts: framed, read back whole, in the
-// order held, whichever shape it has (a coordinator book or a request).
+/// Commands (a coordinator book or a request) are framed beside facts and read back whole in the order they were held.
 #[test]
 fn a_held_command_reads_back_whole_in_the_order_held_among_facts() {
     let mut gen = Gen::new(3);
@@ -289,10 +291,7 @@ fn a_held_command_reads_back_whole_in_the_order_held_among_facts() {
     assert_eq!(scan.tail, Tail::Clean);
 }
 
-// O5, the project rule `stored-data-upcasters`: a file written before
-// commands existed (CTXHELD\x01, facts and gaps alone, here a frozen
-// fixture of its bytes) is still read, as revision 0 through a tidemark
-// step, never refused and never left unread.
+/// A version 1 hold file, written before commands existed, is still read through the upcaster as revision 0 and not refused.
 #[test]
 fn a_ctxheld_v1_file_is_read_as_revision_zero() {
     let frozen = include_bytes!("../fixtures/held-v1.held");
@@ -317,9 +316,7 @@ fn a_ctxheld_v1_file_is_read_as_revision_zero() {
     );
 }
 
-// A hold records the offer each fact and command was written under (the
-// `ctxloom-api` packages its writer sends), so a flush by another process
-// presents what the writer did; an entry with none recorded reads back none.
+/// The packages offer a fact or command was written under is stored with it, so a flush from another process presents what the writer did, and an entry with none reads back none.
 #[test]
 fn a_hold_keeps_the_offer_each_fact_and_command_was_written_under() {
     let offer = daemon_proto::Packages::of(["ctxloom.v1", "ctxloom.sessions.v1"]);
@@ -350,10 +347,7 @@ fn fact_entry(gen: &mut Gen) -> HeldEntry {
     }
 }
 
-// O5, the project rule `stored-data-upcasters`: a file written before offers
-// were recorded (CTXHELD\x02, here a frozen fixture of its bytes: a fact, a
-// gap and two commands) is still read, as revision 1 through a tidemark step;
-// each entry reads as holding no offer, so the flusher's own stands.
+/// A version 2 hold file, written before offers were recorded, is still read, with every entry holding no offer and the file marked legacy so its next writer rewrites it.
 #[test]
 fn a_ctxheld_v2_file_is_read_as_holding_no_offer() {
     let frozen = include_bytes!("../fixtures/held-v2.held");
@@ -384,8 +378,7 @@ fn a_ctxheld_v2_file_is_read_as_holding_no_offer() {
     assert_eq!(request.offer, None);
 }
 
-// An older reader meeting a v2 file leaves it alone; one past the current
-// is not a hold this build reads, and neither is revision 0 of the magic.
+/// A format byte newer than the current or the nonexistent revision zero is not a hold this build reads.
 #[test]
 fn a_format_past_the_current_or_before_the_first_is_not_a_hold_this_build_reads() {
     let mut future = MAGIC.to_vec();

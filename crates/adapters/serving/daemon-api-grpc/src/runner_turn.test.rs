@@ -102,9 +102,9 @@ async fn given_back(registry: &Registry, count: usize) -> Vec<String> {
     }
 }
 
-// A turn's first feed is announced down the control stream; the runner dials
-// the turn and is served it, and a later feed of the same turn goes straight
-// down the open Turn stream, announced no second time.
+/// A turn's first feed is announced down the control stream; the runner dials the turn and is
+/// served it, and a later feed of the same turn goes straight down the open Turn stream, announced
+/// no second time.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_turns_feeds_are_announced_once_and_served_when_the_runner_opens_it() {
     let daemon = daemon_over(&store()).await;
@@ -127,10 +127,9 @@ async fn a_turns_feeds_are_announced_once_and_served_when_the_runner_opens_it() 
     );
 }
 
-// What the engine would not take is given back for the daemon to send again,
-// and so is a feed the stream ended without an answer for (the runner may not
-// have fed it; a resend the engine already took answers Already). What it
-// took is not.
+/// What the engine would not take is given back for the daemon to send again, and so is a feed the
+/// stream ended without an answer for (a resend the engine already took answers Already); what it
+/// took is not.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_refused_feed_and_one_unanswered_when_the_stream_ends_are_given_back() {
     let daemon = daemon_over(&store()).await;
@@ -162,8 +161,8 @@ async fn a_refused_feed_and_one_unanswered_when_the_stream_ends_are_given_back()
     assert_eq!(given_back(&daemon.registry, 1).await, ["m3"]);
 }
 
-// A feed waiting for its runner to open the turn is given back when the
-// runner detaches first: nothing the daemon handed is lost.
+/// A feed waiting for its runner to open the turn is given back, once, when the runner detaches
+/// first, so nothing the daemon handed is lost.
 #[test]
 fn a_waiting_feed_whose_runner_detaches_is_given_back() {
     let registry = Arc::new(Registry::default());
@@ -175,6 +174,7 @@ fn a_waiting_feed_whose_runner_detaches_is_given_back() {
     assert!(registry.refused(RUN).is_empty(), "given back once");
 }
 
+/// A feed for a run with no runner attached is refused as not attached and nothing is held for it.
 #[test]
 fn a_feed_for_a_run_with_no_runner_attached_is_refused_by_code() {
     let registry = Registry::default();
@@ -183,8 +183,8 @@ fn a_feed_for_a_run_with_no_runner_attached_is_refused_by_code() {
     assert!(registry.refused(RUN).is_empty());
 }
 
-// The daemon never waits on a runner that does not open its turn: past the
-// backlog, a feed is refused and the daemon keeps it.
+/// The daemon never waits on a runner that does not open its turn: past the backlog a feed is
+/// refused and the daemon keeps it.
 #[test]
 fn a_turn_its_runner_does_not_open_is_refused_past_its_backlog() {
     let registry = Arc::new(Registry::default());
@@ -196,6 +196,8 @@ fn a_turn_its_runner_does_not_open_is_refused_past_its_backlog() {
     assert!(matches!(refused, Unsent::Backlogged(_)));
 }
 
+/// A Turn stream whose first message is not Open is INVALID_ARGUMENT under its own open-missing
+/// code.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_turn_stream_that_does_not_begin_with_open_is_refused_by_code() {
     let daemon = daemon_over(&store()).await;
@@ -207,9 +209,9 @@ async fn a_turn_stream_that_does_not_begin_with_open_is_refused_by_code() {
     assert_eq!(refused.message(), "daemon-api-runner-open-missing");
 }
 
-// A Turn stream is the attach key's alone: the key opens its own run's turns
-// only, and the bootstrap token, which only the control stream exchanges,
-// opens none.
+/// A Turn stream is the attach key's alone: the key opens its own run's turns only, and another
+/// run's turn, the bootstrap token (which only the control stream exchanges) and another key each
+/// open none.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_turn_is_opened_with_its_own_runs_attach_key_only() {
     let daemon = daemon_over(&store()).await;
@@ -248,9 +250,9 @@ fn key(run: &str, turn: &str) -> (String, String) {
     (run.to_string(), turn.to_string())
 }
 
-// A turn with nothing waiting, nothing unanswered and no open stream is not
-// held: whether its stream ended, its runner detached, or its announcement
-// could not be sent. The registry holds only what still has a use.
+/// A turn with nothing waiting, nothing unanswered and no open stream is not held, whether its
+/// stream ended, its runner detached or its announcement could not be sent, so the registry holds
+/// only what still has a use.
 #[test]
 fn a_turn_left_with_nothing_is_not_held() {
     let registry = Arc::new(Registry::default());
@@ -278,9 +280,9 @@ fn a_turn_left_with_nothing_is_not_held() {
     );
 }
 
-// A turn's stream ending, or another run's runner detaching, leaves every
-// other turn that still has a use as it was: one with feeds waiting for its
-// runner to open it, and one open whose next feed goes straight down.
+/// A turn's stream ending, or another run's runner detaching, leaves every other turn that still
+/// has a use as it was: one with feeds waiting for its runner to open it, and one open whose next
+/// feed goes straight down.
 #[test]
 fn a_turn_ending_or_another_runner_detaching_leaves_the_other_turns_held() {
     let other = "5f0c7a52-1111-5111-8111-000000000009";

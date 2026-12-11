@@ -34,8 +34,8 @@ impl Service<Request<Body>> for Echo {
     }
 }
 
-// What a gate in front of a service reads: the request arrived on loopback,
-// which is all `local-serve` listens on.
+/// A request through the wrapper carries the loopback arrival for a gate in front of a service to
+/// read, because `local-serve` listens only on loopback.
 #[tokio::test]
 async fn a_request_through_the_wrapper_arrives_on_loopback() {
     let echo = Echo::default();
@@ -46,7 +46,8 @@ async fn a_request_through_the_wrapper_arrives_on_loopback() {
     assert_eq!(*echo.0.lock().unwrap(), Some(Arrival::Loopback));
 }
 
-// The wrapper is the service it wraps, by name.
+/// The wrapper is the service it wraps, by name, so clients address it under the same gRPC service
+/// name.
 #[test]
 fn the_wrapper_serves_under_the_wrapped_services_name() {
     assert_eq!(<Arrived<Echo> as NamedService>::NAME, "test.Echo");

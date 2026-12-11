@@ -26,8 +26,7 @@ fn alive(_: u32) -> bool {
     true
 }
 
-/// A home with no supervisor, or whose supervisor has no broker, has none
-/// to say.
+/// A home with no supervisor, or whose supervisor has no broker, has none to say.
 #[test]
 fn test_no_supervisor_or_no_broker_is_none() {
     let (_root, files) = files();

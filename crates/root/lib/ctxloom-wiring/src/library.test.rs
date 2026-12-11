@@ -7,6 +7,8 @@ use process_env::EnvSnapshot;
 
 use super::LibraryCommands;
 
+/// The command line mounts exactly the nouns the library CLI declares, in its order, so a library
+/// verb is never missing or invented here.
 #[test]
 fn the_nouns_are_the_library_clis() {
     let commands = LibraryCommands::new(Arc::new(crate::fixtures::host_snapshot()));
@@ -23,8 +25,8 @@ fn the_nouns_are_the_library_clis() {
     assert_eq!(ours, theirs);
 }
 
-// Owner rulings 110, 111 (narrowed by 117): the composed library lists
-// ctxloom's built-in bundle in a project; the test-only variable withholds it.
+/// The composed library lists ctxloom's built-in bundle in a project, and the test-only variable
+/// withholds it (owner rulings 110, 111, narrowed by 117).
 #[test]
 fn the_composed_library_has_the_built_in_bundles_unless_the_tests_withhold_them() {
     let mut world = crate::commands::tests::world_without_programs("builtins");
@@ -48,8 +50,8 @@ fn the_composed_library_has_the_built_in_bundles_unless_the_tests_withhold_them(
     assert_eq!(names(world.env()), ["demo", "project"]);
 }
 
-// Owner ruling 168: a plan is shown to the engines the run drives, so what
-// they say of it (opencode's word on a missing model) is said.
+/// A plan is shown to the engines the run drives, so what they say of it (opencode's word on a
+/// missing model) is said (owner ruling 168).
 #[test]
 fn the_plan_is_shown_to_the_engines_the_run_drives() {
     let names: Vec<String> = crate::library_build::advising_engines()
@@ -59,11 +61,8 @@ fn the_plan_is_shown_to_the_engines_the_run_drives() {
     assert_eq!(names, ["claude-code", "opencode"]);
 }
 
-// Owner ruling (2026-11-21): every path that evaluates a library sets it up
-// as a run does, so a library WITHOUT the remotes is unrepresentable:
-// `build` makes the dependency use cases itself and `build_over` takes them
-// as required, never an `Option`. A bundle installed from a remote resolves
-// in a library built either way.
+/// A bundle installed from a remote resolves in a library built with no extra setup, since every
+/// path that evaluates a library sets it up as a run does (owner ruling, 2026-11-21).
 #[test]
 fn a_library_built_with_no_ceremony_reads_the_bundles_installed_from_remotes() {
     let (root, dir) = crate::fixtures::project_with_a_remote_bundle();
@@ -89,6 +88,8 @@ fn a_library_built_with_no_ceremony_reads_the_bundles_installed_from_remotes() {
     assert!(listed.contains(&"hub/demo".to_string()), "{listed:?}");
 }
 
+/// `library::build` takes its remotes unconditionally, so a library without the remotes stays
+/// unrepresentable (owner ruling, 2026-11-21).
 #[test]
 fn the_library_builder_has_no_way_to_leave_the_remotes_out() {
     let source = include_str!("library.rs");
@@ -98,8 +99,8 @@ fn the_library_builder_has_no_way_to_leave_the_remotes_out() {
     );
 }
 
-// Owner ruling 2026-11-21 (DRAFT wording): a fatal finding is said as the
-// library said it, its remedy as the fix line, and one with no remedy has none.
+/// A fatal finding is said as the library said it, its remedy as the fix line, and one with no
+/// remedy has none (owner ruling 2026-11-21, draft wording).
 #[test]
 fn a_fatal_finding_renders_its_text_and_its_remedy_as_the_fix() {
     let catalog = presentation::Catalog::en_us(&crate::catalog_sources()).expect("builds");

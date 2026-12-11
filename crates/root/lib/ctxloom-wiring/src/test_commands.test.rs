@@ -15,6 +15,8 @@ fn failure(world: &World, line: &[&str]) -> (u8, String) {
     (failed.exit.code(true), failed.cause.code().to_string())
 }
 
+/// The `test` noun is hidden from help and carries one verb per hidden test command, in order, so a
+/// test command is never mounted by accident or lost.
 #[test]
 fn the_noun_is_hidden_and_has_a_verb_for_each_test_command() {
     let world = World::new("test-noun");
@@ -47,6 +49,8 @@ fn the_noun_is_hidden_and_has_a_verb_for_each_test_command() {
     );
 }
 
+/// `test refuse` ends with the refused exit (48) and `test findings` with the fatal-findings exit
+/// (49), each with its stable code.
 #[test]
 fn refuse_is_a_refusal_with_a_remedy_and_findings_are_fatal() {
     let world = World::new("test-ladder");
@@ -60,6 +64,8 @@ fn refuse_is_a_refusal_with_a_remedy_and_findings_are_fatal() {
     );
 }
 
+/// The sample list is two rows, or none with `--empty`, in a json document and in text (`(none)`
+/// for the empty list).
 #[test]
 fn the_sample_list_is_two_rows_or_none_in_json_and_in_text() {
     let world = World::new("test-sample");
@@ -85,6 +91,8 @@ fn the_sample_list_is_two_rows_or_none_in_json_and_in_text() {
     assert_eq!(text(&["test", "sample", "--empty"]), "(none)\n");
 }
 
+/// An answer the output cannot take is a failed command with the output code and exit 10, rather
+/// than a silent success.
 #[test]
 fn an_answer_that_cannot_be_written_is_a_failure_with_exit_10() {
     struct Broken;
@@ -131,6 +139,8 @@ fn extra() -> Vec<Box<dyn Diagnostic>> {
     })]
 }
 
+/// `test diagnostics` lists the envelope of every sample diagnostic of the CLI line, the wiring and
+/// the root's own extras, each message rendered from the catalog.
 #[test]
 fn diagnostics_are_the_envelopes_of_the_lines_wiring_and_the_roots_samples() {
     let world = World::new("test-diagnostics");
@@ -157,6 +167,7 @@ fn diagnostics_are_the_envelopes_of_the_lines_wiring_and_the_roots_samples() {
     );
 }
 
+/// `test session-id` prints a freshly minted harp, three words joined by hyphens, on one line.
 #[test]
 fn a_session_id_is_a_minted_harp_on_a_line() {
     let world = World::new("test-session-id");
@@ -166,6 +177,8 @@ fn a_session_id_is_a_minted_harp_on_a_line() {
     assert_eq!(line.split('-').count(), 3, "{line}");
 }
 
+/// `test run-id` prints the run's id for a session and run number, differing per run number, and
+/// refuses a session that is not a uuid with the bad-session code (exit 32).
 #[test]
 fn a_run_id_is_the_runs_uuid_and_a_bad_session_is_refused() {
     let world = World::new("test-run-id");
@@ -192,6 +205,8 @@ fn seed_of(line: &[&str]) -> SeedArgs {
     }
 }
 
+/// Each `test seed-session` flag lands in its own field of the seed, so a flag is never dropped or
+/// crossed.
 #[test]
 fn every_seed_flag_lands_in_the_seed() {
     let seed = seed_of(&[
@@ -242,6 +257,7 @@ fn every_seed_flag_lands_in_the_seed() {
     );
 }
 
+/// A seed with only a harp is a day-old, unfinished, unlocked session.
 #[test]
 fn a_seed_with_no_flags_is_a_day_old_unfinished_unlocked_session() {
     let seed = seed_of(&["harp-one"]);

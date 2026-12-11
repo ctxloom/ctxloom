@@ -5,9 +5,8 @@ use serde_json::json;
 
 use super::*;
 
-// Each change prints its tree, its cause in a word, its sequence and its
-// paths (a rename's old path too); a write's request and verb only when it
-// was one.
+/// Each change prints its tree, its cause in a word, its sequence and its paths (a rename's old
+/// path too); a write's request and verb only when it was one.
 #[test]
 fn a_change_prints_its_tree_cause_sequence_and_paths() {
     let external = v1::LibraryChange {

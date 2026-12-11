@@ -151,10 +151,9 @@ impl World {
     }
 }
 
-// Ruling 2, over real exits: a signal, a panic's 101 and exit 32 each end a
-// real process, and each is restarted; the fourth start exits 0 and
-// supervision ends. The supervisor held its lock and recorded its pid
-// while the server ran, and let both go when it ended.
+/// Ruling 2, over real exits: a signal, a panic's 101 and exit 32 each end a real process, and each
+/// is restarted; the fourth start exits 0 and supervision ends. The supervisor held its lock and
+/// recorded its pid while the server ran, and let both go when it ended.
 #[test]
 fn real_crashes_are_restarted_and_a_clean_exit_ends_supervision() {
     let world = World::new(&["signal", "exit 101", "exit 32", "exit 0"]);
@@ -177,8 +176,8 @@ fn real_crashes_are_restarted_and_a_clean_exit_ends_supervision() {
     );
 }
 
-// A server that lost the lock to another (its refusal's exit code) ends
-// supervision without a restart.
+/// A real server that lost the lock to another (its refusal's exit code) ends supervision without a
+/// restart.
 #[test]
 fn a_real_server_that_lost_the_lock_is_not_restarted() {
     let held = ctxloom_compose::LibError::DaemonInstanceHeld {
@@ -191,8 +190,8 @@ fn a_real_server_that_lost_the_lock_is_not_restarted() {
     assert_eq!(world.starts(), 1);
 }
 
-// A stop asked while a real server runs asks it to stop (SIGTERM), reads its
-// death as a stop, and starts no other.
+/// A stop asked while a real server runs asks it to stop (SIGTERM), reads its death as a stop, and
+/// starts no other.
 #[test]
 fn a_stop_ends_a_real_server_and_is_no_crash() {
     let world = World::new(&["hang", "exit 0"]);
@@ -201,7 +200,7 @@ fn a_stop_ends_a_real_server_and_is_no_crash() {
     assert_eq!(world.starts(), 1);
 }
 
-// Another supervisor holds the supervisor lock: this one begins nothing.
+/// Another supervisor holds the supervisor lock: this one begins nothing.
 #[test]
 fn a_lock_another_holds_is_no_supervision() {
     let world = World::new(&["exit 0"]);
@@ -211,11 +210,10 @@ fn a_lock_another_holds_is_no_supervision() {
     assert_eq!(world.starts(), 0);
 }
 
-// The single-instance lock is the SERVER's, not the supervisor's: a server
-// still holding it (one a dead supervisor left serving) does not stop a
-// supervisor beginning. Its own server is the one that finds the lock held
-// and declines, which ends supervision as another daemon's (see
-// a_real_server_that_lost_the_lock_is_not_restarted).
+/// The single-instance lock is the SERVER's, not the supervisor's: a server still holding it (one a
+/// dead supervisor left serving) does not stop a supervisor beginning. Its own server is the one
+/// that finds the lock held and declines, which ends supervision as another daemon's (see
+/// `a_real_server_that_lost_the_lock_is_not_restarted`).
 #[test]
 fn a_supervisor_takes_no_single_instance_lock() {
     let world = World::new(&["exit 0"]);
@@ -225,8 +223,8 @@ fn a_supervisor_takes_no_single_instance_lock() {
     assert_eq!(world.starts(), 1, "its server was started");
 }
 
-// A supervisor's lock is held for as long as it supervises, so a client finds
-// a supervisor in backoff (its server gone, the single-instance lock free).
+/// A supervisor's lock is held for as long as it supervises, so a client finds a supervisor in
+/// backoff (its server gone, the single-instance lock free).
 #[test]
 fn a_supervisor_in_backoff_is_still_found_by_its_lock() {
     let world = World::new(&["exit 32", "exit 0"]);
@@ -247,7 +245,7 @@ fn a_supervisor_in_backoff_is_still_found_by_its_lock() {
     );
 }
 
-// SIGTERM, as the machine would raise it, raises the stop.
+/// SIGTERM, as the machine would raise it, raises the supervisor's stop flag.
 #[test]
 fn a_sigterm_raises_the_stop() {
     let (raise, signals) = os::Signals::fake(&[os::Signal::Terminate]);
@@ -260,10 +258,9 @@ fn a_sigterm_raises_the_stop() {
     assert!(flag.load(Ordering::SeqCst));
 }
 
-// The test that started a supervisor goes (its lifeline lock is let go): the
-// supervisor ends its server and itself, and starts no other. Forced, not
-// waited for: the test lets the lifeline go once the server runs, and the
-// stop flag is never raised (a safety that would is told apart below).
+/// The test that started a supervisor goes (its lifeline lock is let go): the supervisor ends its
+/// server and itself, and starts no other. Forced, not waited for: the stop flag is never raised (a
+/// safety that would is told apart).
 #[test]
 fn a_supervisor_ends_with_its_test_and_takes_its_server_along() {
     let world = World::new(&["hang", "exit 0"]);
@@ -308,8 +305,8 @@ fn a_supervisor_ends_with_its_test_and_takes_its_server_along() {
     assert!(super::super::pid::exited(pid), "its server is gone");
 }
 
-// A home config that does not read ends a real supervision with no server
-// started, and the lock and the pids are let go as they are at any end.
+/// A home config that does not read ends a real supervision with no server started, and the lock
+/// and the pids are let go as they are at any end.
 #[test]
 fn a_misread_home_config_starts_no_real_server() {
     let world = World::new(&["exit 0"]);
@@ -327,8 +324,8 @@ fn a_misread_home_config_starts_no_real_server() {
     );
 }
 
-// The lock comes first: with another supervisor holding it, a config that
-// does not read is not this one's to report (the holder is waited for).
+/// The lock comes first: with another supervisor holding it, a config that does not read is not
+/// this one's to report (the holder is waited for).
 #[test]
 fn a_held_lock_is_told_before_a_misread_config() {
     let world = World::new(&["exit 0"]);
@@ -338,9 +335,9 @@ fn a_held_lock_is_told_before_a_misread_config() {
     assert!(matches!(ended, Err(Unsupervised::Held { .. })), "{ended:?}");
 }
 
-// A first server that ends before it was ever seen serving is not started
-// again: the supervision ends, saying why (the second start would be the same
-// start). A real exit 32 here, a real process that never answered.
+/// A first server that ends before it was ever seen serving is not started again: the supervision
+/// ends, saying why (the second start would be the same start). Here a real exit 32 from a real
+/// process that never answered.
 #[test]
 fn a_real_first_server_that_never_served_is_not_restarted() {
     let world = World::new(&["exit 32", "exit 0"]);
@@ -350,9 +347,8 @@ fn a_real_first_server_that_never_served_is_not_restarted() {
     assert_eq!(world.starts(), 1);
 }
 
-// Giving up is remembered: a crash loop leaves a record naming this build,
-// when, and the reason the supervisor gave, 0600, for the clients that would
-// start it again.
+/// Giving up is remembered: a crash loop leaves a record naming this build, when, and the reason
+/// the supervisor gave, 0600, for the clients that would start it again.
 #[test]
 fn a_crash_loop_leaves_a_give_up_record_of_this_build() {
     let world = World::new(&["exit 32"; 8]);
@@ -374,9 +370,9 @@ fn a_crash_loop_leaves_a_give_up_record_of_this_build() {
     }
 }
 
-// A first server that never served is not remembered: it is the next
-// client's to start again (one death at the start is no loop), so the
-// scenarios of a daemon killed at its start converge on the retry.
+/// A first server that never served is not remembered: it is the next client's to start again (one
+/// death at the start is no loop), so the scenarios of a daemon killed at its start converge on the
+/// retry.
 #[test]
 fn a_first_server_that_never_served_leaves_no_give_up_record() {
     let world = World::new(&["exit 32", "exit 0"]);
@@ -386,8 +382,8 @@ fn a_first_server_that_never_served_leaves_no_give_up_record() {
     assert_eq!(world.files.give_up(), None);
 }
 
-// Only a give-up is remembered: a clean end, a stop and a lost lock leave no
-// record, so the next client starts the daemon as usual.
+/// Only a give-up is remembered: a clean end and a stop leave no record, so the next client starts
+/// the daemon as usual.
 #[test]
 fn an_end_that_is_no_give_up_leaves_no_record() {
     let world = World::new(&["exit 0"]);
@@ -398,9 +394,9 @@ fn an_end_that_is_no_give_up_leaves_no_record() {
     assert_eq!(world.files.give_up(), None);
 }
 
-// A loaded machine (load near 30) can take longer than the one second a client
-// allows a health check; the supervisor asks with a bound of its own, for a
-// slow answer is not a Down, and a Down is a kill.
+/// A loaded machine (load near 30) can take longer than the one second a client allows a health
+/// check; the supervisor asks with a bound of its own, for a slow answer is not a Down, and a Down
+/// is a kill. A discovery of another process's is no answer, and nothing is asked.
 #[test]
 fn the_supervisor_asks_a_servers_health_within_its_own_longer_bound() {
     use super::seen_by;
@@ -430,7 +426,8 @@ fn the_supervisor_asks_a_servers_health_within_its_own_longer_bound() {
     assert_eq!(asked.borrow().len(), 1);
 }
 
-// The longer check must not let the check itself outlast the grace.
+/// The longer check must not let the check itself outlast the grace: one check fits in the grace it
+/// feeds.
 #[test]
 fn a_health_check_is_no_longer_than_the_grace() {
     assert!(

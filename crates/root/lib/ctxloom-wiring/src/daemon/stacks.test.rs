@@ -40,6 +40,8 @@ fn limits() -> Limits {
     }
 }
 
+/// A thread's stat line yields its state and CPU ticks even when the command name holds spaces and
+/// parentheses, and a line that is no stat yields nothing.
 #[test]
 fn a_stat_line_gives_its_state_and_cpu_ticks_whatever_the_comm_holds() {
     let line = stat(7, "tokio (rt) worker", 'S', 12);
@@ -53,8 +55,8 @@ fn a_stat_line_gives_its_state_and_cpu_ticks_whatever_the_comm_holds() {
     assert_eq!(parse_stat("garbage"), None);
 }
 
-// A thread parked on a futex and one burning CPU look different in the
-// capture: that is what tells a mutex park from a spinning take.
+/// A thread parked on a futex and one burning CPU look different in the capture: that is what tells
+/// a mutex park from a spinning take.
 #[test]
 fn the_capture_tells_a_parked_thread_from_one_using_cpu() {
     let fs = Rooted::temp().expect("root");
@@ -96,8 +98,8 @@ fn the_capture_tells_a_parked_thread_from_one_using_cpu() {
     );
 }
 
-// A capture that read every thread inside its bounds says nothing about
-// threads left unread: the note is for a cut-short capture only.
+/// A capture that read every thread inside its bounds says nothing about threads left unread: the
+/// note is for a cut-short capture only.
 #[test]
 fn a_capture_that_read_every_thread_notes_none_unread() {
     let fs = Rooted::temp().expect("root");
@@ -107,6 +109,8 @@ fn a_capture_that_read_every_thread_notes_none_unread() {
     assert!(!lines.iter().any(|l| l.contains("not read")), "{lines:?}");
 }
 
+/// A thread whose kernel stack cannot be read is still captured, with the stack left out, instead
+/// of failing the capture.
 #[test]
 fn a_stack_that_cannot_be_read_is_left_out_not_an_error() {
     let fs = Rooted::temp().expect("root");
@@ -115,6 +119,7 @@ fn a_stack_that_cannot_be_read_is_left_out_not_an_error() {
     assert!(lines.iter().any(|l| l.contains("tid 42")), "{lines:?}");
 }
 
+/// A process with no proc entry yields one line saying it cannot be read.
 #[test]
 fn a_process_with_no_proc_entry_says_so() {
     let fs = Rooted::temp().expect("root");
@@ -123,7 +128,7 @@ fn a_process_with_no_proc_entry_says_so() {
     assert!(lines[0].contains("cannot be read"), "{lines:?}");
 }
 
-// The capture runs before a kill: its size is bounded, and says what it left out.
+/// The capture runs before a kill: its size is bounded, and says how many threads it left out.
 #[test]
 fn the_capture_reads_no_more_threads_than_its_limit_and_says_so() {
     let fs = Rooted::temp().expect("root");
@@ -142,6 +147,7 @@ fn the_capture_reads_no_more_threads_than_its_limit_and_says_so() {
     );
 }
 
+/// A field longer than its limit is cut, so one huge kernel answer cannot bloat a capture line.
 #[test]
 fn a_long_field_is_cut_to_its_limit() {
     let fs = Rooted::temp().expect("root");
@@ -150,8 +156,8 @@ fn a_long_field_is_cut_to_its_limit() {
     assert!(lines.iter().all(|l| l.len() < 400), "{lines:?}");
 }
 
-// A kernel that answers slowly cannot hold the kill past its grace: past the
-// time bound the rest is left unread.
+/// A kernel that answers slowly cannot hold the kill past its grace: past the time bound the rest
+/// is left unread, and the capture says so.
 #[test]
 fn a_spent_time_bound_stops_the_reading() {
     let fs = Rooted::temp().expect("root");
@@ -167,6 +173,7 @@ fn a_spent_time_bound_stops_the_reading() {
     assert!(lines.iter().filter(|l| l.contains(" tid ")).count() < 4);
 }
 
+/// The pause between the two CPU samples is taken once for the whole capture, not once per thread.
 #[test]
 fn the_pause_between_the_two_samples_is_taken_once() {
     let fs = Rooted::temp().expect("root");

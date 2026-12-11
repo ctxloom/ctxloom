@@ -193,8 +193,8 @@ fn runtime() -> tokio::runtime::Runtime {
         .expect("a runtime")
 }
 
-// The broker is up and answering JetStream before the server is spawned:
-// when the fake server started, the broker's record was there.
+/// The broker is up and answering JetStream before the server is spawned: when the fake server
+/// started, the broker's record was there, on loopback, at the pinned version.
 #[test]
 fn test_the_broker_is_ready_before_the_server_is_spawned() {
     let world = World::new();
@@ -214,8 +214,8 @@ fn test_the_broker_is_ready_before_the_server_is_spawned() {
     assert_eq!(ended, Ended::Stopped);
 }
 
-// The record and the config hold the token: 0600 in a 0700 directory, never
-// on the command line; both gone once the supervisor ends.
+/// The record and the config hold the token: 0600 in a 0700 directory, never on the command line;
+/// both are gone, and no nats-server is left, once the supervisor ends.
 #[test]
 fn test_the_broker_record_is_private_and_absent_after_the_stop() {
     let world = World::new();
@@ -243,8 +243,8 @@ fn test_the_broker_record_is_private_and_absent_after_the_stop() {
     assert!(pid::exited(pid), "no nats-server is left");
 }
 
-// A client that brings no token, or the wrong one, is refused; the right
-// one is served.
+/// A client that brings no token, or the wrong one, is refused by the broker; the right one is
+/// served.
 #[test]
 fn test_a_client_without_the_token_is_refused() {
     let world = World::new();
@@ -258,9 +258,9 @@ fn test_a_client_without_the_token_is_refused() {
     });
 }
 
-/// A broker killed outright is restarted on the SAME port with the SAME
-/// token, and its record is unchanged: a client's reconnect retries the
-/// address and credentials it first had. Its store is kept, not wiped.
+/// A broker killed outright is restarted on the SAME port with the SAME token, and its record is
+/// unchanged: a client's reconnect retries the address and credentials it first had. Its store is
+/// kept, not wiped.
 #[test]
 fn test_a_killed_broker_restarts_on_the_same_port_and_token_with_its_store_kept() {
     let world = World::new();
@@ -286,8 +286,8 @@ fn test_a_killed_broker_restarts_on_the_same_port_and_token_with_its_store_kept(
     });
 }
 
-// A server killed outright is restarted, and the broker is never touched:
-// the same process, the same record.
+/// A server killed outright is restarted, and the broker is never touched: the same process, the
+/// same record.
 #[test]
 fn test_a_killed_server_leaves_the_broker_alone() {
     let world = World::new();
@@ -302,8 +302,8 @@ fn test_a_killed_server_leaves_the_broker_alone() {
     assert_eq!(world.server_starts(), 2);
 }
 
-// A supervisor that is stopped ends the server and then the broker: no
-// nats-server is left, and a store the broker made is not kept for the next.
+/// A supervisor that is stopped ends the server and then the broker: no nats-server is left and no
+/// broker pid is recorded.
 #[test]
 fn test_a_stopped_supervisor_leaves_no_broker() {
     let world = World::new();
@@ -317,8 +317,8 @@ fn test_a_stopped_supervisor_leaves_no_broker() {
     assert_eq!(world.files.broker_pid(), None);
 }
 
-// No sibling: the broker is given up on at once, with its coded reason
-// recorded, and the server is started and supervised all the same.
+/// With no nats-server sibling, the broker is given up on at once with its coded reason recorded,
+/// and the server is started and supervised all the same.
 #[test]
 fn test_a_missing_sibling_is_given_up_and_the_server_runs() {
     let world = World::new();
@@ -338,8 +338,8 @@ fn test_a_missing_sibling_is_given_up_and_the_server_runs() {
     });
 }
 
-// A sibling that is not the pinned version is refused, with its coded
-// reason, and never run as a broker.
+/// A sibling that is not the pinned version is refused, with its coded reason naming both versions,
+/// and never run as a broker.
 #[test]
 fn test_a_sibling_of_another_version_is_refused() {
     let world = World::new();
@@ -365,8 +365,8 @@ fn test_a_sibling_of_another_version_is_refused() {
     });
 }
 
-// A broker an earlier supervisor left (killed outright, its pid recorded) is
-// killed by the next, and the store it left is wiped, before anything starts.
+/// A broker an earlier supervisor left (killed outright, its pid recorded) is killed by the next,
+/// and the store it left is wiped, before anything starts.
 #[test]
 fn test_an_orphaned_broker_is_killed_and_its_store_wiped_at_the_next_start() {
     let world = World::new();
@@ -393,8 +393,8 @@ fn test_an_orphaned_broker_is_killed_and_its_store_wiped_at_the_next_start() {
     let _ = orphan.kill();
 }
 
-// The config says loopback, a port the server picks, the token, the store
-// and log in the daemon directory, and bounded stores.
+/// The broker config says loopback, a port the server picks (or the one a restart keeps), the
+/// token, the store and log in the daemon directory, and bounded stores.
 #[test]
 fn test_the_config_binds_loopback_and_keeps_its_files_in_the_daemon_directory() {
     let world = World::new();
@@ -413,7 +413,7 @@ fn test_the_config_binds_loopback_and_keeps_its_files_in_the_daemon_directory() 
     assert!(!text.contains("0.0.0.0"));
 }
 
-// The pin names a version, and it is the one the sibling is held to.
+/// The pin names a version, a `v`-prefixed one, which is the one the sibling is held to.
 #[test]
 fn test_the_pin_names_a_version() {
     assert!(pinned_version().starts_with('v'), "{}", pinned_version());

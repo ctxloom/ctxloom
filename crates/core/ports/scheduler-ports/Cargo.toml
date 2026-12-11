@@ -12,6 +12,8 @@ publish.workspace = true
 angzarr-embedded.workspace = true
 
 [dev-dependencies]
+# The tests drive the fakes through `angzarr_embedded::testing`, which this feature gates.
+angzarr-embedded = { workspace = true, features = ["test-support"] }
 mutants.workspace = true
 
 [features]

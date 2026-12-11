@@ -40,6 +40,7 @@ fn approval(state: &str, kind: &str, option: &str) -> v1::Approval {
     }
 }
 
+/// An allow-once answer lets the tool run with its input unchanged and adds no permission rule.
 #[test]
 fn an_allow_once_runs_the_input_unchanged() {
     let input = json!({"command": "rm -rf build/"});
@@ -62,6 +63,7 @@ fn rule_in(destination: &str) -> Value {
     }])
 }
 
+/// An allow-session answer carries the chosen option's rule as an addRules update scoped to the session.
 #[test]
 fn an_allow_session_carries_the_rule_for_the_session() {
     let input = json!({"command": "rm -rf build/"});
@@ -75,6 +77,7 @@ fn an_allow_session_carries_the_rule_for_the_session() {
     );
 }
 
+/// An allow-always answer carries the rule as an addRules update for Claude's local settings.
 #[test]
 fn an_allow_always_carries_the_rule_for_claudes_local_settings() {
     let input = json!({"command": "rm -rf build/"});
@@ -88,6 +91,7 @@ fn an_allow_always_carries_the_rule_for_claudes_local_settings() {
     );
 }
 
+/// An option whose rule is not `Tool(content)` allows the call but carries no rule at all, never one with null content.
 #[test]
 fn an_option_whose_rule_has_no_shape_carries_no_rule_and_never_a_null_content() {
     let input = json!({"command": "rm -rf build/"});
@@ -104,6 +108,7 @@ fn an_option_whose_rule_has_no_shape_carries_no_rule_and_never_a_null_content() 
     }
 }
 
+/// A deny carries the user's message, or ctxloom's own denied wording when none was given or the ask was withdrawn.
 #[test]
 fn a_deny_says_the_users_message_else_ctxlooms_words() {
     let input = json!({});
@@ -127,6 +132,7 @@ fn a_deny_says_the_users_message_else_ctxlooms_words() {
     );
 }
 
+/// An expired ask is denied naming its wait, or as denied-at-once when its timeout was zero.
 #[test]
 fn an_expired_ask_is_denied_for_its_time_or_at_once() {
     let say: Say = Box::new(|d| format!("{d}"));
@@ -143,6 +149,7 @@ fn an_expired_ask_is_denied_for_its_time_or_at_once() {
     );
 }
 
+/// An expired ask names its wait in the one span grammar (seconds, minutes, hours).
 #[test]
 fn an_expired_asks_wait_is_named_as_the_one_grammar_writes_a_span() {
     let say: Say = Box::new(|d| format!("{d}"));
@@ -163,6 +170,7 @@ fn an_expired_asks_wait_is_named_as_the_one_grammar_writes_a_span() {
     }
 }
 
+/// A `Tool(content)` string becomes an addRules update for the destination; a string without a bracketed content gives no rule.
 #[test]
 fn a_rule_is_its_tool_and_content_for_the_destination() {
     for destination in ["session", "localSettings"] {
@@ -181,6 +189,7 @@ fn a_rule_is_its_tool_and_content_for_the_destination() {
     assert_eq!(rule_for("Bash()", "localSettings"), None);
 }
 
+/// The transport answers a `server/discover` probe itself, reports a cancel notification with its request id and reason, and passes everything else, malformed input included, through.
 #[test]
 fn the_transport_answers_discovery_hears_a_cancel_and_passes_the_rest() {
     assert_eq!(
@@ -224,6 +233,7 @@ fn the_transport_answers_discovery_hears_a_cancel_and_passes_the_rest() {
     assert_eq!(intercepted("not json"), Intercepted::Pass);
 }
 
+/// A cancel's reason is read once per request id, so a later read finds none.
 #[test]
 fn a_cancels_reason_is_read_once() {
     let cancels = Cancels::default();
@@ -233,6 +243,7 @@ fn a_cancels_reason_is_read_once() {
     assert_eq!(cancels.reason("2"), "");
 }
 
+/// Each denial's display is its code and args, and a user denial has no args.
 #[test]
 fn each_denial_reports_its_args() {
     let expired = Denied::Expired {
@@ -245,8 +256,7 @@ fn each_denial_reports_its_args() {
     assert_eq!(Denied::ByUser.args().len(), 0);
 }
 
-// U5: the wait ends at the ask's recorded expiry and the margin, an
-// instant, so a retry on a new daemon cannot wait a second span.
+/// The wait ends at the ask's recorded expiry plus a margin, an instant, so a retry on a new daemon cannot wait a second span.
 #[test]
 fn the_wait_ends_at_the_recorded_expiry_and_the_margin() {
     let mut asked = approval("waiting", "", "");

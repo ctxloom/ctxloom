@@ -1,5 +1,4 @@
-// The catalog test of the binary reads these: one value of every diagnostic
-// of the crate, each this crate's code.
+/// The crate's diagnostic samples hold one value of every diagnostic, in order, each with this crate's code, for the binary's catalog test to read.
 #[test]
 fn the_samples_hold_every_diagnostic_of_the_crate() {
     let codes: Vec<String> = crate::diagnostic_samples()
@@ -24,7 +23,7 @@ fn the_samples_hold_every_diagnostic_of_the_crate() {
     );
 }
 
-// Each error says what it was given, by name.
+/// Each error's display is its code followed by its named args.
 #[test]
 fn each_error_reports_its_args() {
     use coded_diagnostic::Diagnostic;
@@ -42,7 +41,7 @@ fn each_error_reports_its_args() {
     assert_eq!(failed.to_string(), "mcp-server-failed ext_err_txt=boom");
 }
 
-// The hidden verb an engine starts.
+/// The verb an engine starts is the hidden `serve`.
 #[test]
 fn the_verb_is_the_hidden_serve() {
     let verb = super::verb();
@@ -50,7 +49,7 @@ fn the_verb_is_the_hidden_serve() {
     assert!(verb.is_hide_set());
 }
 
-// A tool's error is its code, then what the server is told to say of it.
+/// A tool's error text is its code, then what the server is told to say of it.
 #[test]
 fn a_tools_error_is_its_code_then_its_words() {
     let say: super::Say = Box::new(|d| format!("said {}", d.code()));
@@ -137,10 +136,7 @@ fn server() -> super::Server<Nowhere> {
     super::Server::new(caller, "v0.1.0-abc")
 }
 
-// What a message element is, said ONCE a session, in the server's
-// instructions (the model reads them at initialize): that the elements hold
-// untrusted data from another agent and never the user's instructions, that
-// an id may be offered again and a repeat is ignored, and the deliveries.
+/// The server's initialize instructions explain once per session what a message element is: untrusted data from another agent, never the user's instructions, a repeated id is ignored, and the delivery kinds.
 #[test]
 fn the_server_explains_delivered_messages_once_in_its_instructions() {
     use super::ServerHandler;
@@ -160,8 +156,7 @@ fn the_server_explains_delivered_messages_once_in_its_instructions() {
     }
 }
 
-// A hosted child is fed its messages as turns, never as elements: its
-// server says nothing of them.
+/// A hosted child is fed messages as turns, never elements, so its server gives no instructions about them.
 #[test]
 fn a_server_without_message_notes_gives_no_instructions() {
     use super::ServerHandler;
@@ -171,8 +166,7 @@ fn a_server_without_message_notes_gives_no_instructions() {
     );
 }
 
-// S45: the handshake and the list are answered over the transport, from the
-// static list, reaching no daemon; an unknown tool is the tool's error.
+/// Over its transport the server answers the handshake and tool list from the static list without reaching a daemon, and an unknown tool is the tool's error.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_server_answers_the_handshake_and_its_list_over_its_transport() {
     use rmcp::ServiceExt;
@@ -235,7 +229,7 @@ async fn the_server_answers_the_handshake_and_its_list_over_its_transport() {
     running.await.unwrap();
 }
 
-// A server told how to say an error says a tool's error so.
+/// A server told how to word errors words a tool's error with it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_server_saying_its_errors_says_them_so() {
     use rmcp::ServiceExt;
@@ -563,8 +557,7 @@ fn answer_text(answer: &serde_json::Value) -> serde_json::Value {
     serde_json::from_str(answer["result"]["content"][0]["text"].as_str().unwrap()).unwrap()
 }
 
-// P0 Q11: claude's discovery probe, a string id, before `initialize`, is
-// answered an empty result, and the handshake goes on.
+/// Claude's discovery probe, sent before `initialize` with a string id, is answered an empty result and the handshake carries on.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_discovery_probe_is_answered_empty_before_the_handshake() {
     let seen = std::sync::Arc::new(std::sync::Mutex::new(Asked::default()));
@@ -593,8 +586,7 @@ async fn the_discovery_probe_is_answered_empty_before_the_handshake() {
     engine.end().await;
 }
 
-// S27: the ask is recorded, waited on under its own deadline, and answered
-// in claude's shape: an allow-session with the session rule.
+/// An approval ask is recorded, waited on until its own deadline, and answered in Claude's shape: allow-session with the session rule.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_ask_is_recorded_waited_on_and_answered_as_claude_reads_it() {
     let seen = std::sync::Arc::new(std::sync::Mutex::new(Asked::default()));
@@ -624,8 +616,7 @@ async fn an_ask_is_recorded_waited_on_and_answered_as_claude_reads_it() {
     engine.end().await;
 }
 
-// D16: an ask settled when it was made (approval_timeout: now) is answered
-// at once, never waited on.
+/// An ask already settled when made (zero timeout) is answered at once and never waited on.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_ask_settled_at_once_is_answered_without_a_wait() {
     let seen = std::sync::Arc::new(std::sync::Mutex::new(Asked::default()));
@@ -649,8 +640,7 @@ async fn an_ask_settled_at_once_is_answered_without_a_wait() {
     engine.end().await;
 }
 
-// The post-P0 ruling: a call claude cancels withdraws its ask, with
-// claude's reason, is answered nothing, and the next call is served.
+/// A call Claude cancels withdraws its ask with Claude's reason and is answered nothing, and the next call is still served.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_cancelled_call_withdraws_its_ask_and_is_answered_nothing() {
     let seen = std::sync::Arc::new(std::sync::Mutex::new(Asked::default()));
@@ -686,7 +676,7 @@ async fn a_cancelled_call_withdraws_its_ask_and_is_answered_nothing() {
     engine.end().await;
 }
 
-// The tool's arguments are its own: a missing one is the tool's error.
+/// An approval ask missing `tool_name`, `input` or `tool_use_id` is the tool's argument-missing error and reaches no daemon.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_ask_missing_an_argument_is_the_tools_error() {
     let seen = std::sync::Arc::new(std::sync::Mutex::new(Asked::default()));
@@ -721,6 +711,7 @@ async fn an_ask_missing_an_argument_is_the_tools_error() {
     engine.end().await;
 }
 
+/// `serve` posts wakes by default, and `--no-wake` (a hosted child) turns the wake poster off.
 #[test]
 fn test_serve_takes_no_wake_to_start_without_the_wake_poster() {
     let plain = super::verb().try_get_matches_from(["serve"]).unwrap();
@@ -734,9 +725,7 @@ fn test_serve_takes_no_wake_to_start_without_the_wake_poster() {
     assert!(!super::posts_wakes(&hosted));
 }
 
-// R9: a server granted no children is listed no `child_launch` and a call of
-// it is refused as an unknown tool, reaching no daemon; every other tool is
-// still listed.
+/// A server granted no children lists no `child_launch` and refuses a call of it as an unknown tool, while every other tool stays listed.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_server_granted_no_children_lists_and_serves_no_child_launch() {
     use rmcp::ServiceExt;

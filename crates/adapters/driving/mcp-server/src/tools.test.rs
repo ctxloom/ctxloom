@@ -12,8 +12,7 @@ fn args(value: serde_json::Value) -> rmcp::model::JsonObject {
     }
 }
 
-// S46 less what is not built (OD-1): the names offered, each an object
-// schema whose required arguments are its own properties.
+/// The offered tools are exactly the built ones, each with a described object schema whose required arguments are declared properties, and key tools (launch, send, assemble, repurpose, approval prompt) require the right arguments.
 #[test]
 fn the_tools_offered_are_the_built_ones_each_with_an_object_schema() {
     let offered = tools();
@@ -74,10 +73,7 @@ fn the_tools_offered_are_the_built_ones_each_with_an_object_schema() {
     assert_eq!(prompt.input_schema["properties"]["input"]["type"], "object");
 }
 
-// Every launched child reaches its owner (ungraded-appetite): claude defers
-// an MCP tool behind tool search unless the tool's `_meta` says
-// `anthropic/alwaysLoad`, and a child that never searched reported it had no
-// `message_send`. That tool alone is always loaded; the rest stay deferred.
+/// Only `message_send` is marked always-loaded, so a child that never searched for tools still reaches its owner while the other tools stay deferred.
 #[test]
 fn message_send_alone_is_always_loaded_not_deferred() {
     let loaded: Vec<String> = tools()
@@ -96,6 +92,7 @@ fn message_send_alone_is_always_loaded_not_deferred() {
     assert_eq!(listed["_meta"]["anthropic/alwaysLoad"], json!(true));
 }
 
+/// A text argument is read when it is a string and reported missing when absent or not a string.
 #[test]
 fn a_text_argument_is_read_or_said_missing() {
     let given = args(json!({"child": "brisk-copper-moth", "n": 3}));
@@ -113,6 +110,7 @@ fn a_text_argument_is_read_or_said_missing() {
     assert!(text("child_close", &given, "absent").is_err());
 }
 
+/// A list argument yields its strings; an absent one is empty only where optional, and a non-array or non-string element is an error.
 #[test]
 fn a_list_argument_is_its_texts_and_absent_only_where_optional() {
     let given = args(json!({"bundles": ["a", "b"], "bad": ["a", 1], "one": "a"}));
@@ -126,6 +124,7 @@ fn a_list_argument_is_its_texts_and_absent_only_where_optional() {
     assert!(texts("t", &given, "one", false).is_err());
 }
 
+/// Each argument error's display is its code and named args.
 #[test]
 fn each_argument_error_reports_its_args() {
     use coded_diagnostic::Diagnostic;
@@ -154,10 +153,7 @@ fn each_argument_error_reports_its_args() {
     );
 }
 
-// Every tool offered has a description, the owner's approved text
-// (2026-11-14; child_retitle and child_launch's title sentence 2026-12-01;
-// child_launch's sentence on a child's denied tools 2026-12-02; its agent sentence is a DRAFT,
-// 2026-12-02) byte for byte: embedded from `tools/<tool>.md`, without the file's closing newline. Written out here, so an edit to a file is seen.
+/// Every offered tool's description is the owner-approved text byte for byte, so an edit to a description file shows up here.
 #[test]
 fn every_tool_offered_is_described_in_the_approved_words() {
     let approved = [
@@ -194,8 +190,7 @@ fn every_tool_offered_is_described_in_the_approved_words() {
     }
 }
 
-// A description file's closing newline, in either convention, is not part
-// of the description; nothing else is taken off.
+/// A description drops its file's closing newline (either convention) and nothing else.
 #[test]
 fn a_description_is_its_file_without_the_closing_newline() {
     assert_eq!(super::describe("Words.\n"), "Words.");
@@ -204,7 +199,7 @@ fn a_description_is_its_file_without_the_closing_newline() {
     assert_eq!(super::describe(" Words. \n"), " Words. ");
 }
 
-// A session argument is a string, said to be a harp or a full name.
+/// `session_show`'s session argument is a string described as a harp or a full name.
 #[test]
 fn a_session_argument_is_a_string_naming_a_harp_or_a_full_name() {
     let offered = tools();
@@ -218,7 +213,7 @@ fn a_session_argument_is_a_string_naming_a_harp_or_a_full_name() {
     );
 }
 
-// A message's text is its JSON.
+/// A message's text is its JSON, which parses back to the same value.
 #[test]
 fn a_messages_text_is_its_json() {
     let message = json!({"name": "x", "n": 1});
@@ -475,9 +470,7 @@ impl daemon_api_client::DaemonApi for Launching {
     }
 }
 
-// `child_launch` (slice 4 U3, s4-Q1): the calling session's own child,
-// named as asked (or minted), planned for the agent asked, answered with
-// the child's session.
+/// `child_launch` launches the calling session's own child, named as asked or minted, planned for the agent asked, and answers with the child's session.
 #[tokio::test]
 async fn child_launch_launches_the_sessions_own_child() {
     let daemons = Launching::default();
@@ -524,9 +517,7 @@ async fn child_launch_launches_the_sessions_own_child() {
     );
 }
 
-// A launch that names no agent is refused, naming the project's agents with
-// what each is for, and launches nothing: no fallback to the project's
-// default agent, which is the user's to take and not a session's.
+/// A launch naming no agent (absent or empty) is refused with the project's agents and what each is for, and launches nothing, since the default agent is the user's to take.
 #[tokio::test]
 async fn child_launch_without_an_agent_is_refused_naming_the_agents() {
     for given in [json!({"task": "t"}), json!({"agent": "", "task": "t"})] {
@@ -561,9 +552,7 @@ async fn child_launch_without_an_agent_is_refused_naming_the_agents() {
     }
 }
 
-// A call naming an argument the tool does not declare is refused and runs
-// nothing: `prompt` for `task` once launched a child with no task and said
-// it launched.
+/// A call with an argument the tool does not declare (such as `prompt` for `task`) is refused and reaches no daemon.
 #[tokio::test]
 async fn child_launch_with_an_undeclared_argument_is_refused_and_launches_nothing() {
     let daemons = Launching::default();
@@ -600,37 +589,7 @@ async fn child_launch_with_an_undeclared_argument_is_refused_and_launches_nothin
     );
 }
 
-// The guard that stays green: the declared `task` still launches.
-#[tokio::test]
-async fn child_launch_with_the_declared_task_still_launches() {
-    let daemons = Launching::default();
-    let caller = daemon_api_client::Caller::new(
-        daemons.clone(),
-        "projects/calm-quiet-heron/sessions/amber-quiet-heron",
-        daemon_proto::v1::Caller::default(),
-        Box::new(|| "id-1".to_string()),
-    )
-    .unwrap_or_else(|_| panic!("a name"))
-    .naming(Box::new(|| "minted-child-name".to_string()));
-    super::dispatch(
-        &caller,
-        &Engine::default(),
-        "child_launch",
-        &args(json!({"agent": "reviewer", "task": "x", "runtime": "host", "workspace": "none"})),
-    )
-    .await
-    .unwrap_or_else(|_| panic!("launched"));
-    assert_eq!(
-        *daemons.0.lock().unwrap(),
-        [
-            "hand-off amber-quiet-heron reviewer".to_string(),
-            "write".to_string()
-        ]
-    );
-}
-
-// An argument of the wrong type is refused, saying the type the tool's own
-// schema declares, and runs nothing.
+/// An argument of the wrong type is refused naming the type the tool's schema declares, and runs nothing.
 #[tokio::test]
 async fn an_argument_of_the_wrong_type_is_refused_and_runs_nothing() {
     for (tool, given, argument, expected) in [
@@ -683,8 +642,7 @@ async fn an_argument_of_the_wrong_type_is_refused_and_runs_nothing() {
     }
 }
 
-// The check reads each tool's own declared schema, so it holds for every
-// tool offered: any key the schema does not declare is refused.
+/// The argument check reads each tool's own schema, so every offered tool refuses an undeclared key.
 #[test]
 fn every_tool_refuses_a_key_its_schema_does_not_declare() {
     for tool in tools() {
@@ -702,9 +660,7 @@ fn every_tool_refuses_a_key_its_schema_does_not_declare() {
     }
 }
 
-// Step 8 Q1, Q-C: `child_launch`'s `project` is the directory of the
-// project the child works in, resolved as the caller resolves it (a
-// session's own project root), and the child is named there.
+/// `child_launch` with a `project` resolves that directory as the caller would and launches the child in that project.
 #[tokio::test]
 async fn child_launch_with_a_project_launches_the_child_there() {
     let daemons = Launching::default();
@@ -806,8 +762,7 @@ fn session_caller(daemons: &Launching) -> daemon_api_client::Caller<Launching> {
     .unwrap_or_else(|_| panic!("a name"))
 }
 
-// `session_list` leaves the ended sessions out unless `ended` asks for them,
-// the rule of `session list` and `ctxloom deck`, carried on the request.
+/// `session_list` leaves ended sessions out unless `ended` is set, and `all` lists every project's.
 #[tokio::test]
 async fn session_list_asks_for_the_ended_sessions_only_with_the_flag() {
     let daemons = Launching::default();
@@ -831,7 +786,7 @@ async fn session_list_asks_for_the_ended_sessions_only_with_the_flag() {
     );
 }
 
-// The tool's schema offers `ended`, a boolean, beside `all`.
+/// `session_list`'s schema offers `ended` as a boolean.
 #[test]
 fn session_list_offers_the_ended_flag() {
     let listed = super::tools();
@@ -839,9 +794,7 @@ fn session_list_offers_the_ended_flag() {
     assert_eq!(tool.input_schema["properties"]["ended"]["type"], "boolean");
 }
 
-// `child_repurpose`: ONE call writes the clear, the title and the task (two
-// commands through the coordinator and a send), and answers the child with
-// its id.
+/// One `child_repurpose` call writes the clear, the title and the task, and answers with the repurpose id.
 #[tokio::test]
 async fn child_repurpose_clears_titles_and_sends_in_one_call() {
     let daemons = Launching::default();
@@ -867,8 +820,7 @@ async fn child_repurpose_clears_titles_and_sends_in_one_call() {
     );
 }
 
-// `child_retitle` is the shared client's `retitle`: it needs its child, and
-// asks the daemon, which says on the session whether titling is on.
+/// `child_retitle` needs its child and then asks the daemon through the shared retitle.
 #[tokio::test]
 async fn child_retitle_needs_its_child_and_goes_through_the_shared_retitle() {
     let refused = super::dispatch(
@@ -889,6 +841,7 @@ async fn child_retitle_needs_its_child_and_goes_through_the_shared_retitle() {
     assert!(asked.is_ok(), "{asked:?}");
 }
 
+/// `child_repurpose` is refused when any of child, title or task is missing.
 #[tokio::test]
 async fn child_repurpose_needs_its_child_title_and_task() {
     for missing in ["child", "title", "task"] {
@@ -905,9 +858,7 @@ async fn child_repurpose_needs_its_child_title_and_task() {
     }
 }
 
-// D16 (S40): `child_close` of a child holding children of its own asks the
-// engine to confirm the cascade, naming them; a yes closes it, a no closes
-// nothing and says so.
+/// Closing a child that holds children of its own asks the engine to confirm the cascade, naming them; yes closes it, no closes nothing and says so.
 #[tokio::test]
 async fn child_close_of_a_child_with_children_asks_to_confirm_first() {
     for yes in [true, false] {
@@ -933,8 +884,7 @@ async fn child_close_of_a_child_with_children_asks_to_confirm_first() {
     }
 }
 
-// A close that takes no child with it is not asked; one an engine that
-// cannot be asked would have to confirm closes nothing.
+/// A close that takes no child with it is not asked, and a cascade close on an engine that cannot be asked closes nothing.
 #[tokio::test]
 async fn child_close_asks_only_for_a_cascade_and_only_an_engine_that_can_answer() {
     let daemons = Launching::default();
@@ -964,8 +914,7 @@ async fn child_close_asks_only_for_a_cascade_and_only_an_engine_that_can_answer(
     assert!(answered[0].contains("was not closed"), "{answered:?}");
 }
 
-// A preview's needs presented one by one, each answer kept; none at all is
-// nothing to ask and nothing declined.
+/// A preview's needs are put to the engine one by one with each answer kept; no needs means nothing asked and nothing declined.
 #[tokio::test]
 async fn a_previews_needs_are_each_asked_and_answered() {
     let confirm = |id: &str| daemon_proto::v1::Need {
@@ -991,9 +940,7 @@ async fn a_previews_needs_are_each_asked_and_answered() {
     );
 }
 
-// The test build's removal: a preview first, its needs put to the engine,
-// then the apply with the preview's etag and the engine's answers; an
-// engine that declines leaves it a preview.
+/// The test build's removal previews first, puts the needs to the engine, then applies with the preview's etag and the answers; a declining engine leaves it a preview.
 #[tokio::test]
 async fn a_test_removal_previews_asks_and_applies_with_the_previews_etag() {
     let daemons = Launching::default();
@@ -1049,8 +996,7 @@ async fn a_test_removal_previews_asks_and_applies_with_the_previews_etag() {
     assert_eq!(applies, 0);
 }
 
-// The test build's fragment create: its preview, then the apply with the
-// engine's answers, the fragment id carried in both.
+/// The test build's fragment create previews, then applies with the engine's answers, carrying the fragment id in both, and a decline creates nothing.
 #[tokio::test]
 async fn a_test_fragment_create_previews_asks_and_applies() {
     let daemons = Launching::default();
@@ -1093,7 +1039,7 @@ async fn a_test_fragment_create_previews_asks_and_applies() {
     assert_eq!(said, ["\"golang\" was not created"]);
 }
 
-// A test tool the build does not know is refused as an unknown tool.
+/// A tool the build does not know is refused rather than dispatched.
 #[tokio::test]
 async fn an_unknown_tool_is_refused_by_name() {
     let daemons = Launching::default();
@@ -1107,8 +1053,7 @@ async fn an_unknown_tool_is_refused_by_name() {
     assert!(refused.is_err());
 }
 
-// A launch names its runtime and its workspace: one that names neither is
-// refused as a missing argument, and launches nothing.
+/// A launch naming no runtime or no workspace is refused as a missing argument and launches nothing.
 #[tokio::test]
 async fn child_launch_without_its_axes_is_refused_as_a_missing_argument() {
     for (given, missing) in [
@@ -1132,8 +1077,7 @@ async fn child_launch_without_its_axes_is_refused_as_a_missing_argument() {
     }
 }
 
-// A cut turn is one line to an agent reading `session_show`: who and why. The
-// engine's own words are a person's to ask for, which the tool never does.
+/// `session_show` gives an agent a cut turn as one line (who and why) and never the engine's own words, which are a person's to ask for.
 #[tokio::test]
 async fn session_show_gives_an_agent_the_interruption_as_one_line_and_never_the_engines_words() {
     let daemons = Launching::default();
@@ -1151,7 +1095,7 @@ async fn session_show_gives_an_agent_the_interruption_as_one_line_and_never_the_
     assert!(!text.contains("STOP what you are doing"), "{text}");
 }
 
-// The tool offers no way to ask for the detail.
+/// `session_show` offers no `detail` argument, so an agent cannot ask for the engine's words.
 #[test]
 fn session_show_offers_no_detail_argument() {
     let listed = super::tools();
@@ -1159,10 +1103,7 @@ fn session_show_offers_no_detail_argument() {
     assert!(tool.input_schema["properties"].get("detail").is_none());
 }
 
-// A write held for want of a daemon is answered `queued{key}` with its
-// notice, beside the id it would have been answered under: neither success
-// (no `applied`, no session state) nor an error. A write that was sent is
-// answered as it always was.
+/// A write held for want of a daemon is answered as queued with its key and notice, neither success nor error; a sent write is answered with its id alone.
 #[test]
 fn a_queued_write_is_answered_queued_with_its_key_and_notice() {
     let sent = daemon_api_client::Written {
@@ -1213,7 +1154,7 @@ async fn answered(tool: &str, given: serde_json::Value) -> Vec<serde_json::Value
     .collect()
 }
 
-// session_list answers six fields per session and nothing of the record.
+/// `session_list` answers compact rows per session and nothing of the full record.
 #[tokio::test]
 async fn test_session_list_answers_the_compact_rows() {
     let rows = answered("session_list", json!({})).await;
@@ -1227,7 +1168,7 @@ async fn test_session_list_answers_the_compact_rows() {
     );
 }
 
-// session_show leaves its tags out unless asked, and keeps the rest.
+/// `session_show` leaves tags out unless asked and keeps the rest of the record.
 #[tokio::test]
 async fn test_session_show_leaves_tags_out_unless_asked() {
     let plain = answered("session_show", json!({"session": "x"})).await;
@@ -1237,7 +1178,7 @@ async fn test_session_show_leaves_tags_out_unless_asked() {
     assert_eq!(asked[0]["tags"], json!(["a-tag"]));
 }
 
-// child_close answers name, state and closed alone.
+/// `child_close` answers name, state and closed and nothing else.
 #[tokio::test]
 async fn test_child_close_answers_name_state_and_closed_only() {
     let done = answered("child_close", json!({"child": "olive-quiet-finch"})).await;
@@ -1245,7 +1186,7 @@ async fn test_child_close_answers_name_state_and_closed_only() {
     assert_eq!(keys, ["name", "state", "closed"], "{}", done[0]);
 }
 
-// The other writes name the session and its state beside their id.
+/// Clear, retitle and send answer the session's name and state, and nothing more.
 #[tokio::test]
 async fn test_writes_answer_name_and_state_beside_their_id() {
     for (tool, given) in [
@@ -1262,8 +1203,7 @@ async fn test_writes_answer_name_and_state_beside_their_id() {
     }
 }
 
-// R9: a session granted no children is never offered the tool that launches
-// one; every other tool stays, and a limit of one or none named lists all.
+/// A session granted no children is never offered `child_launch`, every other tool stays, and a limit of one or none named lists all.
 #[test]
 fn a_session_granted_no_children_is_not_offered_child_launch() {
     let names = |limit| {

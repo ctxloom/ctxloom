@@ -2,6 +2,8 @@
 
 use super::*;
 
+/// A project's trust is named `projects/<harp>/trust`, under the project's own
+/// name.
 #[test]
 fn a_projects_trust_is_named_under_its_harp() {
     let project = ProjectName::parse("projects/amber-quiet-heron").unwrap();
@@ -12,6 +14,8 @@ fn a_projects_trust_is_named_under_its_harp() {
     );
 }
 
+/// A trust name parses back to its project, and any other shape (missing,
+/// misspelt or reordered segments) is not a trust name.
 #[test]
 fn a_trust_name_reads_back_its_project_and_nothing_else_is_one() {
     let name = TrustName::parse("projects/amber-quiet-heron/trust").unwrap();
@@ -22,6 +26,8 @@ fn a_trust_name_reads_back_its_project_and_nothing_else_is_one() {
     assert_eq!(TrustName::parse("trusts/project-amber-quiet-heron"), None);
 }
 
+/// A trust's stream root is the UUIDv5 of its name, as every ctxloom root is,
+/// and differs per project.
 #[test]
 fn a_trusts_root_is_the_uuidv5_of_its_name_as_every_ctxloom_root_is() {
     let name = "projects/amber-quiet-heron/trust";

@@ -74,6 +74,8 @@ fn granted() -> TrustEvent {
     })
 }
 
+/// A grant whose etag matches the current one trusts the project and records
+/// the granting actor.
 #[test]
 fn a_grant_naming_what_is_there_now_trusts_the_project_with_its_actor() {
     let mut harness = trust();
@@ -85,6 +87,8 @@ fn a_grant_naming_what_is_there_now_trusts_the_project_with_its_actor() {
     assert_eq!(state.project_id, "p-1");
 }
 
+/// A grant previewed against an etag that has since moved is refused as stale
+/// and leaves the project untrusted.
 #[test]
 fn a_grant_whose_preview_is_not_what_is_there_now_is_refused_stale_and_records_nothing() {
     let mut harness = trust();
@@ -95,6 +99,8 @@ fn a_grant_whose_preview_is_not_what_is_there_now_is_refused_stale_and_records_n
     assert!(!harness.state().state().trusted);
 }
 
+/// Staleness is checked even when the project is already trusted, so a stale
+/// grant is never silently accepted.
 #[test]
 fn a_stale_grant_of_a_trusted_project_is_refused_too() {
     let mut harness = trust();
@@ -105,6 +111,7 @@ fn a_stale_grant_of_a_trusted_project_is_refused_too() {
     );
 }
 
+/// A current grant on an already trusted project records no second event.
 #[test]
 fn trusting_what_is_trusted_records_nothing_more() {
     let mut harness = trust();
@@ -112,6 +119,8 @@ fn trusting_what_is_trusted_records_nothing_more() {
     assert_eq!(run(&mut harness, grant("e-2", "e-2")), Ok(vec![]));
 }
 
+/// A revoke withdraws trust once and keeps the actor; revoking again records
+/// nothing.
 #[test]
 fn a_revoke_takes_trust_back_once_and_a_second_records_nothing() {
     let mut harness = trust();
@@ -130,12 +139,14 @@ fn a_revoke_takes_trust_back_once_and_a_second_records_nothing() {
     assert_eq!(run(&mut harness, revoke()), Ok(vec![]));
 }
 
+/// Revoking a project that was never trusted is a no-op, not an error.
 #[test]
 fn revoking_what_was_never_trusted_records_nothing() {
     let mut harness = trust();
     assert_eq!(run(&mut harness, revoke()), Ok(vec![]));
 }
 
+/// Trust can be granted again after a revoke and takes effect.
 #[test]
 fn a_project_trusted_again_after_a_revoke_is_trusted() {
     let mut harness = trust();
@@ -148,6 +159,8 @@ fn a_project_trusted_again_after_a_revoke_is_trusted() {
     assert!(harness.state().state().trusted);
 }
 
+/// A granted trust restored from its snapshot equals the state the fold
+/// produced.
 #[test]
 fn a_trust_restored_from_its_snapshot_is_the_trust_the_fold_made() {
     use angzarr_embedded::markup::Snapshots;
@@ -163,6 +176,8 @@ fn a_trust_restored_from_its_snapshot_is_the_trust_the_fold_made() {
     assert_eq!(restored.state(), folded.state());
 }
 
+/// A revoked trust restored from its snapshot stays revoked and keeps its
+/// actor.
 #[test]
 fn a_revoked_trust_restored_from_its_snapshot_is_still_revoked() {
     use angzarr_embedded::markup::Snapshots;

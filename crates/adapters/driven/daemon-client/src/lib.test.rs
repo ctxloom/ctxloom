@@ -646,6 +646,17 @@ fn certificate() -> local_record::TlsIdentity {
 
 /// Serve the fake with `certificate`; the discovery a client reads.
 async fn serve(certificate: &local_record::TlsIdentity, bearer: &Token) -> Discovery {
+    serve_counting(certificate, bearer).await.0
+}
+
+/// [`serve`], also counting the TCP connections the listener accepts: each
+/// channel a client opens is one.
+async fn serve_counting(
+    certificate: &local_record::TlsIdentity,
+    bearer: &Token,
+) -> (Discovery, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    let accepted = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = std::sync::Arc::clone(&accepted);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let identity = Identity::from_pem(certificate.cert_pem(), certificate.key_pem());
@@ -669,16 +680,72 @@ async fn serve(certificate: &local_record::TlsIdentity, bearer: &Token) -> Disco
         .add_service(CommandHandlerCoordinatorServiceServer::new(Coordinator {
             bearer: bearer.to_text().to_string(),
         }))
-        .serve_with_incoming(tokio_stream::wrappers::TcpListenerStream::new(listener));
+        .serve_with_incoming(tokio_stream::StreamExt::map(
+            tokio_stream::wrappers::TcpListenerStream::new(listener),
+            move |accepted| {
+                counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                accepted
+            },
+        ));
     tokio::spawn(server);
-    Discovery {
+    let found = Discovery {
         stamp: "0.1.0+a".to_string(),
         pid: 99,
         endpoint: format!("https://127.0.0.1:{port}"),
         cert: certificate.public().clone(),
         bearer: bearer.clone(),
         home: "/home".to_string(),
+    };
+    (found, accepted)
+}
+
+/// A hook's context call, its ack and a coordinator write, made by one
+/// client that shares the process's channel, open exactly one channel:
+/// the daemon accepts one connection, not one per call.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_sharing_client_opens_one_channel_for_every_call() {
+    let (found, accepted) = serve_counting(&certificate(), &token(0xab)).await;
+    let client = DaemonClient::new(&found, WITHIN, offer()).sharing();
+    for _ in 0..2 {
+        client
+            .get_trust(v1::GetTrustRequest::default())
+            .await
+            .unwrap();
     }
+    client
+        .get_daemon(v1::GetDaemonRequest::default())
+        .await
+        .unwrap();
+    assert!(client
+        .handle(angzarr_embedded::v1::CommandBook {
+            cover: Some(angzarr_embedded::v1::Cover {
+                domain: "offered".to_string(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        })
+        .await
+        .unwrap());
+    assert_eq!(
+        accepted.load(std::sync::atomic::Ordering::SeqCst),
+        1,
+        "one channel for every call"
+    );
+}
+
+/// A client that does not share dials a channel per call, as ever: the
+/// sharing is the hook's choice, not every client's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_client_that_does_not_share_dials_per_call() {
+    let (found, accepted) = serve_counting(&certificate(), &token(0xab)).await;
+    let client = DaemonClient::new(&found, WITHIN, offer());
+    for _ in 0..3 {
+        client
+            .get_trust(v1::GetTrustRequest::default())
+            .await
+            .unwrap();
+    }
+    assert_eq!(accepted.load(std::sync::atomic::Ordering::SeqCst), 3);
 }
 
 const WITHIN: Duration = Duration::from_secs(5);

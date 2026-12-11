@@ -1247,6 +1247,7 @@ dependencies = [
  "harp-core",
  "harp-names",
  "held-projection",
+ "hook-line",
  "hook-relay",
  "hook-sink-grpc",
  "host-launcher",
@@ -1813,6 +1814,7 @@ dependencies = [
  "angzarr-proto-transport-distributed",
  "daemon-ports",
  "daemon-proto",
+ "hook-line",
  "local-dial",
  "local-record",
  "local-tls",
@@ -2902,6 +2904,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "hook-line"
+version = "0.1.0"
+dependencies = [
+ "local-dial",
+ "local-record",
+ "tokio",
+ "tonic",
+]
+
+[[package]]
 name = "hook-listener"
 version = "0.1.0"
 dependencies = [
@@ -2948,7 +2960,7 @@ dependencies = [
  "angzarr-embedded",
  "angzarr-proto-transport-distributed",
  "daemon-proto",
- "local-dial",
+ "hook-line",
  "local-record",
  "local-tls",
  "mutants",

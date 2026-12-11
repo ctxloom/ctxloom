@@ -93,15 +93,11 @@ impl DaemonHookContexts {
         Some((caller, cwd, spool))
     }
 
-    /// `call` on a runtime of its own, within what is left of the hook's
-    /// bound.
+    /// `call` on the process's runtime ([`hook_line::HookLine`], the one
+    /// its channel lives on), within what is left of the hook's bound.
     fn within<T>(&self, call: impl std::future::Future<Output = T>) -> Option<T> {
         let within = self.until.saturating_duration_since(Instant::now());
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .ok()?;
-        runtime
+        hook_line::HookLine::process()
             .block_on(async { tokio::time::timeout(within, call).await })
             .ok()
     }

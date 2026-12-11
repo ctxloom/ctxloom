@@ -21,6 +21,7 @@ use daemon_ports::{Called, DaemonApi, LibraryChanges, RunEvents, SessionSignals,
 use daemon_proto::service::ctxloom_client::CtxloomClient;
 use daemon_proto::ClientV2;
 use daemon_proto::{v1, Packages};
+use hook_line::HookLine;
 use prost::{Message, Name};
 use run_ports::{
     CommandSink, Delivery, Discovery, HeldBody, HeldCommand, Infrastructure, PublicCert, Token,
@@ -50,6 +51,9 @@ pub struct DaemonClient {
     /// The packages every request offers the daemon, in its `ctxloom-api`
     /// header (a held command offers the offer it was written under).
     offer: Packages,
+    /// Whether every call rides the process's one channel
+    /// ([`DaemonClient::sharing`]) rather than dialing its own.
+    shared: bool,
 }
 
 /// What a client tells the daemon's warnings an answer carried: called
@@ -79,6 +83,17 @@ impl DaemonClient {
             hears: None,
             caller: None,
             offer,
+            shared: false,
+        }
+    }
+
+    /// This client, every call over the process's one channel to the daemon
+    /// (`hook_line::HookLine`) instead of a fresh one each: a hook's context
+    /// call and ack, and its facts and probe, share one TLS connection.
+    pub fn sharing(self) -> DaemonClient {
+        DaemonClient {
+            shared: true,
+            ..self
         }
     }
 
@@ -134,7 +149,7 @@ impl DaemonClient {
         }
     }
 
-    /// A client to the daemon, over a fresh channel (connected within
+    /// A client to the daemon, over its channel (connected within
     /// `within`; each call is bounded by its own deadline, so a call past
     /// it is unreachable, never a cancelled status).
     async fn client(&self) -> Result<ClientV2<Channel>, Called> {
@@ -147,20 +162,27 @@ impl DaemonClient {
         Ok(CtxloomClient::new(self.channel().await?))
     }
 
-    /// The coordinator's client, over a fresh channel.
+    /// The coordinator's client, over its channel.
     async fn coordinator(&self) -> Result<CommandHandlerCoordinatorServiceClient<Channel>, Called> {
         Ok(CommandHandlerCoordinatorServiceClient::new(
             self.channel().await?,
         ))
     }
 
-    /// A fresh channel to the daemon, pinning its certificate.
+    /// A channel to the daemon, pinning its certificate: the process's one
+    /// ([`DaemonClient::sharing`]), else a fresh one.
     async fn channel(&self) -> Result<Channel, Called> {
-        local_dial::pinned_channel(&self.endpoint, &self.cert, self.within)
-            .await
-            .map_err(|e| Called::Unreachable {
-                detail: e.to_string(),
-            })
+        let dialed = match self.shared {
+            true => {
+                HookLine::process()
+                    .channel(&self.endpoint, &self.cert, self.within)
+                    .await
+            }
+            false => local_dial::pinned_channel(&self.endpoint, &self.cert, self.within)
+                .await
+                .map_err(|e| e.to_string()),
+        };
+        dialed.map_err(|detail| Called::Unreachable { detail })
     }
 
     /// `message`, a request of the `Ctxloom` service, its caller filled

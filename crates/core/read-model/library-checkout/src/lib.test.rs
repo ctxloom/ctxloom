@@ -95,6 +95,7 @@ fn on(domain: &str, first: u64, events: Vec<LibraryEvent>) -> EventBook {
     }
 }
 
+/// A tree is folded from its stream with the domain's own fold: head and last cause come from the latest observation, each path's etag is the content id the record holds there, and a path or tree the record knows nothing of answers the empty etag or none.
 #[test]
 fn a_tree_is_folded_from_its_stream_each_path_at_its_last_events_sequence() {
     let mut model = LibraryCheckout::new();
@@ -123,6 +124,7 @@ fn a_tree_is_folded_from_its_stream_each_path_at_its_last_events_sequence() {
     assert_eq!(model.etag(&tree_root("users/me/library"), FILE), None);
 }
 
+/// An applied step moves its paths' etags exactly as the aggregate's own fold does, so the checkout agrees with the domain on what a path holds.
 #[test]
 fn a_step_applied_moves_its_paths_etags_as_the_aggregates_fold_does() {
     let mut model = LibraryCheckout::new();
@@ -146,6 +148,7 @@ fn a_step_applied_moves_its_paths_etags_as_the_aggregates_fold_does() {
     assert_eq!(model.etag(&tree_root(TREE), FILE).as_deref(), Some("n"));
 }
 
+/// A purge's tombstone closes the tree's stream, dropping the tree, and events after it start the tree afresh.
 #[test]
 fn a_tombstone_closes_the_stream_and_what_follows_starts_afresh() {
     let mut model = LibraryCheckout::new();
@@ -166,6 +169,7 @@ fn a_tombstone_closes_the_stream_and_what_follows_starts_afresh() {
     assert!(model.tree(&tree_root(TREE)).unwrap().resources.is_empty());
 }
 
+/// A book from a domain other than the library's is ignored.
 #[test]
 fn another_domains_book_is_none_of_its() {
     let mut model = LibraryCheckout::new();
@@ -175,6 +179,7 @@ fn another_domains_book_is_none_of_its() {
     assert!(model.tree(&tree_root(TREE)).is_none());
 }
 
+/// The projection answers a tree as the domain's `LibraryState` message (name, baseline and per-path sequence and oid), under the projector's name.
 #[test]
 fn the_projection_is_the_trees_state_message() {
     use prost::Message as _;
@@ -204,6 +209,7 @@ fn the_projection_is_the_trees_state_message() {
     let _ = caught_up(model);
 }
 
+/// A stream the checkout holds nothing of has no view.
 #[test]
 fn a_stream_it_holds_nothing_of_has_no_view() {
     use held_projection::Model as _;
@@ -256,6 +262,7 @@ fn applied(request: &str, step: u32) -> LibraryEvent {
     })
 }
 
+/// An intent is looked up by its request id: pending with the count of steps done while steps remain, done once the last step is applied, and unknown for any other id.
 #[test]
 fn an_intent_is_known_by_its_request_id_pending_then_done() {
     use crate::End;
@@ -278,6 +285,7 @@ fn an_intent_is_known_by_its_request_id_pending_then_done() {
     assert!(model.intent("r-2").is_none());
 }
 
+/// A failed change leaves its intent known as failed, and a tombstone closing the stream makes the checkout forget it.
 #[test]
 fn an_intent_failed_is_known_failed_and_a_stream_closed_by_a_tombstone_forgets_it() {
     use crate::End;
@@ -305,8 +313,7 @@ fn an_intent_failed_is_known_failed_and_a_stream_closed_by_a_tombstone_forgets_i
     assert!(model.intent("r-1").is_none());
 }
 
-// AIP-155 (owner 2026-11-18, night): an export is known by its request id,
-// what it answered kept; a stream a tombstone closes forgets it.
+/// A bundle export is looked up by its request id with its bundle, source and destination, and a tombstone closing the stream makes the checkout forget it.
 #[test]
 fn an_export_is_known_by_its_request_id_with_what_it_answered() {
     let mut model = LibraryCheckout::new();
@@ -337,12 +344,7 @@ fn an_export_is_known_by_its_request_id_with_what_it_answered() {
     assert!(model.export("r-9").is_none());
 }
 
-// Step 10c U13 (G7, protos.md §4.1): every recorded change is logged once,
-// in order, as a thin notice: its tree, its sequence, its cause, its paths
-// and how each changed, and for ctxloom's own step its request and verb (a
-// path it wrote over one there was modified, a new one added). A book that
-// folds the stream afresh logs nothing it logged before; other events are
-// no change.
+/// Every recorded change is logged once, in order, as a thin notice (tree, sequence, cause, paths with how each changed, and ctxloom's own request and verb); intents are not changes, a stream folded afresh logs nothing it logged before, and a cursor reads only what came after it.
 #[test]
 fn each_recorded_change_is_read_from_a_cursor_once_in_order() {
     let mut model = LibraryCheckout::new();
@@ -417,6 +419,7 @@ fn each_recorded_change_is_read_from_a_cursor_once_in_order() {
     assert_eq!(model.since(from).len(), 3);
 }
 
+/// The change log is a bounded ring that keeps only its most recent entries, so a long-lived daemon does not grow without limit.
 #[test]
 fn the_log_keeps_the_last_few_thousand_changes_and_no_more() {
     let mut model = LibraryCheckout::new();
@@ -437,8 +440,7 @@ fn the_log_keeps_the_last_few_thousand_changes_and_no_more() {
     assert_eq!(model.since(0).last().map(|r| r.at), Some(model.last()));
 }
 
-// A watch whose cursor is older than the ring keeps is told so (a gap), never
-// handed what is left as if it were everything.
+/// A watch whose cursor is older than the ring keeps is told it has a gap rather than being handed what is left as if it were everything; a cursor just before the oldest kept entry has missed nothing.
 #[test]
 fn a_cursor_older_than_the_log_keeps_is_a_gap_and_a_current_one_is_not() {
     let mut model = LibraryCheckout::new();

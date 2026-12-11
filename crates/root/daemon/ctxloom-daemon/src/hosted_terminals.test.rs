@@ -70,6 +70,7 @@ struct Counting {
     handed: AtomicUsize,
     reads: AtomicUsize,
     heads: AtomicUsize,
+    failing: std::sync::atomic::AtomicBool,
 }
 
 impl Counting {
@@ -79,6 +80,7 @@ impl Counting {
             handed: AtomicUsize::new(0),
             reads: AtomicUsize::new(0),
             heads: AtomicUsize::new(0),
+            failing: std::sync::atomic::AtomicBool::new(false),
         })
     }
 
@@ -114,6 +116,11 @@ impl Edge for Counting {
     }
 
     async fn events(&self, cover: &Cover, from: u64) -> Result<Vec<EventPage>, StoreError> {
+        if self.failing.load(Ordering::SeqCst) {
+            return Err(StoreError::Unavailable(
+                angzarr_embedded::angzarr_ports::Cause::new("test.read-failed", []),
+            ));
+        }
         let pages: Vec<EventPage> = self
             .streams
             .lock()
@@ -273,6 +280,23 @@ fn a_moved_head_is_read_from_where_the_last_pass_stopped() {
     assert_eq!(reports.seen(&w.at).started, Some(7));
     assert_eq!(w.edge.reads.load(Ordering::SeqCst), 1);
     assert_eq!(w.edge.handed.load(Ordering::SeqCst), 1);
+}
+
+// A stream that cannot be read is no still stream: the failure is what the
+// pass reports, and the next pass reads the same pages again.
+#[test]
+fn a_stream_that_cannot_be_read_is_reported_not_taken_for_an_empty_gain() {
+    let w = Followed::new();
+    let reports = w.reports();
+    w.edge.push(&w.run, started());
+    w.edge.failing.store(true, Ordering::SeqCst);
+    let seen = reports.seen(&w.at);
+    assert!(seen.failed.is_some(), "the read failure is reported");
+    assert_eq!(seen.started, None);
+
+    w.edge.failing.store(false, Ordering::SeqCst);
+    let seen = reports.seen(&w.at);
+    assert_eq!(seen.started, Some(7), "the pages it missed are read after");
 }
 
 // A stream is the one its id names: an id that is no UUID names none, and is

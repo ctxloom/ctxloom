@@ -131,6 +131,12 @@ impl World {
     }
 }
 
+impl angzarr_embedded::angzarr_ports::CommitNotify for World {
+    fn next_commit(&self) -> angzarr_embedded::angzarr_ports::CommitWait {
+        self.store.next_commit()
+    }
+}
+
 impl Edge for World {
     async fn serve(&self, book: CommandBook, _: run_ports::Arrival) -> Result<Answered, Unserved> {
         self.handle(book).await.map_err(Unserved::Failed)
@@ -377,6 +383,7 @@ fn fixture_over(harps: Vec<&'static str>, inline: bool) -> Fixture {
         index: index.clone(),
         pending: pending.clone(),
         board: board.clone(),
+        commits: Arc::clone(&world) as Arc<dyn angzarr_embedded::angzarr_ports::CommitNotify>,
         hosting: Arc::clone(&hosting) as Arc<dyn Hosting>,
         states: Arc::clone(&locks) as Arc<dyn SessionStates>,
         harps: Arc::new(Offered(harps)),
@@ -472,6 +479,8 @@ impl Fixture {
             index,
             pending: pending_messages::PendingMessages::default(),
             board: daemon_board::Boards::default(),
+            commits: Arc::clone(&self.world)
+                as Arc<dyn angzarr_embedded::angzarr_ports::CommitNotify>,
             hosting: Arc::clone(&self.hosting) as Arc<dyn Hosting>,
             states: Arc::clone(&self.locks) as Arc<dyn SessionStates>,
             harps: Arc::new(Offered(Vec::new())),
@@ -491,6 +500,8 @@ impl Fixture {
             index: self.index.clone(),
             pending: self.pending.clone(),
             board: self.board.clone(),
+            commits: Arc::clone(&self.world)
+                as Arc<dyn angzarr_embedded::angzarr_ports::CommitNotify>,
             hosting: Arc::clone(&self.hosting) as Arc<dyn Hosting>,
             states: Arc::clone(&self.locks) as Arc<dyn SessionStates>,
             harps: Arc::new(Offered(Vec::new())),

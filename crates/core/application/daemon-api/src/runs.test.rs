@@ -349,6 +349,7 @@ async fn told(mut watch: crate::RunStream) -> Vec<v1::RunEvent> {
         tokio::time::timeout(std::time::Duration::from_secs(5), watch.next_event())
             .await
             .expect("the watch ends")
+            .unwrap()
     {
         told.push(event);
     }

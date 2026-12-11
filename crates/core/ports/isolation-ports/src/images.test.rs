@@ -13,11 +13,13 @@ fn dockerfile(path: &str) -> Devcontainer {
     }
 }
 
+/// With no base setting and no devcontainer the image is ctxloom's fallback.
 #[test]
 fn an_unset_base_with_no_devcontainer_is_the_fallback() {
     assert_eq!(source_of(None, None), Ok(Source::Fallback));
 }
 
+/// With no base setting a detected devcontainer is adopted as the image source.
 #[test]
 fn an_unset_base_adopts_the_projects_devcontainer() {
     let dc = dockerfile(".devcontainer/devcontainer.json");
@@ -27,14 +29,16 @@ fn an_unset_base_adopts_the_projects_devcontainer() {
     );
 }
 
-// the demotion: an explicit word outranks what is detected, and a detected
-// devcontainer is never replaced by the default unless the user says so
+/// the demotion: an explicit word outranks what is detected, and a detected
+/// devcontainer is never replaced by the default unless the user says so
 #[test]
 fn an_explicit_ctxloom_base_outranks_a_detected_devcontainer() {
     let dc = dockerfile(".devcontainer/devcontainer.json");
     assert_eq!(source_of(Some("ctxloom"), Some(&dc)), Ok(Source::Fallback));
 }
 
+/// An explicit image reference is a local image whether or not the project has
+/// a devcontainer.
 #[test]
 fn an_explicit_image_ref_is_a_local_image_whatever_the_project_has() {
     let dc = dockerfile(".devcontainer/devcontainer.json");
@@ -48,6 +52,7 @@ fn an_explicit_image_ref_is_a_local_image_whatever_the_project_has() {
     );
 }
 
+/// Asking for the `devcontainer` base when the project has none is refused.
 #[test]
 fn an_explicit_devcontainer_base_without_one_is_refused() {
     assert_eq!(
@@ -56,6 +61,8 @@ fn an_explicit_devcontainer_base_without_one_is_refused() {
     );
 }
 
+/// A compose-based devcontainer is refused wherever it would become the base,
+/// and does not trouble a base that does not use it.
 #[test]
 fn a_compose_devcontainer_is_refused_where_it_would_be_the_base() {
     let dc = Devcontainer {
@@ -77,6 +84,8 @@ fn a_compose_devcontainer_is_refused_where_it_would_be_the_base() {
     );
 }
 
+/// A base that is not a valid image reference is refused with the value named,
+/// while ordinary references with registries, tags and digests are accepted.
 #[test]
 fn a_base_that_is_no_image_ref_is_refused_naming_it() {
     for bad in ["", " ", "a b", "-rm", "a;b", "a\nb", "$(x)", "a'b"] {
@@ -98,6 +107,7 @@ fn a_base_that_is_no_image_ref_is_refused_naming_it() {
     }
 }
 
+/// An image identity is twelve lowercase hex digits.
 #[test]
 fn the_identity_is_twelve_lowercase_hex_digits() {
     let id = identity(&[b"base", b"layer"]);
@@ -107,13 +117,15 @@ fn the_identity_is_twelve_lowercase_hex_digits() {
         .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)));
 }
 
-// the first 12 hex of sha256 over the parts, each led by its length as a big-endian u64; the expected
-// value is computed independently (python hashlib)
+/// the first 12 hex of sha256 over the parts, each led by its length as a big-endian u64; the expected
+/// value is computed independently (python hashlib)
 #[test]
 fn the_identity_is_the_sha256_of_the_length_prefixed_parts() {
     assert_eq!(identity(&[b"a", b"bc"]), "3fafa1cf2f19");
 }
 
+/// Changing any part changes the identity, regrouping bytes across parts
+/// changes it too, and the same parts always give the same identity.
 #[test]
 fn editing_any_part_changes_the_identity_and_part_boundaries_matter() {
     let base = identity(&[b"base", b"layer"]);
@@ -123,6 +135,7 @@ fn editing_any_part_changes_the_identity_and_part_boundaries_matter() {
     assert_eq!(base, identity(&[b"base", b"layer"]));
 }
 
+/// The image tag is `ctxloom-agent-<engine>:<identity>`.
 #[test]
 fn the_tag_names_the_engine_and_the_identity() {
     assert_eq!(
@@ -131,6 +144,7 @@ fn the_tag_names_the_engine_and_the_identity() {
     );
 }
 
+/// Every diagnostic sample carries an `isolation-ports-` prefixed code.
 #[test]
 fn every_sample_has_a_message() {
     for sample in diagnostic_samples() {

@@ -18,6 +18,7 @@ fn declared(tree: &FakeTree, implicit: &[ImplicitMount]) -> Result<Vec<LayerMoun
     GitLayer.mounts(&LayerAt { implicit }, tree)
 }
 
+/// A project with a plain `.git` directory declares no layer mount.
 #[test]
 fn a_git_directory_project_declares_nothing() {
     let tree = FakeTree::new().dir("/w/proj/.git");
@@ -27,6 +28,7 @@ fn a_git_directory_project_declares_nothing() {
     );
 }
 
+/// A project that is not a repository declares nothing.
 #[test]
 fn a_project_that_is_not_a_repository_declares_nothing() {
     let tree = FakeTree::new().dir("/w/proj");
@@ -36,6 +38,8 @@ fn a_project_that_is_not_a_repository_declares_nothing() {
     );
 }
 
+/// A linked worktree's gitfile resolves through `commondir` to the main
+/// repository's `.git`, declared writable with the project named as the reason.
 #[test]
 fn a_gitfile_project_gets_its_common_git_dir_from_the_git_layer_linked_worktree() {
     let tree = FakeTree::new()
@@ -49,6 +53,8 @@ fn a_gitfile_project_gets_its_common_git_dir_from_the_git_layer_linked_worktree(
     assert!(got[0].why().contains("/w/proj"), "{}", got[0].why());
 }
 
+/// A submodule's relative gitfile resolves to its directory under the
+/// superproject's `.git/modules`.
 #[test]
 fn a_gitfile_project_gets_its_common_git_dir_from_the_git_layer_submodule() {
     let tree = FakeTree::new()
@@ -59,6 +65,7 @@ fn a_gitfile_project_gets_its_common_git_dir_from_the_git_layer_submodule() {
     assert_eq!(got[0].host(), "/s/super/.git/modules/sub");
 }
 
+/// A project with a separate git directory declares that directory.
 #[test]
 fn a_gitfile_project_gets_its_common_git_dir_from_the_git_layer_separate_git_dir() {
     let tree = FakeTree::new()
@@ -68,6 +75,8 @@ fn a_gitfile_project_gets_its_common_git_dir_from_the_git_layer_separate_git_dir
     assert_eq!(got[0].host(), "/elsewhere/proj.git");
 }
 
+/// In a worktree run the live project's git directory is declared writable even
+/// inside the read-only live project.
 #[test]
 fn the_worktree_runs_live_git_dir_is_declared_rw_inside_the_read_only_live_project() {
     let tree = FakeTree::new()
@@ -87,6 +96,8 @@ fn the_worktree_runs_live_git_dir_is_declared_rw_inside_the_read_only_live_proje
     assert_eq!(got[0].access(), Access::Rw);
 }
 
+/// No layer mount is declared for a git directory an implicit writable mount
+/// already covers.
 #[test]
 fn a_declaration_an_implicit_mount_already_gives_rw_is_not_made() {
     let tree = FakeTree::new()
@@ -100,6 +111,7 @@ fn a_declaration_an_implicit_mount_already_gives_rw_is_not_made() {
     assert_eq!(got, vec![]);
 }
 
+/// One common git directory reached from two mounts is declared once.
 #[test]
 fn one_common_dir_reached_from_two_implicit_mounts_is_declared_once() {
     let tree = FakeTree::new()
@@ -115,6 +127,8 @@ fn one_common_dir_reached_from_two_implicit_mounts_is_declared_once() {
     assert_eq!(got.len(), 1);
 }
 
+/// A gitfile that points to nothing resolvable is refused as unresolved, naming
+/// the project and path.
 #[test]
 fn an_unresolvable_gitfile_is_refused_git_dir_unresolved() {
     let tree = FakeTree::new().file("/w/proj/.git", "gitdir: /gone/.git/worktrees/proj\n");
@@ -125,6 +139,7 @@ fn an_unresolvable_gitfile_is_refused_git_dir_unresolved() {
     assert!(args.iter().any(|(k, _)| *k == "path"));
 }
 
+/// A `commondir` that points nowhere is refused as unresolved.
 #[test]
 fn a_commondir_that_does_not_resolve_is_refused_git_dir_unresolved() {
     let tree = FakeTree::new()
@@ -134,6 +149,7 @@ fn a_commondir_that_does_not_resolve_is_refused_git_dir_unresolved() {
     assert_eq!(err.code(), "isolation-ports-git-dir-unresolved");
 }
 
+/// A `.git` file that has no `gitdir:` line is refused as unresolved.
 #[test]
 fn a_gitfile_that_names_no_gitdir_is_refused_git_dir_unresolved() {
     let tree = FakeTree::new().file("/w/proj/.git", "this is not a gitfile\n");
@@ -141,6 +157,7 @@ fn a_gitfile_that_names_no_gitdir_is_refused_git_dir_unresolved() {
     assert_eq!(err.code(), "isolation-ports-git-dir-unresolved");
 }
 
+/// A symlink as the `.git` entry is refused, never followed.
 #[test]
 fn a_link_on_the_gitfile_path_is_refused_not_followed() {
     let tree = FakeTree::new().link("/w/proj/.git");
@@ -148,6 +165,7 @@ fn a_link_on_the_gitfile_path_is_refused_not_followed() {
     assert_eq!(err.code(), "isolation-ports-protected-path-symlink");
 }
 
+/// A symlink on the gitdir path is refused, never followed.
 #[test]
 fn a_link_on_the_gitdir_path_is_refused_not_followed() {
     let tree = FakeTree::new()
@@ -158,10 +176,10 @@ fn a_link_on_the_gitdir_path_is_refused_not_followed() {
     assert_eq!(err.code(), "isolation-ports-protected-path-symlink");
 }
 
-// A `..` that has nothing before it to cancel is part of where the path
-// points, never dropped: the gitdir `../../g` of the relative source `proj`
-// is `../g`, and the refusal says so (a relative path is no mount source, so
-// it is refused either way, but not as the different path `g`).
+/// A `..` that has nothing before it to cancel is part of where the path
+/// points, never dropped: the gitdir `../../g` of the relative source `proj`
+/// is `../g`, and the refusal says so (a relative path is no mount source, so
+/// it is refused either way, but not as the different path `g`).
 #[test]
 fn a_gitdir_that_climbs_above_a_relative_source_is_refused_as_the_path_it_names() {
     let tree = FakeTree::new().file("proj/.git", "gitdir: ../../g\n");

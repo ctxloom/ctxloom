@@ -70,8 +70,8 @@ fn sent_in(stream: &Stream<SessionAggregate>) -> Vec<MessageSent> {
         .collect()
 }
 
-// A stream recorded before the upgrade replays with the inform read as a
-// wake whose text opens with the note: the aggregate's own load.
+/// A stream recorded before the upgrade replays with the inform read as a
+/// wake whose text opens with the note: the aggregate's own load.
 #[test]
 fn an_old_inform_replays_as_a_wake_marked_as_one_once_an_inform() {
     let pages = [super::recorded_inform(0, "m1", "the tests pass")];
@@ -88,8 +88,8 @@ fn an_old_inform_replays_as_a_wake_marked_as_one_once_an_inform() {
     );
 }
 
-// The rule is what makes the stream readable: the same pages, no rule, are
-// refused (the domain has no such delivery).
+/// The rule is what makes the stream readable: the same pages, no rule, are
+/// refused (the domain has no such delivery).
 #[test]
 fn without_the_rule_the_same_stream_is_refused() {
     let pages = [super::recorded_inform(0, "m1", "the tests pass")];
@@ -97,8 +97,8 @@ fn without_the_rule_the_same_stream_is_refused() {
     assert!(refused.is_err(), "an inform is no delivery of this domain");
 }
 
-// A command's load of the stream goes through the rule too: the kernel
-// replays the stored inform to decide the next message.
+/// A command's load of the stream goes through the rule too: the kernel
+/// replays the stored inform to decide the next message.
 #[test]
 fn a_command_loads_a_stream_holding_an_old_inform() {
     let mut harness: Harness<SessionAggregate> =
@@ -124,8 +124,8 @@ fn a_command_loads_a_stream_holding_an_old_inform() {
     assert!(sent.result().is_ok(), "the stream with an old inform loads");
 }
 
-// Everything but an inform is read as stored: a wake keeps its text, and an
-// event of another type is the same bytes.
+/// Everything but an inform is read as stored: a wake keeps its text, and an
+/// event of another type is the same bytes.
 #[test]
 fn a_wake_and_other_events_are_read_as_stored() {
     let wake = MessageSent {
@@ -172,8 +172,8 @@ fn title_failures_in(stream: &Stream<SessionAggregate>) -> Vec<TitleFailed> {
         .collect()
 }
 
-// The stream the user holds: refused without the rule (the reported
-// `UnknownEnum` on kind), read with it as a terminal failure of attempt one.
+/// The stream the user holds: refused without the rule (the reported
+/// `UnknownEnum` on kind), read with it as a terminal failure of attempt one.
 #[test]
 fn an_old_title_failed_is_refused_without_the_rule() {
     let pages = [recorded_old_title_failed(0)];
@@ -181,6 +181,7 @@ fn an_old_title_failed_is_refused_without_the_rule() {
     assert!(refused.is_err(), "kind 0 is no kind of this domain");
 }
 
+/// An old title-failed event replays as a first attempt that needs a change.
 #[test]
 fn an_old_title_failed_replays_as_a_first_attempt_needing_a_change() {
     let pages = [recorded_old_title_failed(0)];
@@ -197,8 +198,8 @@ fn an_old_title_failed_replays_as_a_first_attempt_needing_a_change() {
     );
 }
 
-// The fold agrees: one failure held, terminal, so the next attempt for the
-// same retitle is the second.
+/// The fold agrees: one failure held, terminal, so the next attempt for the
+/// same retitle is the second.
 #[test]
 fn an_old_title_failed_folds_as_one_failure_needing_a_change() {
     let pages = [recorded_old_title_failed(0)];
@@ -211,7 +212,7 @@ fn an_old_title_failed_folds_as_one_failure_needing_a_change() {
     );
 }
 
-// A failure recorded with a kind is current: read as stored.
+/// A failure recorded with a kind is current: read as stored.
 #[test]
 fn a_current_title_failed_is_read_as_stored() {
     let current = TitleFailed {
@@ -248,8 +249,8 @@ fn any_of<N: prost::Name + prost::Message>(event: &N) -> Any {
     }
 }
 
-// What is current is not re-encoded: the bytes come back as stored, here with
-// an unknown field a decode and encode would drop.
+/// What is current is not re-encoded: the bytes come back as stored, here with
+/// an unknown field a decode and encode would drop.
 #[test]
 fn current_versions_come_back_byte_identical() {
     let mut failed = any_of(&sessions_proto::v1::TitleFailed {
@@ -298,8 +299,8 @@ fn current_versions_come_back_byte_identical() {
     assert_eq!(super::session_minted().recast(&minted).unwrap(), minted);
 }
 
-// A stamp-less payload of the typed shape keeps what it holds: read as version
-// 0, a retryable second attempt is still a retryable second attempt.
+/// A stamp-less payload of the typed shape keeps what it holds: read as version
+/// 0, a retryable second attempt is still a retryable second attempt.
 #[test]
 fn a_typed_title_failed_read_as_version_zero_keeps_its_kind_and_attempt() {
     let typed = any_of(&sessions_proto::v1::TitleFailed {
@@ -354,13 +355,13 @@ fn workspace_after_upcast(workspace: Option<&str>) -> Option<String> {
         .workspace
 }
 
-// Pins: a SessionMinted with no workspace is read with the axis `none`.
+/// Pins: a SessionMinted with no workspace is read with the axis `none`.
 #[test]
 fn a_minted_without_a_workspace_is_read_as_none() {
     assert_eq!(workspace_after_upcast(None), Some("none".to_string()));
 }
 
-// Pins: a recorded axis is read as recorded.
+/// Pins: a recorded axis is read as recorded.
 #[test]
 fn a_minted_with_a_workspace_keeps_it() {
     assert_eq!(
@@ -369,10 +370,10 @@ fn a_minted_with_a_workspace_keeps_it() {
     );
 }
 
-// R9: an owner stream recorded the old way holds a `ChildLaunched` carrying
-// every input. Planted as the bytes the old daemon wrote, it loads (the
-// aggregate's own load) with the child held and counted against the owner's
-// delegation limit, exactly as an admission would be.
+/// R9: an owner stream recorded the old way holds a `ChildLaunched` carrying
+/// every input. Planted as the bytes the old daemon wrote, it loads (the
+/// aggregate's own load) with the child held and counted against the owner's
+/// delegation limit, exactly as an admission would be.
 #[test]
 fn a_legacy_child_launched_on_an_owner_stream_still_holds_the_child() {
     const CHILD: &str = "0c0c0c0c-0c0c-0c0c-0c0c-0c0c0c0c0c0c";

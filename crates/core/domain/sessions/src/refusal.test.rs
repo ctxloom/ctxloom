@@ -114,6 +114,8 @@ fn table() -> Vec<(TypedRefusal, SessionRejection)> {
     ]
 }
 
+/// Every session refusal message reads back as its own rejection, by its
+/// message type.
 #[test]
 fn every_refusal_reads_back_as_its_rejection_by_its_type() {
     for (refusal, rejection) in table() {
@@ -121,6 +123,8 @@ fn every_refusal_reads_back_as_its_rejection_by_its_type() {
     }
 }
 
+/// A message that is not one of the session domain's refusals is reported as
+/// not ours.
 #[test]
 fn a_message_that_is_no_refusal_of_ours_is_none_of_ours() {
     let other = TypedRefusal::of(&SetKept { kept: true });
@@ -137,6 +141,8 @@ fn close_refuses(rejection: SessionRejection) -> Failed<Refuses<SessionAggregate
     )
 }
 
+/// A handler refuses with the message of the rejection it raised, under the
+/// status that message declares.
 #[test]
 fn a_handler_refuses_with_the_message_of_the_rejection_under_its_declared_status() {
     let cases = [
@@ -169,6 +175,8 @@ fn a_handler_refuses_with_the_message_of_the_rejection_under_its_declared_status
     }
 }
 
+/// A rejection the command has no listed refusal for is the handler's bug, not
+/// a refusal.
 #[test]
 fn a_rejection_the_command_lists_no_message_for_is_the_handlers_bug() {
     assert!(matches!(

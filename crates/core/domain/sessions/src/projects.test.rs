@@ -92,7 +92,7 @@ fn claim_for(project: &str) -> ClaimProjectName {
     }
 }
 
-// S54: a project is named once, with the harp asked.
+/// S54: a project is named once, with the harp asked.
 #[test]
 fn a_project_is_named_with_the_harp_asked() {
     let mut project = project();
@@ -107,8 +107,8 @@ fn a_project_is_named_with_the_harp_asked() {
     assert_eq!(project.state().state().harp, HARP);
 }
 
-// S54 and S42: a harp is permanent; naming the project again records
-// nothing, whatever harp is asked.
+/// S54 and S42: a harp is permanent; naming the project again records
+/// nothing, whatever harp is asked.
 #[test]
 fn a_named_project_keeps_its_harp_and_records_nothing_when_named_again() {
     let mut project = project();
@@ -124,7 +124,7 @@ fn a_named_project_keeps_its_harp_and_records_nothing_when_named_again() {
     assert_eq!(project.state().state().harp, HARP);
 }
 
-// A harp that is no harp is refused as a session's is.
+/// A harp that is no harp is refused as a session's is.
 #[test]
 fn a_project_named_with_no_harp_is_refused() {
     let mut project = project();
@@ -135,9 +135,9 @@ fn a_project_named_with_no_harp_is_refused() {
     assert!(project.pages().is_empty());
 }
 
-// S54: "its claim unique per user": a free harp is claimed by the first
-// project to ask; its holder asking again records nothing; another project
-// is refused.
+/// S54: "its claim unique per user": a free harp is claimed by the first
+/// project to ask; its holder asking again records nothing; another project
+/// is refused.
 #[test]
 fn a_project_harp_is_held_by_one_project_for_the_user() {
     let mut names = claim();
@@ -159,9 +159,9 @@ fn a_project_harp_is_held_by_one_project_for_the_user() {
     assert_eq!(names.state().state().project_id, PROJECT);
 }
 
-// The roots (owner, 2026-11-12, slice 2 re-root): a project's stream is
-// keyed by its id, a project harp's claim by the project's resource name,
-// one per harp whichever project asks; neither is a session's.
+/// The roots (owner, 2026-11-12, slice 2 re-root): a project's stream is
+/// keyed by its id, a project harp's claim by the project's resource name,
+/// one per harp whichever project asks; neither is a session's.
 #[test]
 fn the_roots_are_the_project_id_and_the_projects_name() {
     let id = uuid::Uuid::new_v5(&crate::NAMESPACE, PROJECT.as_bytes());
@@ -174,8 +174,8 @@ fn the_roots_are_the_project_id_and_the_projects_name() {
     assert_ne!(claim, SessionName::new(HARP, HARP).unwrap().root());
 }
 
-// Project registration (owner, 2026-11-12): the first registration of a
-// named project records its root and VCS identity.
+/// Project registration (owner, 2026-11-12): the first registration of a
+/// named project records its root and VCS identity.
 #[test]
 fn a_named_project_is_registered_on_first_sight() {
     let mut project = project();
@@ -199,8 +199,8 @@ fn a_named_project_is_registered_on_first_sight() {
     assert_eq!(state.harp, HARP, "the harp stays");
 }
 
-// A recheck with the same identity, and the harp expected, records nothing;
-// so does one from a worktree (another root, the same repository).
+/// A recheck with the same identity, and the harp expected, records nothing;
+/// so does one from a worktree (another root, the same repository).
 #[test]
 fn a_recheck_that_matches_records_nothing() {
     let mut project = project();
@@ -221,8 +221,8 @@ fn a_recheck_that_matches_records_nothing() {
     assert_eq!(project.state().state().root, ROOT, "the first root stays");
 }
 
-// A changed root commit is another repository at the project's place:
-// refused, naming the registered project, recording nothing.
+/// A changed root commit is another repository at the project's place:
+/// refused, naming the registered project, recording nothing.
 #[test]
 fn a_recheck_whose_root_commit_changed_is_refused_naming_the_project() {
     let mut project = project();
@@ -242,8 +242,8 @@ fn a_recheck_whose_root_commit_changed_is_refused_naming_the_project() {
     assert_eq!(project.pages().len(), before);
 }
 
-// A client that expects another harp is refused, naming the registered
-// project; at the first registration too.
+/// A client that expects another harp is refused, naming the registered
+/// project; at the first registration too.
 #[test]
 fn a_harp_mismatch_is_refused_naming_the_project() {
     let mismatch = SessionRejection::ProjectHarpMismatch {
@@ -263,8 +263,8 @@ fn a_harp_mismatch_is_refused_naming_the_project() {
     );
 }
 
-// A project not yet named cannot be registered: its harp is what a refusal
-// names.
+/// A project not yet named cannot be registered: its harp is what a refusal
+/// names.
 #[test]
 fn an_unnamed_project_is_not_registered() {
     let mut project = project();
@@ -275,8 +275,8 @@ fn an_unnamed_project_is_not_registered() {
     assert!(project.pages().is_empty());
 }
 
-// Outside git (an empty VCS identity, owner question): registered with
-// empty identity fields, and a later recheck with the same empties matches.
+/// Outside git (an empty VCS identity, owner question): registered with
+/// empty identity fields, and a later recheck with the same empties matches.
 #[test]
 fn a_project_outside_git_is_registered_with_an_empty_identity() {
     let mut project = project();
@@ -290,9 +290,9 @@ fn a_project_outside_git_is_registered_with_an_empty_identity() {
     assert_eq!(project.state().state().root_commit, "");
 }
 
-// Owner, 2026-11-12 (after step 5): a project registered outside git ADOPTS
-// the first VCS identity it is seen with, recorded as an event; its root
-// stays the one registered, and the comparison is strict from then on.
+/// Owner, 2026-11-12 (after step 5): a project registered outside git ADOPTS
+/// the first VCS identity it is seen with, recorded as an event; its root
+/// stays the one registered, and the comparison is strict from then on.
 #[test]
 fn a_project_registered_outside_git_adopts_its_first_identity_then_is_strict() {
     let mut project = project();
@@ -348,8 +348,8 @@ fn a_project_registered_outside_git_adopts_its_first_identity_then_is_strict() {
     assert_eq!(project.pages().len(), before, "and nothing recorded");
 }
 
-// A git common dir with no root commit (a repository with no commit yet) is
-// no identity to adopt: it matches the empty one, recording nothing.
+/// A git common dir with no root commit (a repository with no commit yet) is
+/// no identity to adopt: it matches the empty one, recording nothing.
 #[test]
 fn a_repository_with_no_commit_yet_is_no_identity_to_adopt() {
     let mut project = project();
@@ -365,7 +365,7 @@ fn a_repository_with_no_commit_yet_is_no_identity_to_adopt() {
     assert_eq!(project.state().state().git_common_dir, "");
 }
 
-// The states round-trip through their wire messages.
+/// The states round-trip through their wire messages.
 #[test]
 fn the_project_states_round_trip_through_the_wire() {
     use crate::{ProjectNameState, ProjectState};
@@ -459,10 +459,10 @@ fn step_done(project: &mut Harness<ProjectAggregate>, request_id: &str, step: u3
     }
 }
 
-// Step 10b O2: a session's removal is a command of the PROJECT stream, its
-// four steps listed in its intent under its request id (the command's id),
-// and kept open until each is recorded done, in order; then nothing of it
-// is left.
+/// Step 10b O2: a session's removal is a command of the PROJECT stream, its
+/// four steps listed in its intent under its request id (the command's id),
+/// and kept open until each is recorded done, in order; then nothing of it
+/// is left.
 #[test]
 fn a_removal_is_intended_with_its_steps_and_open_until_each_is_done() {
     let mut project = project();
@@ -500,8 +500,8 @@ fn a_removal_is_intended_with_its_steps_and_open_until_each_is_done() {
     assert_eq!(open(&project), None, "a removal done is dropped");
 }
 
-// The removal is judged on its evidence, in today's order: the lock (unless
-// --even-if-live), keep, the retention, then the worktrees.
+/// The removal is judged on its evidence, in today's order: the lock (unless
+/// --even-if-live), keep, the retention, then the worktrees.
 #[test]
 fn a_removal_is_refused_on_its_evidence() {
     let mut project = project();
@@ -548,7 +548,7 @@ fn a_removal_is_refused_on_its_evidence() {
     assert_eq!(anyway.len(), 1, "--even-if-live removes it anyway");
 }
 
-// The open removals round-trip through the state's wire message.
+/// The open removals round-trip through the state's wire message.
 #[test]
 fn the_open_removals_round_trip_through_the_wire() {
     use crate::{OpenRemoval, ProjectState};
@@ -633,10 +633,10 @@ fn id_moved(project: &mut Harness<ProjectAggregate>, harp: &str) -> usize {
     )
 }
 
-// One project, one id (owner rulings 2026-12-08 and 2026-12-09): once the
-// daemon has moved a project's directories from its id to its harp, its
-// stream says so, once; a move to a harp that is not its own, or of a
-// project not yet named, records nothing.
+/// One project, one id (owner rulings 2026-12-08 and 2026-12-09): once the
+/// daemon has moved a project's directories from its id to its harp, its
+/// stream says so, once; a move to a harp that is not its own, or of a
+/// project not yet named, records nothing.
 #[test]
 fn a_projects_id_moved_to_its_harp_is_recorded_once() {
     let mut project = project();
@@ -651,9 +651,9 @@ fn a_projects_id_moved_to_its_harp_is_recorded_once() {
     assert!(project.state().state().id_moved);
 }
 
-// A project's state written before a move could be recorded (an anchor
-// without the field) reads as not moved: the field is additive, so old
-// bytes need no upcaster.
+/// A project's state written before a move could be recorded (an anchor
+/// without the field) reads as not moved: the field is additive, so old
+/// bytes need no upcaster.
 #[test]
 fn a_project_state_written_before_the_move_existed_reads_as_not_moved() {
     use prost::Message;
@@ -672,9 +672,9 @@ fn a_project_state_written_before_the_move_existed_reads_as_not_moved() {
     assert!(!state.id_moved);
 }
 
-// Owner 2026-11-27: the project's stream holds the ids of its seal keys and
-// which is current, never a key; a key seen again, or the current one told
-// again, records nothing.
+/// Owner 2026-11-27: the project's stream holds the ids of its seal keys and
+/// which is current, never a key; a key seen again, or the current one told
+/// again, records nothing.
 #[test]
 fn a_seal_key_seen_is_recorded_once_and_moves_the_current_one() {
     let mut project = project();
@@ -690,8 +690,8 @@ fn a_seal_key_seen_is_recorded_once_and_moves_the_current_one() {
     assert_eq!(state.seal_keys["k-1"], "fp-k-1");
 }
 
-// Pins: the word each removal step is recorded under in the intent. The words
-// are persisted, so renaming one strands an intent written by an older build.
+/// Pins: the word each removal step is recorded under in the intent. The words
+/// are persisted, so renaming one strands an intent written by an older build.
 #[test]
 fn each_removal_step_is_recorded_under_its_stored_word() {
     let words: Vec<(crate::RemovalStep, &str)> = crate::RemovalStep::ALL
@@ -709,7 +709,7 @@ fn each_removal_step_is_recorded_under_its_stored_word() {
     );
 }
 
-// A snapshot of the project resumes as the project the fold made.
+/// A snapshot of the project resumes as the project the fold made.
 #[test]
 fn a_project_restored_from_its_snapshot_is_the_project_the_fold_made() {
     use angzarr_embedded::markup::Snapshots;
@@ -728,7 +728,7 @@ fn a_project_restored_from_its_snapshot_is_the_project_the_fold_made() {
     assert_eq!(restored.state(), folded.state());
 }
 
-// A snapshot of the harp's claim resumes as the claim the fold made.
+/// A snapshot of the harp's claim resumes as the claim the fold made.
 #[test]
 fn a_project_name_restored_from_its_snapshot_is_the_claim_the_fold_made() {
     use angzarr_embedded::markup::Snapshots;

@@ -17,6 +17,8 @@ fn exposes_root(source: &str) -> Result<Vec<String>, SourceRefusal> {
     })
 }
 
+/// A project under the home is an acceptable mount source with no socket to
+/// cover.
 #[test]
 fn a_project_under_the_home_is_accepted_with_nothing_to_cover() {
     assert_eq!(
@@ -25,6 +27,8 @@ fn a_project_under_the_home_is_accepted_with_nothing_to_cover() {
     );
 }
 
+/// The home itself and ordinary roots such as `/etc`, `/root` and `/tmp/x` are
+/// not refused as sources.
 #[test]
 fn the_home_itself_and_etc_root_and_tmp_are_not_refused() {
     for ok in ["/home/u", "/etc", "/root", "/tmp/x"] {
@@ -32,11 +36,14 @@ fn the_home_itself_and_etc_root_and_tmp_are_not_refused() {
     }
 }
 
+/// The filesystem root is refused as a mount source.
 #[test]
 fn the_filesystem_root_is_refused() {
     assert_eq!(check_source("/", &unix("/home/u", &[])), exposes_root("/"));
 }
 
+/// System directories such as `/proc`, `/sys`, `/dev` and the container-engine
+/// state directories, and anything under them, are refused.
 #[test]
 fn a_system_root_and_anything_under_it_is_refused() {
     for bad in [
@@ -62,6 +69,8 @@ fn a_system_root_and_anything_under_it_is_refused() {
     }
 }
 
+/// A system root is matched by whole path component, so look-alikes such as
+/// `/procfs` are accepted.
 #[test]
 fn a_system_root_is_matched_by_component_not_by_prefix() {
     for ok in ["/procfs/x", "/var/lib/dockerish", "/var/runner"] {
@@ -69,6 +78,7 @@ fn a_system_root_is_matched_by_component_not_by_prefix() {
     }
 }
 
+/// A strict ancestor of the home would expose it whole and is refused.
 #[test]
 fn a_strict_ancestor_of_the_home_is_refused() {
     assert_eq!(
@@ -81,6 +91,8 @@ fn a_strict_ancestor_of_the_home_is_refused() {
     );
 }
 
+/// On Windows a drive root and the Users directory are refused in any letter
+/// case, while a project under the user's home is fine.
 #[test]
 fn a_windows_drive_root_and_the_users_directory_are_refused_whatever_the_case() {
     let rules = SourceRules {
@@ -94,6 +106,8 @@ fn a_windows_drive_root_and_the_users_directory_are_refused_whatever_the_case() 
     assert_eq!(check_source(r"C:\USERS\u\proj", &rules), Ok(vec![]));
 }
 
+/// A source that contains a container engine socket outside the home is
+/// refused, naming the socket.
 #[test]
 fn a_source_holding_a_socket_outside_the_home_is_refused_naming_the_socket() {
     let sockets = ["/srv/engine.sock".to_string()];
@@ -110,6 +124,8 @@ fn a_source_holding_a_socket_outside_the_home_is_refused_naming_the_socket() {
     );
 }
 
+/// An engine socket under the home is reported to be covered rather than
+/// refusing the home as a source.
 #[test]
 fn a_socket_under_the_home_is_covered_not_refused() {
     let sockets = ["/home/u/.colima/docker.sock".to_string()];
@@ -123,12 +139,14 @@ fn a_socket_under_the_home_is_covered_not_refused() {
     );
 }
 
+/// The engine socket itself is refused as a source.
 #[test]
 fn the_socket_itself_as_a_source_is_refused() {
     let sockets = ["/srv/engine.sock".to_string()];
     assert!(check_source("/srv/engine.sock", &unix("/home/u", &sockets)).is_err());
 }
 
+/// Source refusals carry their stable `isolation-ports-` codes and args.
 #[test]
 fn the_refusals_carry_stable_codes_and_args() {
     use coded_diagnostic::Diagnostic;

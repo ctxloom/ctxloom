@@ -73,6 +73,8 @@ fn arm(attempt_after: u32, seconds: i64) -> Vec<(Uuid, SchedulerCommand)> {
     )]
 }
 
+/// The title retry backoff waits 60s then 600s and is spent after the second
+/// retry, and each alarm id names the session and the attempt it arms.
 #[test]
 fn the_backoff_grows_and_is_spent_after_the_last_attempt() {
     assert_eq!(
@@ -85,12 +87,16 @@ fn the_backoff_grows_and_is_spent_after_the_last_attempt() {
     );
 }
 
+/// A retryable titler failure arms an alarm for the next attempt at the
+/// failure's recorded instant plus that attempt's backoff.
 #[test]
 fn a_retryable_failure_arms_the_next_attempt_at_its_recording_plus_its_backoff() {
     assert_eq!(sent(failed(1, TitleFailureKind::Retryable)), arm(1, 1060));
     assert_eq!(sent(failed(2, TitleFailureKind::Retryable)), arm(2, 1600));
 }
 
+/// A failure past the last attempt, or one that needs a change before another
+/// try, arms no retry.
 #[test]
 fn a_spent_or_needs_change_failure_arms_nothing() {
     assert!(sent(failed(3, TitleFailureKind::Retryable)).is_empty());
@@ -113,6 +119,8 @@ fn session_failed_once(kind: TitleFailureKind) -> (Session, Timestamp) {
     (session, at)
 }
 
+/// When the retry alarm is reached the session records the next title attempt
+/// as due.
 #[test]
 fn the_alarm_reached_makes_the_next_attempt_owed_and_records_it() {
     let (mut session, at) = session_failed_once(TitleFailureKind::Retryable);
@@ -129,6 +137,8 @@ fn the_alarm_reached_makes_the_next_attempt_owed_and_records_it() {
     );
 }
 
+/// An alarm for a different instant, or for a failure that schedules no retry,
+/// records nothing, so a stale alarm cannot start a titler.
 #[test]
 fn an_alarm_for_another_instant_or_a_failure_no_retry_follows_records_nothing() {
     let (mut session, at) = session_failed_once(TitleFailureKind::Retryable);

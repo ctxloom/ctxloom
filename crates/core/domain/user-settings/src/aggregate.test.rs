@@ -92,6 +92,8 @@ fn gone(kind: SettingsKind) -> RecordSettingsObserved {
     }
 }
 
+/// The first sighting of a settings file records its content id and bytes at
+/// sequence zero.
 #[test]
 fn a_file_seen_first_is_recorded_with_its_bytes() {
     let mut settings = Settings::new();
@@ -108,6 +110,8 @@ fn a_file_seen_first_is_recorded_with_its_bytes() {
     assert_eq!((held.sequence, held.content_id.as_str()), (0, "c1"));
 }
 
+/// Re-observing unchanged content, even from another path or delivery, records
+/// nothing.
 #[test]
 fn the_same_content_again_records_nothing() {
     let mut settings = Settings::new();
@@ -118,6 +122,8 @@ fn the_same_content_again_records_nothing() {
     assert!(settings.observe(again).is_empty());
 }
 
+/// Changed content is recorded at the next sequence of its own kind, leaving
+/// the other kinds' files untouched.
 #[test]
 fn changed_content_is_recorded_at_its_own_sequence_per_kind() {
     let mut settings = Settings::new();
@@ -132,6 +138,8 @@ fn changed_content_is_recorded_at_its_own_sequence_per_kind() {
     assert_eq!(files[&OPENCODE].sequence, 1, "the other kind is untouched");
 }
 
+/// A file disappearing is recorded once; an absent file never seen before, or
+/// already recorded gone, records nothing.
 #[test]
 fn a_file_that_goes_is_recorded_once_and_a_file_never_seen_absent_is_nothing() {
     let mut settings = Settings::new();
@@ -146,14 +154,16 @@ fn a_file_that_goes_is_recorded_once_and_a_file_never_seen_absent_is_nothing() {
     assert!(settings.observe(gone(CLAUDE)).is_empty(), "gone already");
 }
 
+/// The settings stream has one fixed root and the stored name
+/// `users/me/settings`.
 #[test]
 fn the_stream_root_is_one_fixed_name() {
     assert_eq!(settings_root(), settings_root());
     assert_eq!(crate::SETTINGS_NAME, "users/me/settings");
 }
 
-// Every file survives the anchor with its sequence, path, presence, content
-// id and bytes: a present one, and one that went.
+/// Every file survives the anchor with its sequence, path, presence, content
+/// id and bytes: a present one, and one that went.
 #[test]
 fn settings_with_files_present_and_gone_are_the_settings_their_anchor_restores() {
     let settings = crate::UserSettings {
@@ -185,7 +195,7 @@ fn settings_with_files_present_and_gone_are_the_settings_their_anchor_restores()
     assert_eq!(restored, settings);
 }
 
-// The snapshot of folded settings restores the settings the fold made.
+/// The snapshot of folded settings restores the settings the fold made.
 #[test]
 fn settings_restored_from_their_snapshot_are_the_settings_the_fold_made() {
     use angzarr_embedded::markup::Snapshots;

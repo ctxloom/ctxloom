@@ -21,6 +21,7 @@ fn declared(tree: &FakeTree, files: &[(&str, &str)]) -> Result<Vec<LayerMount>, 
     .mounts(&LayerAt { implicit: &[] }, tree)
 }
 
+/// A secret file is one read-only mount at `/run/secrets/<VARIABLE>`.
 #[test]
 fn a_secret_file_is_one_read_only_mount_at_run_secrets_under_its_variables_name() {
     let tree = FakeTree::new().file(TOKEN, "fake");
@@ -32,6 +33,8 @@ fn a_secret_file_is_one_read_only_mount_at_run_secrets_under_its_variables_name(
     assert_eq!(got[0].access(), Access::Ro);
 }
 
+/// A secret source that is absent or a directory is refused as unavailable, and
+/// a link is refused by the link-safe walk.
 #[test]
 fn a_secret_file_that_is_absent_a_directory_or_a_link_is_refused() {
     let absent = FakeTree::new().dir("/h/.config/secrets");
@@ -55,6 +58,7 @@ fn a_secret_file_that_is_absent_a_directory_or_a_link_is_refused() {
     ));
 }
 
+/// With no secret files the layer declares no mounts.
 #[test]
 fn no_secret_file_is_no_mount() {
     assert!(declared(&FakeTree::new(), &[]).unwrap().is_empty());

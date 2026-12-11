@@ -46,6 +46,8 @@ fn book(name: &str) -> CommandBook {
     }
 }
 
+/// A migration's fact key is its name under the `migration:` prefix, and each
+/// name gets its own stream root.
 #[test]
 fn the_key_and_the_root_name_the_migration() {
     assert_eq!(
@@ -55,6 +57,8 @@ fn the_key_and_the_root_name_the_migration() {
     assert_ne!(store_migration_root("a"), store_migration_root("b"));
 }
 
+/// Recording a migration applied emits one event and marks it applied; a resend
+/// of the same fact is a DUPLICATE and records nothing.
 #[test]
 fn a_migration_applied_is_recorded_once_per_name() {
     let mut harness = harness("feed-buffer");
@@ -71,6 +75,8 @@ fn a_migration_applied_is_recorded_once_per_name() {
     );
 }
 
+/// A snapshot round-trips the applied flag, and a fresh aggregate's snapshot
+/// says not applied.
 #[test]
 fn a_migration_restored_from_its_snapshot_is_applied_as_the_fold_made_it() {
     use angzarr_embedded::markup::Snapshots;

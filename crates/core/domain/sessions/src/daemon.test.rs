@@ -97,7 +97,7 @@ fn ended(incarnation: u32) -> RecordIncarnationEnded {
 
 // ----------------------------------------------------------------- close
 
-// K1: a close is terminal, recorded once with its cause.
+/// K1: a close is terminal, recorded once with its cause.
 #[test]
 fn a_close_records_the_session_closed_and_a_second_records_nothing() {
     let mut session = Session::minted();
@@ -115,9 +115,9 @@ fn a_close_records_the_session_closed_and_a_second_records_nothing() {
     assert!(session.run(close(None)).unwrap().is_empty());
 }
 
-// A close records who asked, so the owner that closed its own child is not
-// told of it: the owner's address on the event and in the state, and the
-// user's (no requester) as none.
+/// A close records who asked, so the owner that closed its own child is not
+/// told of it: the owner's address on the event and in the state, and the
+/// user's (no requester) as none.
 #[test]
 fn a_close_records_who_asked_for_it() {
     let mut owned = child();
@@ -135,6 +135,7 @@ fn a_close_records_who_asked_for_it() {
     assert_eq!(user.state().closed_by, None);
 }
 
+/// A close of a stream with no session is refused.
 #[test]
 fn a_close_of_a_stream_holding_no_session_is_refused() {
     let mut session = Session::new();
@@ -142,8 +143,8 @@ fn a_close_of_a_stream_holding_no_session_is_refused() {
     assert_eq!(code, "sessions-no-session");
 }
 
-// S-f, D25: the child's owner may close it; any other session may not; the
-// user (no session requester) may.
+/// S-f, D25: the child's owner may close it; any other session may not; the
+/// user (no session requester) may.
 #[test]
 fn a_child_is_closed_by_its_owner_or_the_user_and_by_no_other_session() {
     let mut refused = child();
@@ -158,8 +159,8 @@ fn a_child_is_closed_by_its_owner_or_the_user_and_by_no_other_session() {
     assert_eq!(by_user.run(close(None)).unwrap().len(), 1);
 }
 
-// S-f: a top-level session has no owner, so no session requester may close
-// it, itself included (the human closes it).
+/// S-f: a top-level session has no owner, so no session requester may close
+/// it, itself included (the human closes it).
 #[test]
 fn a_top_level_session_is_closed_by_the_user_alone() {
     let mut session = Session::minted();
@@ -167,7 +168,7 @@ fn a_top_level_session_is_closed_by_the_user_alone() {
     assert_eq!(code, "sessions-not-owner");
 }
 
-// K1: nothing is sent, cleared or launched on a closed session.
+/// K1: nothing is sent, cleared or launched on a closed session.
 #[test]
 fn a_closed_session_takes_no_message_clear_or_child() {
     let mut session = Session::minted();
@@ -195,7 +196,7 @@ fn a_closed_session_takes_no_message_clear_or_child() {
 
 // ------------------------------------------------------------- messages
 
-// D12, D28: one message type; it records its id, delivery, text and sender.
+/// D12, D28: one message type; it records its id, delivery, text and sender.
 #[test]
 fn a_message_records_its_id_delivery_text_and_sender() {
     let mut session = child();
@@ -214,8 +215,8 @@ fn a_message_records_its_id_delivery_text_and_sender() {
     );
 }
 
-// D11, S-f: a steer, an urgent and an interrupt act on the target's running
-// turn, so only the owner and the user send them.
+/// D11, S-f: a steer, an urgent and an interrupt act on the target's running
+/// turn, so only the owner and the user send them.
 #[test]
 fn a_steer_urgent_or_interrupt_from_a_session_that_is_not_the_owner_is_refused() {
     for delivery in [Delivery::Steer, Delivery::Urgent, Delivery::Interrupt] {
@@ -230,7 +231,7 @@ fn a_steer_urgent_or_interrupt_from_a_session_that_is_not_the_owner_is_refused()
     }
 }
 
-// The owner and the user may send each mode.
+/// The owner and the user may send each mode.
 #[test]
 fn the_owner_and_the_user_may_steer_urgent_and_interrupt() {
     for delivery in [Delivery::Steer, Delivery::Urgent, Delivery::Interrupt] {
@@ -241,7 +242,7 @@ fn the_owner_and_the_user_may_steer_urgent_and_interrupt() {
     }
 }
 
-// A WAKE may come from any session, recording its sender.
+/// A WAKE may come from any session, recording its sender.
 #[test]
 fn a_wake_from_any_session_is_recorded_with_its_sender() {
     let mut session = child();
@@ -258,6 +259,7 @@ fn a_wake_from_any_session_is_recorded_with_its_sender() {
     );
 }
 
+/// A message to a stream with no session is refused.
 #[test]
 fn a_message_to_a_stream_holding_no_session_is_refused() {
     let mut session = Session::new();
@@ -277,8 +279,8 @@ fn watched() -> Session {
     session
 }
 
-// S-c: a delivery the session's engine cannot honour is refused on the
-// session's own record, naming the mode, the engine and what it takes.
+/// S-c: a delivery the session's engine cannot honour is refused on the
+/// session's own record, naming the mode, the engine and what it takes.
 #[test]
 fn a_delivery_the_engine_cannot_honour_is_refused() {
     let mut session = Session::new();
@@ -298,10 +300,10 @@ fn a_delivery_the_engine_cannot_honour_is_refused() {
     session.run(send("m2", Delivery::Interrupt, None)).unwrap();
 }
 
-// OD-58: a child on an engine with a child adapter (claude-code, opencode)
-// takes what the adapter does; one on any other engine nothing. A primary
-// takes a wake only while a watch of it is open (the terminal wake, owner
-// ruling 2026-11-18), never the rest.
+/// OD-58: a child on an engine with a child adapter (claude-code, opencode)
+/// takes what the adapter does; one on any other engine nothing. A primary
+/// takes a wake only while a watch of it is open (the terminal wake, owner
+/// ruling 2026-11-18), never the rest.
 #[test]
 fn the_deliveries_a_session_takes() {
     use crate::{takes, SessionState};
@@ -336,9 +338,9 @@ fn the_deliveries_a_session_takes() {
     assert_eq!(takes(&primary), [Delivery::Wake], "watched");
 }
 
-// The daemon's own notice (`SendMessage.record_unwakeable`) reaches a primary
-// whether or not a watch of it is open (recorded, read at its next prompt),
-// and a child only as its engine takes a wake.
+/// The daemon's own notice (`SendMessage.record_unwakeable`) reaches a primary
+/// whether or not a watch of it is open (recorded, read at its next prompt),
+/// and a child only as its engine takes a wake.
 #[test]
 fn a_daemons_notice_is_told_to_every_primary_and_to_a_child_that_takes_a_wake() {
     use crate::{told_by_the_daemon, SessionState};
@@ -359,8 +361,8 @@ fn a_daemons_notice_is_told_to_every_primary_and_to_a_child_that_takes_a_wake() 
     assert!(told_by_the_daemon(&child).is_empty(), "no child adapter");
 }
 
-// A primary takes a wake only while a watch of it is open, and then nothing
-// but a wake.
+/// A primary takes a wake only while a watch of it is open, and then nothing
+/// but a wake.
 #[test]
 fn a_primary_takes_a_wake_only_while_a_watch_of_it_is_open() {
     let mut unwatched = Session::minted();
@@ -376,9 +378,9 @@ fn a_primary_takes_a_wake_only_while_a_watch_of_it_is_open() {
     assert_eq!(args["takes"], "wake");
 }
 
-// A daemon's notice (`record_unwakeable`) to a primary no watch of which is
-// open is recorded as pending with no wake and no run owed: the primary's
-// prompt hook delivers it at its next turn.
+/// A daemon's notice (`record_unwakeable`) to a primary no watch of which is
+/// open is recorded as pending with no wake and no run owed: the primary's
+/// prompt hook delivers it at its next turn.
 #[test]
 fn a_daemon_notice_to_an_unwatched_primary_is_recorded_without_a_wake() {
     let mut unwatched = Session::minted();
@@ -391,8 +393,8 @@ fn a_daemon_notice_to_an_unwatched_primary_is_recorded_without_a_wake() {
     assert!(matches!(&events[0], SessionEvent::MessageSent(m) if m.message_id == "notice:1"));
 }
 
-// The no-wake path is the daemon's notices' alone, and a wake's only: the
-// flag on any other delivery, or its absence, leaves the refusal.
+/// The no-wake path is the daemon's notices' alone, and a wake's only: the
+/// flag on any other delivery, or its absence, leaves the refusal.
 #[test]
 fn record_unwakeable_reaches_only_a_wake_and_only_when_set() {
     let mut unwatched = Session::minted();
@@ -410,8 +412,8 @@ fn record_unwakeable_reaches_only_a_wake_and_only_when_set() {
     assert_eq!(code, "sessions-not-wakeable", "an agent's wake, unflagged");
 }
 
-// M2: a wake to an open session with no open incarnation owes the next one
-// in the same decision.
+/// M2: a wake to an open session with no open incarnation owes the next one
+/// in the same decision.
 #[test]
 fn a_wake_to_a_session_with_no_run_open_owes_the_next_incarnation() {
     let mut session = child();
@@ -434,9 +436,9 @@ fn a_wake_to_a_session_with_no_run_open_owes_the_next_incarnation() {
     assert_eq!(events.len(), 1, "{events:?}");
 }
 
-// M2: a wake, a steer, an urgent and an interrupt each start a turn when the
-// session is idle, so each owes the next incarnation to a session with none
-// open; one to a session with its run open owes nothing.
+/// M2: a wake, a steer, an urgent and an interrupt each start a turn when the
+/// session is idle, so each owes the next incarnation to a session with none
+/// open; one to a session with its run open owes nothing.
 #[test]
 fn every_delivery_to_an_idle_session_owes_an_incarnation() {
     let mut open = child();
@@ -466,8 +468,8 @@ fn every_delivery_to_an_idle_session_owes_an_incarnation() {
     );
 }
 
-// D28: the command id is derived from the message id, so a redelivery of the
-// same message is DUPLICATE, and another message is not.
+/// D28: the command id is derived from the message id, so a redelivery of the
+/// same message is DUPLICATE, and another message is not.
 #[test]
 fn a_message_redelivered_under_its_id_is_a_duplicate() {
     let mut session = child();
@@ -482,6 +484,8 @@ fn a_message_redelivered_under_its_id_is_a_duplicate() {
     );
 }
 
+/// The command id is a pure function of its key: equal keys give equal ids and
+/// different keys different ones.
 #[test]
 fn a_command_id_is_a_pure_function_of_its_key() {
     assert_eq!(crate::command_id("send:m1"), crate::command_id("send:m1"));
@@ -490,7 +494,7 @@ fn a_command_id_is_a_pure_function_of_its_key() {
 
 // ---------------------------------------------------------------- clear
 
-// M1: a clear is requested of a child by its owner (or the user).
+/// M1: a clear is requested of a child by its owner (or the user).
 #[test]
 fn a_clear_is_requested_by_the_owner_and_refused_from_another_session() {
     let mut session = child();
@@ -509,14 +513,14 @@ fn a_clear_is_requested_by_the_owner_and_refused_from_another_session() {
 
 // ------------------------------------------------------------ the owner
 
-// D26: a mint records its owner.
+/// D26: a mint records its owner.
 #[test]
 fn a_mint_records_its_owner() {
     assert_eq!(child().state().owner, Some(at(OWNER)));
     assert_eq!(Session::minted().state().owner, None);
 }
 
-// K2: an owner admits a launch, and then holds the child.
+/// K2: an owner admits a launch, and then holds the child.
 #[test]
 fn a_launch_records_the_child_on_the_owner() {
     let mut owner = Session::minted();
@@ -538,7 +542,7 @@ fn a_launch_records_the_child_on_the_owner() {
     );
 }
 
-// D25: only the owner session itself (or the user) launches its children.
+/// D25: only the owner session itself (or the user) launches its children.
 #[test]
 fn a_launch_from_another_session_is_refused() {
     let mut owner = Session::minted();
@@ -548,7 +552,7 @@ fn a_launch_from_another_session_is_refused() {
     assert!(owner.run(launch(CHILD, None)).is_ok());
 }
 
-// K2: nothing orchestrates a child of an owner with no run open.
+/// K2: nothing orchestrates a child of an owner with no run open.
 #[test]
 fn a_launch_by_an_owner_with_no_run_open_is_refused() {
     let mut owner = Session::minted();
@@ -558,7 +562,7 @@ fn a_launch_by_an_owner_with_no_run_open_is_refused() {
     assert_eq!(args["harp"], HARP);
 }
 
-// K2: the owner's delegation limit, fail closed.
+/// K2: the owner's delegation limit, fail closed.
 #[test]
 fn a_launch_past_the_delegation_limit_is_refused() {
     let mut owner = Session::minted();
@@ -575,9 +579,9 @@ fn a_launch_past_the_delegation_limit_is_refused() {
     assert_eq!(code, "sessions-delegation-limit");
 }
 
-// Design 8.2: a launch that names no target, because the run's stamp could
-// derive none (an unregistered project, a failed plan), is refused naming
-// the field, and nothing is recorded.
+/// Design 8.2: a launch that names no target, because the run's stamp could
+/// derive none (an unregistered project, a failed plan), is refused naming
+/// the field, and nothing is recorded.
 #[test]
 fn a_launch_with_no_target_is_refused_naming_the_field() {
     type Blank = fn(&mut LaunchChild);
@@ -600,7 +604,7 @@ fn a_launch_with_no_target_is_refused_naming_the_field() {
     }
 }
 
-// D26, S8: a child in another repository needs that repository trusted.
+/// D26, S8: a child in another repository needs that repository trusted.
 #[test]
 fn a_launch_into_an_untrusted_repository_is_refused() {
     let mut owner = Session::minted();
@@ -620,9 +624,9 @@ fn a_launch_into_an_untrusted_repository_is_refused() {
         if c.child.as_ref().map(|r| r.project_id.as_str()) == Some("far-heron")));
 }
 
-// K2, M3: the owner stops holding a child that ended, that failed to launch
-// or that is forgotten (its destroy); a child it does not hold records
-// nothing.
+/// K2, M3: the owner stops holding a child that ended, that failed to launch
+/// or that is forgotten (its destroy); a child it does not hold records
+/// nothing.
 #[test]
 fn the_owner_stops_holding_a_child_that_ended_failed_or_was_forgotten() {
     let mut owner = Session::minted();
@@ -697,7 +701,7 @@ fn the_owner_stops_holding_a_child_that_ended_failed_or_was_forgotten() {
         .is_empty());
 }
 
-// K2: a launch frees a slot when a child ends, so the limit counts the open.
+/// K2: a launch frees a slot when a child ends, so the limit counts the open.
 #[test]
 fn an_ended_child_frees_its_place_under_the_limit() {
     let mut owner = Session::minted();
@@ -715,7 +719,7 @@ fn an_ended_child_frees_its_place_under_the_limit() {
     assert!(owner.run(limited(STRANGER)).is_ok());
 }
 
-// The new state survives its wire form.
+/// The new state survives its wire form.
 #[test]
 fn the_owner_link_and_the_close_round_trip_through_the_wire_form() {
     let mut owner = child();
@@ -726,9 +730,9 @@ fn the_owner_link_and_the_close_round_trip_through_the_wire_form() {
     assert_eq!(crate::SessionState::try_from(wire).unwrap(), state);
 }
 
-// What a launch IS rides the launched session's own `AgentLaunched`
-// (owner answer D15): the agent, the program, the places and the sealed
-// environment, recorded once, and the session is driven from then on.
+/// What a launch IS rides the launched session's own `AgentLaunched`
+/// (owner answer D15): the agent, the program, the places and the sealed
+/// environment, recorded once, and the session is driven from then on.
 #[test]
 fn an_agent_launch_records_the_requested_agent_the_program_the_places_and_the_sealed_env() {
     let mut child = Session::new();
@@ -771,9 +775,9 @@ fn an_agent_launch_records_the_requested_agent_the_program_the_places_and_the_se
     assert!(launch.env.iter().all(|e| e.plain.is_empty()));
 }
 
-// A ChildLaunched recorded before P3 names no client program: it still reads
-// (none, the daemon's own), so a store holding one folds and the daemon's
-// start-up catch-up does not fail on it.
+/// A ChildLaunched recorded before P3 names no client program: it still reads
+/// (none, the daemon's own), so a store holding one folds and the daemon's
+/// start-up catch-up does not fail on it.
 #[test]
 fn a_child_launched_recorded_before_p3_without_a_program_still_reads() {
     let wire = sessions_proto::v1::ChildLaunched {
@@ -822,8 +826,8 @@ fn legacy_launch() -> ChildLaunched {
     }
 }
 
-// R9: old bytes still fold. The owner of a legacy `ChildLaunched` holds the
-// same children as one that admitted the child now.
+/// R9: old bytes still fold. The owner of a legacy `ChildLaunched` holds the
+/// same children as one that admitted the child now.
 #[test]
 fn a_legacy_child_launched_folds_to_the_children_an_admission_folds_to() {
     let at_now = timestamp();
@@ -847,8 +851,8 @@ fn a_legacy_child_launched_folds_to_the_children_an_admission_folds_to() {
     assert_eq!(old.children.len(), 1);
 }
 
-// R9: and the launch inputs of the old bytes are the launch a child's own
-// `AgentLaunched` records now: nothing the starts are made from is lost.
+/// R9: and the launch inputs of the old bytes are the launch a child's own
+/// `AgentLaunched` records now: nothing the starts are made from is lost.
 #[test]
 fn a_legacy_child_launched_lifts_to_the_launch_its_child_records_now() {
     let legacy = legacy_launch();
@@ -882,8 +886,8 @@ fn timestamp() -> angzarr_embedded::Timestamp {
     }
 }
 
-// R9: a session no owner launched but whose own launch is recorded is driven:
-// it is given what its engine takes, not the nothing of an unwatched primary.
+/// R9: a session no owner launched but whose own launch is recorded is driven:
+/// it is given what its engine takes, not the nothing of an unwatched primary.
 #[test]
 fn an_ownerless_driven_session_takes_its_engines_deliveries() {
     let mut session = Session::minted();
@@ -906,7 +910,7 @@ fn an_ownerless_driven_session_takes_its_engines_deliveries() {
     assert!(!crate::takes(&state).is_empty());
 }
 
-// R9: the launch is recorded once per session: a resend is a DUPLICATE.
+/// R9: the launch is recorded once per session: a resend is a DUPLICATE.
 #[test]
 fn an_agent_launch_resent_records_once() {
     let mut session = Session::new();
@@ -921,7 +925,7 @@ fn an_agent_launch_resent_records_once() {
     assert!(session.fact(fact(), &key).is_empty());
 }
 
-// The launch's fact is addressed to the session's own stream and keyed by it.
+/// The launch's fact is addressed to the session's own stream and keyed by it.
 #[test]
 fn the_agent_launch_book_is_the_session_streams_keyed_fact() {
     use angzarr_embedded::v1::command_page::Body;

@@ -30,7 +30,7 @@ impl ConfigFiles for NoRootIgnored {
     }
 }
 
-// a plain file is not executable
+/// a plain file is not executable
 #[test]
 fn test_a_put_file_is_plain() {
     let put = Put::file("a/b.md", "x");
@@ -40,19 +40,21 @@ fn test_a_put_file_is_plain() {
     );
 }
 
-// configload: an adapter that never ignores a `CTXLOOM_ROOT` says nothing of
-// one.
+/// configload: an adapter that never ignores a `CTXLOOM_ROOT` says nothing of
+/// one.
 #[test]
 fn test_a_config_source_ignores_no_root_unless_it_says_so() {
     assert_eq!(NoRootIgnored.ignored_root(), None);
 }
 
-// An adapter that does not tell the project's layer has none to tell.
+/// An adapter that does not tell the project's layer has none to tell.
 #[test]
 fn test_a_config_source_has_no_project_layer_unless_it_says_so() {
     assert_eq!(NoRootIgnored.project_layer_path(), None);
 }
 
+/// A plain relative name is non-empty, relative and has only plain segments,
+/// with no empty, `.` or `..` part.
 #[test]
 fn test_a_plain_relative_name_has_only_plain_segments() {
     for ok in ["a", "a/b", "a.b/c-d", ".hidden/x", "a..b"] {
@@ -65,9 +67,9 @@ fn test_a_plain_relative_name_has_only_plain_segments() {
     }
 }
 
-// The guard is the same on every host: what Windows would read as a
-// separator, a root or a drive is refused on Linux too, so a name that would
-// climb there is refused everywhere.
+/// The guard is the same on every host: what Windows would read as a
+/// separator, a root or a drive is refused on Linux too, so a name that would
+/// climb there is refused everywhere.
 #[test]
 fn test_a_plain_relative_name_has_no_windows_separator_root_or_drive() {
     for bad in [
@@ -86,9 +88,9 @@ fn test_a_plain_relative_name_has_no_windows_separator_root_or_drive() {
     }
 }
 
-// NTFS reads `name:stream` as an alternate data stream, a reserved device
-// name (with or without an extension) as the device, and drops a trailing dot
-// or space; none of those is a plain name, on any host.
+/// NTFS reads `name:stream` as an alternate data stream, a reserved device
+/// name (with or without an extension) as the device, and drops a trailing dot
+/// or space; none of those is a plain name, on any host.
 #[test]
 fn test_a_plain_relative_name_has_no_stream_device_or_trailing_dot_or_space() {
     for bad in [
@@ -130,8 +132,8 @@ fn test_a_plain_relative_name_has_no_stream_device_or_trailing_dot_or_space() {
     }
 }
 
-// D1: a probe site's environment may hold a secret, so its Debug names each
-// variable and shows no value.
+/// D1: a probe site's environment may hold a secret, so its Debug names each
+/// variable and shows no value.
 #[test]
 fn test_a_probe_site_shows_its_variables_names_and_withholds_their_values() {
     let site = ProbeSite {

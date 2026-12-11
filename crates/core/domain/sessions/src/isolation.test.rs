@@ -79,6 +79,8 @@ fn ended_on(runtime: &str) -> Session {
     session
 }
 
+/// A launch's runtime and workspace survive the wire and the launch is admitted
+/// as a child.
 #[test]
 fn a_launch_carries_both_axes_on_the_wire() {
     let sent = launch("container-rootless", "worktree");
@@ -99,6 +101,8 @@ fn a_launch_carries_both_axes_on_the_wire() {
     );
 }
 
+/// A mint records the runtime and workspace it is given on its event and in the
+/// state.
 #[test]
 fn mint_records_both_axes_as_given() {
     let mut session = Session::new();
@@ -114,6 +118,8 @@ fn mint_records_both_axes_as_given() {
     assert_eq!(session.state().workspace, "worktree");
 }
 
+/// Each owed incarnation carries the runtime of the session: the mint's own,
+/// and the held one for a resume, re-host or wake.
 #[test]
 fn incarnation_owed_records_the_runtime_it_is_given() {
     // The mint's own first incarnation carries the runtime it is minted on.
@@ -163,7 +169,7 @@ fn incarnation_owed_records_the_runtime_it_is_given() {
     assert_eq!(owed_of(&events).runtime, "host");
 }
 
-// A mint that names no axis is still accepted here and records empty axes.
+/// A mint that names no axis is still accepted here and records empty axes.
 #[test]
 fn the_old_behaviour_is_unchanged() {
     let mut session = Session::new();
@@ -200,6 +206,8 @@ fn owned_session() -> Session {
     session
 }
 
+/// A title or retitle with no requester passes, as for every guarded command;
+/// with one it must be the owner.
 #[test]
 fn set_title_and_retitle_carry_a_requester_that_none_passes() {
     // Absent passes, as for every guarded command: nothing stamps one yet.
@@ -246,6 +254,8 @@ fn set_title_and_retitle_carry_a_requester_that_none_passes() {
         .unwrap();
 }
 
+/// The daemon proto's comment names the launch key as `launch:<owner
+/// uid>:<child uid>`, not the old owner-and-root form.
 #[test]
 fn the_proto_key_comment_matches_launch_owner_uid_child_uid() {
     let proto = include_str!("../../../../../proto/ctxloom/sessions/v1/daemon.proto");
@@ -253,8 +263,8 @@ fn the_proto_key_comment_matches_launch_owner_uid_child_uid() {
     assert!(!proto.contains("launch:<owner>:<child_root>"));
 }
 
-// Design 5.1: both axes are required on every launch, each a word of the
-// axes' vocabulary.
+/// Design 5.1: both axes are required on every launch, each a word of the
+/// axes' vocabulary.
 #[test]
 fn a_launch_without_runtime_is_refused() {
     let mut owner = Session::minted();
@@ -266,6 +276,7 @@ fn a_launch_without_runtime_is_refused() {
     );
 }
 
+/// A launch must name a workspace; an empty one is refused as an invalid axis.
 #[test]
 fn a_launch_without_workspace_is_refused() {
     let mut owner = Session::minted();
@@ -277,6 +288,8 @@ fn a_launch_without_workspace_is_refused() {
     );
 }
 
+/// A runtime or workspace outside the axes' vocabulary is refused naming the
+/// value.
 #[test]
 fn an_unknown_runtime_or_workspace_is_refused() {
     let mut owner = Session::minted();
@@ -291,7 +304,7 @@ fn an_unknown_runtime_or_workspace_is_refused() {
     );
 }
 
-// Design 5.3 link 1 and rank D5: host < container-rootful < container-rootless.
+/// Design 5.3 link 1 and rank D5: host < container-rootful < container-rootless.
 #[test]
 fn a_less_contained_child_is_refused() {
     for (owner_runtime, child, allowed) in [
@@ -320,7 +333,7 @@ fn a_less_contained_child_is_refused() {
     }
 }
 
-// The workspace axis does not rank (N16): a worktree owner may launch none.
+/// The workspace axis does not rank (N16): a worktree owner may launch none.
 #[test]
 fn the_workspace_axis_does_not_rank_a_child() {
     let mut owner = Session::new();

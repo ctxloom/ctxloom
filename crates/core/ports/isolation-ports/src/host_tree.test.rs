@@ -39,6 +39,7 @@ impl HostTree for Fake {
     }
 }
 
+/// Walking a path of real directories finds the entry with its kind.
 #[test]
 fn a_path_of_real_directories_is_found_with_its_kind() {
     let t = fake(&[
@@ -54,6 +55,8 @@ fn a_path_of_real_directories_is_found_with_its_kind() {
     );
 }
 
+/// A missing entry is reported absent at the first component that does not
+/// exist.
 #[test]
 fn an_absent_entry_is_reported_absent_at_the_first_missing_component() {
     let t = fake(&[("/p/.ctxloom", TreeKind::Dir)]);
@@ -67,6 +70,8 @@ fn an_absent_entry_is_reported_absent_at_the_first_missing_component() {
     );
 }
 
+/// A symlink in the middle of the path is refused, naming the link and its
+/// component.
 #[test]
 fn a_link_in_the_middle_is_refused_naming_the_link() {
     let t = fake(&[("/p/.ctxloom", TreeKind::Link)]);
@@ -81,6 +86,7 @@ fn a_link_in_the_middle_is_refused_naming_the_link() {
     assert_eq!(err.code(), "isolation-ports-protected-path-symlink");
 }
 
+/// A symlink as the final component is refused as well.
 #[test]
 fn a_link_at_the_end_is_refused_too() {
     let t = fake(&[("/p/.git", TreeKind::Link)]);
@@ -90,6 +96,8 @@ fn a_link_at_the_end_is_refused_too() {
     ));
 }
 
+/// A file where a directory is needed on the way is refused as a protected
+/// path.
 #[test]
 fn a_file_where_a_directory_is_needed_is_refused() {
     let t = fake(&[("/p/.ctxloom", TreeKind::File)]);
@@ -99,6 +107,7 @@ fn a_file_where_a_directory_is_needed_is_refused() {
     ));
 }
 
+/// A file as the last component is found as a file, not refused.
 #[test]
 fn a_file_at_the_end_is_found_as_a_file() {
     let t = fake(&[("/p/.git", TreeKind::File)]);
@@ -108,6 +117,8 @@ fn a_file_at_the_end_is_found_as_a_file() {
     );
 }
 
+/// A relative part with `..` or a leading slash is refused before the tree is
+/// touched.
 #[test]
 fn a_parent_reference_or_absolute_rel_is_refused_before_any_lstat() {
     let t = fake(&[]);

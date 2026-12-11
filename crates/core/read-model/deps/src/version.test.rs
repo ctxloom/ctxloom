@@ -8,8 +8,8 @@ fn req(text: &str) -> VersionReq {
     VersionReq::parse(text).unwrap_or_else(|e| panic!("{text}: {e}"))
 }
 
-// Owner ruling, 2026-11-04: a version that parses is compared by the semver
-// spec.
+/// A tag parses as semver after an optional v or V, keeping its pre-release and
+/// build parts (owner ruling 2026-11-04).
 #[test]
 fn test_a_tag_parses_as_semver_after_a_v() {
     for (tag, want) in [
@@ -24,6 +24,8 @@ fn test_a_tag_parses_as_semver_after_a_v() {
     }
 }
 
+/// Names that are not full semver (branches, short versions, dates, extra
+/// parts, leading zeros) do not parse.
 #[test]
 fn test_a_name_that_is_not_semver_does_not_parse() {
     for tag in [
@@ -45,6 +47,8 @@ fn test_a_name_that_is_not_semver_does_not_parse() {
     }
 }
 
+/// Each compatibility verdict is shown as its word: breaking, compatible or
+/// unknown.
 #[test]
 fn test_a_compat_is_shown_as_its_word() {
     assert_eq!(Compat::Breaking.name(), "breaking");
@@ -52,7 +56,8 @@ fn test_a_compat_is_shown_as_its_word() {
     assert_eq!(Compat::Unknown.name(), "unknown");
 }
 
-// Owner ruling, 2026-11-04: breaking changes bump MAJOR from 1.0.0.
+/// From 1.0.0 on, a major bump is breaking and any other upward bump is
+/// compatible (owner ruling 2026-11-04).
 #[test]
 fn test_from_one_point_zero_a_major_bump_is_breaking_and_the_rest_compatible() {
     assert_eq!(classify("1.2.3", "2.0.0"), Compat::Breaking);
@@ -64,8 +69,8 @@ fn test_from_one_point_zero_a_major_bump_is_breaking_and_the_rest_compatible() {
     assert_eq!(classify("1.0.0", "1.0.1"), Compat::Compatible);
 }
 
-// Owner ruling, 2026-11-04: for 0.y.z a MINOR bump is the breaking one (the
-// Cargo caret convention); no "minor for breaks" divergence.
+/// Below 1.0, a minor bump is the breaking one, following the Cargo caret
+/// convention (owner ruling 2026-11-04).
 #[test]
 fn test_below_one_point_zero_a_minor_bump_is_the_breaking_one() {
     assert_eq!(classify("0.3.1", "0.4.0"), Compat::Breaking);
@@ -76,14 +81,15 @@ fn test_below_one_point_zero_a_minor_bump_is_the_breaking_one() {
     assert_eq!(classify("0.1.0", "0.2.0"), Compat::Breaking);
 }
 
+/// Below 0.1, even a patch bump is breaking.
 #[test]
 fn test_below_zero_point_one_even_a_patch_bump_is_the_breaking_one() {
     assert_eq!(classify("0.0.3", "0.0.4"), Compat::Breaking);
     assert_eq!(classify("0.0.3", "0.1.0"), Compat::Breaking);
 }
 
-// A downgrade across a line is still a break for whoever used the newer API;
-// within a line the newer API's features may be gone: nothing says.
+/// A downgrade across a compatibility line is breaking, and within a line it is
+/// unknown, since newer features may be gone.
 #[test]
 fn test_a_move_down_is_breaking_across_a_line_and_unknown_within_one() {
     assert_eq!(classify("2.0.0", "1.9.0"), Compat::Breaking);
@@ -92,8 +98,8 @@ fn test_a_move_down_is_breaking_across_a_line_and_unknown_within_one() {
     assert_eq!(classify("0.3.2", "0.3.1"), Compat::Unknown);
 }
 
-// The semver spec: a pre-release is unstable and may not satisfy the
-// compatibility its version implies; build metadata is not part of precedence.
+/// A pre-release is unstable so its compatibility is unknown, and build
+/// metadata plays no part in precedence.
 #[test]
 fn test_a_pre_release_is_unknown_and_build_metadata_is_ignored() {
     assert_eq!(classify("1.0.0", "2.0.0-rc.1"), Compat::Unknown);
@@ -103,7 +109,8 @@ fn test_a_pre_release_is_unknown_and_build_metadata_is_ignored() {
     assert_eq!(classify("1.0.0+a", "1.1.0+b"), Compat::Compatible);
 }
 
-// The content moved and the version did not: nothing says it is safe.
+/// When the version did not change, nothing says the content is safe, so the
+/// verdict is unknown.
 #[test]
 fn test_no_change_of_version_is_unknown() {
     assert_eq!(classify("1.2.3", "1.2.3"), Compat::Unknown);
@@ -112,8 +119,9 @@ fn test_no_change_of_version_is_unknown() {
     assert_eq!(classify("main", "main"), Compat::Unknown);
 }
 
-// Owner ruling, 2026-11-04: where a version is not semver, any difference is
-// evidence of a possible break, and nothing is refused.
+/// Where either version is not semver any difference is possible evidence of a
+/// break, so the verdict is unknown and nothing is refused (owner ruling
+/// 2026-11-04).
 #[test]
 fn test_a_version_that_is_not_semver_is_unknown_whatever_the_other_is() {
     for (from, to) in [
@@ -130,7 +138,7 @@ fn test_a_version_that_is_not_semver_is_unknown_whatever_the_other_is() {
     }
 }
 
-// version_constraint_test.go: TestResolveConstraint_SemverRangePicksHighest
+/// The newest tag a range allows is the one chosen.
 #[test]
 fn test_the_newest_tag_a_range_allows_is_the_one_chosen() {
     let all = tags(&["v1.0.0", "v1.2.0", "v1.3.0", "v2.0.0"]);
@@ -148,7 +156,7 @@ fn test_the_newest_tag_a_range_allows_is_the_one_chosen() {
     );
 }
 
-// version_constraint_test.go: TestResolveConstraint_SemverIgnoresNonSemverTags
+/// A tag that is not semver is not a candidate for a range.
 #[test]
 fn test_a_tag_that_is_not_semver_is_not_a_candidate() {
     let all = tags(&["nightly", "latest", "v1.2.0", "release", "v1.3.0"]);
@@ -159,7 +167,7 @@ fn test_a_tag_that_is_not_semver_is_not_a_candidate() {
     assert_eq!(newest_matching(&req("*"), &tags(&["nightly"])), None);
 }
 
-// version_constraint_test.go: TestResolveConstraint_SemverPrefersPrefixedOriginal
+/// The chosen tag is returned as it was written, with or without its v.
 #[test]
 fn test_the_tag_is_returned_as_it_was_written() {
     let all = tags(&["1.2.0", "v1.3.0"]);
@@ -173,7 +181,7 @@ fn test_the_tag_is_returned_as_it_was_written() {
     );
 }
 
-// version_constraint_test.go: TestResolveConstraint_SemverNoMatch
+/// A range no tag satisfies, or no tags at all, picks none.
 #[test]
 fn test_no_tag_in_range_is_none() {
     assert_eq!(
@@ -183,7 +191,8 @@ fn test_no_tag_in_range_is_none() {
     assert_eq!(newest_matching(&req("^1"), &[]), None);
 }
 
-// Cargo's caret: ^0.3 stays inside 0.3.x.
+/// A caret range below 1.0 stays inside its minor, and below 0.1 inside its
+/// patch.
 #[test]
 fn test_a_caret_range_below_one_stays_inside_its_minor() {
     let all = tags(&["v0.3.1", "v0.3.9", "v0.4.0", "v1.0.0"]);
@@ -197,8 +206,8 @@ fn test_a_caret_range_below_one_stays_inside_its_minor() {
     );
 }
 
-// The semver crate's own rule, the Cargo one: a pre-release is a candidate
-// only where the range names one.
+/// A pre-release tag is a candidate only where the range itself names a pre-
+/// release, as Cargo has it.
 #[test]
 fn test_a_pre_release_is_a_candidate_only_where_the_range_names_one() {
     let all = tags(&["v1.3.0", "v1.4.0-rc.1"]);
@@ -212,8 +221,8 @@ fn test_a_pre_release_is_a_candidate_only_where_the_range_names_one() {
     );
 }
 
-// Precedence, not text: 1.10.0 is above 1.9.0, and a tie goes to the same tag
-// every run.
+/// The newest tag is by semver precedence, not text, and a tie between
+/// spellings is settled the same way whatever the order.
 #[test]
 fn test_the_newest_is_by_precedence_and_a_tie_is_settled_the_same_way_every_time() {
     assert_eq!(
@@ -225,7 +234,8 @@ fn test_the_newest_is_by_precedence_and_a_tie_is_settled_the_same_way_every_time
     assert_eq!(tie, flipped);
 }
 
-// A full version is a pin; anything else is a range as Cargo reads it.
+/// A full version is an exact pin and anything else is a range as Cargo reads
+/// it.
 #[test]
 fn test_a_full_version_is_exact_and_anything_else_is_a_range() {
     let allows = |expr: &str, version: &str| {
@@ -245,6 +255,8 @@ fn test_a_full_version_is_exact_and_anything_else_is_a_range() {
     assert!(allows(" ^1 ", "1.0.0"));
 }
 
+/// Text that is not a range (empty, names, dates, over-long versions, bare
+/// operators) is none.
 #[test]
 fn test_what_is_not_a_range_is_none() {
     for expr in [

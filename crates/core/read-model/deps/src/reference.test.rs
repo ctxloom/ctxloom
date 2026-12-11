@@ -4,7 +4,8 @@ fn parsed(raw: &str) -> RemoteRef {
     RemoteRef::parse(raw).unwrap_or_else(|| panic!("{raw} is a remote reference"))
 }
 
-// reference.go: a canonical reference to a file repository.
+/// A canonical reference to a file repository splits into identity, fetch URL,
+/// bundle, constraint and item.
 #[test]
 fn test_a_canonical_reference_to_a_file_repository_is_taken_apart() {
     let r = parsed("ctxloom+file:///tmp/x/remote.git//bundles/team/demo@main#profiles/reach");
@@ -22,6 +23,8 @@ fn test_a_canonical_reference_to_a_file_repository_is_taken_apart() {
     );
 }
 
+/// A canonical git reference is fetched over https, with no constraint or item
+/// when none was written.
 #[test]
 fn test_a_canonical_reference_to_a_git_repository_is_fetched_over_https() {
     let r = parsed("ctxloom+git://github.com/o/r//bundles/demo");
@@ -32,9 +35,8 @@ fn test_a_canonical_reference_to_a_git_repository_is_fetched_over_https() {
     assert_eq!(r.bundle_ref(), "ctxloom+git://github.com/o/r//bundles/demo");
 }
 
-// A fetch address keeps the repository path as written, ".git" included: the
-// lock key of `file:///x/remote.git@bundles/demo` names the directory that is
-// there (Go's `profile show` of the same spelling).
+/// A fetch address keeps its repository path as written, .git included, so the
+/// lock key names the directory that is there.
 #[test]
 fn test_a_fetch_address_keeps_its_repository_path_as_written() {
     for (raw, identity, url, bundle, constraint) in [
@@ -75,6 +77,8 @@ fn test_a_fetch_address_keeps_its_repository_path_as_written() {
     }
 }
 
+/// Local, companion, unknown-scheme, repository-only and non-bundle references
+/// are not remote references.
 #[test]
 fn test_a_reference_that_is_not_remote_is_none() {
     for raw in [
@@ -92,6 +96,8 @@ fn test_a_reference_that_is_not_remote_is_none() {
     }
 }
 
+/// Two spellings of one bundle share an identity and differ only in their
+/// constraint.
 #[test]
 fn test_two_spellings_of_one_bundle_share_an_identity() {
     let a = parsed("ctxloom+file:///srv/r.git//bundles/x@v1");

@@ -33,7 +33,8 @@ fn lock(entries: &[(&str, Entry)]) -> Lock {
     }
 }
 
-// pinnedEntry: sha, url, the expression asked, the tag chosen, the kind.
+/// A pin becomes a lock entry holding its sha, url, requested expression,
+/// chosen tag and kind, unheld.
 #[test]
 fn test_a_pin_resolves_to_a_lock_entry() {
     let p = Pin {
@@ -57,8 +58,8 @@ fn test_a_pin_resolves_to_a_lock_entry() {
     );
 }
 
-// depgraph.go: the first pin of an identity stays; a second commit for the
-// same identity is a conflict; what could not be read is remembered.
+/// A closure keeps the first pin of an identity and records a second, different
+/// commit for it as a conflict; the same commit twice is no conflict.
 #[test]
 fn test_a_closure_keeps_the_first_pin_and_notes_a_second_commit() {
     let mut closure = Closure::new();
@@ -82,6 +83,7 @@ fn test_a_closure_keeps_the_first_pin_and_notes_a_second_commit() {
     );
 }
 
+/// What could not be read is remembered once and listed in sorted order.
 #[test]
 fn test_what_could_not_be_read_is_remembered_once_and_sorted() {
     let mut closure = Closure::new();
@@ -92,7 +94,8 @@ fn test_what_could_not_be_read_is_remembered_once_and_sorted() {
     assert_eq!(closure.unexpanded(), vec!["alpha", "zeta"]);
 }
 
-// depgraph.go ConflictError
+/// Conflicts are rendered as one message listing each item with its commits cut
+/// to seven characters; none renders empty.
 #[test]
 fn test_conflicts_are_one_message_with_short_commits() {
     assert_eq!(conflict_items(&[]), "");
@@ -112,8 +115,8 @@ fn test_conflicts_are_one_message_with_short_commits() {
     );
 }
 
-// lockfile.go relockEntry: the hold survives a rebuild; the requested
-// expression stays while the commit does.
+/// A rebuild keeps a hold and the requested expression while the commit is
+/// unmoved, so only an upgrade applies a new constraint.
 #[test]
 fn test_a_rebuild_keeps_the_hold_and_the_expression_of_an_unmoved_pin() {
     let mut held = pin(A, H1).entry();
@@ -132,6 +135,9 @@ fn test_a_rebuild_keeps_the_hold_and_the_expression_of_an_unmoved_pin() {
     assert!(!next.entries[B].held);
 }
 
+/// A rebuild takes the new expression when the commit is new, a first pin is as
+/// it resolved, and an entry the walk did not reach is not carried by the
+/// rebuild itself.
 #[test]
 fn test_a_rebuild_takes_the_new_expression_when_the_commit_is_new() {
     let previous = lock(&[(A, pin(A, H1).entry())]);
@@ -149,6 +155,8 @@ fn test_a_rebuild_takes_the_new_expression_when_the_commit_is_new() {
     assert!(!relock(&previous, &[pin(C, H1)]).entries.contains_key(A));
 }
 
+/// An entry the walk did not reach is carried into the new lock and counted,
+/// without overwriting one the walk did reach.
 #[test]
 fn test_an_unreached_entry_is_carried_and_counted() {
     let active = lock(&[(A, pin(A, H1).entry()), (B, pin(B, H1).entry())]);
@@ -162,6 +170,8 @@ fn test_an_unreached_entry_is_carried_and_counted() {
     assert_eq!(preserve_unreached(&active, &mut next), 0);
 }
 
+/// The dropped identities are those the earlier lock held and the later no
+/// longer does, sorted.
 #[test]
 fn test_the_dropped_identities_are_those_after_no_longer_holds() {
     let before = lock(&[
@@ -174,8 +184,8 @@ fn test_the_dropped_identities_are_those_after_no_longer_holds() {
     assert!(dropped(&after, &before).is_empty());
 }
 
-// upgrade.go decide: a held entry carries forward unchanged; anything else
-// lands at the proposed commit.
+/// An upgrade moves each entry whose commit changed and never advances a held
+/// entry.
 #[test]
 fn test_an_upgrade_moves_what_moved_and_keeps_a_held_entry_frozen() {
     let mut held = pin(B, H1).entry();
@@ -202,9 +212,9 @@ fn test_an_upgrade_moves_what_moved_and_keeps_a_held_entry_frozen() {
     assert!(!got.nothing_declared);
 }
 
-// `deps upgrade <ref>` (docs/plans/ctxloom-features.md, "Added"; j000700):
-// one the closure no longer reaches is kept unless it is the one named, and
-// a held entry asked for by name stays frozen.
+/// Upgrading one reference removes only that reference if the closure no longer
+/// reaches it, keeps the others, and leaves a held one frozen (`deps upgrade
+/// <ref>`, docs/plans/ctxloom-features.md).
 #[test]
 fn test_an_upgrade_of_one_reference_drops_the_named_alone_and_keeps_a_held_one_frozen() {
     let active = lock(&[(A, pin(A, H1).entry()), (B, pin(B, H1).entry())]);
@@ -222,6 +232,9 @@ fn test_an_upgrade_of_one_reference_drops_the_named_alone_and_keeps_a_held_one_f
     assert!(got.moved.is_empty());
 }
 
+/// Upgrading one reference moves only it and carries every other entry as it
+/// was, adding nothing the closure first reached, and keeps an incomplete round
+/// incomplete.
 #[test]
 fn test_an_upgrade_of_one_reference_moves_it_alone_and_carries_every_other_entry() {
     let active = lock(&[(A, pin(A, H1).entry()), (C, pin(C, H1).entry())]);
@@ -256,6 +269,8 @@ fn test_an_upgrade_of_one_reference_moves_it_alone_and_carries_every_other_entry
     assert!(!got.nothing_declared);
 }
 
+/// Upgrading a reference the closure no longer reaches drops it and carries the
+/// rest.
 #[test]
 fn test_an_upgrade_of_one_reference_the_closure_dropped_drops_it() {
     let active = lock(&[(A, pin(A, H1).entry()), (C, pin(C, H1).entry())]);
@@ -266,6 +281,8 @@ fn test_an_upgrade_of_one_reference_the_closure_dropped_drops_it() {
     assert_eq!(got.next.entries[C], active.entries[C]);
 }
 
+/// A newly pinned identity counts as a move and an identity no longer pinned is
+/// named as removed.
 #[test]
 fn test_a_first_pin_is_a_move_and_a_dropped_one_is_named() {
     let active = lock(&[(A, pin(A, H1).entry())]);
@@ -277,8 +294,8 @@ fn test_a_first_pin_is_a_move_and_a_dropped_one_is_named() {
     assert!(!got.next.entries.contains_key(A));
 }
 
-// upgrade.go preserveUnreachedEntries: an incomplete closure never erases
-// healthy entries.
+/// An incomplete closure never erases healthy entries; a failed fetch makes the
+/// round incomplete even where nothing is carried.
 #[test]
 fn test_an_incomplete_closure_carries_the_entries_it_could_not_reach() {
     let active = lock(&[(A, pin(A, H1).entry()), (B, pin(B, H1).entry())]);
@@ -293,8 +310,8 @@ fn test_an_incomplete_closure_carries_the_entries_it_could_not_reach() {
     assert!(stale.moved.is_empty());
 }
 
-// upgrade.go checkUpgradedLock: nothing declared and nothing locked is not
-// "everything is current"; an incomplete round is not "nothing declared".
+/// Nothing declared and nothing locked is told from everything being current,
+/// and an incomplete round is not "nothing declared".
 #[test]
 fn test_nothing_declared_is_told_from_everything_current() {
     let none = upgrade(&Lock::default(), &[], 0, false);
@@ -307,7 +324,8 @@ fn test_nothing_declared_is_told_from_everything_current() {
     assert!(!current.nothing_declared);
 }
 
-// sync.go constraintChanges
+/// A changed declared constraint is named once for each unheld pin it no longer
+/// matches; held pins, matching ones and unlocked identities are skipped.
 #[test]
 fn test_a_changed_constraint_is_named_for_every_unheld_pin_it_no_longer_matches() {
     let mut a = pin(A, H1).entry();
@@ -338,6 +356,8 @@ fn test_a_changed_constraint_is_named_for_every_unheld_pin_it_no_longer_matches(
     );
 }
 
+/// A declared commit equal to the pinned one is already satisfied; a different
+/// one is a change.
 #[test]
 fn test_a_declared_commit_equal_to_the_pin_is_already_satisfied() {
     let lock = lock(&[(A, pin(A, H1).entry())]);
@@ -382,6 +402,8 @@ fn reconciled(
     (result, reached, asked)
 }
 
+/// What a reachable repository no longer serves is gone; reachability is proved
+/// once per repository.
 #[test]
 fn test_what_a_reachable_repository_no_longer_serves_is_gone() {
     let (got, reached, asked) = reconciled(&[A, B], &[], &[A], &[]);
@@ -395,6 +417,8 @@ fn test_what_a_reachable_repository_no_longer_serves_is_gone() {
     assert_eq!(asked, vec![A, B]);
 }
 
+/// A repository that cannot be read loses nothing and is not asked about its
+/// items; they are reported unchecked with the reason.
 #[test]
 fn test_a_repository_that_cannot_be_read_loses_nothing_and_is_never_asked_about_its_items() {
     let (got, reached, asked) = reconciled(&[A, B, C], &["https://h/r"], &[A, B], &[]);
@@ -415,6 +439,8 @@ fn test_a_repository_that_cannot_be_read_loses_nothing_and_is_never_asked_about_
     assert_eq!(reached.len(), 2);
 }
 
+/// A failed lookup in a readable repository proves nothing: the item is
+/// reported unchecked, not gone.
 #[test]
 fn test_a_failed_lookup_in_a_readable_repository_proves_nothing() {
     let (got, _, _) = reconciled(&[A, B], &[], &[], &[A]);
@@ -429,6 +455,8 @@ fn test_a_failed_lookup_in_a_readable_repository_proves_nothing() {
     );
 }
 
+/// An installed reference that does not parse is reported as unchecked and
+/// never removed.
 #[test]
 fn test_an_installed_reference_that_does_not_parse_is_reported_never_removed() {
     let (got, reached, asked) = reconciled(&["ctxloom+local:x", "garbage"], &[], &[], &[]);
@@ -440,6 +468,7 @@ fn test_an_installed_reference_that_does_not_parse_is_reported_never_removed() {
     assert_eq!(got.unreachable[0].reason.code(), "deps-reference-unparsed");
 }
 
+/// Repositories are checked in URL order so the pass is deterministic.
 #[test]
 fn test_repositories_are_checked_in_url_order() {
     let (_, reached, _) = reconciled(&[C, A], &[], &[], &[]);

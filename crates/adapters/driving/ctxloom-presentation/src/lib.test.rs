@@ -24,6 +24,7 @@ fn document(bytes: &[u8]) -> Value {
     serde_json::from_slice(bytes).expect("one JSON document")
 }
 
+/// Under JSON the answer is one envelope document holding the value and its notes, with nothing on the error stream.
 #[test]
 fn test_json_answers_with_one_document_holding_the_value_and_its_notes() {
     let catalog = catalog();
@@ -50,6 +51,7 @@ fn test_json_answers_with_one_document_holding_the_value_and_its_notes() {
     assert!(err.is_empty(), "nothing on the error stream under json");
 }
 
+/// Under JSON, no notes are written as an empty list rather than omitted.
 #[test]
 fn test_json_with_no_notes_prints_an_empty_list() {
     let catalog = catalog();
@@ -61,6 +63,7 @@ fn test_json_with_no_notes_prints_an_empty_list() {
     assert_eq!(document(&out)["notes"], json!([]));
 }
 
+/// Under JSON a failure is the document's error with no value or type, and nothing goes to the error stream.
 #[test]
 fn test_json_failure_is_the_error_of_the_document_with_no_value() {
     let catalog = catalog();
@@ -77,6 +80,7 @@ fn test_json_failure_is_the_error_of_the_document_with_no_value() {
     assert!(err.is_empty());
 }
 
+/// Under text the answer is the command's words on stdout and its notes go to the error stream.
 #[test]
 fn test_text_answers_with_its_words_and_says_its_notes_on_the_error_stream() {
     let catalog = catalog();
@@ -92,6 +96,7 @@ fn test_text_answers_with_its_words_and_says_its_notes_on_the_error_stream() {
     assert!(said.contains("ctxloom do it --yes"), "{said}");
 }
 
+/// A streaming speaker writes one JSON document per line.
 #[test]
 fn test_a_stream_writes_one_document_per_line() {
     let catalog = catalog();
@@ -111,6 +116,7 @@ fn test_a_stream_writes_one_document_per_line() {
     assert_eq!(lines[1]["value"], json!({"n": 2}));
 }
 
+/// A failure after the answer was written is not a second document, so the output stays one parseable answer.
 #[test]
 fn test_a_failure_after_the_answer_is_not_a_second_document() {
     let catalog = catalog();
@@ -129,6 +135,7 @@ fn test_a_failure_after_the_answer_is_not_a_second_document() {
     assert!(doc["error"].is_null());
 }
 
+/// A failed answer is one document holding both its value and its error, and returning the same failure afterwards says nothing twice.
 #[test]
 fn test_an_answer_that_failed_is_one_document_with_a_value_and_an_error() {
     let catalog = catalog();
@@ -149,6 +156,7 @@ fn test_an_answer_that_failed_is_one_document_with_a_value_and_an_error() {
     assert!(err.is_empty());
 }
 
+/// Under text a failed answer is its words on stdout and the failure on the error stream.
 #[test]
 fn test_an_answer_that_failed_under_text_is_its_words_and_the_failure_on_the_error_stream() {
     let catalog = catalog();
@@ -164,6 +172,7 @@ fn test_an_answer_that_failed_under_text_is_its_words_and_the_failure_on_the_err
     assert!(String::from_utf8(err).unwrap().contains("refused"));
 }
 
+/// A served v1 message is lifted to its v2 form without being consumed.
 #[test]
 fn test_as_v2_lifts_a_served_message_without_consuming_it() {
     let served = daemon_proto::v1::Daemon {

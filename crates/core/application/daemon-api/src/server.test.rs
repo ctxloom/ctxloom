@@ -582,6 +582,28 @@ impl Fixture {
         self.world.handle(book).await.unwrap();
     }
 
+    /// The session `harp` records a loadout naming `agent`.
+    pub(crate) async fn loadout(&self, harp: &str, agent: &str) {
+        let name =
+            sessions::SessionName::parse(&format!("projects/calm-quiet-heron/sessions/{harp}"))
+                .unwrap();
+        let cover = Cover {
+            domain: sessions::SESSION_DOMAIN.to_string(),
+            root: Some(name.root()),
+            edition: None,
+        };
+        let loadout = sessions::RecordLoadout {
+            loadout: sessions::SessionLoadout {
+                agent: agent.to_string(),
+                ..Default::default()
+            },
+            incarnation: 1,
+            covered: Vec::new(),
+        };
+        let book = sessions::fact_book(cover, &loadout, &sessions::loadout_key(&name.uid(), 1));
+        self.world.handle(book).await.unwrap();
+    }
+
     /// The session `harp` is closed: a line of its timeline.
     pub(crate) async fn close(&self, harp: &str) {
         let name = format!("projects/calm-quiet-heron/sessions/{harp}");
@@ -1874,18 +1896,20 @@ async fn search_sessions_leaves_out_the_internal_oneshots_unless_asked() {
 }
 
 /// GetSession answers what the session's own record says (its native id,
-/// its project's root, its output folder), its pending messages, and asks
-/// the loop for a fresh round first, so it reads what was committed before.
+/// its project's root, its output folder), its pending messages, and reads
+/// what was committed before it with no catch-up of its own: the session is
+/// minted on a kernel that folds inline, and the read after the commit finds it, as
+/// ListSessions does.
 #[tokio::test]
 async fn get_session_answers_its_record_and_reads_fresh() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture_folding(vec!["calm-quiet-heron"]);
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     f.mint("amber-swift-owl").await;
-    f.catch_up().await;
+    let name = "projects/calm-quiet-heron/sessions/amber-swift-owl";
     let session = f
         .api
         .get_session(v1::GetSessionRequest {
-            name: "projects/calm-quiet-heron/sessions/amber-swift-owl".to_string(),
+            name: name.to_string(),
             detail: false,
         })
         .await
@@ -1896,13 +1920,23 @@ async fn get_session_answers_its_record_and_reads_fresh() {
         format!("{ROOT}/ctxloom/amber-swift-owl")
     );
     assert!(session.pending.is_empty());
-    f.api
+    let listed = f
+        .api
         .list_sessions(v1::ListSessionsRequest {
             parent: "projects/-".to_string(),
             ..v1::ListSessionsRequest::default()
         })
         .await
         .unwrap();
+    assert_eq!(
+        listed
+            .sessions
+            .iter()
+            .map(|s| s.name.as_str())
+            .collect::<Vec<_>>(),
+        [name],
+        "the list holds the session the get answered"
+    );
 }
 
 /// A live session's end is blank, whatever its record's last end stamp.

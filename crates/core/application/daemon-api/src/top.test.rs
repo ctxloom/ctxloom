@@ -433,20 +433,45 @@ async fn a_log_asked_for_a_session_nobody_has_is_refused_and_not_waited_for() {
     assert_eq!(missing.name, session_name("far-heron"));
 }
 
-/// An agent filter keeps only sessions whose loadout names that agent, so a session with no loadout is left out.
+/// An agent filter keeps only sessions whose loadout names that agent, so a session with no
+/// loadout, or another agent's, is left out; no filter keeps them all.
 #[tokio::test]
 async fn a_filter_on_an_agent_keeps_only_sessions_whose_loadout_names_it() {
-    let f = opened(&["amber-swift-owl"]).await;
-    let mut stream = f
-        .api
-        .watch_top(v1::WatchTopRequest {
-            agents: vec!["reviewer".to_string()],
-            ..request()
-        })
-        .await
-        .unwrap();
-    let snapshot = snapshot_of(next_of(&mut stream).await.unwrap());
-    assert!(snapshot.sessions.is_empty(), "no loadout, no agent");
+    let f = fixture(vec!["calm-quiet-heron"]);
+    f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
+    for harp in ["amber-swift-owl", "brisk-copper-moth", "calm-plain-wren"] {
+        f.mint(harp).await;
+    }
+    f.loadout("amber-swift-owl", "reviewer").await;
+    f.loadout("brisk-copper-moth", "writer").await;
+    f.catch_up().await;
+    let seen = |agents: Vec<String>| {
+        let api = &f.api;
+        async move {
+            let mut stream = api
+                .watch_top(v1::WatchTopRequest {
+                    agents,
+                    ..request()
+                })
+                .await
+                .unwrap();
+            let mut seen = names(&snapshot_of(next_of(&mut stream).await.unwrap()));
+            seen.sort();
+            seen
+        }
+    };
+    assert_eq!(
+        seen(vec!["reviewer".to_string()]).await,
+        [session_name("amber-swift-owl")]
+    );
+    assert_eq!(
+        seen(vec!["reviewer".to_string(), "writer".to_string()]).await,
+        [
+            session_name("amber-swift-owl"),
+            session_name("brisk-copper-moth")
+        ]
+    );
+    assert_eq!(seen(Vec::new()).await.len(), 3, "no filter, every session");
 }
 
 /// The snapshot of a project with no sessions holds no sessions and no approvals.

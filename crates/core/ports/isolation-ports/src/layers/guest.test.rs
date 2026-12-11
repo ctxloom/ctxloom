@@ -14,6 +14,7 @@ fn declared(tree: &FakeTree) -> Result<Vec<LayerMount>, LayerRefusal> {
     GuestBinaryLayer::of(GUEST).mounts(&LayerAt { implicit: &[] }, tree)
 }
 
+/// The guest binary is one read-only file mount at `/usr/local/bin/ctxloom`.
 #[test]
 fn the_guest_binary_is_one_read_only_mount_at_usr_local_bin_ctxloom() {
     let tree = FakeTree::new().file(GUEST, "elf");
@@ -25,6 +26,7 @@ fn the_guest_binary_is_one_read_only_mount_at_usr_local_bin_ctxloom() {
     assert_eq!(got[0].access(), Access::Ro);
 }
 
+/// A guest binary that is missing or is a directory is refused as unavailable.
 #[test]
 fn a_guest_binary_that_is_absent_or_a_directory_is_refused_with_its_code() {
     let absent = FakeTree::new().dir("/h/.local/lib/ctxloom");
@@ -43,6 +45,7 @@ fn a_guest_binary_that_is_absent_or_a_directory_is_refused_with_its_code() {
     ));
 }
 
+/// A guest binary that is a symlink is refused, not followed.
 #[test]
 fn a_guest_binary_that_is_a_link_is_refused() {
     let link = FakeTree::new().link(GUEST);

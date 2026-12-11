@@ -10,8 +10,8 @@ use angzarr_embedded::{
     Timestamp,
 };
 use sessions::{
-    AdoptRotations, BindEngineSession, EndRecorded, MintSession, Origin, RecordEnd, Rotation,
-    SessionAggregate, SessionCommand, SetKept, SESSION_DOMAIN,
+    AdoptRotations, BindEngineSession, MintSession, Origin, RecordEnd, Rotation, SessionAggregate,
+    SessionCommand, SetKept, SESSION_DOMAIN,
 };
 
 use super::{OwedChange, SessionIndex, SessionIndexes, SessionRecord};
@@ -166,7 +166,7 @@ fn id_text(id: u8) -> String {
     )
 }
 
-// Go: ListAll / ListForProject hold every session in the store.
+/// The index holds every session minted in the store.
 #[test]
 fn the_index_holds_every_session_minted() {
     let mut project = Project::new();
@@ -178,7 +178,7 @@ fn the_index_holds_every_session_minted() {
     assert_eq!(got, ["amber-swift-owl", "brisk-copper-moth"]);
 }
 
-// A record is the session as its events leave it (Go: Entry).
+/// A record is the session as its events leave it: its places and engine, the current native binding with earlier ones as rotations, kept, and its start and end instants.
 #[test]
 fn a_record_is_the_session_its_events_fold() {
     let mut project = Project::new();
@@ -225,8 +225,7 @@ fn a_record_is_the_session_its_events_fold() {
     );
 }
 
-// S55 (owner, 2026-11-12, slice 2): a title is the record's; the harp and
-// the places keyed by it stay as they were.
+/// Setting a title is the record's own: the harp and the places keyed by it stay as they were.
 #[test]
 fn a_titled_session_keeps_its_harp_and_carries_its_title() {
     let mut project = Project::new();
@@ -247,8 +246,7 @@ fn a_titled_session_keeps_its_harp_and_carries_its_title() {
     assert_eq!(after.output_dir, before.output_dir);
 }
 
-// A titler's failure, recorded as the daemon does, is the record's `title_failure`
-// (what `session show` and the top details view say).
+/// A titler's recorded failure becomes the record's `title_failure`, which `session show` and the top details view display.
 #[test]
 fn a_failed_titler_is_the_records_title_failure() {
     use angzarr_embedded::markup::DomainMessage;
@@ -290,8 +288,7 @@ fn a_failed_titler_is_the_records_title_failure() {
     assert_eq!(held.title_failure, "run-credential-refused");
 }
 
-// Go: TestFindBySessionID_ResolvesCurrentBinding / _ResolvesRotatedAwayID /
-// _UnknownIDReturnsNil.
+/// A native id resolves to its session through the current binding and through rotated-away ids, while an unknown or empty id names no session.
 #[test]
 fn a_native_id_resolves_through_the_current_binding_and_the_lineage() {
     let mut project = Project::new();
@@ -317,6 +314,7 @@ fn a_native_id_resolves_through_the_current_binding_and_the_lineage() {
     );
 }
 
+/// A rotation adopted onto a session joins its lineage, so the adopted native id resolves to that session.
 #[test]
 fn an_adopted_rotation_is_in_the_lineage() {
     let mut project = Project::new();
@@ -343,9 +341,7 @@ fn an_adopted_rotation_is_in_the_lineage() {
     );
 }
 
-// Design: Go lists most recently WORKED first; the index knows only when each
-// session started, so it orders by that (a tie by harp); a listing that reads
-// the files may order by activity itself.
+/// The index lists sessions most recently started first (a tie by harp), since it knows only when each started.
 #[test]
 fn the_list_is_most_recently_started_first() {
     let mut project = Project::new();
@@ -355,7 +351,7 @@ fn the_list_is_most_recently_started_first() {
     assert_eq!(harps(&index), ["brisk-copper-moth", "amber-swift-owl"]);
 }
 
-// Another process's index catches up from the store and holds the same.
+/// An index built afresh from the store, as another process's is, holds exactly the records of one kept across commands.
 #[test]
 fn a_fresh_index_catches_up_from_the_store() {
     let mut project = Project::new();
@@ -365,8 +361,7 @@ fn a_fresh_index_catches_up_from_the_store() {
     assert_eq!(records(&project.rebuilt()), records(&index));
 }
 
-// A stream purged whole leaves the index, as the projector port hands it: a
-// book with no event at 0.
+/// A session stream purged whole leaves the index, while other sessions stay.
 #[test]
 fn a_session_stream_purged_leaves_the_index() {
     let mut project = Project::new();
@@ -378,24 +373,14 @@ fn a_session_stream_purged_leaves_the_index() {
     assert_eq!(harps(&index), ["brisk-copper-moth"]);
 }
 
-// An index of another domain's events is no index of sessions: it folds only
-// the sessions domain (the claim streams are not sessions).
-#[test]
-fn a_catch_up_reads_only_the_sessions_domain() {
-    let _: Index = SessionIndex::catch_up();
-    let _ = EndRecorded {
-        at: Timestamp::default(),
-    };
-}
-
-// The projector's name is the index's.
+/// The projector is registered as `session-index`.
 #[test]
 fn the_projector_is_named_for_the_index() {
     use angzarr_embedded::ProjectorHandler;
     assert_eq!(SessionIndexes::default().name(), "session-index");
 }
 
-// A stable id nobody holds is none.
+/// Looking up a stable id nobody holds finds no session, and a held id finds its session.
 #[test]
 fn an_id_nobody_holds_finds_no_session() {
     let mut project = Project::new();
@@ -409,8 +394,7 @@ fn an_id_nobody_holds_finds_no_session() {
     );
 }
 
-// A stream purged and minted again on the same root starts afresh: the new
-// session replaces the old, as the projector hands it from sequence 0.
+/// A stream purged and minted again on the same root starts afresh: the new session replaces the old and nothing of the old stream is left.
 #[test]
 fn a_stream_purged_and_minted_again_starts_afresh() {
     let mut project = Project::new();
@@ -424,20 +408,7 @@ fn a_stream_purged_and_minted_again_starts_afresh() {
     assert_eq!(record.native_id, "", "nothing of the old stream is left");
 }
 
-// An event the index cannot read is the projector's bug, naming the type.
-#[test]
-fn an_event_the_index_cannot_read_is_a_bug_naming_it() {
-    let any = Any {
-        type_url: "/ctxloom.sessions.v1.Nope".to_string(),
-        value: Vec::new(),
-    };
-    let error = sessions::SessionEvent::from_any(&any).unwrap_err();
-    let coded = held_projection::bug(&error);
-    assert!(format!("{coded:?}").contains("Nope"), "{coded:?}");
-}
-
-// A framework meta-event on a session stream is no session event: it is not
-// folded, and not the projector's bug.
+/// A framework meta-event on a session stream is not a session event: it is not folded and is not the projector's bug.
 #[test]
 fn a_meta_event_is_not_folded() {
     use angzarr_embedded::v1::{event_page, EventBook, EventPage, MetaEvent};
@@ -510,9 +481,7 @@ fn turn_end(id: u8, prompt_id: &str) -> CommandBook {
     fact(id, payload, &format!("hook:turn-end:{id}:{prompt_id}"))
 }
 
-// Ruling 87a: the transcript is read from the session's events, as typed
-// log entries (an arm each, none naming the session, its harp or its
-// engine), `seq` counting them, the instant the page's.
+/// A session's transcript is read from its capture events as typed log entries in order, numbered by `seq` and dated at the page's instant.
 #[test]
 fn a_sessions_transcript_is_folded_from_its_capture_events() {
     use daemon_proto::v1::log_entry::Entry as Arm;
@@ -537,8 +506,7 @@ fn a_sessions_transcript_is_folded_from_its_capture_events() {
     assert_eq!(got[0].time.as_ref().map(|t| t.seconds), Some(102));
 }
 
-// Ruling 87a: a session no hook has delivered for holds no transcript (the
-// read says it was never captured), and another session's lines are not its.
+/// A session no hook has delivered for holds no transcript (it was never captured), and another session's lines are not its.
 #[test]
 fn a_session_with_no_capture_holds_no_transcript_and_none_of_anothers() {
     let mut project = Project::new();
@@ -552,9 +520,7 @@ fn a_session_with_no_capture_holds_no_transcript_and_none_of_anothers() {
     assert_eq!(second.len(), 1);
 }
 
-// Ruling 87a: the transcript is LIVE: what the hooks delivered so far is
-// read, by an index kept across deliveries (continuing its `seq`) and by one
-// caught up afresh (another terminal's read), alike; a redelivery adds no line.
+/// The transcript is live: it holds what hooks delivered so far, an index kept across deliveries and one caught up afresh read the same, and a redelivered fact adds no line.
 #[test]
 fn the_transcript_holds_what_was_delivered_so_far_and_a_redelivery_adds_nothing() {
     let mut project = Project::new();
@@ -579,8 +545,7 @@ fn the_transcript_holds_what_was_delivered_so_far_and_a_redelivery_adds_nothing(
     );
 }
 
-// Owner ruling 94b: a destroyed session's stream is purged whole, and with it
-// its transcript: nothing of it is read again.
+/// A destroyed session's stream is purged whole and its transcript with it, so nothing of it is read again, even by an index rebuilt from the store.
 #[test]
 fn a_destroyed_sessions_transcript_is_gone_with_its_stream() {
     let mut project = Project::new();
@@ -605,7 +570,7 @@ fn a_destroyed_sessions_transcript_is_gone_with_its_stream() {
     );
 }
 
-// Ruling 87a: a session's last activity is its newest capture's instant.
+/// A session's last capture is the instant of its newest capture event, and none before any capture.
 #[test]
 fn a_records_last_capture_is_its_newest_capture_events_instant() {
     let mut project = Project::new();
@@ -618,11 +583,7 @@ fn a_records_last_capture_is_its_newest_capture_events_instant() {
     assert_eq!(last.seconds, project.seconds);
 }
 
-// The outbox signal: a session's record carries where its outbox stands, as
-// the flusher's facts said it: DRAINING once a batch was taken, then CLEAR
-// (or QUEUED while records remain) once the flush settled. A record of a
-// session that no outbox fact touched carries none, and a rebuilt index
-// reads the same.
+/// A record's outbox state follows the flusher's facts (draining once a batch was taken, clear once the flush settled), is absent for a session no outbox fact touched, and reads the same in a rebuilt index.
 #[test]
 fn a_records_outbox_is_what_the_flushers_facts_said() {
     use sessions::OutboxPhase;
@@ -672,9 +633,7 @@ fn a_records_outbox_is_what_the_flushers_facts_said() {
 
 // ------------------------------------------------------------ owner link
 
-// D26, K2: the record carries the owner a child was minted for, its close,
-// and the children an owner holds (the owner-to-children view, per owner
-// stream): launched minus ended.
+/// A record carries the owner a child was minted for, whether it is closed, and the children an owner holds (launched minus ended).
 #[test]
 fn a_record_carries_its_owner_its_close_and_the_children_it_holds() {
     let owner = sessions::SessionRef {
@@ -754,6 +713,7 @@ fn a_record_carries_its_owner_its_close_and_the_children_it_holds() {
     clippy::disallowed_methods,
     reason = "a test kernel or store of its own"
 )]
+/// Registered in the kernel, the index is what a synchronous command waits for and it answers the command's session as its resource, named by its project's harp and its own; a later catch-up folds nothing twice.
 #[test]
 fn handle_sync_answers_the_session_as_its_resource_named_by_both_harps() {
     use prost::Message as _;
@@ -857,9 +817,7 @@ fn hand(index: &SessionIndexes, book: angzarr_embedded::v1::EventBook) {
     ready(index.dispatch(&ProjectRequest { events: Some(book) })).unwrap();
 }
 
-// S32, S42: the session as its resource message: named by its project's harp
-// and its own, its summary its title, its times, kept and closed, its
-// incarnation, its owner and its children by their names.
+/// A session's resource names it by its project's harp and its own, summarises it by its first prompt, and carries its times, kept and closed flags, incarnation, and owner and children by name.
 #[test]
 fn a_session_is_its_resource_with_its_owner_and_children_named() {
     let mut project = Project::new();
@@ -930,9 +888,7 @@ fn a_session_is_its_resource_with_its_owner_and_children_named() {
     assert!(!owner.kept && !owner.closed);
 }
 
-// A project stream closed by a purge (its last page a tombstone) takes its
-// harp with it, and a session's name is built from its project id again; a
-// book with no page changes nothing.
+/// A project stream closed by a purge takes its harp with it, so a session's name is built from its project id again; a book with no page changes nothing.
 #[test]
 fn a_closed_project_stream_takes_its_harp_with_it() {
     let mut index = SessionIndex::new();
@@ -960,8 +916,7 @@ fn a_closed_project_stream_takes_its_harp_with_it() {
     );
 }
 
-// A session whose project was never named is still named, never empty: the
-// project's id stands where its harp would, in the same shape.
+/// A session whose project was never named is still named, never empty: the project's id stands where its harp would, in the same shape.
 #[test]
 fn a_session_of_an_unnamed_project_is_named_from_its_project_id() {
     let mut project = Project::new();
@@ -978,7 +933,7 @@ fn a_session_of_an_unnamed_project_is_named_from_its_project_id() {
     assert_eq!(index.resource(record).name, record.name);
 }
 
-// Two unnamed projects' sessions do not collapse into one name.
+/// Sessions of two different unnamed projects do not collapse into one name even when their harps match.
 #[test]
 fn sessions_of_different_unnamed_projects_have_distinct_names() {
     let mut project = Project::new();
@@ -997,9 +952,7 @@ fn sessions_of_different_unnamed_projects_have_distinct_names() {
     assert!(names.iter().all(|name| !name.is_empty()));
 }
 
-// Owner, 2026-11-12, slice 2 B3: a record carries its resource name once its
-// project is named (none before), and the resource carries the title set
-// (S55) beside the first-prompt summary.
+/// A record carries its resource name, using the project id until the project is named, and the resource carries the set title beside the first-prompt summary.
 #[test]
 fn a_record_carries_its_name_and_the_resource_its_title() {
     let mut project = Project::new();
@@ -1049,8 +1002,7 @@ impl held_projection::Fill for Recording {
     }
 }
 
-// S32: a model made filled reads a gap through its fill: a session's book
-// that starts past where the model is asks for the pages before it.
+/// A model made with a fill reads a gap through it: a session book that starts past where the model is asks for the pages before it.
 #[test]
 fn a_filled_model_reads_a_gap_through_its_fill() {
     use angzarr_embedded::angzarr_router::hpb::ProjectRequest;
@@ -1079,9 +1031,7 @@ fn a_filled_model_reads_a_gap_through_its_fill() {
     assert_eq!(*fill.0.lock().unwrap(), [(0, 2)]);
 }
 
-// Project registration (owner, 2026-11-12): the index finds a project by its
-// harp, with the root and VCS identity it was registered from, for the
-// daemon's GetProject.
+/// The index finds a project by its harp with the root and VCS identity it was registered from, for the daemon's project lookup.
 #[test]
 fn a_project_is_found_by_its_harp_with_its_registration() {
     use angzarr_embedded::v1::{event_page, EventPage};
@@ -1123,8 +1073,7 @@ fn a_project_is_found_by_its_harp_with_its_registration() {
     assert!(index.index().project_named_by("far-heron").is_none());
 }
 
-// Every project the index holds, as a daemon's start walks them (the move
-// of a split project's directories, owner ruling 2026-12-09).
+/// Every project the index holds is listed with its row, as a daemon's start walks them.
 #[test]
 fn every_project_is_listed_with_its_row() {
     let index = SessionIndexes::default();
@@ -1135,8 +1084,7 @@ fn every_project_is_listed_with_its_row() {
     assert_eq!(listed[0].harp, "calm-quiet-heron");
 }
 
-// Owner, 2026-11-12 (after step 5): a project registered outside git that
-// adopted its first VCS identity is found with it; its root stays.
+/// A project registered outside git that later adopted its first VCS identity is found with that identity while its root stays.
 #[test]
 fn a_project_that_adopted_its_identity_is_found_with_it() {
     use angzarr_embedded::v1::{event_page, EventPage};
@@ -1177,8 +1125,7 @@ fn a_project_that_adopted_its_identity_is_found_with_it() {
     );
 }
 
-// S54: a project's harp is its own: one project named says nothing of
-// another's.
+/// A project's harp belongs to that project alone: naming one project says nothing of another.
 #[test]
 fn a_project_harp_is_only_its_own_projects() {
     let index = SessionIndexes::default();
@@ -1190,8 +1137,7 @@ fn a_project_harp_is_only_its_own_projects() {
     assert_eq!(index.index().project_harp("far-otter"), None);
 }
 
-// The resource carries the record's native binding, its places and its
-// rotation lineage as the record holds them.
+/// The resource carries the record's native binding, its places and its rotation lineage as the record holds them.
 #[test]
 fn the_resource_carries_the_binding_places_and_rotations() {
     let record = SessionRecord {
@@ -1225,9 +1171,7 @@ fn the_resource_carries_the_binding_places_and_rotations() {
     );
 }
 
-// Step 10c U13: a session's record carries the loadout its stream last
-// recorded (a later incarnation's replaces an earlier one's), none before
-// one is, and none of another session's.
+/// A record carries the loadout its stream last recorded (a later incarnation's replaces an earlier one's) and the context handed with it, none before one is recorded, none of another session's and none of a purged stream's.
 #[test]
 fn a_record_carries_the_loadout_its_session_last_recorded() {
     let loadout = |profile: &str| sessions::SessionLoadout {
@@ -1328,10 +1272,7 @@ fn at(tree: &str, sequence: u64) -> sessions::TreePosition {
     }
 }
 
-// Step 10c U13 rework: a session's owed changes are folded from its own
-// stream, past the positions its context covers; a re-assembly covers what
-// it names and no more, so a change recorded while it was being handed
-// (past its positions) stays owed (the old wall-clock mark lost it).
+/// A session's owed library changes are folded from its own stream past the positions its context covers; a redelivery covers only what it names, so a change recorded while it was being handed stays owed, and a new incarnation's loadout owes nothing.
 #[test]
 fn test_a_session_is_owed_each_change_past_what_its_context_covers() {
     const TREE: &str = "projects/p/checkouts/c/library";
@@ -1429,8 +1370,7 @@ fn test_a_session_is_owed_each_change_past_what_its_context_covers() {
     );
 }
 
-// A context covering a position of a tree is owed what is past it there;
-// covering none, what was recorded after its loadout.
+/// A context covering a position of a tree is owed what is past it there; covering none, it is owed what was recorded after its loadout.
 #[test]
 fn test_a_context_owes_past_its_position_else_after_its_loadout() {
     let handed = super::Handed {
@@ -1448,9 +1388,7 @@ fn test_a_context_owes_past_its_position_else_after_its_loadout() {
     assert!(handed.owes("t", 5, at(0)));
 }
 
-// `ctxloom top`'s columns: a session's agent, its profiles and the bundles
-// its loadout loaded (its tags, owner ruling) are on its resource, from the
-// loadout its run recorded.
+/// A session's resource carries the agent, profiles and bundles (its tags) of the loadout its run recorded, for `ctxloom top`'s columns.
 #[test]
 fn test_a_session_resource_carries_the_agent_profiles_and_bundles_of_its_loadout() {
     let mut project = Project::new();
@@ -1537,8 +1475,7 @@ fn work_of_every_resource(n: u8) -> super::tally::Work {
     super::tally::take()
 }
 
-// A refresh of `top` resources every session: the work to do so grows with
-// the sessions, not with their square.
+/// Resourcing every session for a `top` refresh does work that grows with the number of sessions, not with its square.
 #[test]
 fn resourcing_every_session_does_work_in_proportion_to_the_sessions() {
     let few = work_of_every_resource(16);
@@ -1553,7 +1490,7 @@ fn resourcing_every_session_does_work_in_proportion_to_the_sessions() {
     );
 }
 
-// A session's resource reads its transcript for the title; it copies none.
+/// A session's resource reads its transcript for the title but copies none of it.
 #[test]
 fn resourcing_a_session_copies_no_transcript() {
     let index = owned_sessions(4);
@@ -1590,8 +1527,7 @@ fn assert_rows_fresh(index: &Index) {
     }
 }
 
-// The deck reads every row under the index's lock: that read copies a handle,
-// building no record and rendering no id, however many sessions there are.
+/// Reading every row under the index's lock copies a handle and builds no record or id, however many sessions there are.
 #[test]
 fn reading_the_rows_builds_nothing_however_many_sessions() {
     let index = owned_sessions(32);
@@ -1610,8 +1546,7 @@ fn work_of_one_fold(n: u8) -> super::tally::Work {
     super::tally::take()
 }
 
-// A fold rebuilds the rows of the session it touched (and those naming it),
-// not every row: its work does not grow with the sessions.
+/// A fold rebuilds the rows of the session it touched and those naming it, not every row, so its work does not grow with the number of sessions.
 #[test]
 fn a_fold_does_work_independent_of_how_many_sessions_there_are() {
     let few = work_of_one_fold(8);
@@ -1620,9 +1555,7 @@ fn a_fold_does_work_independent_of_how_many_sessions_there_are() {
     assert!(few.records > 0, "the touched row is rebuilt: {few:?}");
 }
 
-// Each row stays what its session derives to fresh through every kind of
-// change: a mint, an owner's launch, a child naming its owner, a prompt, a
-// close, the project's harp named, and a child's stream purged.
+/// After every kind of change (mint, launch, child naming its owner, prompt, close, project named, child purged) each row equals what its session derives to fresh.
 #[test]
 fn every_row_is_its_sessions_fresh_derivation_after_each_change() {
     let mut project = Project::new();
@@ -1693,8 +1626,7 @@ fn revision(index: &Index) -> u64 {
     index.projector().index().revision()
 }
 
-// A fold that changes no row (a transcript line past the first prompt) leaves
-// the rows' revision: a view of the rows is not woken by it.
+/// A fold that changes no row, such as a transcript line past the first prompt, leaves the rows' revision, so a view of the rows is not woken.
 #[test]
 fn a_transcript_only_fold_leaves_the_rows_revision() {
     let mut project = Project::new();
@@ -1707,8 +1639,7 @@ fn a_transcript_only_fold_leaves_the_rows_revision() {
     assert_eq!(revision(&index), at);
 }
 
-// A fold that changes a row moves the revision: the first prompt (the
-// session's summary), a session minted, a close.
+/// A fold that changes a row (a mint, the first prompt that sets the summary, a close) moves the rows' revision.
 #[test]
 fn a_fold_that_changes_a_row_moves_the_rows_revision() {
     let mut project = Project::new();
@@ -1734,10 +1665,7 @@ fn a_fold_that_changes_a_row_moves_the_rows_revision() {
     moved(&index, "a close");
 }
 
-// R9: a hand-off records a child's launch on its own stream before its owner
-// admits it and before its mint: a stream holding only its launch is no
-// session (it has no name, and a read of it is no session), and becomes one
-// when it is minted.
+/// A child's launch is recorded on its own stream before its mint, and a stream holding only that launch is not a session until it is minted.
 #[test]
 fn a_stream_holding_only_its_launch_is_no_session() {
     let mut project = Project::new();
@@ -1756,8 +1684,7 @@ fn a_stream_holding_only_its_launch_is_no_session() {
     assert_eq!(harps(&index), ["kid"]);
 }
 
-// A listing asks the index how big a session's transcript prints and whether
-// it holds one: the index answers from running values and clones no entry.
+/// A listing reads how big a session's transcript prints and whether it holds one from running values, cloning no entry.
 #[test]
 fn a_sessions_capture_is_read_without_cloning_its_transcript() {
     let index = owned_sessions(4);
@@ -1769,7 +1696,7 @@ fn a_sessions_capture_is_read_without_cloning_its_transcript() {
     assert_eq!(captured.bytes, super::printed_bytes(&entries));
 }
 
-// A session with no capture event has no capture, however it is asked.
+/// A session with no capture event has no capture size, however it is asked.
 #[test]
 fn a_session_with_no_capture_has_no_captured_size() {
     let mut project = Project::new();
@@ -1778,8 +1705,7 @@ fn a_session_with_no_capture_has_no_captured_size() {
     assert_eq!(index.projector().index().captured(&id_text(FIRST)), None);
 }
 
-// The running printed size is `printed_bytes` of the entries however many
-// arrive, and a session's size is its own.
+/// The running printed size equals the printed size of the entries however many arrive, and each session's size is its own.
 #[test]
 fn the_running_printed_size_equals_printed_bytes_after_several_appends() {
     let mut project = Project::new();

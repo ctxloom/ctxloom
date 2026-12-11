@@ -52,8 +52,7 @@ fn shown(said: &[Said<'_>]) -> Vec<String> {
         .collect()
 }
 
-// The pieces of one message are one message, joined by their index however
-// they arrived, each index once.
+/// The pieces of one message are joined into one message ordered by index however they arrived, each index counted once.
 #[test]
 fn the_pieces_of_a_message_are_joined_by_index() {
     let entries = [
@@ -65,8 +64,7 @@ fn the_pieces_of_a_message_are_joined_by_index() {
     assert_eq!(shown(&join(&entries)), ["message: It ran fine."]);
 }
 
-// The message stands where its first piece arrived; every other entry is as
-// it is, in order.
+/// A joined message stands where its first piece arrived, and every other entry keeps its place in order.
 #[test]
 fn a_message_stands_where_its_first_piece_arrived() {
     let entries = [
@@ -82,6 +80,7 @@ fn a_message_stands_where_its_first_piece_arrived() {
     );
 }
 
+/// A joined message carries its message id, its prompt id and a reference to its first log entry.
 #[test]
 fn a_message_names_its_prompt_and_its_first_entry() {
     let entries = [words("p9", "m1", 0, "a"), words("p9", "m1", 1, "b")];
@@ -94,14 +93,13 @@ fn a_message_names_its_prompt_and_its_first_entry() {
     assert!(std::ptr::eq(message.first, &entries[0]));
 }
 
+/// An empty log joins to nothing.
 #[test]
 fn an_empty_log_joins_to_nothing() {
     assert!(join(&[]).is_empty());
 }
 
-// Arrival order is not turn order: Stop and MessageDisplay are separate hook
-// processes, and a turn's words can follow its turn end and even the next
-// prompt. A message is placed under the prompt of its own turn.
+/// Arrival order is not turn order, since stop and message-display are separate hook processes, so a message that arrives after its turn end or the next prompt is placed under the prompt of its own turn.
 #[test]
 fn a_late_message_is_placed_under_the_prompt_of_its_own_turn() {
     let entries = [
@@ -123,7 +121,7 @@ fn a_late_message_is_placed_under_the_prompt_of_its_own_turn() {
     );
 }
 
-// More than one message of a turn keep their order of arrival.
+/// Several messages of one turn keep their order of arrival when placed.
 #[test]
 fn messages_of_one_turn_keep_their_order() {
     let entries = [
@@ -137,8 +135,7 @@ fn messages_of_one_turn_keep_their_order() {
     );
 }
 
-// A message no prompt entry matches (the prompt was dropped, or the turn
-// names none) stays where its first piece arrived.
+/// A message no prompt entry matches, because the prompt was dropped or the turn names none, stays where its first piece arrived.
 #[test]
 fn a_message_of_no_known_prompt_stays_where_it_arrived() {
     let entries = [
@@ -158,7 +155,7 @@ fn a_message_of_no_known_prompt_stays_where_it_arrived() {
     );
 }
 
-// Placing twice changes nothing more than placing once.
+/// Placing an already placed conversation changes nothing.
 #[test]
 fn placing_is_idempotent() {
     let entries = [

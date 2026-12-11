@@ -29,21 +29,20 @@ fn view(harp: &str, title: Option<&str>) -> View {
     }
 }
 
-// Go: TestNewSessionRow_SummaryFallbackAndBadges.
+/// A session with no title is summarised with the `(no summary)` placeholder.
 #[test]
 fn a_summary_without_a_title_is_the_placeholder() {
     assert_eq!(NO_SUMMARY, "(no summary)");
     assert_eq!(view("swift-amber-falcon", None).summary(), "(no summary)");
 }
 
+/// A session's title is its summary, unchanged.
 #[test]
 fn a_title_is_carried_through_untouched() {
     assert_eq!(view("h", Some("Fixed the bug")).summary(), "Fixed the bug");
 }
 
-// Go: the kept mark rides the summary as a badge (a purge mark is gone, owner
-// ruling 102), "on the row itself,
-// so they show up in every --format". The emoji are Go's, byte for byte.
+/// A session whose transcript is kept at any age says so as a badge on its summary, so the mark shows in every output format.
 #[test]
 fn a_kept_session_says_so_in_its_summary() {
     let mut v = view("h", Some("Fixed the bug"));
@@ -54,8 +53,7 @@ fn a_kept_session_says_so_in_its_summary() {
     );
 }
 
-// Go: TestNewSessionRow_EndedAt, and session.feature: the lock wins. A live
-// session's end is blank rather than a stamp from its previous run.
+/// A live session's end is blank, because the stamp is its previous run's; every other state shows the recorded stamp.
 #[test]
 fn a_live_sessions_end_is_blank_and_every_other_state_shows_the_stamp() {
     let mut v = view("h", None);
@@ -73,7 +71,7 @@ fn a_live_sessions_end_is_blank_and_every_other_state_shows_the_stamp() {
     assert_eq!(v.end(), None, "live: the stamp is the LAST run's");
 }
 
-// Go: TestSessionMetadataHaystack.
+/// A search reads the row's metadata and nothing else: the harp, the lowercased title and the start and end times as the row shows them.
 #[test]
 fn the_haystack_is_the_harp_the_title_and_the_times_the_row_shows() {
     let mut v = view("swift-amber-falcon", Some("Fixed the harp bind race"));
@@ -94,9 +92,7 @@ fn the_haystack_is_the_harp_the_title_and_the_times_the_row_shows() {
     );
 }
 
-// Go: sessionMetadataHaystack "has no end while the session is live", and the
-// session_query help text: "A live session's END is blank, so its previous
-// run's end stamp is not searched either."
+/// A live session's previous run's end stamp is not searched, since the row shows it blank.
 #[test]
 fn a_live_sessions_previous_end_is_not_searched() {
     let mut v = view("h", None);
@@ -105,7 +101,7 @@ fn a_live_sessions_previous_end_is_not_searched() {
     assert!(!v.haystack().contains("2026-07-17 13:00:00"));
 }
 
-// Go: TestAllWordsMatch, TestSessionMatchesQuery_MetadataHit.
+/// A search matches only when every given word is present, ignoring case, and no words match vacuously.
 #[test]
 fn every_word_must_match_case_insensitively() {
     let v = view("swift-amber-falcon", Some("fixed the harp bind race"));
@@ -123,8 +119,7 @@ fn every_word_must_match_case_insensitively() {
     assert!(v.matches(&[]), "no words required: vacuously a match");
 }
 
-// Go: TestSessionMatchesQuery_MetadataOnly: a search reads the row's metadata
-// and nothing else.
+/// A word that is not in the row's metadata does not match.
 #[test]
 fn a_word_that_is_not_in_the_metadata_does_not_match() {
     let v = view("plump-loose-sash", Some("Session wrap-up"));
@@ -133,7 +128,7 @@ fn a_word_that_is_not_in_the_metadata_does_not_match() {
     assert!(!v.matches(&words("backoff")));
 }
 
-// Go: addSessionStateFlag's words, checkSessionState.
+/// A session state is one of live, ended or unknown, and any other word does not parse.
 #[test]
 fn a_state_is_one_of_live_ended_unknown() {
     assert_eq!(STATES, ["live", "ended", "unknown"]);
@@ -149,7 +144,7 @@ fn a_state_is_one_of_live_ended_unknown() {
     assert_eq!(State::parse(""), None);
 }
 
-// Go: session.feature "--state keeps only the sessions in that state".
+/// The state filter keeps only the sessions in that state, in their order, and no filter keeps them all.
 #[test]
 fn only_state_keeps_the_sessions_in_that_state_in_order() {
     let mut a = view("amber-swift-owl", None);

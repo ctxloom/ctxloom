@@ -136,7 +136,7 @@ fn engines(engine: &ScriptedEngine) -> LaunchEngines<'_> {
     }
 }
 
-/// 1. Setup is first: a home that cannot be written fails the launch before
+/// Step 1: Setup is first: a home that cannot be written fails the launch before
 /// the engine is asked for a command (the engine below would refuse to
 /// drive, and that is not what is said) and before any program is looked for.
 #[test]
@@ -164,7 +164,7 @@ fn setup_is_first_and_a_home_that_cannot_be_written_asks_the_engine_nothing() {
     assert!(finder.asked().is_empty());
 }
 
-/// 2. The engine's command, after setup: one it will not build fails the
+/// Step 2: The engine's command, after setup: one it will not build fails the
 /// launch with the home already written, and no program is looked for.
 #[test]
 fn the_engines_command_follows_setup_and_one_it_will_not_build_is_looked_for_nowhere() {
@@ -195,7 +195,7 @@ fn the_engines_command_follows_setup_and_one_it_will_not_build_is_looked_for_now
     assert!(finder.asked().is_empty());
 }
 
-/// 2'. Each kind's command is its own: the terminal's, a one-shot's turn
+/// Step 2b: Each kind's command is its own: the terminal's, a one-shot's turn
 /// (owner ruling s4-Q8), a child's; an editor is no engine's.
 #[test]
 fn each_kind_is_driven_by_its_own_command() {
@@ -282,7 +282,7 @@ fn a_turn_is_offered_the_approval_prompt_unless_it_carries_no_context() {
     );
 }
 
-/// 3. The engine's environment templates, over its command and before the
+/// Step 3: The engine's environment templates, over its command and before the
 /// program is looked for: the finder is asked for the command with the entries
 /// applied; a name the run set is not replaced and said.
 #[test]
@@ -511,7 +511,7 @@ fn a_whole_file_source_is_named_on_the_launch_for_a_container_to_mount() {
     );
 }
 
-/// 4. The program found is the launch's; one found nowhere is checked no
+/// Step 4: The program found is the launch's; one found nowhere is checked no
 /// further (it would be a batch file with a line break, and too long).
 #[test]
 fn the_program_found_is_the_launchs_and_one_found_nowhere_is_checked_no_further() {
@@ -546,7 +546,7 @@ fn the_program_found_is_the_launchs_and_one_found_nowhere_is_checked_no_further(
     );
 }
 
-/// 5. The batch check, on the program FOUND (the engine named `fake-terminal`;
+/// Step 5: The batch check, on the program FOUND (the engine named `fake-terminal`;
 /// the host found a `.cmd`), before the length: a line break in an argument
 /// is refused though the command is also too long.
 #[test]
@@ -572,7 +572,7 @@ fn a_batch_file_found_is_checked_before_the_commands_length() {
     assert_eq!(refused.ignored.len(), 1, "the name the run owns was said");
 }
 
-/// 6. The length, last, of the COMPLETE command: an entry's value (applied at
+/// Step 6: The length, last, of the COMPLETE command: an entry's value (applied at
 /// step 3) is what makes it too long, and what the steps before said is kept.
 #[test]
 fn the_complete_command_is_measured_last() {

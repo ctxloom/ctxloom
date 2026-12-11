@@ -157,11 +157,9 @@ impl World {
     }
 }
 
-// The whole move: the project's entry is renamed to its harp, its checkouts
-// moved into the entry, git finds them there, the engine's transcripts and
-// state follow them, and the marker names the harp. Nothing is left under
-// the old id, and nothing was copied: a file opened before the move is the
-// same file after it (one rename on one filesystem, 66G or not).
+/// A split project moves whole to its harp by renames alone: its entry, checkouts, transcripts and
+/// engine state follow, git finds the checkouts there, the marker names the harp, nothing is left
+/// under the old id, and nothing is copied (owner rulings 2026-12-08 and 2026-12-09).
 #[test]
 fn a_split_project_moves_whole_to_its_harp_by_renames_alone() {
     let w = World::new(UID);
@@ -217,8 +215,8 @@ fn a_split_project_moves_whole_to_its_harp_by_renames_alone() {
     assert_eq!(w.read(&w.marker()).trim(), HARP);
 }
 
-// A live session of the project (its lock held) refuses the move before
-// anything is touched, naming the lock: tried again at the next start.
+/// A live session of the project (its lock held) refuses the move before anything is touched,
+/// naming the lock, and the move is tried again at the next start.
 #[test]
 fn a_live_session_refuses_the_move_and_nothing_is_touched() {
     let w = World::new(UID);
@@ -240,7 +238,7 @@ fn a_live_session_refuses_the_move_and_nothing_is_touched() {
     assert_eq!(w.read(&w.marker()).trim(), UID);
 }
 
-// A move made is not made again: the second finds nothing to move.
+/// A project already moved moves nothing the second time.
 #[test]
 fn a_project_moved_already_moves_nothing() {
     let w = World::new(UID);
@@ -249,8 +247,8 @@ fn a_project_moved_already_moves_nothing() {
     assert_eq!(w.read(&w.marker()).trim(), HARP);
 }
 
-// A project whose id is its harp is renamed nothing: only its legacy
-// checkouts move into its entry, and its marker stays.
+/// A project whose id is its harp is not renamed; only its legacy checkouts move into its entry and
+/// its marker stays.
 #[test]
 fn a_project_named_by_its_own_id_moves_only_its_legacy_checkouts() {
     let w = World::new(HARP);
@@ -269,8 +267,7 @@ fn a_project_named_by_its_own_id_moves_only_its_legacy_checkouts() {
     assert_eq!(w.read(&w.marker()).trim(), HARP);
 }
 
-// A marker that names another id than the one moved is someone else's
-// decision: it is left as it is.
+/// A marker naming another id than the one moved is someone else's decision and is left as it is.
 #[test]
 fn a_marker_naming_another_id_is_left_alone() {
     let w = World::new(UID);
@@ -280,7 +277,7 @@ fn a_marker_naming_another_id_is_left_alone() {
     assert_eq!(w.read(&w.marker()).trim(), "someone-elses-id");
 }
 
-// A test build never moves the account's own home.
+/// A test build refuses to move the account's own home, so no test can touch the real one.
 #[test]
 fn a_test_build_refuses_the_accounts_own_home() {
     let snapshot = env();
@@ -294,8 +291,7 @@ fn a_test_build_refuses_the_accounts_own_home() {
     );
 }
 
-// Every error says its code, and the catalog has its message with exactly
-// its args.
+/// Every project-move error has a catalog message using exactly its args.
 #[test]
 fn every_move_error_has_its_message_with_exactly_its_args() {
     let catalog = super::EN_US.1;
@@ -321,8 +317,7 @@ fn every_move_error_has_its_message_with_exactly_its_args() {
     }
 }
 
-// The samples are one of each error the move raises: a sample left out is a
-// message nothing checks.
+/// The diagnostic samples are one of each move error, so no message is left unchecked.
 #[test]
 fn the_samples_are_one_of_every_move_error() {
     let mut codes: Vec<String> = super::diagnostic_samples()
@@ -342,9 +337,8 @@ fn the_samples_are_one_of_every_move_error() {
     );
 }
 
-// A split project whose checkouts are already in its entry (the layout new
-// sessions get) has no legacy checkouts: its entry is renamed all the same,
-// and the checkouts, transcripts and engine state inside it follow it.
+/// A split project whose checkouts are already in its entry (the layout new sessions get) is
+/// renamed all the same, and its checkouts, transcripts and engine state follow.
 #[test]
 fn a_split_project_with_its_checkouts_in_its_entry_moves_them_with_it() {
     let w = World::new(UID);
@@ -378,9 +372,8 @@ fn a_split_project_with_its_checkouts_in_its_entry_moves_them_with_it() {
     assert!(state.contains(&at) && !state.contains(&to), "{state}");
 }
 
-// A live session refuses a move of legacy checkouts alone too, where there
-// is no rename for taskloom to refuse: the checkouts stay where its
-// engine works.
+/// A live session refuses a move of legacy checkouts alone too, where there is no rename for
+/// taskloom to refuse, so the checkouts stay where the engine works.
 #[test]
 fn a_live_session_refuses_even_a_move_of_legacy_checkouts_alone() {
     let w = World::new(HARP);
@@ -400,9 +393,8 @@ fn a_live_session_refuses_even_a_move_of_legacy_checkouts_alone() {
     assert!(!w.exists(&w.checkout(HARP)));
 }
 
-// A project no session has locked yet has no locks directory: nothing is
-// live, and it moves. One whose locks cannot be listed is no proof that none
-// is live: the move is refused, naming the place, and nothing moves.
+/// A project with no locks directory has nothing live and moves, but one whose locks cannot be
+/// listed is no proof that none is live, so the move is refused naming the place and nothing moves.
 #[test]
 fn a_project_without_locks_moves_and_one_whose_locks_cannot_be_read_does_not() {
     let w = World::new(UID);
@@ -423,9 +415,8 @@ fn a_project_without_locks_moves_and_one_whose_locks_cannot_be_read_does_not() {
     assert!(!w.exists(&w.home.join("projects").join(HARP)));
 }
 
-// The marker follows the directory, never leads it: a project with no entry
-// under either id has moved nothing, so its marker still names its id (the
-// id its client's paths are made by), and it is not moved whole.
+/// The marker follows the directory and never leads it: a project with no entry under either id
+/// moves nothing, keeps its marker and is not counted as moved whole.
 #[test]
 fn a_project_with_no_entry_keeps_its_marker_and_is_not_moved_whole() {
     let w = World::new(UID);
@@ -438,8 +429,8 @@ fn a_project_with_no_entry_keeps_its_marker_and_is_not_moved_whole() {
     assert!(!w.mover().moved_whole(&w.split(HARP)));
 }
 
-// Moved whole: the entry under the harp, nothing under the id, no legacy
-// checkouts. Only then is the move recorded on the project's stream.
+/// A project counts as moved whole only when the entry sits under the harp, nothing is under the id
+/// and no legacy checkouts remain, which is when the move is recorded on its stream.
 #[test]
 fn a_project_is_moved_whole_only_once_nothing_is_left_under_its_id() {
     let w = World::new(UID);
@@ -454,9 +445,9 @@ fn a_project_is_moved_whole_only_once_nothing_is_left_under_its_id() {
     );
 }
 
-// A daemon's start: each project moved, each refusal said with its code and
-// left for the next start, and the moves made whole handed back to be
-// recorded on their streams; a project with nothing to move says nothing.
+/// A daemon start moves each project, says each refusal with its code and leaves it for the next
+/// start, hands back the whole moves to be recorded (again on a resend, a duplicate), and says
+/// nothing for a project with nothing to move.
 #[test]
 fn a_start_moves_every_project_and_says_each_refusal_by_its_code() {
     let w = World::new(UID);

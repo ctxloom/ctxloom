@@ -47,6 +47,9 @@ fn observed(changes: Vec<Change>) -> LibraryEvent {
     })
 }
 
+/// An observed tree prints its sequence, the head before and after, and every change with its
+/// status (deleted, renamed with its source, type-changed, added, modified) and its oid where it
+/// has one.
 #[test]
 fn an_observation_prints_its_sequence_commits_and_changes() {
     let tree = TreeName::home("brisk-copper-moth").unwrap();
@@ -86,6 +89,8 @@ fn an_observation_prints_its_sequence_commits_and_changes() {
     );
 }
 
+/// An observation with no outside cause prints empty head commits, keeps its baseline and intended
+/// flags, and prints an empty change list.
 #[test]
 fn an_observation_of_no_outside_cause_prints_empty_commits() {
     let LibraryEvent::TreeObserved(mut ours) = observed(Vec::new()) else {
@@ -103,6 +108,8 @@ fn an_observation_of_no_outside_cause_prints_empty_commits() {
     assert_eq!(row["changes"], json!([]));
 }
 
+/// An intent, its applied steps, a failure and a supersession each print their request id with the
+/// fields the reader needs, a move step as kind, from and to.
 #[test]
 fn an_intent_and_its_steps_print_their_request() {
     let intended = LibraryEvent::ChangeIntended(ChangeIntended {
@@ -176,6 +183,8 @@ fn an_intent_and_its_steps_print_their_request() {
     );
 }
 
+/// A page with no event prints no row, and an event of another domain prints only its type and
+/// sequence.
 #[test]
 fn a_page_with_no_event_is_not_printed_and_another_domains_is_its_type_alone() {
     let empty = EventPage {
@@ -198,8 +207,8 @@ fn a_page_with_no_event_is_not_printed_and_another_domains_is_its_type_alone() {
     );
 }
 
-// protos.md §1.4: a purge's step prints its kind and the slot it removes,
-// the trash path of its request (G12).
+/// A purge's step prints its kind and the trash slot it removes, the trash path of its request
+/// (protos.md section 1.4, G12).
 #[test]
 fn a_purge_s_step_prints_the_slot_it_removes() {
     let step = library_tree::Step {
@@ -217,9 +226,9 @@ fn a_purge_s_step_prints_the_slot_it_removes() {
     );
 }
 
-// Step 10c U10 and U4: a foreign writer's intent lists the other tools'
-// files it writes, by path (an intent naming none prints no list), and an
-// installed tree prints its request, step, identity, commit and tree.
+/// A foreign writer's intent lists the other tools' files it writes by path (none named prints no
+/// list), and an installed tree prints its request, step, identity, commit and tree (step 10c U10
+/// and U4).
 #[test]
 fn a_foreign_writers_files_and_an_installed_tree_print_what_they_name() {
     let intended = LibraryEvent::ChangeIntended(ChangeIntended {

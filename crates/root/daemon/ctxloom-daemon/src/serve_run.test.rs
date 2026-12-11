@@ -197,8 +197,7 @@ impl OnDaemonStack {
     }
 }
 
-// A daemon with nothing to do for its idle time, no run live, exits saying
-// it is idle.
+/// A daemon with nothing live to do for its idle time exits and logs that it is idle.
 #[test]
 fn a_daemon_with_nothing_hosted_exits_once_its_idle_time_has_passed() {
     runtime().block_on(|| async {
@@ -210,8 +209,8 @@ fn a_daemon_with_nothing_hosted_exits_once_its_idle_time_has_passed() {
     });
 }
 
-// A daemon asked to drain that hosts nothing and has no live frontend begins
-// the hand-over once and exits at once, however long its idle time is.
+/// A drained daemon that hosts nothing and has no live frontend begins the hand-over once and exits
+/// at once, however long its idle time is.
 #[test]
 fn a_drained_daemon_hosting_nothing_hands_over_and_exits_without_waiting_to_idle() {
     runtime().block_on(|| async {
@@ -249,11 +248,8 @@ fn a_drained_daemon_hosting_nothing_hands_over_and_exits_without_waiting_to_idle
     });
 }
 
-// A daemon that takes a plain stop or a drain stops being ready at once: its
-// readiness is told NOT_SERVING when the loop takes either (owner, 2026-12-04),
-// so a client waits for the next daemon instead of calling this one; frontends
-// keep the connections they have. A loop that ends by idling takes neither, so
-// it tells nothing here (the exit does, in `serve`).
+/// A plain stop or a drain turns the daemon's readiness to NOT_SERVING at once, so a client waits
+/// for the next daemon, while an idle exit tells nothing here (owner ruling 2026-12-04).
 #[test]
 fn a_daemon_that_takes_a_plain_stop_or_a_drain_tells_its_readiness_not_serving_and_idle_does_not() {
     runtime().block_on(|| async {
@@ -284,10 +280,9 @@ fn a_daemon_that_takes_a_plain_stop_or_a_drain_tells_its_readiness_not_serving_a
     });
 }
 
-// A drain asked with the default period and asked again for none (`ctxloom
-// daemon stop now`) hands over with none, and the log says the change; a
-// longer ask after it changes nothing (unsafe-pelvis). Both ends are the
-// deadline of the request: `now`, the period from the drain's start is the moment between the two asks.
+/// A drain asked with the default period and again with none (`ctxloom daemon stop now`) hands over
+/// with none and the log says the change, while a longer ask afterwards changes nothing (unsafe-
+/// pelvis).
 #[test]
 fn a_second_drain_asking_none_shortens_the_hand_over_and_the_log_says_so() {
     runtime().block_on(|| async {
@@ -332,12 +327,8 @@ impl daemon_application::OneShotHost for ParkedRuns {
     }
 }
 
-// A plain stop is accepted while the daemon hosts nothing, but a run can be
-// hosted between that check and the loop taking the stop. The loop must then
-// end what it hosts and exit, not outlive an answered stop for as long as the
-// run lives: here the run is hosted, then the plain stop (`--even-if-live`
-// not asked) is taken, and the run ends only when the loop says it is ending
-// what it hosts.
+/// A run hosted between the stop's acceptance and the loop taking it is ended by the loop, which
+/// then exits instead of outliving an answered stop for as long as the run lives.
 #[test]
 fn a_run_hosted_when_a_plain_stop_is_taken_is_ended_and_the_daemon_exits_in_time() {
     runtime().block_on(|| async {
@@ -371,8 +362,8 @@ fn a_run_hosted_when_a_plain_stop_is_taken_is_ended_and_the_daemon_exits_in_time
     });
 }
 
-// A daemon whose test is gone (its lifeline file missing) ends what it hosts
-// and exits at once, whatever its idle time.
+/// A daemon whose test is gone, its lifeline file missing, ends what it hosts and exits at once
+/// whatever its idle time.
 #[test]
 fn a_daemon_whose_lifeline_is_cut_ends_what_it_hosts_and_exits() {
     runtime().block_on(|| async {
@@ -392,8 +383,8 @@ fn a_daemon_whose_lifeline_is_cut_ends_what_it_hosts_and_exits() {
     });
 }
 
-// A daemon whose test is alive (its lifeline lock held) is not stopped by it:
-// it goes on to its idle exit.
+/// A daemon whose test is alive, its lifeline lock held, is not stopped by it and goes on to its
+/// idle exit.
 #[test]
 fn a_daemon_whose_lifeline_is_held_is_not_ended_by_it() {
     runtime().block_on(|| async {
@@ -421,8 +412,8 @@ fn a_daemon_whose_lifeline_is_held_is_not_ended_by_it() {
     });
 }
 
-// The start-up's catch-up fails with the why its test-support switch
-// (`start_up_fails`) holds while the switch is there, and runs without it.
+/// The start-up catch-up fails with the reason held in its test-support switch while the switch
+/// exists, and succeeds without it.
 #[test]
 fn a_start_up_the_switch_fails_answers_its_why_and_succeeds_without_it() {
     runtime().block_on(|| async {

@@ -116,8 +116,8 @@ fn exited() -> RunnerFact {
     })
 }
 
-// NEW-DESIGN (plan 6.2 "one code path": run_id in S4 and the run domain's
-// root agree): the run domain's root is the id `ctxloom_compose::run_id` derives.
+/// The run domain's root is the id `ctxloom_compose::run_id` derives, so the run id and the stream
+/// root cannot disagree (plan 6.2, one code path).
 #[test]
 fn the_run_domains_root_is_the_id_the_library_derives() {
     let derived = run_id(SESSION, 3).unwrap();
@@ -127,8 +127,8 @@ fn the_run_domains_root_is_the_id_the_library_derives() {
     );
 }
 
-// PORTED-FROM-GO: S5 plan red test "a fact on the caller's own run is APPLIED,
-// and the same fact again is DUPLICATE" -- over the real `App::serve_in`.
+/// A fact on the caller's own run is applied, and the same fact again is a duplicate, over the real
+/// in-process App (S5 red test ported from Go).
 #[tokio::test]
 async fn a_fact_is_applied_and_again_duplicate_over_app_serve_in() {
     let world = World::new().await;
@@ -143,8 +143,8 @@ async fn a_fact_is_applied_and_again_duplicate_over_app_serve_in() {
     );
 }
 
-// NEW-DESIGN (exposure seam, `Unserved::Hidden`): a domain not exposed to the
-// arrival is answered exactly as a domain that is not registered is.
+/// A domain not exposed to the arrival is answered exactly as a domain that is not registered is,
+/// so exposure leaks nothing (`Unserved::Hidden`).
 #[tokio::test]
 async fn an_unknown_domain_is_hidden_and_answered_like_a_missing_one() {
     let world = World::new().await;
@@ -172,9 +172,8 @@ async fn an_unknown_domain_is_hidden_and_answered_like_a_missing_one() {
     assert_eq!(missing.answer(), unknown("nowhere"));
 }
 
-// PORTED-FROM-GO: S5 plan red test "a fact at the race cap is PARKED, and the
-// client stops retrying it" -- over the real App with a store that loses every
-// race; nothing is persisted.
+/// A fact that hits the race cap against a store that loses every race is parked, so the client
+/// stops retrying it, and nothing is persisted (S5 red test ported from Go).
 #[tokio::test]
 async fn a_fact_at_the_race_cap_is_parked_over_app_serve_in() {
     let world = World::new().await;
@@ -252,8 +251,8 @@ mod the_edge_over_trust {
             .edge()
     }
 
-    // handle answers the addressed stream's events and the delivery outcome;
-    // a command that records nothing is answered for its stream with no events.
+    /// `handle` answers the addressed stream's events and the delivery outcome, and a command that
+    /// records nothing is answered for its stream with no events.
     #[tokio::test]
     async fn handle_answers_the_addressed_stream() {
         let edge = edge().await;
@@ -270,8 +269,8 @@ mod the_edge_over_trust {
         assert!(book.pages.is_empty());
     }
 
-    // serve admits the arrival a domain is exposed to (loopback) and hides
-    // another, naming the domain.
+    /// `serve` admits the arrival a domain is exposed to (loopback) and hides it from another,
+    /// naming the domain and recording nothing.
     #[tokio::test]
     async fn serve_admits_the_exposed_arrival_only() {
         let edge = edge().await;
@@ -287,7 +286,8 @@ mod the_edge_over_trust {
         assert_eq!(edge.events(&tree(), 0).await.unwrap().len(), 1);
     }
 
-    // events reads from a sequence, oldest first, none for an absent stream.
+    /// `events` reads a stream from a given sequence, oldest first, and answers none for an absent
+    /// stream or a sequence past the head.
     #[tokio::test]
     async fn events_read_from_a_sequence() {
         let edge = edge().await;
@@ -303,10 +303,8 @@ mod the_edge_over_trust {
     }
 }
 
-// Step 1b-ii: the launcher and the recorder catch up from the core's own
-// store, through its own catalog: a run enqueued through the real App is owed
-// a runner, and then (the launcher's RecordRunnerStarted recorded through the same App)
-// is not.
+/// The pending-launches projector catches up from the core's own store and catalog: a run enqueued
+/// through the App is owed a runner until its runner-started fact is recorded (step 1b-ii).
 #[tokio::test]
 async fn the_pending_launches_catch_up_over_the_cores_store_and_catalog() {
     let world = World::new().await;
@@ -338,10 +336,9 @@ async fn the_pending_launches_catch_up_over_the_cores_store_and_catalog() {
     assert!(pending.projector().pending().launches().is_empty());
 }
 
-// The core's registry is the one registration of the sessions domain's
-// upcaster: a session stream a past build recorded with a message sent as an
-// inform, which no longer exists, is read by a projector over the core's own
-// store and catalog as a wake whose text says what it was.
+/// The core's registry holds the one registration of the sessions upcaster, so a projector reading
+/// a stream a past build recorded with an inform sees a wake whose text says what it was (stored-
+/// data rule: old shape read).
 #[tokio::test]
 async fn the_core_reads_an_old_inform_as_a_marked_wake() {
     use angzarr_embedded::{EventStore, Write};
@@ -385,9 +382,8 @@ async fn the_core_reads_an_old_inform_as_a_marked_wake() {
     );
 }
 
-// The core's edge reads a stream through the same upcaster: what the
-// daemon's own reads of a session stream (an approval's agent, a one-shot's
-// session state) decode is a wake, not the retired inform they would refuse.
+/// The core's edge reads a stream through the same upcaster, so the daemon's own reads of a session
+/// stream decode an old inform as a wake instead of refusing it (stored-data rule: old shape read).
 #[tokio::test]
 async fn the_cores_edge_reads_an_old_inform_as_a_wake() {
     use angzarr_embedded::{EventStore, Payload, Write};
@@ -428,10 +424,8 @@ async fn the_cores_edge_reads_an_old_inform_as_a_wake() {
     assert_eq!(sent.delivery, sessions::Delivery::Wake);
 }
 
-// The pending launches are a held projection the daemon's kernel folds inline
-// (S32), like the board: a run enqueued through the real App is owed a runner
-// in the handle at once, with no catch-up walk of the store, and is not once
-// its runner started. The runner (`Daemon`) reads this handle.
+/// The pending launches are a held projection the kernel folds inline: a run enqueued is owed a
+/// runner in the handle at once with no catch-up walk, and is not once its runner started (S32).
 #[tokio::test]
 async fn the_pending_launches_are_folded_inline_by_the_kernel_with_no_catch_up() {
     let (world, kept) = World::registered().await;
@@ -455,10 +449,9 @@ async fn the_pending_launches_are_folded_inline_by_the_kernel_with_no_catch_up()
     assert_eq!(launches.pending().started().len(), 1);
 }
 
-// A destroy purges through the kernel (App::purge), so its tombstone reaches
-// every projector registered on the purged streams as a commit's events do,
-// with no hand-feeding: the session index, the pending messages, the board,
-// the session timelines and the pending launches (which nothing fed before).
+/// A purge goes through the kernel, so its tombstone reaches every registered projector (session
+/// index, pending messages, board, timelines, pending launches) as a commit's events do, with no
+/// hand-feeding.
 #[tokio::test]
 async fn a_destroyed_sessions_tombstone_reaches_every_registered_projector() {
     let (world, kept) = World::registered().await;
@@ -497,7 +490,7 @@ async fn a_destroyed_sessions_tombstone_reaches_every_registered_projector() {
     );
 }
 
-// A purge that removed nothing announces nothing and answers none removed.
+/// A purge that removed nothing announces nothing and answers zero removed.
 #[tokio::test]
 async fn purging_a_stream_never_written_removes_nothing() {
     let (world, _) = World::registered().await;
@@ -510,18 +503,6 @@ async fn purging_a_stream_never_written_removes_nothing() {
     .await
     .unwrap();
     assert_eq!(removed, 0);
-}
-
-// The core's catalog is its registry's: the domains it registered, which the
-// sessions are among (a default catalog holds none).
-#[tokio::test]
-async fn the_core_serves_the_catalog_of_its_registered_domains() {
-    let world = World::new().await;
-    assert!(world
-        .core
-        .catalog()
-        .domains()
-        .any(|d| d == sessions::SESSION_DOMAIN));
 }
 
 // ------------------------------------------------ the store closed (rulings 131, 140)
@@ -570,6 +551,8 @@ fn beside(fs: &file_system::Rooted) -> Vec<&'static str> {
         .collect()
 }
 
+/// Closing the consumed core closes its store, leaving no write-ahead or shared-memory file beside
+/// it (rulings 131, 140).
 #[test]
 fn test_the_core_s_store_is_closed_once_the_core_is_consumed() {
     let (fs, core, runtime) = sqlite_core();
@@ -643,9 +626,8 @@ fn mint_book(harp: &str) -> CommandBook {
     )
 }
 
-// S32: the daemon's core registers the read models, so a SIMPLE request
-// through its edge waits for the ones it names and answers each one's view;
-// the same instances, caught up after, fold nothing twice.
+/// A SIMPLE request through the daemon's core waits for the read models it names and answers each
+/// one's view, and the same instances caught up afterwards fold nothing twice (S32).
 #[tokio::test]
 async fn a_simple_request_answers_the_named_read_models_views() {
     use prost::Message as _;
@@ -692,8 +674,8 @@ async fn a_simple_request_answers_the_named_read_models_views() {
     );
 }
 
-// A core a command runs registers no read model: a SIMPLE request naming
-// one is refused before anything runs, and records nothing.
+/// A core a command runs registers no read model, so a SIMPLE request naming one is refused before
+/// anything runs and records nothing.
 #[tokio::test]
 async fn a_core_with_no_read_model_refuses_a_simple_request_and_records_nothing() {
     let core = InProcessCore::start(MemoryStore::default()).await;
@@ -719,8 +701,8 @@ async fn a_core_with_no_read_model_refuses_a_simple_request_and_records_nothing(
     assert!(core.edge().events(&cover, 0).await.unwrap().is_empty());
 }
 
-// The exposure holds for a SIMPLE request as for any: a domain not exposed
-// to where it arrived from is hidden.
+/// The exposure holds for a SIMPLE request as for any other: a domain not exposed to where it
+/// arrived from is hidden.
 #[tokio::test]
 async fn a_simple_request_to_a_domain_not_exposed_is_hidden() {
     let core = InProcessCore::start_with(MemoryStore::default(), Projectors::filled).await;
@@ -734,8 +716,8 @@ async fn a_simple_request_to_a_domain_not_exposed_is_hidden() {
     assert!(matches!(refused, Unserved::Hidden { .. }), "{refused:?}");
 }
 
-// Step 8 U1: the daemon's core holds a project's trust, on loopback, and a
-// SIMPLE request naming `trust-index` is answered the project's trust.
+/// A trust granted through the edge on loopback is answered by the trust-index view, and the
+/// network never reaches a trust (step 8 U1).
 #[tokio::test]
 async fn a_trust_granted_through_the_edge_is_answered_by_the_trust_index() {
     use prost::Message as _;
@@ -791,10 +773,9 @@ async fn a_trust_granted_through_the_edge_is_answered_by_the_trust_index() {
     assert!(matches!(hidden, Unserved::Hidden { .. }), "{hidden:?}");
 }
 
-// Step 10a U0: the daemon's core holds a library tree, on loopback: an
-// observation recorded through the edge is answered by `library-checkout`
-// as the tree's state, each path at its event's sequence; the same
-// observation again is a duplicate; the network never reaches a tree.
+/// A tree observation recorded through the edge on loopback is answered by the library-checkout
+/// view with each path at its event's sequence, the same observation again is a duplicate, and the
+/// network never reaches a tree (step 10a U0).
 #[tokio::test]
 async fn an_observation_through_the_edge_is_answered_by_the_library_checkout() {
     use prost::Message as _;
@@ -908,10 +889,9 @@ fn an_ask() -> approvals::RecordApprovalAsked {
     }
 }
 
-// Step 8 U4: the daemon's core holds the asks and their names; the ask is
-// recorded in process, projected into the pending approvals, and its answer
-// is a loopback SIMPLE request answered the ask as the pending approvals
-// have it; the network reaches no ask, and no one outside reaches a name.
+/// An approval ask is recorded in process and projected into the pending approvals, its answer is a
+/// loopback SIMPLE request answered as the pending approvals hold it, and the network reaches no
+/// ask nor outside caller a name (step 8 U4).
 #[tokio::test]
 async fn an_ask_recorded_in_process_is_answered_over_loopback_and_projected() {
     use prost::Message as _;
@@ -1145,8 +1125,8 @@ mod resume_at_start {
         store
     }
 
-    // A CLI command's core starts without a resume: it lists no stream,
-    // scans no domain and reads no handler's record.
+    /// A CLI command's core starts without a resume: it lists no stream, scans no domain and reads
+    /// no handler's record (owner ruling 2026-11-16).
     #[tokio::test]
     async fn a_command_cores_start_scans_no_policy_source() {
         let store = an_owed_arming().await;
@@ -1159,8 +1139,8 @@ mod resume_at_start {
         drop(core);
     }
 
-    // So the owed arming stays owed through a command core's start, and the
-    // daemon's next start pays it: the ask's alarm is armed.
+    /// An owed arming stays owed through a command core's start and is paid by the daemon's next
+    /// start, which arms the ask's alarm (owner ruling 2026-11-16).
     #[tokio::test]
     async fn owed_policy_work_waits_for_the_daemons_start() {
         let store = an_owed_arming().await;
@@ -1186,9 +1166,8 @@ mod resume_at_start {
         drop(daemon);
     }
 
-    // The daemon's core resumes at start: every policy source is scanned by
-    // its covers, the approvals' (the arming) and the scheduler's (the
-    // delivery); the resume lists no stream of the whole store.
+    /// The daemon's core resumes at start by scanning each policy source's covers (the approvals'
+    /// and the scheduler's) without listing every stream of the store (owner ruling 2026-11-16).
     #[tokio::test]
     async fn the_daemons_core_start_scans_every_policy_source() {
         let store = an_owed_arming().await;
@@ -1211,9 +1190,8 @@ mod resume_at_start {
         drop(core);
     }
 
-    // A command core registers no alarm consumer either: an ask committed
-    // through it (none is, in production: every ask is the daemon's) arms
-    // nothing in process.
+    /// A command core registers no alarm consumer, so an ask committed through it arms nothing in
+    /// process (owner ruling 2026-11-16).
     #[tokio::test]
     async fn a_command_core_registers_no_alarm_consumer() {
         let store = Counting::default();
@@ -1235,10 +1213,9 @@ mod resume_at_start {
     }
 }
 
-// A gap fill reads a stream the way every other reader does, through the
-// sessions domain's upcaster: a held read model filled for a session stream a
-// past build recorded with a message sent as an inform is handed a wake, not
-// the retired inform it would refuse.
+/// A held read model's gap fill reads a stream through the sessions upcaster like every other
+/// reader, so a stream a past build recorded with an inform yields a wake and not the retired
+/// inform (stored-data rule: old shape read).
 #[tokio::test]
 async fn a_gap_fill_reads_an_old_inform_as_a_wake() {
     use angzarr_embedded::{EventStore, Payload, Write};

@@ -92,6 +92,9 @@ fn quantiles(mut times: Vec<Duration>) -> (Duration, Duration, Duration) {
     (at(0.50), at(0.95), *times.last().expect("timed"))
 }
 
+/// The library scan on a 100 000-file repository whose `.ctxloom` holds 500 has a p95 under 50 ms,
+/// for a read that sees nothing new and for one that sees a hand edit (step 10a U2, plan O7); runs
+/// only under `just bench-reconcile` and skips otherwise.
 #[test]
 fn a_reconcile_on_a_large_repository_is_within_its_budget() {
     let asked = ctxloom_compose::fixtures::host_snapshot()

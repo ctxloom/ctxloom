@@ -54,9 +54,9 @@ fn near(at: SystemTime, expected: SystemTime) {
     );
 }
 
-// The seed writes beside the session what Go's fixture writes: the authored
-// files and the lock, each backdated to the end; no transcript file (ruling
-// 87a: its transcript is its events).
+/// The seed writes the authored files and the lock beside the session, each backdated to the
+/// session's end, and no transcript file since the transcript is its events (ruling 87a; landlock
+/// design 8A).
 #[test]
 fn the_seed_plants_the_sessions_files_backdated_to_its_end() {
     let world = World::new("seed-files");
@@ -77,8 +77,8 @@ fn the_seed_plants_the_sessions_files_backdated_to_its_end() {
     }
 }
 
-// A session that ran has a directory, whatever else was planted: the
-// worktrees and show commands know a session by it.
+/// A seeded session has a directory even when no files were planted, since the worktrees and show
+/// commands know a session by it.
 #[test]
 fn a_seeded_session_has_its_directory_with_no_files_planted() {
     let world = World::new("seed-dir");
@@ -91,6 +91,7 @@ fn a_seeded_session_has_its_directory_with_no_files_planted() {
     assert!(fs().metadata(&session_dir(&world)).unwrap().kind == file_system::Kind::Dir);
 }
 
+/// A session that never ended keeps its files at their write time rather than backdated.
 #[test]
 fn a_session_that_never_ended_keeps_its_files_as_they_were_written() {
     let world = World::new("seed-live");
@@ -106,6 +107,7 @@ fn a_session_that_never_ended_keeps_its_files_as_they_were_written() {
     );
 }
 
+/// Seeding a name already claimed is refused as a seed error with a detail.
 #[test]
 fn a_name_already_claimed_is_refused_as_a_seed_error() {
     let world = World::new("seed-claimed");
@@ -117,9 +119,8 @@ fn a_name_already_claimed_is_refused_as_a_seed_error() {
     }
 }
 
-// Step 10c U13's harness: a session seeded on a profile is one whose run
-// was planned on it: its loadout, as the daemon assembled the profile, is
-// recorded on it, so the index's record carries it.
+/// A session seeded on a profile records its loadout, as the daemon assembled it, so the index's
+/// record carries it (step 10c U13 harness).
 #[test]
 fn a_seed_with_a_loadout_records_it_on_the_session() {
     let world = World::new("seed-profile");
@@ -155,9 +156,8 @@ fn types(events: &serde_json::Value) -> Vec<String> {
         .collect()
 }
 
-// What the seed answers is the stable id of the session it minted, which is
-// a UUID; the session's stream holds its mint, its engine binding and the
-// prompt its fixture's transcript holds, as its hooks would deliver them.
+/// The seed answers the minted session's UUID, and the session's stream holds its mint, its engine
+/// binding and the prompt from its fixture transcript, as its hooks would deliver them.
 #[test]
 fn a_seeded_session_is_minted_bound_and_captured_on_its_stream() {
     let world = World::new("seed-events");
@@ -205,8 +205,8 @@ async fn claims_held(wiring: &ctxloom_compose::Wiring, harp: &str) -> usize {
     slice.pages.len()
 }
 
-// The seed takes the session's name first, as the real mint does: the name's
-// claim stream holds the claim, not only the session's own stream its mint.
+/// The seed claims the session's name first, as the real mint does, so the name's claim stream
+/// holds the claim.
 #[test]
 fn a_seeded_session_has_claimed_its_name() {
     let world = World::new("seed-claims");

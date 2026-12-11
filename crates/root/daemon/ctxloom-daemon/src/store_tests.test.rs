@@ -35,6 +35,8 @@ fn seed(harp: &str, transcript: bool) -> StoreVerb {
     }
 }
 
+/// `ctxloom test open-store` prints the path of the project's database under the home, and an id
+/// that would escape the home is refused.
 #[test]
 fn open_store_prints_the_path_of_the_projects_database() {
     let world = World::new("test-open-store");
@@ -48,6 +50,7 @@ fn open_store_prints_the_path_of_the_projects_database() {
     assert_eq!(ran(&world, open("../escape")).unwrap_err().0, 32);
 }
 
+/// `ctxloom test seed-session` plants a session under the given name and prints its id.
 #[test]
 fn seed_session_plants_a_session_and_prints_its_id() {
     let world = World::new("test-seed-session");
@@ -67,6 +70,7 @@ fn seed_session_plants_a_session_and_prints_its_id() {
     );
 }
 
+/// Seeding a name that is already claimed ends in a coded failure instead of succeeding silently.
 #[test]
 fn a_seed_that_cannot_plant_ends_in_a_failure() {
     let world = World::new("test-seed-fails");
@@ -78,6 +82,8 @@ fn a_seed_that_cannot_plant_ends_in_a_failure() {
     );
 }
 
+/// A seed given only a native id or only a transcript keeps that half and leaves the other empty,
+/// and the lock argument decides whether the seed is lock-free.
 #[test]
 fn a_half_named_native_binding_keeps_the_half_it_has() {
     let args = |id: Option<&str>, transcript: Option<&str>, lock: &str| SeedArgs {

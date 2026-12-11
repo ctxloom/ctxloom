@@ -87,6 +87,8 @@ fn running(context: crate::LaunchContext) -> Rig {
 
 // 1. start
 
+/// Starting asks the engine to start exactly the launch it was given, with no resume, and reports
+/// the pid the engine came up with.
 #[test]
 fn start_asks_the_engine_to_start_exactly_the_launch_and_reports_its_pid() {
     let mut rig = Rig::new(driven());
@@ -103,6 +105,8 @@ fn start_asks_the_engine_to_start_exactly_the_launch_and_reports_its_pid() {
     assert_eq!(rig.link.facts(), vec![Fact::RunnerStarted { pid: 4001 }]);
 }
 
+/// A launch the engine refuses is reported as a failed launch and the runner ends rather than
+/// carrying on without an engine.
 #[test]
 fn an_engine_that_will_not_start_is_reported_and_ends_the_runner() {
     let mut rig = Rig::new(driven());
@@ -121,6 +125,8 @@ fn an_engine_that_will_not_start_is_reported_and_ends_the_runner() {
 
 // 2. a turn
 
+/// A feed citing its cause reaches the engine once and is reported as fed, then as the turn's start
+/// and end, in that order.
 #[test]
 fn a_feed_with_a_cited_cause_feeds_the_engine_once_and_reports_the_turn() {
     let mut rig = running(driven());
@@ -151,6 +157,8 @@ fn a_feed_with_a_cited_cause_feeds_the_engine_once_and_reports_the_turn() {
 
 // 3. the same message of a cause fed twice feeds once, across a local restart too
 
+/// Feeding one message of one cause again answers "already", even after the engine crashed and
+/// restarted, so a resend never reaches the engine twice.
 #[test]
 fn the_same_message_of_a_cause_fed_twice_feeds_once_even_across_a_local_restart() {
     let mut rig = running(driven());
@@ -176,6 +184,8 @@ fn the_same_message_of_a_cause_fed_twice_feeds_once_even_across_a_local_restart(
     assert_eq!(fed, 1);
 }
 
+/// A restarted runner seeds its fed set from the outbox, so a resent feed already recorded there is
+/// "already" while a new cause is still fed.
 #[test]
 fn a_feed_resent_after_a_runner_restart_answers_already_when_the_outbox_holds_its_turn_fed() {
     let outbox = vec![Fact::TurnFed {
@@ -192,6 +202,8 @@ fn a_feed_resent_after_a_runner_restart_answers_already_when_the_outbox_holds_it
     assert_eq!(rig.engine.told(), ids(&["m2"]));
 }
 
+/// Only a fed record in the outbox marks a cause as fed; other outbox facts leave the feed free to
+/// reach the engine.
 #[test]
 fn an_outbox_fact_that_is_not_a_turn_fed_seeds_no_cause() {
     let outbox = vec![Fact::TurnStarted {
@@ -205,8 +217,8 @@ fn an_outbox_fact_that_is_not_a_turn_fed_seeds_no_cause() {
     assert_eq!(took, FED);
 }
 
-// A turn's messages come one feed each, and each the engine takes is
-// recorded fed on its own: a turn fed in part is recorded in part.
+/// A turn's messages come one feed each and each message the engine takes is recorded fed on its
+/// own, so a turn fed in part is recorded in part.
 #[test]
 fn each_message_of_a_turn_is_fed_and_recorded_fed_on_its_own() {
     let mut rig = running(driven());
@@ -233,8 +245,8 @@ fn each_message_of_a_turn_is_fed_and_recorded_fed_on_its_own() {
     );
 }
 
-// A turn fed in part before the runner restarted is resent whole; the
-// runner feeds only what its outbox does not record fed.
+/// A turn fed in part before a runner restart is resent whole, and the runner feeds only the
+/// messages its outbox does not already record as fed.
 #[test]
 fn a_resent_turn_feeds_only_the_messages_its_outbox_does_not_record_fed() {
     let outbox = vec![Fact::TurnFed {
@@ -253,9 +265,9 @@ fn a_resent_turn_feeds_only_the_messages_its_outbox_does_not_record_fed() {
     assert_eq!(rig.engine.told(), ids(&["m2"]));
 }
 
-// What the engine refuses goes back up for the daemon to send again, and
-// every later message of its turn waits behind it, refused without reaching
-// the engine, so none overtakes it. The runner retries nothing itself.
+/// What the engine refuses goes back up for the daemon to resend, and every later message of that
+/// turn is refused without reaching the engine so none overtakes it; the runner retries nothing
+/// itself.
 #[test]
 fn a_refused_message_holds_back_the_rest_of_its_turn_until_the_engine_takes_it() {
     let mut rig = running(driven());
@@ -299,9 +311,8 @@ fn a_refused_message_holds_back_the_rest_of_its_turn_until_the_engine_takes_it()
     assert_eq!(fed, [ids(&["m1"]), ids(&["m2"]), ids(&["m3"])]);
 }
 
-// A message the engine only holds behind the turn in flight is not fed: its
-// record is the engine's own turn start. One its conversation already took
-// is fed, and recorded so.
+/// A message the engine only holds behind the turn in flight is not recorded fed (the engine's own
+/// turn start records it), while one its conversation already took is.
 #[test]
 fn a_held_message_is_not_recorded_fed_and_one_already_taken_is() {
     let mut rig = running(driven());
@@ -325,6 +336,8 @@ fn a_held_message_is_not_recorded_fed_and_one_already_taken_is() {
 
 // 4. one-turn
 
+/// A one-turn engine still takes steers while its turn is open, has its input closed at the result,
+/// and is never restarted after it exits.
 #[test]
 fn a_one_turn_engine_has_its_input_closed_at_the_result_and_not_before() {
     let mut context = driven();
@@ -361,6 +374,8 @@ fn a_one_turn_engine_has_its_input_closed_at_the_result_and_not_before() {
 
 // 5. the restart policy
 
+/// A crash inside the restart budget restarts the engine with resume once the first backoff has
+/// passed, and not before.
 #[test]
 fn a_crash_inside_the_budget_restarts_with_resume_after_the_backoff() {
     let mut rig = running(driven());
@@ -386,6 +401,8 @@ fn a_crash_inside_the_budget_restarts_with_resume_after_the_backoff() {
     assert!(!rig.runner.ended());
 }
 
+/// The restart backoff doubles each time, and the crash that exhausts the budget is reported as a
+/// crash loop and ends the runner instead of restarting.
 #[test]
 fn the_backoff_doubles_and_the_budgets_last_crash_does_not_restart() {
     let mut rig = running(driven());
@@ -428,6 +445,7 @@ fn never_restarted(mut rig: Rig, exit: Exit) {
     assert_eq!(rig.link.facts().last(), Some(&Fact::RunExited { exit }));
 }
 
+/// An engine that exits after the run was closed is never restarted and the runner ends.
 #[test]
 fn an_exit_after_close_is_never_restarted() {
     let mut rig = running(driven());
@@ -436,6 +454,7 @@ fn an_exit_after_close_is_never_restarted() {
     never_restarted(rig, crashed());
 }
 
+/// An engine that exits after a stop killed it is never restarted and the runner ends.
 #[test]
 fn an_exit_after_stop_is_never_restarted() {
     let mut rig = running(driven());
@@ -444,6 +463,7 @@ fn an_exit_after_stop_is_never_restarted() {
     never_restarted(rig, crashed());
 }
 
+/// An engine that exits after being told ready-to-die is never restarted and the runner ends.
 #[test]
 fn an_exit_after_ready_to_die_is_never_restarted() {
     let mut rig = running(driven());
@@ -452,6 +472,8 @@ fn an_exit_after_ready_to_die_is_never_restarted() {
     never_restarted(rig, crashed());
 }
 
+/// A clean exit of a user-facing engine is a human quitting, so the runner ends instead of
+/// restarting it.
 #[test]
 fn a_human_quitting_a_user_facing_engine_is_not_a_crash() {
     let mut context = driven();
@@ -459,6 +481,8 @@ fn a_human_quitting_a_user_facing_engine_is_not_a_crash() {
     never_restarted(running(context), quit());
 }
 
+/// A stop that arrives while the runner waits out a restart backoff cancels the restart and ends
+/// the runner; the same stop cited again is not applicable.
 #[test]
 fn a_stop_delivered_during_the_backoff_prevents_the_restart() {
     let mut rig = running(driven());
@@ -477,6 +501,8 @@ fn a_stop_delivered_during_the_backoff_prevents_the_restart() {
 
 // 6. outage
 
+/// A severed link is silent until the notice-after delay, after which the engine is warned exactly
+/// once; everything meanwhile is held, not sent.
 #[test]
 fn an_outage_is_invisible_until_notice_after_then_warned_once() {
     let mut rig = running(driven());
@@ -494,6 +520,8 @@ fn an_outage_is_invisible_until_notice_after_then_warned_once() {
     );
 }
 
+/// Ready-to-die during the grace closes the engine and ends the runner, and its facts are held
+/// until the link is restored.
 #[test]
 fn ready_to_die_in_the_grace_closes_the_engine_and_holds_the_fact() {
     let mut rig = running(driven());
@@ -517,6 +545,8 @@ fn ready_to_die_in_the_grace_closes_the_engine_and_holds_the_fact() {
     );
 }
 
+/// When the grace period ends with no ready-to-die the engine is killed, the exit is not restarted,
+/// and the kill and exit are held for the restored link.
 #[test]
 fn the_grace_ending_without_ready_to_die_kills_the_engine() {
     let mut rig = running(driven());
@@ -549,6 +579,8 @@ fn the_grace_ending_without_ready_to_die_kills_the_engine() {
     );
 }
 
+/// A crash after the grace warning is not restarted, but the runner stays up until the grace ends
+/// since the daemon may still return.
 #[test]
 fn a_crash_after_the_warning_is_not_restarted() {
     let mut rig = running(driven());
@@ -571,6 +603,8 @@ fn a_crash_after_the_warning_is_not_restarted() {
     );
 }
 
+/// A crash during an outage but before the warning follows the normal restart policy, and its
+/// report is held rather than sent.
 #[test]
 fn a_crash_before_the_warning_restarts_by_policy_and_holds_the_report() {
     let mut rig = running(driven());
@@ -589,6 +623,8 @@ fn a_crash_before_the_warning_restarts_by_policy_and_holds_the_report() {
 
 // 7. link restored inside the grace
 
+/// A link restored inside the grace flushes the held facts in order, tells the engine the warning
+/// is withdrawn, and cancels the kill.
 #[test]
 fn a_link_restored_inside_the_grace_flushes_in_order_and_withdraws_the_warning() {
     let mut rig = running(driven());
@@ -624,6 +660,7 @@ fn a_link_restored_inside_the_grace_flushes_in_order_and_withdraws_the_warning()
     assert!(!rig.engine.did().contains(&Did::Kill), "the grace is over");
 }
 
+/// A restart the grace had declined is made once the link is restored, and the restart is reported.
 #[test]
 fn a_restart_the_grace_declined_is_made_when_the_link_is_restored() {
     let mut rig = running(driven());
@@ -648,6 +685,8 @@ fn a_restart_the_grace_declined_is_made_when_the_link_is_restored() {
 
 // 7b. each operand of the runner's guards decides alone
 
+/// A feed before the engine has started answers "no engine" and neither tells the engine nor
+/// records anything.
 #[test]
 fn a_feed_to_an_engine_not_yet_started_is_refused_and_tells_nothing() {
     let mut rig = Rig::new(driven());
@@ -659,6 +698,7 @@ fn a_feed_to_an_engine_not_yet_started_is_refused_and_tells_nothing() {
     assert!(rig.link.facts().is_empty());
 }
 
+/// A feed after a close answers "no engine" and reaches the engine no more.
 #[test]
 fn a_feed_to_an_engine_being_closed_is_refused_and_tells_nothing() {
     let mut rig = running(driven());
@@ -670,6 +710,7 @@ fn a_feed_to_an_engine_being_closed_is_refused_and_tells_nothing() {
     assert!(rig.engine.told().is_empty());
 }
 
+/// Ready-to-die before the engine starts neither touches the engine nor records a fact.
 #[test]
 fn ready_to_die_before_the_engine_starts_does_nothing() {
     let mut rig = Rig::new(driven());
@@ -680,6 +721,8 @@ fn ready_to_die_before_the_engine_starts_does_nothing() {
     assert!(rig.link.facts().is_empty());
 }
 
+/// Ready-to-die after a close does not end the engine a second time and records no ready-to-die
+/// fact.
 #[test]
 fn ready_to_die_after_a_close_ends_the_engine_only_once() {
     let mut rig = running(driven());
@@ -692,6 +735,7 @@ fn ready_to_die_after_a_close_ends_the_engine_only_once() {
     assert!(!rig.link.facts().contains(&Fact::ReadyToDie));
 }
 
+/// The same close cited twice ends the engine once; the second is not applicable.
 #[test]
 fn the_same_close_cited_twice_ends_the_engine_once() {
     let mut rig = running(driven());
@@ -704,6 +748,7 @@ fn the_same_close_cited_twice_ends_the_engine_once() {
     assert_eq!(ends.count(), 1);
 }
 
+/// A new stop after the engine has already ended is not applicable and kills nothing.
 #[test]
 fn a_new_stop_after_the_engine_has_ended_is_not_applicable_and_kills_nothing() {
     let mut context = driven();
@@ -718,6 +763,7 @@ fn a_new_stop_after_the_engine_has_ended_is_not_applicable_and_kills_nothing() {
     assert!(!rig.engine.did().contains(&Did::Kill));
 }
 
+/// Restoring the link before the notice was given does not tell the engine of a withdrawn warning.
 #[test]
 fn a_restored_link_does_not_withdraw_a_warning_never_given() {
     let mut rig = running(driven());
@@ -729,6 +775,7 @@ fn a_restored_link_does_not_withdraw_a_warning_never_given() {
     assert!(rig.engine.told().is_empty());
 }
 
+/// An engine told to die is not sent a withdrawal when the link is restored.
 #[test]
 fn a_restored_link_does_not_withdraw_a_warning_from_an_engine_told_to_die() {
     let mut rig = running(driven());
@@ -741,6 +788,7 @@ fn a_restored_link_does_not_withdraw_a_warning_from_an_engine_told_to_die() {
     assert_eq!(rig.engine.told(), ids(&["grace-warning:1"]));
 }
 
+/// A crashed engine is not sent a withdrawal when the link is restored.
 #[test]
 fn a_restored_link_does_not_withdraw_a_warning_from_an_engine_that_crashed() {
     let mut rig = running(driven());
@@ -753,6 +801,7 @@ fn a_restored_link_does_not_withdraw_a_warning_from_an_engine_that_crashed() {
     assert_eq!(rig.engine.told(), ids(&["grace-warning:1"]));
 }
 
+/// The grace notice is not given to an engine that is being closed and no warning fact is recorded.
 #[test]
 fn the_notice_is_not_given_to_an_engine_being_closed() {
     let mut rig = running(driven());
@@ -766,6 +815,7 @@ fn the_notice_is_not_given_to_an_engine_being_closed() {
     assert!(!rig.link.facts().contains(&Fact::GraceWarned));
 }
 
+/// The grace notice is not given to an engine waiting out its restart backoff.
 #[test]
 fn the_notice_is_not_given_to_an_engine_waiting_out_its_backoff() {
     let mut context = driven();
@@ -781,6 +831,8 @@ fn the_notice_is_not_given_to_an_engine_waiting_out_its_backoff() {
     assert_eq!(rig.engine.starts().len(), 1, "still waiting");
 }
 
+/// The end of the grace does not kill an engine that was already told to die, and no kill is
+/// recorded.
 #[test]
 fn the_grace_ending_does_not_kill_an_engine_already_told_to_die() {
     let mut rig = running(driven());
@@ -813,6 +865,8 @@ fn restarted_after(face: Face, exit: Exit, turn_open: bool) -> bool {
     rig.engine.starts().len() == 2
 }
 
+/// Only a clean exit of a user-facing engine with no turn open counts as a human quitting; a driven
+/// face, an open turn, a non-zero code or a signal all restart.
 #[test]
 fn only_a_clean_exit_of_a_user_facing_engine_with_no_turn_open_is_a_human_quitting() {
     let signalled = Exit {
@@ -840,6 +894,8 @@ fn only_a_clean_exit_of_a_user_facing_engine_with_no_turn_open_is_a_human_quitti
 
 // 8. the grant filter
 
+/// A tool outside the grant is left out of the listing and refused when called with a not-granted
+/// error, while granted tools list and pass.
 #[test]
 fn a_tool_outside_the_grant_is_not_listed_and_refused_on_call() {
     let mut context = driven();
@@ -860,6 +916,7 @@ fn a_tool_outside_the_grant_is_not_listed_and_refused_on_call() {
     assert_eq!(filter.call("message_send"), Ok(()));
 }
 
+/// A denied native tool is blocked at its pre-tool-use hook and any other is allowed.
 #[test]
 fn a_denied_native_tool_is_blocked_at_its_pre_tool_use() {
     let mut context = driven();
@@ -878,6 +935,7 @@ fn a_denied_native_tool_is_blocked_at_its_pre_tool_use() {
     );
 }
 
+/// With no grant given, every tool is listed and allowed.
 #[test]
 fn the_default_grant_lists_and_allows_everything() {
     let rig = Rig::new(driven());
@@ -888,8 +946,8 @@ fn the_default_grant_lists_and_allows_everything() {
     assert_eq!(filter.pre_tool_use("Agent"), NativeTool::Allowed);
 }
 
-// The control stream's interrupting stop: it cuts the turn in flight once
-// for its cause, and the engine lives.
+/// The control stream's interrupting stop cuts the turn in flight once per cause and leaves the
+/// engine alive.
 #[test]
 fn an_interrupt_cuts_the_turn_in_flight_once_for_its_cause() {
     let mut rig = running(driven());
@@ -909,6 +967,7 @@ fn an_interrupt_cuts_the_turn_in_flight_once_for_its_cause() {
     assert!(!rig.engine.did().contains(&Did::Kill));
 }
 
+/// An interrupt with no turn in flight is not applicable and does not reach the engine.
 #[test]
 fn an_interrupt_with_no_turn_in_flight_is_not_applicable() {
     let mut rig = running(driven());
@@ -917,8 +976,8 @@ fn an_interrupt_with_no_turn_in_flight_is_not_applicable() {
     assert!(!rig.engine.did().contains(&Did::Interrupt));
 }
 
-// A clear is recorded handed, then handed to the engine; the same cause
-// again hands nothing and records nothing.
+/// A clear is recorded as handed and then handed to the engine; the same cause again hands and
+/// records nothing.
 #[test]
 fn a_clear_is_recorded_handed_and_handed_once_for_its_cause() {
     let mut rig = running(driven());
@@ -945,8 +1004,8 @@ fn a_clear_is_recorded_handed_and_handed_once_for_its_cause() {
     assert_eq!(clears, vec![Did::Clear("clear-1".to_string())]);
 }
 
-// A clear for an engine not started yet hands nothing: there is no
-// conversation to clear.
+/// A clear before the engine has started is not applicable, since there is no conversation to
+/// clear.
 #[test]
 fn a_clear_before_the_engine_runs_is_not_applicable() {
     let mut rig = crate::fakes::Rig::new(driven());

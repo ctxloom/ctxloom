@@ -5,6 +5,8 @@ use setup_application::{EngineOutcome, MaterializeResult, NotCarried, UninstallR
 use super::notice_of;
 use surface_api::wire::{materialized, uninstalled};
 
+/// A materialize report is turned into the API message field for field, and each failure also
+/// appears among its errors.
 #[test]
 fn a_materialize_report_is_said_field_for_field_its_failures_in_its_errors_too() {
     let result = MaterializeResult {
@@ -60,6 +62,7 @@ fn a_materialize_report_is_said_field_for_field_its_failures_in_its_errors_too()
     assert_eq!(said.errors, ["earlier".to_string(), failure.text.clone()]);
 }
 
+/// An uninstall report is turned into the API message field for field.
 #[test]
 fn an_uninstall_report_is_said_field_for_field() {
     let said = uninstalled(&UninstallReport {

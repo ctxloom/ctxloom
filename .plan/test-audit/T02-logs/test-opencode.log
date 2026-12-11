@@ -1,0 +1,2 @@
+ok   test-pkg (engine-opencode) 649.8s
+nice -n 10 just test-pkg engine-opencode  164.67s user 19.09s system 28% cpu 10:50.74 total

@@ -38,6 +38,8 @@ fn requester_of(command: &SessionCommand) -> Option<SessionRef> {
     }
 }
 
+/// The requester stamped for a credential is the identity's own session in the project the listener
+/// serves.
 #[test]
 fn the_requester_is_the_identitys_session_in_the_listeners_project() {
     assert_eq!(
@@ -49,7 +51,8 @@ fn the_requester_is_the_identitys_session_in_the_listeners_project() {
     );
 }
 
-// S-f: whatever requester a payload names, the credential's is stamped.
+/// Whatever requester a payload names (forged or absent), every owner-guarded session command
+/// leaves stamped with the credential's requester.
 #[test]
 fn every_guarded_command_is_stamped_with_the_credentials_requester() {
     let me = who().requester("calm-otter");
@@ -106,6 +109,7 @@ fn every_guarded_command_is_stamped_with_the_credentials_requester() {
     }
 }
 
+/// A command that carries no requester passes through stamping untouched.
 #[test]
 fn a_command_the_owner_rule_does_not_guard_is_unchanged() {
     let keep: SessionCommand = SetKept { kept: true }.into();

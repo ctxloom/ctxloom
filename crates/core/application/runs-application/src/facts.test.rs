@@ -49,9 +49,8 @@ fn bound(native_id: &str) -> RunnerFact {
     })
 }
 
-// NEW-DESIGN (D28 S-b): a turn of the session's messages is keyed by them,
-// `turn:<run>:<first message id>:<phase>`, so the delivery's redelivery and
-// the driver's are DUPLICATE whatever number the turn carries.
+/// A turn of session messages is keyed by its first message id and phase whatever turn number it
+/// carries, so redelivery and the driver's copy are DUPLICATE.
 #[test]
 fn a_turn_of_messages_is_identified_by_its_first_message() {
     let who = identity();
@@ -81,8 +80,8 @@ fn a_turn_of_messages_is_identified_by_its_first_message() {
     assert_eq!(failed.external_id(&who), format!("turn:{RUN}:m1:failed"));
 }
 
-// NEW-DESIGN (plan 4.3 table): the external_id is derived from the fact's
-// cause, never from a counter, so a retry after any crash rebuilds the same id.
+/// A turn fact's external id is derived from the run, turn and phase, never a counter, so a retry
+/// after any crash rebuilds the same id.
 #[test]
 fn turn_facts_are_identified_by_run_and_turn() {
     let who = identity();
@@ -110,8 +109,8 @@ fn turn_facts_are_identified_by_run_and_turn() {
     assert_eq!(failed.external_id(&who), format!("turn:{RUN}:4:failed"));
 }
 
-// NEW-DESIGN (plan 4.3: `exit:<run>`, one terminal; `attach` is this plan's
-// addition, review question 9).
+/// A run's exit is keyed by the run alone (one terminal) and a runner attach by the run and runner
+/// id.
 #[test]
 fn the_exit_and_the_attach_are_identified_by_the_run() {
     let who = identity();
@@ -123,8 +122,7 @@ fn the_exit_and_the_attach_are_identified_by_the_run() {
     assert_eq!(attached.external_id(&who), format!("attach:{RUN}:r1"));
 }
 
-// Owner ruling 2026-11-08: the launcher's start of a runner is keyed by the
-// run alone, `started:<run>`, and is on the run's stream.
+/// The launcher's start of a runner is keyed by the run alone and addressed to the run's stream.
 #[test]
 fn the_runner_start_is_identified_by_the_run() {
     let who = identity();
@@ -137,11 +135,8 @@ fn the_runner_start_is_identified_by_the_run() {
     assert_eq!(started.cover(&who), who.run_cover());
 }
 
-// NEW-DESIGN, owner ruling 2026-11-04 (S5 review item 8; plan 4.3 table
-// `bind:<session>:<native_id>`): the engine session bind is an AgentFact on the
-// caller's own session. The hook-cli `session-bind` hook reaches it through
-// the sessions use case, whose book is `sessions::bind_book` (hook-cli's own
-// code needs no change; its tests stay as they are).
+/// An engine session bind is keyed by session and native id and lands on the caller's own session
+/// stream, not the run's.
 #[test]
 fn the_engine_session_bind_is_identified_by_session_and_native_id() {
     let who = identity();
@@ -157,10 +152,8 @@ fn the_engine_session_bind_is_identified_by_session_and_native_id() {
     assert_eq!(bound.cover(&who), who.session_cover());
 }
 
-// NEW-DESIGN, owner ruling 2026-11-04 (item 16): a claim's external id is
-// derived by the RUNNER side from the run and turn (and, for a progress report,
-// the ordinal it stamps), never from a counter the model supplies, and it
-// addresses the caller's own run.
+/// A model's claim gets its external id from the run, turn and stamped ordinal, never a counter the
+/// model supplies, and addresses its own run.
 #[test]
 fn claims_are_identified_by_run_and_turn() {
     let who = identity();
@@ -180,9 +173,8 @@ fn claims_are_identified_by_run_and_turn() {
     assert_eq!(done.cover(&who), who.run_cover());
 }
 
-// NEW-DESIGN (plan 4.2 narrowness 3): a fact may address only the caller's own
-// run, or its own session: the stream is chosen by the
-// variant and the identity, never by the payload.
+/// The stream a fact lands on is chosen by its variant and the caller's identity, never by the
+/// payload, so it is always the caller's own run or session.
 #[test]
 fn a_fact_addresses_only_the_callers_own_run_or_session() {
     let who = identity();
@@ -205,8 +197,7 @@ fn a_fact_addresses_only_the_callers_own_run_or_session() {
     assert_eq!(bound("n").cover(&who), who.session_cover());
 }
 
-// NEW-DESIGN (plan 4.2 narrowness 1 and 4): the book is a Fact body, with its
-// origin, and never a Command body.
+/// Every fact is sent as a Fact body carrying its origin external id, never as a Command body.
 #[test]
 fn a_fact_is_sent_as_a_fact_body_with_its_external_id() {
     use angzarr_embedded::v1::command_page::Body;
@@ -230,9 +221,8 @@ fn a_fact_is_sent_as_a_fact_body_with_its_external_id() {
     }
 }
 
-// PORTED-FROM-GO: S5 plan red test "a fact on the caller's own run is APPLIED,
-// and the same fact again is DUPLICATE" (Go: facts are journaled once by id,
-// internal/core/coord/facts.go).
+/// Recording a fact on the caller's own run applies it once; the same fact again answers DUPLICATE
+/// and appends nothing.
 #[tokio::test]
 async fn a_fact_on_the_callers_own_run_is_applied_and_again_is_duplicate() {
     let world = World::new().await;
@@ -244,8 +234,7 @@ async fn a_fact_on_the_callers_own_run_is_applied_and_again_is_duplicate() {
     assert_eq!(world.edge.pages(&who.run_cover()).await.len(), before);
 }
 
-// NEW-DESIGN: a session fact (the bind) lands on the caller's session stream,
-// not its run's.
+/// A session-scoped fact adds one page to the caller's session stream and none to its run stream.
 #[tokio::test]
 async fn a_session_fact_lands_on_the_callers_session_and_not_its_run() {
     let world = World::new().await;
@@ -261,10 +250,8 @@ async fn a_session_fact_lands_on_the_callers_session_and_not_its_run() {
     assert_eq!(world.edge.pages(&who.run_cover()).await.len(), run_before);
 }
 
-// PORTED-FROM-GO: S5 plan red test "a fact at the race cap is PARKED, and the
-// client stops retrying it" (spec DeliveryOutcome PARKED; plan 4.3 "At the
-// cap (D13)"): the fact loses every race, the answer is Parked, nothing is
-// persisted, and the port asked the kernel exactly once.
+/// A fact that loses every write race is answered Parked after exactly one kernel call and persists
+/// nothing, so the client stops retrying it.
 #[tokio::test]
 async fn a_fact_at_the_race_cap_is_parked_and_asked_once() {
     let world = World::new().await;
@@ -281,15 +268,8 @@ async fn a_fact_at_the_race_cap_is_parked_and_asked_once() {
     assert_eq!(world.edge.pages(&who.run_cover()).await.len(), before);
 }
 
-// NEW-DESIGN, owner ruling 2026-11-04 (S5 review Q5, keep + re-pin to
-// angzarr-embedded ffc58aa, which contains 7873207: "a fact answered with a
-// rejection is dead-lettered"). The kernel, not this crate, dead-letters a fact
-// it cannot take: the answer is `Parked`, nothing is persisted on the stream,
-// and the kernel's own letter about the run's stream is readable from the
-// store (`DeadLetterStore`). A markup `#[handles_fact]` cannot return a
-// rejection, so the case is provoked the way it can happen, a write that loses
-// every race; the kernel treats a bare handler's rejection the same way.
-// Replaces the earlier test that expected `Err(Refused)` and a `DeadLetters` port.
+/// A fact the kernel dead-letters is answered Parked, leaves nothing on the stream, and its dead
+/// letter for the run's stream is readable from the store.
 #[tokio::test]
 async fn a_fact_the_kernel_dead_letters_is_parked_and_its_letter_is_in_the_store() {
     let world = World::new().await;
@@ -306,9 +286,8 @@ async fn a_fact_the_kernel_dead_letters_is_parked_and_its_letter_is_in_the_store
     assert_eq!(letters[0].stream, who.run_cover());
 }
 
-// NEW-DESIGN, owner ruling 2026-11-04 (item 16): claims are facts the model
-// makes, applied once and then DUPLICATE, on the run's stream. They are
-// advisory: the run does not end.
+/// Model claims (summary and final) are applied once then DUPLICATE on the run's stream, and are
+/// advisory: the run does not end.
 #[tokio::test]
 async fn a_claim_is_recorded_and_ends_nothing() {
     let world = World::new().await;
@@ -343,10 +322,8 @@ async fn a_claim_is_recorded_and_ends_nothing() {
     assert!(!ended, "the run is still live");
 }
 
-// NEW-DESIGN, owner ruling 2026-11-04 (item 16, totality): every AgentFact
-// applies in every state of the run and its session, and is never refused,
-// errored or parked: live, a turn in flight, a stop ordered, ended. A fact
-// that has nothing to do records nothing.
+/// Every agent fact is applied or DUPLICATE in every run state (live, turn in flight, stop
+/// requested, ended), never refused or parked.
 #[tokio::test]
 async fn every_agent_fact_applies_in_every_state() {
     use crate::fakes::command_book;
@@ -403,9 +380,8 @@ async fn every_agent_fact_applies_in_every_state() {
     }
 }
 
-// NEW-DESIGN: the answer maps the spec's two delivery outcomes and no others;
-// a fact the kernel dead-letters is not an outcome but a failure
-// (`ANGZARR_REASON_FACT_DEAD_LETTERED`), which `record` answers `Parked`.
+/// The recorded answer maps the spec's Applied and Duplicate delivery outcomes and nothing else; an
+/// unspecified outcome maps to none.
 #[test]
 fn recorded_is_the_specs_delivery_outcome() {
     let answered = |delivery| Answered {
@@ -423,10 +399,8 @@ fn recorded_is_the_specs_delivery_outcome() {
     assert_eq!(Recorded::of(&answered(DeliveryOutcome::Unspecified)), None);
 }
 
-// Step 1b-ii: the launcher is the core's own, not the agent's runner, so the
-// launch that never started is a fact of its own kind: recorded on the run it
-// was for through the unexposed path, keyed by the run (once), and it ends the
-// run with the cause the aggregate gives a failed launch.
+/// A launch that never started is recorded once on its run and ends it with the launch-failed cause
+/// and detail; a redelivery is DUPLICATE.
 #[tokio::test]
 async fn a_launch_that_never_started_ends_the_run_once() {
     use angzarr_embedded::Payload;
@@ -461,8 +435,8 @@ async fn a_launch_that_never_started_ends_the_run_once() {
     assert_eq!(world.edge.pages(&who.run_cover()).await.len(), pages.len());
 }
 
-// U5: a frontend reports a launch it never started with the same book the
-// core's own launcher records it with, so the two are one fact.
+/// A frontend's launch-failed book is the same keyed fact the core records, so reporting it twice
+/// collapses into one.
 #[tokio::test]
 async fn a_launch_failed_book_is_the_one_the_core_records() {
     use angzarr_embedded::v1::command_page::Body;
@@ -486,8 +460,7 @@ async fn a_launch_failed_book_is_the_one_the_core_records() {
     );
 }
 
-// Hook capture: the runner's observation lands on its own session's stream,
-// once; the model's credential cannot record one and nothing is sent.
+/// A runner's hook observation lands once on its own session's stream and a resend is DUPLICATE.
 #[tokio::test]
 async fn an_observation_lands_on_the_sessions_stream_once_and_only_for_the_runner() {
     let world = World::new().await;
@@ -519,8 +492,8 @@ async fn an_observation_lands_on_the_sessions_stream_once_and_only_for_the_runne
     );
 }
 
-// Rule 6 (owner 2026-12-05): the daemon's record that a turn was fed is a fact
-// on the run's stream, keyed by the range it covers.
+/// The record that a turn was fed is a fact on the run's stream keyed by the turn and the range of
+/// messages it covers.
 #[test]
 fn a_turn_fed_is_a_fact_on_the_runs_stream_keyed_by_its_range() {
     use angzarr_embedded::v1::command_page;
@@ -541,8 +514,8 @@ fn a_turn_fed_is_a_fact_on_the_runs_stream_keyed_by_its_range() {
     assert!(fact.payload.unwrap().type_url.ends_with("RecordTurnFed"));
 }
 
-// A runner's record that a message was fed is the daemon's own book, through
-// the unexposed path: recorded once, and a resend of it is the same fact.
+/// The daemon's own turn-fed record is applied once and a resend is the same fact, appending
+/// nothing.
 #[tokio::test]
 async fn a_turn_fed_is_recorded_once_through_the_unexposed_path() {
     let world = World::new().await;
@@ -558,8 +531,8 @@ async fn a_turn_fed_is_recorded_once_through_the_unexposed_path() {
     );
 }
 
-// A credential's record is one fact on the run's stream, keyed by its kind: a
-// second issue of a kind is the same key.
+/// A credential's record is one fact on the run's stream keyed by run and kind, so a second issue
+/// of a kind reuses the key.
 #[test]
 fn a_credential_is_recorded_as_a_fact_keyed_by_run_and_kind() {
     use angzarr_embedded::v1::command_page::Body;

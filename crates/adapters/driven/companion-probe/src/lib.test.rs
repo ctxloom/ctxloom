@@ -62,6 +62,8 @@ fn script(body: &str) -> (Rooted, ProbeSite) {
 
 const X: &str = "ctxloom-companion-x";
 
+/// A companion program that prints a loadout on stdout is reported as loaded with exactly
+/// that text.
 #[test]
 fn test_a_program_that_prints_a_loadout_is_loaded() {
     if !runs_scripts() {
@@ -74,6 +76,8 @@ fn test_a_program_that_prints_a_loadout_is_loaded() {
     );
 }
 
+/// The probe invokes the companion as `loadout --format yaml`, the contract a companion
+/// implements.
 #[test]
 fn test_the_probe_is_loadout_format_yaml() {
     if !runs_scripts() {
@@ -87,8 +91,8 @@ fn test_the_probe_is_loadout_format_yaml() {
     );
 }
 
-// OD-10: a companion is found by name on the site's PATH, every time; a
-// program of the same name earlier on that PATH is the one that runs.
+/// A companion is found by name on the site's own PATH, and when two programs share the name
+/// the earlier PATH entry is the one that runs.
 #[test]
 fn test_the_program_is_found_on_the_sites_path_and_the_earlier_one_runs() {
     if !runs_scripts() {
@@ -120,7 +124,8 @@ fn test_the_program_is_found_on_the_sites_path_and_the_earlier_one_runs() {
     );
 }
 
-// OD-10: a registration names a program, never a path.
+/// A registration names a program, never a path: a path (or empty name) is not found and
+/// reads as absent.
 #[test]
 fn test_a_path_is_no_program_name_and_is_not_found() {
     if !runs_scripts() {
@@ -134,6 +139,7 @@ fn test_a_path_is_no_program_name_and_is_not_found() {
     assert_eq!(probe().find("", &site), None);
 }
 
+/// A program missing from the site's PATH is reported absent without anything being run.
 #[test]
 fn test_a_program_not_on_the_sites_path_is_absent_and_never_run() {
     let site = ProbeSite {
@@ -144,6 +150,8 @@ fn test_a_program_not_on_the_sites_path_is_absent_and_never_run() {
     assert_eq!(probe().loadout(X, &site), CompanionLoadout::Absent);
 }
 
+/// A program that exits cleanly with no output is Silent, but a lone blank line counts as
+/// output.
 #[test]
 fn test_a_program_that_prints_nothing_is_silent() {
     if !runs_scripts() {
@@ -159,6 +167,7 @@ fn test_a_program_that_prints_nothing_is_silent() {
     );
 }
 
+/// A program that exits non-zero offers no loadout, and the detail carries its exit status.
 #[test]
 fn test_a_program_that_exits_with_a_status_offers_no_loadout() {
     if !runs_scripts() {
@@ -171,6 +180,8 @@ fn test_a_program_that_exits_with_a_status_offers_no_loadout() {
     assert!(detail.contains("exit status: 3"), "{detail}");
 }
 
+/// A program that outlasts the time limit is killed and reported as a failed probe, so a hung
+/// companion cannot stall startup.
 #[test]
 fn test_a_program_that_takes_too_long_is_killed_at_the_limit() {
     if !runs_scripts() {
@@ -191,6 +202,8 @@ fn test_a_program_that_takes_too_long_is_killed_at_the_limit() {
     drop(dir);
 }
 
+/// A program that prints megabytes is drained as it writes, so a full pipe cannot deadlock
+/// the probe.
 #[test]
 fn test_a_program_with_a_great_deal_to_say_does_not_hang_the_probe() {
     if !runs_scripts() {
@@ -203,6 +216,8 @@ fn test_a_program_with_a_great_deal_to_say_does_not_hang_the_probe() {
     ));
 }
 
+/// When a program is killed at the limit, helpers it started die with it, so no orphan
+/// outlives the probe.
 #[test]
 fn test_a_helper_the_program_started_is_killed_with_it() {
     if !runs_scripts() {
@@ -273,6 +288,8 @@ impl Drop for Release<'_> {
     }
 }
 
+/// A helper that keeps the program's pipes open after the program exits does not delay the
+/// probe past the drain grace, and is left running rather than killed.
 #[test]
 fn test_a_helper_that_outlives_the_program_does_not_hold_the_probe() {
     if !runs_scripts() {
@@ -296,8 +313,8 @@ fn test_a_helper_that_outlives_the_program_does_not_hold_the_probe() {
     assert!(gone_soon(pid.trim()), "the helper {pid} outlived the test");
 }
 
-// D1: the program runs in exactly the site's environment, given with the
-// call: nothing of the probe's own or the test process's.
+/// The program sees only the environment the site supplies, not the probing process's, and
+/// each call gets its own.
 #[test]
 fn test_the_program_runs_in_exactly_the_sites_environment() {
     if !runs_scripts() {
@@ -317,8 +334,8 @@ fn test_the_program_runs_in_exactly_the_sites_environment() {
     );
 }
 
-// D1 and the verified gap: the program runs in the site's directory, the
-// caller's project root, not the probing process's.
+/// The program runs in the site's directory (the caller's project root), not the probing
+/// process's.
 #[test]
 fn test_the_program_runs_in_the_sites_directory() {
     if !runs_scripts() {
@@ -335,8 +352,8 @@ fn test_the_program_runs_in_the_sites_directory() {
     );
 }
 
-// A file of the program's name that is not executable is no program: the
-// search passes over it (a candidate must be a file AND executable).
+/// A non-executable file with the program's name is skipped by the PATH search, so the
+/// program reads as absent.
 #[test]
 fn test_a_file_of_the_name_that_is_not_executable_is_not_found() {
     if os::host().flavor() != os::Flavor::Unix {

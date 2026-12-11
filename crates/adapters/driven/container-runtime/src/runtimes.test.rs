@@ -58,8 +58,7 @@ pub(crate) fn runtimes(fs: &Arc<Rooted>, dirs: &[&Path]) -> HostRuntimes {
     )
 }
 
-// j002200/container.feature "no container runtime is installed": a PATH with
-// neither binary has no runtime.
+/// A PATH holding neither docker nor podman, or no PATH at all, lists no installed runtime.
 #[test]
 fn no_runtime_on_the_path_means_none_installed() {
     let (fs, empty) = machine();
@@ -67,6 +66,7 @@ fn no_runtime_on_the_path_means_none_installed() {
     assert!(runtimes(&fs, &[]).installed().is_empty());
 }
 
+/// A runtime counts as reachable only when its `info` command exits zero.
 #[test]
 fn an_installed_runtime_is_reachable_when_info_answers() {
     if !runs_scripts() {
@@ -83,6 +83,8 @@ fn an_installed_runtime_is_reachable_when_info_answers() {
     );
 }
 
+/// A runtime binary whose `info` fails is still listed, but as unreachable, so doctor can say
+/// the daemon is down.
 #[test]
 fn an_installed_runtime_whose_daemon_is_down_is_listed_unreachable() {
     if !runs_scripts() {
@@ -99,7 +101,8 @@ fn an_installed_runtime_whose_daemon_is_down_is_listed_unreachable() {
     );
 }
 
-// A runtime that never answers is bounded, not waited on.
+/// A runtime that hangs on `info` is killed at the time bound and reported unreachable
+/// instead of stalling the caller.
 #[test]
 fn a_runtime_that_never_answers_is_unreachable_within_the_bound() {
     if !runs_scripts() {
@@ -120,7 +123,7 @@ fn a_runtime_that_never_answers_is_unreachable_within_the_bound() {
     assert!(!found[0].reachable);
 }
 
-// docker is preferred over podman (Go: runtimeCandidates order).
+/// When both runtimes are installed they are listed docker first, then podman.
 #[test]
 fn docker_comes_before_podman() {
     if !runs_scripts() {
@@ -137,16 +140,16 @@ fn docker_comes_before_podman() {
     assert_eq!(names, vec!["docker", "podman"]);
 }
 
-// The names the port says are the names it probes, in the order it prefers.
+/// The port's list of known runtime names is docker then podman, the names the host probes in
+/// preference order.
 #[test]
 fn the_known_names_are_the_probed_ones_in_preference_order() {
     let (fs, bin) = machine();
     assert_eq!(runtimes(&fs, &[&bin]).known(), vec!["docker", "podman"]);
 }
 
-// A runtime is found by the file name the host runs a command by (`docker`;
-// `docker.exe` on Windows, where an extensionless `docker` is no program),
-// whether or not it answers.
+/// A runtime is found by the file name the host runs a command by (`docker.exe` on Windows),
+/// whether or not it answers.
 #[test]
 fn a_runtime_is_found_by_the_name_the_host_runs_it_by() {
     let (fs, bin) = machine();
@@ -168,8 +171,7 @@ fn a_runtime_is_found_by_the_name_the_host_runs_it_by() {
     assert!(!found[0].reachable, "it does not answer");
 }
 
-// A file that is not executable is not a runtime: on unix one with no
-// execute bit; on Windows one with no extension PATHEXT names.
+/// A file named like a runtime but not runnable (no execute bit) is not a runtime.
 #[test]
 fn a_file_that_cannot_be_run_is_not_a_runtime() {
     let (fs, bin) = machine();
@@ -182,6 +184,8 @@ fn a_file_that_cannot_be_run_is_not_a_runtime() {
     assert!(runtimes(&fs, &[&bin]).installed().is_empty());
 }
 
+/// An image is present for a runtime only when that runtime's `image inspect` of the exact
+/// name succeeds; another name or runtime is not.
 #[test]
 fn an_image_is_present_when_the_runtime_inspects_it() {
     if !runs_scripts() {
@@ -200,7 +204,7 @@ fn an_image_is_present_when_the_runtime_inspects_it() {
     assert!(!found.image_present_by_name("podman", "ctxloom-agent-mock"));
 }
 
-// A directory called docker is no program, whatever its mode.
+/// A directory named docker on the PATH is not a program and is not listed.
 #[test]
 fn a_directory_is_not_a_runtime() {
     let (fs, bin) = machine();
@@ -208,7 +212,8 @@ fn a_directory_is_not_a_runtime() {
     assert!(runtimes(&fs, &[&bin]).installed().is_empty());
 }
 
-// An empty PATH entry is not the working directory.
+/// The PATH from the environment splits into its directories with empty entries dropped,
+/// since an empty entry must not mean the working directory.
 #[test]
 fn the_path_of_the_environment_is_split_without_empty_entries() {
     let (fs, _) = machine();
@@ -224,7 +229,8 @@ fn the_path_of_the_environment_is_split_without_empty_entries() {
     assert_eq!(found.drain_grace, Duration::from_secs(2));
 }
 
-// The runtime is run in the runtimes' environment, and only that one.
+/// A runtime is run with exactly the environment snapshot it was given, nothing inherited
+/// from the test process.
 #[test]
 fn a_runtime_runs_in_exactly_the_environment_it_was_given() {
     if !runs_scripts() {
@@ -251,7 +257,7 @@ fn a_runtime_runs_in_exactly_the_environment_it_was_given() {
     assert!(!with(&[])[0].reachable);
 }
 
-// What a runtime started goes with it when it is killed.
+/// When a runtime is killed at the time bound, the helper processes it started die with it.
 #[test]
 fn a_helper_a_runtime_started_is_killed_with_it() {
     if !runs_scripts() {
@@ -384,7 +390,9 @@ impl ProcessState {
     }
 }
 
-// The state is read after the last `)`, by its name, and garbage is none.
+/// The test helper that reads a process state from /proc stat takes it after the last `)`
+/// (command names may contain parentheses) and rejects malformed lines; the process-gone
+/// checks above rely on it.
 #[test]
 fn a_stat_line_s_state_is_read_by_name() {
     let tricky = "4242 (a ) Z odd) R 1 4242 4242 0 -1 4194560";
@@ -437,8 +445,8 @@ impl Drop for Release<'_> {
     }
 }
 
-// A helper that outlives an answering runtime does not hold the caller, and
-// is gone once let go.
+/// A helper that keeps the runtime's pipes open after the runtime exits does not delay the
+/// answer past the drain grace, and is left running.
 #[test]
 fn a_helper_that_outlives_the_runtime_does_not_hold_the_caller() {
     if !runs_scripts() {
@@ -484,8 +492,7 @@ fn with_engines(docker: &str, podman: &str) -> (Arc<Rooted>, PathBuf) {
     (fs, bin)
 }
 
-// A machine whose docker answers and whose podman answers too: the rootless
-// engine is podman, never docker standing first in the list.
+/// The rootless engine is podman even when docker answers too and is listed first.
 #[test]
 fn podman_is_the_rootless_engine_when_docker_answers_as_well() {
     if !runs_scripts() {
@@ -501,7 +508,7 @@ fn podman_is_the_rootless_engine_when_docker_answers_as_well() {
     );
 }
 
-// Docker alone answering is no rootless engine, and is never taken for one.
+/// A machine where only docker answers has no rootless engine: docker is never taken for one.
 #[test]
 fn an_answering_docker_alone_is_not_a_rootless_engine() {
     if !runs_scripts() {
@@ -514,6 +521,8 @@ fn an_answering_docker_alone_is_not_a_rootless_engine() {
     );
 }
 
+/// When engines are installed but none answers, the rootless-engine request says none
+/// answers.
 #[test]
 fn engines_that_do_not_answer_are_none_answering() {
     if !runs_scripts() {
@@ -526,6 +535,7 @@ fn engines_that_do_not_answer_are_none_answering() {
     );
 }
 
+/// With no engine installed, the rootless-engine request says none is installed.
 #[test]
 fn no_engine_on_the_path_is_none_installed_for_a_rootless_engine() {
     let (fs, empty) = machine();
@@ -535,7 +545,8 @@ fn no_engine_on_the_path_is_none_installed_for_a_rootless_engine() {
     );
 }
 
-// The trait's answer is the one selection: podman though docker answers too.
+/// The port's rootless-runtime answer follows the same selection: podman when it answers,
+/// None when only docker does.
 #[test]
 fn the_rootless_runtime_is_podman_when_docker_answers_as_well() {
     if !runs_scripts() {

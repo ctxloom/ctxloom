@@ -2,9 +2,8 @@
 
 use super::{diagnostic_samples, EN_US};
 
-// Every sample says its code (Display is the code then the args, never
-// English), its catalog message uses exactly its args, and the samples are
-// not empty.
+/// Every cache-files diagnostic shows its code first and has an en-US message that uses
+/// exactly the args the diagnostic carries, so no message drops or invents a placeholder.
 #[test]
 fn every_sample_displays_its_code_and_its_message_uses_exactly_its_args() {
     let catalogs: Vec<&str> = vec![EN_US.1];

@@ -34,6 +34,8 @@ fn message_vars(id: &str) -> Option<BTreeSet<String>> {
     Some(found)
 }
 
+/// Every deps-files diagnostic has the crate's code prefix and an en-US message that uses
+/// exactly its args, with no unfilled placeholders.
 #[test]
 fn test_every_code_is_prefixed_and_its_message_uses_exactly_its_args() {
     let samples = diagnostic_samples();
@@ -55,6 +57,8 @@ fn test_every_code_is_prefixed_and_its_message_uses_exactly_its_args() {
     }
 }
 
+/// Every message in the catalog has a diagnostic sample, so no message goes untested or
+/// unused.
 #[test]
 fn test_every_message_of_the_catalog_has_a_sample() {
     let sampled: BTreeSet<String> = diagnostic_samples()
@@ -71,6 +75,7 @@ fn test_every_message_of_the_catalog_has_a_sample() {
     assert_eq!(sampled, messages);
 }
 
+/// A diagnostic's text is its code followed by its args, never English.
 #[test]
 fn test_display_is_the_code_and_the_args() {
     assert_eq!(

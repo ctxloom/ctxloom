@@ -75,6 +75,8 @@ impl Lab {
     }
 }
 
+/// When the probe container writes the marker the host then reads, the shared filesystem is
+/// ok; the engine is asked to create without pulling, start, and force-remove the container.
 #[test]
 fn a_container_that_writes_the_marker_the_host_reads_is_ok() {
     if !runs_scripts() {
@@ -92,6 +94,8 @@ fn a_container_that_writes_the_marker_the_host_reads_is_ok() {
     assert!(log.last().unwrap().starts_with("rm -f ctxloom-probe-"));
 }
 
+/// A container that writes nothing the host can see is a mismatch, meaning the container and
+/// host do not share the filesystem.
 #[test]
 fn a_container_whose_marker_the_host_cannot_see_is_a_mismatch() {
     if !runs_scripts() {
@@ -103,6 +107,7 @@ fn a_container_whose_marker_the_host_cannot_see_is_a_mismatch() {
     assert!(verdict.starts_with("mismatch: "), "{verdict}");
 }
 
+/// A marker with the wrong content, such as a stale one, is a mismatch rather than ok.
 #[test]
 fn a_marker_that_does_not_say_ok_is_a_mismatch() {
     if !runs_scripts() {
@@ -117,6 +122,7 @@ fn a_marker_that_does_not_say_ok_is_a_mismatch() {
     assert!(verdict.starts_with("mismatch: "), "{verdict}");
 }
 
+/// The probe's temporary directory is removed after the probe so none accumulate.
 #[test]
 fn a_probe_directory_is_removed_after_the_probe() {
     if !runs_scripts() {
@@ -132,6 +138,7 @@ fn a_probe_directory_is_removed_after_the_probe() {
     assert!(lab.fs.read_dir(&probes).unwrap().is_empty());
 }
 
+/// An engine that cannot create the container leaves the probe unprobed, not a mismatch.
 #[test]
 fn an_engine_that_cannot_create_the_container_leaves_the_probe_unrun() {
     if !runs_scripts() {
@@ -143,6 +150,7 @@ fn an_engine_that_cannot_create_the_container_leaves_the_probe_unrun() {
     assert!(verdict.starts_with("unprobed: "), "{verdict}");
 }
 
+/// A runtime that is not installed is unprobed.
 #[test]
 fn a_runtime_that_is_not_installed_is_unprobed() {
     let lab = lab();
@@ -150,6 +158,7 @@ fn a_runtime_that_is_not_installed_is_unprobed() {
     assert!(verdict.starts_with("unprobed: "), "{verdict}");
 }
 
+/// Without a probe site configured (home and user), the probe is unprobed and runs nothing.
 #[test]
 fn with_no_probe_home_the_probe_is_unprobed() {
     let lab = lab();
@@ -162,6 +171,8 @@ fn with_no_probe_home_the_probe_is_unprobed() {
     assert!(bare.shared_fs("docker", IMAGE).starts_with("unprobed: "));
 }
 
+/// For uid 0 with a rootful runtime the probe is refused before any engine is run, since
+/// root's files would be created as root.
 #[test]
 fn a_rootful_runtime_for_root_is_refused_not_run() {
     if !runs_scripts() {
@@ -179,6 +190,8 @@ fn a_rootful_runtime_for_root_is_refused_not_run() {
     assert!(lab.logged().is_empty(), "no engine was run");
 }
 
+/// The effective uid and gid are the second field of the status file's Uid and Gid lines;
+/// missing or non-numeric lines give none.
 #[test]
 fn the_effective_ids_are_the_second_field_of_the_status_lines() {
     let status = "Name:\tx\nUid:\t1000\t1001\t1000\t1000\nGid:\t100\t101\t100\t100\n";

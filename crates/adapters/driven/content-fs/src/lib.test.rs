@@ -138,16 +138,15 @@ fn golden_files(bundle: &str) -> BTreeMap<String, usize> {
     sizes
 }
 
-// tree_test.go: TestTreeStore_Bundles
+/// The bundles of a repository are exactly the directories that hold a bundle.yaml manifest.
 #[test]
 fn test_the_bundles_are_the_directories_holding_a_manifest() {
     let (_fs, repo) = fixture_repo();
     assert_eq!(repo.bundle_names().unwrap(), ["code-quality", "tooling"]);
 }
 
-// treewalk.txt: every file of the bundle is in the tree, dot-prefixed sidecars
-// included, with the size Go saw. (The golden holds no `bundle.yaml`: Go's
-// golden test walks the item tree alone, and the envelope is this fixture's.)
+/// Reading a bundle's tree returns every file of the golden fixture with the golden sizes,
+/// dot-prefixed sidecars included, plus the manifest envelope.
 #[test]
 fn test_a_tree_holds_every_file_go_s_walk_saw() {
     let (_fs, repo) = fixture_repo();
@@ -169,8 +168,8 @@ fn test_a_tree_holds_every_file_go_s_walk_saw() {
     }
 }
 
-// paths.go MetaPath trap: the walk lists directories and never globs, so a
-// dot-prefixed sidecar is a file of its item.
+/// A dot-prefixed sidecar file belongs to its item's tree, since the walk lists directories
+/// rather than globbing, and file bytes come back intact.
 #[test]
 fn test_a_dot_prefixed_sidecar_is_in_the_tree() {
     let (_fs, repo) = fixture_repo();
@@ -183,8 +182,8 @@ fn test_a_dot_prefixed_sidecar_is_in_the_tree() {
     );
 }
 
-// bundlewalk.go ClassifyBundleWalkEntry: a bundle may be nested in a path,
-// and the walk stops at a bundle: its items are not further bundles.
+/// A bundle may sit at a nested path, and the walk stops at a bundle, so a manifest-named
+/// file inside one of its items does not make another bundle.
 #[test]
 fn test_a_bundle_can_be_nested_and_its_items_are_not_bundles() {
     let fs = rooted();
@@ -204,7 +203,7 @@ fn test_a_bundle_can_be_nested_and_its_items_are_not_bundles() {
     assert!(tree.contains_key("profiles/coordinator/bundle.yaml"));
 }
 
-// bundlewalk.go: a FILE is never a bundle, whatever its name
+/// A plain file is never listed as a bundle, whatever its name.
 #[test]
 fn test_a_file_is_never_a_bundle() {
     let fs = rooted();
@@ -214,8 +213,8 @@ fn test_a_file_is_never_a_bundle() {
     assert_eq!(repo.bundle_names().unwrap(), ["real"]);
 }
 
-// environment.md: a read creates nothing, and a project with no bundles
-// directory has no bundles
+/// A project with no bundles directory has no bundles, and merely reading creates nothing on
+/// disk.
 #[test]
 fn test_without_a_bundles_directory_there_are_no_bundles_and_nothing_is_made() {
     let fs = rooted();
@@ -227,7 +226,7 @@ fn test_without_a_bundles_directory_there_are_no_bundles_and_nothing_is_made() {
     assert!(ContentFs::new(fs, &app()).has_root().unwrap());
 }
 
-// the manifest path shown to the user
+/// A bundle's manifest path is shown below the app dir in the host's own path spelling.
 #[test]
 fn test_the_manifest_path_is_shown_as_the_caller_names_it() {
     let (_fs, repo) = fixture_repo();
@@ -237,16 +236,8 @@ fn test_the_manifest_path_is_shown_as_the_caller_names_it() {
     );
 }
 
-// a name that climbs is no bundle
-#[test]
-fn test_a_name_that_climbs_is_refused() {
-    let (_fs, repo) = fixture_repo();
-    let err = repo.read_tree("../../etc").expect_err("climbs");
-    assert_eq!(err.code(), "content-fs-bad-name");
-}
-
-// bundlewalk.go: a name is no bundle's path when it is empty, absolute, or
-// has a `.` or `..` step; each alone is enough.
+/// A bundle name that is empty, absolute, or has a `.` or `..` step is refused as a bad name,
+/// each alone being enough.
 #[test]
 fn test_each_kind_of_bad_name_is_refused_on_its_own() {
     let (_fs, repo) = fixture_repo();
@@ -257,8 +248,8 @@ fn test_each_kind_of_bad_name_is_refused_on_its_own() {
     assert!(repo.read_tree("code-quality").is_ok());
 }
 
-// A bundles directory that cannot even be looked at (a file stands where a
-// directory should) is an error naming it, not an absent directory.
+/// A bundles root that cannot be inspected, such as a file standing where a directory should
+/// be, is an error naming the cause rather than an absent root.
 #[test]
 fn test_a_bundles_directory_that_cannot_be_inspected_is_an_error() {
     if !tells_a_path_through_a_file() {
@@ -280,7 +271,8 @@ fn test_a_bundles_directory_that_cannot_be_inspected_is_an_error() {
     assert!(err.args().iter().any(|(k, _)| *k == "ext_err_txt"));
 }
 
-// The errors say their code and their args.
+/// Content errors carry the right number of args and their code in their text, and the
+/// diagnostic sample list names every code, so a new variant must be added to it.
 #[test]
 fn test_the_errors_carry_their_args_and_their_samples_are_all_of_them() {
     for error in [
@@ -350,7 +342,8 @@ fn write(path: &str, bytes: &str) -> Change {
     Change::Write(Put::file(path, bytes))
 }
 
-// operations CreateBundle / UpdateBundle: the tree is files, written whole
+/// Applying a change set writes each file whole, creating its directories, and the new bundle
+/// then appears in the listing.
 #[test]
 fn test_apply_writes_files_and_makes_their_directories() {
     let (fs, repo) = empty_repo();
@@ -375,6 +368,8 @@ fn test_apply_writes_files_and_makes_their_directories() {
     assert_eq!(repo.bundle_names().unwrap(), ["demo"]);
 }
 
+/// Rewriting a file replaces it whole, even with shorter content, and leaves no temporary
+/// file beside it.
 #[test]
 fn test_apply_replaces_a_file_whole_and_leaves_no_temporary_file() {
     let (fs, repo) = empty_repo();
@@ -392,8 +387,8 @@ fn test_apply_replaces_a_file_whole_and_leaves_no_temporary_file() {
     assert_eq!(names, ["bundle.yaml"]);
 }
 
-// the plan: exec bits come from the sidecar only, so a file is made executable
-// only when it is asked to be, and plain otherwise
+/// A file is executable only when its write asks for it, and rewriting it plain takes the bit
+/// away.
 #[test]
 fn test_apply_makes_a_file_executable_only_when_asked() {
     if !keeps_exec_bits() {
@@ -421,6 +416,8 @@ fn test_apply_makes_a_file_executable_only_when_asked() {
     assert!(!meta("skills/s/scripts/run.sh").executable);
 }
 
+/// Removals delete files and whole directories and leave siblings alone, and removing
+/// something already gone is not an error.
 #[test]
 fn test_apply_removes_files_and_directories_and_forgives_what_is_not_there() {
     let (fs, repo) = empty_repo();
@@ -460,6 +457,7 @@ fn test_apply_removes_files_and_directories_and_forgives_what_is_not_there() {
     assert_eq!(read(&fs, "demo", "bundle.yaml").unwrap(), b"b");
 }
 
+/// Changes apply in order, so a later write or remove of a path overrides an earlier one.
 #[test]
 fn test_apply_goes_in_order_so_the_last_change_to_a_path_wins() {
     let (fs, repo) = empty_repo();
@@ -485,7 +483,8 @@ fn test_apply_goes_in_order_so_the_last_change_to_a_path_wins() {
     assert_eq!(read(&fs, "demo", "c").unwrap(), b"y");
 }
 
-// zip-slip's cousin: a path that leaves the bundle is refused before anything is written
+/// A change path that is absolute, empty, dotted or climbing is refused as a bad path for
+/// writes, removes and directory removes, and the batch writes nothing.
 #[test]
 fn test_apply_refuses_a_path_that_leaves_the_bundle_and_writes_nothing() {
     for bad in [
@@ -530,6 +529,8 @@ fn test_apply_refuses_a_path_that_leaves_the_bundle_and_writes_nothing() {
     }
 }
 
+/// A write or directory removal through a symlink inside a bundle is refused, so nothing
+/// outside the bundle is touched.
 #[test]
 fn test_apply_will_not_write_through_a_link() {
     let (fs, repo) = empty_repo();
@@ -555,6 +556,7 @@ fn test_apply_will_not_write_through_a_link() {
     assert!(fs.metadata(Path::new("/outside")).is_ok());
 }
 
+/// Removing a path that is itself a symlink deletes the link only, not its target.
 #[test]
 fn test_apply_removes_a_link_itself_when_it_is_the_last_part() {
     let (fs, repo) = empty_repo();
@@ -573,6 +575,8 @@ fn test_apply_removes_a_link_itself_when_it_is_the_last_part() {
     assert!(fs.metadata(Path::new("/outside")).is_ok());
 }
 
+/// Apply, claim and remove-bundle all refuse a bundle name that is absolute, empty, or
+/// climbs, including backslash and drive-letter forms.
 #[test]
 fn test_a_bundle_name_that_climbs_is_refused_for_every_write() {
     let (_fs, repo) = empty_repo();
@@ -595,7 +599,8 @@ fn test_a_bundle_name_that_climbs_is_refused_for_every_write() {
     }
 }
 
-// operations.claimNewBundleDir: one step, one winner
+/// Claiming a bundle directory succeeds for exactly one caller; later claims, and a file
+/// standing in its place, report it as already taken.
 #[test]
 fn test_claim_makes_the_directory_once() {
     let (fs, repo) = empty_repo();
@@ -615,6 +620,8 @@ fn test_claim_makes_the_directory_once() {
     assert!(!repo.claim("file").unwrap());
 }
 
+/// Removing a bundle deletes only its own tree, including nested names, and removing it again
+/// is not an error.
 #[test]
 fn test_remove_bundle_takes_that_tree_and_no_other() {
     let (fs, repo) = empty_repo();
@@ -635,6 +642,7 @@ fn test_remove_bundle_takes_that_tree_and_no_other() {
     assert_eq!(repo.bundle_names().unwrap(), ["demo2"]);
 }
 
+/// Removing a bundle that is a symlink deletes the link, never the directory it points to.
 #[test]
 fn test_remove_bundle_will_not_follow_a_link_out() {
     let (fs, repo) = empty_repo();
@@ -654,6 +662,8 @@ fn test_remove_bundle_will_not_follow_a_link_out() {
     assert_eq!(fs.read(Path::new("/outside/keep")).unwrap(), b"k");
 }
 
+/// A bundle's directory is under the app dir's bundles root by name, and its manifest is
+/// bundle.yaml inside it.
 #[test]
 fn test_the_bundle_dir_is_where_the_bundle_is() {
     let (_fs, repo) = empty_repo();
@@ -680,6 +690,8 @@ fn user() -> (Arc<Rooted>, UserFilesFs) {
     (fs, user)
 }
 
+/// A user file is written where named, relative to the working directory or absolute, with
+/// parents created, and exists, is_dir and read reflect it.
 #[test]
 fn test_a_file_is_written_where_the_user_said_and_read_back() {
     let (fs, user) = user();
@@ -696,6 +708,8 @@ fn test_a_file_is_written_where_the_user_said_and_read_back() {
     assert_eq!(fs.read(Path::new(&at("/abs/y"))).unwrap(), b"Y");
 }
 
+/// An existing user file is left alone unless replacement is asked for, and the write reports
+/// whether it wrote.
 #[test]
 fn test_a_file_is_not_replaced_unless_it_is_to_be() {
     let (_fs, user) = user();
@@ -706,6 +720,7 @@ fn test_a_file_is_not_replaced_unless_it_is_to_be() {
     assert_eq!(user.read_file("x").unwrap(), b"third");
 }
 
+/// Reading a user file that does not exist is a read-file error.
 #[test]
 fn test_a_file_that_is_not_there_cannot_be_read() {
     let (_fs, user) = user();
@@ -713,6 +728,8 @@ fn test_a_file_that_is_not_there_cannot_be_read() {
     assert_eq!(err.code(), "content-fs-read-file");
 }
 
+/// A user tree reads back sorted with its dotfiles, executable bits are set on write where
+/// the host keeps them, and symlinks in it are neither followed nor listed.
 #[test]
 fn test_a_tree_is_read_whole_sorted_with_its_dotfiles_and_exec_bits() {
     let (fs, user) = user();
@@ -752,6 +769,7 @@ fn test_a_tree_is_read_whole_sorted_with_its_dotfiles_and_exec_bits() {
     assert_eq!(read["a/b/c.txt"], b"C");
 }
 
+/// Reading a user tree that does not exist is a list-dir error.
 #[test]
 fn test_a_tree_that_is_not_there_cannot_be_read() {
     let (_fs, user) = user();
@@ -761,9 +779,8 @@ fn test_a_tree_that_is_not_there_cannot_be_read() {
     );
 }
 
-// Step 10b (D2: an export outside the trees is staged, then renamed in
-// NOREPLACE): the tree is put in whole or not at all, never over what is
-// there, and nothing staged is left beside it either way.
+/// A tree export is staged and renamed in whole, refused over an existing tree, and leaves
+/// nothing staged beside it either way.
 #[test]
 fn test_write_tree_puts_the_tree_in_whole_and_never_over_what_is_there() {
     let (fs, user) = user();
@@ -782,7 +799,8 @@ fn test_write_tree_puts_the_tree_in_whole_and_never_over_what_is_there() {
     assert_eq!(left, ["t"], "nothing staged is left beside it");
 }
 
-// A path that cannot be looked at is an error, not an absence.
+/// A path that goes through a plain file is an error, not 'absent', and removing a bundle
+/// path that is a file fails with remove-path while a never-existing one succeeds.
 #[test]
 fn test_a_path_through_a_file_is_an_error_and_not_an_absence() {
     let (_fs, user) = user();

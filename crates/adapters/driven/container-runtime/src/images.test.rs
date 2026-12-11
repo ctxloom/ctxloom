@@ -70,6 +70,8 @@ fn choice(images: &HostImages, engine: &str) -> ImageChoice {
     images.choose(engine, None, None).expect("a choice")
 }
 
+/// The fallback image's tag is derived from the engine and the exact layer text, so changing
+/// the base or the engine yields a different image.
 #[test]
 fn the_fallback_image_is_named_by_its_engine_and_what_went_into_it() {
     let lab = lab();
@@ -91,6 +93,7 @@ fn the_fallback_image_is_named_by_its_engine_and_what_went_into_it() {
     assert_ne!(choice(&images, "mock").image, claude.image);
 }
 
+/// Asking for an engine that has no install layer is refused rather than guessed at.
 #[test]
 fn an_engine_with_no_layer_has_no_image() {
     let lab = lab();
@@ -101,6 +104,8 @@ fn an_engine_with_no_layer_has_no_image() {
     assert_eq!(failure.code(), "container-runtime-image-no-engine");
 }
 
+/// A user-named local base is recorded as the image's source and enters its identity, so it
+/// differs from the fallback image.
 #[test]
 fn a_local_base_names_the_ref_in_the_identity_and_builds_no_base() {
     let lab = lab();
@@ -112,6 +117,8 @@ fn a_local_base_names_the_ref_in_the_identity_and_builds_no_base() {
     assert_ne!(local.image, choice(&images, "claude-code").image);
 }
 
+/// A devcontainer-based image is identified by its Dockerfile's contents, so editing the
+/// Dockerfile produces a new image.
 #[test]
 fn a_devcontainer_base_is_identified_by_its_dockerfile() {
     let lab = lab();
@@ -147,6 +154,8 @@ fn a_devcontainer_base_is_identified_by_its_dockerfile() {
     );
 }
 
+/// Presence is asked of the named runtime about the exact image tag, so another tag or
+/// runtime is not present.
 #[test]
 fn present_asks_the_runtime_about_the_exact_image() {
     if !runs_scripts() {
@@ -172,6 +181,8 @@ fn present_asks_the_runtime_about_the_exact_image() {
     assert!(!images.present("podman", &known));
 }
 
+/// Building the fallback builds the base image first, then the engine layer on top of it via
+/// BASE_IMAGE, and never uses --pull=never.
 #[test]
 fn building_the_fallback_builds_the_base_then_the_engine_layer_on_it() {
     if !runs_scripts() {
@@ -204,6 +215,8 @@ fn building_the_fallback_builds_the_base_then_the_engine_layer_on_it() {
     assert!(log.iter().all(|line| !line.contains("--pull=never")));
 }
 
+/// An engine with an empty install layer builds only the base and tags it under the engine's
+/// own image name.
 #[test]
 fn an_engine_with_no_install_layer_is_its_base_under_its_own_name() {
     if !runs_scripts() {
@@ -224,6 +237,7 @@ fn an_engine_with_no_install_layer_is_its_base_under_its_own_name() {
     assert_eq!(log[1], format!("tag {base} {}", mock.image));
 }
 
+/// A local base the runtime does not have is refused as missing, and no build runs.
 #[test]
 fn a_local_base_that_is_not_on_the_machine_is_refused_and_nothing_is_built() {
     if !runs_scripts() {
@@ -242,6 +256,7 @@ fn a_local_base_that_is_not_on_the_machine_is_refused_and_nothing_is_built() {
     assert!(lab.logged().iter().all(|line| !line.starts_with("build")));
 }
 
+/// A build the engine fails is reported as a build failure.
 #[test]
 fn a_failing_build_is_reported_with_the_runtime_and_the_image() {
     if !runs_scripts() {
@@ -257,6 +272,7 @@ fn a_failing_build_is_reported_with_the_runtime_and_the_image() {
     assert_eq!(failure.code(), "container-runtime-image-build-failed");
 }
 
+/// Building under a runtime that is not installed is refused as no-runtime.
 #[test]
 fn building_under_a_runtime_that_is_not_installed_is_refused() {
     let lab = lab();
@@ -268,6 +284,8 @@ fn building_under_a_runtime_that_is_not_installed_is_refused() {
     assert_eq!(failure.code(), "container-runtime-image-no-runtime");
 }
 
+/// Agent images are listed by the ctxloom-agent reference filter, optionally narrowed by an
+/// age cutoff passed as an `until` filter.
 #[test]
 fn the_agent_images_are_listed_by_reference_and_may_be_narrowed_by_age() {
     if !runs_scripts() {
@@ -294,6 +312,7 @@ fn the_agent_images_are_listed_by_reference_and_may_be_narrowed_by_age() {
     assert!(log[1].contains("--filter until=72h"), "{}", log[1]);
 }
 
+/// Removing an image issues one `image rm` of exactly that image.
 #[test]
 fn removing_an_image_removes_exactly_that_one() {
     if !runs_scripts() {
@@ -307,6 +326,8 @@ fn removing_an_image_removes_exactly_that_one() {
     assert_eq!(lab.logged(), ["image rm ctxloom-agent-claude-code:aaa"]);
 }
 
+/// An image name that begins like a flag is refused before any engine command runs, so it
+/// cannot inject an option.
 #[test]
 fn the_engine_command_forms_are_the_only_ones_that_run() {
     // an image name that starts like a flag is refused before any command runs
@@ -318,6 +339,8 @@ fn the_engine_command_forms_are_the_only_ones_that_run() {
     assert_eq!(failure.code(), "container-runtime-image-name-invalid");
 }
 
+/// A devcontainer that names only an image, with no Dockerfile, cannot be a base and is
+/// refused unless an explicit base overrides it.
 #[test]
 fn a_devcontainer_that_names_an_image_has_no_base_to_build_from() {
     let lab = lab();
@@ -339,6 +362,8 @@ fn a_devcontainer_that_names_an_image_has_no_base_to_build_from() {
     assert!(explicit.is_ok(), "an explicit base does not adopt it");
 }
 
+/// A failed build's error carries the tail of the engine's stderr, so the user sees why it
+/// failed.
 #[test]
 fn a_failing_build_carries_the_tail_of_what_the_engine_said_on_stderr() {
     if !runs_scripts() {
@@ -366,6 +391,8 @@ fn a_failing_build_carries_the_tail_of_what_the_engine_said_on_stderr() {
         .contains("short-name resolution enforced"));
 }
 
+/// Only the last part of a long stderr is kept in the error, so a noisy build cannot flood
+/// it.
 #[test]
 fn the_stderr_tail_is_bounded_to_the_last_lines() {
     if !runs_scripts() {
@@ -389,6 +416,8 @@ fn the_stderr_tail_is_bounded_to_the_last_lines() {
     );
 }
 
+/// Build progress forwards each engine command's stdout and stderr lines to the caller, for
+/// both the base and layer builds.
 #[test]
 fn a_build_reports_what_each_engine_command_said_on_both_streams() {
     if !runs_scripts() {
@@ -418,6 +447,8 @@ fn a_build_reports_what_each_engine_command_said_on_both_streams() {
     );
 }
 
+/// The stderr tail is cut from the front without splitting a multi-byte character, and short
+/// text is kept whole.
 #[test]
 fn the_stderr_tail_is_cut_from_the_front_at_a_character_boundary() {
     // A trailing ASCII byte makes the front cut fall inside a two-byte

@@ -25,8 +25,8 @@ fn outcome(result: &MaterializeResult, engine: &str) -> EngineOutcome {
         .unwrap_or_else(|| panic!("no {engine} in {result:?}"))
 }
 
-// materialize.feature: Scenario: Re-materializing only the context keeps the
-// commands and skills
+/// Delivering or releasing a named subset of kinds touches only those kinds, leaving the other
+/// kinds' claims standing.
 #[test]
 fn test_a_subset_delivery_touches_only_the_kinds_it_names() {
     let w = world(CONFIG);
@@ -69,7 +69,7 @@ fn test_a_subset_delivery_touches_only_the_kinds_it_names() {
         .contains_key(&("claude-code".to_string(), Kind::Context)));
 }
 
-// materialize.feature: Scenario: Releasing one engine leaves the other's files
+/// Releasing one engine removes only its claims and leaves the other engines' claims in place.
 #[test]
 fn test_releasing_one_engine_leaves_the_others_claims() {
     let w = world(CONFIG);
@@ -84,9 +84,7 @@ fn test_releasing_one_engine_leaves_the_others_claims() {
     assert!(!state.claims.keys().any(|(e, _)| e == "mock"));
 }
 
-// manage.feature: "No engine gets ctxloom registered as an MCP server at
-// rest": the server the session serves is not registered, and the tool
-// bundle's is.
+/// ctxloom's own MCP server is never registered at rest; only the tool bundle's server is.
 #[test]
 fn test_ctxloom_own_server_is_never_registered_at_rest() {
     let w = world(CONFIG);
@@ -98,10 +96,8 @@ fn test_ctxloom_own_server_is_never_registered_at_rest() {
     assert_eq!(claims.len(), 1);
 }
 
-// materialize.feature: Scenario: With no target, materialize previews and
-// writes only under --yes. Pins: without --to and without --yes the request
-// is answered as a preview (status planned, a warning naming --yes), and
-// nothing reaches the store; with --yes the project directory is written.
+/// With no destination and no confirmation, materialize answers a planned preview naming the
+/// confirmation flag and writes nothing; with confirmation it writes the project directory.
 #[test]
 fn test_the_project_directory_is_previewed_without_yes_and_written_with_it() {
     let w = world(CONFIG);
@@ -142,8 +138,7 @@ fn test_the_project_directory_is_previewed_without_yes_and_written_with_it() {
     );
 }
 
-// materialize.feature: engines default to the configured ones (the labels'
-// types), else the registry's first.
+/// With no engine named, materialize defaults to the engines the configuration names.
 #[test]
 fn test_engines_default_to_the_configured_ones() {
     let w = world(CONFIG);
@@ -155,6 +150,7 @@ fn test_engines_default_to_the_configured_ones() {
     );
 }
 
+/// An engine that is not registered is refused by name, listing the known engines.
 #[test]
 fn test_an_unregistered_engine_is_refused_by_name_with_the_known_ones() {
     let w = world(CONFIG);
@@ -168,8 +164,8 @@ fn test_an_unregistered_engine_is_refused_by_name_with_the_known_ones() {
     );
 }
 
-// j000400_multi_engine.feature: a surface the engine does not carry is named
-// with a reason, and not written.
+/// A surface an engine does not carry is named with a reason rather than silently dropped, and only
+/// what it carries is written.
 #[test]
 fn test_what_an_engine_does_not_carry_is_named_not_dropped() {
     let w = world(CONFIG);
@@ -188,8 +184,8 @@ fn test_what_an_engine_does_not_carry_is_named_not_dropped() {
     assert_eq!(mock_engine.wrote, vec!["context"]);
 }
 
-// manage.feature: "A statusline ctxloom cannot read refuses the write": the
-// refused kind fails alone, and so does any later kind in the same file.
+/// A kind the store refuses fails alone, along with later kinds in the same file, while the other
+/// kinds are still written and the result is failed.
 #[test]
 fn test_a_refused_kind_fails_the_kinds_that_share_its_file() {
     let w = world(CONFIG);
@@ -206,7 +202,7 @@ fn test_a_refused_kind_fails_the_kinds_that_share_its_file() {
     assert!(!alpha.wrote.contains(&"settings".to_string()));
 }
 
-// materialize.feature: a dry run plans and reports and writes nothing.
+/// A dry run plans and reports the kinds that would change but writes and claims nothing.
 #[test]
 fn test_a_dry_run_writes_nothing_and_reports_the_kinds_that_would_change() {
     let w = world(CONFIG);
@@ -221,8 +217,8 @@ fn test_a_dry_run_writes_nothing_and_reports_the_kinds_that_would_change() {
         .contains(&"context".to_string()));
 }
 
-// materialize.feature: a target that does not exist is created by a delivery
-// and holds nothing to release.
+/// A missing target is created by a delivery and holds nothing to release, which is reported as
+/// nothing with a warning.
 #[test]
 fn test_a_missing_target_is_created_and_has_nothing_to_release() {
     let w = world(CONFIG);
@@ -243,6 +239,7 @@ fn test_a_missing_target_is_created_and_has_nothing_to_release() {
     assert!(applied.created);
 }
 
+/// A target that is a file rather than a directory is refused.
 #[test]
 fn test_a_target_that_is_a_file_is_refused() {
     let w = world(CONFIG);
@@ -256,9 +253,8 @@ fn test_a_target_that_is_a_file_is_refused() {
     ));
 }
 
-// materialize.feature (the request's own rules): a release takes no profiles
-// or destination; a destination is context's alone; one kind is not named twice
-// differently.
+/// A request that is incoherent (a release with profiles, a destination on a non-context kind or a
+/// release, one kind named twice) is refused before anything is written.
 #[test]
 fn test_an_incoherent_request_is_refused_before_anything_is_written() {
     let w = world(CONFIG);
@@ -280,6 +276,8 @@ fn test_an_incoherent_request_is_refused_before_anything_is_written() {
     assert!(w.store.state().log.is_empty());
 }
 
+/// A surface spec is a kind with an optional destination, and the retired KIND=MECHANISM spelling
+/// is no kind.
 #[test]
 fn test_a_surface_spec_is_kind_and_destination() {
     let spec = SurfaceSpec::parse("context:docs/AGENTS.md").unwrap();
@@ -296,8 +294,7 @@ fn test_a_surface_spec_is_kind_and_destination() {
     }
 }
 
-// materialize.feature: "Context written into the user's own file": the
-// destination is what the engine is asked to write the context to.
+/// The context is written to the destination the request asked for, resolved under the target.
 #[test]
 fn test_the_context_goes_to_the_destination_asked_for() {
     let w = world(CONFIG);
@@ -310,8 +307,8 @@ fn test_the_context_goes_to_the_destination_asked_for() {
     );
 }
 
-// manage.feature (the empty-context rule of Go's materializePackage): nothing
-// assembled, nothing to write - but ctxloom's own fragment is always there.
+/// ctxloom's own isolation fragment is always in the context, so a project with nothing else still
+/// writes a context.
 #[test]
 fn test_ctxloom_own_fragment_keeps_an_empty_project_from_assembling_to_nothing() {
     let w = world("schema_version: 8\n");
@@ -332,8 +329,8 @@ fn test_ctxloom_own_fragment_keeps_an_empty_project_from_assembling_to_nothing()
     assert!(text.contains("Isolation: specify both axes"));
 }
 
-// manage.feature: a strict materialize refuses over a fatal finding before
-// writing anything; --degraded waives it.
+/// A fatal finding refuses the delivery with the fatal-findings exit before anything is written,
+/// and the degraded flag waives it.
 #[test]
 fn test_a_fatal_finding_refuses_the_delivery_unless_degraded() {
     let w = world(CONFIG);
@@ -394,6 +391,8 @@ mod pinned {
     const CFG: &str = "schema_version: 8\nagents:\n  default:\n    engine: mock\n    profiles: [dev]\ndefault_agent: default\n";
     const CFG_NO_HUD: &str = "schema_version: 8\nconfig:\n  statusline: none\nagents:\n  default:\n    engine: mock\n    profiles: [dev]\ndefault_agent: default\n";
 
+    /// For an engine carrying only context, a bare project names only settings and hooks as not
+    /// carried, since ctxloom's own hooks and the HUD always ride.
     #[test]
     fn a_bare_project_names_only_what_it_carries_items_for() {
         // ctxloom's own hooks always ride; the HUD is on by default.
@@ -405,6 +404,8 @@ mod pinned {
         assert_eq!(named(&done), ["settings", "hooks"]);
     }
 
+    /// Settings are named as not carried when either the HUD is on or tools are denied, and not
+    /// when neither applies.
     #[test]
     fn settings_are_named_for_either_the_hud_or_denied_tools_alone() {
         let neither = bare(CFG_NO_HUD, "bundles: []\n")
@@ -421,6 +422,7 @@ mod pinned {
         assert_eq!(named(&denied), ["settings", "hooks"]);
     }
 
+    /// MCP, commands and skills are named as not carried when the project has items for them.
     #[test]
     fn mcp_commands_and_skills_are_named_when_the_project_has_them() {
         let done = world(CONFIG_DEV)
@@ -452,6 +454,8 @@ mod pinned {
         outcome(done, engine).wrote
     }
 
+    /// Leaving the launch context drops the context only for engines whose launch carries it, while
+    /// their other kinds and other engines are unaffected.
     #[test]
     fn leaving_the_launch_context_drops_context_only_for_engines_that_ride_it() {
         let w = world_of(CONFIG_DEV, crate::fakes::bundles(), riding());
@@ -467,9 +471,8 @@ mod pinned {
         outcome(done, engine).released
     }
 
-    // Owner ruling 2026-11-12: everything an engine's launch carries itself
-    // is given back at rest by the next refresh, as the context already is
-    // left; what it does not carry is delivered as ever.
+    /// A refresh gives back at rest every kind the engine's launch carries itself, delivers the
+    /// kinds it does not, and leaves the context.
     #[test]
     fn a_refresh_gives_back_every_kind_the_launch_carries() {
         let engines: Vec<Box<dyn EngineSurfaces>> = vec![Box::new(Engine {
@@ -503,8 +506,8 @@ mod pinned {
         );
     }
 
-    // An explicit materialize (no refresh) delivers what a launch carries
-    // too: it is asked for.
+    /// An explicit materialize, as opposed to a refresh, still delivers what the launch carries,
+    /// because it was asked for.
     #[test]
     fn an_explicit_materialize_still_delivers_what_the_launch_carries() {
         let engines: Vec<Box<dyn EngineSurfaces>> = vec![Box::new(Engine {
@@ -520,6 +523,7 @@ mod pinned {
         assert!(wrote(&done, "carries").contains(&"hooks".to_string()));
     }
 
+    /// An engine that rides the launch still gets the context unless the request asks to leave it.
     #[test]
     fn an_engine_that_rides_the_launch_still_gets_context_unless_asked_not_to() {
         let w = world_of(CONFIG_DEV, crate::fakes::bundles(), riding());
@@ -527,6 +531,8 @@ mod pinned {
         assert!(wrote(&done, "rides").contains(&"context".to_string()));
     }
 
+    /// The result names the profiles delivered, defaulting to the configured ones, and a release
+    /// names none.
     #[test]
     fn the_result_names_the_profiles_delivered_and_the_release_none() {
         let w = world(CONFIG_DEV);
@@ -542,6 +548,8 @@ mod pinned {
         assert_eq!(released.engines[0].engine, "mock");
     }
 
+    /// Only a real delivery to a missing target creates it; a dry run does not and an existing
+    /// target is never reported created.
     #[test]
     fn only_a_delivery_to_a_missing_target_creates_it() {
         let w = world(CONFIG_DEV);
@@ -570,6 +578,8 @@ mod pinned {
         );
     }
 
+    /// A delivered kind is reported written even when unchanged, while a dry run reports it only
+    /// when it would change.
     #[test]
     fn a_kind_is_written_when_delivered_and_in_a_dry_run_only_when_it_would_change() {
         let w = world(CONFIG_DEV);
@@ -584,6 +594,7 @@ mod pinned {
         assert!(wrote(&planned, "mock").is_empty(), "{planned:?}");
     }
 
+    /// A refusal over a fatal finding names the finding in the refusal.
     #[test]
     fn a_refusal_over_a_finding_names_the_finding() {
         let w = world(CONFIG_DEV);
@@ -598,6 +609,7 @@ mod pinned {
         );
     }
 
+    /// One engine failing of two leaves the other applied and the overall status partial.
     #[test]
     fn one_engine_failing_of_two_is_partial() {
         let w = world(CONFIG_DEV);
@@ -653,6 +665,8 @@ mod hook_losses {
             .collect()
     }
 
+    /// A hook event the profile configures but the engine has no native form for is named with its
+    /// reason, while an unconfigured lost event costs nothing and the hooks are still written.
     #[test]
     fn a_configured_event_the_engine_cannot_fire_is_named_with_its_reason() {
         let w = world_of(
@@ -672,6 +686,7 @@ mod hook_losses {
         assert!(outcome(&done, "lossy").wrote.contains(&"hooks".to_string()));
     }
 
+    /// ctxloom's own callbacks that an engine cannot fire are not reported as the team's loss.
     #[test]
     fn ctxloom_own_callbacks_are_not_the_teams_loss() {
         let w = world_of(CONFIG, bundles(), vec![lossy(&["session_start"])]);
@@ -679,6 +694,7 @@ mod hook_losses {
         assert_eq!(lost(&done), []);
     }
 
+    /// No hook loss is named when hooks are not among the surfaces asked for or are being released.
     #[test]
     fn nothing_is_named_when_hooks_are_not_asked_for_or_are_released() {
         let w = world_of(CONFIG, with_team_hook(), vec![lossy(&["session_start"])]);
@@ -690,6 +706,8 @@ mod hook_losses {
         assert_eq!(lost(&w.setup.materialize(&release).unwrap().value), []);
     }
 
+    /// An engine that carries no hooks at all is reported only the ordinary not-carried way, never
+    /// as a hook-event loss.
     #[test]
     fn an_engine_with_no_hooks_at_all_is_reported_the_ordinary_way_only() {
         let w = world_of(

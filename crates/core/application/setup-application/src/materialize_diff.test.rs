@@ -41,6 +41,8 @@ fn compare(w: &World, req: &DiffRequest) -> Result<MaterializeDiff, SetupError> 
     w.setup.materialize_diff(req).map(|done| done.value)
 }
 
+/// A file holding exactly the context materialize would write compares identical, with an empty
+/// diff and the file named.
 #[test]
 fn test_a_file_holding_the_written_context_is_identical() {
     let w = world(CONFIG);
@@ -51,6 +53,7 @@ fn test_a_file_holding_the_written_context_is_identical() {
     assert_eq!(found.compared_to, "theirs.md");
 }
 
+/// Trailing newlines in the compared file are not a difference.
 #[test]
 fn test_trailing_newlines_are_not_a_difference() {
     let w = world(CONFIG);
@@ -61,6 +64,8 @@ fn test_trailing_newlines_are_not_a_difference() {
     }
 }
 
+/// A file lacking part of the guidance differs, and the unified diff names the missing line as an
+/// addition.
 #[test]
 fn test_a_file_without_the_guidance_differs_and_the_diff_names_it() {
     let w = world(CONFIG);
@@ -82,6 +87,8 @@ fn test_a_file_without_the_guidance_differs_and_the_diff_names_it() {
     );
 }
 
+/// The diff reads from the compared file to the materialized context, so extra lines in the file
+/// are removals and the header names the materialized side.
 #[test]
 fn test_the_diff_reads_from_the_file_to_the_context() {
     let w = world(CONFIG);
@@ -101,6 +108,8 @@ fn test_the_diff_reads_from_the_file_to_the_context() {
     );
 }
 
+/// The profiles compared are named in the label and the diff header, defaulting to the default
+/// agent when none is named.
 #[test]
 fn test_profiles_are_named_joined_in_the_label_and_header() {
     let w = world(CONFIG);
@@ -119,6 +128,8 @@ fn test_profiles_are_named_joined_in_the_label_and_header() {
     assert_eq!(none.label, "the default agent");
 }
 
+/// A relative file is read from the working directory with dot segments collapsed and an absolute
+/// one as given.
 #[test]
 fn test_a_relative_file_is_read_from_the_working_directory_and_an_absolute_as_it_is() {
     let w = world(CONFIG);
@@ -136,6 +147,7 @@ fn test_a_relative_file_is_read_from_the_working_directory_and_an_absolute_as_it
     );
 }
 
+/// A comparison writes nothing: no claims, no store calls and no new files.
 #[test]
 fn test_a_comparison_writes_nothing() {
     let w = world(CONFIG);
@@ -147,6 +159,8 @@ fn test_a_comparison_writes_nothing() {
     assert_eq!(state.files.len(), 1);
 }
 
+/// The JSON form is a flat object that leaves the diff out when the texts are identical and carries
+/// it when they differ.
 #[test]
 fn test_json_is_the_flat_object_with_the_diff_left_out_when_identical() {
     let w = world(CONFIG);
@@ -169,6 +183,7 @@ fn test_json_is_the_flat_object_with_the_diff_left_out_when_identical() {
     assert_eq!(differs.as_object().unwrap().len(), 4);
 }
 
+/// A missing comparison file is refused under its own code, naming the file, with the refused exit.
 #[test]
 fn test_a_missing_file_is_refused_by_name() {
     let w = world(CONFIG);
@@ -178,6 +193,8 @@ fn test_a_missing_file_is_refused_by_name() {
     assert_eq!(err.exit(), Exit::REFUSED);
 }
 
+/// An unreadable comparison file, such as a directory, is refused under its own code with the
+/// underlying cause.
 #[test]
 fn test_an_unreadable_file_is_refused_with_the_cause() {
     let w = world(CONFIG);
@@ -191,6 +208,8 @@ fn test_an_unreadable_file_is_refused_with_the_cause() {
     );
 }
 
+/// A comparison combined with release, with surfaces that exclude context, or with two engines is
+/// refused, while the one configured engine is used when none is named.
 #[test]
 fn test_release_surfaces_without_context_and_two_engines_are_refused() {
     let w = world(CONFIG);
@@ -216,6 +235,7 @@ fn test_release_surfaces_without_context_and_two_engines_are_refused() {
     assert!(compare(&w, &unnamed).is_ok());
 }
 
+/// A surface list that names context among others still compares the context.
 #[test]
 fn test_a_surface_list_naming_context_still_compares() {
     let w = world(CONFIG);
@@ -228,6 +248,7 @@ fn test_a_surface_list_naming_context_still_compares() {
     assert!(compare(&w, &req).unwrap().identical);
 }
 
+/// A comparison naming an unknown engine is refused under the unknown-engine code.
 #[test]
 fn test_an_unknown_engine_is_refused() {
     let w = world(CONFIG);
@@ -238,6 +259,7 @@ fn test_an_unknown_engine_is_refused() {
     assert_eq!(err.code(), "setup-application-unknown-engine");
 }
 
+/// Fatal findings refuse the comparison unless the degraded flag waives them.
 #[test]
 fn test_fatal_findings_refuse_the_comparison_unless_degraded() {
     let w = world(CONFIG);
@@ -250,6 +272,8 @@ fn test_fatal_findings_refuse_the_comparison_unless_degraded() {
     assert!(compare(&w, &req).is_ok());
 }
 
+/// Compared bytes that are not valid UTF-8 are decoded lossily, so the comparison still produces a
+/// diff.
 #[test]
 fn test_bytes_that_are_not_utf8_are_compared_lossily() {
     let w = world(CONFIG);

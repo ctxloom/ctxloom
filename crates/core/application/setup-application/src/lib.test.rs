@@ -1,5 +1,7 @@
 use super::fakes::*;
 
+/// A relative path is resolved against the working directory with dot segments collapsed, an
+/// absolute path is kept, and parent segments never climb above the root.
 #[test]
 fn test_a_relative_path_is_made_absolute_against_the_working_directory() {
     let w = world(CONFIG);
@@ -9,9 +11,9 @@ fn test_a_relative_path_is_made_absolute_against_the_working_directory() {
     assert_eq!(w.setup.absolute("../../.."), "/");
 }
 
-// On Windows the working directory's top is a drive's root or a share's, and
-// either separator splits a path: a relative path joins it, an absolute one
-// is itself, `..` never climbs above the top, and `\` joins the result.
+/// On Windows a relative path joins the working directory's drive or share root with either
+/// separator, an absolute path is itself, parent segments never climb above the top, and the result
+/// joins with a backslash.
 #[test]
 fn test_a_relative_path_is_made_absolute_the_windows_way_on_windows() {
     let setup = |cwd: &str| {
@@ -31,6 +33,7 @@ fn test_a_relative_path_is_made_absolute_the_windows_way_on_windows() {
     assert_eq!(setup("C:/p").absolute("x"), r"C:\p\x");
 }
 
+/// The engines composed into setup are listed by name.
 #[test]
 fn test_the_engines_composed_in_are_listed() {
     assert_eq!(

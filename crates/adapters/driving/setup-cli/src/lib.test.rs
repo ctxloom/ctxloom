@@ -960,6 +960,8 @@ fn cached(world: &World, _: &Fixture) {
         .insert("cache/context".to_string(), 2048);
 }
 
+/// Clean without --yes only previews: it reports what it would remove, exits "would change",
+/// removes nothing, and says so on the error stream.
 #[test]
 fn clean_without_yes_reports_removes_nothing_and_says_so_on_the_error_stream() {
     let r = go(&["project", "clean"], Format::Text, cached);
@@ -976,12 +978,15 @@ fn clean_without_yes_reports_removes_nothing_and_says_so_on_the_error_stream() {
     assert_eq!(r.world.trees.lock().unwrap().len(), 1);
 }
 
+/// A clean preview with nothing cached has nothing to change, so it exits OK rather than "would
+/// change".
 #[test]
 fn clean_without_yes_with_nothing_cached_is_ok() {
     let r = go(&["project", "clean"], Format::Text, |_, _| {});
     assert_eq!(r.exit.unwrap(), Exit::OK);
 }
 
+/// Clean --yes removes what it found, exits OK, and adds nothing on the error stream.
 #[test]
 fn clean_with_yes_removes_and_is_quiet_on_the_error_stream() {
     let r = go(&["project", "clean", "--yes"], Format::Text, cached);
@@ -991,6 +996,8 @@ fn clean_with_yes_removes_and_is_quiet_on_the_error_stream() {
     assert!(r.world.trees.lock().unwrap().is_empty());
 }
 
+/// Under json a clean preview is one document holding the report and the previewed note with
+/// the --yes command to apply; the error stream stays empty.
 #[test]
 fn clean_in_json_writes_the_report_and_the_previewed_note_in_the_one_document() {
     let r = go(&["project", "clean"], Format::Json, cached);
@@ -1010,8 +1017,8 @@ fn clean_in_json_writes_the_report_and_the_previewed_note_in_the_one_document() 
     assert_eq!(r.err, "", "nothing on the error stream under json");
 }
 
-/// The json answer of `clean` is the message the daemon served, whole, as
-/// `ctxloom.v2`'s proto3 JSON, its `type` naming it.
+/// Clean under json prints the daemon's CleanResponse whole, as ctxloom.v2 JSON, whether
+/// previewed, applied or empty.
 #[test]
 fn clean_in_json_prints_the_served_message() {
     let previewed = go(&["project", "clean"], Format::Json, cached);
@@ -1022,6 +1029,7 @@ fn clean_in_json_prints_the_served_message() {
     nothing.prints_the_served("CleanResponse", &[]);
 }
 
+/// Doctor prints its full report and exits OK while no row failed, warnings included.
 #[test]
 fn doctor_prints_its_report_and_exits_zero_when_no_row_failed() {
     let r = go(&["doctor"], Format::Text, token);
@@ -1040,8 +1048,8 @@ fn variables_alone(world: &World, _: &Fixture) {
     );
 }
 
-// doctor.feature: "A credential nothing can run on is a fail row, and exit
-// 20": the whole report is written first.
+/// A credential nothing can run on is a fail row and exit refused, but only after the whole
+/// report (text or one json document) is written.
 #[test]
 fn doctor_exits_refused_after_the_whole_report_when_a_credential_is_missing() {
     let r = go(&["doctor"], Format::Text, variables_alone);
@@ -1083,6 +1091,8 @@ fn doctor_exits_refused_after_the_whole_report_when_a_credential_is_missing() {
     assert_eq!(json.err, "");
 }
 
+/// doctor --deps runs the machine checks only (no project-config row), and json lists the
+/// checks.
 #[test]
 fn doctor_deps_checks_only_the_machine_and_json_lists_the_checks() {
     let r = go(&["doctor", "--deps"], Format::Json, none);
@@ -1091,10 +1101,8 @@ fn doctor_deps_checks_only_the_machine_and_json_lists_the_checks() {
     assert!(!r.out.contains("project-config"), "{}", r.out);
 }
 
-// doctor.feature: `container` and `engine-wiring` are rows of the one health
-// report, listed before the stated limit that ends it. The container probe
-// takes seconds (a runtime and its images are asked), so the report says it
-// was not made and `--check container` makes it.
+/// The health report lists the container row as not probed and the engine-wiring row ahead of
+/// the closing limit row; the slow container probe is left to --check.
 #[test]
 fn doctor_reports_the_container_and_the_engine_wiring_rows_before_the_stated_limit() {
     let person = Person {
@@ -1124,7 +1132,7 @@ fn doctor_reports_the_container_and_the_engine_wiring_rows_before_the_stated_lim
     assert!(rows.last().unwrap().contains("engine-ingestion"), "{said}");
 }
 
-// doctor.feature: `--check container` makes the probe, and says what it found.
+/// doctor --check container makes the container probe and says what it found.
 #[test]
 fn doctor_check_container_probes_the_runtime_and_says_what_it_found() {
     let person = Person {
@@ -1149,7 +1157,7 @@ fn doctor_check_container_probes_the_runtime_and_says_what_it_found() {
     );
 }
 
-// doctor.feature: `--check NAME` reports that one check and no other.
+/// doctor --check NAME reports that one check and no other.
 #[test]
 fn doctor_check_reports_that_check_alone() {
     let rows = |name: &str| -> Vec<String> {
@@ -1174,8 +1182,8 @@ fn doctor_check_reports_that_check_alone() {
     }
 }
 
-// doctor.feature: a delivered kind its file no longer shows is the
-// `engine-wiring` row's warning, and still exit 0 without `--strict`.
+/// A delivered kind whose file no longer shows is a warning on the engine-wiring row, and
+/// without --strict the exit stays OK.
 #[test]
 fn doctor_engine_wiring_warns_of_a_stale_delivery_and_still_exits_zero() {
     let r = go(
@@ -1198,8 +1206,8 @@ fn doctor_engine_wiring_warns_of_a_stale_delivery_and_still_exits_zero() {
     assert!(r.out.contains("hooks (claude-code)"), "{}", r.out);
 }
 
-// doctor.feature: `--strict` makes a warning refuse as a failure does, after
-// the whole report; without it a warning is advisory.
+/// --strict makes a warning refuse after the whole report; without it a warning is advisory,
+/// and a warning-free check passes strict.
 #[test]
 fn doctor_strict_exits_refused_on_a_warning_and_without_it_exits_zero() {
     let relaxed = go(&["doctor"], Format::Text, none);
@@ -1216,6 +1224,7 @@ fn doctor_strict_exits_refused_on_a_warning_and_without_it_exits_zero() {
     assert_eq!(clean.exit.unwrap(), Exit::OK);
 }
 
+/// A report's exit is refused only when a row failed; a warning alone leaves it OK.
 #[test]
 fn the_exit_of_a_report_is_three_only_when_a_row_failed() {
     use doctor_checks::{Check, Report, Status};
@@ -1246,8 +1255,8 @@ fn the_exit_of_a_report_is_three_only_when_a_row_failed() {
     );
 }
 
-// A re-run of init is no refusal: the line says the directory is kept and
-// that init goes on (to the token guide and, at a terminal, the interview).
+/// Re-running init over an existing directory is no refusal: it says the directory is kept and
+/// init goes on.
 #[test]
 fn init_says_the_directory_exists_is_kept_and_init_goes_on() {
     let r = go(&["init"], Format::Text, token);
@@ -1268,9 +1277,8 @@ fn kept_directory_said(format: Format) -> &'static str {
     }
 }
 
-// Owner ruling 2026-11-08: init guides the human to the token delegated
-// agents need. It is a notice: exit 0, the same stdout whatever the notice
-// says, in any format.
+/// With no agent token exported, init guides the human to claude setup-token as a notice: exit
+/// OK and the same stdout, in text and json.
 #[test]
 fn init_with_no_token_guides_to_claude_setup_token_and_still_exits_zero() {
     for format in [Format::Text, Format::Json] {
@@ -1310,7 +1318,8 @@ fn init_with_no_token_guides_to_claude_setup_token_and_still_exits_zero() {
     }
 }
 
-// The token notice has a code of its own, so a script can key on it.
+/// The missing-token notice has its own code in json notes and a warning line in text, so a
+/// script can key on it.
 #[test]
 fn the_token_notice_carries_its_own_code_in_json_and_text() {
     let json = go(&["init"], Format::Json, none);
@@ -1335,6 +1344,8 @@ fn the_token_notice_carries_its_own_code_in_json_and_text() {
     );
 }
 
+/// An API key alone is not claude-code's default subscription credential, so init still gives
+/// the token guide.
 #[test]
 fn init_with_an_api_key_alone_exported_still_guides() {
     let r = go(&["init"], Format::Text, |world, _| {
@@ -1350,10 +1361,8 @@ fn init_with_an_api_key_alone_exported_still_guides() {
     assert!(r.err.contains("delegated agents need a token"), "{}", r.err);
 }
 
-// The token guide is the DAEMON's reading of the caller's environment (owner
-// ruling 64, batch 12 untrimmed-bullfight): init says it when `GetAuthStatus`
-// says the agents' credential is not exported, whatever this process's own
-// launch and config would say.
+/// The token guide follows the daemon's GetAuthStatus answer, whatever this process's own
+/// environment says.
 #[test]
 fn init_gives_the_token_guide_the_daemon_says_is_needed() {
     let r = go(&["init"], Format::Text, |world, _| {
@@ -1375,9 +1384,8 @@ fn init_gives_the_token_guide_the_daemon_says_is_needed() {
     );
 }
 
-// A token the config reads from a file (`${file:}`) is given to every child's
-// run, so init, which says what a run would meet, does not say none is
-// exported although nothing is exported as the variable's own name.
+/// A token the config reads from a file reaches every child run, so init does not say none is
+/// exported.
 #[test]
 fn init_does_not_guide_when_the_config_gives_the_token_from_a_file() {
     for format in [Format::Text, Format::Json] {
@@ -1396,9 +1404,8 @@ fn init_does_not_guide_when_the_config_gives_the_token_from_a_file() {
     }
 }
 
-// Ruling 64: an engine in use whose source is a file alone authenticates no
-// child, so init warns of it, in the words a child's run is refused with, and
-// still exits 0. A file is no token, so the token guide is not given too.
+/// An engine whose credential source is a file alone authenticates no child, so init warns in
+/// the words a refused run uses, exits OK, and skips the token guide.
 #[test]
 fn init_warns_of_an_engine_whose_source_is_a_file_alone() {
     for format in [Format::Text, Format::Json] {
@@ -1454,6 +1461,8 @@ fn init_warns_of_an_engine_whose_source_is_a_file_alone() {
     );
 }
 
+/// init prompt prints the interview only, so it adds no token guide or other warning on the
+/// error stream.
 #[test]
 fn init_prompt_does_not_guide() {
     let r = go(&["init", "prompt"], Format::Text, none);
@@ -1470,8 +1479,8 @@ fn a_fresh_project(world: &World, _: &Fixture) {
     world.fresh.store(true, std::sync::atomic::Ordering::SeqCst);
 }
 
-// init.feature: `--engine` is the engine the new project's default agent runs
-// on; the daemon is asked it, preview and apply alike.
+/// init --engine names the engine the new project's default agent runs on, in the preview and
+/// the apply alike.
 #[test]
 fn init_engine_is_sent_to_the_daemon() {
     let r = go(&["init", "--engine", "mock"], Format::Text, a_fresh_project);
@@ -1484,8 +1493,7 @@ fn init_engine_is_sent_to_the_daemon() {
     );
 }
 
-// init.feature: an engine this build does not know is refused by name before
-// any daemon is asked.
+/// An engine this build does not know is refused by name before any daemon request is made.
 #[test]
 fn init_engine_nobody_knows_is_refused_before_the_daemon_is_asked() {
     let r = go(
@@ -1499,8 +1507,8 @@ fn init_engine_nobody_knows_is_refused_before_the_daemon_is_asked() {
     assert!(r.requests.is_empty(), "{:?}", r.requests);
 }
 
-// init.feature: the engine is recorded only while scaffolding; over a project
-// that is there already it is refused, and nothing is applied.
+/// The engine is only recorded while scaffolding, so --engine over an existing project is
+/// refused and nothing is applied.
 #[test]
 fn init_engine_over_a_project_that_is_there_is_refused() {
     let r = go(&["init", "--engine", "mock"], Format::Text, none);
@@ -1510,8 +1518,8 @@ fn init_engine_over_a_project_that_is_there_is_refused() {
     assert!(r.requests.iter().all(|request| request.validate_only));
 }
 
-// init.feature: `--dry-run` says what init would create and writes nothing:
-// only the preview reaches the daemon, and nothing is bound.
+/// init --dry-run says what it would scaffold or reuse and sends only the preview: nothing is
+/// applied or bound.
 #[test]
 fn init_dry_run_says_what_it_would_create_and_applies_nothing() {
     let r = go(
@@ -1539,6 +1547,7 @@ fn init_dry_run_says_what_it_would_create_and_applies_nothing() {
     );
 }
 
+/// Under json, --dry-run prints the preview the daemon answered, leaving a false field out.
 #[test]
 fn init_dry_run_in_json_is_the_preview_the_daemon_answered() {
     let r = go(&["init", "--dry-run"], Format::Json, a_fresh_project);
@@ -1550,10 +1559,8 @@ fn init_dry_run_in_json_is_the_preview_the_daemon_answered() {
     assert!(plan.get("existed").is_none(), "{plan}");
 }
 
-/// The json answer of `init` is the message the daemon served, its `type`
-/// naming `ctxloom.v2`'s; only the fields the message says the client sets
-/// (the pull it makes, the note of repositories it did not ask for) are the
-/// client's.
+/// Init under json prints the daemon's InitProjectResponse whole, adding only the fields the
+/// client itself sets (the pull and the not-asked note).
 #[test]
 fn init_in_json_prints_the_served_message() {
     let preview = go(&["init", "--dry-run"], Format::Json, a_fresh_project);
@@ -1564,8 +1571,8 @@ fn init_in_json_prints_the_served_message() {
     rerun.prints_the_served("InitProjectResponse", &["pull", "additional_remotes_note"]);
 }
 
-// init.feature: a re-run of init ends with the dependency pull a first init
-// has nothing to do for (its content is built in); `--no-pull` skips it.
+/// A re-run of init ends with the dependency pull and --no-pull skips it, while a first init
+/// pulls nothing because its content is built in.
 #[test]
 fn a_re_run_of_init_pulls_the_dependencies_and_no_pull_skips_it() {
     let two = two_installs;
@@ -1596,8 +1603,8 @@ fn a_re_run_of_init_pulls_the_dependencies_and_no_pull_skips_it() {
     assert!(!first.out.contains("ull"), "{}", first.out);
 }
 
-// Owner rulings 110, 111: a new project's default content is built in, so
-// a first init pulls nothing and says nothing of pulling.
+/// A first init lists what it made (directory, default remote, profiles) and says nothing of
+/// pulling.
 #[test]
 fn init_of_a_new_project_says_what_it_made_and_registers_the_default_remote() {
     let r = go(&["init"], Format::Text, |world, fixture| {
@@ -1621,8 +1628,8 @@ fn init_of_a_new_project_says_what_it_made_and_registers_the_default_remote() {
     );
 }
 
-// Step 10c U6: the project the daemon named for a first init is bound at
-// its root under that id; a re-run's is bound as it is found (no id given).
+/// A first init binds the project id the daemon named at its root; a re-run binds it as found,
+/// with no id given.
 #[test]
 fn a_first_init_binds_the_project_the_daemon_named_and_a_re_run_binds_it_as_found() {
     let first = go(&["init"], Format::Text, |world, _| {
@@ -1634,8 +1641,8 @@ fn a_first_init_binds_the_project_the_daemon_named_and_a_re_run_binds_it_as_foun
     assert_eq!(again.bound, [""]);
 }
 
-// Owner ruling 2026-12-06: with taskloom absent, init still binds, and its
-// answer says (a warning) that the stale taskloom binding was not released.
+/// With taskloom absent init still binds the project, and warns that the stale taskloom binding
+/// was not released.
 #[test]
 fn init_binds_and_warns_when_taskloom_was_absent_to_release_the_stale_binding() {
     let r = go(&["init"], Format::Text, |world, _| {
@@ -1653,6 +1660,7 @@ fn init_binds_and_warns_when_taskloom_was_absent_to_release_the_stale_binding() 
     );
 }
 
+/// When taskloom released the stale binding, init says nothing about it.
 #[test]
 fn init_says_nothing_of_a_binding_when_taskloom_released_it() {
     let r = go(&["init"], Format::Text, |world, _| {
@@ -1661,7 +1669,7 @@ fn init_says_nothing_of_a_binding_when_taskloom_released_it() {
     assert!(!r.err.contains("not released"), "{}", r.err);
 }
 
-// init.feature: the personal remote is "personal"; the next are numbered.
+/// The personal remote is named "personal" and later ones are numbered from 2.
 #[test]
 fn the_remotes_are_named_personal_then_numbered() {
     assert_eq!(super::personal_name(0), "personal");
@@ -1669,9 +1677,8 @@ fn the_remotes_are_named_personal_then_numbered() {
     assert_eq!(super::personal_name(2), "personal-3");
 }
 
-// Rulings 89, 106: a first init at a terminal asks where a session's outputs
-// go, before the interview, and says where they will go and that they can be
-// committed.
+/// A first init at a terminal asks, before the interview, where session outputs go, in a fixed
+/// question order, and says where they will go and that they can be committed.
 #[test]
 fn a_first_init_at_a_terminal_asks_for_the_output_directory_and_says_where_outputs_go() {
     let person = Person {
@@ -1735,9 +1742,8 @@ impl Companions for SomeCompanions {
     }
 }
 
-// init.feature (M4): after its own questions a first init offers each
-// shipped companion on her machine, then asks for others by name; it says
-// each one added, and each it could not add, naming the program.
+/// A first init offers each shipped companion found on the machine, then asks for others by
+/// name, and reports each one added and each it could not add by program name.
 #[test]
 fn a_first_init_at_a_terminal_offers_the_companions_and_says_what_it_added() {
     let person = Person {
@@ -1787,9 +1793,8 @@ fn a_first_init_at_a_terminal_offers_the_companions_and_says_what_it_added() {
     );
 }
 
-// Owner ruling of 2026-11-12: after the output directory, a first init at a
-// terminal asks when conditional guidance loads, and says what it chose; a
-// closed input (no one answered) takes on-demand.
+/// A first init asks when conditional guidance loads right after the output directory, says
+/// what was chosen, and takes on-demand when input is closed.
 #[test]
 fn a_first_init_at_a_terminal_asks_when_conditional_guidance_loads_and_says_it() {
     for (lines, said) in [
@@ -1834,7 +1839,7 @@ fn a_first_init_at_a_terminal_asks_when_conditional_guidance_loads_and_says_it()
     }
 }
 
-// A re-run on a project that has one asks nothing about it.
+/// A re-run on an existing project asks nothing about outputs or conditional guidance.
 #[test]
 fn a_second_init_does_not_ask_for_the_output_directory() {
     let person = Person {
@@ -1860,6 +1865,7 @@ fn a_second_init_does_not_ask_for_the_output_directory() {
     assert!(person.asked.lock().unwrap().is_empty());
 }
 
+/// init --remote registers the given repository as the personal remote and says so.
 #[test]
 fn init_adds_each_remote_and_reports_one_that_would_not_register_as_a_warning() {
     let r = go(
@@ -1897,10 +1903,8 @@ fn fresh_with_origins(world: &World, f: &Fixture) {
     }
 }
 
-/// At a terminal she is asked to confirm ctxloom-default, then for more
-/// repositories until a blank line; each is registered as `--remote` does.
-/// The asks are positional: three needs of the preview, the confirmation,
-/// then the repositories.
+/// At a terminal init confirms the default remote, then asks for more repositories until a
+/// blank line, registering each as --remote does.
 #[test]
 fn init_at_a_terminal_adds_the_default_remote_and_each_repository_typed_until_a_blank() {
     let sessions = Launches {
@@ -1963,7 +1967,7 @@ fn init_at_a_terminal_adds_the_default_remote_and_each_repository_typed_until_a_
     );
 }
 
-/// Declining the confirmation leaves ctxloom-default out; the loop still runs.
+/// Declining the default-remote confirmation still runs the repository loop.
 #[test]
 fn init_at_a_terminal_that_declines_the_default_remote_adds_only_the_repositories_typed() {
     let person = Person {
@@ -2008,6 +2012,8 @@ fn said_at_a_terminal(line: &[&str], person: &Person, configure: fn(&World, &Fix
     String::from_utf8(out).unwrap()
 }
 
+/// Declining the default remote leaves ctxloom-default unregistered while typed repositories
+/// are added.
 #[test]
 fn init_at_a_terminal_that_declines_the_default_does_not_register_it() {
     let person = Person {
@@ -2024,7 +2030,8 @@ fn init_at_a_terminal_that_declines_the_default_does_not_register_it() {
     );
 }
 
-/// `--bare` opts out, and her confirmation is not put.
+/// --bare opts out of the default remote: it is neither registered nor confirmed, but extra
+/// repositories are still asked for.
 #[test]
 fn init_with_no_default_remote_registers_no_default_and_does_not_ask_to_confirm_it() {
     let person = Person {
@@ -2047,8 +2054,8 @@ fn init_with_no_default_remote_registers_no_default_and_does_not_ask_to_confirm_
         .any(|q| q == init_application::MORE_REMOTES_QUESTION));
 }
 
-/// Off a terminal nothing is asked: the default is added, the flags' remotes
-/// too, and the output says no additional repositories were asked for.
+/// Off a terminal nothing is asked: the default and the flagged remotes are added and the
+/// output says no additional repositories were asked for.
 #[test]
 fn init_off_a_terminal_adds_the_default_and_says_no_additional_repositories_were_asked_for() {
     let person = Person::default();
@@ -2072,6 +2079,8 @@ fn init_off_a_terminal_adds_the_default_and_says_no_additional_repositories_were
     assert!(person.asked.lock().unwrap().is_empty());
 }
 
+/// Off a terminal with --bare no remote is registered, and the output still says none were
+/// asked for.
 #[test]
 fn init_off_a_terminal_with_no_default_remote_registers_nothing_and_still_says_none_were_asked() {
     let out = said_at_a_terminal(&["init", "--bare"], &Person::default(), fresh_with_origins);
@@ -2082,7 +2091,7 @@ fn init_off_a_terminal_with_no_default_remote_registers_nothing_and_still_says_n
     );
 }
 
-/// In json the same sentence is in the one message.
+/// Under json off a terminal the one message carries the default remote and the not-asked note.
 #[test]
 fn init_in_json_off_a_terminal_carries_the_default_remote_and_the_not_asked_note() {
     let r = go(&["init"], Format::Json, fresh_with_origins);
@@ -2100,7 +2109,7 @@ fn init_in_json_off_a_terminal_carries_the_default_remote_and_the_not_asked_note
     );
 }
 
-/// At a terminal in json the repositories were asked: no note.
+/// At a terminal the repositories were asked, so the json message carries no not-asked note.
 #[test]
 fn init_in_json_at_a_terminal_has_no_not_asked_note() {
     let person = Person {
@@ -2127,8 +2136,8 @@ fn init_in_json_at_a_terminal_has_no_not_asked_note() {
     assert!(said.get("additional_remotes_note").is_none(), "{said}");
 }
 
-/// A re-run changes nothing it was not asked to: the default is a first
-/// init's, so a project that has it is not registered it a second time.
+/// The default remote belongs to a first init, so a re-run over a project that has it does not
+/// register it again.
 #[test]
 fn a_re_run_of_init_registers_no_default_remote_again() {
     let out = said_at_a_terminal(&["init"], &Person::default(), |_, f| {
@@ -2138,8 +2147,8 @@ fn a_re_run_of_init_registers_no_default_remote_again() {
     assert!(out.contains("already exists"), "{out}");
 }
 
-/// At a terminal the runtime is asked once, after the other needs, and
-/// every default agent is made with the answer.
+/// At a terminal the runtime is asked once, after the other needs, and the default agents are
+/// made with the answer.
 #[test]
 fn init_at_a_terminal_asks_where_agents_run_once_and_says_where_they_run() {
     let person = Person {
@@ -2169,8 +2178,8 @@ fn init_at_a_terminal_asks_where_agents_run_once_and_says_where_they_run() {
     );
 }
 
-/// A person who declines ctxloom-default at the prompt keeps a bare
-/// `default` profile: nothing is said about inheriting.
+/// A person who declines ctxloom-default keeps a bare default profile, so init says nothing of
+/// inheriting its general bundles.
 #[test]
 fn init_with_the_default_remote_declined_says_nothing_of_inheriting() {
     let person = Person {
@@ -2183,7 +2192,7 @@ fn init_with_the_default_remote_declined_says_nothing_of_inheriting() {
     assert!(!out.contains("general bundles"), "{out}");
 }
 
-/// `--runtime` answers it: no question, and the agents are made.
+/// --runtime answers the runtime question up front: it is not asked and the agents are made.
 #[test]
 fn init_with_runtime_asks_no_runtime_question_and_makes_the_agents() {
     let person = Person {
@@ -2198,6 +2207,7 @@ fn init_with_runtime_asks_no_runtime_question_and_makes_the_agents() {
     assert!(out.contains("Agents run in: host"), "{out}");
 }
 
+/// Off a terminal --runtime is enough to make the agents, with nothing asked.
 #[test]
 fn init_off_a_terminal_with_runtime_makes_the_agents_and_asks_nothing() {
     let person = Person::default();
@@ -2207,7 +2217,8 @@ fn init_off_a_terminal_with_runtime_makes_the_agents_and_asks_nothing() {
     assert!(person.asked.lock().unwrap().is_empty());
 }
 
-/// Off a terminal without `--runtime`: profiles, no agents, and it says so.
+/// Off a terminal with no --runtime init makes profiles but no agents, and says why there are
+/// none.
 #[test]
 fn init_off_a_terminal_without_runtime_makes_profiles_and_no_agents_and_says_so() {
     let out = said_at_a_terminal(&["init"], &Person::default(), fresh_with_origins);
@@ -2219,8 +2230,7 @@ fn init_off_a_terminal_without_runtime_makes_profiles_and_no_agents_and_says_so(
     );
 }
 
-/// `--bare` is a scaffold alone: no remote, no profiles, no agents, no
-/// runtime question.
+/// --bare is a scaffold alone: no remote, profiles or agents, and no runtime question.
 #[test]
 fn init_bare_makes_no_default_remote_profile_or_agent_and_asks_no_runtime() {
     let person = Person {
@@ -2237,14 +2247,14 @@ fn init_bare_makes_no_default_remote_profile_or_agent_and_asks_no_runtime() {
     assert!(!asked.iter().any(|q| is_runtime_question(q)), "{asked:?}");
 }
 
-/// A re-run makes no profile or agent, and asks no runtime.
+/// A re-run makes no profile or agent and asks no runtime, even when --runtime is given.
 #[test]
 fn a_re_run_of_init_makes_no_profile_or_agent() {
     let out = said_at_a_terminal(&["init", "--runtime", "host"], &Person::default(), none);
     assert!(!out.contains("Created"), "{out}");
 }
 
-/// In json the setup is in the one message.
+/// Under json the setup results and the chosen runtime are in the one message.
 #[test]
 fn init_in_json_carries_the_setup_results_and_the_runtime() {
     let r = go(
@@ -2264,8 +2274,8 @@ fn init_in_json_carries_the_setup_results_and_the_runtime() {
     assert_eq!(said["setup_runtime"], "host", "{said}");
 }
 
-// Owner ruling 2026-11-19 (ruling 146): init answers ONE json message, the
-// apply's: the project made and each --remote's result in it, no prose.
+/// Init under json answers one message, the apply's, holding the project made and each remote's
+/// result, with no prose.
 #[test]
 fn init_in_json_answers_one_message_with_the_remotes_in_it() {
     let r = go(
@@ -2291,9 +2301,8 @@ fn init_in_json_answers_one_message_with_the_remotes_in_it() {
     assert!(!r.out.contains("Added remote"), "{}", r.out);
 }
 
-// The text format says what the apply answered: each companion and remote
-// added on stdout; one that would not register, a warning on stderr (init
-// goes on).
+/// Text init says each companion and remote added on stdout, and warns on stderr of each that
+/// would not register while init goes on.
 #[test]
 fn the_registered_companions_and_remotes_are_said_and_the_failures_warned() {
     use daemon_proto::v1;
@@ -2382,6 +2391,7 @@ fn the_registered_companions_and_remotes_are_said_and_the_failures_warned() {
     );
 }
 
+/// init prompt prints the catalog's setup interview alone, with nothing on the error stream.
 #[test]
 fn init_prompt_prints_the_interview_and_nothing_else() {
     let r = go(&["init", "prompt"], Format::Json, none);
@@ -2390,8 +2400,8 @@ fn init_prompt_prints_the_interview_and_nothing_else() {
     assert_eq!(r.err, "");
 }
 
-// Step 8 U2 (D4): what reading the interview noticed is said beside it,
-// with its remedy, and the interview is printed as ever.
+/// What reading the interview noticed is said beside it with its remedy, and the interview
+/// prints as ever, in text and json.
 #[test]
 fn init_prompt_says_what_reading_it_noticed_with_its_remedy() {
     let sessions = Launches {
@@ -2433,9 +2443,8 @@ fn init_prompt_says_what_reading_it_noticed_with_its_remedy() {
     );
 }
 
-// Owner ruling 128: a catalog with no setup interview (a project bundle
-// `ctxloom` without one) is refused, with the refusal's exit, and prints no
-// interview.
+/// A catalog with no setup interview is refused with the refusal's exit and prints no
+/// interview.
 #[test]
 fn init_prompt_the_catalog_lacks_is_refused() {
     let sessions = Launches {
@@ -2457,6 +2466,8 @@ fn init_prompt_the_catalog_lacks_is_refused() {
     assert!(out.is_empty());
 }
 
+/// When the output stream cannot be written, each command fails with the output fault and exit
+/// failed instead of panicking.
 #[test]
 fn an_unwritable_answer_is_an_output_failure_with_exit_one() {
     struct Broken;
@@ -2503,9 +2514,8 @@ fn at_a_terminal(
     (person, sessions, run)
 }
 
-// j000200 scenario 2: on a terminal init interviews her, offers the restart
-// and, on her yes, launches the configured session; the command exits as the
-// restarted session did.
+/// At a terminal init interviews, offers a restart and on yes launches the configured session;
+/// the command exits as that session did.
 #[test]
 fn init_at_a_terminal_interviews_then_restarts_on_a_yes_and_exits_as_the_session_did() {
     let (person, sessions, run) = at_a_terminal(true, Some(0), Some(3));
@@ -2517,9 +2527,7 @@ fn init_at_a_terminal_interviews_then_restarts_on_a_yes_and_exits_as_the_session
     assert_eq!(person.asked.lock().unwrap().len(), 1);
 }
 
-// A no ends init with the command that starts the configured session later.
-// Ruling 146: in json even a declined restart says nothing but the one
-// message on stdout (the offer's own question is the terminal's).
+/// Under json even a declined restart leaves nothing but the one message on stdout.
 #[test]
 fn init_in_json_at_a_terminal_that_declines_the_restart_writes_the_one_message_alone() {
     let person = Person {
@@ -2540,8 +2548,8 @@ fn init_in_json_at_a_terminal_that_declines_the_restart_writes_the_one_message_a
     assert_eq!(said["value"]["app_dir"], "/work/.ctxloom");
 }
 
-// Each `--remote` is sent to the apply, named `personal` and then numbered,
-// with the one `--forge`.
+/// Each --remote is sent to the apply named personal then numbered, carrying the one --forge,
+/// and no --remote gives none.
 #[test]
 fn the_remotes_of_the_command_line_are_named_and_carry_the_forge() {
     let matches = root()
@@ -2574,6 +2582,7 @@ fn the_remotes_of_the_command_line_are_named_and_carry_the_forge() {
     assert!(super::remotes_of(bare.subcommand().unwrap().1).is_empty());
 }
 
+/// Declining the restart ends init with the command that starts the configured session later.
 #[test]
 fn init_at_a_terminal_names_the_command_to_run_later_on_a_no() {
     let (_, sessions, run) = at_a_terminal(false, Some(0), Some(3));
@@ -2582,7 +2591,8 @@ fn init_at_a_terminal_names_the_command_to_run_later_on_a_no() {
     assert!(run.out.contains("ctxloom run"), "{}", run.out);
 }
 
-// An interview that was cut short exits with its status and offers nothing.
+/// An interview cut short exits failed (an engine's own code is not a ctxloom code) and offers
+/// no restart.
 #[test]
 fn init_at_a_terminal_whose_interview_failed_exits_failed_and_asks_nothing() {
     let (person, sessions, run) = at_a_terminal(true, Some(4), Some(0));
@@ -2594,7 +2604,7 @@ fn init_at_a_terminal_whose_interview_failed_exits_failed_and_asks_nothing() {
     assert_eq!(run.exit.expect("ran"), Exit::FAILED);
 }
 
-// Off a terminal init is what it was: no session, no question.
+/// Off a terminal init launches no session and asks no question.
 #[test]
 fn init_off_a_terminal_launches_nothing() {
     let person = Person {
@@ -2615,9 +2625,8 @@ fn init_off_a_terminal_launches_nothing() {
     assert!(person.asked.lock().unwrap().is_empty());
 }
 
-// A session that could not be LAUNCHED ends init with that failure's own exit
-// code, as `ctxloom run` does (a refusal 2, another failure 1), not a
-// flattened 1. A session that ran keeps the engine's code (above).
+/// A session that could not be launched ends init with that failure's own exit code, not a
+/// flattened one.
 #[test]
 fn init_whose_launch_is_refused_exits_with_the_launchs_own_code() {
     for (session, exit) in [
@@ -2653,8 +2662,8 @@ fn init_whose_launch_is_refused_exits_with_the_launchs_own_code() {
     }
 }
 
-// A word typed that is none of the choices is asked again; the one that is
-// one of them (in any case) is the answer, and a closed input is the first.
+/// A typed word that is none of the choices is asked again, one that matches (in any case) is
+/// the answer, and closed input takes the first.
 #[test]
 fn a_choice_typed_that_is_not_offered_is_asked_again_until_one_is() {
     let choose = v1::Choose {
@@ -2694,9 +2703,8 @@ fn runtime_asked(person: &Person) -> (String, String) {
     )
 }
 
-/// Where the check passes, the three runtimes are offered, host is what
-/// Enter gives and is shown as the default, and the question says host is
-/// not isolated.
+/// When the container check passes the three runtimes are offered, Enter gives host as shown
+/// default, and the question says host is not isolated.
 #[test]
 fn init_at_a_terminal_offers_containers_when_the_check_passes_and_enter_keeps_host() {
     let person = Person {
@@ -2716,9 +2724,8 @@ fn init_at_a_terminal_offers_containers_when_the_check_passes_and_enter_keeps_ho
     assert!(out.contains("Agents run in: host"), "{out}");
 }
 
-/// Where the check fails, host alone is offered, the one line says why
-/// (the check's own diagnostic), a container word typed is not taken, and
-/// Enter still gives host.
+/// When the container check fails only host is offered, the check's diagnostic is said once, a
+/// container word typed is not taken, and Enter gives host.
 #[test]
 fn init_at_a_terminal_offers_host_alone_and_says_why_when_the_check_fails() {
     let person = Person {
@@ -2758,8 +2765,8 @@ fn init_at_a_terminal_offers_host_alone_and_says_why_when_the_check_fails() {
     assert!(out.contains("Agents run in: host"), "{out}");
 }
 
-/// Off a terminal, `--runtime container-*` on a machine whose check fails is
-/// refused with a coded error, before anything is written.
+/// Off a terminal a container --runtime on a machine failing the check is refused with a coded
+/// error before anything is written.
 #[test]
 fn init_off_a_terminal_refuses_a_container_runtime_when_the_check_fails() {
     let person = Person {
@@ -2786,8 +2793,7 @@ fn init_off_a_terminal_refuses_a_container_runtime_when_the_check_fails() {
     }
 }
 
-/// Where the check passes, off a terminal `--runtime container-rootless`
-/// makes the agents.
+/// Where the container check passes, a container --runtime off a terminal makes the agents.
 #[test]
 fn init_off_a_terminal_accepts_a_container_runtime_when_the_check_passes() {
     let out = said_at_a_terminal(
@@ -2798,7 +2804,7 @@ fn init_off_a_terminal_accepts_a_container_runtime_when_the_check_passes() {
     assert!(out.contains("Agents run in: container-rootless"), "{out}");
 }
 
-/// `--runtime host` needs no check: it is accepted where the check fails.
+/// --runtime host needs no container check, so it is accepted where the check fails.
 #[test]
 fn init_off_a_terminal_accepts_host_when_the_check_fails() {
     let person = Person {

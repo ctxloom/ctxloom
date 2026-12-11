@@ -330,6 +330,17 @@ pub fn daemon_home(env: &EnvSnapshot) -> Option<PathBuf> {
 #[cfg(feature = "test-support")]
 pub const START_VARIABLE: &str = "CTXLOOM_TEST_DAEMON_START";
 
+/// What a test's daemon hosts its driven children with (session-runner
+/// design, step R4): `runner`, each under a `ctxloom runner` process of its
+/// own; unset or anything else, the daemon itself. The switch is off in
+/// every build but a test's. Passed on to a daemon a command starts.
+#[cfg(feature = "test-support")]
+pub const HOSTING_VARIABLE: &str = "CTXLOOM_TEST_HOSTING";
+
+/// The word [`HOSTING_VARIABLE`] says to host under runners.
+#[cfg(feature = "test-support")]
+pub const HOSTING_RUNNER: &str = "runner";
+
 /// The variable a client passes on as the spawned daemon's idle time, in
 /// seconds (the tests' short one).
 const IDLE_VARIABLE: &str = "CTXLOOM_DAEMON_IDLE_SECONDS";

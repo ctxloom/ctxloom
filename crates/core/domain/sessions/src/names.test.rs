@@ -101,7 +101,7 @@ fn release(session: &str) -> ReleaseName {
     }
 }
 
-// D5 Q1: a free name is claimed by the first session to ask.
+/// D5 Q1: a free name is claimed by the first session to ask.
 #[test]
 fn a_free_name_is_claimed_by_the_first_session_to_ask() {
     let mut names = Claim::new();
@@ -120,9 +120,9 @@ fn a_free_name_is_claimed_by_the_first_session_to_ask() {
     assert!(state.claimed);
 }
 
-// D5 Q1, plan S4 "a name already claimed is refused (`session-names-taken`)".
-// The code is the crate's name then `names-taken` (`sessions-names-taken`):
-// see the report's questions.
+/// D5 Q1, plan S4 "a name already claimed is refused (`session-names-taken`)".
+/// The code is the crate's name then `names-taken` (`sessions-names-taken`):
+/// see the report's questions.
 #[test]
 fn a_name_another_session_holds_is_refused_names_taken_and_nothing_is_recorded() {
     let mut names = Claim::new();
@@ -140,7 +140,7 @@ fn a_name_another_session_holds_is_refused_names_taken_and_nothing_is_recorded()
     assert_eq!(names.state().session, FIRST, "the holder keeps it");
 }
 
-// The holder asking again (a retry of the mint) changes nothing.
+/// The holder asking again (a retry of the mint) changes nothing.
 #[test]
 fn the_holder_asking_again_records_nothing() {
     let mut names = Claim::new();
@@ -150,8 +150,8 @@ fn the_holder_asking_again_records_nothing() {
     assert_eq!(names.pages(), before);
 }
 
-// D5 Q1, "rename ... frees the old name": a release by the holder frees it,
-// and another session may then claim it.
+/// D5 Q1, "rename ... frees the old name": a release by the holder frees it,
+/// and another session may then claim it.
 #[test]
 fn a_released_name_is_free_for_another_session() {
     let mut names = Claim::new();
@@ -163,8 +163,8 @@ fn a_released_name_is_free_for_another_session() {
     assert_eq!(names.state().session, SECOND);
 }
 
-// Only the holder gives a name back; a rename of another session must not free
-// a name it never held.
+/// Only the holder gives a name back; a rename of another session must not free
+/// a name it never held.
 #[test]
 fn a_release_by_a_session_that_does_not_hold_the_name_is_refused() {
     let mut names = Claim::new();
@@ -178,6 +178,7 @@ fn a_release_by_a_session_that_does_not_hold_the_name_is_refused() {
     assert_eq!(names.state().session, FIRST);
 }
 
+/// Releasing a name nobody holds, including one already released, is refused.
 #[test]
 fn a_release_of_a_name_nobody_holds_is_refused() {
     let mut names = Claim::new();
@@ -194,6 +195,7 @@ fn a_release_of_a_name_nobody_holds_is_refused() {
     );
 }
 
+/// The claim state survives its wire form.
 #[test]
 fn the_claim_state_round_trips_through_its_wire_form() {
     let mut names = Claim::new();
@@ -203,8 +205,8 @@ fn the_claim_state_round_trips_through_its_wire_form() {
     assert_eq!(NameClaimState::try_from(wire).unwrap(), state);
 }
 
-// Slice 2 B3/re-root: the claim's root is the name's, a session's stream
-// root, so a name is unique because a stream is.
+/// Slice 2 B3/re-root: the claim's root is the name's, a session's stream
+/// root, so a name is unique because a stream is.
 #[test]
 fn the_claim_stream_is_rooted_on_the_sessions_name() {
     let name = crate::SessionName::new("calm-otter", HARP).unwrap();
@@ -231,7 +233,7 @@ fn the_claim_stream_is_rooted_on_the_sessions_name() {
     assert_eq!(name.root().value[8] >> 6, 0b10);
 }
 
-// A snapshot of the claim resumes as the claim the fold made.
+/// A snapshot of the claim resumes as the claim the fold made.
 #[test]
 fn a_claim_restored_from_its_snapshot_is_the_claim_the_fold_made() {
     use angzarr_embedded::markup::Snapshots;

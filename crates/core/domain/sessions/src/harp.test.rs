@@ -10,8 +10,8 @@ fn invalid(harp: &str, reason: &str) -> SessionRejection {
     }
 }
 
-// Go: Validate rejects only what cannot be a path component: it is
-// "deliberately permissive on charset".
+/// Go: Validate rejects only what cannot be a path component: it is
+/// "deliberately permissive on charset".
 #[test]
 fn validate_refuses_what_cannot_be_a_path_component() {
     assert_eq!(validate(""), Err(invalid("", "empty")));
@@ -29,6 +29,8 @@ fn validate_refuses_what_cannot_be_a_path_component() {
     }
 }
 
+/// The harp rule is deliberately permissive on charset: Unicode, inner spaces
+/// and dots are accepted.
 #[test]
 fn validate_accepts_harps_and_the_odd_name_a_person_might_choose() {
     for good in [
@@ -42,8 +44,8 @@ fn validate_accepts_harps_and_the_odd_name_a_person_might_choose() {
     }
 }
 
-// Step 8 Q7: a new session's name may not take the ask form; any other the
-// path rules let through may, and those rules still apply.
+/// Step 8 Q7: a new session's name may not take the ask form; any other the
+/// path rules let through may, and those rules still apply.
 #[test]
 fn a_new_sessions_name_may_not_begin_ask() {
     assert_eq!(

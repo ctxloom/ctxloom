@@ -39,6 +39,7 @@ fn issued() -> Session {
     session
 }
 
+/// Issuing a wake records it and makes it the outstanding wake.
 #[test]
 fn a_wake_issued_is_recorded_and_is_the_outstanding_one() {
     let mut session = Session::minted();
@@ -53,7 +54,7 @@ fn a_wake_issued_is_recorded_and_is_the_outstanding_one() {
     assert_eq!(session.state().wake_outstanding, NONCE);
 }
 
-// One outstanding at a time.
+/// One outstanding at a time.
 #[test]
 fn a_second_wake_while_one_is_outstanding_is_refused_naming_it() {
     let mut session = issued();
@@ -63,6 +64,7 @@ fn a_second_wake_while_one_is_outstanding_is_refused_naming_it() {
     assert_eq!(session.state().wake_outstanding, NONCE);
 }
 
+/// A wake to a closed session or a stream with no session is refused.
 #[test]
 fn a_wake_to_a_closed_session_or_no_session_is_refused() {
     let mut closed = Session::minted();
@@ -80,7 +82,7 @@ fn a_wake_to_a_closed_session_or_no_session_is_refused() {
     assert_eq!(none.run(issue(NONCE)).unwrap_err().0, "sessions-no-session");
 }
 
-// A wake not answered in time: disarmed, unanswered, and the next may go.
+/// A wake not answered in time: disarmed, unanswered, and the next may go.
 #[test]
 fn a_disarmed_wake_is_unanswered_and_lets_the_next_wake_be_issued() {
     let mut session = issued();
@@ -98,6 +100,7 @@ fn a_disarmed_wake_is_unanswered_and_lets_the_next_wake_be_issued() {
     assert_eq!(session.state().wake_unanswered, "", "a new wake is awaited");
 }
 
+/// Disarming a nonce that is not the outstanding wake records nothing.
 #[test]
 fn a_disarm_of_a_wake_not_outstanding_records_nothing() {
     let mut session = issued();
@@ -105,8 +108,8 @@ fn a_disarm_of_a_wake_not_outstanding_records_nothing() {
     assert_eq!(session.state().wake_outstanding, NONCE);
 }
 
-// The race, one order: the prompt's hook redeems the wake, then its timer
-// fires.
+/// The race, one order: the prompt's hook redeems the wake, then its timer
+/// fires.
 #[test]
 fn a_redeem_then_a_disarm_leaves_the_wake_answered() {
     let mut session = issued();
@@ -128,8 +131,8 @@ fn a_redeem_then_a_disarm_leaves_the_wake_answered() {
     assert_eq!(session.state().wake_unanswered, "");
 }
 
-// The race, the other order: the timer disarms the wake, then the turn it
-// started arrives late and redeems it: answered after all.
+/// The race, the other order: the timer disarms the wake, then the turn it
+/// started arrives late and redeems it: answered after all.
 #[test]
 fn a_disarm_then_a_late_redeem_leaves_the_wake_answered() {
     let mut session = issued();
@@ -159,9 +162,9 @@ fn sent(session: &mut Session, ids: &[&str]) {
     }
 }
 
-// Rule 6, R3: the ids a wake is issued for are recorded with it and folded
-// into `woken`, and a delivered message leaves the set: what a restarted
-// poster starts from is only what still waits.
+/// Rule 6, R3: the ids a wake is issued for are recorded with it and folded
+/// into `woken`, and a delivered message leaves the set: what a restarted
+/// poster starts from is only what still waits.
 #[test]
 fn test_a_wake_records_the_ids_it_woke_for_until_they_are_delivered() {
     let mut session = Session::minted();
@@ -184,6 +187,8 @@ fn test_a_wake_records_the_ids_it_woke_for_until_they_are_delivered() {
     assert_eq!(session.state().woken, ["m2"], "a delivered id is dropped");
 }
 
+/// A delivery naming no wake records the messages and leaves the outstanding
+/// wake awaited.
 #[test]
 fn a_delivery_with_no_wake_records_the_messages_alone() {
     let mut session = issued();
@@ -198,8 +203,8 @@ fn a_delivery_with_no_wake_records_the_messages_alone() {
     assert_eq!(session.state().wake_outstanding, NONCE, "still awaited");
 }
 
-// A stale wake line (a nonce neither outstanding nor last unanswered) with
-// nothing to deliver records nothing.
+/// A stale wake line (a nonce neither outstanding nor last unanswered) with
+/// nothing to deliver records nothing.
 #[test]
 fn a_delivery_of_nothing_for_a_stale_wake_records_nothing() {
     let mut session = issued();
@@ -207,6 +212,7 @@ fn a_delivery_of_nothing_for_a_stale_wake_records_nothing() {
     assert_eq!(session.state().wake_outstanding, NONCE);
 }
 
+/// A delivery to a stream with no session is refused.
 #[test]
 fn a_delivery_to_no_session_is_refused() {
     let mut session = Session::new();
@@ -216,10 +222,10 @@ fn a_delivery_to_no_session_is_refused() {
     );
 }
 
-// The lean hook RPC (owner budget 2026-11-18): a message is delivered ONCE
-// whatever asks again. Two hooks within one round both read it pending
-// from a projection not yet caught up; the second's delivery records
-// nothing of it. Forced by running both deliveries against one state.
+/// The lean hook RPC (owner budget 2026-11-18): a message is delivered ONCE
+/// whatever asks again. Two hooks within one round both read it pending
+/// from a projection not yet caught up; the second's delivery records
+/// nothing of it. Forced by running both deliveries against one state.
 #[test]
 fn test_a_message_is_delivered_once_whatever_asks_again() {
     let mut session = Session::minted();
@@ -248,7 +254,7 @@ fn test_a_message_is_delivered_once_whatever_asks_again() {
     );
 }
 
-// An id never sent is not delivered; a wake it carries is still redeemed.
+/// An id never sent is not delivered; a wake it carries is still redeemed.
 #[test]
 fn test_an_id_never_sent_is_not_delivered() {
     let mut session = issued();
@@ -283,6 +289,7 @@ fn closed(watcher: &str, cause: &str) -> RecordWatchClosed {
     }
 }
 
+/// A watch opened is recorded and makes the session wakeable.
 #[test]
 fn a_watch_opened_is_recorded_and_makes_the_session_wakeable() {
     let mut session = Session::minted();
@@ -297,6 +304,7 @@ fn a_watch_opened_is_recorded_and_makes_the_session_wakeable() {
     assert!(super::wakeable(&session.state()));
 }
 
+/// A watcher opening a watch twice holds one watch.
 #[test]
 fn a_watch_opened_twice_by_one_watcher_is_one() {
     let mut session = Session::minted();
@@ -307,6 +315,7 @@ fn a_watch_opened_twice_by_one_watcher_is_one() {
     assert_eq!(session.state().watchers, vec![WATCHER.to_string()]);
 }
 
+/// A session stays wakeable until its last open watch closes.
 #[test]
 fn the_session_stays_wakeable_until_its_last_watch_closes() {
     let mut session = Session::minted();
@@ -324,6 +333,7 @@ fn the_session_stays_wakeable_until_its_last_watch_closes() {
     assert!(!super::wakeable(&session.state()));
 }
 
+/// Closing a watch the watcher does not hold records nothing.
 #[test]
 fn a_close_of_a_watcher_that_holds_none_records_nothing() {
     let mut session = Session::minted();
@@ -332,10 +342,10 @@ fn a_close_of_a_watcher_that_holds_none_records_nothing() {
         .is_empty());
 }
 
-// Replaces: a watch counted by a call that is open and forgotten by a daemon
-// that restarted. A watch is recorded; the daemon that starts closes what the
-// daemon before it left open, so a wake is never offered to a watcher whose
-// stream died with its daemon.
+/// Replaces: a watch counted by a call that is open and forgotten by a daemon
+/// that restarted. A watch is recorded; the daemon that starts closes what the
+/// daemon before it left open, so a wake is never offered to a watcher whose
+/// stream died with its daemon.
 #[test]
 fn a_watch_on_a_session_that_is_not_live_records_nothing() {
     let mut never = Session::new();

@@ -37,6 +37,8 @@ fn lived() -> Session {
     session
 }
 
+/// A snapshot carries the whole folded session, so a fresh aggregate restored
+/// from it equals the one the fold made.
 #[test]
 fn a_session_restored_from_its_snapshot_is_the_session_the_fold_made() {
     let session = lived();
@@ -53,6 +55,7 @@ fn a_session_restored_from_its_snapshot_is_the_session_the_fold_made() {
     assert_eq!(restored.state(), folded.state());
 }
 
+/// A stream with no session offers no snapshot.
 #[test]
 fn a_session_not_yet_minted_offers_no_snapshot() {
     assert_eq!(SessionAggregate::default().snapshot(), None);

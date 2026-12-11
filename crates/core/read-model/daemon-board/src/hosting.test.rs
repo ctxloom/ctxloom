@@ -105,6 +105,8 @@ fn due(reason: RestartReason) -> Vec<RestartDue> {
     }]
 }
 
+/// An agent is Idle with no turn, Active while one is in flight and Idle again
+/// once it completes, with no restart due throughout.
 #[test]
 fn an_agent_is_idle_until_a_turn_is_in_flight_and_idle_again_when_it_ends() {
     assert_eq!(board(vec![], vec![]).agent(ID), Agent::Idle);
@@ -115,6 +117,8 @@ fn an_agent_is_idle_until_a_turn_is_in_flight_and_idle_again_when_it_ends() {
     assert!(busy.restarts_due().is_empty() && done.restarts_due().is_empty());
 }
 
+/// A restart owed during a turn is parked, not due; it is due only once that
+/// turn ends.
 #[test]
 fn a_restart_owed_while_a_turn_is_in_flight_is_parked_and_due_at_its_end() {
     let owed = || restart_owed(RestartReason::Operator);
@@ -140,14 +144,16 @@ fn a_restart_owed_while_a_turn_is_in_flight_is_parked_and_due_at_its_end() {
     assert_eq!(edge.restarts_due(), due(RestartReason::Operator));
 }
 
+/// A restart owed to an agent with no turn in flight is due immediately.
 #[test]
 fn a_restart_owed_to_an_idle_agent_is_due_at_once() {
     let idle = board(vec![restart_owed(RestartReason::Context)], vec![]);
     assert_eq!(idle.restarts_due(), due(RestartReason::Context));
 }
 
-// The engine's end forces Idle: a turn whose end was never delivered cannot
-// hold a restart for ever, and an engine that has ended is not ended again.
+/// The engine's end forces the agent Idle: a turn whose end was never delivered
+/// cannot hold a restart forever, and an engine that has already ended is not
+/// ended again.
 #[test]
 fn the_engines_exit_forces_idle_and_it_is_not_due_to_be_ended_again() {
     let exited = board(
@@ -165,8 +171,8 @@ fn the_engines_exit_forces_idle_and_it_is_not_due_to_be_ended_again() {
     assert_eq!(unowed.agent(ID), Agent::Idle);
 }
 
-// Owed in the stream, closed by the next incarnation owed: the state after a
-// crash is the stream's, and a restart already carried out is not due again.
+/// A restart already carried out (the next incarnation owed after the end) is
+/// not due again, so a fold from 0 after a crash agrees with the live state.
 #[test]
 fn the_next_incarnation_closes_the_restart_and_a_fold_from_zero_agrees() {
     let carried_out = vec![
@@ -187,6 +193,8 @@ fn the_next_incarnation_closes_the_restart_and_a_fold_from_zero_agrees() {
     assert!(board.restarts_due().is_empty());
 }
 
+/// A board folded live and one replayed from sequence 0 over the same streams
+/// reach the same agent state and the same restarts due.
 #[test]
 fn a_fold_from_zero_of_the_same_streams_agrees_with_the_one_it_replays() {
     let streams = || {
@@ -215,7 +223,8 @@ fn a_fold_from_zero_of_the_same_streams_agrees_with_the_one_it_replays() {
     assert_eq!(live.restarts_due(), replay.restarts_due());
 }
 
-// Arrival order across streams is not session-then-run.
+/// Arrival order across streams is not session-then-run: a run folded before
+/// its session still yields the restart due once the session arrives.
 #[test]
 fn the_run_may_be_folded_before_its_session() {
     let mut board = Board::new();
@@ -234,6 +243,7 @@ fn the_run_may_be_folded_before_its_session() {
     assert_eq!(board.restarts_due(), due(RestartReason::Config));
 }
 
+/// A closed session is Idle and owes no restart, whatever restart it was owed.
 #[test]
 fn a_closed_agent_is_idle_whatever_it_was_owed() {
     let board = board(

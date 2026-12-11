@@ -95,6 +95,8 @@ fn resource(sequence: u64, oid: &str) -> Resource {
     }
 }
 
+/// A baseline observation names the tree, sets the baseline sequence and ties every
+/// change and dirty path to its own sequence.
 #[test]
 fn a_baseline_names_the_tree_sets_its_sequence_and_ties_each_change_to_it() {
     let mut library = Library::default();
@@ -118,6 +120,8 @@ fn a_baseline_names_the_tree_sets_its_sequence_and_ties_each_change_to_it() {
     assert_eq!(library.dirty.get(YAML).map(String::as_str), Some("y1"));
 }
 
+/// A later observation moves only the paths its changes name and leaves the baseline
+/// sequence alone.
 #[test]
 fn a_later_observation_moves_only_the_paths_it_names() {
     let mut library = Library::default();
@@ -136,6 +140,7 @@ fn a_later_observation_moves_only_the_paths_it_names() {
     assert!(!library.resources.contains_key(YAML));
 }
 
+/// A new baseline forgets every path the fold knew.
 #[test]
 fn a_rebaseline_forgets_every_path() {
     let mut library = Library::default();
@@ -149,6 +154,8 @@ fn a_rebaseline_forgets_every_path() {
     assert!(library.resources.is_empty());
 }
 
+/// A rename leaves the old path known absent and the new path known present at the
+/// event's sequence.
 #[test]
 fn a_rename_empties_where_it_was_and_names_where_it_is() {
     let mut library = Library::default();
@@ -172,6 +179,7 @@ fn a_rename_empties_where_it_was_and_names_where_it_is() {
     assert!(library.known_present("content/bundles/v2/demo/fragments/renamed.md"));
 }
 
+/// Only a rename empties its from-path; any other change status leaves that path alone.
 #[test]
 fn a_change_of_another_status_than_a_rename_empties_no_from_path() {
     let mut library = Library::default();
@@ -181,6 +189,7 @@ fn a_change_of_another_status_than_a_rename_empties_no_from_path() {
     assert_eq!(library.resources.get(YAML), None);
 }
 
+/// The dirty set is replaced whole by each observation's after set, not merged.
 #[test]
 fn the_dirty_set_is_the_observations_after_whole() {
     let mut library = Library::default();
@@ -198,6 +207,8 @@ fn the_dirty_set_is_the_observations_after_whole() {
     assert_eq!(library.dirty.get(YAML).map(String::as_str), Some("y2"));
 }
 
+/// The tree's name and kind are set by the first observation and later observations do
+/// not change them.
 #[test]
 fn the_name_and_kind_are_the_first_observations() {
     let mut library = Library::default();
@@ -211,6 +222,8 @@ fn the_name_and_kind_are_the_first_observations() {
     assert_eq!(library.kind, Some(TreeKind::Checkout));
 }
 
+/// An observation caused by one of the tree's own intents does not move the recorded
+/// head.
 #[test]
 fn an_observation_of_an_intent_keeps_the_head_it_had() {
     let mut library = Library::default();
@@ -225,6 +238,8 @@ fn an_observation_of_an_intent_keeps_the_head_it_had() {
     assert_eq!(library.head, "h-kept");
 }
 
+/// An intent stays pending until its last step is applied, and each applied step ties
+/// the paths it left to its own sequence.
 #[test]
 fn an_intent_is_pending_until_its_last_step_and_its_steps_tie_their_paths() {
     let mut library = Library::default();
@@ -242,6 +257,7 @@ fn an_intent_is_pending_until_its_last_step_and_its_steps_tie_their_paths() {
     assert_eq!(library.resources.get(YAML), Some(&resource(3, "")));
 }
 
+/// Applying an earlier step again never moves an intent's progress backwards.
 #[test]
 fn a_step_applied_again_never_moves_an_intent_back() {
     let mut library = Library::default();
@@ -251,6 +267,7 @@ fn a_step_applied_again_never_moves_an_intent_back() {
     assert_eq!(library.pending.get("r-1").map(|i| i.done), Some(2));
 }
 
+/// A step of an intent that is no longer pending still ties the paths it observed.
 #[test]
 fn a_step_of_no_pending_intent_still_ties_what_it_observed() {
     let mut library = Library::default();
@@ -259,6 +276,7 @@ fn a_step_of_no_pending_intent_still_ties_what_it_observed() {
     assert!(library.pending.is_empty());
 }
 
+/// A failed or superseded intent stops being pending and is the tree's last cause.
 #[test]
 fn a_failed_or_superseded_intent_is_no_longer_pending() {
     let mut library = Library::default();
@@ -285,6 +303,8 @@ fn a_failed_or_superseded_intent_is_no_longer_pending() {
     assert_eq!(library.last_cause, "sup");
 }
 
+/// A path is known present or absent only if an event named it, so an unnamed path is
+/// neither.
 #[test]
 fn presence_is_known_only_of_what_an_event_named() {
     let mut library = Library::default();
@@ -305,6 +325,8 @@ fn presence_is_known_only_of_what_an_event_named() {
     assert!(!library.known_present("config.yaml"));
 }
 
+/// An event's cause is its fact's external id or its command's id, and empty when it
+/// has neither.
 #[test]
 fn a_cause_is_a_facts_external_id_or_a_commands_id() {
     let fact = EventMeta {
@@ -330,6 +352,8 @@ fn a_cause_is_a_facts_external_id_or_a_commands_id() {
     assert_eq!(cause_of(None), "");
 }
 
+/// The wire form of the state carries every part of the fold: name, kind, head, dirty
+/// set, pending, trash, resources and baseline.
 #[test]
 fn the_wire_state_carries_every_part_of_the_fold() {
     let mut library = Library::default();
@@ -375,9 +399,8 @@ fn the_wire_state_carries_every_part_of_the_fold() {
     assert_eq!(Library::default().wire().kind, None);
 }
 
-// The library is git-free (owner 2026-11-18): `HomeRepositoryMade` is never
-// emitted again, but a stream a 10b daemon wrote holds it, and replays: it
-// folds as nothing but its cause, which the next fact's key chains on.
+/// A HomeRepositoryMade event in a stream a daemon wrote earlier still folds, changing
+/// nothing but the last cause the next fact chains on.
 #[test]
 fn test_a_home_repository_made_a_10b_stream_holds_folds_as_nothing_but_its_cause() {
     let mut library = Library::default();

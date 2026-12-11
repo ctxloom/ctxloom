@@ -3,9 +3,8 @@
 use super::{diagnostic_samples, EN_US};
 use exit_code::Exit;
 
-// Every sample says its code (Display is the code then the args, never
-// English), its catalog message uses exactly its args, and the samples are
-// not empty.
+/// Each diagnostic displays its code and args rather than English, and its catalog
+/// message uses exactly those args.
 #[test]
 fn every_sample_displays_its_code_and_its_message_uses_exactly_its_args() {
     let catalogs: Vec<&str> = vec![EN_US.1];
@@ -38,7 +37,8 @@ fn every_sample_displays_its_code_and_its_message_uses_exactly_its_args() {
     }
 }
 
-// Every finding is fatal: exit 49. Every code begins with the crate's name.
+/// Every finding code is prefixed with the crate name and every finding exits with the
+/// fatal-findings code.
 #[test]
 fn every_finding_exits_fatal_findings() {
     for sample in diagnostic_samples() {
@@ -60,7 +60,8 @@ fn every_finding_exits_fatal_findings() {
     }
 }
 
-// The args are the catalog's inputs: the runtime in its own words.
+/// A finding's args carry the demanded and offered runtimes in their own words for the
+/// catalog message.
 #[test]
 fn the_args_name_the_runtimes_in_their_own_words() {
     use super::{Finding, Ownership};
@@ -92,7 +93,8 @@ fn the_args_name_the_runtimes_in_their_own_words() {
     );
 }
 
-// An unknown axis word is a diagnostic of its own, carrying the word it was given.
+/// An unknown axis word is a diagnostic of its own that names the axis and carries the
+/// word it was given.
 #[test]
 fn an_unknown_word_says_which_axis_and_the_value() {
     use super::Unknown;
@@ -110,6 +112,8 @@ fn an_unknown_word_says_which_axis_and_the_value() {
     assert_eq!(workspace.args()[0].0, "value");
 }
 
+/// The no-runtime remedy names no particular engine and points the user at the
+/// container doctor check.
 #[test]
 fn the_no_runtime_remedy_names_no_engine_and_points_at_the_container_check() {
     let line = EN_US

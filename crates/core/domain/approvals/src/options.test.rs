@@ -4,6 +4,8 @@ fn ids(options: &[ApprovalOption]) -> Vec<&str> {
     options.iter().map(|o| o.id.as_str()).collect()
 }
 
+/// A Bash ask offers allow-once, allow-session, allow-always and deny, the allow rules
+/// naming the command.
 #[test]
 fn a_bash_ask_offers_four_options_about_its_command() {
     let options = claude_options("Bash", r#"{"command":"rm -rf build/","description":"x"}"#);
@@ -31,6 +33,7 @@ fn a_bash_ask_offers_four_options_about_its_command() {
         .all(|o| o.label.is_empty() && o.engine_option_id.is_empty()));
 }
 
+/// An edit-style tool's session and always rules name its file or notebook path.
 #[test]
 fn a_path_tools_rule_is_its_path() {
     for (tool, input, rule) in [
@@ -54,6 +57,8 @@ fn a_path_tools_rule_is_its_path() {
     }
 }
 
+/// A tool with no rule shape, or input that lacks its key or is not JSON, offers only
+/// allow-once and deny, never a rule that would over-grant.
 #[test]
 fn any_other_tool_or_an_input_without_its_key_offers_allow_once_and_deny_alone() {
     for (tool, input) in [
@@ -71,6 +76,7 @@ fn any_other_tool_or_an_input_without_its_key_offers_allow_once_and_deny_alone()
     }
 }
 
+/// Each option kind is worded as the API names it.
 #[test]
 fn a_kind_is_worded_as_the_api_says_it() {
     assert_eq!(kind_word(OptionKind::AllowOnce), "allow_once");
@@ -87,6 +93,8 @@ fn excerpt_value(excerpt: &str) -> serde_json::Value {
     serde_json::from_str(excerpt).expect("the excerpt of a tool with a path or command is JSON")
 }
 
+/// An input excerpt is cut at the byte bound on a character boundary, while its size
+/// and SHA-256 describe the whole input.
 #[test]
 fn an_input_is_bounded_on_a_character_with_its_size_and_digest() {
     let small = bounded("WebFetch", "abc");
@@ -106,6 +114,8 @@ fn an_input_is_bounded_on_a_character_with_its_size_and_digest() {
     assert_eq!(bounded("WebFetch", &exact).excerpt.len(), EXCERPT_BYTES);
 }
 
+/// A Bash ask keeps only its command text, so a person can judge it, with the size of
+/// the whole input.
 #[test]
 fn a_bash_ask_keeps_its_command_text_for_a_person_to_judge() {
     let input = r#"{"command":"cargo test --workspace","description":"run the tests","timeout":5}"#;
@@ -117,6 +127,8 @@ fn a_bash_ask_keeps_its_command_text_for_a_person_to_judge() {
     assert_eq!(kept.bytes, input.len() as u64);
 }
 
+/// A secret token inside a Bash command is masked in the excerpt while the surrounding
+/// command stays readable.
 #[test]
 fn a_bash_command_has_a_token_in_it_masked() {
     let input = serde_json::json!({"command": format!("curl -H 'X-Key: {TOKEN}' https://x.test")});
@@ -131,6 +143,8 @@ fn a_bash_command_has_a_token_in_it_masked() {
     assert!(command.ends_with("https://x.test"), "{command}");
 }
 
+/// A long Bash command is cut to the excerpt bound, while the recorded size is the
+/// whole input's.
 #[test]
 fn a_bash_command_is_cut_to_the_excerpt_bound_before_it_is_kept() {
     let input = serde_json::json!({"command": "x ".repeat(EXCERPT_BYTES)});
@@ -143,6 +157,8 @@ fn a_bash_command_is_cut_to_the_excerpt_bound_before_it_is_kept() {
     assert_eq!(kept.bytes, input.to_string().len() as u64);
 }
 
+/// A file-writing tool's excerpt holds its path only, never the content or edit text
+/// that may carry a secret.
 #[test]
 fn a_file_writing_tool_is_kept_as_its_path_and_never_its_body() {
     for (tool, key) in [
@@ -171,6 +187,8 @@ fn a_file_writing_tool_is_kept_as_its_path_and_never_its_body() {
     }
 }
 
+/// A file-writing tool whose input is not JSON keeps no excerpt, since nothing can be
+/// told apart from a secret.
 #[test]
 fn a_file_writing_tool_whose_input_is_no_json_keeps_no_text_at_all() {
     let kept = bounded("Write", &format!("not json {TOKEN}"));
@@ -178,6 +196,7 @@ fn a_file_writing_tool_whose_input_is_no_json_keeps_no_text_at_all() {
     assert_eq!(kept.bytes, format!("not json {TOKEN}").len() as u64);
 }
 
+/// Any other tool's excerpt is kept but has secret tokens masked.
 #[test]
 fn any_other_tool_has_a_token_in_its_excerpt_masked() {
     let input = serde_json::json!({"url": "https://x.test", "prompt": TOKEN}).to_string();
@@ -186,6 +205,7 @@ fn any_other_tool_has_a_token_in_its_excerpt_masked() {
     assert!(kept.excerpt.contains("https://x.test"), "{}", kept.excerpt);
 }
 
+/// A Bash input with no command key is treated as plain text and has tokens masked.
 #[test]
 fn a_bash_ask_with_no_command_is_masked_as_any_other_text() {
     let kept = bounded("Bash", &format!("garbled {TOKEN}"));

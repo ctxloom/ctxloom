@@ -168,6 +168,7 @@ fn same(left: &[SchedulerEvent], right: &[SchedulerEvent]) -> bool {
     shown(left) == shown(right)
 }
 
+/// Arming records the alarm and remembers its target on the stream.
 #[test]
 fn arm_records_the_alarm_for_its_target() {
     let mut s = Scheduler::new();
@@ -176,6 +177,8 @@ fn arm_records_the_alarm_for_its_target() {
     assert_eq!(s.harness.state().state().target, Some(target()));
 }
 
+/// Arming for a target other than the one the stream belongs to is refused with the
+/// stream and target named, and nothing is recorded.
 #[test]
 fn arm_addressed_to_another_targets_stream_is_refused_target_mismatch() {
     let mut other = target();
@@ -223,6 +226,8 @@ fn arm_in(cover: Cover, cmd: ArmAlarm) -> Result<Option<AlarmArmed>, String> {
         })
 }
 
+/// Arming a main-timeline target from a stream in an edition is refused as a target
+/// mismatch.
 #[test]
 fn arm_in_another_edition_than_the_stream_is_refused_target_mismatch() {
     // The right root for the target, in an edition; the target is the main timeline's.
@@ -236,6 +241,7 @@ fn arm_in_another_edition_than_the_stream_is_refused_target_mismatch() {
     );
 }
 
+/// Arming a target in its own edition's stream is recorded.
 #[test]
 fn arm_in_the_targets_own_edition_is_recorded() {
     let mut edition = target();
@@ -247,6 +253,7 @@ fn arm_in_the_targets_own_edition_is_recorded() {
     assert!(arm_in(cover_of(&edition), cmd).unwrap().is_some());
 }
 
+/// Arming with an empty alarm id is refused.
 #[test]
 fn arm_with_an_empty_alarm_id_is_refused() {
     let mut s = Scheduler::new();
@@ -255,6 +262,8 @@ fn arm_with_an_empty_alarm_id_is_refused() {
     assert!(args.is_empty());
 }
 
+/// Re-arming moves the alarm, and a due fact for the old instant records nothing while
+/// the new instant fires.
 #[test]
 fn re_arm_moves_the_alarm_and_the_old_instant_is_never_fired() {
     let mut s = Scheduler::new();
@@ -268,6 +277,7 @@ fn re_arm_moves_the_alarm_and_the_old_instant_is_never_fired() {
     assert!(matches!(new, Handled::Applied(r) if r.books().iter().any(|b| b.pages.len() == 1)));
 }
 
+/// Arming an alarm at the instant it already has records nothing.
 #[test]
 fn re_arm_at_the_same_instant_records_nothing() {
     let mut s = Scheduler::new();
@@ -275,6 +285,8 @@ fn re_arm_at_the_same_instant_records_nothing() {
     assert!(s.command(arm("deadline", 10)).unwrap().is_empty());
 }
 
+/// Re-arming an alarm at the instant it already reached records nothing, so it cannot
+/// fire twice.
 #[test]
 fn re_arm_of_a_reached_alarm_at_its_reached_instant_records_nothing() {
     let mut s = Scheduler::new();
@@ -283,6 +295,7 @@ fn re_arm_of_a_reached_alarm_at_its_reached_instant_records_nothing() {
     assert!(s.command(arm("deadline", 10)).unwrap().is_empty());
 }
 
+/// A reached alarm armed at a new instant is armed again.
 #[test]
 fn re_arm_of_a_reached_alarm_at_a_new_instant_arms_it() {
     let mut s = Scheduler::new();
@@ -292,6 +305,8 @@ fn re_arm_of_a_reached_alarm_at_a_new_instant_arms_it() {
     assert!(same(&events, &[armed("deadline", 20)]));
 }
 
+/// Moving an alarm back to an instant it already reached records nothing, since the
+/// clock's fact for it exists and the alarm would otherwise sit armed forever.
 #[test]
 fn re_arm_back_to_an_instant_already_reached_records_nothing() {
     // Reached at 10, moved to 20, moved back to 10: the clock's fact for
@@ -304,6 +319,7 @@ fn re_arm_back_to_an_instant_already_reached_records_nothing() {
     assert!(s.command(arm("deadline", 10)).unwrap().is_empty());
 }
 
+/// A cancelled alarm can be armed again.
 #[test]
 fn re_arm_of_a_cancelled_alarm_arms_it_again() {
     let mut s = Scheduler::new();
@@ -316,6 +332,7 @@ fn re_arm_of_a_cancelled_alarm_arms_it_again() {
     assert!(same(&events, &[armed("deadline", 10)]));
 }
 
+/// Cancelling an armed alarm records the cancellation.
 #[test]
 fn cancel_of_an_armed_alarm_records_it() {
     let mut s = Scheduler::new();
@@ -328,6 +345,8 @@ fn cancel_of_an_armed_alarm_records_it() {
     assert!(same(&events, &[cancelled("deadline")]));
 }
 
+/// Cancelling an alarm that was never armed, is already cancelled or has been reached
+/// records nothing.
 #[test]
 fn cancel_of_an_unarmed_alarm_records_nothing() {
     let mut s = Scheduler::new();
@@ -346,6 +365,7 @@ fn cancel_of_an_unarmed_alarm_records_nothing() {
     assert!(s.command(never).unwrap().is_empty(), "reached");
 }
 
+/// A due fact at the armed instant records the alarm as fired.
 #[test]
 fn alarm_due_at_the_armed_instant_records_alarm_fired() {
     let mut s = Scheduler::new();
@@ -356,6 +376,8 @@ fn alarm_due_at_the_armed_instant_records_alarm_fired() {
     assert!(same(&[event], &[fired("deadline", 10)]));
 }
 
+/// A due fact for an alarm that was never armed, was moved, was cancelled or already
+/// fired records nothing.
 #[test]
 fn alarm_due_for_a_moved_cancelled_or_reached_alarm_records_nothing() {
     let mut s = Scheduler::new();
@@ -382,6 +404,7 @@ fn alarm_due_for_a_moved_cancelled_or_reached_alarm_records_nothing() {
     assert_eq!(s.pages(), before);
 }
 
+/// A resend of the same clock fact under its external id is a DUPLICATE.
 #[test]
 fn a_resent_alarm_due_is_duplicate() {
     let mut s = Scheduler::new();
@@ -406,8 +429,8 @@ fn event_any(page: &angzarr_embedded::v1::EventPage) -> &angzarr_embedded::Any {
     }
 }
 
-// Every part of the folded stream survives its anchor: the target, an alarm
-// armed, one cancelled, one reached twice, and the instants reached.
+/// Every part of the folded stream survives its anchor: the target, armed, cancelled
+/// and reached alarms with their instants.
 #[test]
 fn a_stream_with_alarms_in_every_condition_is_the_stream_its_anchor_restores() {
     let state = crate::SchedulerState {
@@ -433,7 +456,7 @@ fn a_stream_with_alarms_in_every_condition_is_the_stream_its_anchor_restores() {
     );
 }
 
-// The snapshot of a folded stream restores the stream the fold made.
+/// Restoring a snapshot of a folded stream yields the stream the fold made.
 #[test]
 fn a_stream_restored_from_its_snapshot_is_the_stream_the_fold_made() {
     use angzarr_embedded::markup::Snapshots;

@@ -28,6 +28,7 @@ fn resolved(text: &str, world: &Fake) -> Result<String, Unset> {
     Template::parse(text).unwrap().resolve(world)
 }
 
+/// A template with no references is a literal that resolves to its own text.
 #[test]
 fn test_a_literal_resolves_to_itself_and_says_literal() {
     let t = Template::parse("strict").unwrap();
@@ -37,6 +38,7 @@ fn test_a_literal_resolves_to_itself_and_says_literal() {
     assert_eq!(t.resolve(&Fake::default()).unwrap(), "strict");
 }
 
+/// `$$` escapes to one dollar, and a dollar that opens no reference stays literal.
 #[test]
 fn test_two_dollars_are_one_and_a_lone_dollar_is_literal() {
     assert_eq!(resolved("a$$b", &Fake::default()).unwrap(), "a$b");
@@ -44,6 +46,8 @@ fn test_two_dollars_are_one_and_a_lone_dollar_is_literal() {
     assert_eq!(resolved("$", &Fake::default()).unwrap(), "$");
 }
 
+/// `${env:K}` prefers the real environment and falls back to the dotenv, while
+/// `${dotenv:K}` reads the file alone.
 #[test]
 fn test_env_reads_the_real_environment_then_the_dotenv() {
     let mut w = Fake::default();
@@ -55,6 +59,8 @@ fn test_env_reads_the_real_environment_then_the_dotenv() {
     assert_eq!(resolved("${dotenv:K}", &w).unwrap(), "from-file");
 }
 
+/// An empty value counts as unset, and a `:-` default stands in for an unset or empty
+/// one.
 #[test]
 fn test_an_empty_value_is_unset_and_a_default_stands_in() {
     let mut w = Fake::default();
@@ -70,6 +76,8 @@ fn test_an_empty_value_is_unset_and_a_default_stands_in() {
     assert_eq!(resolved("${env:NOPE:-}", &w).unwrap(), "");
 }
 
+/// A template mixing text and references resolves whole, and when a reference is unset
+/// the error names the first one.
 #[test]
 fn test_a_composed_value_names_the_first_reference_unset() {
     let mut w = Fake::default();
@@ -82,6 +90,8 @@ fn test_a_composed_value_names_the_first_reference_unset() {
     assert_eq!((unset.namespace, unset.name.as_str()), ("dotenv", "GONE"));
 }
 
+/// A `${ctxloom:..}` value resolves from the world, and one the world does not provide
+/// is unset.
 #[test]
 fn test_a_ctxloom_value_resolves_and_unprovided_is_unset() {
     let w = Fake::default();
@@ -93,6 +103,8 @@ fn test_a_ctxloom_value_resolves_and_unprovided_is_unset() {
     assert_eq!(unset.namespace, "ctxloom");
 }
 
+/// A resolved value containing `${..}` stays text, so a variable's content can never
+/// expand into another reference.
 #[test]
 fn test_a_resolved_value_is_never_scanned_again() {
     let mut w = Fake::default();
@@ -101,6 +113,8 @@ fn test_a_resolved_value_is_never_scanned_again() {
     assert_eq!(resolved("${env:K}", &w).unwrap(), "${env:OTHER}");
 }
 
+/// Each malformed reference is refused with its own typed error naming the offending
+/// word.
 #[test]
 fn test_what_does_not_parse_is_refused_by_word() {
     let p = |t: &str| Template::parse(t).unwrap_err();
@@ -123,6 +137,8 @@ fn test_what_does_not_parse_is_refused_by_word() {
     assert!(p("${ctxloom:nope}").to_string().contains("nope"));
 }
 
+/// Every ctxloom value parses under its own name, so none is unreachable from a
+/// template.
 #[test]
 fn test_every_ctxloom_value_parses_by_its_name() {
     for ctx in Ctx::ALL {
@@ -131,6 +147,7 @@ fn test_every_ctxloom_value_parses_by_its_name() {
     }
 }
 
+/// A template's `from` lists its sources, deduplicated and in order, and never a value.
 #[test]
 fn test_from_names_where_a_value_comes_from_never_a_value() {
     assert_eq!(
@@ -152,6 +169,8 @@ fn test_from_names_where_a_value_comes_from_never_a_value() {
     );
 }
 
+/// Debug output shows reference names but withholds literal text, which may be a
+/// secret.
 #[test]
 fn test_debug_shows_names_and_withholds_a_literal() {
     let t = Template::parse("fixture-secret-literal${env:K}").unwrap();
@@ -168,6 +187,8 @@ fn test_debug_shows_names_and_withholds_a_literal() {
     assert!(!format!("{entry:?}").contains("sk-secret"));
 }
 
+/// A template reports the caller variables it reads, including those behind moved
+/// ctxloom homes, and whether it reaches the dotenv.
 #[test]
 fn test_caller_names_and_dotenv_reach() {
     let t = Template::parse("${env:A}${dotenv:B}${env:A}${ctxloom:user_home}").unwrap();
@@ -193,6 +214,7 @@ fn test_caller_names_and_dotenv_reach() {
     assert_eq!(Template::parse("${env:A}").unwrap().literal_text(), None);
 }
 
+/// Variable names are letters, digits and underscores and never start with a digit.
 #[test]
 fn test_variable_names() {
     assert!(is_variable_name("A_1"));
@@ -209,6 +231,8 @@ fn map(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
         .collect()
 }
 
+/// The world supplies the user home, project root and data directories; the user's own
+/// variable moves a data directory and an empty one counts as unset.
 #[test]
 fn test_the_world_provides_the_users_places_and_the_data_directories() {
     let caller = map(&[("TASKLOOM_HOME", "/data/tl"), ("CTXLOOM_DATA_DIR", "")]);
@@ -289,6 +313,8 @@ fn with_file(path: &'static str, text: &'static str) -> Fake {
     }
 }
 
+/// A `${file:PATH}` reference parses, names its path in `from`, and reads neither the
+/// dotenv nor a caller variable.
 #[test]
 fn test_a_file_reference_parses_and_names_its_path_in_from() {
     let t = Template::parse("${file:/run/secrets/tok}").unwrap();
@@ -298,6 +324,8 @@ fn test_a_file_reference_parses_and_names_its_path_in_from() {
     assert!(t.caller_names().is_empty());
 }
 
+/// A file reference resolves to the file's contents with one trailing newline trimmed,
+/// the rest being one secret.
 #[test]
 fn test_a_file_reference_resolves_to_the_file_with_one_trailing_newline_trimmed() {
     let w = with_file("/s/t", "tok-123\n");
@@ -314,6 +342,8 @@ fn test_a_file_reference_resolves_to_the_file_with_one_trailing_newline_trimmed(
     );
 }
 
+/// A file that was not read, or holds only a newline, is unset, and the error names its
+/// path.
 #[test]
 fn test_a_file_that_was_not_read_or_holds_nothing_is_unset_naming_its_path() {
     let none = Fake::default();
@@ -328,6 +358,8 @@ fn test_a_file_that_was_not_read_or_holds_nothing_is_unset_naming_its_path() {
     assert!(resolved("${file:/s/t}", &empty).is_err());
 }
 
+/// A file path must be absolute or under the user's home, so it can never depend on the
+/// working directory.
 #[test]
 fn test_a_file_path_is_absolute_or_the_users_home_and_never_relative() {
     assert!(Template::parse("${file:~/secrets/tok}").is_ok());
@@ -345,6 +377,8 @@ fn test_a_file_path_is_absolute_or_the_users_home_and_never_relative() {
     );
 }
 
+/// A file reference refuses a `:-` default, so a missing secret file cannot silently
+/// fall back.
 #[test]
 fn test_a_file_reference_takes_no_default() {
     assert_eq!(
@@ -353,11 +387,14 @@ fn test_a_file_reference_takes_no_default() {
     );
 }
 
+/// A file's plan key is its path under a `file:` prefix.
 #[test]
 fn test_a_files_key_is_the_path_after_the_file_prefix() {
     assert_eq!(file_key("/s/t"), "file:/s/t");
 }
 
+/// The world reads a file reference from the plan's entry under the file key, which can
+/// never collide with a variable name.
 #[test]
 fn test_the_worlds_file_is_the_plans_entry_under_the_files_key() {
     let caller = BTreeMap::new();
@@ -382,12 +419,15 @@ fn test_the_worlds_file_is_the_plans_entry_under_the_files_key() {
     );
 }
 
+/// A file reference's Debug output names the path and never the contents.
 #[test]
 fn test_a_templates_debug_names_the_file_never_its_contents() {
     let t = Template::parse("${file:/s/t}").unwrap();
     assert_eq!(format!("{t:?}"), "Template([${file:/s/t}])");
 }
 
+/// Only a template that is exactly one file reference names a sole file, so mixed
+/// templates are never treated as one.
 #[test]
 fn test_only_a_template_that_is_one_file_reference_names_a_sole_file() {
     let sole = |text: &str| {
@@ -404,8 +444,7 @@ fn test_only_a_template_that_is_one_file_reference_names_a_sole_file() {
     assert_eq!(sole("literal"), None);
 }
 
-// An entry's line, `VARIABLE=<template>`, as a launch records it and a runner
-// is told it, reads back as the entry.
+/// An entry's `VARIABLE=<template>` line reads back as the same entry.
 #[test]
 fn test_an_entrys_line_reads_back_as_the_entry() {
     let entry = Entry {
@@ -416,8 +455,8 @@ fn test_an_entrys_line_reads_back_as_the_entry() {
     assert_eq!(Entry::of_line(&entry.line()), Some(entry));
 }
 
-// A bare name is the pass-through of that name; a template that does not
-// parse is no entry.
+/// A bare name is the pass-through of that name, and a line whose template does not
+/// parse is no entry.
 #[test]
 fn test_a_bare_line_passes_its_name_through_and_a_broken_one_is_none() {
     assert_eq!(Entry::of_line("HOME"), Some(Entry::pass_through("HOME")));

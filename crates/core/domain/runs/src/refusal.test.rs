@@ -137,6 +137,8 @@ fn credential_table() -> Vec<(TypedRefusal, RunRejection)> {
     )]
 }
 
+/// Each typed refusal message converts back to its rejection variant, including the
+/// aggregate launch refusal.
 #[test]
 fn every_refusal_reads_back_as_its_rejection_by_its_type() {
     for (refusal, rejection) in table() {
@@ -144,6 +146,7 @@ fn every_refusal_reads_back_as_its_rejection_by_its_type() {
     }
 }
 
+/// A message belonging to another type is reported as not ours rather than misread.
 #[test]
 fn a_message_that_is_no_refusal_of_ours_is_none_of_ours() {
     let other = TypedRefusal::of(&RequestStop {
@@ -164,6 +167,8 @@ fn queue_turn_refuses(rejection: RunRejection) -> Failed<Refuses<RunAggregate, Q
     )
 }
 
+/// A handler refusing with a rejection sends that rejection's message under the status
+/// its message type declares.
 #[test]
 fn a_handler_refuses_with_the_message_of_the_rejection_under_its_declared_status() {
     let cases = [
@@ -196,6 +201,8 @@ fn a_handler_refuses_with_the_message_of_the_rejection_under_its_declared_status
     }
 }
 
+/// A rejection the command declares no message for is a bug in the handler, not a
+/// refusal.
 #[test]
 fn a_rejection_the_command_lists_no_message_for_is_the_handlers_bug() {
     assert!(matches!(
@@ -209,9 +216,9 @@ fn enqueue_refuses(rejection: RunRejection) -> Failed<Refuses<RunAggregate, Enqu
     crate::aggregate::enqueue_refusal(rejection)
 }
 
-// Ruling 73c: no prompt and an unknown engine are bad arguments; the aggregate
-// is a precondition the run failed. Each status is its message's option,
-// compared here with another message's of the same meaning, never spelled.
+/// Enqueue treats a missing prompt or unknown engine as bad arguments and the
+/// credential, trust and aggregate refusals as a failed precondition, each carrying its
+/// own message.
 #[test]
 fn the_enqueue_refuses_each_pre_launch_check_with_its_message_under_its_status() {
     let invalid = <NotItsStream as Refusal>::REFUSAL_STATUS;
@@ -271,8 +278,8 @@ fn the_enqueue_refuses_each_pre_launch_check_with_its_message_under_its_status()
     }
 }
 
-// Owner ruling 2026-11-21: the aggregate's findings cross as `findings`, in
-// order, and read back as they were.
+/// The findings of an aggregate launch refusal cross the wire in order and read back as
+/// they were.
 #[test]
 fn the_findings_of_an_aggregate_cross_the_wire_both_ways() {
     let rejection = RunRejection::LaunchRefused {

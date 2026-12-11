@@ -281,12 +281,9 @@ fn listed(tree: &mut Tree, fact: crate::RecordTreeListed) -> Vec<LibraryEvent> {
     tree.fact(fact, &key)
 }
 
-// Step 10c U13 rework (the scanner, owner 2026-11-18): a listing of every
-// file with its content id is compared with the listing the state holds:
-// the first is a baseline of every file; then each path added, changed or
-// gone is one change of one event, each path tied to its sequence; a
-// listing that matches records nothing; A to B to A is three, never a
-// duplicate. No git is asked: no head, no tree id.
+/// A listing is compared with the one the state holds: the first is a baseline of every
+/// file, then each added, changed or gone path is one change tied to its sequence, a
+/// matching listing records nothing, and going A to B to A is recorded each time.
 #[test]
 fn test_a_listing_records_each_path_added_changed_or_gone_against_the_last() {
     let mut tree = Tree::new();
@@ -348,8 +345,8 @@ fn test_a_listing_records_each_path_added_changed_or_gone_against_the_last() {
     );
 }
 
-// A path a step took away is held with an empty id: absent. A listing
-// without it matches, and records nothing.
+/// A path the state holds as gone is absent from the listing it is compared to, so a
+/// listing without it matches.
 #[test]
 fn test_a_path_held_gone_is_absent_from_the_listing_compared() {
     let mut tree = Tree::new();
@@ -365,9 +362,8 @@ fn test_a_path_held_gone_is_absent_from_the_listing_compared() {
     );
 }
 
-// A listing's key chains on the cause the scanner read and hashes the
-// listing in path order: the same listing against another cause is another
-// key; one listed in any order is the same.
+/// A listing's key chains on the cause the scanner read and hashes the listing in path
+/// order, so the same listing under another cause has another key.
 #[test]
 fn test_a_listing_key_chains_on_its_cause_and_is_its_listing_s_whatever_the_order() {
     let a = dirty(&[(YAML, "y"), (FRAGMENT, "f")]);
@@ -379,6 +375,8 @@ fn test_a_listing_key_chains_on_its_cause_and_is_its_listing_s_whatever_the_orde
     assert_ne!(key, crate::listing_key(TREE, "c1", &dirty(&[(YAML, "y")])));
 }
 
+/// A tree's first observation is its baseline, listing what is dirty with the outside
+/// cause and the tree kind.
 #[test]
 fn a_trees_first_observation_is_its_baseline_listing_what_is_dirty() {
     let mut tree = Tree::new();
@@ -408,6 +406,7 @@ fn a_trees_first_observation_is_its_baseline_listing_what_is_dirty() {
     assert_eq!(library.head, "h-0");
 }
 
+/// A first observation not marked as a baseline is still recorded as the baseline.
 #[test]
 fn a_first_observation_not_marked_a_baseline_is_recorded_as_one() {
     let mut tree = Tree::new();
@@ -419,6 +418,7 @@ fn a_first_observation_not_marked_a_baseline_is_recorded_as_one() {
     assert!(tree.library().baselined);
 }
 
+/// A clean baseline is recorded even though it lists no change.
 #[test]
 fn a_clean_baseline_is_recorded_though_it_lists_no_change() {
     let tree = Tree::baselined();
@@ -426,6 +426,7 @@ fn a_clean_baseline_is_recorded_though_it_lists_no_change() {
     assert!(tree.library().resources.is_empty());
 }
 
+/// An observation that matches what the record already holds records nothing.
 #[test]
 fn a_read_that_sees_what_the_record_holds_records_nothing() {
     let mut tree = Tree::baselined();
@@ -435,6 +436,8 @@ fn a_read_that_sees_what_the_record_holds_records_nothing() {
     assert_eq!(tree.event_count(), 1);
 }
 
+/// A commit that moves HEAD alone, with the same tree and dirty set, records nothing
+/// and the recorded head goes stale.
 #[test]
 fn a_commit_that_moves_head_alone_records_nothing() {
     let mut tree = Tree::baselined();
@@ -448,6 +451,7 @@ fn a_commit_that_moves_head_alone_records_nothing() {
     );
 }
 
+/// A new library tree id alone is recorded and moves the head and tree.
 #[test]
 fn a_new_library_tree_alone_is_recorded() {
     let mut tree = Tree::baselined();
@@ -457,6 +461,7 @@ fn a_new_library_tree_alone_is_recorded() {
     assert_eq!(tree.library().head, "h-1");
 }
 
+/// A new dirty set alone is recorded.
 #[test]
 fn a_new_dirty_set_alone_is_recorded() {
     let mut tree = Tree::baselined();
@@ -464,6 +469,8 @@ fn a_new_dirty_set_alone_is_recorded() {
     assert_eq!(events.len(), 1);
 }
 
+/// A hand edit is recorded once with its path tied to the event's sequence, and seeing
+/// it again records nothing.
 #[test]
 fn a_hand_edit_is_recorded_once_its_path_tied_to_the_events_sequence() {
     let mut tree = Tree::baselined();
@@ -476,6 +483,7 @@ fn a_hand_edit_is_recorded_once_its_path_tied_to_the_events_sequence() {
     );
 }
 
+/// A second edit of an already dirty file is a second event.
 #[test]
 fn a_second_edit_of_a_dirty_file_is_a_second_event() {
     let mut tree = Tree::baselined();
@@ -484,6 +492,8 @@ fn a_second_edit_of_a_dirty_file_is_a_second_event() {
     assert_eq!(tree.library().resources.get(FILE), Some(&resource(2, "f2")));
 }
 
+/// Editing, putting back and editing again are each recorded with a distinct key, never
+/// wrongly deduplicated.
 #[test]
 fn edited_put_back_and_edited_again_is_three_events_each_keyed_apart() {
     let mut tree = Tree::baselined();
@@ -519,6 +529,7 @@ fn edited_put_back_and_edited_again_is_three_events_each_keyed_apart() {
     assert_eq!(tree.library().resources.get(YAML), Some(&resource(4, "a")));
 }
 
+/// The same observation delivered twice under its key is a DUPLICATE.
 #[test]
 fn the_same_observation_delivered_twice_is_a_duplicate() {
     let mut tree = Tree::baselined();
@@ -534,6 +545,7 @@ fn the_same_observation_delivered_twice_is_a_duplicate() {
     assert_eq!(tree.event_count(), 2);
 }
 
+/// An observation's key becomes the last cause the next observation chains on.
 #[test]
 fn an_observation_records_its_cause_as_the_next_chains_last() {
     let mut tree = Tree::baselined();
@@ -543,6 +555,8 @@ fn an_observation_records_its_cause_as_the_next_chains_last() {
     assert_eq!(tree.library().last_cause, expected);
 }
 
+/// A racing observation made against an older state records only the changes the record
+/// does not already hold.
 #[test]
 fn an_observation_made_against_an_older_state_records_only_what_it_adds() {
     let mut tree = Tree::baselined();
@@ -572,6 +586,7 @@ fn an_observation_made_against_an_older_state_records_only_what_it_adds() {
     assert_eq!(tree.library().resources.get(YAML), Some(&resource(2, "y1")));
 }
 
+/// A racing observation of changes already recorded records nothing.
 #[test]
 fn an_older_observation_of_what_is_recorded_records_nothing() {
     let mut tree = Tree::baselined();
@@ -582,6 +597,8 @@ fn an_older_observation_of_what_is_recorded_records_nothing() {
     assert!(tree.fact(racing, "obs:racing").is_empty());
 }
 
+/// A racing rename whose old path the record still holds as live is recorded, and the
+/// old path becomes known absent.
 #[test]
 fn an_older_rename_whose_old_path_the_record_still_holds_is_kept() {
     let mut tree = Tree::baselined();
@@ -616,6 +633,8 @@ fn an_older_rename_whose_old_path_the_record_still_holds_is_kept() {
     assert!(tree.library().known_absent(FILE));
 }
 
+/// A baseline made against an older state, after one was already recorded, records
+/// nothing.
 #[test]
 fn an_older_baseline_after_one_was_recorded_records_nothing() {
     let mut tree = Tree::baselined();
@@ -624,6 +643,8 @@ fn an_older_baseline_after_one_was_recorded_records_nothing() {
     assert!(tree.fact(again, "obs:another-baseline").is_empty());
 }
 
+/// A baseline made against the current state rebaselines the tree, as a collected HEAD
+/// requires.
 #[test]
 fn a_baseline_made_against_the_state_rebaselines_the_tree() {
     let mut tree = Tree::baselined();
@@ -634,6 +655,7 @@ fn a_baseline_made_against_the_state_rebaselines_the_tree() {
     assert_eq!(library.baseline_sequence, 2);
 }
 
+/// An observation naming another tree records nothing on this tree's stream.
 #[test]
 fn another_trees_observation_records_nothing() {
     let mut tree = Tree::baselined();
@@ -646,6 +668,8 @@ fn another_trees_observation_records_nothing() {
 
 // region commands
 
+/// A replace planned on the content the record holds records its intent with a fresh
+/// request id and makes it the last cause.
 #[test]
 fn a_replace_on_the_content_it_read_records_its_intent() {
     let mut tree = Tree::baselined();
@@ -675,6 +699,8 @@ fn a_replace_on_the_content_it_read_records_its_intent() {
     assert_eq!(library.last_cause, intent.request_id);
 }
 
+/// A replace planned on content other than the record last saw is refused as stale, and
+/// a refusal records nothing.
 #[test]
 fn a_replace_planned_on_other_content_than_the_record_last_saw_is_refused_stale() {
     let mut tree = Tree::baselined();
@@ -691,6 +717,7 @@ fn a_replace_planned_on_other_content_than_the_record_last_saw_is_refused_stale(
     assert_eq!(tree.event_count(), 3, "a refusal records nothing");
 }
 
+/// A plan that read no file is stale where the record holds one.
 #[test]
 fn a_plan_that_read_no_file_is_stale_where_the_record_holds_one() {
     let mut tree = Tree::baselined();
@@ -702,6 +729,8 @@ fn a_plan_that_read_no_file_is_stale_where_the_record_holds_one() {
     );
 }
 
+/// A trash of a directory is stale when a file was added under it since the plan read
+/// it.
 #[test]
 fn a_trash_of_a_directory_is_stale_when_a_file_was_added_since_it_was_read() {
     let mut tree = Tree::baselined();
@@ -728,12 +757,14 @@ fn a_trash_of_a_directory_is_stale_when_a_file_was_added_since_it_was_read() {
     assert!(tree.command(trash(BUNDLE, &all)).is_ok());
 }
 
+/// A path outside the library content is not judged against the record.
 #[test]
 fn a_path_outside_the_library_is_not_judged_on_the_record() {
     let mut tree = Tree::baselined();
     assert!(tree.command(replace(".gitignore", "g1")).is_ok());
 }
 
+/// A write to the built-in bundle is refused as read-only, naming what was refused.
 #[test]
 fn the_built_in_bundle_is_refused_naming_it() {
     let mut tree = Tree::baselined();
@@ -763,6 +794,8 @@ fn the_built_in_bundle_is_refused_naming_it() {
     );
 }
 
+/// A rejection carried in the command's evidence is refused exactly as the plan said
+/// it.
 #[test]
 fn a_plans_rejection_is_refused_as_the_plan_said_it() {
     let mut tree = Tree::baselined();
@@ -781,6 +814,7 @@ fn a_plans_rejection_is_refused_as_the_plan_said_it() {
     );
 }
 
+/// A tree that could not be read is refused as an unreadable-tree plan rejection.
 #[test]
 fn a_tree_that_would_not_read_is_a_plans_rejection_of_its_own() {
     let mut tree = Tree::baselined();
@@ -795,6 +829,7 @@ fn a_tree_that_would_not_read_is_a_plans_rejection_of_its_own() {
     );
 }
 
+/// The built-in bundle check comes before the plan's own rejection.
 #[test]
 fn the_built_in_bundle_is_judged_before_the_plan() {
     let mut tree = Tree::baselined();
@@ -807,6 +842,8 @@ fn the_built_in_bundle_is_judged_before_the_plan() {
     ));
 }
 
+/// Creating a directory the record knows exists is refused, while a fresh path is
+/// accepted.
 #[test]
 fn a_directory_the_record_knows_is_there_is_not_created_again() {
     let mut tree = Tree::baselined();
@@ -824,6 +861,8 @@ fn a_directory_the_record_knows_is_there_is_not_created_again() {
     assert!(intended.intent.steps[0].create.is_some());
 }
 
+/// Trashing a path the record knows is gone is refused, while a path no event named is
+/// not presumed gone.
 #[test]
 fn a_path_the_record_knows_is_gone_is_not_trashed() {
     let mut tree = Tree::baselined();
@@ -844,6 +883,8 @@ fn a_path_the_record_knows_is_gone_is_not_trashed() {
     assert_eq!(events.len(), 1, "a path no event named is not known gone");
 }
 
+/// A trash ignores the tree-read evidence and, with nothing known, judges staleness
+/// against an empty directory.
 #[test]
 fn a_trash_judges_neither_the_plan_nor_stale_content_before_existence() {
     let mut tree = Tree::baselined();
@@ -856,6 +897,8 @@ fn a_trash_judges_neither_the_plan_nor_stale_content_before_existence() {
     );
 }
 
+/// A move is refused when its source is gone, its target exists or its read content is
+/// stale, and it ignores the plan evidence.
 #[test]
 fn a_move_judges_where_it_comes_from_where_it_goes_and_the_content_it_read() {
     let mut tree = Tree::baselined();
@@ -901,6 +944,8 @@ fn a_move_judges_where_it_comes_from_where_it_goes_and_the_content_it_read() {
     );
 }
 
+/// A sequence judges each step as its own command, refusing on the first stale one, and
+/// keeps every step in one intent.
 #[test]
 fn a_sequence_judges_each_step_as_its_own_command_and_keeps_them_all() {
     let mut tree = Tree::baselined();
@@ -936,6 +981,8 @@ fn a_sequence_judges_each_step_as_its_own_command_and_keeps_them_all() {
     assert_eq!(intended.intent.verb, "deps pull");
 }
 
+/// A sequence's steps are not judged on existence, so a retry can resume, while stale
+/// content is still refused.
 #[test]
 fn a_sequences_steps_are_not_judged_on_existence_so_a_retry_can_resume() {
     let mut tree = Tree::baselined();
@@ -978,6 +1025,7 @@ fn a_sequences_steps_are_not_judged_on_existence_so_a_retry_can_resume() {
     assert_eq!(tree.command(stale_move), Err(stale(YAML, "y0", "y1")));
 }
 
+/// A sequence's plan evidence is judged once for all its steps.
 #[test]
 fn a_sequences_evidence_is_judged_once_for_all_its_steps() {
     let mut tree = Tree::baselined();
@@ -1016,6 +1064,8 @@ fn done(request: &str, step: u32, observed: &[(&str, &str)]) -> RecordStepDone {
     }
 }
 
+/// A step done ties what it left to its event's sequence and advances the intent until
+/// the last step clears it.
 #[test]
 fn a_step_done_ties_what_it_left_to_its_events_sequence() {
     let mut tree = Tree::baselined();
@@ -1038,6 +1088,8 @@ fn a_step_done_ties_what_it_left_to_its_events_sequence() {
     assert!(tree.library().pending.is_empty());
 }
 
+/// A step that is not the intent's next, or belongs to no intent, or was already done
+/// records nothing.
 #[test]
 fn a_step_not_the_next_or_of_no_intent_records_nothing() {
     let mut tree = Tree::baselined();
@@ -1050,6 +1102,7 @@ fn a_step_not_the_next_or_of_no_intent_records_nothing() {
     assert!(tree.fact(done(&request, 0, &[]), "done:0-again").is_empty());
 }
 
+/// A failed step ends its intent once and a resent failure records nothing.
 #[test]
 fn a_failed_step_ends_its_intent_once() {
     let mut tree = Tree::baselined();
@@ -1094,6 +1147,7 @@ fn creating(path: &str, entries: &[(&str, &str)]) -> Step {
     }
 }
 
+/// What a done step left becomes the record's dirty set.
 #[test]
 fn a_step_done_makes_what_it_left_the_records_dirty_set() {
     let mut tree = Tree::baselined();
@@ -1105,6 +1159,8 @@ fn a_step_done_makes_what_it_left_the_records_dirty_set() {
     );
 }
 
+/// An observation of exactly a pending step's ids is that step's completion, clearing
+/// the intent.
 #[test]
 fn an_observation_of_exactly_a_pending_steps_ids_is_that_step_done() {
     let mut tree = Tree::baselined();
@@ -1129,6 +1185,7 @@ fn an_observation_of_exactly_a_pending_steps_ids_is_that_step_done() {
     assert_eq!(library.resources.get(yaml), Some(&resource(2, "y1")));
 }
 
+/// An observation holding a step's ids and more is recorded as caused by the intent.
 #[test]
 fn an_observation_of_a_steps_ids_and_more_is_recorded_as_the_intents() {
     let mut tree = Tree::baselined();
@@ -1154,8 +1211,8 @@ fn an_observation_of_a_steps_ids_and_more_is_recorded_as_the_intents() {
     );
 }
 
-// Changed by step 10c U13 (protos.md §1.3): an outside change at a pending
-// intent's path, whose ids are not the intent's, supersedes the intent.
+/// An outside change at a pending intent's path, with other ids than the intent's,
+/// supersedes the intent.
 #[test]
 fn an_observation_of_other_ids_at_a_pending_path_supersedes_the_intent() {
     let mut tree = Tree::baselined();
@@ -1174,6 +1231,7 @@ fn an_observation_of_other_ids_at_a_pending_path_supersedes_the_intent() {
     assert!(tree.library().pending.is_empty(), "no longer pending");
 }
 
+/// An outside change to an unrelated path leaves a pending intent pending.
 #[test]
 fn an_outside_change_of_another_path_leaves_a_pending_intent_pending() {
     let mut tree = Tree::baselined();
@@ -1185,6 +1243,7 @@ fn an_outside_change_of_another_path_leaves_a_pending_intent_pending() {
     assert!(tree.library().pending.contains_key(&request));
 }
 
+/// An outside edit under the path a pending trash takes supersedes that intent.
 #[test]
 fn an_outside_edit_under_a_path_a_pending_trash_takes_supersedes_it() {
     let mut tree = Tree::baselined();
@@ -1197,6 +1256,7 @@ fn an_outside_edit_under_a_path_a_pending_trash_takes_supersedes_it() {
     assert_eq!(superseded.request_id, request);
 }
 
+/// A file made by hand where a pending creation was to create supersedes that intent.
 #[test]
 fn a_file_made_by_hand_where_a_pending_creation_creates_supersedes_it() {
     let mut tree = Tree::baselined();
@@ -1217,6 +1277,7 @@ fn a_file_made_by_hand_where_a_pending_creation_creates_supersedes_it() {
     assert_eq!(superseded.request_id, request);
 }
 
+/// A trash step is seen as done when everything under its path is observed gone.
 #[test]
 fn a_trash_step_is_seen_done_when_everything_under_its_path_is_gone() {
     let mut tree = Tree::baselined();
@@ -1240,6 +1301,8 @@ fn a_trash_step_is_seen_done_when_everything_under_its_path_is_gone() {
 
 // endregion
 
+/// A pending step's ids seen after HEAD moved are attributed to the outside, not the
+/// intent, which stays pending.
 #[test]
 fn a_pending_steps_ids_seen_past_a_moved_head_are_the_outsides() {
     let mut tree = Tree::baselined();
@@ -1258,6 +1321,8 @@ fn a_pending_steps_ids_seen_past_a_moved_head_are_the_outsides() {
     assert!(tree.library().pending.contains_key(&request));
 }
 
+/// A replace of a path holding several files is refused with the files listed, because
+/// a call changes one resource.
 #[test]
 fn a_replace_of_a_path_holding_several_files_is_one_change_per_call() {
     let mut tree = Tree::baselined();
@@ -1321,9 +1386,8 @@ fn purge(request: &str, age_days: u32) -> PurgeTrash {
     }
 }
 
-// L12, G12: a removal's slot is recorded with the time its intent was
-// recorded (decide reads no clock) and whether it is kept; it outlives its
-// intent's end, so the daemon can purge it once it is old enough.
+/// A removal's trash slot records the time its intent was recorded and whether it is
+/// kept, and outlives its intent so the daemon can purge it later.
 #[test]
 fn a_removal_s_slot_is_recorded_with_its_time_and_outlives_its_intent() {
     let mut tree = Tree::baselined();
@@ -1340,8 +1404,8 @@ fn a_removal_s_slot_is_recorded_with_its_time_and_outlives_its_intent() {
     assert!(slot.kept);
 }
 
-// G12: a slot 7 days old or more is purged by one PurgeTrash, whose one
-// step removes the slot, dropped from the state once it is done.
+/// A slot at least seven days old is purged by one purge command whose step removes the
+/// slot once done.
 #[test]
 fn a_slot_seven_days_old_is_purged_by_its_one_step() {
     let mut tree = Tree::baselined();
@@ -1363,8 +1427,8 @@ fn a_slot_seven_days_old_is_purged_by_its_one_step() {
     assert!(library.pending.is_empty());
 }
 
-// Nothing is purged early, and a slot not there (purged already) is not
-// purged again.
+/// A purge is refused for a slot younger than the keep period or one that is not there,
+/// and the slot stays.
 #[test]
 fn a_slot_not_due_or_not_there_is_refused() {
     let mut tree = Tree::baselined();
@@ -1385,7 +1449,7 @@ fn a_slot_not_due_or_not_there_is_refused() {
     assert!(tree.library().trashed.contains_key(&request));
 }
 
-// A trash step that failed moved nothing, so it leaves no slot.
+/// A trash whose step failed moved nothing, so it leaves no slot.
 #[test]
 fn a_failed_trash_leaves_no_slot() {
     let mut tree = Tree::baselined();
@@ -1408,9 +1472,8 @@ fn a_failed_trash_leaves_no_slot() {
 
 // endregion
 
-// 10b (QUESTIONS 1(a)): a move into ANOTHER tree is judged here on where
-// it comes from and the content it read; where it goes is the other tree's,
-// never this record's (its NOREPLACE rename judges it).
+/// A move into another tree is judged only on its source and read content here; its
+/// target is the other tree's to judge.
 #[test]
 fn a_move_into_another_tree_does_not_judge_its_target_on_this_record() {
     let mut tree = Tree::baselined();
@@ -1432,9 +1495,8 @@ fn a_move_into_another_tree_does_not_judge_its_target_on_this_record() {
     );
 }
 
-// AIP-155 (owner 2026-11-18, night): an export is recorded on its source
-// tree as it was made, so its retry is answered with it; the tree's state
-// is otherwise unchanged.
+/// An export is recorded on its source tree as it was made, so a retry is answered with
+/// it, and no resource changes.
 #[test]
 fn test_a_bundle_exported_is_recorded_as_made_and_changes_no_resource() {
     let mut tree = Tree::baselined();
@@ -1476,6 +1538,8 @@ fn foreign_file(path: &str, oid: &str) -> crate::ForeignFile {
     }
 }
 
+/// A foreign writer's sequence lists its files in the intent and is never judged on
+/// library content of the same name.
 #[test]
 fn a_foreign_writers_sequence_lists_its_files_in_its_intent_and_judges_no_content_of_theirs() {
     let mut tree = Tree::baselined();
@@ -1504,6 +1568,8 @@ fn a_foreign_writers_sequence_lists_its_files_in_its_intent_and_judges_no_conten
     assert_eq!(intended.intent.steps.len(), 2);
 }
 
+/// A foreign file outside a foreign writer's verb is refused, while every foreign
+/// writer's verb accepts one.
 #[test]
 fn a_foreign_file_outside_a_foreign_writers_sequence_is_a_plan_rejection() {
     let mut tree = Tree::baselined();
@@ -1531,6 +1597,8 @@ fn a_foreign_file_outside_a_foreign_writers_sequence_is_a_plan_rejection() {
     assert_eq!(tree.event_count(), 1 + crate::FOREIGN_WRITERS.len());
 }
 
+/// A foreign step's completion is folded into the foreign files, apart from the
+/// library's resources and dirty set.
 #[test]
 fn a_foreign_steps_done_is_folded_apart_from_the_library() {
     let mut tree = Tree::baselined();
@@ -1599,6 +1667,8 @@ fn pulled(tree: &mut Tree) -> String {
     intended.intent.request_id.clone()
 }
 
+/// A tree-installed fact completes its create step and ties its cache path to its
+/// sequence, while a repeat, out-of-order or unknown one records nothing.
 #[test]
 fn a_tree_installed_completes_its_create_and_ties_its_cache_path_to_its_sequence() {
     let mut tree = Tree::baselined();
@@ -1656,7 +1726,8 @@ fn listing_with(
     }
 }
 
-// RED: the aggregate drops the bytes.
+/// An observation records the bytes of each file it adds or changes, so file text is in
+/// the stream.
 #[test]
 fn test_an_observation_records_the_bytes_of_each_file_added_or_changed() {
     let mut tree = Tree::new();
@@ -1689,9 +1760,8 @@ fn test_an_observation_records_the_bytes_of_each_file_added_or_changed() {
     );
 }
 
-// No duplication: a file's bytes are recorded when its content changes,
-// never restated per read: an unchanged file's entry in a later listing is
-// dropped, a changed one's kept, a deleted one has none.
+/// A file's bytes are recorded when its content changes and never restated per read,
+/// and a deleted file carries none.
 #[test]
 fn test_only_a_changed_files_bytes_are_recorded_again() {
     let mut tree = Tree::new();
@@ -1731,9 +1801,8 @@ fn test_only_a_changed_files_bytes_are_recorded_again() {
 
 // endregion
 
-// Every field of the folded tree survives its anchor: the kind, the dirty
-// set, the intents pending, the trash slots (with the instant), the
-// resources, the foreign files, and whether a baseline was recorded.
+/// Every field of a folded tree survives the anchor round trip, none dropped or
+/// defaulted.
 #[test]
 fn a_tree_with_every_field_set_is_the_tree_its_anchor_restores() {
     let library = crate::Library {
@@ -1774,7 +1843,7 @@ fn a_tree_with_every_field_set_is_the_tree_its_anchor_restores() {
     assert_eq!(crate::Library::from_anchor(empty.anchor()), empty);
 }
 
-// The snapshot of a folded tree restores the tree the fold made.
+/// Restoring a snapshot of a folded tree yields the tree the fold made.
 #[test]
 fn a_tree_restored_from_its_snapshot_is_the_tree_the_fold_made() {
     use angzarr_embedded::markup::Snapshots;

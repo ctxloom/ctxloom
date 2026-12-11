@@ -1,0 +1,125 @@
+//! The runner's machine on a thread of its own: runner-core's [`Runner`]
+//! over the engine's child half, fed every input in the order it came (the
+//! daemon's orders, the engine's observations, the link's loss, the clock's
+//! ticks), its facts and answers sent up through [`Upward`].
+
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::time::{Duration, Instant};
+
+use run_ports::ChildObservation;
+use runner_core::{Applied, Cause, Clock, Fact, LaunchContext, Link, Message, Runner, Took, Up};
+use tokio::sync::{mpsc, oneshot};
+
+use super::engine::ChildHalf;
+
+/// How often the machine's timers are looked at when nothing comes.
+const TICK: Duration = Duration::from_millis(250);
+
+/// An order of the daemon's control stream, citing its recorded page.
+#[derive(Debug)]
+pub(crate) enum Order {
+    Close(Cause),
+    Stop(Cause),
+    Interrupt(Cause),
+    Clear { clear_id: String, cause: Cause },
+}
+
+/// What the machine is given.
+pub(crate) enum Input {
+    Observed(ChildObservation),
+    /// A message of a turn down its Turn stream, and where to answer it.
+    Feed {
+        cause: Cause,
+        message: Message,
+        answer: oneshot::Sender<Took>,
+    },
+    /// Control message `number`, to be answered `Applied`.
+    Control {
+        number: u64,
+        order: Order,
+    },
+    /// The link to the daemon broke.
+    Severed,
+}
+
+/// What the machine sends up.
+#[derive(Debug)]
+pub(crate) enum Upward {
+    Fact(Fact),
+    Applied {
+        number: u64,
+        applied: Applied,
+    },
+    /// The engine ended for good: nothing more will come.
+    Ended,
+}
+
+/// The link's half the machine holds: its facts, in order.
+struct ChannelLink(mpsc::UnboundedSender<Upward>);
+
+impl Link for ChannelLink {
+    fn send(&mut self, up: Up) {
+        // Nothing is held across an outage in this process yet: a flush
+        // after one says nothing new.
+        if let Up::Fact(fact) = up {
+            let _ = self.0.send(Upward::Fact(fact));
+        }
+    }
+}
+
+/// The process's monotonic clock.
+struct Since(Instant);
+
+impl Clock for Since {
+    fn now(&self) -> Duration {
+        self.0.elapsed()
+    }
+}
+
+/// Drive the runner of `context` over `engine` until its engine has ended
+/// for good, or nothing can reach it any more.
+pub(crate) fn run(
+    context: LaunchContext,
+    engine: ChildHalf,
+    inputs: Receiver<Input>,
+    up: mpsc::UnboundedSender<Upward>,
+) {
+    let link = ChannelLink(up.clone());
+    let mut runner = Runner::new(context, engine, link, Since(Instant::now()), []);
+    runner.start();
+    while !runner.ended() {
+        match inputs.recv_timeout(TICK) {
+            Ok(input) => given(&mut runner, input, &up),
+            Err(RecvTimeoutError::Timeout) => runner.tick(),
+            Err(RecvTimeoutError::Disconnected) => break,
+        }
+    }
+    let _ = up.send(Upward::Ended);
+}
+
+fn given<L: Link, C: Clock>(
+    runner: &mut Runner<ChildHalf, L, C>,
+    input: Input,
+    up: &mpsc::UnboundedSender<Upward>,
+) {
+    match input {
+        Input::Observed(observation) => runner.observe(observation),
+        Input::Feed {
+            cause,
+            message,
+            answer,
+        } => {
+            let _ = answer.send(runner.feed(cause, message));
+        }
+        Input::Control { number, order } => {
+            let applied = match order {
+                Order::Close(cause) => runner.close(cause),
+                Order::Stop(cause) => runner.stop(cause),
+                Order::Interrupt(cause) => runner.interrupt(cause),
+                Order::Clear { clear_id, cause } => runner.clear(&clear_id, cause),
+            };
+            let _ = up.send(Upward::Applied { number, applied });
+        }
+        Input::Severed => runner.severed(),
+    }
+}

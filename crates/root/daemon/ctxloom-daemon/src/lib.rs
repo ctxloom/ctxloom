@@ -28,6 +28,7 @@ mod project_dirs;
 mod project_move;
 mod project_secrets;
 mod run_record;
+mod runner_hosting;
 mod scheduling;
 pub use scheduling::SchedulerDues;
 mod container_work;

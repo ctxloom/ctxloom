@@ -84,6 +84,10 @@ trust.workspace = true
 # checkout's view) and the model the daemon registers and keeps warm.
 library-tree.workspace = true
 runs-application.workspace = true
+# The session runner's machine, which the runner process drives.
+runner-core.workspace = true
+# The runner's client of the daemon's runner service.
+tonic = { version = "0.14", default-features = false, features = ["channel", "codegen", "tls-ring"] }
 bearer-token.workspace = true
 run-ports.workspace = true
 tidemark.workspace = true

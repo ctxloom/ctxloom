@@ -34,6 +34,7 @@ pub mod program;
 pub mod project_maps;
 pub mod rebind;
 pub mod root_flag;
+pub mod runner;
 pub mod setup;
 pub mod signals;
 #[cfg(feature = "test-support")]

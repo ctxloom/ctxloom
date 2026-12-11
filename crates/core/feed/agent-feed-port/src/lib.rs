@@ -98,6 +98,18 @@ impl Recorded {
         }
     }
 
+    /// The token a runner holds for `gate`'s fact, from the recorded page
+    /// the daemon cited when it told the runner to act (design D12 (i)): a
+    /// `TurnQueued` for a feed, a `ClearHanded` for a clear. The daemon
+    /// recorded that page before it sent the order, and the runner acts on
+    /// each cause once, so the citation is the proof. None for a cause that
+    /// names no page, and for any other gate. Only the runner's engine feed
+    /// takes it; `just lint-feed-cited` refuses it anywhere else.
+    pub fn cited(gate: Gate, cause: &Cause) -> Option<Recorded> {
+        let citable = matches!(gate, Gate::TurnQueued | Gate::ClearHanded);
+        (citable && !cause.stream.is_empty()).then_some(Recorded { gate })
+    }
+
     /// The gate whose fact it is the right for.
     pub fn gate(&self) -> Gate {
         self.gate

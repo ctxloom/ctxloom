@@ -152,8 +152,8 @@ fn claude_child(vars: &[(&str, &str)]) -> CredentialEvidence {
 
 const BOTH: [&str; 2] = ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"];
 
-// A child with no env credential: the variables that would serve, none set
-// (the run's enqueue refuses it, ruling 73e).
+/// A child with no env credential: the variables that would serve, none set
+/// (the run's enqueue refuses it, ruling 73e).
 #[test]
 fn a_child_with_no_env_credential_names_the_variables_and_none_set() {
     let evidence = claude_child(&[("HOME", "/home/u")]);
@@ -162,11 +162,14 @@ fn a_child_with_no_env_credential_names_the_variables_and_none_set() {
     assert!(!evidence.file_only);
 }
 
+/// A credential variable set to the empty string does not count as a credential for a child.
 #[test]
 fn an_empty_variable_is_no_credential() {
     assert!(!claude_child(&[("CLAUDE_CODE_OAUTH_TOKEN", "")]).accepted_set);
 }
 
+/// Either of the child's accepted variables satisfies a child, while the variable that
+/// authenticates only the primary does not.
 #[test]
 fn either_variable_serves_a_child_and_the_primarys_own_does_not() {
     for name in BOTH {
@@ -176,6 +179,7 @@ fn either_variable_serves_a_child_and_the_primarys_own_does_not() {
     assert!(!claude_child(&[("ANTHROPIC_AUTH_TOKEN", "x")]).accepted_set);
 }
 
+/// An engine that declares no credential variables gives evidence naming none.
 #[test]
 fn an_engine_that_needs_no_credential_names_no_variable() {
     let evidence = credential_evidence(
@@ -188,7 +192,7 @@ fn an_engine_that_needs_no_credential_names_no_variable() {
     assert!(evidence.accepted_variables.is_empty());
 }
 
-// The evidence names variables, never a value of the environment.
+/// The evidence names variables, never a value of the environment.
 #[test]
 fn the_evidence_holds_no_value() {
     let evidence = claude_child(&[("ANTHROPIC_API_KEY", "VALUE-OF-THE-KEY")]); // gitleaks:allow
@@ -208,8 +212,8 @@ fn on(engine: &str, auth: &AuthSetting, base: &Credentials) -> CredentialEvidenc
     credential_evidence(engine, auth, base, &(*base).into(), &BTreeMap::new())
 }
 
-// Ruling 53: a source that is a file alone is said as one, with the variables
-// the engine's built-in source accepts.
+/// Ruling 53: a source that is a file alone is said as one, with the variables
+/// the engine's built-in source accepts.
 #[test]
 fn a_file_only_source_is_said_with_the_builtin_variables() {
     let evidence = on("claude-code", &file_only(), &CLAUDE);
@@ -217,8 +221,8 @@ fn a_file_only_source_is_said_with_the_builtin_variables() {
     assert_eq!(evidence.builtin_variables, BOTH);
 }
 
-// An engine whose adapter names no child variable is told the library's
-// built-in source (opencode's provider keys, rulings 69 and 79).
+/// An engine whose adapter names no child variable is told the library's
+/// built-in source (opencode's provider keys, rulings 69 and 79).
 #[test]
 fn an_engine_with_no_adapter_variable_names_its_builtin_source() {
     let evidence = on("opencode", &file_only(), &Credentials::default());
@@ -228,7 +232,7 @@ fn an_engine_with_no_adapter_variable_names_its_builtin_source() {
     );
 }
 
-// A source with any variable, or no file, is not file-only.
+/// A source with any variable, or no file, is not file-only.
 #[test]
 fn a_source_with_a_variable_or_without_a_file_is_not_file_only() {
     let with_env = AuthSetting::Source {
@@ -250,6 +254,8 @@ fn a_source_with_a_variable_or_without_a_file_is_not_file_only() {
     }
 }
 
+/// When no env credential is set and the user has a login file, it is linked into the session
+/// home and nothing is said.
 #[test]
 fn the_login_is_linked_into_the_home_when_nothing_else_authenticates() {
     let mut links = Links::with_login();
@@ -265,6 +271,8 @@ fn the_login_is_linked_into_the_home_when_nothing_else_authenticates() {
     );
 }
 
+/// Any of the primary's env credentials set means the login file is not linked, since the env
+/// already authenticates.
 #[test]
 fn any_of_the_three_env_credentials_means_no_link() {
     for name in [
@@ -279,6 +287,7 @@ fn any_of_the_three_env_credentials_means_no_link() {
     }
 }
 
+/// A credential variable set to the empty string does not stop the login file being linked.
 #[test]
 fn an_empty_env_credential_is_not_one() {
     let mut links = Links::with_login();
@@ -290,6 +299,8 @@ fn an_empty_env_credential_is_not_one() {
     assert_eq!(links.made.len(), 1);
 }
 
+/// With no env credential and no login file, nothing is linked and the user is told, with the
+/// engine's own sign-in instructions.
 #[test]
 fn a_missing_login_is_a_notice_and_no_link() {
     let mut links = Links::with_login();
@@ -302,6 +313,8 @@ fn a_missing_login_is_a_notice_and_no_link() {
     assert!(links.made.is_empty());
 }
 
+/// When the user's home is unknown no login can be found, so nothing is linked and the user is
+/// told.
 #[test]
 fn no_home_is_no_login() {
     let mut links = Links::with_login();
@@ -310,6 +323,7 @@ fn no_home_is_no_login() {
     assert!(links.made.is_empty());
 }
 
+/// A link already pointing at the user's login is left as it is, silently.
 #[test]
 fn a_link_already_right_is_left_alone() {
     let mut links = Links::with_login();
@@ -318,6 +332,8 @@ fn a_link_already_right_is_left_alone() {
     assert!(links.made.is_empty());
 }
 
+/// A link to somewhere else, or a login file of the session's own, is never overwritten; the
+/// user is told it was left.
 #[test]
 fn a_link_to_elsewhere_and_a_file_of_its_own_are_left_and_said() {
     for state in [
@@ -332,6 +348,8 @@ fn a_link_to_elsewhere_and_a_file_of_its_own_are_left_and_said() {
     }
 }
 
+/// A link that fails to be made is reported as a notice with the sign-in remedy and does not
+/// fail the launch.
 #[test]
 fn a_link_that_cannot_be_made_is_a_notice_not_an_error() {
     let mut links = Links::with_login();
@@ -341,7 +359,7 @@ fn a_link_that_cannot_be_made_is_a_notice_not_an_error() {
     assert!(remedy.contains("claude setup-token"));
 }
 
-// Ruling 80: the platforms that never link are the engine's: claude's.
+/// Ruling 80: the platforms that never link are the engine's: claude's.
 #[test]
 fn macos_and_windows_never_link_and_are_told_to_set_a_token() {
     for os in ["macos", "windows"] {
@@ -357,6 +375,7 @@ fn macos_and_windows_never_link_and_are_told_to_set_a_token() {
     }
 }
 
+/// Linux, FreeBSD and OpenBSD link the login for both claude and opencode.
 #[test]
 fn linux_and_the_other_unixes_link() {
     for os in ["linux", "freebsd", "openbsd"] {
@@ -376,8 +395,8 @@ fn opencode_on(links: &mut Links, os: &str) -> Option<Notice> {
     )
 }
 
-// Ruling 80: opencode keeps its login in a file on macOS too (no keychain),
-// so it links there as on linux.
+/// Ruling 80: opencode keeps its login in a file on macOS too (no keychain),
+/// so it links there as on linux.
 #[test]
 fn opencode_links_its_login_on_macos() {
     assert!(links_on(&OPENCODE.into(), "macos"));
@@ -387,7 +406,7 @@ fn opencode_links_its_login_on_macos() {
     assert!(links.copied.is_empty());
 }
 
-// Ruling 80: on Windows opencode tries a link first, and one made is all.
+/// Ruling 80: on Windows opencode tries a link first, and one made is all.
 #[test]
 fn opencode_on_windows_links_when_a_link_can_be_made() {
     assert!(links_on(&OPENCODE.into(), "windows"));
@@ -397,9 +416,9 @@ fn opencode_on_windows_links_when_a_link_can_be_made() {
     assert!(links.copied.is_empty());
 }
 
-// Ruling 80: on Windows a link that cannot be made is a copy of the login,
-// and the notice says the cost: a refresh in the session rotates the copy's
-// token, which can sign her own opencode out.
+/// Ruling 80: on Windows a link that cannot be made is a copy of the login,
+/// and the notice says the cost: a refresh in the session rotates the copy's
+/// token, which can sign her own opencode out.
 #[test]
 fn opencode_on_windows_copies_its_login_when_no_link_can_be_made_and_says_the_cost() {
     let mut links = Links::with_opencode_login(OPENCODE_TARGET);
@@ -418,7 +437,7 @@ fn opencode_on_windows_copies_its_login_when_no_link_can_be_made_and_says_the_co
     assert_eq!(remedy, "run `opencode auth login`");
 }
 
-// A copy that fails too is the link's failure, said as one.
+/// A copy that fails too is the link's failure, said as one.
 #[test]
 fn a_copy_that_cannot_be_made_is_said_as_a_login_not_shared() {
     let mut links = Links::with_opencode_login(OPENCODE_TARGET);
@@ -429,8 +448,8 @@ fn a_copy_that_cannot_be_made_is_said_as_a_login_not_shared() {
     assert!(links.copied.is_empty());
 }
 
-// Only where the engine says so is a failed link a copy: elsewhere it is
-// said, and nothing is copied.
+/// Only where the engine says so is a failed link a copy: elsewhere it is
+/// said, and nothing is copied.
 #[test]
 fn a_failed_link_is_no_copy_where_the_engine_does_not_copy() {
     for os in ["linux", "macos"] {
@@ -442,6 +461,7 @@ fn a_failed_link_is_no_copy_where_the_engine_does_not_copy() {
     }
 }
 
+/// An engine that declares no login file shares nothing and says nothing.
 #[test]
 fn an_engine_with_no_login_file_shares_nothing() {
     let mut links = Links::with_login();
@@ -472,8 +492,8 @@ fn opencode_shared(links: &mut Links, vars: &[(&str, &str)]) -> Option<Notice> {
     )
 }
 
-// Ruling 69: opencode's primary links the user's own auth.json (never a copy:
-// a refresh rotates the token in place) where its relocated data directory is.
+/// Ruling 69: opencode's primary links the user's own auth.json (never a copy:
+/// a refresh rotates the token in place) where its relocated data directory is.
 #[test]
 fn opencodes_login_is_linked_into_the_relocated_data_directory() {
     let mut links = Links::with_opencode_login(OPENCODE_TARGET);
@@ -488,9 +508,9 @@ fn opencodes_login_is_linked_into_the_relocated_data_directory() {
     );
 }
 
-// opencode reads its data directory from XDG_DATA_HOME when it is set: the
-// link is to the login opencode itself would use. A relative value is no
-// directory (the XDG rule), so the home's default stands.
+/// opencode reads its data directory from XDG_DATA_HOME when it is set: the
+/// link is to the login opencode itself would use. A relative value is no
+/// directory (the XDG rule), so the home's default stands.
 #[test]
 fn xdg_data_home_moves_the_login_the_primary_shares() {
     let mut links = Links::with_opencode_login("/data/opencode/auth.json");
@@ -507,8 +527,8 @@ fn xdg_data_home_moves_the_login_the_primary_shares() {
     assert_eq!(links.made[0].2, OPENCODE_TARGET);
 }
 
-// opencode runs without a login (its free models): none at its default place
-// is nothing to say, and nothing is linked.
+/// opencode runs without a login (its free models): none at its default place
+/// is nothing to say, and nothing is linked.
 #[test]
 fn an_optional_login_missing_from_its_default_place_is_nothing_to_say() {
     let mut links = Links::with_opencode_login(OPENCODE_TARGET);
@@ -517,8 +537,8 @@ fn an_optional_login_missing_from_its_default_place_is_nothing_to_say() {
     assert!(links.made.is_empty());
 }
 
-// A login file the config names is asked for, so its absence is said, with
-// the engine's own way to sign in.
+/// A login file the config names is asked for, so its absence is said, with
+/// the engine's own way to sign in.
 #[test]
 fn a_configured_login_that_is_missing_is_said_even_when_logins_are_optional() {
     let mut links = Links::with_opencode_login(OPENCODE_TARGET);
@@ -543,8 +563,8 @@ fn a_configured_login_that_is_missing_is_said_even_when_logins_are_optional() {
     assert!(links.made.is_empty());
 }
 
-// What the human is told is the engine's own way to sign in, wherever no
-// login is shared: on a platform it never links on, and where a link fails.
+/// What the human is told is the engine's own way to sign in, wherever no
+/// login is shared: on a platform it never links on, and where a link fails.
 #[test]
 fn every_notice_says_the_engines_own_way_to_sign_in() {
     let never = Credentials {
@@ -572,8 +592,8 @@ fn every_notice_says_the_engines_own_way_to_sign_in() {
     assert!(text.contains("auth.json of its own"), "{text}");
 }
 
-// A configured login file: `~/` is the home, an absolute path is itself, and
-// anything else is under the home.
+/// A configured login file: `~/` is the home, an absolute path is itself, and
+/// anything else is under the home.
 #[test]
 fn a_login_path_is_resolved_against_the_home_only_where_it_is_not_absolute() {
     assert_eq!(resolve("/h", "~/a/b", "linux"), "/h/a/b");
@@ -581,9 +601,9 @@ fn a_login_path_is_resolved_against_the_home_only_where_it_is_not_absolute() {
     assert_eq!(resolve("/h", ".acme/c.json", "linux"), "/h/.acme/c.json");
 }
 
-// The login is found under the home the composition root resolved (on
-// Windows, USERPROFILE), never under whatever HOME the environment holds (Git
-// Bash sets one of its own there).
+/// The login is found under the home the composition root resolved (on
+/// Windows, USERPROFILE), never under whatever HOME the environment holds (Git
+/// Bash sets one of its own there).
 #[test]
 fn the_login_is_found_under_the_home_given_not_the_environment_s_home() {
     let mut links = Links::with_opencode_login("/users/her/.local/share/opencode/auth.json");
@@ -606,8 +626,8 @@ fn the_login_is_found_under_the_home_given_not_the_environment_s_home() {
     );
 }
 
-// On Windows a configured login file is absolute with a drive and a root, or
-// as a UNC path, and is itself; anything else is under the home.
+/// On Windows a configured login file is absolute with a drive and a root, or
+/// as a UNC path, and is itself; anything else is under the home.
 #[test]
 fn on_windows_a_login_path_with_a_drive_or_a_share_is_itself() {
     let home = r"C:\Users\u";
@@ -629,8 +649,8 @@ fn on_windows_a_login_path_with_a_drive_or_a_share_is_itself() {
     );
 }
 
-// On Windows an XDG_DATA_HOME with a drive is absolute, so the login is found
-// where it moves opencode's data directory, not under the home.
+/// On Windows an XDG_DATA_HOME with a drive is absolute, so the login is found
+/// where it moves opencode's data directory, not under the home.
 #[test]
 fn on_windows_a_data_home_with_a_drive_moves_the_login() {
     let mut links = Links::with_opencode_login(r"D:\data/opencode/auth.json");
@@ -647,10 +667,10 @@ fn on_windows_a_data_home_with_a_drive_moves_the_login() {
     assert_eq!(links.made[0].2, r"D:\data/opencode/auth.json");
 }
 
-// The carrier spelling counts: a child's launch applies it as the real name,
-// so the evidence of a call whose environment holds only the carrier (an MCP
-// server's, claude withholding its own token from it) says one is set. A
-// retired permit does not.
+/// The carrier spelling counts: a child's launch applies it as the real name,
+/// so the evidence of a call whose environment holds only the carrier (an MCP
+/// server's, claude withholding its own token from it) says one is set. A
+/// retired permit does not.
 #[test]
 fn a_carrier_of_either_variable_serves_a_child_too() {
     for name in BOTH {

@@ -3,10 +3,10 @@
 
 use super::{redelivered_context, ContextRedelivered};
 
-// The framing line names what changed (bundles, and `config`, comma
-// separated: never a path or a value), says the context changed and that
-// what follows replaces the first; then a blank line, then the context
-// exactly as assembled.
+/// The framing line names what changed (bundles, and `config`, comma
+/// separated: never a path or a value), says the context changed and that
+/// what follows replaces the first; then a blank line, then the context
+/// exactly as assembled.
 #[test]
 fn a_redelivered_context_is_framed_then_given_whole() {
     let changed = vec!["config".to_string(), "demo".to_string()];
@@ -25,7 +25,7 @@ fn a_redelivered_context_is_framed_then_given_whole() {
     assert_eq!(rest, "# Changed while it ran\n\nmore");
 }
 
-// Its message is the catalog's, by its code, with its one arg.
+/// Its message is the catalog's, by its code, with its one arg.
 #[test]
 fn the_framing_is_the_catalogs_message() {
     use coded_diagnostic::Diagnostic;
@@ -48,11 +48,11 @@ fn fragment(name: &str, body: &str) -> super::ChangedFragment {
     }
 }
 
-// Step 10c U13 rework (owner, 2026-11-18: claude caps a hook's context at
-// 10,000 characters): within the budget the context is given whole; over
-// it, a framing line and ONLY the changed fragments, whole; over it even
-// so, a pointer to `ctxloom context assemble`; with no room even for that,
-// nothing (the session stays owed).
+/// Step 10c U13 rework (owner, 2026-11-18: claude caps a hook's context at
+/// 10,000 characters): within the budget the context is given whole; over
+/// it, a framing line and ONLY the changed fragments, whole; over it even
+/// so, a pointer to `ctxloom context assemble`; with no room even for that,
+/// nothing (the session stays owed).
 #[test]
 fn a_context_over_its_budget_is_its_changed_fragments_else_a_pointer() {
     use super::redelivered_within;

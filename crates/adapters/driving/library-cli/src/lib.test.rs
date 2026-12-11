@@ -848,8 +848,7 @@ pub(crate) fn text_of(line: &[&str]) -> String {
     ran.out
 }
 
-// clidiag.Warn: a notice is one json line under json, words and a fix line
-// under text.
+/// A notice is a WARN note of the json document, and under text is a warning line on stderr followed by its fix line.
 #[test]
 fn test_notices_are_said_as_a_json_line_or_as_words_with_their_fix() {
     let ghost = ["schema_version: 9\nagents:\n  ghost: {}\n  real:\n    engine: claude-code\n"];
@@ -899,8 +898,7 @@ fn test_notices_are_said_as_a_json_line_or_as_words_with_their_fix() {
         .contains("run `ctxloom deps pull`"));
 }
 
-// inert_render.go: a body altered for the terminal is said so on the error
-// stream, in text; the json form is the raw bytes.
+/// A body altered for the terminal is noted on stderr under text, while the json form carries the raw bytes with no note.
 #[test]
 fn test_a_body_rendered_inert_is_noted_and_json_is_raw() {
     let text = go(&["bundle", "show", "demo#fragments/ctl"], TEXT, BARE);
@@ -914,8 +912,7 @@ fn test_a_body_rendered_inert_is_noted_and_json_is_raw() {
     assert!(json.err.is_empty());
 }
 
-// The format: asked for, a terminal's text, the configuration's
-// `non_tty_format`, else the program's default.
+/// The format is the one asked for, else text at a terminal, else the configuration's `non_tty_format`, else the program's default.
 #[test]
 fn test_the_format_is_asked_for_a_terminals_or_the_configurations() {
     let line = ["companion", "list"];
@@ -940,7 +937,7 @@ fn test_the_format_is_asked_for_a_terminals_or_the_configurations() {
     assert!(go(&line, JSON, &text_config).out.starts_with('{'));
 }
 
-// A noun the matches do not hold is not run.
+/// Running a noun the command line does not name is refused and writes nothing.
 #[test]
 fn test_running_a_noun_the_line_does_not_name_is_refused() {
     let program = Command::new("ctxloom").subcommands(nouns());
@@ -986,7 +983,7 @@ impl Write for Broken {
     }
 }
 
-// An answer that cannot be written is a failure with its own code and exit 32.
+/// An answer that cannot be written fails with the output code, exit 32 and the system's words as `ext_err_txt`.
 #[test]
 fn test_an_answer_that_cannot_be_written_fails_with_its_cause() {
     let program = Command::new("ctxloom").subcommands(nouns());
@@ -1066,8 +1063,7 @@ fn removed_bundle() -> v1::DeleteBundleResponse {
     }
 }
 
-// Step 10b U3: at her terminal, a removal is previewed, its Confirm need
-// asked there, and her yes applied with the answer and the preview's etag.
+/// At a terminal a removal is previewed, its confirm need asked there, and a yes applied with the answer and the preview's etag.
 #[test]
 fn test_a_removal_confirmed_at_the_terminal_is_applied_with_the_answer_and_the_etag() {
     let asks = Asks::answering(
@@ -1098,8 +1094,7 @@ fn test_a_removal_confirmed_at_the_terminal_is_applied_with_the_answer_and_the_e
     );
 }
 
-// A no at the terminal, or no terminal at all, prints the preview in its
-// own words and applies nothing.
+/// A no at the terminal, or no terminal at all, prints the preview in its own words, applies nothing and exits as a would-change.
 #[test]
 fn test_a_removal_declined_or_off_a_terminal_is_its_preview_alone() {
     for confirms in [Some(false), None] {
@@ -1124,8 +1119,7 @@ fn test_a_removal_declined_or_off_a_terminal_is_its_preview_alone() {
     }
 }
 
-// `--yes` is one call that plans and applies: nothing is previewed or
-// asked.
+/// `--yes` is one call that plans and applies, with nothing previewed or asked.
 #[test]
 fn test_a_removal_with_yes_is_one_call_that_applies() {
     let asks = Asks::answering(vec![Box::new(removed_bundle())], Some(false));
@@ -1152,8 +1146,7 @@ fn is_served(line: &[&str]) -> bool {
     crate::is_served_read(noun, sub)
 }
 
-// Step 10a U2: the daemon's reads take its home step, not the caller's;
-// every other verb runs in process, and its caller takes it.
+/// Verbs the daemon serves as reads are told apart from the in-process verbs, and every verb named in the served table exists on its noun.
 #[test]
 fn test_the_daemons_reads_are_told_from_the_verbs_in_process() {
     for line in [
@@ -1221,8 +1214,7 @@ fn is_served_writing(line: &[&str]) -> bool {
     crate::is_served_write(noun, sub)
 }
 
-// Step 10b U3: the writes the daemon serves take its home step; `mcp`'s
-// verbs are its `server`'s.
+/// Verbs the daemon serves as writes are told apart from the in-process verbs, with `mcp`'s verbs counted as its `server`'s.
 #[test]
 fn test_the_daemons_writes_are_told_from_the_verbs_in_process() {
     for line in [
@@ -1261,9 +1253,7 @@ pub(crate) fn confirm_need(target: &str) -> serde_json::Value {
     }})
 }
 
-// Step 10b U3: what she confirmed changed before her answer reached the
-// daemon, so its apply is refused stale; she is shown the removal again,
-// as it is now, and nothing is applied.
+/// A confirmed removal the daemon refuses as stale is previewed again as it is now, and nothing is applied.
 #[test]
 fn test_a_confirmed_removal_refused_stale_is_previewed_again() {
     let asks = Asks::answering(
@@ -1298,8 +1288,7 @@ fn test_a_confirmed_removal_refused_stale_is_previewed_again() {
     );
 }
 
-// A frontend with no way to ask asks nothing: the default confirmation is
-// none (never a yes or a no), so a preview is printed and nothing applied.
+/// A frontend with no way to ask answers neither yes nor no, so a preview is printed and nothing applied.
 #[test]
 fn a_served_frontend_with_no_terminal_confirms_nothing() {
     let library = Setup::default().library();

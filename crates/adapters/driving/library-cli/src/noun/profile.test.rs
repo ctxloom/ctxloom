@@ -3,7 +3,7 @@
 mod read {
     use crate::tests::*;
 
-    // profile.feature (moved from the four-noun test of lib.test.rs, unchanged)
+    /// `profile list` and `show` answer their v2 resources with a project's own profiles in bundle `project`, references as resource names and the default marked, and the bare noun lists.
     #[test]
     fn test_profile_list_and_show() {
         // OD-40: `ListProfilesResponse`; a project's own profiles are in its
@@ -35,7 +35,7 @@ mod write {
     use crate::tests::write_verbs::*;
     use crate::tests::TEXT;
 
-    // profile.feature
+    /// `profile create` and `edit` say what they set or changed, name parents and bundles, say nothing changed when nothing did, and with no flags round-trip the file through the editor.
     #[test]
     fn test_profile_verbs_answer_in_text() {
         let (library, mem) = world();
@@ -131,7 +131,7 @@ mod write {
         assert!(said.starts_with("Updated profile"), "{said}");
     }
 
-    // profile.feature: Export, remove, and re-import
+    /// `profile export` and `import` say where the file went (refusing an existing profile unless `--force`), and `remove` previews until `--yes`, in text and json.
     #[test]
     fn test_profile_export_import_and_remove() {
         let (library, _mem) = world();
@@ -187,9 +187,7 @@ mod write {
         );
     }
 
-    // OD-40 (design §5.5): the verbs that answered in text only answer
-    // their method's response when json is asked for by name, and stay text
-    // by default.
+    /// Profile writes answer their method's response when json is asked for by name; off a terminal a create is json, while an edit stays text unless json is explicit.
     #[test]
     fn test_profile_writes_answer_their_response_when_json_is_asked_for() {
         let (library, mem) = world();
@@ -267,15 +265,6 @@ mod write {
             said.out
         );
     }
-
-    // vocabulary review 2026-11-06: `profile edit` given a flag patches the file
-    // and never opens the editor (without one it opens it, above).
-    #[test]
-    fn test_profile_edit_given_a_flag_patches_instead_of_opening_the_editor() {
-        let (library, _mem) = world();
-        let said = text(&library, &["profile", "edit", "dev", "-d", "words"]);
-        assert!(said.ends_with("Modified profile \"dev\"\n"), "{said}");
-    }
 }
 
 // Each view's mapping to its message, field by field (OD-40): what the
@@ -295,6 +284,7 @@ mod mapping {
         words.iter().map(|word| (*word).to_string()).collect()
     }
 
+    /// A listed profile is its whole row, with parents and bundles as resource names.
     #[test]
     fn test_a_listed_profile_is_its_whole_row() {
         let list = library_application::ProfileList {
@@ -346,6 +336,7 @@ mod mapping {
         }
     }
 
+    /// A shown profile is its whole resource: description, parents, tags, bundles, variables, exclusions, path and default.
     #[test]
     fn test_a_shown_profile_is_its_whole_resource() {
         assert_eq!(
@@ -365,6 +356,7 @@ mod mapping {
         );
     }
 
+    /// An exported profile answers its source and destination and an imported one its resource and path, both applied.
     #[test]
     fn test_an_exported_or_imported_profile_answers_its_files() {
         let out = ProfileExported {
@@ -406,6 +398,7 @@ mod writes_asked {
     #[allow(unused_imports)]
     use daemon_proto::Carries as _;
 
+    /// `profile create` asks `CreateProfile` under the bundle `--bundle` names (the project when none) with its parents, bundles, skills and description as given.
     #[test]
     fn test_profile_create_asks_create_profile_with_its_fields() {
         let (under, made) = asked_once::<v1::CreateProfileRequest>(&[
@@ -444,6 +437,7 @@ mod writes_asked {
         assert_eq!(under, "/bundles/ops");
     }
 
+    /// `profile edit` with flags asks `UpdateProfile` once as a patch: its lists as given and only the description in the mask.
     #[test]
     fn test_profile_edit_given_flags_asks_one_patch_with_its_lists() {
         let (under, patch) = asked_once::<v1::UpdateProfileRequest>(&[
@@ -498,6 +492,7 @@ mod writes_asked {
         );
     }
 
+    /// `profile edit` alone previews its edit need and applies the editor's answer with the preview's etag.
     #[test]
     fn test_profile_edit_alone_previews_its_edit_need_and_applies_with_its_etag() {
         use crate::tests::{go_served, Asks, Project, BARE, TEXT};
@@ -558,6 +553,7 @@ mod asks {
     #[allow(unused_imports)]
     use daemon_proto::Carries as _;
 
+    /// Profile reads carry the command's global flags.
     #[test]
     fn test_profile_reads_carry_the_globals() {
         let (_, show) = asked_once::<v1::GetProfileRequest>(&["profile", "show", "dev"]);

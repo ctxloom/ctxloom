@@ -24,6 +24,7 @@ fn refused(line: &[&str]) -> String {
     go(line, JSON, BARE).refused().to_string()
 }
 
+/// `profile show` takes the full name `profile list` prints and answers the same as the short name.
 #[test]
 fn test_profile_show_takes_the_name_profile_list_prints() {
     let listed = json_of(&["profile", "list"]);
@@ -32,6 +33,7 @@ fn test_profile_show_takes_the_name_profile_list_prints() {
     alike(&["profile", "show", "dev"], &["profile", "show", name]);
 }
 
+/// `agent show` takes the full name `agent list` prints and answers the same as the short name.
 #[test]
 fn test_agent_show_takes_the_name_agent_list_prints() {
     let listed = json_of(&["agent", "list"]);
@@ -39,6 +41,7 @@ fn test_agent_show_takes_the_name_agent_list_prints() {
     alike(&["agent", "show", "dev"], &["agent", "show", name]);
 }
 
+/// `engine show` takes the full engine name and answers the same as the short name.
 #[test]
 fn test_engine_show_takes_the_name_engine_list_prints() {
     let name = format!("{P}/engines/claude-code");
@@ -47,6 +50,7 @@ fn test_engine_show_takes_the_name_engine_list_prints() {
     assert_eq!((short.exit, short.out), (full.exit, full.out));
 }
 
+/// `bundle fragment show` and `bundle show` take the full names their lists print and answer as the short references do.
 #[test]
 fn test_fragment_and_bundle_show_take_the_names_their_lists_print() {
     alike(
@@ -64,6 +68,7 @@ fn test_fragment_and_bundle_show_take_the_names_their_lists_print() {
     );
 }
 
+/// A dry run takes full names for its agent and profile and answers as the short forms do.
 #[test]
 fn test_a_dry_run_takes_the_names_of_its_agent_and_profile() {
     alike(
@@ -81,6 +86,7 @@ fn test_a_dry_run_takes_the_names_of_its_agent_and_profile() {
     );
 }
 
+/// A full name of another project is refused with the foreign-project code and not read there, for every verb that takes one.
 #[test]
 fn test_a_name_in_another_project_is_refused_not_read_there() {
     for line in [
@@ -119,6 +125,7 @@ fn test_a_name_in_another_project_is_refused_not_read_there() {
     }
 }
 
+/// A full name of another kind is refused as wrong-kind, and one of no known shape as malformed.
 #[test]
 fn test_a_name_of_another_kind_or_no_shape_is_refused_with_its_code() {
     assert_eq!(
@@ -148,6 +155,7 @@ fn test_a_name_of_another_kind_or_no_shape_is_refused_with_its_code() {
     );
 }
 
+/// `profile edit` and `profile remove` take the full name and act as with the short name, and a foreign project's name is refused.
 #[test]
 fn test_profile_modify_and_remove_take_the_name_profile_list_prints() {
     let name = format!("{P}/bundles/project/profiles/dev");
@@ -180,6 +188,7 @@ fn test_profile_modify_and_remove_take_the_name_profile_list_prints() {
     );
 }
 
+/// `agent edit` and `agent remove` take the full agent name, and a foreign project's name is refused.
 #[test]
 fn test_agent_edit_and_remove_take_the_name_agent_list_prints() {
     let name = format!("{P}/agents/dev");

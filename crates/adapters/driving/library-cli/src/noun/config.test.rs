@@ -3,11 +3,7 @@
 mod read {
     use crate::tests::*;
 
-    // config.feature: `config show` prints the effective configuration, one
-    // section, or only what the files set (--raw); a bare `config` is `show`.
-    // OD-40 (design §3.9, §5.8): its json is the `Config` singleton, named
-    // under the project the daemon names, the document what was printed
-    // before, under `document`.
+    /// `config show` answers the effective configuration (each leaf with the layer that said it), one section, or only what the files set with `--raw`; a bare `config` is `show`, and an unknown section is refused.
     #[test]
     fn test_config_show_prints_the_effective_configuration_a_section_or_the_raw_layers() {
         let all = json_under(&["config", "show"], "config");
@@ -69,7 +65,7 @@ mod write {
     use crate::tests::TEXT;
     use library_application::fakes::Setup;
 
-    // config.feature
+    /// `config edit` refuses when there is no config, and otherwise round-trips the config through the editor and writes it whole, saying nothing on success.
     #[test]
     fn test_config_edit() {
         let (library, mem) = Setup::default().fixture();
@@ -102,6 +98,7 @@ mod asks {
     #[allow(unused_imports)]
     use daemon_proto::Carries as _;
 
+    /// `config show` asks the effective view, or the set view with `--raw`, with the command's global flags.
     #[test]
     fn test_config_show_asks_its_view_with_the_globals() {
         let (under, effective) = asked_once::<v1::GetConfigRequest>(&["config", "show"]);
@@ -122,6 +119,7 @@ mod writes_asked {
     #[allow(unused_imports)]
     use daemon_proto::Carries as _;
 
+    /// `config edit` previews, presents the preview's edit need once, and applies the edited text with the preview's etag.
     #[test]
     fn test_config_edit_previews_presents_its_edit_need_and_applies_the_answer() {
         let previewed = v1::EditConfigResponse {
@@ -189,8 +187,7 @@ mod writes_asked {
         }
     }
 
-    // The Caller ruling (kept 2026-11-19): the CLI says `can_launch` when
-    // it is at a terminal, and only then (stdin and stdout, as it asks).
+    /// A write says it can launch an editor only when the command is at a terminal.
     #[test]
     fn test_a_write_says_it_can_launch_only_at_a_terminal() {
         for at_terminal in [true, false] {
@@ -214,9 +211,7 @@ mod writes_asked {
         }
     }
 
-    // Off a terminal the preview carries no launch, so no editor is run
-    // (an editor on no terminal hangs or garbles): the apply goes with no
-    // answer, and the daemon answers the preview again, applying nothing.
+    /// An edit need with no launch runs no editor and applies with no answer, so the daemon answers the preview again and applies nothing.
     #[test]
     fn test_an_edit_need_with_no_launch_runs_no_editor_and_sends_no_answer() {
         let asks = Asks::answering(vec![Box::new(previewed_edit(None))], None).off_terminal();

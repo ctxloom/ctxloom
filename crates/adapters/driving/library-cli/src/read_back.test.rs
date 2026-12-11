@@ -2,6 +2,7 @@ use daemon_proto::v1;
 
 use super::*;
 
+/// An item listing reads each reference back as a row under its bundle with its name and tags, and carries the in-project or no-project hint.
 #[test]
 fn an_item_listing_reads_back_each_item_below_its_bundle() {
     let tags = vec!["team".to_string()];
@@ -31,6 +32,7 @@ fn an_item_listing_reads_back_each_item_below_its_bundle() {
     assert_eq!(none.hint, library_application::NO_PROJECT_HINT);
 }
 
+/// A shown item reads back its bundle, name, body and distilled state, with an unset state as none.
 #[test]
 fn a_shown_item_reads_back_its_body_and_distilled_state() {
     let show = item_show(
@@ -54,6 +56,7 @@ fn a_shown_item_reads_back_its_body_and_distilled_state() {
     assert_eq!(item_show("x", "", false, 0).state, DistilledState::None);
 }
 
+/// A premise index reads back its instruction and each fragment by its short reference with its premise.
 #[test]
 fn a_premise_index_reads_back_each_fragment_by_its_reference() {
     let index = v1::PremiseIndex {
@@ -70,6 +73,7 @@ fn a_premise_index_reads_back_each_fragment_by_its_reference() {
     assert_eq!(premises.fragments[0].premise, "when testing");
 }
 
+/// A skill listing reads back each skill under its source bundle with display name, file count and the filter and total.
 #[test]
 fn a_skill_listing_reads_back_each_skill_below_its_bundle() {
     let listed = v1::ListSkillsResponse {
@@ -92,6 +96,7 @@ fn a_skill_listing_reads_back_each_skill_below_its_bundle() {
     assert_eq!(list.total, 5);
 }
 
+/// A shown skill reads back each file's mode from its executability: 0755 when executable, else 0644.
 #[test]
 fn a_shown_skill_reads_back_each_files_mode_from_its_executability() {
     let skill = v1::Skill {
@@ -121,6 +126,7 @@ fn a_shown_skill_reads_back_each_files_mode_from_its_executability() {
     assert_eq!(show.files[1].mode, "0755");
 }
 
+/// A companion listing reads back each companion's short name, program, whether it resolves and its enabled or disabled state.
 #[test]
 fn a_companion_listing_reads_back_each_by_its_name_program_and_state() {
     let listed = v1::ListCompanionsResponse {
@@ -150,6 +156,7 @@ fn a_companion_listing_reads_back_each_by_its_name_program_and_state() {
     assert_eq!(rows[1].state, library_application::CompanionState::Enabled);
 }
 
+/// A profile reads back with short references: the project's own bundle is bare, other bundles and remotes are qualified, in both its one-item and list views.
 #[test]
 fn a_profile_reads_back_by_the_name_typed_and_its_references_short() {
     // Owner ruling 2026-11-17: text prints the short reference.
@@ -198,10 +205,7 @@ fn a_profile_reads_back_by_the_name_typed_and_its_references_short() {
     );
 }
 
-// step 10a U2 (owner ruling 2026-11-17): a profile's selecting tags,
-// fragments (by their short references), hooks and denied tools read back
-// from its message, and its one-item view prints them in the document's
-// shape, keys sorted
+/// A profile's selecting tags, fragments (with priority), hooks and denied tools read back from its message, and its one-item view prints them in the document's shape with keys sorted.
 #[test]
 fn a_profile_s_fragments_hooks_and_denied_tools_read_back_and_view() {
     let hook = v1::ProfileHook {
@@ -265,6 +269,7 @@ fn number(n: f64) -> Value {
     }
 }
 
+/// A number prints whole when it is whole, keeps its fraction otherwise, and a negative zero prints as 0.
 #[test]
 fn a_number_flows_as_written_whole_without_a_fraction_and_zero_unsigned() {
     assert_eq!(flow(&number(3.0)), "3");
@@ -274,6 +279,7 @@ fn a_number_flows_as_written_whole_without_a_fraction_and_zero_unsigned() {
     assert_eq!(flow(&number(1e15)), "1000000000000000");
 }
 
+/// An agent's engine block reads back as one flow line per engine of just what it sets, and an empty block is `{}`.
 #[test]
 fn an_agents_engine_block_reads_back_as_one_flow_line_of_what_it_says() {
     let block = |model: &str, effort: &str| v1::AgentEngine {
@@ -302,6 +308,7 @@ fn an_agents_engine_block_reads_back_as_one_flow_line_of_what_it_says() {
     );
 }
 
+/// An engine's auth reads back its selected type, blocks and state, with defaults when none is selected or none is given.
 #[test]
 fn an_engines_auth_reads_back_its_type_its_blocks_and_its_state() {
     let blocks = daemon_proto::google::protobuf::Struct {
@@ -338,6 +345,7 @@ fn an_engines_auth_reads_back_its_type_its_blocks_and_its_state() {
     assert_eq!(auth_of(None).state, "");
 }
 
+/// An MCP server show is found only when the listing holds a server.
 #[test]
 fn an_mcp_show_is_found_only_when_the_listing_holds_it() {
     let found = mcp_show(&v1::ListMcpServersResponse {
@@ -354,6 +362,7 @@ fn an_mcp_show_is_found_only_when_the_listing_holds_it() {
     assert_eq!(none.name, "");
 }
 
+/// A shown bundle reads back each fragment and command by id with its distilled, no-distill and stale flags, sorted, and whether it is held.
 #[test]
 fn a_shown_bundle_reads_back_each_item_by_its_id_and_its_distilled_state() {
     let item = |id: &str, state: v1::DistilledState, no_distill: Option<bool>| v1::BundleItem {
@@ -399,6 +408,7 @@ fn a_shown_bundle_reads_back_each_item_by_its_id_and_its_distilled_state() {
     assert!(!bundle_show(&v1::Bundle::default()).listing.held);
 }
 
+/// A viewed bundle is distilled only when the message says so; an absent value is not distilled.
 #[test]
 fn a_viewed_bundle_is_distilled_only_when_the_message_says_so() {
     let view = |distilled| {
@@ -414,9 +424,7 @@ fn a_viewed_bundle_is_distilled_only_when_the_message_says_so() {
     assert!(!view(None));
 }
 
-// A plan's findings read back with their typed cause where the message
-// carries one, so the text is rendered from the catalog; a message with none
-// leaves it unset, and the English is all there is.
+/// A plan's findings read back with their typed cause where the message carries one, so text is rendered from the catalog; one without leaves it unset.
 #[test]
 fn a_plans_findings_read_back_with_their_typed_cause() {
     let found = |finding| v1::Finding {

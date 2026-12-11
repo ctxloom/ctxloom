@@ -3,7 +3,7 @@
 mod read {
     use crate::tests::*;
 
-    // bundle.feature: list, show and view; the bare noun lists.
+    /// `bundle list` answers `ListBundlesResponse` with each bundle named under the project and a zero count left out, the bare noun and `ls` list the same, and text counts them.
     #[test]
     fn test_bundle_list_names_each_bundle_under_the_project() {
         // OD-40: `ListBundlesResponse`, each bundle named under the project.
@@ -20,7 +20,7 @@ mod read {
         assert!(text_of(&["bundle"]).starts_with("Installed bundles (2):\n"));
     }
 
-    // bundle.feature: show names each child (OQ-14).
+    /// `bundle show` answers the full bundle with each child summarised by its resource name, premise and distilled state, and prints the header text.
     #[test]
     fn test_bundle_show_summarises_each_child_by_name() {
         // The `Bundle` (FULL): each child summarised by its name (OQ-14).
@@ -48,7 +48,7 @@ mod read {
         assert!(text.starts_with("Bundle: demo\nVersion: 1.0.0\n"));
     }
 
-    // bundle.feature: show of an item ref hands back that item.
+    /// `bundle show` of an item reference answers that item's own resource (or its body or YAML as text), and a path no item kind serves or an unknown bundle is refused.
     #[test]
     fn test_bundle_show_of_an_item_is_the_items_resource() {
         // An item's path: the item's own resource, its body the bytes served.
@@ -115,7 +115,7 @@ mod write {
     use crate::tests::write_verbs::*;
     use crate::tests::{JSON, TEXT};
 
-    // bundle.feature: Creating a bundle writes a manifest carrying its seeded content
+    /// `bundle create` writes a manifest and says where, and json answers the created bundle by name with its path.
     #[test]
     fn test_bundle_create_says_where_it_wrote() {
         let (library, mem) = world();
@@ -144,7 +144,7 @@ mod write {
         assert!(doc.get("status").is_none());
     }
 
-    // bundle.feature: Metadata edits land in the file
+    /// `bundle edit` names each change it made and writes the manifest; with nothing to change it says so and writes nothing.
     #[test]
     fn test_bundle_edit_names_each_change_and_says_when_there_is_none() {
         let (library, mem) = world();
@@ -218,7 +218,7 @@ mod write {
         assert_eq!(changed["changes"][0], "updated version");
     }
 
-    // bundle.feature: Bare bundle remove reports what would go and destroys nothing
+    /// A bare `bundle remove` reports what would go and destroys nothing until `--yes`, and json names the bundle and the command that applies it.
     #[test]
     fn test_bundle_remove_previews_until_yes() {
         let (library, mem) = world();
@@ -253,9 +253,7 @@ mod write {
         assert!(doc.get("status").is_none());
     }
 
-    // Ruling 153: a removal's preview would change something, the
-    // distinguishing success 17 (said only under `--detailed-exitcode`); the
-    // removal done is ok, 16.
+    /// A removal's preview exits 17 (would change) and a removal done exits 16 (ok), in text and json alike.
     #[test]
     fn test_a_removals_preview_would_change_and_the_removal_done_is_ok() {
         let (library, _) = world();
@@ -273,7 +271,7 @@ mod write {
         );
     }
 
-    // A preview without detail is a sentence, not a list.
+    /// A removal preview with no detail to list is one sentence, not a list.
     #[test]
     fn test_a_preview_without_detail_is_one_sentence() {
         let (library, _) = world();
@@ -297,7 +295,7 @@ mod write {
         );
     }
 
-    // bundle.feature: Export, remove, and re-import a bundle
+    /// `bundle export` and `bundle import` say where the bundle went, refuse an import over an existing bundle unless `--force`, and json carries the bundle with its version and counts.
     #[test]
     fn test_bundle_export_and_import_say_where_they_went() {
         let (library, mem) = world();
@@ -368,7 +366,7 @@ mod messages {
         }
     }
 
-    // A listed bundle carries every field its row has (BASIC).
+    /// A listed bundle carries every field its row has, so a field the message dropped is a field lost.
     #[test]
     fn test_a_listed_bundle_carries_every_field_of_its_row() {
         let expected = json!({
@@ -465,6 +463,7 @@ mod messages {
         }
     }
 
+    /// A shown bundle carries its own fields, each child by name with its summary, and the listing's fields, under the show's own name.
     #[test]
     fn test_a_shown_bundle_carries_its_fields_its_children_and_its_listing() {
         let b = "projects/calm-otter/bundles/demo";
@@ -547,6 +546,7 @@ mod distill {
         ("prompts/quiet.md", "---\nno_distill: true\n---\nQUIET\n"),
     ];
 
+    /// `bundle distill` lists the bundle's fragments and commands each with the state distilling left it in.
     #[test]
     fn test_bundle_distill_lists_each_fragment_and_command_with_its_state() {
         let library = Setup {
@@ -581,6 +581,7 @@ mod asks {
     #[allow(unused_imports)]
     use daemon_proto::Carries as _;
 
+    /// `bundle show` and `bundle list` ask the daemon for the full view and the command's global flags.
     #[test]
     fn test_bundle_show_list_and_view_ask_their_view_with_the_globals() {
         let (under, show) = asked_once::<v1::GetBundleRequest>(&["bundle", "show", "demo"]);
@@ -591,6 +592,7 @@ mod asks {
         assert_eq!(list.caller_globals().cloned(), degraded());
     }
 
+    /// `bundle show` of an item asks its own kind's read with `--distilled` and the global flags, and an unknown kind falls back to the bundle's content view.
     #[test]
     fn test_bundle_view_of_an_item_asks_its_kinds_read_with_the_globals() {
         let (under, fragment) = asked_once::<v1::GetFragmentRequest>(&[
@@ -640,6 +642,7 @@ mod writes_asked {
     #[allow(unused_imports)]
     use daemon_proto::Carries as _;
 
+    /// `bundle edit` asks `UpdateBundle` with a mask naming only the fields given and its add and remove lists as given; with nothing given it sends no mask and no list.
     #[test]
     fn test_bundle_edit_asks_update_bundle_with_its_mask_and_lists() {
         let (under, edit) = asked_once::<v1::UpdateBundleRequest>(&[
@@ -700,6 +703,7 @@ mod export_asked {
     #[allow(unused_imports)]
     use daemon_proto::Carries as _;
 
+    /// `bundle export` asks `ExportBundle` once with the destination as typed, so the daemon reads it below the working directory.
     #[test]
     fn test_bundle_export_asks_export_bundle_with_its_paths() {
         let (under, asked) = asked_once::<v1::ExportBundleRequest>(&[

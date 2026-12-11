@@ -1,0 +1,3 @@
+ok   build (workspace) 562.3s
+ok   purge-binary (workspace) 8.2s
+nice -n 10 just build  584.21s user 73.84s system 115% cpu 9:31.70 total

@@ -9,7 +9,7 @@ fn m(code: &str) -> String {
     format!("\u{27e8}{code}\u{27e9}")
 }
 
-// displaysafe_test.go: TestText_Goldens
+/// Control characters that could rewrite a terminal (ESC, lone CR, backspace, NUL, DEL, C1 codes) come out as visible markers, while line breaks and plain text are kept and a tab becomes spaces.
 #[test]
 fn test_every_dangerous_character_comes_out_as_a_visible_marker() {
     let cases: Vec<(&str, String, String)> = vec![
@@ -67,7 +67,7 @@ fn test_every_dangerous_character_comes_out_as_a_visible_marker() {
     }
 }
 
-// displaysafe_test.go: TestText_Goldens (bidi, zero-width, separators, tags)
+/// Bidi overrides, zero-width characters, soft hyphens, tag characters and line separators come out as visible markers, so they cannot hide or reorder what the human reads; wide and accented text is untouched.
 #[test]
 fn test_invisible_and_reordering_characters_come_out_as_markers() {
     let cases: Vec<(&str, String, String)> = vec![
@@ -128,7 +128,7 @@ fn test_invisible_and_reordering_characters_come_out_as_markers() {
     }
 }
 
-// displaysafe_test.go: TestText_OneLine
+/// With line breaks disallowed, newlines become markers too, so a one-line field cannot break onto another line.
 #[test]
 fn test_without_line_breaks_the_text_cannot_leave_its_line() {
     assert_eq!(display_safe("a\nb", false), format!("a{}b", m("U+000A")));
@@ -141,7 +141,7 @@ fn test_without_line_breaks_the_text_cannot_leave_its_line() {
     assert_eq!(display_safe("make test", false), "make test");
 }
 
-// textutil.go Ellipsize: a field is cut on a rune boundary with an ellipsis
+/// A long field is cut to its byte limit on a character boundary and ends in an ellipsis.
 #[test]
 fn test_a_field_is_cut_with_an_ellipsis_on_a_rune_boundary() {
     assert_eq!(field("short", 256), "short");
@@ -155,7 +155,7 @@ fn test_a_field_is_cut_with_an_ellipsis_on_a_rune_boundary() {
     assert!(cut.ends_with('\u{2026}'));
 }
 
-// bundle_list_view.go itemPreview: the first line, trimmed, cut to 70 bytes
+/// A preview is the first non-blank line, trimmed, cut to 70 bytes with an ellipsis.
 #[test]
 fn test_a_preview_is_the_first_line_trimmed_and_cut() {
     assert_eq!(
@@ -170,9 +170,7 @@ fn test_a_preview_is_the_first_line_trimmed_and_cut() {
     assert!(cut.ends_with('\u{2026}'));
 }
 
-// inert_render.go bodyRenderer.Render / inertNotice: each line behind the
-// indent, trailing line breaks dropped, runs of blank lines collapsed when
-// asked, and a notice for what was altered.
+/// A body is rendered behind its indent with trailing breaks dropped and blank runs collapsed when asked, with a notice for each alteration (collapsed, escaped, truncated).
 #[test]
 fn test_a_body_is_indented_collapsed_and_noted() {
     let plain = body("  ", "", true, "ref", "one\ntwo\n\n");
@@ -204,8 +202,7 @@ fn test_a_body_is_indented_collapsed_and_noted() {
     ));
 }
 
-// inert_render.go renderBody: the count of escaped characters is what the
-// text gained, so a bracket the author wrote is not counted.
+/// The escaped-character count is what the text gained, so a marker bracket the author wrote is not counted.
 #[test]
 fn test_a_bracket_the_author_wrote_is_not_counted_as_escaped() {
     let rendered = body("", "", false, "ref", "\u{27e8}ok\u{27e9} and \u{1b}");
@@ -217,8 +214,7 @@ fn test_a_bracket_the_author_wrote_is_not_counted_as_escaped() {
     assert!(plain.notices.is_empty());
 }
 
-// inert_render.go: a body is cut at 256 KiB and says so; one of exactly that
-// size is whole.
+/// A body is cut at 256 KiB and says so; one of exactly that size is shown whole.
 #[test]
 fn test_a_body_is_cut_only_beyond_its_limit() {
     let exact = "a".repeat(256 << 10);
@@ -237,6 +233,7 @@ fn test_a_body_is_cut_only_beyond_its_limit() {
     assert_eq!(over.text.len(), (256 << 10) + 1);
 }
 
+/// A byte cut that lands inside a multi-byte character backs off to the boundary before it.
 #[test]
 fn test_truncate_bytes_backs_off_to_a_character_boundary() {
     assert_eq!(truncate_bytes("abc", 3), "abc");

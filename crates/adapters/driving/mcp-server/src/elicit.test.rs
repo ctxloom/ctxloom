@@ -49,8 +49,7 @@ fn answer(answer: v1::answer::Answer) -> Answered {
     })
 }
 
-// Each kind is a form of one field, the need's question its message, its
-// suggestion or document its default; a required need's field required.
+/// Each need kind becomes a one-field form elicitation: the question is the message, a suggestion or document is the default, and a required need's field is required.
 #[test]
 fn each_need_is_a_form_of_one_field() {
     let cases = [
@@ -99,8 +98,7 @@ fn each_need_is_a_form_of_one_field() {
     }
 }
 
-// An optional need's field is not required; a need of no kind is asked
-// nothing.
+/// An optional need's field is not required, and a need with no kind is never asked.
 #[test]
 fn an_optional_need_requires_nothing_and_a_kindless_one_is_not_asked() {
     let asked = request_of(&need(ask(), true)).unwrap();
@@ -113,8 +111,7 @@ fn an_optional_need_requires_nothing_and_a_kindless_one_is_not_asked() {
     assert_eq!(request_of(&kindless), None);
 }
 
-// An accepted form answers its need: a yes, a choice among the choices,
-// the text typed, the document's new text.
+/// An accepted form answers its need with a yes, the chosen option, the typed text or the edited document.
 #[test]
 fn an_accepted_form_answers_its_need() {
     let cases = [
@@ -148,9 +145,7 @@ fn an_accepted_form_answers_its_need() {
     }
 }
 
-// What does not answer a required need declines the write: a decline, a
-// cancel, a confirmation not given, a choice not among its choices, a
-// field missing. An optional one is skipped instead.
+/// Anything that does not answer a required need (decline, cancel, unconfirmed, unknown choice, missing field) declines the write; the same for an optional need skips it instead.
 #[test]
 fn what_does_not_answer_a_required_need_declines_the_write() {
     let cases = [

@@ -207,6 +207,7 @@ fn started_as(refusing: bool, failing: bool, duplicate: bool) -> World {
     World { seen, feed }
 }
 
+/// A pending wake is issued to the daemon first, then its line is posted to the agent's socket.
 #[tokio::test(start_paused = true)]
 async fn a_pending_wake_is_issued_then_posted() {
     let world = started(false, false);
@@ -216,10 +217,7 @@ async fn a_pending_wake_is_issued_then_posted() {
     assert_eq!(world.posted(), [daemon_api_client::wake_line(N1)]);
 }
 
-// Rule 6: a wake the daemon already had (a DUPLICATE answer) is one that was
-// issued before, and posting it again would start a second turn. Nothing is
-// posted; it is forgotten, and what it was for is woken for again at the next
-// signal.
+/// A wake the daemon already had (DUPLICATE) is not posted, since posting again would start a second turn.
 #[tokio::test(start_paused = true)]
 async fn a_wake_the_daemon_answers_as_a_duplicate_is_never_posted() {
     let world = started_as(false, false, true);
@@ -229,8 +227,7 @@ async fn a_wake_the_daemon_answers_as_a_duplicate_is_never_posted() {
     assert!(world.posted().is_empty(), "{:?}", world.posted());
 }
 
-// Not answered in its time: disarmed, its messages left for the next
-// prompt.
+/// A wake not answered within the disarm time is disarmed, leaving its messages for the next prompt, and not before.
 #[tokio::test(start_paused = true)]
 async fn a_wake_not_answered_in_its_time_is_disarmed() {
     let world = started(false, false);
@@ -246,7 +243,7 @@ async fn a_wake_not_answered_in_its_time_is_disarmed() {
     assert_eq!(world.commands(), ["IssueWake", "DisarmWake"]);
 }
 
-// The race, its turn first: redeemed before its time, never disarmed.
+/// A wake redeemed before its time is never disarmed.
 #[tokio::test(start_paused = true)]
 async fn a_wake_answered_before_its_time_is_not_disarmed() {
     let world = started(false, false);
@@ -261,8 +258,7 @@ async fn a_wake_answered_before_its_time_is_not_disarmed() {
     assert_eq!(world.commands(), ["IssueWake"]);
 }
 
-// A wake the daemon refuses is never posted, and is tried again at the
-// next signal (its keepalive).
+/// A wake the daemon refuses is never posted and is tried again at the next signal.
 #[tokio::test(start_paused = true)]
 async fn a_wake_the_daemon_refuses_is_never_posted_and_is_tried_again() {
     let world = started(true, false);
@@ -276,7 +272,7 @@ async fn a_wake_the_daemon_refuses_is_never_posted_and_is_tried_again() {
     assert!(world.posted().is_empty());
 }
 
-// A post that fails: the wake issued for it is disarmed at once.
+/// A wake whose post fails is disarmed at once so it does not stay outstanding.
 #[tokio::test(start_paused = true)]
 async fn a_wake_whose_post_fails_is_disarmed_at_once() {
     let world = started(false, true);
@@ -285,9 +281,7 @@ async fn a_wake_whose_post_fails_is_disarmed_at_once() {
     assert_eq!(world.commands(), ["IssueWake", "DisarmWake"]);
 }
 
-// A watch that ends (the daemon gone) is opened again after the shared
-// backoff: a short wait first, each following wait twice the last, none
-// longer than the cap; not a fixed second.
+/// A watch that ends is reopened after the shared backoff: doubling waits up to the cap, not a fixed second.
 #[tokio::test(start_paused = true)]
 async fn a_watch_that_ends_is_opened_again_at_growing_delays_to_the_cap() {
     let world = started(false, false);

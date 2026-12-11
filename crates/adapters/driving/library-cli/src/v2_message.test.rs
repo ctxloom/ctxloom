@@ -14,6 +14,7 @@ fn type_of(line: &[&str]) -> String {
         .to_string()
 }
 
+/// Each served read verb's JSON `type` names the `ctxloom.v2` message the daemon served.
 #[test]
 fn test_every_served_read_names_its_v2_message() {
     let reads: &[(&[&str], &str)] = &[
@@ -77,6 +78,7 @@ fn test_every_served_read_names_its_v2_message() {
     }
 }
 
+/// A served read's enum values print as the v2 prefixed names (such as `ORIGIN_PROJECT`).
 #[test]
 fn test_a_served_reads_enum_values_are_v2s_prefixed_names() {
     let list = json_of(&["bundle", "list"]);

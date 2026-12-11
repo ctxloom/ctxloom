@@ -3,8 +3,7 @@
 mod read {
     use crate::tests::*;
 
-    // fragment.feature, command.feature: list (filtered by --bundle), show
-    // (text only), premises; a bare noun lists.
+    /// Fragment and command `list` (filterable by `--bundle`, a bare noun listing), `show` as text, and `premises` answer in their v2 messages, and an unknown bundle or a kind mismatch is refused.
     #[test]
     fn test_fragment_and_command_list_show_and_premises() {
         // OD-40: `ListFragmentsResponse`; an empty list is `{}`.
@@ -68,9 +67,7 @@ mod read {
             .ends_with("- demo#fragments/golang: when editing Go code\n"));
     }
 
-    // OD-40 (design §5.2): `show` answers json when it is asked for by name,
-    // the item's resource with its body; by default it stays the body's text
-    // (an agent's shell runs it off a terminal).
+    /// `show` answers the item's resource with its body as json when json is asked for by name, and stays the body's text by default.
     #[test]
     fn test_an_item_show_answers_an_asked_for_json_and_a_default_text() {
         let asked = go(
@@ -147,8 +144,7 @@ mod distill {
         }
     }
 
-    // Step 10b: the daemon asks the model as a run; the command follows
-    // that run to its end, and its form is written once it ends answered.
+    /// A distill that asks the model follows the daemon's run to its end, writes the form once it ends answered, and `--again` forces the ask.
     #[test]
     fn test_a_distill_that_asks_follows_its_run_and_is_applied_once_it_ends() {
         let run = "projects/calm-otter/runs/r1";
@@ -197,10 +193,7 @@ mod distill {
         assert!(!asks.requests::<v1::DistillFragmentRequest>()[0].force);
     }
 
-    // Ruling 114: the command hears its stops BEFORE it asks the daemon to
-    // distill (whose answer is a run the daemon has started already), so a
-    // stop that arrives before the follow begins is heard, never taken by
-    // its default.
+    /// The command listens for stops before it asks the daemon to distill, so a stop arriving before the follow begins is heard rather than taken by its default.
     #[test]
     fn test_a_distill_hears_its_stops_before_it_asks_the_daemon() {
         let run = "projects/calm-otter/runs/r1";
@@ -232,8 +225,7 @@ mod distill {
         assert_eq!(order, ["hear", "distill", "follow"]);
     }
 
-    // A run that ends in a failure fails the command in its end's words,
-    // what was said before it said first; nothing is applied.
+    /// A distill whose run fails fails the command with that failure as the document's error, keeping what was said before it as notes, and applies nothing.
     #[test]
     fn test_a_distill_whose_run_fails_fails_saying_what_was_said() {
         let asks = Asks::answering(vec![Box::new(asking("projects/calm-otter/runs/r2"))], None);
@@ -253,7 +245,7 @@ mod distill {
         assert_eq!(document["error"]["code"], "daemon-api-unreached");
     }
 
-    // A distill that asks nothing (its form fresh) follows no run.
+    /// A distill that asks nothing (its form is fresh) follows no run and applies nothing.
     #[test]
     fn test_a_distill_that_asks_nothing_follows_no_run() {
         let asks = Asks::answering(vec![Box::new(asking(""))], None);
@@ -269,10 +261,7 @@ mod distill {
         assert_eq!(ran.json()["applied"], false);
     }
 
-    // Plan step 5: a form that matches its source is kept without asking
-    // (applied false, saying why); one forced reads the distill prompt
-    // through the catalog (ruling 128), and this one holds no built-in
-    // `ctxloom` bundle, so it is refused, as `bundle distill` is.
+    /// A form matching its source is kept without asking, and a forced distill with no built-in `ctxloom` bundle is refused as `bundle distill` is.
     #[test]
     fn test_distill_keeps_a_fresh_form_and_fails_without_a_distiller() {
         let kept = json_of(&["bundle", "fragment", "distill", "demo#fragments/dist"]);
@@ -322,8 +311,7 @@ mod write {
     use crate::tests::write_verbs::*;
     use crate::tests::TEXT;
 
-    // j001900: `fragment create <ref>` writes what the editor wrote, and makes a
-    // bundle nobody had, saying so.
+    /// `fragment create <ref>` writes what the editor wrote and says when it had to make the bundle too.
     #[test]
     fn test_fragment_create_by_reference_says_it_made_the_bundle() {
         let (library, mem) = world();
@@ -358,7 +346,7 @@ mod write {
         );
     }
 
-    // fragment.feature / command.feature: create, remove, edit
+    /// Fragment and command create and remove work as documented: a removal previews and names its apply command until `--yes` applies it.
     #[test]
     fn test_fragment_and_command_create_remove_and_edit() {
         let (library, _) = world();
@@ -423,7 +411,7 @@ mod write {
         );
     }
 
-    // fragment.feature / command.feature: edit
+    /// An edit writes what the editor wrote and says how to publish, `--no-distill` says the distilled form was not refreshed, and an edit that changed nothing applies nothing.
     #[test]
     fn test_fragment_and_command_edit() {
         let (library, mem) = world();
@@ -491,6 +479,7 @@ mod mapping {
         }
     }
 
+    /// A `no_distill` item reports that nothing was distilled.
     #[test]
     fn test_a_no_distill_item_says_nothing_was_distilled() {
         let mut out = Vec::new();
@@ -510,8 +499,7 @@ mod asks {
     #[allow(unused_imports)]
     use daemon_proto::Carries as _;
 
-    // Step 10b: Go's two-word create is the daemon's create, asked once
-    // (no preview, no editor), Go's placeholder asked for.
+    /// A two-word create asks the daemon once, with no preview or editor, for the placeholder content.
     #[test]
     fn test_a_two_word_create_asks_the_daemon_once_for_gos_placeholder() {
         let (under, fragment) = asked_once::<v1::CreateFragmentRequest>(&[
@@ -543,9 +531,7 @@ mod asks {
         }]
     }
 
-    // Dogfood fix 1: an edit or create that needs an editor off a terminal
-    // runs none and SAYS so, a typed notice with its fix (and a create says
-    // it stored its template); nothing is said when the content was given.
+    /// An edit or create that needs an editor off a terminal runs none and says so with its fix, and a create says it stored its template.
     #[test]
     fn test_an_item_verb_with_no_editor_says_so() {
         use crate::tests::*;
@@ -585,6 +571,7 @@ mod asks {
         );
     }
 
+    /// Item reads carry the `--distilled` preference and the command's global flags in their requests.
     #[test]
     fn test_item_reads_carry_distilled_and_the_globals() {
         let (_, command) = asked_once::<v1::GetCommandRequest>(&[

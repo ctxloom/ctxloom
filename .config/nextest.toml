@@ -225,11 +225,11 @@ filter = '''
         | test(=tests::gherkin_features::features::cli::run)
         | test(=tests::gherkin_features::features::cli::trust)
         | test(=tests::gherkin_features::features::cli::session_approvals)
-        | test(=tests::gherkin_features::features::cli::deck)
+        | test(/^tests::gherkin_features::features::cli::deck_/)
         | test(=tests::gherkin_features::features::cli::atomic_writes)
     )
 '''
-# cli/daemon and cli/deck ran past 480 s and 300 s on Windows once their
+# cli/daemon and cli/deck (now split into deck_*) ran past 480 s and 300 s on Windows once their
 # scenarios ran there (CI run 46374402456): their fixtures start a daemon
 # and an `sh` per scenario, about 2 s a start on windows-latest.
 slow-timeout = { period = "60s", terminate-after = 16, grace-period = "10s" }
@@ -378,11 +378,11 @@ filter = '''
 '''
 slow-timeout = { period = "30s", terminate-after = 5, grace-period = "10s" }
 
-# `ctxloom deck`'s feature has the most scenarios of any, most of which wait on
-# a daemon's push; 300 s (30 s x 10) everywhere (macOS timed out at the default
+# `ctxloom deck`'s feature (split into deck_* files, each 15-70 s idle) has the
+# most scenarios of any, most of which wait on a daemon's push; 300 s (30 s x 10) everywhere (macOS timed out at the default
 # 120 s in CI run 46344123362; Windows ran it with its scenarios skipped).
 [[profile.default.overrides]]
-filter = 'package(ctxloom) & test(=tests::gherkin_features::features::cli::deck)'
+filter = 'package(ctxloom) & test(/^tests::gherkin_features::features::cli::deck_/)'
 slow-timeout = { period = "30s", terminate-after = 10, grace-period = "10s" }
 
 # The Windows and macOS subset CI runs on a branch push (owner ruling

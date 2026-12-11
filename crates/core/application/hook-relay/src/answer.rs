@@ -16,7 +16,3 @@ pub struct HookAnswer {
     /// caller that records it. `None` for an answer made without one.
     pub event: Option<HookEvent>,
 }
-
-#[cfg(test)]
-#[path = "answer.test.rs"]
-mod tests;

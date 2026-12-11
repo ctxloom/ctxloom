@@ -30,8 +30,7 @@ fn spec(command: &str, key: &str) -> ExecSpec {
     }
 }
 
-// deps.feature: A first pin shows everything the bundle brings in, executables
-// included
+/// A first pin is headed as such and lists everything the bundle brings in, executables included, with script diffs shown.
 #[test]
 fn test_a_first_pin_is_headed_first_pin_and_lists_what_it_adds() {
     let mut first = change("", "0379964abcdef0123456789abcdef0123456789a");
@@ -94,14 +93,14 @@ fn test_a_first_pin_is_headed_first_pin_and_lists_what_it_adds() {
     );
 }
 
+/// With no pin changes there is no text at all.
 #[test]
 fn test_no_new_pin_is_no_text_at_all() {
     assert_eq!(new_pins_text(&[]), "");
     assert_eq!(pin_changes_text(&[]), "");
 }
 
-// deps.feature: An upgrade shows what an MCP server and a script run before
-// and after
+/// A modified MCP server shows its command and env before and after.
 #[test]
 fn test_a_modified_server_shows_before_and_after() {
     let mut moved = change(
@@ -132,6 +131,7 @@ fn test_a_modified_server_shows_before_and_after() {
     );
 }
 
+/// Env names are marked by how they changed: kept, removed or added, with args, url and headers shown as changes.
 #[test]
 fn test_env_names_are_marked_by_how_they_changed() {
     let mut moved = change("1111111", "2222222");
@@ -180,6 +180,7 @@ fn test_env_names_are_marked_by_how_they_changed() {
     );
 }
 
+/// A removed file and a removed item are shown as minus lines.
 #[test]
 fn test_a_removed_file_and_a_removed_item_are_minus_lines() {
     let mut moved = change("1111111", "2222222");
@@ -201,6 +202,7 @@ fn test_a_removed_file_and_a_removed_item_are_minus_lines() {
     );
 }
 
+/// Each pin change is headed by its own line naming its reference, versions and commits.
 #[test]
 fn test_every_change_is_headed_by_its_own_line() {
     let a = change("", "aaaaaaaaaaaa");
@@ -213,7 +215,7 @@ fn test_every_change_is_headed_by_its_own_line() {
     );
 }
 
-// An item that is gone shows its env as it was, not name by name as removed.
+/// A removed server lists its env as it was, not name by name as removed.
 #[test]
 fn test_a_removed_server_lists_its_env_plainly() {
     let mut gone = change("1111111", "2222222");
@@ -234,8 +236,7 @@ fn test_a_removed_server_lists_its_env_plainly() {
     assert!(!text.contains("- API_KEY"), "{text}");
 }
 
-// Owner ruling, 2026-11-04: a pin change is disclosed as breaking, compatible
-// or unknown.
+/// A pin move is headed with whether it is breaking, compatible or unknown.
 #[test]
 fn test_a_move_is_headed_with_what_it_is_worth() {
     for (compat, word) in [
@@ -258,6 +259,7 @@ fn test_a_move_is_headed_with_what_it_is_worth() {
     }
 }
 
+/// A first pin carries no compatibility class, since there is nothing to compare.
 #[test]
 fn test_a_first_pin_is_not_classified() {
     let first = change("", "0379964abcdef0123456789abcdef0123456789a");

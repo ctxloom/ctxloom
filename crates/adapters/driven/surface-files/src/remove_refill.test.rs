@@ -104,9 +104,7 @@ impl Fs for Refilling {
     }
 }
 
-// A file removed takes the directories it leaves empty. One that something
-// refilled after the listing is left, with what it holds, and so is every
-// directory above it.
+/// A directory something refilled after it was listed is left with what it holds, and so is every directory above it.
 #[test]
 fn test_a_directory_refilled_before_its_removal_is_not_deleted_with_what_was_put_in_it() {
     let root = Arc::new(Rooted::temp().expect("a temporary root"));

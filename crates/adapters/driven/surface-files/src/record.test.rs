@@ -65,6 +65,7 @@ fn sample() -> Record {
     record
 }
 
+/// A surface record decodes back to exactly the record that was encoded.
 #[test]
 fn test_a_record_reads_back_as_it_was_written() {
     let record = sample();
@@ -83,8 +84,7 @@ fn version_refusal(text: &str) -> MigrateError {
     }
 }
 
-// The version is tidemark's to judge (the record is version 1, no steps, no
-// older): a newer record is a typed too-new, not a mismatch of strings.
+/// A record from a newer version is refused as tidemark's typed too-new, not a string mismatch.
 #[test]
 fn test_a_record_of_a_newer_version_is_tidemarks_too_new() {
     let text = sample().encode("/t").replace("\"1\"", "\"9\"");
@@ -97,8 +97,7 @@ fn test_a_record_of_a_newer_version_is_tidemarks_too_new() {
     );
 }
 
-// An unstamped record is version 0, below the oldest (1): a typed too-old.
-// So is a stamp of 0.
+/// A record with no version stamp, or a stamp of 0, is version 0 and refused as tidemark's typed too-old.
 #[test]
 fn test_an_unstamped_record_is_version_zero_and_tidemarks_too_old() {
     for text in [r#"{"files":{}}"#, r#"{"schema_version":"0","files":{}}"#] {
@@ -113,7 +112,7 @@ fn test_an_unstamped_record_is_version_zero_and_tidemarks_too_old() {
     }
 }
 
-// A stamp that is no version is tidemark's typed bad-version, not a mismatch.
+/// A version stamp that is not a version is refused as tidemark's typed bad-version.
 #[test]
 fn test_a_stamp_that_is_no_version_is_tidemarks_bad_version() {
     for (stamp, found) in [(r#""one""#, "one"), (r#"[1]"#, "list"), (r#""""#, "")] {
@@ -129,17 +128,14 @@ fn test_a_stamp_that_is_no_version_is_tidemarks_bad_version() {
     }
 }
 
-// Tidemark reads a version as a non-negative integer or its digits: the
-// number 1 is version 1, as the string "1" is (the record is still WRITTEN
-// as the string, the persisted bytes below).
+/// A numeric stamp 1 reads as version 1, the same as the string "1" it is written as.
 #[test]
 fn test_a_numeric_stamp_is_the_version_as_the_digits_are() {
     let text = sample().encode("/t").replace("\"1\"", "1");
     assert_eq!(Record::decode("x", &text), Ok(sample()));
 }
 
-// A version is judged before the rest: a newer record whose body this
-// ctxloom could not read is still too-new, not a shape refusal.
+/// The version is judged before the body, so a newer record this build cannot read is still too-new, not a shape refusal.
 #[test]
 fn test_a_newer_record_is_too_new_whatever_else_it_holds() {
     assert_eq!(
@@ -151,6 +147,7 @@ fn test_a_newer_record_is_too_new_whatever_else_it_holds() {
     );
 }
 
+/// Text that is empty, not an object, or missing required parts is refused as a record.
 #[test]
 fn test_text_that_is_no_record_is_refused() {
     for bad in [
@@ -224,18 +221,21 @@ fn edge() -> Record {
     record
 }
 
+/// The encoded record is byte-for-byte the persisted form, edge values included, so a change to the encoder cannot silently move the stored shape.
 #[test]
 fn test_the_record_on_disk_is_these_exact_bytes() {
     assert_eq!(sample().encode("/work/project"), SAMPLE_BYTES);
     assert_eq!(edge().encode("/t \"q\""), edge_bytes());
 }
 
+/// The persisted bytes of both fixture records decode to the records they were written from.
 #[test]
 fn test_the_persisted_bytes_read_back_as_the_record() {
     assert_eq!(Record::decode("x", SAMPLE_BYTES).unwrap(), sample());
     assert_eq!(Record::decode("x", &edge_bytes()).unwrap(), edge());
 }
 
+/// The decoder keeps the leniencies stored records rely on: loose booleans read as false, unknown members and a non-string matcher are ignored, and hex may be upper case.
 #[test]
 fn test_the_decoder_keeps_its_leniencies() {
     let ok = |text: &str| Record::decode("x", text).unwrap();
@@ -274,6 +274,7 @@ fn test_the_decoder_keeps_its_leniencies() {
     assert!(ok(held).files["f"].existed);
 }
 
+/// The decoder refuses every malformed shape, such as a missing member, bad hex, an unknown kind or op, or an unknown claim type.
 #[test]
 fn test_the_decoder_keeps_its_refusals() {
     let claim = |c: &str| {

@@ -109,6 +109,7 @@ fn set(path: &str, key: &str, value: &str) -> Claim {
     }
 }
 
+/// Releasing a file ctxloom created removes it and the directories it created.
 #[test]
 fn test_a_file_ctxloom_made_is_removed_with_its_directories_on_release() {
     let f = Fixture::new();
@@ -124,6 +125,7 @@ fn test_a_file_ctxloom_made_is_removed_with_its_directories_on_release() {
     assert!(f.fs.exists(Path::new(&f.target)).unwrap());
 }
 
+/// Releasing a file that existed before restores its original bytes exactly.
 #[test]
 fn test_a_file_that_was_there_comes_back_byte_for_byte() {
     let f = Fixture::new();
@@ -139,6 +141,7 @@ fn test_a_file_that_was_there_comes_back_byte_for_byte() {
     assert_eq!(f.get("settings.json").as_deref(), Some(theirs));
 }
 
+/// Delivering a kind again replaces its earlier claim rather than doubling it, and release restores the user's own text.
 #[test]
 fn test_delivering_again_replaces_the_claim_instead_of_doubling_it() {
     let f = Fixture::new();
@@ -159,6 +162,7 @@ fn test_delivering_again_replaces_the_claim_instead_of_doubling_it() {
     assert_eq!(f.get("CLAUDE.md").as_deref(), Some("# Mine"));
 }
 
+/// Releasing one kind leaves the other kinds' claims in the same file.
 #[test]
 fn test_releasing_one_kind_leaves_the_other_kinds_claims_in_the_same_file() {
     let f = Fixture::new();
@@ -175,6 +179,7 @@ fn test_releasing_one_kind_leaves_the_other_kinds_claims_in_the_same_file() {
     assert_eq!(f.get("s.json").as_deref(), Some("{\"mine\": true}\n"));
 }
 
+/// Two engines claiming one file release independently of each other.
 #[test]
 fn test_two_engines_in_one_file_release_independently() {
     let f = Fixture::new();
@@ -187,6 +192,7 @@ fn test_two_engines_in_one_file_release_independently() {
     assert!(f.get("AGENTS.md").is_none());
 }
 
+/// A file the user changed since delivery has only ctxloom's own entries cut out, keeping their edits.
 #[test]
 fn test_a_file_somebody_changed_since_has_only_ctxloom_entries_cut_out() {
     let f = Fixture::new();
@@ -201,6 +207,7 @@ fn test_a_file_somebody_changed_since_has_only_ctxloom_entries_cut_out() {
     assert!(held.contains("theirs") && !held.contains("\"a\""), "{held}");
 }
 
+/// A whole-file claim keeps its execute bit, and a dry run reports the change but writes nothing.
 #[test]
 fn test_a_whole_file_keeps_its_execute_bit_and_a_dry_run_writes_nothing() {
     let f = Fixture::new();
@@ -230,6 +237,7 @@ fn test_a_whole_file_keeps_its_execute_bit_and_a_dry_run_writes_nothing() {
     assert!(f.get("skills/x/run.sh").is_some());
 }
 
+/// A delivery that would change nothing reports no change.
 #[test]
 fn test_a_delivery_that_changes_nothing_says_so() {
     let f = Fixture::new();
@@ -242,6 +250,7 @@ fn test_a_delivery_that_changes_nothing_says_so() {
     assert!(!f.release("e", Kind::Skills).changed);
 }
 
+/// What an engine has claimed is listed by kind.
 #[test]
 fn test_what_an_engine_claims_is_listed_by_kind() {
     let f = Fixture::new();
@@ -260,6 +269,7 @@ fn test_what_an_engine_claims_is_listed_by_kind() {
     assert!(f.store.claimed(&f.target, "none").unwrap().is_empty());
 }
 
+/// A write that is refused leaves both the target file and the record untouched.
 #[test]
 fn test_a_refused_write_leaves_the_file_and_the_record_alone() {
     let f = Fixture::new();
@@ -279,6 +289,7 @@ fn test_a_refused_write_leaves_the_file_and_the_record_alone() {
     assert!(f.store.claimed(&f.target, "e").unwrap().is_empty());
 }
 
+/// A claim on a path outside the target directory is refused.
 #[test]
 fn test_a_claim_outside_the_target_is_refused() {
     let f = Fixture::new();
@@ -291,6 +302,7 @@ fn test_a_claim_outside_the_target_is_refused() {
     }
 }
 
+/// Files can be read only below the target directory.
 #[test]
 fn test_files_are_read_below_the_target_only() {
     let f = Fixture::new();
@@ -306,8 +318,7 @@ fn test_files_are_read_below_the_target_only() {
     assert!(SurfaceStore::read(&f.store, &f.target, "../a").is_err());
 }
 
-// A read of a record of a newer version is refused as that, typed, and the
-// file keeps its bytes.
+/// A record of a newer version is refused as such, typed, and its file keeps its bytes.
 #[test]
 fn test_a_newer_record_is_refused_typed_and_left_as_it_is() {
     let f = Fixture::new();
@@ -332,6 +343,7 @@ fn test_a_newer_record_is_refused_typed_and_left_as_it_is() {
     assert_eq!(f.fs.read_to_string(&path).unwrap(), newer);
 }
 
+/// A corrupt record is an error, never read as no claims, so nothing is delivered over unknown state.
 #[test]
 fn test_a_corrupt_record_is_an_error_not_a_blank_slate() {
     let f = Fixture::new();
@@ -345,6 +357,7 @@ fn test_a_corrupt_record_is_an_error_not_a_blank_slate() {
     ));
 }
 
+/// A target is inspected, and a file is read, by its absolute path.
 #[test]
 fn test_a_target_is_inspected_and_a_file_is_read_by_its_absolute_path() {
     let f = Fixture::new();
@@ -367,6 +380,7 @@ fn test_a_target_is_inspected_and_a_file_is_read_by_its_absolute_path() {
     assert_eq!(f.store.read_absolute("/no/such/file").unwrap(), None);
 }
 
+/// A foreign file and the record of its last write are stored separately.
 #[test]
 fn test_a_foreign_file_and_the_record_of_its_last_write_are_kept_apart() {
     let f = Fixture::new();
@@ -380,9 +394,7 @@ fn test_a_foreign_file_and_the_record_of_its_last_write_are_kept_apart() {
     assert_eq!(f.store.record(&path).unwrap().as_deref(), Some("record"));
 }
 
-// A kind delivered again keeps its place among the claims of a shared file, so
-// a delivery that changes nothing changes nothing (the project refresh's
-// preview of a project already current names no kind).
+/// A kind delivered again keeps its place among a shared file's claims, so a delivery that changes nothing changes nothing.
 #[test]
 fn test_delivering_an_earlier_kind_again_leaves_a_shared_file_unchanged() {
     let f = Fixture::new();
@@ -399,6 +411,7 @@ fn test_delivering_an_earlier_kind_again_leaves_a_shared_file_unchanged() {
     assert_eq!(f.get("s.json").unwrap(), before);
 }
 
+/// A record file is named for its target with only filename-safe characters kept.
 #[test]
 fn test_a_record_is_named_for_its_target_with_only_safe_characters_kept() {
     let f = Fixture::new();
@@ -413,6 +426,7 @@ fn test_a_record_is_named_for_its_target_with_only_safe_characters_kept() {
     );
 }
 
+/// A record that cannot be read at all is an I/O error, never read as no claims.
 #[test]
 fn test_a_record_that_cannot_be_read_is_an_error_not_a_blank_slate() {
     let f = Fixture::new();
@@ -424,6 +438,7 @@ fn test_a_record_that_cannot_be_read_is_an_error_not_a_blank_slate() {
     ));
 }
 
+/// Saving no claims removes the record file, and any other failure of the removal is reported.
 #[test]
 fn test_saving_no_claims_removes_the_record_and_reports_other_failures() {
     let f = Fixture::new();
@@ -438,6 +453,7 @@ fn test_saving_no_claims_removes_the_record_and_reports_other_failures() {
     ));
 }
 
+/// A file that cannot be read for a reason other than absence is an I/O error through both the store and the foreign-file reader.
 #[test]
 fn test_a_file_that_cannot_be_read_is_an_error_and_a_missing_one_is_none() {
     let f = Fixture::new();
@@ -452,6 +468,7 @@ fn test_a_file_that_cannot_be_read_is_an_error_and_a_missing_one_is_none() {
     ));
 }
 
+/// A foreign file that was written reads back with the same bytes.
 #[test]
 fn test_a_foreign_file_that_was_written_is_read_back() {
     let f = Fixture::new();
@@ -463,6 +480,7 @@ fn test_a_foreign_file_that_was_written_is_read_back() {
     );
 }
 
+/// A foreign file's record that cannot be read is an I/O error.
 #[test]
 fn test_a_foreign_record_that_cannot_be_read_is_an_error() {
     let f = Fixture::new();
@@ -475,6 +493,7 @@ fn test_a_foreign_record_that_cannot_be_read_is_an_error() {
     ));
 }
 
+/// Inspecting a path that goes through a file is an error, not "missing".
 #[test]
 fn test_inspecting_a_path_through_a_file_is_an_error_not_missing() {
     if !tells_a_path_through_a_file() {
@@ -488,6 +507,7 @@ fn test_inspecting_a_path_through_a_file_is_an_error_not_missing() {
     ));
 }
 
+/// A rewritten file keeps its existing mode, and a new one takes the mode asked for.
 #[test]
 fn test_a_written_file_keeps_its_mode_or_takes_the_mode_asked_for() {
     if !keeps_modes() {
@@ -511,6 +531,7 @@ fn test_a_written_file_keeps_its_mode_or_takes_the_mode_asked_for() {
     assert_eq!(f.mode_of(&held), 0o755);
 }
 
+/// Removing a file that is already gone succeeds, but any other failure to remove is reported.
 #[test]
 fn test_removing_a_file_that_is_already_gone_succeeds_and_other_failures_do_not() {
     let f = Fixture::new();
@@ -523,6 +544,7 @@ fn test_removing_a_file_that_is_already_gone_succeeds_and_other_failures_do_not(
     ));
 }
 
+/// Removing a file takes the directories it leaves empty and leaves those that still hold something.
 #[test]
 fn test_removing_a_file_leaves_the_directories_that_still_hold_something() {
     let f = Fixture::new();
@@ -533,6 +555,7 @@ fn test_removing_a_file_leaves_the_directories_that_still_hold_something() {
     assert!(f.get("a/keep").is_some());
 }
 
+/// Delivering again keeps an engine's place among another engine's claims in a shared file.
 #[test]
 fn test_delivering_again_keeps_the_place_among_another_engines_claims() {
     let f = Fixture::new();
@@ -544,6 +567,7 @@ fn test_delivering_again_keeps_the_place_among_another_engines_claims() {
     assert!(before.find("first") < before.find("second"), "{before}");
 }
 
+/// Claims to one file are applied in the order given, every time.
 #[test]
 fn test_claims_to_one_file_are_delivered_in_the_order_given_each_time() {
     let f = Fixture::new();
@@ -554,6 +578,7 @@ fn test_claims_to_one_file_are_delivered_in_the_order_given_each_time() {
     assert!(held.find("\"a\"") < held.find("\"b\""), "{held}");
 }
 
+/// A delivery names only the files it claims, not those it let go of.
 #[test]
 fn test_a_delivery_names_only_the_files_it_claims_not_those_it_let_go() {
     let f = Fixture::new();
@@ -586,6 +611,7 @@ fn on_disk(fs: &Rooted) -> Vec<(String, Vec<u8>)> {
     out
 }
 
+/// A recording store writes nothing and plans exactly what the writing store would leave on disk.
 #[test]
 fn a_recording_store_writes_nothing_and_plans_what_the_writing_store_would_leave() {
     let planned = Fixture::new();
@@ -665,6 +691,7 @@ fn a_recording_store_writes_nothing_and_plans_what_the_writing_store_would_leave
     assert!(recording.take_recorded().is_empty(), "taken once");
 }
 
+/// A recorded removal keeps the target and the records directory.
 #[test]
 fn a_recorded_removal_keeps_the_target_and_the_records_directory() {
     let f = Fixture::new();

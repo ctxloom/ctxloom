@@ -1,4 +1,4 @@
-//! The steps of `cli/deck.feature`'s screen rule: `ctxloom deck --format text`
+//! The steps of the screen rule of `cli/deck_screen*.feature`: `ctxloom deck --format text`
 //! on a stood-in terminal (`CTXLOOM_TEST_TERMINAL`) draws each frame as
 //! plain lines ended by a line `---` and takes its keys one name a line on
 //! stdin. Every step drives the real binary.

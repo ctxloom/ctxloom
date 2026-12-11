@@ -99,8 +99,7 @@ fn at(seconds: i64) -> Option<Timestamp> {
 
 // ------------------------------------------------------------------- places
 
-// Landlock design 8A: the session directory is in the ctxloom home, and its
-// lock is beside the sessions, in no session's directory.
+/// A session's directory is in the ctxloom home and its lock sits beside the sessions, in no session's directory.
 #[test]
 fn the_directory_is_in_the_home_and_the_lock_beside_it() {
     let (_, dirs) = dirs();
@@ -120,10 +119,7 @@ fn the_directory_is_in_the_home_and_the_lock_beside_it() {
 
 // ----------------------------------------------------------- last activity
 
-// Go: TestTranscriptActivity_IsTheNewestFileNotADirOrLink, and ..._IsTheConversationNotTheRecord:
-// the record's write is not the session being worked on. A transcript file
-// an older ctxloom left is not the conversation either (ruling 87a: the
-// session's capture is in its events).
+/// A session's last activity is the newest file of its native history; the record's own writes and a leftover transcript file do not count.
 #[test]
 fn the_last_activity_is_the_newest_file_of_the_native_history() {
     let (fs, mut dirs) = dirs();
@@ -138,6 +134,7 @@ fn the_last_activity_is_the_newest_file_of_the_native_history() {
     assert_eq!(dirs.last_active(HARP).unwrap(), at(2_000));
 }
 
+/// A session with no directory, or no native history, has no last activity.
 #[test]
 fn a_session_with_no_conversation_has_no_activity() {
     let (fs, mut dirs) = dirs();
@@ -148,8 +145,7 @@ fn a_session_with_no_conversation_has_no_activity() {
 
 // ------------------------------------------------------------------ survey
 
-// Go: the purge survey: persisted members only; the ephemeral rows are never
-// walked ("a purge runs zero git commands").
+/// The purge survey lists only the persisted files, sorted, with absolute paths, and never walks ephemeral members such as the checkout, home and locks.
 #[test]
 fn the_survey_names_the_persisted_files_and_never_walks_the_ephemeral_members() {
     let (fs, dirs_) = dirs();
@@ -181,6 +177,7 @@ fn the_survey_names_the_persisted_files_and_never_walks_the_ephemeral_members() 
     );
 }
 
+/// The survey of a session with no directory is empty rather than an error.
 #[test]
 fn the_survey_of_a_session_with_no_directory_is_empty() {
     let (_, mut dirs) = dirs();
@@ -191,6 +188,7 @@ fn the_survey_of_a_session_with_no_directory_is_empty() {
 // Step 1b-ii: the driver writes the session's directory from the events,
 // through this port.
 
+/// A record write creates the directories above the file, and the session directory is reported as the caller names it.
 #[test]
 fn a_records_write_makes_the_directories_above_it() {
     use run_ports::SessionRecords;
@@ -207,9 +205,7 @@ fn a_records_write_makes_the_directories_above_it() {
     );
 }
 
-// A session home's file is its owner's alone (0600); one written executable
-// (a skill's declared script, step 3) is 0700, and written over plainly it
-// is 0600 again.
+/// A session file is owner-only (0600); one written executable is 0700, and rewritten plainly it is 0600 again.
 #[test]
 fn a_records_executable_write_is_its_owners_to_run_alone() {
     use run_ports::SessionRecords;
@@ -224,6 +220,7 @@ fn a_records_executable_write_is_its_owners_to_run_alone() {
     assert_eq!(mode(&fs), kept(0o600));
 }
 
+/// Writing a record again replaces its previous contents.
 #[test]
 fn a_records_write_replaces_what_was_there() {
     use run_ports::SessionRecords;
@@ -236,6 +233,7 @@ fn a_records_write_replaces_what_was_there() {
     );
 }
 
+/// Appending creates the file if needed, then adds to its end.
 #[test]
 fn a_records_append_creates_the_file_then_adds_to_its_end() {
     use run_ports::SessionRecords;
@@ -248,6 +246,7 @@ fn a_records_append_creates_the_file_then_adds_to_its_end() {
     );
 }
 
+/// Reading a record that does not exist answers none, not an error.
 #[test]
 fn a_records_read_of_a_file_that_is_not_there_is_none() {
     use run_ports::SessionRecords;
@@ -258,6 +257,7 @@ fn a_records_read_of_a_file_that_is_not_there_is_none() {
     );
 }
 
+/// A record path that escapes the session directory, is absolute, has an empty segment or is empty is refused for write, append and read, and writes nothing.
 #[test]
 fn a_records_path_that_leaves_the_directory_writes_nothing() {
     use run_ports::{RecordsError, SessionRecords};
@@ -273,6 +273,7 @@ fn a_records_path_that_leaves_the_directory_writes_nothing() {
     assert!(!fs.exists(&dirs.dir("..").join("escape")).unwrap_or(false));
 }
 
+/// A session name that is not a single path segment is refused like a bad record path.
 #[test]
 fn a_harp_that_is_not_one_name_is_refused_too() {
     use run_ports::{RecordsError, SessionRecords};
@@ -281,6 +282,7 @@ fn a_harp_that_is_not_one_name_is_refused_too() {
     assert!(matches!(bad, Err(RecordsError::BadPath { .. })));
 }
 
+/// A failed record write reports the session and the file it was for, with the system's own error.
 #[test]
 fn a_records_failure_names_the_file_and_the_systems_own_text() {
     use run_ports::{RecordsError, SessionRecords};
@@ -296,8 +298,7 @@ fn a_records_failure_names_the_file_and_the_systems_own_text() {
     }
 }
 
-// Only a file that is not there reads as none: a path that cannot be read
-// for any other reason is the error, with the file and the system's words.
+/// Only an absent file reads as none; any other failure to read is an error naming the file.
 #[test]
 fn a_records_read_that_fails_otherwise_than_by_absence_is_the_error() {
     if !tells_a_path_through_a_file() {
@@ -338,6 +339,7 @@ fn login(fs: &Rooted) {
     .unwrap();
 }
 
+/// A login file counts as present by its metadata; a missing path or a directory does not.
 #[test]
 fn a_login_file_is_present_by_its_metadata_and_a_directory_or_gap_is_not() {
     let (fs, dirs) = dirs();
@@ -347,6 +349,7 @@ fn a_login_file_is_present_by_its_metadata_and_a_directory_or_gap_is_not() {
     assert!(!dirs.present("/home/u/.claude"));
 }
 
+/// Linking makes the home's credentials file a link to the user's login and reports it as such, reading through to the login.
 #[test]
 fn linking_makes_the_homes_file_a_link_to_the_login_and_says_so() {
     if !links_files() {
@@ -369,6 +372,7 @@ fn linking_makes_the_homes_file_a_link_to_the_login_and_says_so() {
     assert_eq!(fs.read_to_string(&linked).unwrap(), SECRET);
 }
 
+/// A plain file at the link path reads as Other, and a link to nowhere is still a link.
 #[test]
 fn a_plain_file_is_other_and_a_dangling_link_is_still_a_link() {
     let (fs, mut dirs) = dirs();
@@ -382,6 +386,7 @@ fn a_plain_file_is_other_and_a_dangling_link_is_still_a_link() {
     );
 }
 
+/// Linking never replaces an existing file at the link path.
 #[test]
 fn linking_replaces_nothing() {
     let (fs, mut dirs) = dirs();
@@ -394,8 +399,7 @@ fn linking_replaces_nothing() {
     assert_eq!(fs.read_to_string(&path).unwrap(), "mine");
 }
 
-// Ruling 80: where a link cannot be made (opencode on Windows), the login is
-// copied whole, readable by its owner alone, and nothing is replaced.
+/// Where a link cannot be made, the login is copied whole, owner-readable only, replacing nothing and refusing bad paths or a missing source.
 #[test]
 fn copying_makes_the_homes_file_a_private_copy_of_the_login_and_replaces_nothing() {
     let (fs, mut dirs) = dirs();
@@ -422,6 +426,7 @@ fn copying_makes_the_homes_file_a_private_copy_of_the_login_and_replaces_nothing
         .is_err());
 }
 
+/// A link whose path leaves the session directory is refused and reads as Other.
 #[test]
 fn a_path_out_of_the_session_directory_is_refused() {
     let (fs, mut dirs) = dirs();
@@ -430,9 +435,7 @@ fn a_path_out_of_the_session_directory_is_refused() {
     assert_eq!(dirs.state(HARP, "../escape"), LinkState::Other);
 }
 
-// Removing a session must never follow the link: the user's login is not the
-// session's to destroy. The survey never walks the home, and the destroy of
-// the whole directory removes the link, never what it names.
+/// A session whose home links to the user's login is surveyed and measured without following the link, so removing it never touches the login.
 #[test]
 fn removing_a_session_whose_home_holds_the_link_leaves_the_login_intact() {
     let (fs, mut dirs) = dirs();
@@ -450,6 +453,7 @@ fn removing_a_session_whose_home_holds_the_link_leaves_the_login_intact() {
     assert_eq!(fs.read_to_string(Path::new(&login_file())).unwrap(), SECRET);
 }
 
+/// A directory at the link path is Other, a look that fails is not taken as Absent, and a true gap is Absent.
 #[test]
 fn a_directory_at_the_link_path_is_other_and_a_failed_look_is_not_absent() {
     let (fs, dirs) = dirs();
@@ -472,7 +476,7 @@ fn a_directory_at_the_link_path_is_other_and_a_failed_look_is_not_absent() {
     assert_eq!(dirs.state(HARP, "home/never"), LinkState::Absent);
 }
 
-// Defect 3: a harp whose directory exists is taken, whatever the store says.
+/// A session name is taken once its directory exists, whatever the store says.
 #[test]
 fn a_records_harp_exists_once_its_directory_does() {
     use run_ports::SessionRecords;
@@ -484,9 +488,7 @@ fn a_records_harp_exists_once_its_directory_does() {
     assert!(!SessionRecords::exists(&mut dirs, "brisk-copper-moth"));
 }
 
-// Step 10b O2: what a removal frees is its directory's every file (the
-// home too; the lock is beside the directory, not in it), measured before it is taken into the trash; the
-// measure removes nothing, and a session with no directory is 0.
+/// A session's size is every file of its directory including the home, measuring removes nothing, and a session with no directory measures 0.
 #[test]
 fn a_sessions_size_is_every_file_of_its_directory_and_removes_nothing() {
     let (fs, mut dirs) = dirs();

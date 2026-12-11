@@ -130,7 +130,7 @@ impl Fixture {
     }
 }
 
-// Go: worktree_test.go sanitizeAgentID.
+/// An agent id is sanitised into one safe path segment, and an id with nothing usable becomes `agent`.
 #[test]
 fn an_agent_id_becomes_one_safe_path_segment() {
     assert_eq!(sanitize("member-1"), "member-1");
@@ -140,10 +140,7 @@ fn an_agent_id_becomes_one_safe_path_segment() {
     assert_eq!(sanitize("///"), "agent");
 }
 
-// The checkout is named by the agent alone, and its branch is the session's
-// and the agent's, `ctxloom/<harp>/<agent>` (F1): a pure function of the
-// checkout's path (`<harp>/<agent>`), so whoever holds it can name the
-// branch with no side table.
+/// A checkout's branch is `ctxloom/<session>/<agent>`, derived from its path alone, so whoever holds the checkout can name the branch without a side table.
 #[test]
 fn the_branch_derives_from_the_checkouts_session_and_agent() {
     assert_eq!(checkout_name("reviewer"), "reviewer");
@@ -154,10 +151,7 @@ fn the_branch_derives_from_the_checkouts_session_and_agent() {
     );
 }
 
-// j002200 "The same run lands in the workspace its axis dictates": a
-// worktree is a checkout of its own, on its session's branch for its agent,
-// under ctxloom's home (owner ruling 2026-11-12, Q1) and never under the
-// project.
+/// A worktree run gets a checkout of its own, on its session's branch for its agent, under ctxloom's home and never under the project.
 #[test]
 fn a_worktree_run_gets_its_own_branch_under_the_ctxloom_home() {
     let f = Fixture::new();
@@ -178,8 +172,7 @@ fn a_worktree_run_gets_its_own_branch_under_the_ctxloom_home() {
     assert!(exists(Path::new(&checkout.path).join("README.md")));
 }
 
-// F1: two sessions of one agent each get a checkout and a branch of their
-// own; git would refuse the second a branch the first has checked out.
+/// Two sessions of the same agent each get their own checkout and branch, since git would refuse the second a branch the first has checked out.
 #[test]
 fn two_sessions_of_one_agent_get_a_checkout_and_a_branch_each() {
     let f = Fixture::new();
@@ -191,9 +184,7 @@ fn two_sessions_of_one_agent_get_a_checkout_and_a_branch_each() {
     assert!(!two.reused);
 }
 
-// macOS's temporary directories are `/var/...`, which is `/private/var/...`
-// once resolved, and an engine knows its working directory by the resolved
-// one (claude keys its trust by it): the checkout's path is canonical.
+/// The checkout's path is canonical, because an engine knows its working directory by the resolved path.
 #[test]
 fn the_checkout_path_is_the_resolved_one() {
     let f = Fixture::new();
@@ -212,7 +203,7 @@ fn the_checkout_path_is_the_resolved_one() {
     );
 }
 
-// j002200 "Two isolated runs share no workspace between them".
+/// Two isolated runs share no workspace, and neither lies under the project.
 #[test]
 fn two_isolated_runs_share_no_workspace() {
     let f = Fixture::new();
@@ -224,7 +215,7 @@ fn two_isolated_runs_share_no_workspace() {
     }
 }
 
-// A worktree is never replaced by the live project: outside git it is refused.
+/// A worktree for a project outside git is refused as unavailable rather than silently replaced by the live project.
 #[test]
 fn a_worktree_in_a_non_git_project_is_refused_not_degraded() {
     let f = Fixture::new();
@@ -288,9 +279,7 @@ fn project_laid_out(f: &Fixture, layout: &str) -> PathBuf {
     }
 }
 
-// A project that is a bare repository, a directory holding a bare `.git`, or
-// that bare `.git` itself is still a repository git can add a worktree to;
-// a work tree behind a `.git` file always was.
+/// A worktree can be prepared for every repository layout git can add one to: bare, a bare `.git` directory, and a work tree behind a `.git` file.
 #[test]
 fn a_worktree_is_prepared_for_every_repository_layout_git_can_add_one_to() {
     for layout in [
@@ -315,6 +304,7 @@ fn a_worktree_is_prepared_for_every_repository_layout_git_can_add_one_to() {
     }
 }
 
+/// The per-agent config a run writes is hidden by the shared exclude, so neither the project's nor the checkout's git status shows it.
 #[test]
 fn the_per_agent_config_never_appears_in_the_projects_git_status() {
     let f = Fixture::new();
@@ -335,7 +325,7 @@ fn the_per_agent_config_never_appears_in_the_projects_git_status() {
     }
 }
 
-// Go: excludeConfigFromMerge is idempotent and shared-safe.
+/// Preparing twice writes the exclude block once; it is idempotent.
 #[test]
 fn preparing_twice_writes_the_exclude_block_once() {
     let f = Fixture::new();
@@ -346,8 +336,7 @@ fn preparing_twice_writes_the_exclude_block_once() {
     assert_eq!(exclude.matches("CLAUDE.md").count(), 1, "{exclude}");
 }
 
-// Go: reuseExistingCheckout (sizable-antler): an earlier run's own checkout,
-// still registered on the agent's branch, is re-entered in place.
+/// A resumed run re-enters the agent's own earlier checkout in place, keeping its work.
 #[test]
 fn a_resume_re_enters_the_agents_own_checkout() {
     let f = Fixture::new();
@@ -359,8 +348,7 @@ fn a_resume_re_enters_the_agents_own_checkout() {
     assert!(exists(Path::new(&again.path).join("wip.txt")));
 }
 
-// Go: a path collision is not proof of ownership: anything else at the path
-// is a refusal, not a degrade, and is left exactly as it was.
+/// Anything else at the agent's checkout path is refused as unadoptable and left exactly as it was.
 #[test]
 fn something_else_at_the_agents_path_is_refused_and_left_alone() {
     let f = Fixture::new();
@@ -375,9 +363,7 @@ fn something_else_at_the_agents_path_is_refused_and_left_alone() {
     assert_eq!(slurp(path.join("mine.txt")), "mine");
 }
 
-// Go: findWorkWorktrees: only the directories directly under a session's
-// checkouts directory (the whole tree is ctxloom's); a file there and her
-// own trees elsewhere are not candidates.
+/// Scratch lists only the checkouts directly under a session's directory; stray files and the user's own worktrees are not candidates, and a session can be asked for alone.
 #[test]
 fn scratch_lists_only_the_checkouts_under_the_sessions_directories() {
     let f = Fixture::new();
@@ -408,6 +394,7 @@ fn scratch_lists_only_the_checkouts_under_the_sessions_directories() {
     assert_eq!(one[0].harp, "amber-quiet-heron");
 }
 
+/// A home where nothing ever ran has no scratch checkouts, for all sessions or a named one.
 #[test]
 fn scratch_of_a_home_where_nothing_ever_ran_is_empty() {
     let f = Fixture::new();
@@ -415,6 +402,7 @@ fn scratch_of_a_home_where_nothing_ever_ran_is_empty() {
     assert!(f.adapter().scratch(Some("nobody")).unwrap().is_empty());
 }
 
+/// A session is known by its directory existing, and a name that escapes is never known.
 #[test]
 fn a_session_is_known_by_its_directory() {
     let f = Fixture::new();
@@ -425,7 +413,7 @@ fn a_session_is_known_by_its_directory() {
     assert!(!ws.session_known("../escape").unwrap());
 }
 
-// A wiring with no project has no checkouts directory: nothing is listed.
+/// A wiring with no checkouts directory lists no scratch checkouts.
 #[test]
 fn workspaces_with_no_checkouts_directory_list_none() {
     let f = Fixture::new();
@@ -435,8 +423,7 @@ fn workspaces_with_no_checkouts_directory_list_none() {
     assert!(ws.scratch(Some("amber-swift-owl")).unwrap().is_empty());
 }
 
-// Go: unsafeToRemove: dirty, untracked and ignored-only content all make a
-// tree unsafe; an unreadable state is never clean.
+/// Inspecting a tree reports it clean, or unsafe when it holds uncommitted changes or only gitignored files.
 #[test]
 fn inspect_reads_clean_dirty_and_ignored_only_trees() {
     let f = Fixture::new();
@@ -469,6 +456,7 @@ fn inspect_reads_clean_dirty_and_ignored_only_trees() {
     }
 }
 
+/// Inspecting a directory in no repository is unresolved, never clean.
 #[test]
 fn inspect_of_a_directory_in_no_repository_is_unresolved() {
     let f = Fixture::new();
@@ -480,8 +468,7 @@ fn inspect_of_a_directory_in_no_repository_is_unresolved() {
     ));
 }
 
-// Go: ReapWorktrees: a clean checkout is removed, its registration dropped,
-// and its branch deleted when merged.
+/// Removing a clean checkout removes the directory, drops its registration and deletes its branch when merged.
 #[test]
 fn removing_a_clean_checkout_removes_it_its_registration_and_its_merged_branch() {
     let f = Fixture::new();
@@ -505,10 +492,7 @@ fn removing_a_clean_checkout_removes_it_its_registration_and_its_merged_branch()
     );
 }
 
-// A removal lets go of its own checkout and nothing else: another worktree of
-// the repository whose directory this process cannot see (a container that
-// mounts only the project) keeps its registration. A repository-wide `git
-// worktree prune` deleted every such record (2026-11-12).
+/// Removing a checkout drops only its own registration, so a worktree whose directory this process cannot see keeps its record.
 #[test]
 fn removing_a_checkout_keeps_every_other_worktrees_registration_even_out_of_sight() {
     let f = Fixture::new();
@@ -541,7 +525,7 @@ fn removing_a_checkout_keeps_every_other_worktrees_registration_even_out_of_sigh
     );
 }
 
-// Go: an unmerged branch holds commits nothing else has, and is kept.
+/// A branch with commits nothing else has is kept when its checkout is removed.
 #[test]
 fn an_unmerged_branch_is_kept() {
     let f = Fixture::new();
@@ -564,8 +548,7 @@ fn an_unmerged_branch_is_kept() {
     );
 }
 
-// j001300 "THE SAFETY SCENARIO": uncommitted work is spared IN PLACE, its
-// bytes still on disk and still registered with git.
+/// A checkout with uncommitted work is spared in place, bytes on disk and still registered with git.
 #[test]
 fn removing_a_checkout_with_uncommitted_work_leaves_it_in_place() {
     let f = Fixture::new();
@@ -582,7 +565,7 @@ fn removing_a_checkout_with_uncommitted_work_leaves_it_in_place() {
     );
 }
 
-// Go: teardownWorktree: a dirty nested worktree aborts the whole teardown.
+/// A dirty nested worktree aborts the whole teardown, leaving its parent in place.
 #[test]
 fn a_dirty_nested_worktree_keeps_its_parent_in_place() {
     let f = Fixture::new();
@@ -609,20 +592,7 @@ fn exclude_of(f: &Fixture) -> String {
     slurp(f.project.join(".git/info/exclude"))
 }
 
-#[test]
-fn a_directory_outside_git_says_it_is_not_a_repository() {
-    let f = Fixture::new();
-    let plain = f.home.join("plain");
-    mkdirs(&plain);
-    let mut request = f.request("amber-quiet-heron", "reviewer");
-    request.project_dir = plain.display().to_string();
-    let refused = f
-        .adapter()
-        .prepare(&request)
-        .expect_err("no worktree outside git");
-    assert_eq!(refused.code(), "isolation-ports-worktree-unavailable");
-}
-
+/// A branch an earlier run left is re-entered by a new checkout, which is reported as new while the branch is not.
 #[test]
 fn a_branch_an_earlier_run_left_is_re_entered() {
     let f = Fixture::new();
@@ -635,6 +605,7 @@ fn a_branch_an_earlier_run_left_is_re_entered() {
     assert!(!checkout.reused, "the checkout is new; the branch is not");
 }
 
+/// A checkout at the agent's path registered on someone else's branch is refused as unadoptable, naming that branch.
 #[test]
 fn a_checkout_registered_on_another_branch_is_refused() {
     let f = Fixture::new();
@@ -658,6 +629,7 @@ fn a_checkout_registered_on_another_branch_is_refused() {
     assert!(refused.to_string().contains("someone-elses"), "{refused}");
 }
 
+/// The exclude block starts an empty exclude file with no leading blank line.
 #[test]
 fn the_exclude_block_starts_a_fresh_file_without_a_blank_line() {
     let f = Fixture::new();
@@ -670,6 +642,7 @@ fn the_exclude_block_starts_a_fresh_file_without_a_blank_line() {
     );
 }
 
+/// The exclude block is put on its own line after an exclude file whose last line has no newline.
 #[test]
 fn the_exclude_block_follows_an_unterminated_line_on_a_line_of_its_own() {
     let f = Fixture::new();
@@ -682,6 +655,7 @@ fn the_exclude_block_follows_an_unterminated_line_on_a_line_of_its_own() {
     );
 }
 
+/// The exclude block follows a newline-terminated last line with no blank line between.
 #[test]
 fn the_exclude_block_follows_a_terminated_line_with_no_blank_between() {
     let f = Fixture::new();
@@ -694,7 +668,7 @@ fn the_exclude_block_follows_a_terminated_line_with_no_blank_between() {
     );
 }
 
-// A path the repository tracks that the run will overwrite cannot merge back.
+/// A config path the repository tracks and the run will overwrite is marked skip-worktree, so the overwrite does not show as a change.
 #[test]
 fn a_tracked_config_path_is_marked_skip_worktree() {
     let f = Fixture::new();
@@ -709,6 +683,7 @@ fn a_tracked_config_path_is_marked_skip_worktree() {
     assert_eq!(git(wt, &["status", "--porcelain"]).trim(), "");
 }
 
+/// A checkouts directory that cannot be read is an error for its own session rather than an empty list.
 #[test]
 fn a_work_dir_that_cannot_be_read_is_an_error_for_its_own_session() {
     let f = Fixture::new();
@@ -719,6 +694,7 @@ fn a_work_dir_that_cannot_be_read_is_an_error_for_its_own_session() {
     assert_eq!(error.code(), "worktree-git-unreadable");
 }
 
+/// Only a single path segment names a session; empty, dot, parent and separator-bearing names are refused.
 #[test]
 fn only_a_single_path_segment_names_a_session() {
     for bad in ["", ".", "..", "a/b", "a\\b"] {
@@ -730,6 +706,7 @@ fn only_a_single_path_segment_names_a_session() {
     assert!(f.adapter().scratch(Some("..")).unwrap().is_empty());
 }
 
+/// Two paths are the same when equal, even if neither exists, or when they resolve to the same place.
 #[test]
 fn paths_are_the_same_when_equal_or_when_they_resolve_alike() {
     let dir = root();
@@ -746,6 +723,7 @@ fn paths_are_the_same_when_equal_or_when_they_resolve_alike() {
     assert!(!same_path(&*fs(), &real, &gone));
 }
 
+/// The porcelain worktree listing is read into each worktree's path and branch, with none for a detached one.
 #[test]
 fn the_porcelain_listing_is_read_into_each_worktree_s_path_and_branch() {
     let out = "worktree /p\nHEAD 1111\nbranch refs/heads/main\n\nworktree /h/s/wip\nHEAD 2222\nbranch refs/heads/ctxloom/s/wip\n\nworktree /h/s/loose\nHEAD 3333\ndetached\n\n";
@@ -762,12 +740,7 @@ fn the_porcelain_listing_is_read_into_each_worktree_s_path_and_branch() {
     );
 }
 
-// git on Windows lists a worktree as `C:/a/b`; the checkout's own path is
-// `C:\a\b`. Read as paths they are one directory there (std's Windows paths
-// take `/` and `\` alike) and two elsewhere, where `\` is a file name's
-// character: the adapter compares them as paths, never as text, so it agrees
-// with the platform on both. Runs on every host; on unix it holds the other
-// half.
+/// Git's `C:/a/b` spelling is compared with `C:\a\b` as the platform reads paths: the same directory on Windows, different ones elsewhere.
 #[test]
 fn git_s_spelling_of_a_windows_path_is_compared_as_the_platform_reads_it() {
     let listed = parse_worktree_list(
@@ -788,6 +761,7 @@ fn git_s_spelling_of_a_windows_path_is_compared_as_the_platform_reads_it() {
     assert_eq!(nested_under(&*fs(), &listed, target), want);
 }
 
+/// Worktrees nested under a target named through a symlink are found by their resolved paths.
 #[test]
 fn worktrees_nested_under_a_symlinked_target_are_found_by_their_resolved_paths() {
     let dir = root();
@@ -815,6 +789,7 @@ fn worktrees_nested_under_a_symlinked_target_are_found_by_their_resolved_paths()
     );
 }
 
+/// A clean nested worktree is removed together with its parent.
 #[test]
 fn a_clean_nested_worktree_is_removed_with_its_parent() {
     let f = Fixture::new();
@@ -863,6 +838,7 @@ mod hung_git {
         (dir, fixture.adapter().with_git(git))
     }
 
+    /// Preparing with a git that hangs fails with the timeout and creates no checkout, never degrading to the live project.
     #[test]
     fn preparing_with_a_hung_git_fails_with_the_timeout_not_a_degrade() {
         if !runs_scripts() {
@@ -882,6 +858,7 @@ mod hung_git {
         ));
     }
 
+    /// Inspecting with a git that hangs is unresolved, never read as clean or not-a-repository.
     #[test]
     fn inspecting_with_a_hung_git_resolves_nothing() {
         if !runs_scripts() {
@@ -896,6 +873,7 @@ mod hung_git {
         assert!(why.contains("did not finish within 20ms"), "{why}");
     }
 
+    /// Removing with a git that hangs leaves the checkout in place and says why.
     #[test]
     fn removing_with_a_hung_git_leaves_the_checkout_in_place() {
         if !runs_scripts() {
@@ -912,10 +890,7 @@ mod hung_git {
     }
 }
 
-// Owner ruling 2026-11-12 (Q3): what a launch carries that its engine reads
-// only from where it works is placed in the checkout, hidden from git, and
-// taken out again before the checkout is removed: excluded, it would read as
-// work and keep the checkout (an ignored file is never safe).
+/// Files placed in a checkout are hidden from git and taken out before its removal, since an excluded file would otherwise read as work and keep the checkout.
 #[test]
 fn files_placed_in_a_checkout_are_hidden_and_taken_out_before_its_removal() {
     let f = Fixture::new();
@@ -946,8 +921,7 @@ fn files_placed_in_a_checkout_are_hidden_and_taken_out_before_its_removal() {
     );
 }
 
-// A placed file that says it is executable (a skill's declared script, step
-// 3) is written so; every other one is not.
+/// A placed file declared executable is written executable and every other one is not.
 #[test]
 fn a_placed_file_that_is_executable_is_written_executable() {
     let f = Fixture::new();
@@ -978,8 +952,7 @@ fn a_placed_file_that_is_executable_is_written_executable() {
     assert_eq!(mode(body), kept(0));
 }
 
-// Taking a placed file out takes out only the directories it leaves empty:
-// one that still holds another file, and every one above it, stays.
+/// Taking a placed file out removes only the directories it leaves empty; one still holding another file stays.
 #[test]
 fn taking_a_placed_file_out_keeps_a_directory_that_still_holds_one() {
     let f = Fixture::new();
@@ -1001,7 +974,7 @@ fn taking_a_placed_file_out_keeps_a_directory_that_still_holds_one() {
     assert_eq!(slurp(root.join(&kept)), "KEPT");
 }
 
-// A path that is not plainly relative is refused, and nothing written.
+/// A placed file whose path climbs out of the checkout is refused and nothing is written.
 #[test]
 fn a_placed_file_may_not_climb_out_of_its_checkout() {
     let f = Fixture::new();

@@ -146,7 +146,7 @@ fn go(uses: &Fake, args: &[&str], explicit: Option<Format>) -> (Result<Exit, Fai
     (result, String::from_utf8(out).unwrap())
 }
 
-// "The bare noun lists what the namespace holds".
+/// The bare `container` noun prints help naming the verbs it holds.
 #[test]
 fn the_bare_noun_prints_help_naming_what_it_holds() {
     let (result, out) = go(&fake(), &["container"], Some(Format::Text));
@@ -156,7 +156,7 @@ fn the_bare_noun_prints_help_naming_what_it_holds() {
     }
 }
 
-// "A machine-readable format aimed at the namespace itself is refused".
+/// A machine-readable format asked of the bare noun is refused, since help is not a payload, and nothing is printed.
 #[test]
 fn a_machine_readable_format_aimed_at_the_bare_noun_is_refused() {
     let (result, out) = go(&fake(), &["container"], Some(Format::Json));
@@ -166,7 +166,7 @@ fn a_machine_readable_format_aimed_at_the_bare_noun_is_refused() {
     assert!(out.is_empty(), "no help is printed: {out}");
 }
 
-// "An unknown engine is a usage error".
+/// Building for an engine the daemon does not know fails with its unknown-backend refusal.
 #[test]
 fn an_unknown_engine_fails_build() {
     let (result, _) = go(&fake(), &["container", "build", "bogus"], None);
@@ -178,7 +178,7 @@ fn an_unknown_engine_fails_build() {
     assert_eq!(failure.exit, Exit::REFUSED);
 }
 
-// The flags nothing read are not accepted: the parser names each as unknown.
+/// The removed build flags are rejected by the parser as unknown arguments, so nothing silently ignores them.
 #[test]
 fn the_deleted_keys_and_flags_are_rejected_as_unknown() {
     for flag in [
@@ -205,8 +205,7 @@ fn the_deleted_keys_and_flags_are_rejected_as_unknown() {
     );
 }
 
-// prune says what it would remove, then what it removed and what it could
-// not, and exits failed when a removal did not happen.
+/// Prune says what it would remove, then what it removed and what it could not, and exits failed when a removal did not happen.
 #[test]
 fn prune_prints_the_plan_then_the_removals_and_fails_on_a_kept_image() {
     let (result, out) = go(
@@ -236,6 +235,7 @@ fn prune_prints_the_plan_then_the_removals_and_fails_on_a_kept_image() {
     assert!(!out.contains("run again with --yes"), "{out}");
 }
 
+/// Prune with nothing superseded says so and succeeds.
 #[test]
 fn prune_with_nothing_superseded_says_so() {
     let (result, out) = go(
@@ -247,6 +247,7 @@ fn prune_with_nothing_superseded_says_so() {
     assert!(out.contains("No superseded agent images"), "{out}");
 }
 
+/// In JSON, prune writes one event per line.
 #[test]
 fn prune_in_json_is_one_event_a_line() {
     let (result, out) = go(
@@ -264,8 +265,7 @@ fn prune_in_json_is_one_event_a_line() {
     assert_eq!(lines[0]["value"]["removed"]["image"], "old-a");
 }
 
-// "With no container runtime on this machine, prune exits 3": the daemon's
-// refusal is the command's, class and all.
+/// A prune the daemon refuses, with no runtime or an unknown one, fails with the daemon's code and the refused exit class.
 #[test]
 fn prune_refusals_carry_their_exit_codes() {
     let (result, out) = go(&fake(), &["container", "prune"], None);
@@ -284,7 +284,7 @@ fn prune_refusals_carry_their_exit_codes() {
     assert_eq!(result.unwrap_err().exit, Exit::REFUSED);
 }
 
-// A build says what the runtime printed as it comes, then what it built.
+/// A build prints the runtime's output as it comes, then what it built.
 #[test]
 fn build_says_the_runtimes_output_then_the_image() {
     let (result, out) = go(
@@ -298,6 +298,7 @@ fn build_says_the_runtimes_output_then_the_image() {
     assert!(output < built, "{out}");
 }
 
+/// A build of an image already present says nothing was built.
 #[test]
 fn a_build_of_an_image_already_there_says_nothing_was_built() {
     let (result, out) = go(
@@ -312,6 +313,7 @@ fn a_build_of_an_image_already_there_says_nothing_was_built() {
     );
 }
 
+/// In JSON, a build writes one event per line and asks the daemon for the runtime that was typed.
 #[test]
 fn a_build_in_json_is_one_event_a_line_and_asks_what_was_typed() {
     let uses = fake();
@@ -330,6 +332,7 @@ fn a_build_in_json_is_one_event_a_line_and_asks_what_was_typed() {
     assert_eq!(*uses.asked.borrow(), vec!["build podman".to_string()]);
 }
 
+/// Scaffold says where it wrote the devcontainer and what to run next.
 #[test]
 fn scaffold_says_where_it_wrote_and_what_to_do_next() {
     let (result, out) = go(&fake(), &["container", "scaffold"], Some(Format::Text));
@@ -338,7 +341,7 @@ fn scaffold_says_where_it_wrote_and_what_to_do_next() {
     assert!(out.contains("ctxloom container build"), "{out}");
 }
 
-// "The machine-readable form carries the instructions and the declarations".
+/// The JSON form of tooling carries the instructions and every declaration.
 #[test]
 fn tooling_in_json_carries_the_instructions_and_the_declarations() {
     let uses = Fake {
@@ -358,7 +361,7 @@ fn tooling_in_json_carries_the_instructions_and_the_declarations() {
     );
 }
 
-// "Bare container tooling lists the declarations" (text).
+/// Bare `tooling` lists the declarations, and the text form attributes each to its source.
 #[test]
 fn bare_tooling_lists_and_the_text_form_attributes_each_declaration() {
     let uses = Fake {
@@ -376,8 +379,7 @@ fn bare_tooling_lists_and_the_text_form_attributes_each_declaration() {
     assert!(!out.contains("Commands:"), "{out}");
 }
 
-// "An unregistered companion contributes nothing": the empty declarations
-// are an empty list in json, and a sentence in text.
+/// With no declarations, tooling says so in text and writes an empty list in JSON.
 #[test]
 fn tooling_with_nothing_declared_says_so() {
     let (result, out) = go(

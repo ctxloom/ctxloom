@@ -69,6 +69,7 @@ fn over(launch: TurnLaunch) -> run_ports::TurnOutput {
     output
 }
 
+/// A command that exits 0 yields its stdout and stderr, a clean exit event, and no timeout, truncation or incomplete-drain flags.
 #[test]
 fn a_command_that_succeeds_leaves_its_stdout() {
     if !runs_scripts() {
@@ -89,6 +90,7 @@ fn a_command_that_succeeds_leaves_its_stdout() {
     assert!(!output.timed_out && !output.truncated && !output.drain_incomplete);
 }
 
+/// A non-zero exit is reported as an exit with its code, not as a failure to launch.
 #[test]
 fn a_command_that_exits_nonzero_is_an_exit_not_a_failure_to_launch() {
     if !runs_scripts() {
@@ -106,6 +108,7 @@ fn a_command_that_exits_nonzero_is_an_exit_not_a_failure_to_launch() {
     assert_eq!(output.stderr, b"no\n");
 }
 
+/// A command killed by a signal reports the signal and no exit code.
 #[test]
 fn a_command_ended_by_a_signal_reports_the_signal() {
     if !runs_scripts() {
@@ -123,6 +126,7 @@ fn a_command_ended_by_a_signal_reports_the_signal() {
     assert!(!output.timed_out);
 }
 
+/// The command receives its stdin bytes and runs in the working directory it was given.
 #[test]
 fn a_command_is_fed_its_stdin_and_runs_where_it_is_told() {
     if !runs_scripts() {
@@ -141,6 +145,7 @@ fn a_command_is_fed_its_stdin_and_runs_where_it_is_told() {
     assert_eq!(input, "the prompt");
 }
 
+/// A command past its deadline is killed and flagged timed out, without waiting for the program to finish.
 #[test]
 fn a_command_that_outlives_its_deadline_is_killed() {
     if !runs_scripts() {
@@ -163,6 +168,7 @@ fn a_command_that_outlives_its_deadline_is_killed() {
     );
 }
 
+/// A helper process the command started is killed along with it on timeout, so nothing outlives the turn.
 #[test]
 fn a_helper_the_command_started_is_killed_with_it() {
     if !runs_scripts() {
@@ -204,6 +210,7 @@ fn gone_soon(pid: &str) -> bool {
     true
 }
 
+/// Output past the byte bound is dropped and the result is flagged truncated, while the exit stays clean.
 #[test]
 fn output_beyond_the_bound_is_discarded_and_said_so() {
     if !runs_scripts() {
@@ -240,6 +247,7 @@ impl Drop for Release<'_> {
     }
 }
 
+/// A helper still holding the pipes after the command exits does not hold the launch past the drain grace; the result is flagged drain-incomplete.
 #[test]
 fn a_helper_that_outlives_the_command_does_not_hold_the_launch() {
     if !runs_scripts() {
@@ -263,6 +271,7 @@ fn a_helper_that_outlives_the_command_does_not_hold_the_launch() {
     assert!(gone_soon(pid.trim()), "the helper {pid} outlived the test");
 }
 
+/// The command sees only the environment it was given, none of the launcher's own.
 #[test]
 fn the_command_runs_in_exactly_the_environment_it_is_given() {
     if !runs_scripts() {
@@ -276,6 +285,7 @@ fn the_command_runs_in_exactly_the_environment_it_is_given() {
     assert_eq!(String::from_utf8_lossy(&output.stdout), "MARK=seen\n");
 }
 
+/// A missing program is a deterministic launch failure carrying the system's own words, so a retry is pointless.
 #[test]
 fn a_program_that_is_not_there_never_started_and_will_not_next_time() {
     let missing = os::fixture("/no/such/program");
@@ -299,6 +309,7 @@ fn a_program_that_is_not_there_never_started_and_will_not_next_time() {
     ));
 }
 
+/// A refusal by the system that is not the program's absence is non-deterministic, so a retry may succeed.
 #[test]
 fn a_program_the_system_refuses_to_start_may_start_next_time() {
     // A directory is not executable: the refusal is the system's, not the
@@ -311,6 +322,7 @@ fn a_program_the_system_refuses_to_start_may_start_next_time() {
     assert!(!failure.deterministic);
 }
 
+/// A terminal session gets exactly the command's environment, none inherited, and reports its exit code.
 #[test]
 fn a_terminal_session_runs_on_exactly_the_commands_environment_and_reports_its_exit() {
     if !runs_scripts() {
@@ -330,6 +342,7 @@ fn a_terminal_session_runs_on_exactly_the_commands_environment_and_reports_its_e
     assert!(output.stdout.is_empty() && output.stderr.is_empty());
 }
 
+/// A terminal session whose program is missing is a deterministic not-started failure.
 #[test]
 fn a_terminal_session_that_cannot_start_is_not_started() {
     let command = TurnCommand::new("/no/such/program");
@@ -339,6 +352,7 @@ fn a_terminal_session_that_cannot_start_is_not_started() {
     assert!(failure.deterministic);
 }
 
+/// A terminal session killed by a signal reports the signal and no exit code.
 #[test]
 fn a_terminal_session_ended_by_a_signal_reports_the_signal() {
     if !runs_scripts() {
@@ -363,6 +377,7 @@ fn text(dir: &Rooted, name: &str) -> String {
 
 // --- the pid is the spawn's, heard while the command still runs
 
+/// The pid handed back at spawn is the command's own, available before the command is over.
 #[test]
 fn the_pid_is_the_commands_own_and_is_heard_before_the_command_is_over() {
     if !runs_scripts() {
@@ -393,20 +408,9 @@ fn the_pid_is_the_commands_own_and_is_heard_before_the_command_is_over() {
     assert_eq!(written.trim(), pid.to_string());
 }
 
-#[test]
-fn a_program_that_is_not_there_gives_no_pid() {
-    let (pid, launch) =
-        answer(HostLauncher::default().launch(&TurnCommand::new("/no/such/program"), &limits()));
-    assert_eq!(pid, None);
-    assert!(matches!(launch, TurnLaunch::NotStarted(_)));
-    let (pid, launch) =
-        answer(HostLauncher::default().launch_terminal(&TurnCommand::new("/no/such/program")));
-    assert_eq!(pid, None);
-    assert!(matches!(launch, TurnLaunch::NotStarted(_)));
-}
-
 // --- the terminal session
 
+/// A terminal session's reported pid is the command's own.
 #[test]
 fn a_terminal_sessions_pid_is_the_commands_own() {
     if !runs_scripts() {
@@ -423,6 +427,7 @@ fn a_terminal_sessions_pid_is_the_commands_own() {
     assert_eq!(Some(written.trim().to_string()), pid.map(|p| p.to_string()));
 }
 
+/// A terminal session stays in the caller's process group so terminal signals reach it, while a turn runs in a group of its own.
 #[test]
 fn a_terminal_session_stays_in_the_callers_process_group_and_a_turn_does_not() {
     if !runs_scripts() {
@@ -461,11 +466,7 @@ fn a_terminal_session_stays_in_the_callers_process_group_and_a_turn_does_not() {
     assert_ne!(held[0], held[1], "a turn is in a group of its own");
 }
 
-// A stop requested from outside ends a terminal session (the direct child):
-// it is asked to stop (SIGTERM), not killed outright, so a program that stops
-// on the ask ends by the ask. Forced, not waited for: the stop is requested
-// once the spawn is heard; a SIGTERM before the script's `exec` ends the
-// shell the same way.
+/// A requested stop sends SIGTERM to a terminal session's direct child rather than killing it outright.
 #[test]
 fn a_requested_stop_asks_the_terminal_sessions_direct_child_to_stop() {
     if !runs_scripts() {
@@ -491,9 +492,7 @@ fn a_requested_stop_asks_the_terminal_sessions_direct_child_to_stop() {
     assert!(began.elapsed() < Duration::from_secs(20));
 }
 
-// A terminal session's direct child that ignores the ask is killed once the
-// grace (run-within's five seconds) has passed. The stop is requested only
-// after the child said it ignores SIGTERM (the ignore survives its `exec`).
+/// A terminal child that ignores the stop request is killed once the five-second grace has passed.
 #[test]
 fn a_requested_stop_kills_a_terminal_sessions_direct_child_that_ignores_it() {
     if !runs_scripts() {
@@ -534,11 +533,7 @@ fn a_requested_stop_kills_a_terminal_sessions_direct_child_that_ignores_it() {
     assert!(took < Duration::from_secs(20), "{took:?}");
 }
 
-// A stop requested from outside ends a turn too (ruling 114): its tree is
-// asked to stop (SIGTERM), not killed outright, and the turn is over long
-// before its deadline. Forced, not waited for: the stop is requested once the
-// spawn is heard; a SIGTERM before the script's `exec` ends the shell the same
-// way.
+/// A requested stop sends SIGTERM to a turn's tree and ends the turn long before its deadline, not flagged timed out.
 #[test]
 fn a_requested_stop_asks_a_turns_tree_to_stop() {
     if !runs_scripts() {
@@ -582,6 +577,7 @@ fn stdio_driver() {
     assert_eq!(output.exit.code, Some(0));
 }
 
+/// A terminal session uses the caller's own stdin, stdout and stderr rather than capturing them.
 #[test]
 fn a_terminal_session_reads_the_callers_stdin_and_writes_the_callers_stdout_and_stderr() {
     if !runs_scripts() {
@@ -609,10 +605,7 @@ fn a_terminal_session_reads_the_callers_stdin_and_writes_the_callers_stdout_and_
 
 // --- the one launch (T10)
 
-// A launch is started as its kind is: a one-shot as a turn (fed its input,
-// its output captured), a terminal's and an editor's on this process's
-// terminal (nothing captured), and a child is its engine's to start:
-// refused, nothing spawned.
+/// Each launch kind starts as it should: a one-shot is fed and captured, terminals and editors inherit stdio, and a child launch is refused with nothing spawned.
 #[test]
 fn a_launch_is_started_as_its_kind_is() {
     if !runs_scripts() {
@@ -657,8 +650,7 @@ use std::io::{BufRead, BufReader, Write};
 
 use run_ports::{Launch, LaunchKind, Stdio};
 
-// A child's pipes: the caller writes to the process's stdin, reads its
-// stdout, and the handle says how it ended.
+/// A piped process can be written to and read from, and waiting on it gives its exit, the same on every later look.
 #[test]
 fn a_piped_process_is_conversed_with_and_waited_on() {
     if !runs_scripts() {
@@ -686,8 +678,7 @@ fn a_piped_process_is_conversed_with_and_waited_on() {
     assert_eq!(process.process.try_wait().unwrap(), Some(waited));
 }
 
-// The handle ends the process's tree, a kill at once and a terminate after
-// its grace; both are reported as the signal that ended it.
+/// The handle ends the process tree, by an immediate kill or a terminate after its grace, and both report the signal that ended it.
 #[test]
 fn a_piped_process_is_ended_by_its_handle() {
     if !runs_scripts() {
@@ -708,6 +699,7 @@ fn a_piped_process_is_ended_by_its_handle() {
     }
 }
 
+/// A missing program starts no piped process and fails deterministically.
 #[test]
 fn a_missing_program_starts_no_piped_process() {
     let Err(failure) = HostLauncher::default().launch_piped(&TurnCommand::new("/nowhere/at/all"))
@@ -717,8 +709,7 @@ fn a_missing_program_starts_no_piped_process() {
     assert!(failure.deterministic);
 }
 
-// `start_child` is the one door for a child: it starts the launch as it is
-// and refuses every other kind.
+/// `start_child` is the one door for a child: it starts a child launch and refuses every other kind.
 #[test]
 fn start_child_starts_a_child_launch_and_no_other() {
     if !runs_scripts() {

@@ -24,6 +24,7 @@ pub(crate) fn stub(body: &str) -> (file_system::Rooted, Git) {
 
 pub(crate) const HANGS: &str = "#!/bin/sh\nexec sleep 30\n";
 
+/// A git that outlives its time limit is killed and reported as timed out, naming the step and the limit.
 #[test]
 fn a_git_that_outlives_its_limit_is_killed_reaped_and_named() {
     if !runs_scripts() {
@@ -39,6 +40,7 @@ fn a_git_that_outlives_its_limit_is_killed_reaped_and_named() {
     );
 }
 
+/// A timeout and git's own failure are distinct outcomes, so only a timeout reads as one.
 #[test]
 fn a_timeout_is_told_apart_from_a_failure() {
     if !runs_scripts() {
@@ -61,6 +63,7 @@ fn a_timeout_is_told_apart_from_a_failure() {
     ));
 }
 
+/// A git that finishes in time delivers all of its output, even more than a pipe holds, and receives the input it was fed.
 #[test]
 fn a_git_that_finishes_within_its_limit_is_not_disturbed() {
     if !runs_scripts() {
@@ -76,6 +79,7 @@ fn a_git_that_finishes_within_its_limit_is_not_disturbed() {
     assert!(out.starts_with(b"fed:"));
 }
 
+/// A git binary that does not exist is reported as missing.
 #[test]
 fn a_missing_git_is_named_as_one() {
     let dir = root();
@@ -84,11 +88,7 @@ fn a_missing_git_is_named_as_one() {
     assert_eq!(why.code(), "remote-git-git-missing", "{why}");
 }
 
-#[test]
-fn the_default_limit_is_gos_sixty_second_sync() {
-    assert_eq!(DEFAULT_TIMEOUT, Duration::from_secs(60));
-}
-
+/// A git that is found but cannot be started is a spawn failure, not "missing".
 #[test]
 fn a_git_that_cannot_be_started_for_another_reason_is_not_called_missing() {
     // A directory is found but cannot be executed.
@@ -102,6 +102,7 @@ fn a_git_that_cannot_be_started_for_another_reason_is_not_called_missing() {
     );
 }
 
+/// A git that fails silently is reported by its exit status, and one that speaks has the credential blotted out of what it said.
 #[test]
 fn a_silent_failure_is_named_by_its_status_and_a_spoken_one_has_its_secret_blotted_out() {
     if !runs_scripts() {

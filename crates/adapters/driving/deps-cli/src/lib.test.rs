@@ -570,6 +570,7 @@ fn pulled() -> (Fixture, String) {
 
 // ---------------------------------------------------------------- remote
 
+/// `remote list` (and its `ls` alias) prints remotes sorted with the default marked, an empty registry says how to add one, and the bare noun lists too.
 #[test]
 fn test_remote_list_json_and_text_and_the_bare_noun() {
     let fx = Fixture::new();
@@ -596,6 +597,7 @@ fn test_remote_list_json_and_text_and_the_bare_noun() {
     );
 }
 
+/// `remote create` says what was added and warns when the first clone of it failed.
 #[test]
 fn test_remote_create_says_what_was_added_and_warns_of_a_clone_that_failed() {
     let fx = Fixture::new();
@@ -654,6 +656,7 @@ fn test_remote_create_says_what_was_added_and_warns_of_a_clone_that_failed() {
     assert_eq!(refused.refused(), ("deps-same-repository", 48));
 }
 
+/// Under text a warning is words followed by its fix.
 #[test]
 fn test_a_warning_under_text_is_words_with_its_fix() {
     let fx = Fixture::new();
@@ -671,6 +674,7 @@ fn test_a_warning_under_text_is_words_with_its_fix() {
     );
 }
 
+/// `remote edit` treats a flag that was given as an edit even when its value is empty, so a field can be cleared.
 #[test]
 fn test_remote_edit_reads_a_flag_given_even_when_it_is_empty() {
     let fx = Fixture::new();
@@ -734,6 +738,7 @@ fn test_remote_edit_reads_a_flag_given_even_when_it_is_empty() {
     );
 }
 
+/// `remote remove` previews without `--yes` and removes with it.
 #[test]
 fn test_remote_remove_previews_and_then_removes() {
     let fx = Fixture::new();
@@ -775,6 +780,7 @@ fn test_remote_remove_previews_and_then_removes() {
     );
 }
 
+/// `remote default` sets and clears the default remote in both formats, and refuses a call that gives neither a name nor `--unset`.
 #[test]
 fn test_remote_default_sets_clears_and_wants_a_name() {
     let fx = Fixture::new();
@@ -801,6 +807,7 @@ fn test_remote_default_sets_clears_and_wants_a_name() {
     );
 }
 
+/// `remote show` accepts the name that `remote list` prints.
 #[test]
 fn test_remote_show_takes_the_name_remote_list_prints() {
     let fx = Fixture::new();
@@ -815,6 +822,7 @@ fn test_remote_show_takes_the_name_remote_list_prints() {
     }
 }
 
+/// `remote show` refuses a name that belongs to another project or is not a remote.
 #[test]
 fn test_remote_show_refuses_a_name_in_another_project_or_of_another_kind() {
     let fx = Fixture::new();
@@ -834,6 +842,7 @@ fn test_remote_show_refuses_a_name_in_another_project_or_of_another_kind() {
     );
 }
 
+/// `remote show` lists what the remote has published and what it has not.
 #[test]
 fn test_remote_show_lists_what_is_published_and_what_is_not() {
     let fx = Fixture::new();
@@ -890,7 +899,7 @@ fn two_repositories() -> Fixture {
     fx
 }
 
-// remote_discover.go: the table, under the progress line the stream carries.
+/// `remote discover` prints the repositories found as a table and says how to add one.
 #[test]
 fn test_remote_discover_prints_the_repositories_as_a_table_and_how_to_add_one() {
     let fx = two_repositories();
@@ -915,9 +924,7 @@ fn test_remote_discover_prints_the_repositories_as_a_table_and_how_to_add_one() 
     assert_eq!(ran.err, "Searching repositories... found 2\n");
 }
 
-// remote_discover.go renderDiscoveredRepos: the Repository column is as wide as
-// its widest name, only the Description is cut, and what a stranger wrote
-// cannot drive the terminal.
+/// In the discover table only the description is cut, a repository name never is, and text a stranger wrote cannot drive the terminal.
 #[test]
 fn test_the_table_cuts_a_long_description_and_never_a_name_and_escapes_the_rest() {
     let fx = Fixture::new();
@@ -940,7 +947,7 @@ fn test_the_table_cuts_a_long_description_and_never_a_name_and_escapes_the_rest(
     assert!(!out.contains('\u{1b}'), "{out:?}");
 }
 
-// Columns are counted in terminal width, so a wide character takes two.
+/// Table columns are counted in terminal width, so a wide character takes two cells.
 #[test]
 fn test_the_table_aligns_wide_characters_by_display_width() {
     let fx = Fixture::new();
@@ -961,6 +968,7 @@ fn test_the_table_aligns_wide_characters_by_display_width() {
     assert!(out.contains("\u{2502} b/ab           \u{2502}"), "{out}");
 }
 
+/// `remote discover` in JSON is the repositories found.
 #[test]
 fn test_remote_discover_json_is_the_repositories_found() {
     // OD-40: `DiscoverRemotesResponse`; nothing found is `{}`.
@@ -984,6 +992,7 @@ fn test_remote_discover_json_is_the_repositories_found() {
     assert_eq!(none.ok().json(), serde_json::json!({}));
 }
 
+/// `remote discover` with no match says so and how to widen the search.
 #[test]
 fn test_remote_discover_says_when_nothing_matches_and_how_to_widen_the_search() {
     let fx = Fixture::new();
@@ -999,6 +1008,7 @@ fn test_remote_discover_says_when_nothing_matches_and_how_to_widen_the_search() 
     );
 }
 
+/// `remote discover` hands its search words, flags and source on to the search.
 #[test]
 fn test_remote_discover_hands_its_words_flags_and_source_to_the_search() {
     let fx = two_repositories();
@@ -1018,7 +1028,7 @@ fn test_remote_discover_hands_its_words_flags_and_source_to_the_search() {
     );
 }
 
-// A search that failed closes the progress line, warns why, and fails.
+/// A discover that failed closes the progress line, warns why, and fails.
 #[test]
 fn test_a_remote_discover_that_failed_closes_the_progress_line_and_warns_why() {
     let fx = two_repositories();
@@ -1033,6 +1043,7 @@ fn test_a_remote_discover_that_failed_closes_the_progress_line_and_warns_why() {
 
 // ------------------------------------------------------------------ deps
 
+/// `deps list` prints in both formats, and the bare `deps` noun does the same.
 #[test]
 fn test_deps_list_in_both_formats_and_the_bare_noun() {
     let fx = Fixture::new();
@@ -1088,6 +1099,7 @@ fn test_deps_list_in_both_formats_and_the_bare_noun() {
     assert!(row.get("remote").is_none(), "{json}");
 }
 
+/// `deps pull` in text says what it installed, kept and removed.
 #[test]
 fn test_deps_pull_text_says_what_it_installed_kept_and_removed() {
     let fx = Fixture::new();
@@ -1126,8 +1138,7 @@ fn test_deps_pull_text_says_what_it_installed_kept_and_removed() {
     );
 }
 
-// OD-40, B4: `PullDependenciesResponse`: one `results` list, each row's
-// state; a first pin's disclosure as `PinChange`; no status or counts.
+/// `deps pull` in JSON is one result per dependency by its state, with a first pin's disclosure as a pin change.
 #[test]
 fn test_deps_pull_json_is_each_result_by_its_state_and_the_first_pins() {
     let fx = Fixture::new();
@@ -1178,6 +1189,7 @@ fn test_deps_pull_json_is_each_result_by_its_state_and_the_first_pins() {
     }
 }
 
+/// A pull with nothing to pull says so.
 #[test]
 fn test_a_pull_over_nothing_says_so() {
     let fx = Fixture::new();
@@ -1192,6 +1204,7 @@ fn test_a_pull_over_nothing_says_so() {
     );
 }
 
+/// A pull says what upstream withdrew and what it could not check.
 #[test]
 fn test_a_pull_says_what_upstream_withdrew_and_what_it_could_not_check() {
     let (fx, _) = pulled();
@@ -1235,8 +1248,7 @@ fn test_a_pull_says_what_upstream_withdrew_and_what_it_could_not_check() {
     );
 }
 
-// OD-40, B4: what upstream withdrew is the reconciliation's
-// `gone_references`.
+/// A pull in JSON names what upstream withdrew as the reconciliation's gone references.
 #[test]
 fn test_a_pull_json_names_what_upstream_withdrew() {
     let (fx, _) = pulled();
@@ -1255,6 +1267,7 @@ fn test_a_pull_json_names_what_upstream_withdrew() {
     );
 }
 
+/// A pull names a part of the closure it could not reach and a constraint that changed.
 #[test]
 fn test_a_pull_names_a_part_of_the_closure_it_could_not_reach_and_a_changed_constraint() {
     let (fx, sha) = pulled();
@@ -1301,6 +1314,7 @@ fn test_a_pull_names_a_part_of_the_closure_it_could_not_reach_and_a_changed_cons
     );
 }
 
+/// A pull that failed prints its answer first, then exits failed.
 #[test]
 fn test_a_pull_that_failed_prints_its_answer_first_then_exits_failed() {
     let fx = Fixture::new();
@@ -1341,6 +1355,7 @@ fn test_a_pull_that_failed_prints_its_answer_first_then_exits_failed() {
     );
 }
 
+/// A pull says what it dropped and pruned.
 #[test]
 fn test_a_pull_says_what_it_dropped_and_pruned() {
     let (fx, _) = pulled();
@@ -1373,6 +1388,7 @@ fn test_a_pull_says_what_it_dropped_and_pruned() {
     );
 }
 
+/// `deps check` speaks differently for nothing installed, all current and an update available, in text and JSON.
 #[test]
 fn test_deps_check_in_its_five_voices() {
     let fx = Fixture::new();
@@ -1442,6 +1458,7 @@ fn test_deps_check_in_its_five_voices() {
     );
 }
 
+/// `deps check` describes a version range and says what it could not resolve.
 #[test]
 fn test_deps_check_describes_a_range_and_says_what_it_could_not_resolve() {
     let (fx, sha) = pulled();
@@ -1476,6 +1493,7 @@ fn test_deps_check_describes_a_range_and_says_what_it_could_not_resolve() {
     );
 }
 
+/// `deps check` of one reference reports only that reference.
 #[test]
 fn test_deps_check_of_one_reference() {
     let (fx, sha) = pulled();
@@ -1525,6 +1543,7 @@ fn test_deps_check_of_one_reference() {
     );
 }
 
+/// `deps upgrade` previews without `--yes`, applies with it, and says when there is nothing to upgrade.
 #[test]
 fn test_deps_upgrade_previews_applies_and_says_when_there_is_nothing() {
     let (fx, sha) = pulled();
@@ -1573,6 +1592,7 @@ fn test_deps_upgrade_previews_applies_and_says_when_there_is_nothing() {
     assert_eq!(json, serde_json::json!({"applied": true}));
 }
 
+/// `deps upgrade` names what it drops, what it could not reach, and what is not declared.
 #[test]
 fn test_deps_upgrade_names_what_it_drops_what_it_could_not_reach_and_what_is_not_declared() {
     let (fx, _) = pulled();
@@ -1622,8 +1642,7 @@ fn test_deps_upgrade_names_what_it_drops_what_it_could_not_reach_and_what_is_not
     );
 }
 
-// j001900: `hold --undo` is the toggle's undo (vocabulary: every toggle
-// undoes with `--undo`), and says what releasing a hold says.
+/// `hold --undo` releases the hold with the same words as a release, and the listing then shows it unheld.
 #[test]
 fn test_hold_undo_releases_the_hold() {
     let (fx, _) = pulled();
@@ -1638,7 +1657,7 @@ fn test_hold_undo_releases_the_hold() {
     assert_eq!(listing["dependencies"][0]["held"], false, "{listing}");
 }
 
-// j001900: `upgrade <ref>` previews and applies the one pin.
+/// `upgrade <ref>` previews and applies the move of that one pin.
 #[test]
 fn test_deps_upgrade_of_one_reference_moves_that_pin() {
     let (fx, sha) = pulled();
@@ -1670,9 +1689,7 @@ fn test_deps_upgrade_of_one_reference_moves_that_pin() {
     );
 }
 
-// A check, a search, a push and a move to a remote run git where the caller
-// stands: the daemon plans them, and the verbs are its clients, rendering the
-// messages it answers (the CLI holds no deps use case to run them with).
+/// Check, discover, push and move run git where the caller stands through the daemon, and the verbs only render the messages it answers.
 #[test]
 fn test_check_discover_push_and_move_render_what_the_daemon_answers() {
     let (daemon, _) = pulled();
@@ -1718,6 +1735,7 @@ fn test_check_discover_push_and_move_render_what_the_daemon_answers() {
     );
 }
 
+/// `hold` and `hold --undo` say what they did, answer with the Dependency in JSON, and a local bundle or typo is refused as not holdable.
 #[test]
 fn test_hold_and_hold_undo_say_what_they_did() {
     let (fx, _) = pulled();
@@ -1763,6 +1781,7 @@ fn test_hold_and_hold_undo_say_what_they_did() {
 
 // ---------------------------------------------------------------- bundle
 
+/// `bundle push` and `bundle move` say where the bundle went.
 #[test]
 fn test_bundle_push_and_move_say_where_the_bundle_went() {
     let fx = Fixture::new();
@@ -1849,6 +1868,7 @@ fn test_bundle_push_and_move_say_where_the_bundle_went() {
     );
 }
 
+/// `bundle move` in JSON names where the bundle went.
 #[test]
 fn test_bundle_move_json_names_where_the_bundle_went() {
     let fx = Fixture::new();
@@ -1898,6 +1918,7 @@ fn test_bundle_move_json_names_where_the_bundle_went() {
 // prints it: `type` names the message, `value` is its proto3 JSON (proto
 // field names), nothing rebuilt or left null, nothing taken out of it.
 
+/// The remote read verbs print exactly the messages the daemon served, as `ctxloom.v2` proto3 JSON.
 #[test]
 fn test_the_remote_reads_print_the_messages_the_daemon_served() {
     let fx = Fixture::new();
@@ -1916,6 +1937,7 @@ fn test_the_remote_reads_print_the_messages_the_daemon_served() {
         .prints_the_served("BrowseRemoteResponse");
 }
 
+/// The remote write verbs print exactly the messages the daemon served.
 #[test]
 fn test_the_remote_writes_print_the_messages_the_daemon_served() {
     let fx = Fixture::new();
@@ -1955,6 +1977,7 @@ fn test_the_remote_writes_print_the_messages_the_daemon_served() {
         .prints_the_served("DeleteRemoteResponse");
 }
 
+/// `remote discover` prints the message the daemon served.
 #[test]
 fn test_remote_discover_prints_the_message_the_daemon_served() {
     let fx = two_repositories();
@@ -1966,6 +1989,7 @@ fn test_remote_discover_prints_the_message_the_daemon_served() {
         .prints_the_served("DiscoverRemotesResponse");
 }
 
+/// `deps list` and `deps pull` print the messages the daemon served.
 #[test]
 fn test_deps_list_and_pull_print_the_messages_the_daemon_served() {
     let fx = Fixture::new();
@@ -1987,6 +2011,7 @@ fn test_deps_list_and_pull_print_the_messages_the_daemon_served() {
         .prints_the_served("PullDependenciesResponse");
 }
 
+/// A pull that failed prints the served message beside its error in one document.
 #[test]
 fn test_a_pull_that_failed_prints_the_message_the_daemon_served_beside_its_error() {
     let fx = Fixture::new();
@@ -2004,6 +2029,7 @@ fn test_a_pull_that_failed_prints_the_message_the_daemon_served_beside_its_error
     );
 }
 
+/// `deps check` prints the message the daemon served.
 #[test]
 fn test_deps_check_prints_the_message_the_daemon_served() {
     let (fx, _) = pulled();
@@ -2029,6 +2055,7 @@ fn test_deps_check_prints_the_message_the_daemon_served() {
     .prints_the_served("CheckDependenciesResponse");
 }
 
+/// `deps upgrade` and `hold` print the messages the daemon served.
 #[test]
 fn test_deps_upgrade_and_hold_print_the_messages_the_daemon_served() {
     let (fx, _) = pulled();
@@ -2056,6 +2083,7 @@ fn test_deps_upgrade_and_hold_print_the_messages_the_daemon_served() {
     assert!(local.json().get("dependency").is_none(), "{}", local.out);
 }
 
+/// The bundle verbs print the messages the daemon served.
 #[test]
 fn test_the_bundle_verbs_print_the_messages_the_daemon_served() {
     let fx = Fixture::new();
@@ -2090,6 +2118,7 @@ fn test_the_bundle_verbs_print_the_messages_the_daemon_served() {
 
 // ---------------------------------------------------------------- format
 
+/// A terminal gets text unless a format was asked for, and a pipe gets JSON.
 #[test]
 fn test_a_terminal_gets_text_unless_a_format_was_asked_for_and_a_pipe_gets_json() {
     let fx = Fixture::new();
@@ -2119,6 +2148,7 @@ fn test_a_terminal_gets_text_unless_a_format_was_asked_for_and_a_pipe_gets_json(
         .starts_with('{'));
 }
 
+/// The bundle verbs are exactly push and move, and the nouns exactly remote and deps.
 #[test]
 fn test_the_bundle_verbs_are_these_and_only_these() {
     assert!(is_bundle_verb("push") && is_bundle_verb("move"));
@@ -2132,6 +2162,7 @@ fn test_the_bundle_verbs_are_these_and_only_these() {
     assert_eq!(nouns, vec!["remote", "deps"]);
 }
 
+/// Every diagnostic the commands can raise has English words in the catalog.
 #[test]
 fn test_every_diagnostic_the_commands_raise_has_words() {
     let catalog = Catalog::en_us(&[
@@ -2181,6 +2212,7 @@ fn check_text(report: &v1::CheckDependenciesResponse) -> String {
     String::from_utf8(out).expect("utf-8")
 }
 
+/// Entries with no commit are counted in a check's output only when there are some.
 #[test]
 fn test_entries_with_no_commit_are_counted_only_when_there_are_some() {
     let mut r = report();
@@ -2192,6 +2224,7 @@ fn test_entries_with_no_commit_are_counted_only_when_there_are_some() {
     );
 }
 
+/// An update says what its pin tracks: a branch, a version range with its resolved version, or a sha.
 #[test]
 fn test_an_update_says_what_its_pin_tracks() {
     use v1::dependency_check::Selector::{Branch, Sha, Version};
@@ -2224,8 +2257,7 @@ fn writing_hooks() -> FakeRefresh {
     }
 }
 
-// deps.feature: A pull without --materialize installs the closure and leaves the
-// project's engine files alone
+/// A pull without `--yes` says what the project refresh would have written and how to apply it.
 #[test]
 fn test_a_pull_without_yes_says_what_the_refresh_would_have_written() {
     let fx = Fixture::new();
@@ -2254,6 +2286,7 @@ fn test_a_pull_without_yes_says_what_the_refresh_would_have_written() {
     assert_eq!(*refresh.asked.lock().unwrap(), [false]);
 }
 
+/// In JSON a pull without `--yes` carries the skipped refresh as data.
 #[test]
 fn test_a_pull_without_yes_carries_the_skipped_refresh_in_json() {
     let fx = Fixture::new();
@@ -2274,7 +2307,7 @@ fn test_a_pull_without_yes_carries_the_skipped_refresh_in_json() {
     assert_eq!(json["results"][0]["state"], "STATE_INSTALLED");
 }
 
-// deps.feature: A pull with --materialize also refreshes the project's engine files
+/// A pull with `--yes` asks for the refresh write and carries no skipped-refresh note.
 #[test]
 fn test_a_pull_with_yes_asks_for_the_write_and_carries_no_note() {
     let fx = Fixture::new();
@@ -2295,8 +2328,7 @@ fn test_a_pull_with_yes_asks_for_the_write_and_carries_no_note() {
     assert!(json.json().get("apply_command").is_none());
 }
 
-// behaviour-changes-0.7.0: a refused consented refresh exits 48, the pull
-// having landed.
+/// A consented refresh that is refused exits 48 as a refusal, yet the pull already landed and its result is still reported.
 #[test]
 fn test_a_pull_with_yes_whose_refresh_is_refused_exits_20_after_the_pull() {
     let fx = Fixture::new();

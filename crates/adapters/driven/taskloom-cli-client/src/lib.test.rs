@@ -97,6 +97,7 @@ const SAMPLE: &str = r#"[
   }
 ]"#;
 
+/// Deferred tasks are read from taskloom's envelope with every field, with `deferred_since` kept when present and none when absent.
 #[test]
 fn deferred_tasks_are_read_with_and_without_deferred_since() {
     if !runs_scripts() {
@@ -125,6 +126,7 @@ fn deferred_tasks_are_read_with_and_without_deferred_since() {
     );
 }
 
+/// A task's text is its `title`, or the older `text` field when there is no title, with the title winning when both exist.
 #[test]
 fn a_task_names_its_text_by_title_or_by_the_older_text() {
     if !runs_scripts() {
@@ -140,6 +142,7 @@ fn a_task_names_its_text_by_title_or_by_the_older_text() {
     }
 }
 
+/// A task with neither a title nor text cannot be read and is reported as unparsable.
 #[test]
 fn a_task_with_neither_title_nor_text_is_unparsable() {
     if !runs_scripts() {
@@ -149,6 +152,7 @@ fn a_task_with_neither_title_nor_text_is_unparsable() {
     assert!(matches!(cli.deferred(), Err(TasksError::Unparsable { .. })));
 }
 
+/// A null `deferred_since` and absent optional fields read as none and empty.
 #[test]
 fn a_null_deferred_since_and_missing_optional_fields_are_none_and_empty() {
     if !runs_scripts() {
@@ -169,6 +173,7 @@ fn a_null_deferred_since_and_missing_optional_fields_are_none_and_empty() {
     );
 }
 
+/// An empty task list is no tasks, not an error.
 #[test]
 fn an_empty_list_is_no_tasks() {
     if !runs_scripts() {
@@ -178,6 +183,7 @@ fn an_empty_list_is_no_tasks() {
     assert_eq!(cli.deferred().unwrap(), vec![]);
 }
 
+/// Taskloom is asked, with exactly these arguments, for the project's Deferred tasks as JSON.
 #[test]
 fn taskloom_is_asked_for_the_deferred_tasks_of_the_project_as_json() {
     if !runs_scripts() {
@@ -193,6 +199,7 @@ fn taskloom_is_asked_for_the_deferred_tasks_of_the_project_as_json() {
     );
 }
 
+/// Taskloom runs with exactly the injected environment and none of the process's own.
 #[test]
 fn taskloom_runs_in_exactly_the_injected_environment() {
     if !runs_scripts() {
@@ -223,6 +230,7 @@ fn taskloom_runs_in_exactly_the_injected_environment() {
     );
 }
 
+/// Without `TASKLOOM_BIN`, `taskloom` is found on the injected `PATH`, and an empty `TASKLOOM_BIN` names nothing.
 #[test]
 fn without_taskloom_bin_taskloom_is_looked_for_on_the_injected_path() {
     if !runs_scripts() {
@@ -246,6 +254,7 @@ fn without_taskloom_bin_taskloom_is_looked_for_on_the_injected_path() {
     assert_eq!(cli.deferred().unwrap().len(), 2);
 }
 
+/// A taskloom that is not found is reported with the program that was asked for, whether named by `TASKLOOM_BIN` or searched on `PATH`.
 #[test]
 fn taskloom_not_found_is_said_with_the_program_asked_for() {
     let cli = TaskloomCli::new(env(&[(BIN_VAR, "/no/such/taskloom")]), "p1");
@@ -264,6 +273,7 @@ fn taskloom_not_found_is_said_with_the_program_asked_for() {
     );
 }
 
+/// A taskloom that exists but cannot be started is reported as unrunnable with the system's reason, not as missing.
 #[test]
 fn a_program_that_cannot_be_started_is_unrunnable_not_missing() {
     if !runs_scripts() {
@@ -282,6 +292,7 @@ fn a_program_that_cannot_be_started_is_unrunnable_not_missing() {
     assert!(why.contains("Permission denied"), "{why}");
 }
 
+/// A failing taskloom that printed its error envelope has that error's code and args passed through as the cause.
 #[test]
 fn a_failing_taskloom_with_its_envelope_is_passed_through_as_the_cause() {
     if !runs_scripts() {
@@ -309,6 +320,7 @@ fn a_failing_taskloom_with_its_envelope_is_passed_through_as_the_cause() {
     );
 }
 
+/// An error envelope that comes after other words is still found and used as the cause.
 #[test]
 fn an_envelope_after_other_words_on_standard_error_is_still_the_cause() {
     if !runs_scripts() {
@@ -323,6 +335,7 @@ fn an_envelope_after_other_words_on_standard_error_is_still_the_cause() {
     assert_eq!(cause.code(), "x-y");
 }
 
+/// A failing taskloom with no readable envelope is reported as failed with its exit status and its own words.
 #[test]
 fn a_failing_taskloom_without_an_envelope_is_failed_with_its_words() {
     if !runs_scripts() {
@@ -344,6 +357,7 @@ fn a_failing_taskloom_without_an_envelope_is_failed_with_its_words() {
     }
 }
 
+/// Failure is judged by the exit status, not output: a non-zero exit with a clean document fails, and a zero exit that also writes to standard error succeeds.
 #[test]
 fn a_failure_is_judged_by_the_exit_not_by_what_is_printed() {
     if !runs_scripts() {
@@ -356,6 +370,7 @@ fn a_failure_is_judged_by_the_exit_not_by_what_is_printed() {
     assert_eq!(cli.deferred().unwrap(), vec![]);
 }
 
+/// Output that is not a well-formed task list, or has a bad timestamp, is reported as unparsable.
 #[test]
 fn output_that_is_not_a_task_list_is_unparsable() {
     if !runs_scripts() {
@@ -379,6 +394,7 @@ fn output_that_is_not_a_task_list_is_unparsable() {
     }
 }
 
+/// An unreadable `deferred_since` is reported naming its task and the bad value.
 #[test]
 fn a_bad_timestamp_names_its_task() {
     if !runs_scripts() {
@@ -393,6 +409,7 @@ fn a_bad_timestamp_names_its_task() {
     assert!(why.contains("a-b") && why.contains("yesterday"), "{why}");
 }
 
+/// Output far larger than a pipe's buffer is read in full without stalling taskloom.
 #[test]
 fn output_larger_than_a_pipe_does_not_stall_taskloom() {
     if !runs_scripts() {
@@ -406,6 +423,7 @@ fn output_larger_than_a_pipe_does_not_stall_taskloom() {
     assert_eq!(cli.deferred().unwrap().len(), 3001);
 }
 
+/// A taskloom that hangs is killed and reaped at the time limit and reported as timed out, leaving no zombie.
 #[test]
 fn a_taskloom_that_hangs_is_killed_and_reaped_at_the_limit() {
     if !runs_scripts() {
@@ -433,6 +451,7 @@ fn a_taskloom_that_hangs_is_killed_and_reaped_at_the_limit() {
     );
 }
 
+/// A new client's time limit is the thirty-second default.
 #[test]
 fn the_default_limit_is_thirty_seconds() {
     assert_eq!(DEFAULT_TIMEOUT, Duration::from_secs(30));
@@ -440,6 +459,7 @@ fn the_default_limit_is_thirty_seconds() {
     assert_eq!(cli.timeout, DEFAULT_TIMEOUT);
 }
 
+/// `deferred_since` keeps its fractional seconds and honors its UTC offset.
 #[test]
 fn deferred_since_keeps_its_fraction_and_honors_its_offset() {
     if !runs_scripts() {
@@ -454,6 +474,7 @@ fn deferred_since_keeps_its_fraction_and_honors_its_offset() {
     );
 }
 
+/// A helper process taskloom started is killed with it when the limit is hit.
 #[test]
 fn a_helper_taskloom_started_is_killed_with_it() {
     if !runs_scripts() {
@@ -503,10 +524,7 @@ fn gone_within(pid: &str, bound: Duration, mut look: impl FnMut(&str) -> bool) -
     }
 }
 
-// The interleaving that failed under load, forced: the helper is seen alive
-// at the first look, and the kill lands only after it. One look (the check
-// the test made before) calls that helper a survivor; the bounded look finds
-// it gone.
+/// A helper that is still alive at the first look but dies after is found gone within the bound, where a single look called it a survivor.
 #[test]
 fn a_helper_seen_alive_before_its_kill_lands_is_gone_within_the_bound() {
     if !runs_scripts() {
@@ -535,8 +553,7 @@ fn a_helper_seen_alive_before_its_kill_lands_is_gone_within_the_bound() {
     assert!(looks > 1, "the first look saw it alive: {looks}");
 }
 
-// A helper the kill never reached (one that left the group) is still a
-// survivor: the bound ends the wait, it does not excuse it.
+/// A helper that never goes is still reported as a survivor once the bound ends; the bound ends the wait and does not excuse it.
 #[test]
 fn a_helper_that_never_goes_is_a_survivor_at_the_bound() {
     let started = Instant::now();
@@ -572,6 +589,7 @@ impl Drop for Release<'_> {
     }
 }
 
+/// A helper still holding the pipes after taskloom exits does not hold the caller past the drain grace.
 #[test]
 fn a_helper_that_outlives_taskloom_does_not_hold_the_caller() {
     if !runs_scripts() {
@@ -624,6 +642,7 @@ fn recording(answer: &str) -> String {
     )
 }
 
+/// Unbind runs exactly `manage doctor unbind <id> --yes --format json`, with no `--project`.
 #[test]
 fn unbind_runs_exactly_manage_doctor_unbind_keep_yes_format_json() {
     if !runs_scripts() {
@@ -639,6 +658,7 @@ fn unbind_runs_exactly_manage_doctor_unbind_keep_yes_format_json() {
     );
 }
 
+/// Unbind runs taskloom in the root directory it is given.
 #[test]
 fn unbind_runs_in_the_root_it_is_given() {
     if !runs_scripts() {
@@ -652,6 +672,7 @@ fn unbind_runs_in_the_root_it_is_given() {
     assert_eq!(ran_in.trim_end(), root.root().to_str().unwrap());
 }
 
+/// Unbind answers true when the plan under `value` has changes.
 #[test]
 fn unbind_says_a_binding_was_taken_when_the_plan_under_value_has_changes() {
     if !runs_scripts() {
@@ -662,6 +683,7 @@ fn unbind_says_a_binding_was_taken_when_the_plan_under_value_has_changes() {
     assert_eq!(cli.unbind(root.root(), "new-id"), Ok(true));
 }
 
+/// Unbind answers false when the plan has no changes, even when it lists unresolved problems.
 #[test]
 fn unbind_says_nothing_was_taken_when_the_plan_has_no_changes() {
     if !runs_scripts() {
@@ -676,6 +698,7 @@ fn unbind_says_nothing_was_taken_when_the_plan_has_no_changes() {
     assert_eq!(cli.unbind(root.root(), "new-id"), Ok(false));
 }
 
+/// Unbind reads the plan only under `value`; `changes` placed elsewhere in the envelope is not the plan.
 #[test]
 fn unbind_reads_the_plan_only_under_value() {
     if !runs_scripts() {
@@ -689,6 +712,7 @@ fn unbind_reads_the_plan_only_under_value() {
     assert_eq!(cli.unbind(root.root(), "new-id"), Ok(false));
 }
 
+/// An unbind taskloom refuses is reported as refused with taskloom's error as the cause, even when a value was also printed.
 #[test]
 fn unbind_refused_by_taskloom_is_refused_with_its_error_as_the_cause() {
     if !runs_scripts() {
@@ -706,6 +730,7 @@ fn unbind_refused_by_taskloom_is_refused_with_its_error_as_the_cause() {
     assert_eq!(cause.code(), "project-registry-index-too-new");
 }
 
+/// Unbind output that is not an envelope is reported as unparsable.
 #[test]
 fn unbind_output_that_is_not_an_envelope_is_unparsable() {
     if !runs_scripts() {
@@ -733,6 +758,7 @@ fn coded(cli: &TaskloomCli) -> String {
     }
 }
 
+/// A bare array, or an object with no stamp, is a coded "taskloom predates the envelope" error rather than a parse error.
 #[test]
 fn a_pre_envelope_document_is_a_coded_predates_error_not_a_parse_error() {
     if !runs_scripts() {
@@ -746,6 +772,7 @@ fn a_pre_envelope_document_is_a_coded_predates_error_not_a_parse_error() {
     assert_eq!(coded(&cli), "tasks-ports-taskloom-predates-envelope");
 }
 
+/// A newer tidemark version is a coded "taskloom is newer" error even when the value has a shape this build has never seen.
 #[test]
 fn a_newer_tidemark_is_a_coded_newer_error_not_a_parse_error() {
     if !runs_scripts() {
@@ -758,6 +785,7 @@ fn a_newer_tidemark_is_a_coded_newer_error_not_a_parse_error() {
     assert_eq!(coded(&cli), "tasks-ports-taskloom-newer");
 }
 
+/// A type with an unknown major version is a coded "taskloom is newer" error, not a parse error.
 #[test]
 fn an_unknown_type_major_is_a_coded_newer_error_not_a_parse_error() {
     if !runs_scripts() {
@@ -769,6 +797,7 @@ fn an_unknown_type_major_is_a_coded_newer_error_not_a_parse_error() {
     assert_eq!(coded(&cli), "tasks-ports-taskloom-newer");
 }
 
+/// The version stamp is checked before the value is read, so a newer taskloom is refused even when its rows would parse.
 #[test]
 fn the_stamp_is_checked_before_the_value_is_read() {
     if !runs_scripts() {
@@ -782,8 +811,7 @@ fn the_stamp_is_checked_before_the_value_is_read() {
     assert_eq!(coded(&cli), "tasks-ports-taskloom-newer");
 }
 
-// `unbind` is read through the same stamp check as `deferred`: one envelope
-// reader.
+/// Unbind reads its answer through the same stamp check as the task list, so a pre-envelope reply is refused as such.
 #[test]
 fn unbind_answered_by_a_taskloom_that_predates_the_envelope_is_refused_as_that() {
     if !runs_scripts() {
@@ -797,6 +825,7 @@ fn unbind_answered_by_a_taskloom_that_predates_the_envelope_is_refused_as_that()
     assert_eq!(refused.code(), "tasks-ports-taskloom-predates-envelope");
 }
 
+/// Unbind refuses a reply stamped by a newer tidemark or a newer type major as "taskloom is newer".
 #[test]
 fn unbind_answered_by_a_newer_taskloom_is_refused_as_that() {
     if !runs_scripts() {

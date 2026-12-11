@@ -41,9 +41,7 @@ fn made(fs: &Rooted, locks: &LockFiles, harp: &str) -> std::path::PathBuf {
     path
 }
 
-// Landlock design 8A: the lock is beside the sessions directory, in the
-// ctxloom home, so a child that writes its own session directory cannot
-// reach it (and a held lock never blocks the directory's rename).
+/// A session's lock lives in the ctxloom home beside the sessions directory, out of reach of a child that writes its own session directory.
 #[test]
 fn the_lock_sits_beside_the_sessions_directory() {
     let (_, locks) = locks();
@@ -55,8 +53,7 @@ fn the_lock_sits_beside_the_sessions_directory() {
     );
 }
 
-// session.feature: "a finished session ... with a transcript": the lock file
-// is there and free.
+/// A lock file nothing holds proves the session's owner has ended.
 #[test]
 fn a_lock_nothing_holds_proves_the_owner_ended() {
     let (fs, mut locks) = locks();
@@ -64,8 +61,7 @@ fn a_lock_nothing_holds_proves_the_owner_ended() {
     assert_eq!(locks.lock_state(HARP), LockState::Free);
 }
 
-// session.feature: "a session ... that is running again": a held lock is live
-// whatever the index says.
+/// A lock a running process holds reads as held, and as free again once the process lets go.
 #[test]
 fn a_lock_a_running_process_holds_is_live() {
     let (fs, mut locks) = locks();
@@ -81,8 +77,7 @@ fn a_lock_a_running_process_holds_is_live() {
     );
 }
 
-// session.feature: "a finished session ... with a transcript but no session
-// lock": "cannot determine" is never permission.
+/// With no lock file the state is unproven, and probing never creates one, since a made file would read as free next time.
 #[test]
 fn no_lock_file_proves_nothing_and_a_probe_makes_none() {
     let (fs, mut locks) = locks();
@@ -94,7 +89,7 @@ fn no_lock_file_proves_nothing_and_a_probe_makes_none() {
     );
 }
 
-// Go: only a regular file is a lock.
+/// Only a regular file is a lock; a directory at its path is unproven.
 #[test]
 fn a_directory_where_the_lock_should_be_proves_nothing() {
     let (fs, mut locks) = locks();
@@ -103,8 +98,7 @@ fn a_directory_where_the_lock_should_be_proves_nothing() {
     assert_eq!(locks.lock_state(HARP), LockState::Unproven);
 }
 
-// A probe holds nothing past its answer: a session starting right after it
-// can take the lock.
+/// A probe releases the lock before it returns, so a session starting right after can take it.
 #[test]
 fn a_probe_holds_nothing_after_it_answers() {
     let (fs, mut locks) = locks();
@@ -117,7 +111,7 @@ fn a_probe_holds_nothing_after_it_answers() {
     );
 }
 
-// Harps are separate: one session's held lock says nothing of another's.
+/// One session's held lock says nothing of another session's state.
 #[test]
 fn each_harp_has_its_own_lock() {
     let (fs, mut locks) = locks();
@@ -130,9 +124,7 @@ fn each_harp_has_its_own_lock() {
     assert_eq!(locks.lock_state("calm-dusty-wren"), LockState::Unproven);
 }
 
-// Defect 1: the run HOLDS its session's lock for its life, so the probe (any
-// other process's) reads it live; let go, it reads ended. The lock file is
-// made by the hold: a session that never ran has none.
+/// A run holds its session's lock for its life, so a probe reads it live, then ended once it is dropped.
 #[test]
 fn a_held_session_lock_reads_live_and_let_go_reads_ended() {
     let (fs, mut probe) = locks();
@@ -144,9 +136,7 @@ fn a_held_session_lock_reads_live_and_let_go_reads_ended() {
     assert_eq!(probe.lock_state(HARP), LockState::Free);
 }
 
-// A launch names its session's lock by path (the daemon, which knows the
-// project's id, chose it); the run takes THAT file, so the probe of the
-// project's locks reads it live.
+/// A lock taken at the path a launch names is the file the project's probe reads.
 #[test]
 fn a_lock_taken_by_the_path_a_launch_names_is_the_one_the_probe_reads() {
     let (fs, mut probe) = locks();
@@ -158,8 +148,7 @@ fn a_lock_taken_by_the_path_a_launch_names_is_the_one_the_probe_reads() {
     assert_eq!(probe.lock_state(HARP), LockState::Free);
 }
 
-// Defect 1: a lock another holds is refused at once (no wait): two runs never
-// own one session at a time.
+/// A lock another holder has is refused immediately without waiting, so two runs never own one session.
 #[test]
 fn a_session_lock_another_holds_is_refused_at_once() {
     let (fs, mut first) = locks();
@@ -174,8 +163,7 @@ fn a_session_lock_another_holds_is_refused_at_once() {
     assert_eq!(first.lock_state("brisk-copper-moth"), LockState::Unproven);
 }
 
-// A session's lock another process holds is refused as held; its directory
-// not made, a failure.
+/// Taking a lock another holds fails as Held, and one whose directory cannot be made fails as Failed.
 #[test]
 fn a_session_lock_another_holds_is_held_and_one_that_cannot_be_made_failed() {
     let (fs, mut first) = locks();
@@ -196,7 +184,7 @@ fn a_session_lock_another_holds_is_held_and_one_that_cannot_be_made_failed() {
     ));
 }
 
-// The state directory (`~/.ctxloom` on a default install) is `home`.
+/// The lock module's doc comments name the ctxloom home, not a directory one level too deep.
 #[test]
 fn the_lock_doc_comments_name_the_right_directory() {
     let source = include_str!("lib.rs");
@@ -206,9 +194,7 @@ fn the_lock_doc_comments_name_the_right_directory() {
     );
 }
 
-// A session whose run ended before anything ran has no lock for its owner to
-// have made: `leave` makes the file, taking nothing, and the probe reads it
-// free, so the session reads ended and not unknown.
+/// `leave` makes a free lock for a run that never started, so the session reads ended rather than unknown.
 #[test]
 fn a_lock_left_for_a_run_that_never_started_reads_free() {
     let (_, mut locks) = locks();
@@ -217,8 +203,7 @@ fn a_lock_left_for_a_run_that_never_started_reads_free() {
     assert_eq!(locks.lock_state(HARP), LockState::Free);
 }
 
-// The race rule, forced: the frontend takes its lock first, then the sweep's
-// `leave` runs over it. The lock stays held, and what the file held stays.
+/// `leave` over a lock a live owner holds keeps it held and does not touch the file.
 #[test]
 fn a_lock_a_live_owner_holds_is_left_held_and_whole() {
     let (fs, mut locks) = locks();
@@ -231,9 +216,7 @@ fn a_lock_a_live_owner_holds_is_left_held_and_whole() {
     assert_eq!(fs.metadata(&path).unwrap().len, before);
 }
 
-// The other order: the sweep's `leave` made the file, then the frontend
-// takes the lock that is already there; the frontend holds it and the
-// session reads live.
+/// A lock file made by `leave` can still be taken by a later owner, who then reads live.
 #[test]
 fn a_lock_left_is_taken_by_a_later_owner() {
     let (_, mut locks) = locks();

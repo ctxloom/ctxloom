@@ -28,6 +28,7 @@ fn public() -> Endpoint {
     }
 }
 
+/// Against the real GitHub, a repository search returns only ctxloom repositories with github.com URLs.
 #[test]
 #[ignore = "network: the real GitHub, with CTXLOOM_LIVE_GITHUB=1"]
 fn test_live_a_search_of_the_public_github_answers_ctxloom_repositories() {
@@ -46,6 +47,7 @@ fn test_live_a_search_of_the_public_github_answers_ctxloom_repositories() {
     }
 }
 
+/// Opening a pull request with no token in the environment is refused naming `GH_TOKEN`, before any request is sent.
 #[test]
 #[ignore = "network: the real GitHub, with CTXLOOM_LIVE_GITHUB=1"]
 fn test_live_a_pull_request_without_a_token_is_refused_before_any_request() {

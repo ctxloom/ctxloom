@@ -1,5 +1,5 @@
-// The catalog test of the binary reads these: one value of every diagnostic
-// of the crate, each this crate's code.
+/// The catalog test of the binary reads these: one value of every diagnostic
+/// of the crate, each this crate's code.
 #[test]
 fn the_samples_hold_every_diagnostic_of_the_crate() {
     let codes: Vec<String> = crate::diagnostic_samples()
@@ -41,10 +41,10 @@ fn the_samples_hold_every_diagnostic_of_the_crate() {
     );
 }
 
-// A draining daemon's fix names the verb that stops what it hosts now, and
-// that verb exists: `ctxloom daemon stop now` (the CLI's `daemon stop` takes
-// `now` as its duration, pinned by daemon_stop.feature). The deleted
-// `ctxloom shutdown` verb is not named.
+/// A draining daemon's fix names the verb that stops what it hosts now, and
+/// that verb exists: `ctxloom daemon stop now` (the CLI's `daemon stop` takes
+/// `now` as its duration, pinned by daemon_stop.feature). The deleted
+/// `ctxloom shutdown` verb is not named.
 #[test]
 fn the_draining_fix_names_the_daemon_stop_verb_that_exists() {
     let fix = crate::EN_US

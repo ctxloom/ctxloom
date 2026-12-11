@@ -42,6 +42,7 @@ fn releasing(fs: &Arc<Rooted>, bin: &Path) -> HostContainerReleases {
     HostContainerReleases::new(runtimes(fs, &[bin]), HOME)
 }
 
+/// A run with no leftover container reports nothing released and never issues an rm.
 #[test]
 fn a_run_with_no_container_left_releases_nothing_and_removes_nothing() {
     if !runs_scripts() {
@@ -57,6 +58,8 @@ fn a_run_with_no_container_left_releases_nothing_and_removes_nothing() {
     assert!(!calls(&fs, &log).iter().any(|c| c.starts_with("rm")));
 }
 
+/// A run's containers are found by both its run label and this home's label, so another run
+/// or home is never touched, and all found are force-removed.
 #[test]
 fn a_run_is_found_by_its_run_and_home_labels_and_its_containers_removed() {
     if !runs_scripts() {
@@ -76,6 +79,8 @@ fn a_run_is_found_by_its_run_and_home_labels_and_its_containers_removed() {
     assert!(calls.contains(&"rm -f abc def".to_string()), "{calls:?}");
 }
 
+/// When the engine fails to remove a container, the release reports it as left rather than as
+/// removed.
 #[test]
 fn a_container_the_engine_cannot_remove_is_left_and_said() {
     if !runs_scripts() {
@@ -89,6 +94,7 @@ fn a_container_the_engine_cannot_remove_is_left_and_said() {
     ));
 }
 
+/// A machine with no container engine has nothing to release.
 #[test]
 fn a_machine_with_no_engine_has_no_container_to_release() {
     let (fs, bin) = machine();
@@ -98,6 +104,8 @@ fn a_machine_with_no_engine_has_no_container_to_release() {
     );
 }
 
+/// An engine that does not answer cannot be asked, so the release reports containers possibly
+/// left.
 #[test]
 fn an_engine_that_does_not_answer_leaves_what_it_may_hold() {
     if !runs_scripts() {

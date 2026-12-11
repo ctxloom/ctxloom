@@ -13,6 +13,7 @@ fn env() -> EnvSnapshot {
     EnvSnapshot::of(Vec::<(&str, &str)>::new())
 }
 
+/// A program that cannot be started is a spawn failure carrying the OS's explanation.
 #[test]
 fn a_program_that_cannot_be_started_is_a_spawn_failure_with_the_oss_words() {
     let unrun = run_reporting(
@@ -29,6 +30,8 @@ fn a_program_that_cannot_be_started_is_a_spawn_failure_with_the_oss_words() {
     );
 }
 
+/// A program that runs past its deadline is killed and reported as timed out, distinct from
+/// never having started.
 #[test]
 fn a_program_that_outlives_its_deadline_is_timed_out_not_absent() {
     if !runs_scripts() {
@@ -48,6 +51,8 @@ fn a_program_that_outlives_its_deadline_is_timed_out_not_absent() {
     assert_eq!(unrun, Unrun::TimedOut);
 }
 
+/// A program that finishes, even with a failing exit, hands back its stdout and stderr
+/// separately.
 #[test]
 fn a_finished_program_leaves_both_streams() {
     if !runs_scripts() {

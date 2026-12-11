@@ -28,13 +28,15 @@ impl Machine for Fake {
     }
 }
 
+/// A machine showing none of the container signals reports no markers.
 #[test]
 fn no_signal_means_not_in_a_container() {
     assert!(markers_from(&Fake::default()).is_empty());
 }
 
-// Each probe answers on its own: a runtime exposing only one of them is the
-// normal case.
+/// Each container signal (docker file, podman file, devcontainer variable, Kubernetes
+/// variable, cgroup name) alone yields its own marker, since a runtime usually exposes only
+/// one.
 #[test]
 fn each_probe_answers_on_its_own() {
     let docker = Fake {
@@ -68,7 +70,7 @@ fn each_probe_answers_on_its_own() {
     assert_eq!(markers_from(&cgroup), vec!["cgroup:docker"]);
 }
 
-// cgroup v2's bare "0::/" names no runtime and is never a signal.
+/// cgroup v2's bare `0::/` line names no runtime and is not a container signal.
 #[test]
 fn a_bare_cgroup_v2_line_is_no_signal() {
     let v2 = Fake {
@@ -78,6 +80,7 @@ fn a_bare_cgroup_v2_line_is_no_signal() {
     assert!(markers_from(&v2).is_empty());
 }
 
+/// When several signals are present, every matching marker is reported, not only the first.
 #[test]
 fn every_matching_marker_is_reported() {
     let all = Fake {
@@ -100,7 +103,8 @@ fn every_matching_marker_is_reported() {
     }
 }
 
-// The real machine reads files through the seam, and the environment as it is.
+/// The real machine reads files through the file-system seam and variables from the given
+/// environment snapshot, with unset variables as empty.
 #[test]
 fn the_real_machine_reads_files_and_the_environment() {
     use std::sync::Arc;

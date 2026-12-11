@@ -658,7 +658,7 @@ lint-arch-staged:
 [group('check')]
 [doc("Clippy, warnings denied, with the core's purity rules and the OS-cfg check, after the gate scripts' own self-tests")]
 [no-exit-message]
-lint: lint-secret-rules lint-nats-notices lint-arch lint-client-boundary lint-path-deps lint-unused-deps lint-handoffs lint-feed-pending lint-applier-skips lint-one-writer lint-projectors lint-containment selftest
+lint: lint-secret-rules lint-nats-notices lint-arch lint-client-boundary lint-path-deps lint-unused-deps lint-handoffs lint-feed-pending lint-applier-skips lint-test-docs lint-one-writer lint-projectors lint-containment selftest
     #!/usr/bin/env bash
     set -euo pipefail
     root=$(grep '^excessive-nesting-threshold' {{TOP}}/clippy.toml)
@@ -718,6 +718,16 @@ lint-feed-pending:
 [no-exit-message]
 lint-applier-skips:
     @{{TOP}}/scripts/applier-skip-check.sh
+
+# Owner ruling 2026-12-10: every Rust test carries a `///` doc comment saying in
+# English what it tests. ast-grep (scripts/test-doc-rules/) finds the test fns
+# under crates/; scripts/test-doc-check.sh refuses one with no doc directly
+# above it, past its attributes. Part of `just lint`.
+[group('check')]
+[doc("Every test fn has a /// doc comment (ast-grep, scripts/test-doc-check.sh)")]
+[no-exit-message]
+lint-test-docs:
+    @{{TOP}}/scripts/test-doc-check.sh
 
 # The client-boundary ledger (arch-rules.toml, owner ruling 2026-12-03) only
 # shrinks: no entry the merge-base lacks, each naming the RPC or unit that
@@ -1227,6 +1237,7 @@ selftest: _arch-lint-ready
     @{{TOP}}/scripts/handoff-check.selftest.sh
     @{{TOP}}/scripts/feed-pending-check.selftest.sh
     @{{TOP}}/scripts/applier-skip-check.selftest.sh
+    @{{TOP}}/scripts/test-doc-check.selftest.sh
     @{{TOP}}/scripts/one-writer-check.selftest.sh
     @{{TOP}}/scripts/projector-check.selftest.sh
     @{{TOP}}/scripts/containment-check.selftest.sh

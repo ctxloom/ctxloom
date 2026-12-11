@@ -162,6 +162,8 @@ fn launch(order: &Order, spec: Option<runs::LaunchSpec>) -> PendingLaunch {
     }
 }
 
+/// An order written into a launch spec and read back from the stream's launch is the same
+/// order, every part intact.
 #[test]
 fn an_order_written_as_a_spec_reads_back_whole() {
     let order = order();
@@ -172,15 +174,16 @@ fn an_order_written_as_a_spec_reads_back_whole() {
     );
 }
 
+/// The spec records the host ports to forward in the order the order listed them.
 #[test]
 fn a_spec_records_the_host_ports_in_order() {
     let spec = spec_of(&order(), recording(), &TestSealing).unwrap();
     assert_eq!(spec.host_ports, [11434, 8080]);
 }
 
-// A spec recorded before the field existed has none: proto3 reads an absent
-// repeated field as empty, which is the default of no forward, so the old
-// shape needs no upcaster.
+/// A spec recorded before the field existed has none: proto3 reads an absent
+/// repeated field as empty, which is the default of no forward, so the old
+/// shape needs no upcaster.
 #[test]
 fn a_spec_recorded_without_host_ports_reads_back_as_no_forwards() {
     let order = order();
@@ -190,6 +193,8 @@ fn a_spec_recorded_without_host_ports_reads_back_as_no_forwards() {
     assert!(read.settings.host_ports.is_empty());
 }
 
+/// A recorded host port outside the valid port range is dropped on read rather than truncated
+/// into some other port.
 #[test]
 fn a_host_port_that_is_no_port_in_a_recorded_spec_is_dropped_never_forwarded_as_another() {
     let order = order();
@@ -199,6 +204,8 @@ fn a_host_port_that_is_no_port_in_a_recorded_spec_is_dropped_never_forwarded_as_
     assert_eq!(read.settings.host_ports, [11434]);
 }
 
+/// No secret value from the env, MCP env or headers appears in the spec in the clear or as hex,
+/// while the variable names stay readable.
 #[test]
 fn no_secret_of_the_order_is_in_the_spec_in_the_clear() {
     let spec = spec_of(&order(), recording(), &TestSealing).unwrap();
@@ -217,8 +224,8 @@ fn no_secret_of_the_order_is_in_the_spec_in_the_clear() {
     );
 }
 
-// `${file:}`: the file's text is sealed in the record as a `.env` value is,
-// and is there again, in the held-back shape too
+/// `${file:}`: the file's text is sealed in the record as a `.env` value is,
+/// and is there again, in the held-back shape too
 #[test]
 fn a_secret_files_text_is_sealed_in_the_spec_and_read_back_whole() {
     let key = env_template::file_key("/run/secrets/tok");
@@ -243,6 +250,8 @@ fn a_secret_files_text_is_sealed_in_the_spec_and_read_back_whole() {
     }
 }
 
+/// The spec carries the plan's decisions beside the order: runtime, workspace directory, client
+/// program, approval timeout, auth kind and engine env templates.
 #[test]
 fn a_spec_records_what_the_plan_decided_beside_the_order() {
     let spec = spec_of(&order(), recording(), &TestSealing).unwrap();
@@ -260,6 +269,7 @@ fn a_spec_records_what_the_plan_decided_beside_the_order() {
     assert!(spec.distill.is_none());
 }
 
+/// A distill run's purpose is recorded in the spec unchanged.
 #[test]
 fn a_distills_purpose_rides_the_spec() {
     let purpose = runs::DistillPurpose {
@@ -281,6 +291,7 @@ fn a_distills_purpose_rides_the_spec() {
     assert_eq!(spec.distill, Some(purpose));
 }
 
+/// A launch with no recorded spec cannot be turned into an order and says so.
 #[test]
 fn a_run_enqueued_with_no_spec_is_not_made_into_an_order() {
     assert_eq!(
@@ -289,6 +300,7 @@ fn a_run_enqueued_with_no_spec_is_not_made_into_an_order() {
     );
 }
 
+/// A sealed value that fails to open is a sealing error, never silently read as an empty value.
 #[test]
 fn a_sealed_value_that_does_not_open_is_an_error_not_an_empty_value() {
     let mut spec = spec_of(&order(), recording(), &TestSealing).unwrap();
@@ -299,6 +311,7 @@ fn a_sealed_value_that_does_not_open_is_an_error_not_an_empty_value() {
     ));
 }
 
+/// A recorded hooks document that is not a JSON object fails the read with a hooks error.
 #[test]
 fn hooks_that_are_not_a_document_are_an_error() {
     let mut spec = spec_of(&order(), recording(), &TestSealing).unwrap();
@@ -309,6 +322,7 @@ fn hooks_that_are_not_a_document_are_an_error() {
     ));
 }
 
+/// A launch recorded with no workspace reads back as the live-project axis.
 #[test]
 fn a_spec_with_no_workspace_axis_launches_in_the_project() {
     let mut order = order();
@@ -321,8 +335,8 @@ fn a_spec_with_no_workspace_axis_launches_in_the_project() {
     assert_eq!(read.workspace.axis, Axis::None);
 }
 
-// A git identity with only its name, or only its email, is still an identity;
-// one with neither is none.
+/// A git identity with only its name, or only its email, is still an identity;
+/// one with neither is none.
 #[test]
 fn a_git_user_with_either_half_reads_back_and_one_with_neither_is_none() {
     for (name, email) in [("Alice", ""), ("", "alice@example.com"), ("", "")] {

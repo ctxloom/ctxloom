@@ -1,5 +1,7 @@
 use crate::{diagnostic_samples, EN_US};
 
+/// Each launcher error has an en-US catalog line under this crate's prefix that uses exactly
+/// the args the error carries.
 #[test]
 fn every_diagnostic_has_a_message_using_exactly_its_args() {
     let (name, catalog) = EN_US;
@@ -28,8 +30,8 @@ fn every_diagnostic_has_a_message_using_exactly_its_args() {
     }
 }
 
-// Every code of the catalog has a sample, and a displayed error is its code
-// and args.
+/// Every code of the catalog has a sample, and a displayed error is its code
+/// and args.
 #[test]
 fn the_samples_hold_a_value_of_every_code_and_each_displays_as_its_code() {
     let samples = diagnostic_samples();

@@ -205,3 +205,41 @@ fn a_restart_policy_naming_an_interrupted_or_a_lost_turn_reads_back_unchanged() 
         vec![TurnFailureClass::Interrupted, TurnFailureClass::RunnerLost]
     );
 }
+
+/// A runner that reattaches says the last run-stream sequence it handled, and
+/// the daemon reads the same number back.
+#[test]
+fn a_hello_carries_the_sequence_the_runner_resumes_after() {
+    let hello = v1::Hello {
+        runner_id: "runner-1".to_string(),
+        session: "amber-swift-owl".to_string(),
+        resume_after: 17,
+        ..Default::default()
+    };
+    round_trips(hello.clone());
+    assert_eq!(
+        v1::Hello::decode(hello.encode_to_vec().as_slice())
+            .unwrap()
+            .resume_after,
+        17
+    );
+}
+
+/// A fed message carries the run-stream sequence of the queued turn it
+/// belongs to, so what the runner answers is keyed by the event it answers.
+#[test]
+fn a_feed_carries_the_sequence_of_the_turn_it_answers() {
+    let feed = v1::Feed {
+        message_id: "m-1".to_string(),
+        text: "hello".to_string(),
+        sequence: 23,
+        ..Default::default()
+    };
+    round_trips(feed.clone());
+    assert_eq!(
+        v1::Feed::decode(feed.encode_to_vec().as_slice())
+            .unwrap()
+            .sequence,
+        23
+    );
+}

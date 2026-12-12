@@ -9,9 +9,9 @@
 //! ends with the wake answered when its turn did start.
 
 use crate::{
-    live, DeliverMessages, DisarmWake, IssueWake, MessagesDelivered, RecordWatchClosed,
-    RecordWatchOpened, SessionEvent, SessionRejection, SessionState, WakeDisarmed, WakeIssued,
-    WakeRedeemed, WatchClosed, WatchOpened,
+    live, DeliverMessages, DisarmWake, IssueWake, MessagesDelivered, RecordTurnRefused,
+    RecordWatchClosed, RecordWatchOpened, SessionEvent, SessionRejection, SessionState,
+    TurnRefused, WakeDisarmed, WakeIssued, WakeRedeemed, WatchClosed, WatchOpened,
 };
 
 /// What a wake's issue records: refused on a closed session and while
@@ -79,6 +79,18 @@ pub(crate) fn delivered(
     Ok((messages, redeemed))
 }
 
+/// What a run's refusal of a message's turn records: the refusal, for a
+/// message still pending on a live session; nothing for any other (never
+/// sent, or delivered already), because the refusal then means nothing. The
+/// message stays pending either way: the refusal does not deliver it.
+pub(crate) fn turn_refused(held: &SessionState, fact: &RecordTurnRefused) -> Option<TurnRefused> {
+    (live(held).is_ok() && held.pending_messages.contains(&fact.message_id)).then(|| TurnRefused {
+        message_id: fact.message_id.clone(),
+        run: fact.run.clone(),
+        reason: fact.reason.clone(),
+    })
+}
+
 /// `event` folded into the session's wake.
 pub(crate) fn apply(state: &mut SessionState, event: &SessionEvent) {
     match event {
@@ -102,6 +114,9 @@ pub(crate) fn apply(state: &mut SessionState, event: &SessionEvent) {
         SessionEvent::MessageSent(sent) => {
             if !state.pending_messages.contains(&sent.message_id) {
                 state.pending_messages.push(sent.message_id.clone());
+            }
+            if !state.sent_messages.contains(&sent.message_id) {
+                state.sent_messages.push(sent.message_id.clone());
             }
         }
         SessionEvent::MessagesDelivered(delivered) => {

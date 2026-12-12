@@ -57,8 +57,11 @@ message CloseSession {
 }
 
 // Send the session a message (D11, D12, D28). The command id is derived from
-// `message_id`, so a redelivery is DUPLICATE. A wake to an open session with
-// no open incarnation also owes the next one, in the same decision (M2).
+// `message_id`, so a redelivery is DUPLICATE. A message id the session has
+// already recorded is ignored under any command id: it records nothing, so
+// the message is one message and queues one turn (an idempotent receiver). A
+// wake to an open session with no open incarnation also owes the next one,
+// in the same decision (M2).
 message SendMessage {
   option (io.angzarr.v1.command) = {
     component: "ctxloom.sessions.v1.SessionState"
@@ -294,6 +297,28 @@ message RecordWatchClosed {
 
   string watcher = 1;
   string cause = 2;
+}
+
+// A run refused the turn a message was queued as (the run has ended, or a
+// turn is in flight): the message-to-turn policy answers the refusal with
+// this fact on the session. The message was sent, so it stays pending (it
+// is not lost, and a later run or the next prompt hook delivers it); this
+// records that the run named did not take it. Recorded once per message and
+// run, and nothing for a message that is not pending. Keyed
+// `turn-refused:<session>:<message_id>:<run>`.
+message RecordTurnRefused {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.sessions.v1.SessionState"
+    emits: ["ctxloom.sessions.v1.TurnRefused"]
+  };
+
+  string message_id = 1;
+  // The run that refused the turn: its stream's root as text, as the run
+  // domain names a run (`fed:<run>:...`).
+  string run = 2;
+  // The name of the run's typed refusal, as the policy read it
+  // (`RunIsEnded`, `TurnInFlight`).
+  string reason = 3;
 }
 
 // endregion facts
@@ -569,6 +594,16 @@ message WatchClosed {
 
   string watcher = 1;
   string cause = 2;
+}
+
+// A run refused the turn a pending message was queued as. The message
+// stays pending; the fold records the refusal against it.
+message TurnRefused {
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+
+  string message_id = 1;
+  string run = 2;
+  string reason = 3;
 }
 
 // endregion events

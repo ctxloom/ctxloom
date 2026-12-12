@@ -3,15 +3,17 @@
 //!
 //! Its command is keyed by the kernel from this policy's `NAME` and the
 //! `MessageSent` it answers, so a resend of the event queues nothing more. A
-//! refusal (the run ended) is not translated: the refused command is
-//! dead-lettered, the message stays pending on the session, and the next
-//! prompt hook delivers it.
+//! refusal (the run ended, a turn is in flight) is translated into the
+//! session's `RecordTurnRefused`; the message stays pending on the session, and
+//! a later run or the next prompt hook delivers it.
 
 use angzarr_embedded::coded_diagnostic::Report;
-use angzarr_embedded::markup::{pack_message, Commands, Policy, PolicyContext, Refused};
+use angzarr_embedded::markup::{
+    no_refusal_handler, pack_message, Commands, Policy, PolicyContext, Refused,
+};
 use angzarr_embedded::{Any, Payload as _, Registry};
 use runs::{run_root, QueueTurn, Requester, RunAggregate, TurnDelivery};
-use sessions::{Delivery, Face, MessageSent, RecordWatchClosed, SessionAggregate, SessionEvent};
+use sessions::{Delivery, Face, MessageSent, RecordTurnRefused, SessionAggregate, SessionEvent};
 
 /// `MessageSent` on a session → `QueueTurn` on its run.
 pub(crate) struct MessageToTurn;
@@ -36,20 +38,36 @@ impl Policy for MessageToTurn {
             .map(|(incarnation, turn)| Commands::none().to(run_root(&session, incarnation), turn)))
     }
 
-    fn on_refused(&self, _refused: &Refused) -> Result<Any, Report> {
-        Ok(Self::refusal_answer())
+    fn on_refused(&self, refused: &Refused) -> Result<Any, Report> {
+        Self::refusal_answer(refused).ok_or_else(|| no_refusal_handler(refused))
     }
 }
 
 impl MessageToTurn {
-    /// A refused turn (the run ended) answers nothing. The kernel needs a
-    /// fact of the source to translate a refusal into, so this is one the
-    /// session records nothing for: a watch closed that no watcher holds open.
-    fn refusal_answer() -> Any {
-        pack_message(&RecordWatchClosed {
-            watcher: String::new(),
-            cause: "turn-refused".to_string(),
-        })
+    /// A refused turn answered as the session's `RecordTurnRefused`, naming
+    /// the message, the run that refused and its typed refusal. `None` for a
+    /// refusal of a command that is not a turn of one message.
+    fn refusal_answer(refused: &Refused) -> Option<Any> {
+        let turn = refused.command::<QueueTurn>()?;
+        let message_id = turn.message_ids.first()?.clone();
+        let run = refused
+            .delivery()
+            .cover
+            .as_ref()?
+            .root
+            .as_ref()?
+            .to_string();
+        let reason = refused
+            .refusal_object()?
+            .type_url
+            .rsplit('.')
+            .next()?
+            .to_string();
+        Some(pack_message(&RecordTurnRefused {
+            message_id,
+            run,
+            reason,
+        }))
     }
 }
 

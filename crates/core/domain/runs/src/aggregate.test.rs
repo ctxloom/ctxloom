@@ -1746,6 +1746,7 @@ fn full_run() -> RunState {
         face: Some(crate::Face::Terminal),
         owner: Some(requester()),
         harp: "amber-swift-owl".to_string(),
+        engine: "claude-code".to_string(),
         loadout: Some(crate::Loadout {
             trees: vec!["t".to_string()],
             bundles: vec!["b".to_string()],

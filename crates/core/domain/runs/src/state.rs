@@ -13,6 +13,8 @@ pub struct RunState {
     /// the turn-end events copy for the policy that tells the owner.
     pub owner: Option<crate::Requester>,
     pub harp: String,
+    /// The engine the run is for, as the enqueue recorded it.
+    pub engine: String,
     /// What the run's context was last assembled from, and the epoch of that
     /// recording: path → content id, re-recorded within the run when its
     /// context is replaced.
@@ -148,6 +150,7 @@ fn fold(
             state.face = enqueued.face;
             state.owner = enqueued.owner.clone();
             state.harp = enqueued.harp.clone();
+            state.engine = enqueued.engine.clone();
             state.grant = enqueued.grant.clone();
             state.distill = enqueued.spec.as_ref().and_then(|spec| spec.distill.clone());
             state.title = enqueued.spec.as_ref().and_then(|spec| spec.title.clone());

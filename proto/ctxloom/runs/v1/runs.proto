@@ -71,6 +71,8 @@ message RunState {
   uint32 loadout_epoch = 33;
   // Every tree any recorded loadout drew on, sorted (`RunEnded.viewed_trees`).
   repeated string viewed_trees = 34;
+  // The engine the run is for, as its `RunEnqueued` recorded it.
+  string engine = 35;
 }
 
 // An ask the run holds, as `RunState` holds it, keyed by the engine's request
@@ -973,6 +975,9 @@ message RunEnqueued {
   // The session's owner and harp (`EnqueueRun.owner`, `EnqueueRun.harp`).
   optional ctxloom.type.v1.SessionRef owner = 19;
   string harp = 20;
+  // The engine the run is for (`EnqueueRun.engine`): what a policy decides on
+  // whether a runner or the daemon's loop hosts it.
+  string engine = 21;
 }
 
 message RunCredentialIssued {
@@ -1203,6 +1208,8 @@ message TurnCompletedRecorded {
   string session = 8;
   optional ctxloom.type.v1.SessionRef owner = 9;
   string harp = 10;
+  // And the engine the run is for, as the enqueue recorded it.
+  string engine = 11;
 }
 
 message LoadoutRecorded {
@@ -1226,6 +1233,7 @@ message TurnFailedRecorded {
   string session = 5;
   optional ctxloom.type.v1.SessionRef owner = 6;
   string harp = 7;
+  string engine = 8;
 }
 
 message StopRequested {
@@ -1252,6 +1260,7 @@ message TurnInterrupted {
   string session = 6;
   optional ctxloom.type.v1.SessionRef owner = 7;
   string harp = 8;
+  string engine = 9;
 }
 
 message SummaryReportedRecorded {

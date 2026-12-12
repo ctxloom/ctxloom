@@ -136,6 +136,7 @@ fn enqueued() -> RunEvent {
         spec: None,
         harp: String::new(),
         owner: None,
+        engine: String::new(),
     })
 }
 
@@ -835,6 +836,7 @@ fn each_turn_a_child_ended_is_told_to_its_owner() {
             harp: String::new(),
             owner: None,
             session: String::new(),
+            engine: String::new(),
         }),
     ]);
     let steps = world.plan();
@@ -873,6 +875,7 @@ fn failed_run(class: TurnFailureClass) -> Vec<RunEvent> {
         harp: String::new(),
         owner: None,
         session: String::new(),
+        engine: String::new(),
     }));
     run
 }
@@ -891,6 +894,7 @@ fn cut_run(cause: &str, requester: Option<&str>) -> Vec<RunEvent> {
         harp: String::new(),
         owner: None,
         session: String::new(),
+        engine: String::new(),
     }));
     run
 }
@@ -1823,6 +1827,7 @@ fn a_turn_its_owner_interrupted_releases_the_report_at_its_end() {
         harp: String::new(),
         owner: None,
         session: String::new(),
+        engine: String::new(),
     });
     let mut world =
         World::with_child().hosting(vec![enqueued(), queued(&["m1"], TurnDelivery::Wake), cut]);
@@ -1853,6 +1858,7 @@ fn an_abnormal_end_still_delivers_the_held_reports() {
         harp: String::new(),
         owner: None,
         session: String::new(),
+        engine: String::new(),
     });
     let mut world = World::with_child().hosting(vec![
         enqueued(),

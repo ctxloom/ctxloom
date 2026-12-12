@@ -216,6 +216,7 @@ fn decide_enqueue(
         face: cmd.face,
         owner: cmd.owner,
         harp: cmd.harp,
+        engine: cmd.engine,
     })
 }
 
@@ -424,6 +425,7 @@ pub(crate) fn anchor_of(run: &RunState) -> crate::generated::RunState {
         face: run.face,
         owner: run.owner.clone(),
         harp: run.harp.clone(),
+        engine: run.engine.clone(),
         loadout: run.loadout.clone(),
         loadout_epoch: run.loadout_epoch,
         viewed_trees: run.viewed_trees.clone(),
@@ -481,6 +483,7 @@ pub(crate) fn state_of(anchor: crate::generated::RunState) -> RunState {
         face: anchor.face,
         owner: anchor.owner,
         harp: anchor.harp,
+        engine: anchor.engine,
         loadout: anchor.loadout,
         loadout_epoch: anchor.loadout_epoch,
         viewed_trees: anchor.viewed_trees,
@@ -850,6 +853,7 @@ impl RunAggregate {
             session: self.run.session.clone(),
             owner: self.run.owner.clone(),
             harp: self.run.harp.clone(),
+            engine: self.run.engine.clone(),
             ..Default::default()
         };
         Ok(FactEmit::of(
@@ -869,6 +873,7 @@ impl RunAggregate {
             session: self.run.session.clone(),
             owner: self.run.owner.clone(),
             harp: self.run.harp.clone(),
+            engine: self.run.engine.clone(),
         }))
     }
 
@@ -902,6 +907,7 @@ impl RunAggregate {
                 session: self.run.session.clone(),
                 owner: self.run.owner.clone(),
                 harp: self.run.harp.clone(),
+                engine: self.run.engine.clone(),
             })),
             None => recorded(Some(TurnFailedRecorded {
                 turn,
@@ -915,6 +921,7 @@ impl RunAggregate {
                 session: self.run.session.clone(),
                 owner: self.run.owner.clone(),
                 harp: self.run.harp.clone(),
+                engine: self.run.engine.clone(),
             })),
         }
     }
@@ -1092,6 +1099,7 @@ impl RunAggregate {
                 session: self.run.session.clone(),
                 owner: self.run.owner.clone(),
                 harp: self.run.harp.clone(),
+                engine: self.run.engine.clone(),
             })
         });
         Ok(FactEmit::of(

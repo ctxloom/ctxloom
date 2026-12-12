@@ -579,26 +579,61 @@ impl Fixture {
         self.world.handle(book).await.unwrap();
     }
 
-    /// The session `harp` records a loadout naming `agent`.
+    /// The session `harp`'s run records a loadout naming `agent`.
     pub(crate) async fn loadout(&self, harp: &str, agent: &str) {
-        let name =
-            sessions::SessionName::parse(&format!("projects/calm-quiet-heron/sessions/{harp}"))
-                .unwrap();
-        let cover = Cover {
-            domain: sessions::SESSION_DOMAIN.to_string(),
-            root: Some(name.root()),
-            edition: None,
-        };
-        let loadout = sessions::RecordLoadout {
-            loadout: sessions::Loadout {
+        self.loaded(
+            harp,
+            runs::Loadout {
                 agent: agent.to_string(),
                 ..Default::default()
             },
+        )
+        .await;
+    }
+
+    /// The session `harp`'s first run, enqueued when it was not, records
+    /// `loadout`.
+    pub(crate) async fn loaded(&self, harp: &str, loadout: runs::Loadout) {
+        let name =
+            sessions::SessionName::parse(&format!("projects/calm-quiet-heron/sessions/{harp}"))
+                .unwrap();
+        use angzarr_embedded::CommandBookExt as _;
+        let session = name.uid();
+        let enqueue = runs::EnqueueRun {
+            face: None,
+            session: session.clone(),
             incarnation: 1,
-            covered: Vec::new(),
+            mode: runs::RunMode::Structured,
+            prompt_given: true,
+            engine: "claude-code".to_string(),
+            drivable_engines: vec!["claude-code".to_string()],
+            credential: runs::CredentialEvidence::default(),
+            fatal_findings: 0,
+            fatal: Vec::new(),
+            untrusted_settings: Vec::new(),
+            grant: None,
+            spec: None,
+            session_runtime: String::new(),
+            owner: None,
+            harp: String::new(),
         };
-        let book = sessions::fact_book(cover, &loadout, &sessions::loadout_key(&name.uid(), 1));
-        self.world.handle(book).await.unwrap();
+        let run_cover = Cover {
+            domain: runs::RUN_DOMAIN.to_string(),
+            root: Some(runs::run_root(&session, 1)),
+            edition: None,
+        };
+        // A second loadout of the session finds the run enqueued already.
+        let _ = self
+            .world
+            .handle(angzarr_embedded::v1::CommandBook::command_of(
+                run_cover,
+                &runs::RunCommand::from(enqueue),
+            ))
+            .await;
+        self.world
+            .handle(runs::loadout_book(&session, 1, 0, loadout))
+            .await
+            .unwrap();
     }
 
     /// The session `harp` is closed: a line of its timeline.

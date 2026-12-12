@@ -180,22 +180,57 @@ impl Handed {
             self.owed.iter().flat_map(|owed| &owed.bundles).collect();
         named.into_iter().cloned().collect()
     }
+}
 
-    /// `files` given: each owed file whose id is the one given is no longer
-    /// owed, and a change with no file left is gone. A file owed at another
-    /// id (it changed again) stays.
-    fn cover(&mut self, files: &[sessions::LoadedFile]) {
-        for owed in &mut self.owed {
-            owed.changed.retain(|file| {
-                !files.iter().any(|given| {
-                    given.tree == file.tree
-                        && given.path == file.path
-                        && given.content_id == file.content_id
-                })
-            });
-        }
-        self.owed.retain(|owed| !owed.changed.is_empty());
+/// What a session was told is owed it, and what it has been delivered since:
+/// the raw record, from which [`Handed`] is derived against the loadout.
+#[derive(Clone, Debug, Default)]
+struct Owing {
+    told: Vec<OwedChange>,
+    delivered: Vec<sessions::LoadedFile>,
+}
+
+impl Owing {
+    /// A delivery of `files`: each told file at the id given is no longer
+    /// owed, and a change with no file left is gone.
+    fn deliver(&mut self, files: &[sessions::LoadedFile]) {
+        self.delivered.extend(files.iter().cloned());
+        let delivered = &self.delivered;
+        self.told.iter_mut().for_each(|told| {
+            told.changed.retain(|file| !holds(delivered, file));
+        });
+        self.told.retain(|told| !told.changed.is_empty());
     }
+
+    /// What is owed against `loadout`: the told changes, less each file the
+    /// loadout holds at the id it was told at (a re-recorded loadout is a
+    /// fresh assembly of them).
+    fn owed(&self, loadout: &sessions::Loadout) -> Handed {
+        let owed = self
+            .told
+            .iter()
+            .filter_map(|told| {
+                let changed: Vec<sessions::LoadedFile> = told
+                    .changed
+                    .iter()
+                    .filter(|file| !holds(&loadout.files, file))
+                    .cloned()
+                    .collect();
+                (!changed.is_empty()).then(|| OwedChange {
+                    changed,
+                    ..told.clone()
+                })
+            })
+            .collect();
+        Handed { owed }
+    }
+}
+
+/// Whether `held` has `file` at its id.
+fn holds(held: &[sessions::LoadedFile], file: &sessions::LoadedFile) -> bool {
+    held.iter().any(|given| {
+        given.tree == file.tree && given.path == file.path && given.content_id == file.content_id
+    })
 }
 
 /// The run's loadout as the sessions domain's copy of the shared type, which
@@ -269,7 +304,11 @@ pub struct SessionIndex {
     projects: BTreeMap<Vec<u8>, ProjectRow>,
     /// Each session's last recorded loadout (step 10c U13), by root, and
     /// what its context covers and is owed.
-    loadouts: BTreeMap<Vec<u8>, (sessions::Loadout, Handed)>,
+    loadouts: BTreeMap<Vec<u8>, sessions::Loadout>,
+    /// What each session was told is owed it and what has been delivered it,
+    /// by root: kept apart from the loadout, which is another stream's, so
+    /// what is owed is the same whichever stream a catch-up folds first.
+    owing: BTreeMap<Vec<u8>, Owing>,
     /// Every session's row, rebuilt for the sessions a fold touched.
     rows: SessionRows,
     /// Moved each time a fold changes a row ([`Model::revision`]).
@@ -410,6 +449,7 @@ impl SessionIndex {
             if tombstone::is(page) {
                 self.transcripts.remove(&root);
                 self.loadouts.remove(&root);
+                self.owing.remove(&root);
                 session = SessionAggregate::default();
                 closed = true;
                 continue;
@@ -452,13 +492,18 @@ impl SessionIndex {
     fn handed(&mut self, root: &[u8], event: &SessionEvent) {
         match event {
             SessionEvent::ContentOwed(owed) => {
-                let Some((_, handed)) = self.loadouts.get_mut(root) else {
-                    return;
-                };
                 let mut changed = owed.changed.clone();
                 changed.sort_by(|a, b| a.path.cmp(&b.path));
-                let known = handed
-                    .owed
+                let owing = self.owing.entry(root.to_vec()).or_default();
+                if owing.delivered.iter().any(|file| holds(&changed, file)) {
+                    // Files this session was delivered at these ids are given.
+                    changed.retain(|file| !holds(&owing.delivered, file));
+                }
+                if changed.is_empty() {
+                    return;
+                }
+                let known = owing
+                    .told
                     .iter_mut()
                     .find(|o| o.tree == owed.tree && o.changed == changed);
                 match known {
@@ -468,7 +513,7 @@ impl SessionIndex {
                         bundles.extend(owed.bundles.iter().cloned());
                         known.bundles = bundles.into_iter().collect();
                     }
-                    None => handed.owed.push(OwedChange {
+                    None => owing.told.push(OwedChange {
                         tree: owed.tree.clone(),
                         bundles: owed.bundles.clone(),
                         changed,
@@ -476,19 +521,25 @@ impl SessionIndex {
                 }
             }
             SessionEvent::ContextRedelivered(redelivered) => {
-                if let Some((_, handed)) = self.loadouts.get_mut(root) {
-                    handed.cover(&redelivered.files);
-                }
+                self.owing
+                    .entry(root.to_vec())
+                    .or_default()
+                    .deliver(&redelivered.files);
             }
             _ => {}
         }
     }
 
     /// Fold `book`, one run stream's events: the loadout a run records is the
-    /// session's (`loadouts`), which a re-record replaces, giving the files
-    /// it now holds; the session's owed changes are the ones it has not.
+    /// session's (`loadouts`), which a re-record replaces; what the session
+    /// is owed is read against it ([`Owing::owed`]), so which stream a
+    /// catch-up folds first is of no matter. A tombstone is the run's purge,
+    /// which a session's own destroy accompanies.
     pub fn project_run(&mut self, book: &EventBook) -> Result<(), PayloadError> {
         for page in &book.pages {
+            if tombstone::is(page) {
+                continue;
+            }
             let Some(event_page::Body::Event(event)) = &page.body else {
                 continue;
             };
@@ -499,15 +550,8 @@ impl SessionIndex {
                 continue;
             };
             let root = session.as_bytes().to_vec();
-            let handed = self
-                .loadouts
-                .remove(&root)
-                .map(|(_, handed)| handed)
-                .unwrap_or_default();
-            let mut handed = handed;
-            let loadout = session_loadout(&recorded.loadout);
-            handed.cover(&loadout.files);
-            self.loadouts.insert(root.clone(), (loadout, handed));
+            self.loadouts
+                .insert(root.clone(), session_loadout(&recorded.loadout));
             self.refresh_session(&uuid_text(&root));
         }
         Ok(())
@@ -544,8 +588,12 @@ impl SessionIndex {
         SessionRecord {
             last_captured: self.transcripts.get(root).and_then(|t| t.last),
             name: self.name_of(&record),
-            loadout: self.loadouts.get(root).map(|(loadout, _)| loadout.clone()),
-            context: self.loadouts.get(root).map(|(_, handed)| handed.clone()),
+            loadout: self.loadouts.get(root).cloned(),
+            context: self.loadouts.get(root).map(|loadout| {
+                self.owing
+                    .get(root)
+                    .map_or_else(Handed::default, |owing| owing.owed(loadout))
+            }),
             ..record
         }
     }

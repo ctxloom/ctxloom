@@ -148,25 +148,12 @@ async fn record_run_of(
         ))
         .await
         .unwrap();
-    let loadout = sessions::RecordLoadout {
-        loadout: sessions::Loadout {
-            agent: agent.to_string(),
-            ..Default::default()
-        },
-        incarnation: 1,
-        covered: Vec::new(),
-    };
-    let session_cover = Cover {
-        domain: sessions::SESSION_DOMAIN.to_string(),
-        root: Some(root),
-        edition: None,
+    let loadout = runs::Loadout {
+        agent: agent.to_string(),
+        ..Default::default()
     };
     f.world
-        .handle(sessions::fact_book(
-            session_cover,
-            &loadout,
-            &sessions::loadout_key(&session, 1),
-        ))
+        .handle(runs::loadout_book(&session, 1, 0, loadout))
         .await
         .unwrap();
 }

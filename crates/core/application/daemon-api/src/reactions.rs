@@ -10,11 +10,11 @@
 //! A live session whose loadout a change touched is handed its context
 //! re-assembled at its next event (G6/G7, owner): its hook asks
 //! ([`Api::redeliver_context`], `RedeliverContext`), the daemon judges
-//! what it is owed (`daemon_application::reactions::owed`, pure, on the
-//! record alone), re-assembles it as `context assemble` would for its
-//! loadout, frames it (`run_launcher::redelivered_context`), records it in
-//! the session's record by size and SHA-256 (`RecordContextRedelivered`,
-//! keyed by the change's cause, so a second hook of one change is handed
+//! what it is owed (the session's own `ContentOwed` events, folded by its
+//! index), re-assembles it as `context assemble` would for its loadout,
+//! frames it (`run_launcher::redelivered_context`), records it in the
+//! session's record by size and SHA-256 (`RecordContextRedelivered`, keyed
+//! by the content ids it covers, so a second hook of one change is handed
 //! nothing), and only then hands it to the session's engine
 //! (`agent_feed_port::AgentFeed::hand_context`, the one polymorphic interface,
 //! which takes the record's answer as its token). An engine that
@@ -167,12 +167,12 @@ impl<E: Edge + 'static> Api<E> {
     }
 
     /// `RedeliverContext`: what the live session `request.name` names is
-    /// owed, COLLECTED at its engine's hook `request.carried_by` (step 10c
-    /// U13 rework): its trees observed first (a hook event is a need), the
-    /// loop's next round awaited (whose OwedContexts handler records what
-    /// the observation owes), then every change its index holds owed, in
-    /// one re-assembly, handed and recorded as covering the positions read
-    /// before it was assembled, so a change recorded meanwhile stays owed.
+    /// owed, COLLECTED at its engine's hook `request.carried_by`: its trees
+    /// observed first (a hook event is a need; the policies announce what the
+    /// observation changed to the viewing sessions, which record what it
+    /// owes them), then every change its index holds owed, in one
+    /// re-assembly, handed and recorded as covering the files and ids read
+    /// before it was assembled, so a file changed meanwhile stays owed.
     /// Nothing when it is owed nothing, has no loadout recorded, or its
     /// engine cannot carry it at this hook (it stays owed). A session the
     /// daemon does not know is refused `SessionNotFound`.
@@ -322,7 +322,7 @@ impl<E: Edge + 'static> Api<E> {
         else {
             return Ok(None);
         };
-        let covered = handed.owed_positions();
+        let delivered = handed.owed_files();
         let changed = handed.owed_bundles();
         let context = reassemble().await?;
         let whole = run_launcher::redelivered_context(&changed, &context);
@@ -342,11 +342,11 @@ impl<E: Edge + 'static> Api<E> {
         }
         let fact = sessions::RecordContextRedelivered {
             bundles: changed.clone(),
-            cause: sessions::positions_text(&covered),
+            cause: sessions::files_text(&delivered),
             size: u64::try_from(framed.len()).unwrap_or(u64::MAX),
             sha256: hex::encode(Sha256::digest(framed.as_bytes())),
             carried_by: carried_by.to_string(),
-            covered,
+            files: delivered,
         };
         // Record, then hand: only a first recording of the delivery is the
         // right to feed it. Another hook of the same batch handed it first
@@ -357,6 +357,11 @@ impl<E: Edge + 'static> Api<E> {
         let Some(text) = feed.hand_context(recorded, carried_by, &framed) else {
             return Ok(None);
         };
+        // The context now holds what was delivered: the run's loadout is
+        // recorded again with those ids, so a later change is judged against
+        // them. Recorded after the hand-over; one that fails leaves the
+        // loadout older than the context, which can only over-owe.
+        self.rerecord_loadout(record, &fact.files).await;
         Ok(Some((text, changed)))
     }
 
@@ -422,7 +427,58 @@ impl<E: Edge + 'static> Api<E> {
         Ok(assembled.context)
     }
 
-    /// `fact` recorded on `record`'s session, keyed by the positions it
+    /// The loadout of `record`'s run recorded again at the session's context
+    /// epoch with `delivered`'s ids (a file delivered gone, with no id, leaves
+    /// it): what its context holds now.
+    pub(crate) async fn rerecord_loadout(
+        &self,
+        record: &SessionRecord,
+        delivered: &[sessions::LoadedFile],
+    ) {
+        let Some(held) = record.loadout.as_ref() else {
+            return;
+        };
+        let mut files: std::collections::BTreeMap<(String, String), String> = held
+            .files
+            .iter()
+            .map(|file| {
+                (
+                    (file.tree.clone(), file.path.clone()),
+                    file.content_id.clone(),
+                )
+            })
+            .collect();
+        for file in delivered {
+            let key = (file.tree.clone(), file.path.clone());
+            match file.content_id.is_empty() {
+                true => files.remove(&key),
+                false => files.insert(key, file.content_id.clone()),
+            };
+        }
+        let loadout = runs::Loadout {
+            trees: held.trees.clone(),
+            bundles: held.bundles.clone(),
+            files: files
+                .into_iter()
+                .map(|((tree, path), content_id)| runs::LoadedFile {
+                    tree,
+                    path,
+                    content_id,
+                })
+                .collect(),
+            agent: held.agent.clone(),
+            profiles: held.profiles.clone(),
+        };
+        let book = runs::loadout_book(
+            &record.id,
+            record.incarnation,
+            record.context_epoch,
+            loadout,
+        );
+        let _ = self.parts.edge.handle(book).await;
+    }
+
+    /// `fact` recorded on `record`'s session, keyed by the content ids it
     /// covers: the right to hand it when this was its first delivery (a
     /// batch handed again is a DUPLICATE: none).
     async fn redelivered(
@@ -438,7 +494,7 @@ impl<E: Edge + 'static> Api<E> {
             root: Some(Uuid::from_bytes(*root.as_bytes())),
             edition: None,
         };
-        let key = sessions::redelivery_key(&record.id, &sessions::positions_text(&fact.covered));
+        let key = sessions::content_redelivery_key(&record.id, &fact.files);
         let answered = self
             .parts
             .edge

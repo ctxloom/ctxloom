@@ -242,7 +242,12 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Holding<'a, H, C> {
         let text = uuid::Uuid::from_slice(&session.value)
             .map(|id| id.to_string())
             .unwrap_or_default();
-        let run = runs::run_root(&text, incarnation);
+        // No incarnation told (0): the fact is addressed to the session, which
+        // the daemon places on the session's run.
+        let run = match incarnation {
+            0 => session.clone(),
+            incarnation => runs::run_root(&text, incarnation),
+        };
         let observed: Vec<Item> = observe(event)
             .iter()
             .map(|observation| Item {
@@ -837,7 +842,10 @@ impl Pending {
                 let text = uuid::Uuid::from_slice(&session.value)
                     .map(|id| id.to_string())
                     .unwrap_or_default();
-                let run = runs::run_root(&text, gap.incarnation);
+                let run = match gap.incarnation {
+                    0 => session.clone(),
+                    incarnation => runs::run_root(&text, incarnation),
+                };
                 Pending {
                     stamp: gap.stamp.clone(),
                     external_id: observation.external_id(session),

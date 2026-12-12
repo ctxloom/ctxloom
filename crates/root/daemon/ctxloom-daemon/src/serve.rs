@@ -1002,11 +1002,7 @@ async fn start(
     // The user bearer (T12): minted at each start, advertised in the
     // discovery file alone.
     let bearer = OsTokenSource.mint();
-    let kept_identity = daemon_identity(fs.as_ref(), home)?;
-    if let Some(why) = &kept_identity.reminted {
-        said(say, why);
-    }
-    let identity = kept_identity.identity;
+    let identity = said_identity(fs.as_ref(), home, say)?;
     // The sessions their ctxloom MCP server watches (the terminal wake):
     // the API's `WatchSession` watches, the loop publishes each round.
     let watches = daemon_application::WatchPace::new(daemon_application::KEEPALIVE);
@@ -1032,12 +1028,7 @@ async fn start(
     .hosting_one_shots(Arc::clone(one_shots))
     // A live session's re-assembled context is handed through its
     // engine (step 10c U13).
-    .delivering(Arc::new(EngineDeliveries(
-        engines
-            .iter()
-            .map(|hosted| Arc::clone(&hosted.engine))
-            .collect(),
-    )))
+    .delivering(Arc::new(EngineDeliveries::of(&engines)))
     .watching(watches)
     .holding(holders.clone())
     .renewing(Arc::clone(&liveness))
@@ -1210,6 +1201,18 @@ fn start_flush(
 /// The daemon's engines, as a live session's re-assembled context is
 /// handed through them (step 10c U13), by name.
 struct EngineDeliveries(Vec<Arc<dyn run_ports::Engine>>);
+
+impl EngineDeliveries {
+    /// Deliveries through each hosted engine.
+    fn of(engines: &[daemon_application::HostedEngine]) -> EngineDeliveries {
+        EngineDeliveries(
+            engines
+                .iter()
+                .map(|hosted| Arc::clone(&hosted.engine))
+                .collect(),
+        )
+    }
+}
 
 impl daemon_api::Deliveries for EngineDeliveries {
     fn engine(&self, name: &str) -> Option<Arc<dyn run_ports::Engine>> {
@@ -2803,6 +2806,15 @@ impl daemon_api::Hosting for Shared {
 
 /// The daemon's listener identity for the loopback addresses its clients
 /// dial: the one kept in the data directory, minted when none is kept.
+/// The daemon's kept identity, a re-mint said in its log.
+fn said_identity(fs: &dyn Fs, home: &Path, say: &Say) -> Result<local_record::TlsIdentity, String> {
+    let kept = daemon_identity(fs, home)?;
+    if let Some(why) = &kept.reminted {
+        said(say, why);
+    }
+    Ok(kept.identity)
+}
+
 fn daemon_identity(fs: &dyn Fs, home: &Path) -> Result<super::key_files::KeptIdentity, String> {
     let names = local_tls::CertNames::dialing(IpAddr::V4(Ipv4Addr::LOCALHOST))
         .with_ip(IpAddr::V6(Ipv6Addr::LOCALHOST));

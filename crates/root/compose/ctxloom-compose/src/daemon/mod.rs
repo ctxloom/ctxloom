@@ -1127,7 +1127,7 @@ pub fn profile_loadout(
     wiring: &Wiring,
     stamp: &str,
     profile: &str,
-) -> Result<sessions::SessionLoadout, Failure> {
+) -> Result<runs::Loadout, Failure> {
     use daemon_api_client::LibraryReads;
     let client = library_client(wiring, stamp)?;
     let profiles = vec![profile.to_string()];

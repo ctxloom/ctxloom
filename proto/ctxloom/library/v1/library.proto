@@ -593,6 +593,10 @@ message StepApplied {
   // `RecordStepDone.observed`, what the step left: every file under the
   // step's path, its oid empty when the step deleted or moved it away.
   repeated DirtyPath observed = 3;
+  // The tree it was applied to (`projects/{p}/checkouts/{c}/library` or
+  // `users/me/library`): its stream's root does not say it back, and a
+  // policy announcing the change needs it. Additive.
+  string name = 4;
 }
 
 message ChangeFailed {

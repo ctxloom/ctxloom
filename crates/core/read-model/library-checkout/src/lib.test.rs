@@ -141,6 +141,7 @@ fn a_step_applied_moves_its_paths_etags_as_the_aggregates_fold_does() {
                         path: FILE.to_string(),
                         oid: "n".to_string(),
                     }],
+                    ..Default::default()
                 }),
             ],
         ))
@@ -259,6 +260,7 @@ fn applied(request: &str, step: u32) -> LibraryEvent {
         request_id: request.to_string(),
         step,
         observed: Vec::new(),
+        ..Default::default()
     })
 }
 
@@ -369,6 +371,7 @@ fn each_recorded_change_is_read_from_a_cursor_once_in_order() {
                 oid: "c".to_string(),
             },
         ],
+        ..Default::default()
     });
     model
         .project(&on(LIBRARY_DOMAIN, 2, vec![applied]))

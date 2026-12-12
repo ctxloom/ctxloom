@@ -159,7 +159,7 @@ struct Planned {
     agent: String,
     /// What its plan draws on (step 10c U13): recorded on its session once
     /// its run is enqueued.
-    loadout: sessions::SessionLoadout,
+    loadout: runs::Loadout,
 }
 
 impl std::ops::Deref for Planned {
@@ -332,7 +332,6 @@ pub struct Daemon<E: Edge> {
     checkouts: CatchUp<library_checkout::LibraryCheckouts>,
     /// What each live session is owed (step 10c U13 rework), its
     /// positions in the store; none until [`Daemon::owing`].
-    owed: Option<CatchUp<crate::owed::OwedContexts<E>>>,
     pub(crate) launches: CatchUp<PendingLaunches>,
     pub(crate) hosted: BTreeMap<String, Hosted>,
     pub(crate) done: BTreeSet<String>,
@@ -517,7 +516,6 @@ impl<E: Edge + 'static> Daemon<E> {
             approvals: pending_approvals::caught_up(folds.approvals),
             timelines: session_timeline::caught_up(folds.timelines),
             checkouts: library_checkout::caught_up(folds.checkouts),
-            owed: None,
             launches: pending_launches::caught_up(folds.launches),
             hosted: BTreeMap::new(),
             done: BTreeSet::new(),
@@ -770,15 +768,6 @@ impl<E: Edge + 'static> Daemon<E> {
     /// the ONE named exception to "the daemon never reads a hold").
     pub fn flushing_at_start(mut self, holds: Arc<dyn crate::StartHolds>) -> Daemon<E> {
         self.start_holds = Some(holds);
-        self
-    }
-
-    /// The daemon, recording what each live session is owed as each round
-    /// catches up (step 10c U13 rework), each session's trees told by
-    /// `trees`.
-    pub fn owing(mut self, trees: Arc<dyn crate::owed::SessionTrees>) -> Daemon<E> {
-        let owed = crate::owed::OwedContexts::new(Arc::clone(&self.edge), trees);
-        self.owed = Some(crate::owed::caught_up(owed));
         self
     }
 
@@ -1442,18 +1431,6 @@ impl<E: Edge + 'static> Daemon<E> {
         let pending = self.pending.step_if_changed(store, catalog).await;
         busy |= self.follow_up_lapsed().await;
         self.step_the_other_models(store, catalog).await;
-        // Once the index and the checkouts are caught up: what each live
-        // session is owed, recorded on it, and the index caught up with it.
-        if let Some(owed) = self.owed.as_mut() {
-            if let Ok(Some(caught)) = owed.step_if_changed(store, catalog).await {
-                for (cover, failure) in caught.failures() {
-                    if self.complained.insert(format!("owed:{}", cover.domain)) {
-                        (self.say)(&format!("an owed context not recorded: {failure:?}"));
-                    }
-                }
-            }
-            let _ = self.index.step_if_changed(store, catalog).await;
-        }
         if any_handed(handed(&board), handed(&pending)) {
             self.refused.clear();
         }
@@ -1848,9 +1825,10 @@ impl<E: Edge + 'static> Daemon<E> {
         // The child's project's trust, as the daemon's index has it now
         // (step 8 U2): its own settings apply only once the user trusts it.
         let trusted = self.trusts.projector().index().trusts(project_id);
-        // Where its project's trees are, read BEFORE it is planned (step 10c
-        // U13 rework): a change recorded past them is owed to it.
-        let covered = self.positions_of(project_id);
+        // What its project's trees hold, read BEFORE it is planned: a file
+        // changed while its context is assembled is past the id its loadout
+        // holds, and is owed to it.
+        let seen = self.snapshot_of(project_id);
         let child = match self.plan_child(&hosted_engine, &handed, project_dir, &env, trusted) {
             Ok(child) => child,
             Err(code) => {
@@ -1913,7 +1891,8 @@ impl<E: Edge + 'static> Daemon<E> {
                 // The daemon holds the run: its lease, renewed each round
                 // (P5), says so to every other process and to the scheduler.
                 self.take_lease(&run).await;
-                self.record_loadout(&at, &child.loadout, covered).await
+                self.record_loadout(&at, seen.loaded(child.loadout.clone()))
+                    .await
             }
             // Judged as any child is (rulings 53, 73e): refused for good.
             Err(EnqueueError::Refused(rejection)) => {
@@ -2194,51 +2173,27 @@ impl<E: Edge + 'static> Daemon<E> {
         );
     }
 
-    /// The loadout of the incarnation `at` planned on, recorded on its
-    /// session (step 10c U13; keyed by the session and the incarnation, so
-    /// a retried start records it once). One not recorded is said: the
-    /// child runs, and a change is told it at no hook.
-    async fn record_loadout(
-        &mut self,
-        at: &RunAt,
-        loadout: &sessions::SessionLoadout,
-        covered: Vec<sessions::TreePosition>,
-    ) {
-        let Ok(root) = uuid::Uuid::parse_str(&at.session) else {
-            return;
-        };
-        let cover = Cover {
-            domain: sessions::SESSION_DOMAIN.to_string(),
-            root: Some(Uuid::from_bytes(*root.as_bytes())),
-            edition: None,
-        };
-        let fact = sessions::RecordLoadout {
-            loadout: loadout.clone(),
-            incarnation: at.incarnation,
-            covered,
-        };
-        let key = sessions::loadout_key(&at.session, at.incarnation);
-        if let Err(failure) = self
-            .edge
-            .handle(sessions::fact_book(cover, &fact, &key))
-            .await
-        {
+    /// The loadout of the incarnation `at` planned on, recorded on its run
+    /// (keyed by the run, the epoch and the ids, so a retried start records
+    /// it once). One not recorded is said: the child runs, and a change is
+    /// told it at no hook.
+    async fn record_loadout(&mut self, at: &RunAt, loadout: runs::Loadout) {
+        let book = runs::loadout_book(&at.session, at.incarnation, 0, loadout);
+        if let Err(failure) = self.edge.handle(book).await {
             (self.say)(&format!("its loadout was not recorded: {failure:?}"));
         }
     }
 
-    /// Where each library tree of the project `project_id` (each checkout's)
-    /// and the home's are, as the checkouts projection holds them now:
-    /// every tree's latest sequence that changed a path (step 10c U13
-    /// rework), sorted by tree.
-    fn positions_of(&self, project_id: &str) -> Vec<sessions::TreePosition> {
+    /// What each library tree of the project `project_id` (each checkout's)
+    /// and the home's hold, as the checkouts projection holds them now.
+    fn snapshot_of(&self, project_id: &str) -> crate::loaded::Snapshot {
         let prefix = self
             .index
             .projector()
             .index()
             .project_harp(project_id)
             .map(|harp| format!("projects/{harp}/checkouts/"));
-        crate::positions::positions(&self.checkouts.projector().checkouts(), |tree| {
+        crate::loaded::Snapshot::of(&self.checkouts.projector().checkouts(), |tree| {
             tree == library_tree::HOME_TREE
                 || prefix
                     .as_ref()

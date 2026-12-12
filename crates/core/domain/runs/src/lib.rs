@@ -92,6 +92,40 @@ pub fn turn_fed_key(run: &str, turn: u64, message_ids: &[String]) -> String {
     format!("fed:{run}:{turn}:{first}:{}", message_ids.len())
 }
 
+/// The external id of the fact that `run` (its root as text) holds `loadout`
+/// at `epoch`: `loadout:<run>:<epoch>:<H(files)>`, H the UUIDv5 of the sorted
+/// `<tree>:<path>@<content id>` text. A resend of one recording is a
+/// DUPLICATE, while a re-record at the same epoch over other ids (a
+/// redelivery) is another.
+pub fn loadout_key(run: &str, epoch: u32, loadout: &Loadout) -> String {
+    let mut named: Vec<String> = loadout
+        .files
+        .iter()
+        .map(|file| format!("{}:{}@{}", file.tree, file.path, file.content_id))
+        .collect();
+    named.sort();
+    let hashed = uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_URL, named.join(",").as_bytes());
+    format!("loadout:{run}:{epoch}:{hashed}")
+}
+
+/// The book that records `loadout` on the run of `session`'s `incarnation` at
+/// `epoch`, keyed ([`loadout_key`]).
+pub fn loadout_book(
+    session: &str,
+    incarnation: u32,
+    epoch: u32,
+    loadout: Loadout,
+) -> angzarr_embedded::v1::CommandBook {
+    let root = run_root(session, incarnation);
+    let key = loadout_key(&root.to_string(), epoch, &loadout);
+    let cover = angzarr_embedded::v1::Cover {
+        domain: RUN_DOMAIN.to_string(),
+        root: Some(root),
+        edition: None,
+    };
+    fact_book(cover, &RecordLoadout { epoch, loadout }, &key)
+}
+
 #[cfg(test)]
 #[path = "lib.test.rs"]
 mod tests;

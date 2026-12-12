@@ -32,7 +32,29 @@ fn normalized(mut viewer: Viewer) -> Viewer {
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
+    viewer.bundles = viewer
+        .bundles
+        .into_iter()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    viewer.files.sort_by(|a, b| a.path.cmp(&b.path));
+    viewer.files.dedup();
     viewer
+}
+
+/// Whether a change of `touched` paths reaches `viewer`: a path it loaded, or,
+/// when its loadout names bundles, any path in one of them (a file new to a
+/// bundle it draws on is the context's too).
+fn views(viewer: &Viewer, touched: &BTreeSet<&str>) -> bool {
+    viewer
+        .paths
+        .iter()
+        .any(|path| touched.contains(path.as_str()))
+        || (!viewer.bundles.is_empty()
+            && touched
+                .iter()
+                .any(|path| !sessions::touched(&viewer.bundles, &[(*path).to_string()]).is_empty()))
 }
 
 fn key_of(viewer: &Viewer) -> (String, String) {
@@ -54,16 +76,7 @@ impl Snapshots for TreeViewersAggregate {
     fn snapshot(&self) -> Option<Self::Anchor> {
         Some(TreeViewersState {
             tree: self.viewers.tree.clone(),
-            viewers: self
-                .viewers
-                .viewers
-                .iter()
-                .map(|((session, run), paths)| Viewer {
-                    session: session.clone(),
-                    run: run.clone(),
-                    paths: paths.clone(),
-                })
-                .collect(),
+            viewers: self.viewers.viewers.values().cloned().collect(),
             closed: self.viewers.closed.iter().map(key_message).collect(),
         })
     }
@@ -74,7 +87,7 @@ impl Snapshots for TreeViewersAggregate {
             viewers: anchor
                 .viewers
                 .into_iter()
-                .map(|viewer| ((viewer.session, viewer.run), viewer.paths))
+                .map(|viewer| ((viewer.session.clone(), viewer.run.clone()), viewer))
                 .collect(),
             closed: anchor
                 .closed
@@ -99,7 +112,7 @@ impl TreeViewersAggregate {
         let _ = ctx;
         let viewer = normalized(cmd.viewer);
         let key = key_of(&viewer);
-        let unchanged = self.viewers.viewers.get(&key) == Some(&viewer.paths);
+        let unchanged = self.viewers.viewers.get(&key) == Some(&viewer);
         if unchanged || self.viewers.closed.contains(&key) {
             return Ok(None);
         }
@@ -141,13 +154,9 @@ impl TreeViewersAggregate {
         let viewers: Vec<Viewer> = self
             .viewers
             .viewers
-            .iter()
-            .filter(|(_, paths)| paths.iter().any(|p| touched.contains(p.as_str())))
-            .map(|((session, run), paths)| Viewer {
-                session: session.clone(),
-                run: run.clone(),
-                paths: paths.clone(),
-            })
+            .values()
+            .filter(|viewer| views(viewer, &touched))
+            .cloned()
             .collect();
         if viewers.is_empty() {
             return Ok(None);
@@ -166,7 +175,7 @@ impl TreeViewersAggregate {
         self.viewers.tree = event.tree;
         self.viewers
             .viewers
-            .insert(key_of(&event.viewer), event.viewer.paths);
+            .insert(key_of(&event.viewer), event.viewer);
     }
 
     #[applies(ViewClosed)]

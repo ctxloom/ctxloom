@@ -295,38 +295,6 @@ fn a_reads_library_is_the_one_its_callers_directory_finds() {
         .unwrap();
     assert_eq!(profiles, ["dev"]);
 }
-
-/// A session's trees are the project's checkout and each scratch checkout that has a harp, once the
-/// project is named, then the home's; a project not yet named has only the home's.
-#[test]
-fn a_sessions_trees_are_its_checkouts_then_the_homes() {
-    use daemon_application::owed::SessionTrees;
-    let root = fixtures::root();
-    let home = root.root().join("home");
-    let project = root.root().join("project");
-    let session = sessions::SessionState {
-        harp: "kid".to_string(),
-        project_id: "p1".to_string(),
-        project_dir: project.display().to_string(),
-        ..Default::default()
-    };
-    let scratch = isolation_ports::session_worktrees(&home, "p1", "kid").join("agent");
-    for (dir, harp) in [(&project, "aaa"), (&scratch, "bbb")] {
-        fixtures::mkdirs(dir.join(".ctxloom/state"));
-        fixtures::put_mode(dir.join(".ctxloom/state/checkout"), harp, 0o644);
-    }
-    let trees = super::LibraryTrees::at(&fixtures::fs(), &home);
-    assert_eq!(
-        trees.trees(&session, Some("proj")),
-        [
-            "projects/proj/checkouts/aaa/library",
-            "projects/proj/checkouts/bbb/library",
-            library_tree::HOME_TREE,
-        ]
-    );
-    assert_eq!(trees.trees(&session, None), [library_tree::HOME_TREE]);
-}
-
 /// A fresh checkout harp is a minted name, never empty and never a constant.
 #[test]
 fn a_fresh_checkout_harp_is_minted_each_time() {

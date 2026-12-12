@@ -20,6 +20,8 @@ fn loaded(files: Vec<LoadedFile>) -> Loadout {
         trees: vec![TREE.to_string()],
         bundles: vec!["demo".to_string()],
         files,
+        agent: String::new(),
+        profiles: Vec::new(),
     }
 }
 

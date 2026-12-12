@@ -407,57 +407,6 @@ impl daemon_api::Trusts for ProjectTrusts {
 #[path = "reconcile_bench.test.rs"]
 mod reconcile_bench;
 
-/// The library trees each live session draws on (step 10c U13 rework),
-/// as the daemon's OwedContexts handler asks: its project's checkout's (the
-/// project directory's, and each of its own scratch checkouts', each by the
-/// harp its library was named with: one never read is no tree yet), and the
-/// home's. Read, never minted.
-pub(crate) struct LibraryTrees {
-    pub(crate) fs: Arc<dyn Fs>,
-    /// ctxloom's home, whose project entries hold the sessions' checkouts.
-    pub(crate) home: PathBuf,
-    /// Each project's directory, as taskloom names it now.
-    pub(crate) dirs: Arc<dyn session_ports::ProjectDirs>,
-}
-
-impl LibraryTrees {
-    /// The trees under the ctxloom home `home`.
-    pub(crate) fn at(fs: &Arc<dyn Fs>, home: &std::path::Path) -> Self {
-        LibraryTrees {
-            fs: Arc::clone(fs),
-            home: home.to_path_buf(),
-            dirs: Arc::new(super::project_dirs::RegistryDirs::new(Arc::clone(fs), home)),
-        }
-    }
-}
-
-impl daemon_application::owed::SessionTrees for LibraryTrees {
-    fn trees(&self, session: &sessions::SessionState, project_harp: Option<&str>) -> Vec<String> {
-        let mut trees = Vec::new();
-        if let Some(project) = project_harp {
-            let dir = self.dirs.dir_of(&session.project_id);
-            let checkouts = isolation_ports::session_worktrees(&self.home, &dir, &session.harp);
-            let mut dirs = vec![PathBuf::from(&session.project_dir)];
-            if let Ok(entries) = self.fs.read_dir(&checkouts) {
-                dirs.extend(entries.into_iter().map(|entry| checkouts.join(entry.name)));
-            }
-            for dir in dirs {
-                let app = dir.join(".ctxloom");
-                if let Ok(Some(checkout)) =
-                    ctxloom_compose::checkout::checkout_harp(self.fs.as_ref(), &app)
-                {
-                    let tree = format!("projects/{project}/checkouts/{checkout}/library");
-                    if !trees.contains(&tree) {
-                        trees.push(tree);
-                    }
-                }
-            }
-        }
-        trees.push(library_tree::HOME_TREE.to_string());
-        trees
-    }
-}
-
 /// How recently modified a file may be and still have its hash kept: one
 /// changed within a clock tick of its hashing may change again unseen by
 /// its stat (git's racily-clean case), so it is hashed again until then.

@@ -98,11 +98,10 @@ message SessionState {
   // the next incarnation is owed (which closes it); absent when none is.
   // Additive.
   optional RestartOwed restart_owed = 31;
-  // Owner ruling 2026-11-27: the context its loadout was handed and where
-  // that stands, folded from its own `LoadoutRecorded` and
-  // `ContextRedelivered` events, so the session itself decides what a library
-  // change owes it; absent until a loadout is recorded. Additive.
-  optional ContextHanded context = 32;
+  // What the session's context holds is the run's loadout, given to the
+  // session as evidence on `RecordContentChanged`; the session folds none.
+  reserved 32;
+  reserved "context";
   // P5: the watchers with a watch of the session open (`WatchOpened` adds,
   // `WatchClosed` removes), in the order opened. The session is wakeable
   // while one is. Additive.
@@ -184,17 +183,6 @@ enum TitleFailureKind {
   // The launch was refused for what the config or the hand-off holds: only a
   // change to it (its `inputs` differing) or a retitle is worth another try.
   TITLE_FAILURE_KIND_NEEDS_CHANGE = 2;
-}
-
-// What a session's context covers (see `SessionState.context`).
-message ContextHanded {
-  // The bundles of its loadout: what a library change must touch to be owed.
-  repeated string bundles = 1;
-  // When its loadout was recorded: a tree it covers no position of is owed
-  // the changes recorded after it.
-  google.protobuf.Timestamp loaded_at = 2;
-  // Per tree, the last sequence its context covers.
-  repeated TreePosition covered = 3;
 }
 
 // Who a session was minted for (Go's Origin): an empty origin reads as a
@@ -808,39 +796,3 @@ message RehostBudgetSpent {
 
 // endregion refusals
 
-// 10c (U13, G6/G7): what a session's run was planned to draw on, so a
-// change to it can be told the session. Names only: the agent (empty, the
-// default agent), the profiles it composed and the bundles they name
-// whole, as its plan resolved them. Never content. Additive.
-message SessionLoadout {
-  string agent = 1;
-  repeated string profiles = 2;
-  repeated string bundles = 3;
-}
-
-// 10c (U13): the loadout of the session's incarnation `incarnation`,
-// recorded once its run is planned (a hosted child's, a seeded one's).
-// external_id `loadout:<session>:<incarnation>`, so a repeat is a
-// DUPLICATE; a later incarnation's replaces it. Never refused: on a stream
-// with no session it records nothing. Additive.
-message RecordLoadout {
-  option (io.angzarr.v1.fact) = {
-    component: "ctxloom.sessions.v1.SessionState"
-    emits: ["ctxloom.sessions.v1.LoadoutRecorded"]
-  };
-
-  SessionLoadout loadout = 1;
-  uint32 incarnation = 2;
-  // 10c (U13 rework): the tree stream positions its context was assembled
-  // at, read before the plan; none (a one-shot, a seed) and a change is
-  // owed when recorded after the loadout. Additive.
-  repeated TreePosition covered = 3;
-}
-
-message LoadoutRecorded {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
-
-  SessionLoadout loadout = 1;
-  uint32 incarnation = 2;
-  repeated TreePosition covered = 3;
-}

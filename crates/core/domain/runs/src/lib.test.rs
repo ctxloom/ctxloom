@@ -104,3 +104,33 @@ fn a_refusal_stands_for_itself_and_an_aggregate_for_its_refusals_in_order() {
     };
     assert_eq!(aggregate.refusals(), [RunRejection::NoPrompt, unknown]);
 }
+
+/// A loadout recording is keyed by its run, epoch and the ids it holds,
+/// whatever order the files were listed in: a resend is a DUPLICATE, and a
+/// re-record at the same epoch over another id is another recording.
+#[test]
+fn test_loadout_key_is_the_runs_epoch_and_ids() {
+    let file = |path: &str, id: &str| crate::LoadedFile {
+        tree: "t".to_string(),
+        path: path.to_string(),
+        content_id: id.to_string(),
+    };
+    let loadout = |files: Vec<crate::LoadedFile>| crate::Loadout {
+        files,
+        ..crate::Loadout::default()
+    };
+    let one = crate::loadout_key("r", 1, &loadout(vec![file("a", "1"), file("b", "2")]));
+    assert_eq!(
+        one,
+        crate::loadout_key("r", 1, &loadout(vec![file("b", "2"), file("a", "1")]))
+    );
+    assert_ne!(
+        one,
+        crate::loadout_key("r", 1, &loadout(vec![file("a", "9")]))
+    );
+    assert_ne!(
+        one,
+        crate::loadout_key("r", 2, &loadout(vec![file("a", "1"), file("b", "2")]))
+    );
+    assert!(one.starts_with("loadout:r:1:"), "{one}");
+}

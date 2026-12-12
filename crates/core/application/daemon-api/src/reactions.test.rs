@@ -172,42 +172,63 @@ async fn on_session<F: angzarr_embedded::markup::DomainMessage>(
         .unwrap();
 }
 
-fn owed_at(sequence: u64) -> sessions::RecordLibraryChanged {
-    sessions::RecordLibraryChanged {
-        tree: TREE.to_string(),
-        sequence,
-        paths: vec!["content/bundles/v2/demo/fragments/a.md".to_string()],
-        recorded: angzarr_embedded::Timestamp {
-            seconds: 1_000_000,
-            nanos: 0,
-        },
+const A: &str = "content/bundles/v2/demo/fragments/a.md";
+
+/// The loadout of the run, as it was assembled: `A` at id `v0`.
+fn assembled() -> runs::Loadout {
+    runs::Loadout {
+        agent: "dev".to_string(),
+        bundles: vec!["demo".to_string()],
+        trees: vec![TREE.to_string()],
+        files: vec![runs::LoadedFile {
+            tree: TREE.to_string(),
+            path: A.to_string(),
+            content_id: "v0".to_string(),
+        }],
+        profiles: Vec::new(),
     }
 }
 
-/// Step 10c U13 rework, the race forced: a change recorded while a context
-/// is being re-assembled and handed is past the positions the delivery
-/// covers (read before it was assembled), so it stays owed and the next
-/// hook collects it. The old wall-clock mark (`context_since`, the
-/// delivery's own instant) lost it. A batch handed again is a DUPLICATE,
-/// and with nothing owed nothing is collected.
+fn file(path: &str, id: &str) -> sessions::LoadedFile {
+    sessions::LoadedFile {
+        tree: TREE.to_string(),
+        path: path.to_string(),
+        content_id: id.to_string(),
+    }
+}
+
+/// `A` changed to `id`, told to the session with the loadout as it was
+/// assembled (`v0`) as the evidence: owed.
+async fn owed_to(f: &crate::server::tests::Fixture, id: &str) {
+    let fact = sessions::RecordContentChanged {
+        tree: TREE.to_string(),
+        changed: vec![file(A, id)],
+        loaded: Some(sessions::Loadout {
+            trees: vec![TREE.to_string()],
+            bundles: vec!["demo".to_string()],
+            files: vec![file(A, "v0")],
+            agent: String::new(),
+            profiles: Vec::new(),
+        }),
+    };
+    let session =
+        sessions::SessionName::parse("projects/calm-quiet-heron/sessions/amber-swift-owl")
+            .unwrap()
+            .uid();
+    let key = sessions::owed_content_key(&session, TREE, &[file(A, id)]);
+    on_session(f, "amber-swift-owl", &fact, &key).await;
+}
+
+/// The race forced: a file changed again while a context is being
+/// re-assembled and handed is past the ids the delivery covers (read before
+/// it was assembled), so it stays owed and the next hook collects it. A batch
+/// handed again is a DUPLICATE, and with nothing owed nothing is collected.
 #[tokio::test]
 async fn test_a_change_recorded_while_a_context_is_handed_stays_owed() {
     let f = crate::server::tests::fixture(vec![]);
     f.mint("amber-swift-owl").await;
-    let loadout = sessions::RecordLoadout {
-        loadout: sessions::SessionLoadout {
-            agent: "dev".to_string(),
-            profiles: Vec::new(),
-            bundles: vec!["demo".to_string()],
-        },
-        incarnation: 1,
-        covered: vec![sessions::TreePosition {
-            tree: TREE.to_string(),
-            sequence: 3,
-        }],
-    };
-    on_session(&f, "amber-swift-owl", &loadout, "loadout:1").await;
-    on_session(&f, "amber-swift-owl", &owed_at(4), "owed:4").await;
+    f.loaded("amber-swift-owl", assembled()).await;
+    owed_to(&f, "v1").await;
     f.catch_up().await;
     let record = || f.index.index().find("amber-swift-owl").unwrap();
     let before = record();
@@ -217,8 +238,8 @@ async fn test_a_change_recorded_while_a_context_is_handed_stays_owed() {
             &before,
             (&Carries, "PostToolUse", run_launcher::HOOK_CONTEXT_BUDGET),
             || async {
-                // Mid-delivery: the next change lands, owed to the session.
-                on_session(&f, "amber-swift-owl", &owed_at(5), "owed:5").await;
+                // Mid-delivery: the file changes again, owed to the session.
+                owed_to(&f, "v2").await;
                 f.catch_up().await;
                 Ok("the context".to_string())
             },
@@ -231,15 +252,14 @@ async fn test_a_change_recorded_while_a_context_is_handed_stays_owed() {
     assert_eq!(changed, ["demo"]);
     f.catch_up().await;
     let handed = record().context.unwrap();
-    assert_eq!(handed.covered.get(TREE), Some(&4));
     assert_eq!(
-        handed.owed_positions(),
-        [sessions::TreePosition {
-            tree: TREE.to_string(),
-            sequence: 5,
-        }],
+        handed.owed_files(),
+        [file(A, "v2")],
         "the change recorded mid-delivery stays owed"
     );
+    // The run's loadout was recorded again with what was delivered.
+    let held = record().loadout.unwrap();
+    assert_eq!(held.files, [file(A, "v1")]);
     // The same batch handed again (a second hook that read it first): a
     // DUPLICATE, nothing handed.
     let again = f
@@ -295,20 +315,8 @@ async fn test_a_change_recorded_while_a_context_is_handed_stays_owed() {
 async fn test_a_duplicate_delivery_never_reaches_the_engines_feed() {
     let f = crate::server::tests::fixture(vec![]);
     f.mint("amber-swift-owl").await;
-    let loadout = sessions::RecordLoadout {
-        loadout: sessions::SessionLoadout {
-            agent: "dev".to_string(),
-            profiles: Vec::new(),
-            bundles: vec!["demo".to_string()],
-        },
-        incarnation: 1,
-        covered: vec![sessions::TreePosition {
-            tree: TREE.to_string(),
-            sequence: 3,
-        }],
-    };
-    on_session(&f, "amber-swift-owl", &loadout, "loadout:1").await;
-    on_session(&f, "amber-swift-owl", &owed_at(4), "owed:4").await;
+    f.loaded("amber-swift-owl", assembled()).await;
+    owed_to(&f, "v1").await;
     f.catch_up().await;
     let record = f.index.index().find("amber-swift-owl").unwrap();
     let engine = Counting::default();
@@ -327,24 +335,15 @@ async fn test_a_duplicate_delivery_never_reaches_the_engines_feed() {
     assert_eq!(engine.handed(), 1, "the second batch is a DUPLICATE");
 }
 
-/// Step 10c U13 rework (owner, 2026-11-18): over the hook's budget a
-/// delivery is only the fragments that changed, each whole, asked of the
-/// library only then (by the owed paths), and recorded as what was handed.
+/// Over the hook's budget a delivery is only the fragments that changed, each
+/// whole, asked of the library only then (by the owed paths), and recorded as
+/// what was handed.
 #[tokio::test]
 async fn test_a_delivery_over_its_budget_gives_the_changed_fragments_alone() {
     let f = crate::server::tests::fixture(vec![]);
     f.mint("amber-swift-owl").await;
-    let loadout = sessions::RecordLoadout {
-        loadout: sessions::SessionLoadout {
-            agent: "dev".to_string(),
-            profiles: Vec::new(),
-            bundles: vec!["demo".to_string()],
-        },
-        incarnation: 1,
-        covered: Vec::new(),
-    };
-    on_session(&f, "amber-swift-owl", &loadout, "loadout:1").await;
-    on_session(&f, "amber-swift-owl", &owed_at(4), "owed:4").await;
+    f.loaded("amber-swift-owl", assembled()).await;
+    owed_to(&f, "v1").await;
     f.catch_up().await;
     let record = f.index.index().find("amber-swift-owl").unwrap();
     let asked = std::sync::Mutex::new(Vec::new());
@@ -371,15 +370,10 @@ async fn test_a_delivery_over_its_budget_gives_the_changed_fragments_alone() {
     assert!(text.chars().count() <= 1_000, "{text}");
     assert!(!text.contains('#'), "{text}");
     assert!(text.contains("the new a"), "{text}");
-    assert_eq!(
-        *asked.lock().unwrap(),
-        [(
-            TREE.to_string(),
-            "content/bundles/v2/demo/fragments/a.md".to_string()
-        )]
-    );
+    assert_eq!(*asked.lock().unwrap(), [(TREE.to_string(), A.to_string())]);
     // Within the budget, whole, and the library is never asked.
-    on_session(&f, "amber-swift-owl", &owed_at(5), "owed:5").await;
+    f.catch_up().await;
+    owed_to(&f, "v2").await;
     f.catch_up().await;
     let record = f.index.index().find("amber-swift-owl").unwrap();
     let whole = f
@@ -395,7 +389,8 @@ async fn test_a_delivery_over_its_budget_gives_the_changed_fragments_alone() {
         .expect("delivered");
     assert!(whole.0.ends_with("\n\nsmall"), "{}", whole.0);
     // No room even for a pointer: nothing handed, still owed.
-    on_session(&f, "amber-swift-owl", &owed_at(6), "owed:6").await;
+    f.catch_up().await;
+    owed_to(&f, "v3").await;
     f.catch_up().await;
     let record = f.index.index().find("amber-swift-owl").unwrap();
     let none = f

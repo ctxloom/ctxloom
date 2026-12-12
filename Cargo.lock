@@ -1463,6 +1463,7 @@ dependencies = [
  "system",
  "thread-cpu",
  "tokio",
+ "tree-viewers",
  "trust",
  "trust-index",
  "user-settings",
@@ -1479,6 +1480,7 @@ dependencies = [
  "runs",
  "scheduler",
  "sessions",
+ "tree-viewers",
  "uuid",
 ]
 
@@ -5286,6 +5288,7 @@ dependencies = [
  "store-migrations",
  "surface-ports",
  "tokio",
+ "tree-viewers",
  "trust",
  "uuid",
 ]
@@ -5906,6 +5909,7 @@ dependencies = [
  "pending-messages",
  "projects",
  "prost",
+ "runs",
  "serde_json",
  "sessions",
  "sha2 0.10.9",

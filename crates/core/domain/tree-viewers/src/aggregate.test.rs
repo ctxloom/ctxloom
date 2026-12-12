@@ -33,6 +33,8 @@ fn viewer(session: &str, run: &str, paths: &[&str]) -> Viewer {
         session: session.to_string(),
         run: run.to_string(),
         paths: paths.iter().map(|p| p.to_string()).collect(),
+        files: Vec::new(),
+        bundles: Vec::new(),
     }
 }
 
@@ -95,7 +97,7 @@ fn an_open_records_the_viewer_under_its_key() {
     assert_eq!(state.tree, TREE);
     assert_eq!(
         state.viewers.get(&("s1".to_string(), "r1".to_string())),
-        Some(&vec!["a.md".to_string()])
+        Some(&viewer("s1", "r1", &["a.md"]))
     );
 }
 
@@ -123,7 +125,7 @@ fn an_open_with_a_new_loadout_replaces_the_viewers_paths() {
     assert_eq!(state.viewers.len(), 1);
     assert_eq!(
         state.viewers[&("s1".to_string(), "r1".to_string())],
-        vec!["c.md".to_string()]
+        viewer("s1", "r1", &["c.md"])
     );
 }
 
@@ -247,4 +249,57 @@ fn a_trees_viewers_root_is_the_uuid_of_its_name_and_differs_per_tree() {
         tree_viewers_root(TREE),
         angzarr_embedded::v1::Uuid::from_bytes(*sessions::root_of(TREE).as_bytes())
     );
+}
+
+/// A viewer carries what its run's context holds (each loaded path's content
+/// id, and the loadout's bundles), sorted; an open that differs only in an id
+/// replaces the view, since the evidence changed, and an announcement hands
+/// the evidence back with the viewer.
+#[test]
+fn a_viewer_carries_the_loadout_evidence_a_fan_out_needs() {
+    let with = |id: &str, bundles: &[&str]| Viewer {
+        files: vec![Change {
+            path: "a.md".to_string(),
+            content_id: id.to_string(),
+        }],
+        bundles: bundles.iter().map(|b| b.to_string()).collect(),
+        ..viewer("s1", "r1", &["a.md"])
+    };
+    let mut harness = tree();
+    run(&mut harness, open(with("old", &["z", "y", "z"])));
+    assert_eq!(
+        run(&mut harness, open(with("old", &["y", "z"]))),
+        vec![],
+        "the same evidence listed otherwise is no change"
+    );
+    let replaced = run(&mut harness, open(with("new", &["y", "z"])));
+    assert_eq!(replaced.len(), 1, "a new content id replaces the view");
+    let announced = run(&mut harness, announce(3, &["a.md"]));
+    let [TreeViewersEvent::Announced(announced)] = announced.as_slice() else {
+        panic!("one Announced: {announced:?}");
+    };
+    assert_eq!(announced.viewers, vec![with("new", &["y", "z"])]);
+}
+
+/// A file new to a bundle the viewer's loadout names reaches the viewer
+/// though it loaded no such path; a file of another bundle does not.
+#[test]
+fn a_new_file_in_a_loaded_bundle_reaches_the_viewer() {
+    let mut harness = tree();
+    let mut bundled = viewer("s1", "r1", &["content/bundles/v2/demo/a.md"]);
+    bundled.bundles = vec!["demo".to_string()];
+    run(&mut harness, open(bundled));
+    let other = run(
+        &mut harness,
+        announce(1, &["content/bundles/v2/other/new.md"]),
+    );
+    assert_eq!(other, vec![], "another bundle's file reaches no one");
+    let fresh = run(
+        &mut harness,
+        announce(2, &["content/bundles/v2/demo/new.md"]),
+    );
+    let [TreeViewersEvent::Announced(announced)] = fresh.as_slice() else {
+        panic!("one Announced: {fresh:?}");
+    };
+    assert_eq!(announced.viewers.len(), 1);
 }

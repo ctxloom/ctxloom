@@ -505,6 +505,13 @@ where
                 distill_runs::DistillRunAggregate::default,
             )
             .expect("the distill-run aggregate registers");
+        // Who views a library tree: written by the policies on the runs' and
+        // the library's events alone, so it is exposed to nobody.
+        registry
+            .aggregate::<tree_viewers::TreeViewersAggregate>(
+                tree_viewers::TreeViewersAggregate::default,
+            )
+            .expect("the tree-viewers aggregate registers");
         // The once-markers of the store's migrations (owner ruling
         // 2026-12-05): one stream per migration name, written by the daemon's
         // own edge alone, so it is exposed to nobody.

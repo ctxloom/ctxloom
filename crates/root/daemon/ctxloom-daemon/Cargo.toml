@@ -80,6 +80,7 @@ ctxloom-policies.workspace = true
 # A project's trust (step 8 U1): its aggregate and the index the daemon
 # registers and keeps warm.
 trust.workspace = true
+tree-viewers.workspace = true
 trust-index.workspace = true
 # A library tree (step 10a U0): its aggregate, its wire types (the
 # checkout's view) and the model the daemon registers and keeps warm.

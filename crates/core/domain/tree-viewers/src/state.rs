@@ -13,8 +13,9 @@ pub(crate) type Key = (String, String);
 pub struct TreeViewers {
     /// The tree's name.
     pub tree: String,
-    /// The views present: key to the paths the run loaded, sorted and unique.
-    pub viewers: BTreeMap<Key, Vec<String>>,
+    /// The views present, by key, each as it was opened (paths, files and
+    /// bundles sorted and unique).
+    pub viewers: BTreeMap<Key, crate::Viewer>,
     /// The views closed. A run never reopens, so a late open of one is
     /// ignored.
     pub closed: BTreeSet<Key>,

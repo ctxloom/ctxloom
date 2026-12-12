@@ -1053,19 +1053,8 @@ async fn start(
     );
     let (distilling, titling) = (Arc::clone(&calls), Arc::clone(&calls));
     let runners = crate::runner_hosting::Runners::switched(env, &edge, kept);
-    let minted = (&bearer, &identity, Some(&runners));
-    let outputs = Arc::new(ChildOutputRoots {
-        home: home.to_path_buf(),
-        temp: temp.to_path_buf(),
-    });
-    let listener = listening(
-        &edge,
-        files,
-        (&calls, holders, kept),
-        (minted, outputs),
-        say,
-    )
-    .await?;
+    let minted = (&bearer, &identity, Some(&runners), (home, temp));
+    let listener = listening(&edge, files, (&calls, holders, kept), minted, say).await?;
     said(say, &phases.lap("the listener bound"));
     let readiness = Readiness::registered_on(&listener).await;
     let (listener, endpoint) = endpoint_of(listener).await?;
@@ -1649,16 +1638,20 @@ async fn listening(
         &daemon_api::Holders,
         &Projectors,
     ),
-    ((bearer, identity, runners), outputs): (
-        (
-            &run_ports::Token,
-            &local_record::TlsIdentity,
-            Option<&crate::runner_hosting::Runners>,
-        ),
-        Arc<dyn runs_application::ChildOutputs>,
+    (bearer, identity, runners, (home, temp)): (
+        &run_ports::Token,
+        &local_record::TlsIdentity,
+        Option<&crate::runner_hosting::Runners>,
+        (&Path, &Path),
     ),
     say: &Say,
 ) -> Result<HookListener, String> {
+    // Where each project keeps its outputs, for the user gate to stamp a
+    // launch's outputs folder from.
+    let outputs: Arc<dyn runs_application::ChildOutputs> = Arc::new(ChildOutputRoots {
+        home: home.to_path_buf(),
+        temp: temp.to_path_buf(),
+    });
     let bearers = hook_listener::DaemonBearers::user(bearer.digest());
     let bearers = match runners {
         Some(runners) => bearers.with_runners(Arc::clone(&runners.gate)),

@@ -583,8 +583,13 @@ fn an_owners_child_runs_its_turns_tells_its_owner_and_ends_with_the_owners_close
 
     clears_and_runs_on_the_new_conversation(&world);
 
-    // D29: the owner's close cascades: the child is closed, the daemon ends
-    // it, and the owner holds it no more.
+    the_owners_close_ends_the_child_and_the_daemon_stops(&world);
+}
+
+/// D29: the owner's close cascades (the child is closed, the daemon ends it, and the owner
+/// holds it no more), its hand-off is gone, a message to it is refused, and the daemon, hosting
+/// nothing once the child's run has ended, stops when asked.
+fn the_owners_close_ends_the_child_and_the_daemon_stops(world: &World) {
     world.ok(&["session", "close", OWNER, "--format", "json"]);
     world.until("the child closed and released", |w| {
         let closed = w.show(CHILD)["closed"] == Value::Bool(true);

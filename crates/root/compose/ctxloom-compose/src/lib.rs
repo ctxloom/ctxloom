@@ -28,6 +28,7 @@ pub mod hook_library;
 pub mod hook_messages;
 pub mod host_tree;
 pub mod library_build;
+pub mod migrate;
 pub mod mount_selection;
 pub mod oneshot;
 pub mod process_env;

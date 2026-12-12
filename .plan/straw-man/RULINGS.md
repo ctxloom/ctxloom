@@ -151,3 +151,9 @@ Straw man being built with the owner, 2026-12-11 (decisions so far):
   - VERIFIED against 47009a03e: `Runs::interactive` → `Runs::ready` already enqueues with the spec, records the loadout, then launches. The daemon's child path does the same.
   - A session ctxloom did not launch (hooks only, S20) cannot have it on its system prompt, so SessionStart re-delivers it on clear and compact, each as a new delivery under rule 6.
   - Written into the S14 and S20 rows as acceptance.
+- **R-loadout-separate (Captain, 2026-12-12): the loadout stays its own event (`LoadoutRecorded`), not part of the launch plan.**
+  - Interactive runs are launched like runs. Their terminal cooperation is in the plan: mode INTERACTIVE on the enqueue, and the spec's `surfaces`, `context` and sign-in.
+  - Both the plan and the loadout are recorded before the engine starts.
+  - Rejected: putting the initial loadout inside the plan.
+  - Accepted cost: one launch writes two events, and a crash between them leaves a run with a plan but no loadout.
+  - The loadout is separate so a refresh can re-record it at a new epoch while the plan stays fixed at enqueue.

@@ -888,6 +888,7 @@ where
             owner: None,
             harp: String::new(),
             footprint: Box::default(),
+            open_incarnation: None,
         };
         // This process enqueues the run, so it launches it: it takes the
         // run's lease, which says so (P5), and renews it while it hosts it.

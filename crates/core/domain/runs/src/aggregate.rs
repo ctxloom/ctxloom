@@ -49,7 +49,10 @@ use crate::{
 
 /// What a cut nobody asked for is told as: a failure of the engine.
 const UNASKED_CUT: &str = "the engine cut a turn nobody asked it to";
-use crate::{AlreadyEnqueued, NoRun, NotItsStream, RunIsEnded, StoppedBeforeEnqueue, TurnInFlight};
+use crate::{
+    AlreadyEnqueued, NoRun, NotItsStream, NotTheOpenIncarnation, RunIsEnded, StoppedBeforeEnqueue,
+    TurnInFlight,
+};
 use crate::{
     AnswerRunAsk, AskIsSettled, AskMessageNotRelayed, AskOptionNotOffered, AskUnknown,
     FootprintStamped, GrantExtended, GrantMalformed, NeedsRelaunch, RecordRunAskWithdrawn,
@@ -220,6 +223,14 @@ fn decide_enqueue(
     if ctx.root() != Some(&run_root(&cmd.session, cmd.incarnation)) {
         return Err(RunRejection::NotItsStream);
     }
+    // The one-open-run rule (the session's stream decides which incarnation is
+    // open): a run is enqueued for that one alone.
+    if let Some(open) = cmd.open_incarnation.filter(|open| *open != cmd.incarnation) {
+        return Err(RunRejection::NotTheOpenIncarnation {
+            incarnation: cmd.incarnation,
+            open,
+        });
+    }
     launchable(&cmd)?;
     Ok(RunEnqueued {
         session: cmd.session,
@@ -354,6 +365,7 @@ pub(crate) fn enqueue_refusal(
         [
             AlreadyEnqueued => AlreadyEnqueued,
             StoppedBeforeEnqueue => StoppedBeforeEnqueue,
+            NotTheOpenIncarnation{incarnation, open} => NotTheOpenIncarnation,
             NotItsStream => NotItsStream,
             NoCredential{engine, variables} => NoCredential,
             FileOnlyCredential{engine, variables} => FileOnlyCredential,
@@ -560,7 +572,8 @@ impl RunAggregate {
             UnknownEngine,
             UntrustedProjectSettings,
             LaunchRefusals,
-            StoppedBeforeEnqueue
+            StoppedBeforeEnqueue,
+            NotTheOpenIncarnation
         )
     )]
     // The refusal is the generated `Refuses` choice, which holds

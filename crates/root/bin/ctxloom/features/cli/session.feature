@@ -119,19 +119,19 @@ Feature: session — the record of what your assistant did, and the tools to pru
       And the output contains "pending:  1 message no turn has carried yet"
       And the output contains "m1 (wake): when you are next on"
 
-    # The index says ended; the lock says running. The lock wins in the
+    # The index says ended; the run record says running. The record wins in the
     # listing too: ended_at is when the LAST run ended and a resume keeps it,
-    # so it is no answer to "is this running now". The state is the lock's
-    # verdict — held is live, free is ended, no lock file is unknown — and a
+    # so it is no answer to "is this running now". The state is the run record's
+    # verdict — an open run is live, an end on record is ended, neither is unknown — and a
     # live session's end is blank rather than a stamp from its previous run.
     # The daemon's listing shape (owner, 2026-11-13: rewritten from the
     # rows with `harp` that it answered before the merge): its proto3 JSON,
     # `{sessions: [{name, uid, state: STATE_LIVE|STATE_ENDED|STATE_UNKNOWN}]}`, `{"sessions": []}` when empty.
-    Scenario: The listing takes each session's state from its lock, not its end stamp
+    Scenario: The listing takes each session's state from its run record, not its end stamp
       Given an initialized ctxloom project
       And a session "amber-swift-owl" with a transcript that is running again
       And a finished session "brisk-copper-moth" with a transcript
-      And a finished session "calm-dusty-wren" with a transcript but no session lock
+      And a session "calm-dusty-wren" with no run and no end on record
       When I run "ctxloom session list --ended --all --format json"
       Then the command succeeds
       And the output reports "sessions[name=projects/{project}/sessions/amber-swift-owl].state" as "STATE_LIVE"
@@ -149,7 +149,7 @@ Feature: session — the record of what your assistant did, and the tools to pru
       Given an initialized ctxloom project
       And a session "amber-swift-owl" with a transcript that is running again
       And a finished session "brisk-copper-moth" with a transcript
-      And a finished session "calm-dusty-wren" with a transcript but no session lock
+      And a session "calm-dusty-wren" with no run and no end on record
       When I run "ctxloom session <leaf> --all --state <state> --format json"
       Then the command succeeds
       And the output reports "sessions[name=projects/{project}/sessions/<kept>].state" as "<shown>"
@@ -165,7 +165,7 @@ Feature: session — the record of what your assistant did, and the tools to pru
         | list seeded    | ended   | STATE_ENDED   | brisk-copper-moth | amber-swift-owl   | calm-dusty-wren   |
 
     # One rule across `session list` (with or without words), the MCP `session_list`
-    # and `ctxloom deck` (cli/top.feature): a session whose lock proves it
+    # and `ctxloom deck` (cli/top.feature): a session whose record proves it
     # ended is left out unless `--ended` asks for it; `--state ended` names it
     # too. `--ended` and `--oneshots` are independent filters. `session
     # transcript list` is the transcript inventory and names them all.
@@ -173,11 +173,10 @@ Feature: session — the record of what your assistant did, and the tools to pru
       Given an initialized ctxloom project
       And a session "amber-swift-owl" with a transcript that is running again
       And a finished session "brisk-copper-moth" with a transcript
-      And a finished session "calm-dusty-wren" with a transcript but no session lock
+      And a session "calm-dusty-wren" with no run and no end on record
       When I run "ctxloom session <leaf> --all --format json"
       Then the command succeeds
       And the output reports "sessions[name=projects/{project}/sessions/amber-swift-owl].state" as "STATE_LIVE"
-      And the output reports "sessions[name=projects/{project}/sessions/calm-dusty-wren].state" as "STATE_UNKNOWN"
       And the output reports no "sessions[name=projects/{project}/sessions/brisk-copper-moth]"
       When I run "ctxloom session <leaf> --all --ended --format json"
       Then the command succeeds
@@ -188,6 +187,18 @@ Feature: session — the record of what your assistant did, and the tools to pru
         | leaf          |
         | list          |
         | list seeded   |
+
+    # A word filters on a session's summary, which is its first prompt, and a session with no run
+    # has none: it is found by the bare listing.
+    Scenario: A session with no run and no end on record is listed among the sessions not ended
+      Given an initialized ctxloom project
+      And a session "amber-swift-owl" with a transcript that is running again
+      And a finished session "brisk-copper-moth" with a transcript
+      And a session "calm-dusty-wren" with no run and no end on record
+      When I run "ctxloom session list --all --format json"
+      Then the command succeeds
+      And the output reports "sessions[name=projects/{project}/sessions/calm-dusty-wren].state" as "STATE_UNKNOWN"
+      And the output reports no "sessions[name=projects/{project}/sessions/brisk-copper-moth]"
 
     Scenario: --state refuses a word that is not a state
       Given an initialized ctxloom project

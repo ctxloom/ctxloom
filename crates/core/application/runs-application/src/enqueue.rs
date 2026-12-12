@@ -39,6 +39,10 @@ pub struct EnqueueRequest {
     /// resolves it into the footprint it stamps (the user's narrowing read
     /// from its own store), and keeps no footprint a caller put in `grant`.
     pub footprint: Box<crate::FootprintEvidence>,
+    /// The incarnation the session has open, as its caller's fold of the
+    /// session holds it: the run aggregate refuses an enqueue for another
+    /// (the one-open-run rule). None: not stated.
+    pub open_incarnation: Option<u32>,
 }
 
 /// The evidence of a run's pre-launch checks, as the run application asked its
@@ -182,6 +186,7 @@ impl<E: Edge> Enqueuer<E> {
             session_runtime: String::new(),
             owner: request.owner,
             harp: request.harp,
+            open_incarnation: request.open_incarnation,
         };
         let book = CommandBook::command_of(cover.clone(), &runs::RunCommand::from(enqueue));
         // Boxed, as the stamp is: this future is held by value in every caller

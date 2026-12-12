@@ -147,6 +147,7 @@ impl Rig {
                 owner: None,
                 harp: String::new(),
                 footprint: Default::default(),
+                open_incarnation: None,
                 incarnation: 1,
                 mode: runs::RunMode::Interactive,
                 evidence: runs_application::Evidence::passing("claude-code"),

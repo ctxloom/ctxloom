@@ -43,8 +43,16 @@ fn vcs() -> GitLibraryVcs {
     GitLibraryVcs::new(fs(), Git::on(fs(), env()))
 }
 
-/// A repository whose root is the tree, holding `FILE` committed.
+/// A repository whose root is the tree, holding `FILE` committed, that ctxloom made: it carries
+/// ctxloom's ownership mark.
 fn library(root: &Path) -> PathBuf {
+    let tree = human_library(root);
+    vcs().own(&dir(&tree)).unwrap();
+    tree
+}
+
+/// The same repository as a human makes it: no mark.
+fn human_library(root: &Path) -> PathBuf {
     let tree = root.join("library");
     mkdirs(tree.join("content/bundles/v2/demo/fragments"));
     git(&tree, &["init", "-q"]);
@@ -124,6 +132,93 @@ fn test_a_commit_of_what_the_last_revision_held_records_nothing() {
         None
     );
     assert_eq!(git(&tree, &["rev-parse", "HEAD"]), before);
+}
+
+/// A repository the human made at the tree's root is theirs: without ctxloom's ownership mark it
+/// is not opened, listed or committed to, whatever it holds, and its history is as it was.
+#[test]
+fn test_a_repository_the_human_made_at_the_tree_root_is_never_committed_to() {
+    let root = root();
+    let tree = human_library(root.root());
+    put(tree.join(FILE), "two\n");
+    let before = git(&tree, &["rev-parse", "HEAD"]);
+    assert_eq!(vcs().open(&dir(&tree), None).unwrap(), None);
+    assert_eq!(
+        vcs()
+            .commit(&dir(&tree), &change("req-0", &[FILE]))
+            .unwrap(),
+        None
+    );
+    assert_eq!(vcs().list(&dir(&tree), None).unwrap(), vec![]);
+    assert_eq!(git(&tree, &["rev-parse", "HEAD"]), before);
+    assert_eq!(
+        git(&tree, &["status", "--porcelain"]).trim(),
+        format!("M {FILE}")
+    );
+}
+
+/// ctxloom's mark makes a repository its own: it is opened and committed to, and the mark lives in
+/// the repository's own git config, nowhere tracked.
+#[test]
+fn test_a_repository_ctxloom_marked_is_owned_and_the_mark_is_in_its_git_config() {
+    let root = root();
+    let tree = library(root.root());
+    assert!(vcs().open(&dir(&tree), None).unwrap().is_some());
+    assert_eq!(
+        git(&tree, &["config", "--local", "--get", "ctxloom.owned"]).trim(),
+        "true"
+    );
+    assert_eq!(
+        git(&tree, &["ls-files"]).lines().collect::<Vec<_>>(),
+        [".gitignore", FILE],
+        "no tracked mark"
+    );
+}
+
+/// No hook of any kind runs inside a commit ctxloom makes: not the repository's `post-commit` (which
+/// `--no-verify` does not stop), nor a global one.
+#[test]
+fn test_no_hook_runs_for_a_commit() {
+    if !crate::fixtures::runs_scripts() {
+        return;
+    }
+    let root = root();
+    let tree = library(root.root());
+    let marker = root.root().join("hook-ran");
+    let hook = tree.join(".git/hooks/post-commit");
+    mkdirs(hook.parent().unwrap());
+    crate::fixtures::put(&hook, &format!("#!/bin/sh\ntouch {}\n", marker.display()));
+    git(&tree, &["config", "core.hooksPath", ".git/hooks"]);
+    std::process::Command::new("chmod")
+        .args(["+x", &hook.display().to_string()])
+        .status()
+        .unwrap();
+    put(tree.join(FILE), "two\n");
+    assert!(vcs()
+        .commit(&dir(&tree), &change("req-hook", &[FILE]))
+        .unwrap()
+        .is_some());
+    assert!(!exists(&marker), "the hook ran");
+}
+
+/// A tree with no `.git` is decided owned or not without running git at all.
+#[test]
+fn test_a_tree_with_no_git_directory_costs_no_git() {
+    let root = root();
+    let tree = root.root().join("home");
+    mkdirs(&tree);
+    let never = Git::new(
+        fs(),
+        "/nonexistent/git-that-must-not-run",
+        std::time::Duration::from_secs(1),
+        env(),
+    );
+    let vcs = GitLibraryVcs::new(fs(), never);
+    assert_eq!(vcs.open(&dir(&tree), None).unwrap(), None);
+    assert_eq!(
+        vcs.commit(&dir(&tree), &change("req-0", &[FILE])).unwrap(),
+        None
+    );
 }
 
 /// A tree inside the human's own repository is theirs: ctxloom adds no commit to it.

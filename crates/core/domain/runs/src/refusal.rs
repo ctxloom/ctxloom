@@ -15,8 +15,8 @@ use angzarr_embedded::markup::TypedRefusal;
 use crate::{
     AlreadyEnqueued, AskIsSettled, AskMessageNotRelayed, AskOptionNotOffered, AskUnknown,
     FatalFinding, FileOnlyCredential, GrantMalformed, LaunchFinding, LaunchRefusals, NeedsRelaunch,
-    NoCredential, NoPrompt, NoRun, NotItsStream, RunIsEnded, RunRejection, StoppedBeforeEnqueue,
-    TurnInFlight, UnknownEngine, UntrustedProjectSettings,
+    NoCredential, NoPrompt, NoRun, NotItsStream, NotTheOpenIncarnation, RunIsEnded, RunRejection,
+    StoppedBeforeEnqueue, TurnInFlight, UnknownEngine, UntrustedProjectSettings,
 };
 
 /// What a command handler fails with for `rejection`: the typed refusal
@@ -59,6 +59,9 @@ impl TryFrom<&TypedRefusal> for RunRejection {
         }
         if refusal.object::<StoppedBeforeEnqueue>().is_some() {
             return Ok(RunRejection::StoppedBeforeEnqueue);
+        }
+        if let Some(NotTheOpenIncarnation { incarnation, open }) = refusal.object() {
+            return Ok(RunRejection::NotTheOpenIncarnation { incarnation, open });
         }
         if let Some(TurnInFlight { turn }) = refusal.object() {
             return Ok(RunRejection::TurnInFlight { turn });

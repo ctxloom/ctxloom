@@ -570,7 +570,7 @@ fn companion_presence(w: &mut World, name: String, presence: String) {
     let held = w
         .common
         .project
-        .read_home(".ctxloom/config.yaml")
+        .read_home(".ctxloom/library/config.yaml")
         .unwrap_or_else(|| "schema_version: 9\n".to_string());
     let entry = format!("  {name}: {{}}\n");
     let config = if held.contains("\ncompanions:\n") {
@@ -578,7 +578,9 @@ fn companion_presence(w: &mut World, name: String, presence: String) {
     } else {
         format!("{held}companions:\n{entry}")
     };
-    w.common.project.write_home(".ctxloom/config.yaml", &config);
+    w.common
+        .project
+        .write_home(".ctxloom/library/config.yaml", &config);
 }
 
 #[then("his assistant receives the team's context that does not depend on reprise")]

@@ -379,7 +379,7 @@ fn test_layers_merge_home_under_project() {
     assert_eq!(
         doc["document"]["companions"],
         serde_json::json!({
-            "acme": {"value": {}, "source": "home/.ctxloom/config.yaml"},
+            "acme": {"value": {}, "source": "home/.ctxloom/library/config.yaml"},
             "beta": {"state": {"value": "enabled", "source": "project/.ctxloom/config.yaml"}},
             "gamma": {"value": {}, "source": "project/.ctxloom/config.yaml"},
         })
@@ -524,7 +524,7 @@ fn test_config_show_prints_the_registration_as_a_map_of_names() {
 #[test]
 fn test_outside_a_project_a_json_read_is_named_under_the_home_and_writes_nothing() {
     let project = Project::bare();
-    project.write_home(".ctxloom/config.yaml", "schema_version: 9\n");
+    project.write_home(".ctxloom/library/config.yaml", "schema_version: 9\n");
     let ran = project.run_in(project.dir(), &["config", "show", "--format", "json"]);
     assert_eq!(
         reports_as(&ran.succeeds().json()["config"].clone(), "name"),

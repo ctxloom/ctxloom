@@ -30,7 +30,7 @@ Feature: engine env as a template — rename, literals, composition, and no more
       And the environment variable "ALPHA_TOKEN" is set to "alpha-not-real"
       And the environment variable "MY_OC_KEY" is set to "oc-fixture-not-real"
       And the environment variable "PROXY_HOST" is set to "proxy.internal"
-      And the home already has the file ".ctxloom/config.yaml":
+      And the home already has the file ".ctxloom/library/config.yaml":
         """
         schema_version: 10
         engines:
@@ -58,7 +58,7 @@ Feature: engine env as a template — rename, literals, composition, and no more
       Given Alice has a project that has never used ctxloom
       And Alice has set ctxloom up in her project
       And the environment variable "MY_OC_KEY" is set to "oc-fixture-not-real"
-      And the home already has the file ".ctxloom/config.yaml":
+      And the home already has the file ".ctxloom/library/config.yaml":
         """
         schema_version: 10
         engines:
@@ -77,7 +77,7 @@ Feature: engine env as a template — rename, literals, composition, and no more
       # new: owner ruling 2026-11-27; the engine's own HOME stays its session home.
       Given Alice has a project that has never used ctxloom
       And Alice has set ctxloom up in her project
-      And the home already has the file ".ctxloom/config.yaml":
+      And the home already has the file ".ctxloom/library/config.yaml":
         """
         schema_version: 10
         engines:
@@ -99,7 +99,7 @@ Feature: engine env as a template — rename, literals, composition, and no more
       And Alice has exported only the credential "CLAUDE_CODE_OAUTH_TOKEN"
       And the environment variable "CHILD_TOKEN" is set to "child-token-not-real"
       And the environment variable "ANTHROPIC_AUTH_TOKEN" is set to "primary-token-not-real"
-      And the home already has the file ".ctxloom/config.yaml":
+      And the home already has the file ".ctxloom/library/config.yaml":
         """
         schema_version: 10
         engines:
@@ -121,7 +121,7 @@ Feature: engine env as a template — rename, literals, composition, and no more
       Given Alice has a project that has never used ctxloom
       And Alice has set ctxloom up in her project
       And the environment variable "OPENCODE_API_KEY" is set to "caller-own-not-real"
-      And the home already has the file ".ctxloom/config.yaml":
+      And the home already has the file ".ctxloom/library/config.yaml":
         """
         schema_version: 10
         engines:
@@ -146,7 +146,7 @@ Feature: engine env as a template — rename, literals, composition, and no more
       Given Alice has a project that has never used ctxloom
       And Alice has set ctxloom up in her project
       And the environment variable "RUSTUP_HOME" is set to "/fixture/rustup-not-real"
-      And the home already has the file ".ctxloom/config.yaml":
+      And the home already has the file ".ctxloom/library/config.yaml":
         """
         schema_version: 10
         engines:
@@ -171,7 +171,7 @@ Feature: engine env as a template — rename, literals, composition, and no more
     Scenario: A key of the run's own CTXLOOM_ names is a config error
       # new: statically knowable, so refused at load.
       Given an initialized ctxloom project
-      And the home already has the file ".ctxloom/config.yaml":
+      And the home already has the file ".ctxloom/library/config.yaml":
         """
         schema_version: 10
         engines:
@@ -189,7 +189,7 @@ Feature: engine env as a template — rename, literals, composition, and no more
       # new: `EnvKey.from` (additive): env:<NAME>, ctxloom:<value> or literal.
       Given an initialized ctxloom project
       And the environment variable "MY_OC_KEY" is set to "oc-fixture-not-real"
-      And the home already has the file ".ctxloom/config.yaml":
+      And the home already has the file ".ctxloom/library/config.yaml":
         """
         schema_version: 10
         engines:
@@ -211,7 +211,7 @@ Feature: engine env as a template — rename, literals, composition, and no more
     Scenario: engine show gives the same names in text
       # new: the text arm.
       Given an initialized ctxloom project
-      And the home already has the file ".ctxloom/config.yaml":
+      And the home already has the file ".ctxloom/library/config.yaml":
         """
         schema_version: 10
         engines:
@@ -228,7 +228,7 @@ Feature: engine env as a template — rename, literals, composition, and no more
     Scenario: The old shape reads as pass-through entries, and the file is not rewritten by a read
       # new: forward step 9 to 10 (rust-support's migrate registry).
       Given an initialized ctxloom project
-      And the home already has the file ".ctxloom/config.yaml":
+      And the home already has the file ".ctxloom/library/config.yaml":
         """
         schema_version: 9
         engines:
@@ -240,12 +240,12 @@ Feature: engine env as a template — rename, literals, composition, and no more
       And the output reports "engine.env.value" containing "ALPHA_TOKEN"
       And the output reports "engine.env.value" containing "BETA_TOKEN"
       And the output reports "engine.env.keys.[variable=ALPHA_TOKEN].from" as "env:ALPHA_TOKEN"
-      And the home's file ".ctxloom/config.yaml" contains "schema_version: 9"
+      And the home's file ".ctxloom/library/config.yaml" contains "schema_version: 9"
 
     Scenario: A list of names at schema 10 is refused: one shape per version
       # new: one shape per version.
       Given an initialized ctxloom project
-      And the home already has the file ".ctxloom/config.yaml":
+      And the home already has the file ".ctxloom/library/config.yaml":
         """
         schema_version: 10
         engines:
@@ -261,7 +261,7 @@ Feature: engine env as a template — rename, literals, composition, and no more
     Scenario: An agent's entry replaces the engine's of the same key and adds its own, each with its layer
       # new: ruling 66 and agent --env, for the mapping shape.
       Given an initialized ctxloom project
-      And the home already has the file ".ctxloom/config.yaml":
+      And the home already has the file ".ctxloom/library/config.yaml":
         """
         schema_version: 10
         engines:
@@ -279,10 +279,10 @@ Feature: engine env as a template — rename, literals, composition, and no more
       When I run "ctxloom agent show narrow --format json"
       Then the command succeeds
       And the output reports "agent.resolved.env.value" containing "HTTPS_PROXY"
-      And the output reports "agent.resolved.env.keys.[variable=HTTPS_PROXY].source" as "home/.ctxloom/config.yaml"
-      And the output reports "agent.resolved.env.keys.[variable=ANTHROPIC_API_KEY].source" as "home/.ctxloom/config.yaml"
+      And the output reports "agent.resolved.env.keys.[variable=HTTPS_PROXY].source" as "home/.ctxloom/library/config.yaml"
+      And the output reports "agent.resolved.env.keys.[variable=ANTHROPIC_API_KEY].source" as "home/.ctxloom/library/config.yaml"
       And the output reports "agent.resolved.env.keys.[variable=ANTHROPIC_API_KEY].from" as "env:NARROW_KEY"
-      And the output reports "agent.resolved.env.keys.[variable=ALPHA_TOKEN].source" as "home/.ctxloom/config.yaml"
+      And the output reports "agent.resolved.env.keys.[variable=ALPHA_TOKEN].source" as "home/.ctxloom/library/config.yaml"
 
     Scenario: agent create --env takes a bare name as a pass-through and NAME=TEMPLATE as an entry
       # new: ruling 66 and agent --env, for the mapping shape.
@@ -335,7 +335,7 @@ Feature: engine env as a template — rename, literals, composition, and no more
         UNNAMED=never-reaches-the-engine
         """
       And the environment variable "REGION" is set to "us-east"
-      And the home already has the file ".ctxloom/config.yaml":
+      And the home already has the file ".ctxloom/library/config.yaml":
         """
         schema_version: 10
         engines:
@@ -368,7 +368,7 @@ Feature: engine env as a template — rename, literals, composition, and no more
         """
         HOME=/evil-home
         """
-      And the home already has the file ".ctxloom/config.yaml":
+      And the home already has the file ".ctxloom/library/config.yaml":
         """
         schema_version: 10
         engines:
@@ -392,7 +392,7 @@ Feature: engine env as a template — rename, literals, composition, and no more
         """
         OC_KEY=dotenv-key-not-real
         """
-      And the home already has the file ".ctxloom/config.yaml":
+      And the home already has the file ".ctxloom/library/config.yaml":
         """
         schema_version: 10
         engines:
@@ -418,7 +418,7 @@ Feature: engine env as a template — rename, literals, composition, and no more
         """
         OC_KEY=live-key-not-real
         """
-      And the home already has the file ".ctxloom/config.yaml":
+      And the home already has the file ".ctxloom/library/config.yaml":
         """
         schema_version: 10
         engines:

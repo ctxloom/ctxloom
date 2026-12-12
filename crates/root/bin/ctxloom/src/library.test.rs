@@ -503,7 +503,7 @@ impl Project {
     pub(crate) fn with_editor(editor: Editor) -> Project {
         let project = Project::bare();
         project.write(".ctxloom/config.yaml", MINIMAL_CONFIG);
-        project.write_home(".ctxloom/config.yaml", editor.home_config());
+        project.write_home(".ctxloom/library/config.yaml", editor.home_config());
         project.git_init_committing(&[".ctxloom/config.yaml"]);
         project.at_a_terminal();
         project.named()

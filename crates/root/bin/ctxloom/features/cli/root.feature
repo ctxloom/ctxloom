@@ -43,7 +43,7 @@ Feature: the project root — `--root`, `CTXLOOM_ROOT`, and where a project is l
       Then the command succeeds
       And the output does not contain "already exists"
       And the home's file "newproj/.ctxloom/remotes.yaml" exists
-      And the home's file ".ctxloom/remotes.yaml" does not exist
+      And the home's file ".ctxloom/library/remotes.yaml" does not exist
 
     Scenario: a command that needs a project is refused there, naming `--root`
       # new: the project root flag, owner ruling 2026-11-22.
@@ -78,7 +78,7 @@ Feature: the project root — `--root`, `CTXLOOM_ROOT`, and where a project is l
       Then the command succeeds
       And the file ".ctxloom/remotes.yaml" exists
       And the home's file "newproj/.ctxloom/remotes.yaml" does not exist
-      And the home's file ".ctxloom/remotes.yaml" does not exist
+      And the home's file ".ctxloom/library/remotes.yaml" does not exist
 
     Scenario: `CTXLOOM_ROOT` names the project when the flag is omitted
       # new: the project root flag, owner ruling 2026-11-22.

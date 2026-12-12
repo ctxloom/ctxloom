@@ -735,7 +735,7 @@ fn write_home_config(w: &World) {
     config.push_str(&agents_block(
         &w.common
             .project
-            .read_home(".ctxloom/config.yaml")
+            .read_home(".ctxloom/library/config.yaml")
             .unwrap_or_default(),
     ));
     if let Some(stub) = w
@@ -758,7 +758,9 @@ fn write_home_config(w: &World) {
     if let Some(timeout) = &w.daemon_spec.drain_timeout {
         config.push_str(&format!("daemon:\n  drain_timeout: {timeout}\n"));
     }
-    w.common.project.write_home(".ctxloom/config.yaml", &config);
+    w.common
+        .project
+        .write_home(".ctxloom/library/config.yaml", &config);
 }
 
 /// The `agents:` block of the config `text`, its lines up to the next
@@ -1044,7 +1046,7 @@ fn bare(w: &World) -> bool {
     let home = w
         .common
         .project
-        .read_home(".ctxloom/config.yaml")
+        .read_home(".ctxloom/library/config.yaml")
         .unwrap_or_default();
     w.daemon_spec.stub.is_none() && !project.contains("engine:") && !home.contains("engines:")
 }

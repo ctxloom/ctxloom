@@ -359,6 +359,7 @@ fn the_environment_a_launcher_sends_is_what_a_child_may_be_given() {
         ("CTXLOOM_ENDPOINT", "https://127.0.0.1:1"),
         ("CTXLOOM_BEARER", "b"),
         ("CTXLOOM_RUN", "r"),
+        ("CTXLOOM_INCARNATION", "1"),
         ("CTXLOOM_TLS_CERT", "c"),
         ("CTXLOOM_SESSION", "s"),
         ("CTXLOOM_SESSION_HARP", "h"),

@@ -40,6 +40,24 @@ fn session_uid() -> String {
     sessions::SessionName::parse(SESSION).unwrap().uid()
 }
 
+/// The session's first run's stream root.
+fn run_id() -> Uuid {
+    runs::run_root(&session_uid(), 1)
+}
+
+/// The session's first run, as `CTXLOOM_RUN` carries it.
+fn run_uid() -> String {
+    uuid::Uuid::from_slice(&run_id().value).unwrap().to_string()
+}
+
+fn run_cover() -> Cover {
+    Cover {
+        domain: runs::RUN_DOMAIN.to_string(),
+        root: Some(run_id()),
+        edition: None,
+    }
+}
+
 fn session_cover() -> Cover {
     Cover {
         domain: sessions::SESSION_DOMAIN.to_string(),
@@ -73,7 +91,39 @@ async fn world() -> (Store, Arc<TheEdge>) {
     ))
     .await
     .unwrap();
+    // The transcript is the run's (ruling "Capture"): its first run, enqueued.
+    edge.handle(enqueue_book()).await.unwrap();
     (store, edge)
+}
+
+/// The command that enqueues the session's first run.
+fn enqueue_book() -> angzarr_embedded::v1::CommandBook {
+    angzarr_embedded::v1::CommandBook::command_of(
+        run_cover(),
+        &runs::RunCommand::from(runs::EnqueueRun {
+            face: None,
+            session: session_uid(),
+            incarnation: 1,
+            mode: runs::RunMode::Interactive,
+            prompt_given: true,
+            engine: "claude-code".to_string(),
+            drivable_engines: vec!["claude-code".to_string()],
+            credential: runs::CredentialEvidence {
+                file_only: false,
+                builtin_variables: Vec::new(),
+                accepted_variables: Vec::new(),
+                accepted_set: false,
+            },
+            fatal_findings: 0,
+            fatal: Vec::new(),
+            grant: None,
+            untrusted_settings: Vec::new(),
+            spec: None,
+            session_runtime: String::new(),
+            owner: None,
+            harp: String::new(),
+        }),
+    )
 }
 
 fn prompt(id: &str) -> HookEvent {
@@ -86,11 +136,12 @@ fn prompt(id: &str) -> HookEvent {
 }
 
 fn book_of(event: &HookEvent) -> angzarr_embedded::v1::CommandBook {
-    observe(event)[0].book(&session_id())
+    observe(event)[0].book(&session_id(), &run_id())
 }
 
+/// The pages of the run's stream: where the engine's observations are told.
 async fn pages(edge: &TheEdge) -> Vec<EventPage> {
-    edge.events(&session_cover(), 0).await.unwrap()
+    edge.events(&run_cover(), 0).await.unwrap()
 }
 
 // ------------------------------------------------------------------ EdgeSink
@@ -138,7 +189,10 @@ async fn a_fact_to_a_session_with_no_record_is_no_such_session() {
     let (_, edge) = world().await;
     let sink = EdgeSink::new(edge);
     let nobody = Uuid::from_bytes(*uuid::Uuid::from_u128(7).as_bytes());
-    let book = observe(&prompt("p1"))[0].book(&nobody);
+    let book = observe(&prompt("p1"))[0].book(
+        &nobody,
+        &runs::run_root(&uuid::Uuid::from_u128(7).to_string(), 1),
+    );
     assert_eq!(
         sink.deliver(book, None, Duration::from_secs(5)),
         Delivery::NoSuchSession
@@ -260,7 +314,7 @@ async fn a_hook_records_its_observations_on_the_session_its_harp_names() {
     let (_, edge) = world().await;
     let recording = HookRecording::new(
         EdgeSink::new(Arc::clone(&edge)),
-        RunIds::from_environment(Some(SESSION)),
+        RunIds::from_environment(Some(SESSION), Some(&run_uid()), Some("1")),
     );
     let before = pages(&edge).await.len();
     assert!(recording
@@ -278,7 +332,10 @@ async fn a_hook_records_its_observations_on_the_session_its_harp_names() {
 /// listener is not running for the first and that the rest were not tried.
 #[test]
 fn a_hook_with_no_listener_names_each_observation_it_could_not_record() {
-    let recording = HookRecording::new(Unreachable, RunIds::from_environment(Some(SESSION)));
+    let recording = HookRecording::new(
+        Unreachable,
+        RunIds::from_environment(Some(SESSION), Some(&run_uid()), Some("1")),
+    );
     let missed = recording.record("PostToolBatch", HARP, &answer(batch()));
     let what: Vec<&str> = missed.iter().map(|m| dropped(m).what.as_str()).collect();
     assert_eq!(
@@ -298,7 +355,7 @@ fn a_hook_with_no_listener_names_each_observation_it_could_not_record() {
 /// A hook whose run names no session records nothing and says so, naming the harp.
 #[test]
 fn a_hook_whose_run_names_no_session_records_nothing_and_says_so() {
-    let recording = HookRecording::new(Unreachable, RunIds::from_environment(None));
+    let recording = HookRecording::new(Unreachable, RunIds::from_environment(None, None, None));
     let missed = recording.record("UserPromptSubmit", HARP, &answer(prompt("p1")));
     assert_eq!(missed.len(), 1);
     assert!(dropped(&missed[0]).why.contains(HARP), "{missed:?}");
@@ -308,7 +365,10 @@ fn a_hook_whose_run_names_no_session_records_nothing_and_says_so() {
 /// reports nothing missed.
 #[test]
 fn an_answer_without_an_event_or_an_observable_one_records_nothing() {
-    let recording = HookRecording::new(Unreachable, RunIds::from_environment(Some(SESSION)));
+    let recording = HookRecording::new(
+        Unreachable,
+        RunIds::from_environment(Some(SESSION), Some(&run_uid()), Some("1")),
+    );
     assert!(recording
         .record("Stop", HARP, &HookAnswer::default())
         .is_empty());
@@ -432,7 +492,10 @@ fn a_listener_hook_sink_at_a_dead_port_is_unavailable_and_keeps_the_bearer_out()
 fn a_hook_recording_over_a_dead_listener_says_unavailable_once_and_stops_trying() {
     let sink =
         HookSink::from_environment(Some(&closed_url()), Some(A_BEARER), Some(A_CERT), offer());
-    let recording = HookRecording::new(sink, RunIds::from_environment(Some(SESSION)));
+    let recording = HookRecording::new(
+        sink,
+        RunIds::from_environment(Some(SESSION), Some(&run_uid()), Some("1")),
+    );
     let missed = recording.record("PostToolBatch", HARP, &answer(batch()));
     assert_eq!(missed.len(), 2);
     assert!(
@@ -457,7 +520,7 @@ fn closed_url() -> String {
 /// lose it (ruling 87).
 #[test]
 fn a_hooks_session_is_the_one_its_environment_names_whatever_the_harp() {
-    let ids = RunIds::from_environment(Some(SESSION));
+    let ids = RunIds::from_environment(Some(SESSION), Some(&run_uid()), Some("1"));
     assert_eq!(ids.session_of(HARP), Some(session_id()));
     assert_eq!(ids.session_of("renamed-since"), Some(session_id()));
 }
@@ -469,7 +532,7 @@ fn a_hooks_session_is_the_uuidv5_of_the_resource_name_its_environment_names() {
     let name = "projects/amber-quiet-heron/sessions/amber-swift-owl";
     let id = sessions::SessionName::parse(name).unwrap().id();
     assert_eq!(
-        RunIds::from_environment(Some(name)).session_of(HARP),
+        RunIds::from_environment(Some(name), None, None).session_of(HARP),
         Some(Uuid::from_bytes(*id.as_bytes()))
     );
 }
@@ -485,7 +548,7 @@ fn an_environment_that_names_no_usable_session_is_none() {
         Some("projects/x/sessions/"),
     ] {
         assert_eq!(
-            RunIds::from_environment(held).session_of(HARP),
+            RunIds::from_environment(held, None, None).session_of(HARP),
             None,
             "{held:?}"
         );
@@ -679,7 +742,7 @@ fn holding(
     HoldingRecording::new(
         reach,
         held.clone(),
-        RunIds::from_environment(Some(SESSION)),
+        RunIds::from_environment(Some(SESSION), Some(&run_uid()), Some("1")),
         OWN,
         SESSION,
         offer(),
@@ -712,27 +775,32 @@ fn external_ids(event: &HookEvent) -> Vec<String> {
         .collect()
 }
 
-/// `delivered`, the capture facts one flush of the session's hold sent, as
-/// the stream records them: the outbox signal's "draining" right after the
-/// first (said once a record settled), keyed by it, and its "flushed" last,
-/// keyed by the last.
+/// The outbox signals one flush of the session's hold said of `delivered`,
+/// the capture facts it sent, as the session's stream records them: "draining"
+/// after the first (said once a record settled), keyed by it, and "flushed"
+/// last, keyed by the last.
 fn signalled(delivered: Vec<String>) -> Vec<String> {
     let root = root().hyphenated().to_string();
-    let draining = format!("outbox-draining:{root}:{}", delivered[0]);
-    let flushed = format!("outbox-flushed:{root}:{}", delivered[delivered.len() - 1]);
-    [
-        delivered[..1].to_vec(),
-        vec![draining],
-        delivered[1..].to_vec(),
-        vec![flushed],
+    vec![
+        format!("outbox-draining:{root}:{}", delivered[0]),
+        format!("outbox-flushed:{root}:{}", delivered[delivered.len() - 1]),
     ]
-    .concat()
 }
 
-/// The external ids of the facts the session's stream recorded, in order.
+/// The external ids of the facts the session's stream recorded (the bind and
+/// the outbox signals), in order.
+async fn signals(edge: &TheEdge) -> Vec<String> {
+    external_ids_of(edge.events(&session_cover(), 0).await.unwrap())
+}
+
+/// The external ids of the facts the run's stream recorded (what the engine's
+/// hooks observed), in order.
 async fn recorded(edge: &TheEdge) -> Vec<String> {
-    pages(edge)
-        .await
+    external_ids_of(pages(edge).await)
+}
+
+fn external_ids_of(pages: Vec<EventPage>) -> Vec<String> {
+    pages
         .iter()
         .filter_map(|page| match page.meta.as_ref()?.causation.as_ref()? {
             angzarr_embedded::v1::event_meta::Causation::Fact(fact) => {
@@ -763,9 +831,10 @@ async fn a_session_starts_bind_is_delivered_to_the_daemon_and_binds_the_session(
     );
     assert!(said.is_empty(), "{said:?}");
     assert_eq!(
-        recorded(&edge).await,
+        signals(&edge).await,
         [format!("bind:{}:native-9", session_uid())]
     );
+    assert!(recorded(&edge).await.is_empty(), "a bind is the session's");
 }
 
 /// A hook whose daemon is older than it holds its facts, delivers nothing, and says each is held,
@@ -858,11 +927,12 @@ async fn an_up_to_date_hook_delivers_what_its_session_holds_then_its_own() {
     let now = recorded(&edge).await;
     assert_eq!(
         now[before.len()..].to_vec(),
-        [
-            signalled(external_ids(&prompt("p1"))),
-            external_ids(&batch())
-        ]
-        .concat()
+        [external_ids(&prompt("p1")), external_ids(&batch())].concat()
+    );
+    assert_eq!(
+        signals(&edge).await,
+        signalled(external_ids(&prompt("p1"))),
+        "the flush of the hold said it"
     );
     assert!(held.is_empty(&root()).unwrap(), "nothing is held");
 }
@@ -917,13 +987,20 @@ async fn two_hooks_of_one_session_at_once_record_each_fact_once_in_held_order() 
     assert_eq!(
         now[before.len()..].to_vec(),
         [
-            // Two takes of one flush: each says its own "draining", after its
-            // first record settled; the one "flushed" closes the flush, keyed by
-            // the last key it went through.
-            signalled(external_ids(&prompt("p1")))[..2].to_vec(),
-            external_ids(&prompt("p1"))[1..].to_vec(),
-            signalled(external_ids(&prompt("p2"))),
+            external_ids(&prompt("p1")),
+            external_ids(&prompt("p2")),
             external_ids(&batch())
+        ]
+        .concat()
+    );
+    // Two takes of one flush: each says its own "draining", after its first
+    // record settled; the one "flushed" closes the flush, keyed by the last
+    // key it went through.
+    assert_eq!(
+        signals(&edge).await,
+        [
+            signalled(external_ids(&prompt("p1")))[..1].to_vec(),
+            signalled(external_ids(&prompt("p2")))
         ]
         .concat()
     );
@@ -1020,12 +1097,13 @@ async fn a_session_another_process_minted_a_moment_ago_is_seen_by_the_listener()
     };
     assert_eq!(deliver("p0").await.unwrap(), Delivery::NoSuchSession);
     other.edge().handle(mint_book()).await.unwrap();
+    other.edge().handle(enqueue_book()).await.unwrap();
     assert_eq!(
         deliver("p1").await.unwrap(),
         Delivery::Applied,
         "the mint the other handle committed is in the fold"
     );
-    let recorded = edge.events(&session_cover(), 0).await.unwrap();
+    let recorded = edge.events(&run_cover(), 0).await.unwrap();
     assert!(
         recorded.iter().any(|page| matches!(
             page.meta.as_ref().and_then(|m| m.causation.as_ref()),

@@ -6,11 +6,11 @@ use angzarr_embedded::v1::{event_page, Cover, EventBook, EventPage, Uuid};
 use angzarr_embedded::{Payload, Timestamp};
 use runs::{
     claude_options, OptionKind, Requester as SessionRef, RunAskAnswered, RunAskExpired,
-    RunAskWithdrawn, RunAsked, RunEvent, RUN_DOMAIN as APPROVALS_DOMAIN,
+    RunAskWithdrawn, RunAsked, RunEvent, RUN_DOMAIN,
 };
 use sessions::{
-    IncarnationEnded, IncarnationOwed, Origin, PromptSubmitted, SessionClosed, SessionEvent,
-    SessionMinted, SESSION_DOMAIN,
+    IncarnationEnded, IncarnationOwed, Origin, SessionClosed, SessionEvent, SessionMinted,
+    SESSION_DOMAIN,
 };
 
 use daemon_proto::v1::{log_ask, log_entry::Entry as Arm, log_lifecycle, LogEntry};
@@ -25,12 +25,12 @@ fn at(seconds: i64) -> Timestamp {
     Timestamp { seconds, nanos: 0 }
 }
 
-fn book<E: Payload>(domain: &str, n: u8, first: u64, events: Vec<(i64, E)>) -> EventBook {
+fn book<E: Into<Ev>>(domain: &str, n: u8, first: u64, events: Vec<(i64, E)>) -> EventBook {
     let pages: Vec<EventPage> = (first..)
         .zip(events)
         .map(|(sequence, (seconds, event))| EventPage {
             sequence,
-            body: Some(event_page::Body::Event(event.to_any())),
+            body: Some(event_page::Body::Event(event.into().to_any())),
             meta: Some(EventMeta {
                 recorded_at: Some(at(seconds)),
                 ..EventMeta::default()
@@ -51,8 +51,80 @@ fn book<E: Payload>(domain: &str, n: u8, first: u64, events: Vec<(i64, E)>) -> E
     }
 }
 
-fn minted() -> SessionEvent {
-    SessionEvent::SessionMinted(SessionMinted {
+/// An event of the session's stream or of its run's: the transcript is the
+/// run's (ruling "Capture"), the lifecycle the session's.
+#[derive(Clone)]
+enum Ev {
+    Session(Box<SessionEvent>),
+    Run(Box<RunEvent>),
+}
+
+impl Ev {
+    fn to_any(&self) -> angzarr_embedded::Any {
+        match self {
+            Ev::Session(event) => event.to_any(),
+            Ev::Run(event) => event.to_any(),
+        }
+    }
+}
+
+impl From<SessionEvent> for Ev {
+    fn from(event: SessionEvent) -> Ev {
+        Ev::Session(Box::new(event))
+    }
+}
+
+impl From<RunEvent> for Ev {
+    fn from(event: RunEvent) -> Ev {
+        Ev::Run(Box::new(event))
+    }
+}
+
+/// Fold `events` of session 1, those of its stream and those of its first
+/// run's stream, each beginning at page `first` of its stream (the run's
+/// stream begins with its enqueue when `first` is 0).
+fn feed(timeline: &mut TimelineIndex, first: u64, events: Vec<(i64, Ev)>) {
+    let mut own = Vec::new();
+    let mut runs_events: Vec<(i64, RunEvent)> = Vec::new();
+    for (seconds, event) in events {
+        match event {
+            Ev::Session(event) => own.push((seconds, *event)),
+            Ev::Run(event) => runs_events.push((seconds, *event)),
+        }
+    }
+    if !own.is_empty() {
+        timeline
+            .project(&book(SESSION_DOMAIN, 1, first, own))
+            .unwrap();
+    }
+    if !runs_events.is_empty() {
+        // The run's first page tells whose run it is; said again, it changes
+        // nothing.
+        timeline
+            .project(&book(RUN_DOMAIN, 7, 0, vec![(99, enqueued())]))
+            .unwrap();
+        timeline
+            .project(&book(RUN_DOMAIN, 7, first.max(1), runs_events))
+            .unwrap();
+    }
+}
+
+/// The enqueue of session 1's run, which tells the timeline whose run it is.
+fn enqueued() -> RunEvent {
+    RunEvent::RunEnqueued(runs::RunEnqueued {
+        face: None,
+        session: session_id(1),
+        incarnation: 1,
+        mode: runs::RunMode::Interactive,
+        grant: None,
+        spec: None,
+        harp: String::new(),
+        owner: None,
+    })
+}
+
+fn minted() -> Ev {
+    Ev::from(SessionEvent::SessionMinted(SessionMinted {
         harp: "brisk-copper-moth".to_string(),
         project_id: "calm-otter".to_string(),
         project_dir: "/work/proj".to_string(),
@@ -65,32 +137,33 @@ fn minted() -> SessionEvent {
         workspace: "none".to_string(),
         title: None,
         runtime: String::new(),
-    })
+    }))
 }
 
-fn prompt(text: &str) -> SessionEvent {
-    SessionEvent::PromptSubmitted(PromptSubmitted {
+/// A prompt the engine's hooks observed, on the session's run.
+fn prompt(text: &str) -> Ev {
+    Ev::from(RunEvent::PromptSubmitted(runs::PromptSubmitted {
         prompt_id: "p1".to_string(),
         prompt: text.to_string(),
         ..Default::default()
-    })
+    }))
 }
 
-fn owed(reason: &str) -> SessionEvent {
-    SessionEvent::IncarnationOwed(IncarnationOwed {
+fn owed(reason: &str) -> Ev {
+    Ev::from(SessionEvent::IncarnationOwed(IncarnationOwed {
         incarnation: 2,
         reason: reason.to_string(),
         runtime: String::new(),
-    })
+    }))
 }
 
-fn ended(cause: &str) -> SessionEvent {
-    SessionEvent::IncarnationEnded(IncarnationEnded {
+fn ended(cause: &str) -> Ev {
+    Ev::from(SessionEvent::IncarnationEnded(IncarnationEnded {
         incarnation: 1,
         cause: cause.to_string(),
         notice_parent: false,
         ..Default::default()
-    })
+    }))
 }
 
 /// What an entry is, in a word: a lifecycle's kind (`started`, `exited`,
@@ -155,9 +228,7 @@ fn ask(child: u8) -> RunEvent {
 #[test]
 fn a_session_that_started_says_started() {
     let mut timeline = TimelineIndex::default();
-    timeline
-        .project(&book(SESSION_DOMAIN, 1, 0, vec![(100, minted())]))
-        .unwrap();
+    feed(&mut timeline, 0, vec![(100, minted())]);
     let entries = timeline.entries(&session_id(1));
     assert_eq!(words(&entries), ["started"]);
     assert_eq!(lifecycle(&entries[0]).engine, "claude-code");
@@ -171,20 +242,17 @@ fn a_session_that_started_says_started() {
 #[test]
 fn the_end_of_a_run_is_exited_with_its_cause_and_a_rehost_is_rehosted() {
     let mut timeline = TimelineIndex::default();
-    timeline
-        .project(&book(
-            SESSION_DOMAIN,
-            1,
-            0,
-            vec![
-                (100, minted()),
-                (110, ended("runner-exit")),
-                (120, owed("rehost")),
-                (130, owed("restart")),
-                (140, owed("drain")),
-            ],
-        ))
-        .unwrap();
+    feed(
+        &mut timeline,
+        0,
+        vec![
+            (100, minted()),
+            (110, ended("runner-exit")),
+            (120, owed("rehost")),
+            (130, owed("restart")),
+            (140, owed("drain")),
+        ],
+    );
     let said = timeline.entries(&session_id(1));
     assert_eq!(
         words(&said),
@@ -199,18 +267,15 @@ fn the_end_of_a_run_is_exited_with_its_cause_and_a_rehost_is_rehosted() {
 #[test]
 fn a_prompt_is_a_transcript_line_between_the_events_around_it() {
     let mut timeline = TimelineIndex::default();
-    timeline
-        .project(&book(
-            SESSION_DOMAIN,
-            1,
-            0,
-            vec![
-                (100, minted()),
-                (105, prompt("review the migration")),
-                (110, ended("runner-exit")),
-            ],
-        ))
-        .unwrap();
+    feed(
+        &mut timeline,
+        0,
+        vec![
+            (100, minted()),
+            (105, prompt("review the migration")),
+            (110, ended("runner-exit")),
+        ],
+    );
     let entries = timeline.entries(&session_id(1));
     assert_eq!(words(&entries), ["started", "prompt", "exited"]);
     let Some(Arm::Prompt(prompt)) = &entries[1].log.entry else {
@@ -223,15 +288,13 @@ fn a_prompt_is_a_transcript_line_between_the_events_around_it() {
 #[test]
 fn an_ask_and_its_settling_are_entries_of_the_asking_session() {
     let mut timeline = TimelineIndex::default();
+    feed(&mut timeline, 0, vec![(100, minted())]);
     timeline
-        .project(&book(SESSION_DOMAIN, 1, 0, vec![(100, minted())]))
-        .unwrap();
-    timeline
-        .project(&book(APPROVALS_DOMAIN, 9, 0, vec![(120, ask(1))]))
+        .project(&book(RUN_DOMAIN, 9, 0, vec![(120, ask(1))]))
         .unwrap();
     timeline
         .project(&book(
-            APPROVALS_DOMAIN,
+            RUN_DOMAIN,
             9,
             1,
             vec![(
@@ -277,10 +340,10 @@ fn an_ask_that_expires_or_is_withdrawn_says_how() {
     ] {
         let mut timeline = TimelineIndex::default();
         timeline
-            .project(&book(APPROVALS_DOMAIN, 9, 0, vec![(120, ask(1))]))
+            .project(&book(RUN_DOMAIN, 9, 0, vec![(120, ask(1))]))
             .unwrap();
         timeline
-            .project(&book(APPROVALS_DOMAIN, 9, 1, vec![(130, settle)]))
+            .project(&book(RUN_DOMAIN, 9, 1, vec![(130, settle)]))
             .unwrap();
         let said = timeline.entries(&session_id(1));
         assert_eq!(word_of(&said[1]), word, "{said:?}");
@@ -292,16 +355,9 @@ fn an_ask_that_expires_or_is_withdrawn_says_how() {
 #[test]
 fn entries_are_in_time_order_whichever_stream_they_arrive_from() {
     let mut timeline = TimelineIndex::default();
+    feed(&mut timeline, 0, vec![(100, minted()), (140, ended("x"))]);
     timeline
-        .project(&book(
-            SESSION_DOMAIN,
-            1,
-            0,
-            vec![(100, minted()), (140, ended("x"))],
-        ))
-        .unwrap();
-    timeline
-        .project(&book(APPROVALS_DOMAIN, 9, 0, vec![(120, ask(1))]))
+        .project(&book(RUN_DOMAIN, 9, 0, vec![(120, ask(1))]))
         .unwrap();
     let entries = timeline.entries(&session_id(1));
     assert_eq!(words(&entries), ["started", "asked", "exited"]);
@@ -313,25 +369,20 @@ fn entries_are_in_time_order_whichever_stream_they_arrive_from() {
 #[test]
 fn after_gives_what_arrived_since_the_last_told_entry() {
     let mut timeline = TimelineIndex::default();
-    timeline
-        .project(&book(SESSION_DOMAIN, 1, 0, vec![(100, minted())]))
-        .unwrap();
+    feed(&mut timeline, 0, vec![(100, minted())]);
     let told = timeline.entries(&session_id(1)).last().unwrap().n;
-    timeline
-        .project(&book(
-            SESSION_DOMAIN,
-            1,
-            1,
-            vec![(
-                150,
-                SessionEvent::SessionClosed(SessionClosed {
-                    cause: "user".to_string(),
-                    requester: None,
-                    ..Default::default()
-                }),
-            )],
-        ))
-        .unwrap();
+    feed(
+        &mut timeline,
+        1,
+        vec![(
+            150,
+            Ev::from(SessionEvent::SessionClosed(SessionClosed {
+                cause: "user".to_string(),
+                requester: None,
+                ..Default::default()
+            })),
+        )],
+    );
     let later = timeline.after(&session_id(1), told);
     assert_eq!(words(&later), ["closed"]);
     assert!(timeline.after(&session_id(1), later[0].n).is_empty());
@@ -343,8 +394,8 @@ fn after_gives_what_arrived_since_the_last_told_entry() {
 #[test]
 fn after_clones_only_the_entries_newer_than_the_told_one() {
     let mut timeline = TimelineIndex::default();
-    let many: Vec<(i64, SessionEvent)> = (0..50).map(|i| (100 + i, ended("x"))).collect();
-    timeline.project(&book(SESSION_DOMAIN, 1, 0, many)).unwrap();
+    let many: Vec<(i64, Ev)> = (0..50).map(|i| (100 + i, ended("x"))).collect();
+    feed(&mut timeline, 0, many);
     let all = timeline.entries(&session_id(1));
     let told = all[all.len() - 3].n;
     let before = CLONES.with(|count| count.get());
@@ -358,9 +409,7 @@ fn after_clones_only_the_entries_newer_than_the_told_one() {
 #[test]
 fn a_stream_purged_takes_its_session_out() {
     let mut timeline = TimelineIndex::default();
-    timeline
-        .project(&book(SESSION_DOMAIN, 1, 0, vec![(100, minted())]))
-        .unwrap();
+    feed(&mut timeline, 0, vec![(100, minted())]);
     let gone = EventBook {
         cover: Some(Cover {
             domain: SESSION_DOMAIN.to_string(),
@@ -380,10 +429,10 @@ fn a_stream_purged_takes_its_session_out() {
 #[test]
 fn only_the_newest_entries_of_a_session_are_kept() {
     let mut timeline = TimelineIndex::default();
-    let many: Vec<(i64, SessionEvent)> = std::iter::once((1, minted()))
+    let many: Vec<(i64, Ev)> = std::iter::once((1, minted()))
         .chain((0..crate::KEPT as i64 + 10).map(|i| (10 + i, prompt("x"))))
         .collect();
-    timeline.project(&book(SESSION_DOMAIN, 1, 0, many)).unwrap();
+    feed(&mut timeline, 0, many);
     let entries = timeline.entries(&session_id(1));
     assert_eq!(entries.len(), crate::KEPT);
     assert_eq!(
@@ -396,46 +445,45 @@ fn only_the_newest_entries_of_a_session_are_kept() {
 #[test]
 fn the_other_lifecycle_events_are_typed_with_their_run_and_cause() {
     let mut timeline = TimelineIndex::default();
-    timeline
-        .project(&book(
-            SESSION_DOMAIN,
-            1,
-            0,
-            vec![
-                (100, minted()),
-                (110, owed("resume")),
-                (
-                    120,
-                    SessionEvent::RestartOwed(sessions::RestartOwed {
-                        reason: sessions::RestartReason::Operator,
-                        incarnation: 2,
-                        note: String::new(),
-                    }),
-                ),
-                (
-                    130,
-                    SessionEvent::SessionClosed(SessionClosed {
-                        cause: "user".to_string(),
-                        requester: None,
-                        ..Default::default()
-                    }),
-                ),
-                (
-                    140,
-                    SessionEvent::SessionReopened(sessions::SessionReopened {
-                        cause: "resume".to_string(),
-                    }),
-                ),
-                (
-                    150,
-                    SessionEvent::ChildLaunchFailed(sessions::ChildLaunchFailed {
+    feed(
+        &mut timeline,
+        0,
+        vec![
+            (100, minted()),
+            (110, owed("resume")),
+            (
+                120,
+                Ev::from(SessionEvent::RestartOwed(sessions::RestartOwed {
+                    reason: sessions::RestartReason::Operator,
+                    incarnation: 2,
+                    note: String::new(),
+                })),
+            ),
+            (
+                130,
+                Ev::from(SessionEvent::SessionClosed(SessionClosed {
+                    cause: "user".to_string(),
+                    requester: None,
+                    ..Default::default()
+                })),
+            ),
+            (
+                140,
+                Ev::from(SessionEvent::SessionReopened(sessions::SessionReopened {
+                    cause: "resume".to_string(),
+                })),
+            ),
+            (
+                150,
+                Ev::from(SessionEvent::ChildLaunchFailed(
+                    sessions::ChildLaunchFailed {
                         reason: "no credential".to_string(),
                         ..Default::default()
-                    }),
-                ),
-            ],
-        ))
-        .unwrap();
+                    },
+                )),
+            ),
+        ],
+    );
     let said = timeline.entries(&session_id(1));
     assert_eq!(
         words(&said),
@@ -459,14 +507,7 @@ fn the_other_lifecycle_events_are_typed_with_their_run_and_cause() {
 #[test]
 fn an_entry_carries_the_log_and_nothing_that_names_the_session() {
     let mut timeline = TimelineIndex::default();
-    timeline
-        .project(&book(
-            SESSION_DOMAIN,
-            1,
-            0,
-            vec![(100, minted()), (105, prompt("hi"))],
-        ))
-        .unwrap();
+    feed(&mut timeline, 0, vec![(100, minted()), (105, prompt("hi"))]);
     let entries = timeline.entries(&session_id(1));
     let json: Vec<LogEntry> = entries.iter().map(|e| e.log.clone()).collect();
     let text = serde_json::to_string(&json[1]).unwrap();
@@ -474,22 +515,19 @@ fn an_entry_carries_the_log_and_nothing_that_names_the_session() {
     assert!(!text.contains("claude-code"), "{text}");
 }
 
-fn turn_end() -> SessionEvent {
-    SessionEvent::TurnEnded(sessions::TurnEnded::default())
+fn turn_end() -> Ev {
+    Ev::from(RunEvent::TurnEnded(runs::TurnEnded::default()))
 }
 
 /// A session's last activity is the time of its newest entry of any kind.
 #[test]
 fn test_last_activity_at_is_the_newest_entry_of_any_kind() {
     let mut timeline = TimelineIndex::default();
-    timeline
-        .project(&book(
-            SESSION_DOMAIN,
-            1,
-            0,
-            vec![(100, minted()), (150, prompt("hello")), (300, turn_end())],
-        ))
-        .unwrap();
+    feed(
+        &mut timeline,
+        0,
+        vec![(100, minted()), (150, prompt("hello")), (300, turn_end())],
+    );
     assert_eq!(timeline.last_activity_at(&session_id(1)), Some(at(300)));
 }
 
@@ -497,16 +535,14 @@ fn test_last_activity_at_is_the_newest_entry_of_any_kind() {
 #[test]
 fn test_last_activity_at_follows_an_ask_asked_and_settled() {
     let mut timeline = TimelineIndex::default();
+    feed(&mut timeline, 0, vec![(100, minted())]);
     timeline
-        .project(&book(SESSION_DOMAIN, 1, 0, vec![(100, minted())]))
-        .unwrap();
-    timeline
-        .project(&book(APPROVALS_DOMAIN, 9, 0, vec![(120, ask(1))]))
+        .project(&book(RUN_DOMAIN, 9, 0, vec![(120, ask(1))]))
         .unwrap();
     assert_eq!(timeline.last_activity_at(&session_id(1)), Some(at(120)));
     timeline
         .project(&book(
-            APPROVALS_DOMAIN,
+            RUN_DOMAIN,
             9,
             1,
             vec![(
@@ -533,21 +569,13 @@ fn test_a_session_is_working_from_its_prompt_until_its_turn_ends() {
     let mut timeline = TimelineIndex::default();
     let id = session_id(1);
     assert!(!timeline.is_working(&id));
-    timeline
-        .project(&book(SESSION_DOMAIN, 1, 0, vec![(100, minted())]))
-        .unwrap();
+    feed(&mut timeline, 0, vec![(100, minted())]);
     assert!(!timeline.is_working(&id));
-    timeline
-        .project(&book(SESSION_DOMAIN, 1, 1, vec![(110, prompt("go"))]))
-        .unwrap();
+    feed(&mut timeline, 1, vec![(110, prompt("go"))]);
     assert!(timeline.is_working(&id));
-    timeline
-        .project(&book(SESSION_DOMAIN, 1, 2, vec![(120, turn_end())]))
-        .unwrap();
+    feed(&mut timeline, 2, vec![(120, turn_end())]);
     assert!(!timeline.is_working(&id));
-    timeline
-        .project(&book(SESSION_DOMAIN, 1, 3, vec![(130, prompt("again"))]))
-        .unwrap();
+    feed(&mut timeline, 3, vec![(130, prompt("again"))]);
     assert!(timeline.is_working(&id));
 }
 
@@ -555,44 +583,39 @@ fn test_a_session_is_working_from_its_prompt_until_its_turn_ends() {
 #[test]
 fn test_the_exit_of_a_run_ends_the_turn_in_flight() {
     let mut timeline = TimelineIndex::default();
-    timeline
-        .project(&book(
-            SESSION_DOMAIN,
-            1,
-            0,
-            vec![
-                (100, minted()),
-                (110, prompt("go")),
-                (120, ended("runner-exit")),
-            ],
-        ))
-        .unwrap();
+    feed(
+        &mut timeline,
+        0,
+        vec![
+            (100, minted()),
+            (110, prompt("go")),
+            (120, ended("runner-exit")),
+        ],
+    );
     assert!(!timeline.is_working(&session_id(1)));
 }
 
-fn started(id: &str, tool: &str) -> SessionEvent {
-    SessionEvent::ToolStarted(sessions::ToolStarted {
+fn started(id: &str, tool: &str) -> Ev {
+    Ev::from(RunEvent::ToolStarted(runs::ToolStarted {
         prompt_id: "p1".to_string(),
         tool_use_id: id.to_string(),
         tool: tool.to_string(),
         ..Default::default()
-    })
+    }))
 }
 
-fn called(id: &str, tool: &str) -> SessionEvent {
-    SessionEvent::ToolCalled(sessions::ToolCalled {
+fn called(id: &str, tool: &str) -> Ev {
+    Ev::from(RunEvent::ToolCalled(runs::ToolCalled {
         prompt_id: "p1".to_string(),
         tool_use_id: id.to_string(),
         tool: tool.to_string(),
         ..Default::default()
-    })
+    }))
 }
 
-fn timeline_of(events: Vec<(i64, SessionEvent)>) -> TimelineIndex {
+fn timeline_of(events: Vec<(i64, Ev)>) -> TimelineIndex {
     let mut timeline = TimelineIndex::default();
-    timeline
-        .project(&book(SESSION_DOMAIN, 1, 0, events))
-        .unwrap();
+    feed(&mut timeline, 0, events);
     timeline
 }
 
@@ -611,14 +634,7 @@ fn test_a_started_tool_is_a_wait_until_its_call_is_recorded() {
         (120, started("t1", "Bash")),
     ]);
     assert_eq!(waiting(&timeline), Some(("Bash".to_string(), 120)));
-    timeline
-        .project(&book(
-            SESSION_DOMAIN,
-            1,
-            3,
-            vec![(150, called("t1", "Bash"))],
-        ))
-        .unwrap();
+    feed(&mut timeline, 3, vec![(150, called("t1", "Bash"))]);
     assert_eq!(waiting(&timeline), None);
     assert!(timeline.is_working(&session_id(1)));
 }
@@ -708,11 +724,11 @@ fn test_a_tool_start_is_an_entry_of_the_timeline() {
 /// A failed tool ends its wait by its call id just as a recorded call does.
 #[test]
 fn test_a_failed_tool_ends_its_wait() {
-    let failed = SessionEvent::ToolFailed(sessions::ToolFailed {
+    let failed = Ev::from(RunEvent::ToolFailed(runs::ToolFailed {
         tool_use_id: "t1".to_string(),
         tool: "Bash".to_string(),
         ..Default::default()
-    });
+    }));
     let timeline = timeline_of(vec![
         (100, minted()),
         (110, prompt("go")),
@@ -726,11 +742,11 @@ fn test_a_failed_tool_ends_its_wait() {
 /// A failed turn ends the turn in the fold, so the session is no longer working and waits on nothing.
 #[test]
 fn test_a_failed_turn_ends_the_turn_in_flight_and_its_wait() {
-    let failed = SessionEvent::TurnFailed(sessions::TurnFailed {
+    let failed = Ev::from(RunEvent::TurnFailed(runs::TurnFailed {
         prompt_id: "p1".to_string(),
         error: "rate_limit".to_string(),
         ..Default::default()
-    });
+    }));
     let timeline = timeline_of(vec![
         (100, minted()),
         (110, prompt("go")),
@@ -745,14 +761,11 @@ fn test_a_failed_turn_ends_the_turn_in_flight_and_its_wait() {
 #[test]
 fn test_a_lifecycle_that_is_not_an_exit_leaves_the_turn_in_flight() {
     let mut timeline = TimelineIndex::default();
-    timeline
-        .project(&book(
-            SESSION_DOMAIN,
-            1,
-            0,
-            vec![(100, minted()), (110, prompt("go")), (120, owed("rehost"))],
-        ))
-        .unwrap();
+    feed(
+        &mut timeline,
+        0,
+        vec![(100, minted()), (110, prompt("go")), (120, owed("rehost"))],
+    );
     assert!(timeline.is_working(&session_id(1)));
 }
 

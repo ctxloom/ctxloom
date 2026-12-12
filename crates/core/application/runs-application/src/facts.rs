@@ -405,7 +405,7 @@ pub fn runner_fact_urls() -> Vec<String> {
         url::<runs::RecordLaunchFailed>(),
         url::<sessions::BindEngineSession>(),
         url::<runs::RecordTurnFed>(),
-        url::<sessions::RecordConversationCleared>(),
+        url::<runs::RecordConversationCleared>(),
     ]
 }
 
@@ -466,13 +466,14 @@ impl<E: Edge> Facts<E> {
 
 impl<E: Edge> Facts<E> {
     /// Record what the engine's hooks observed (or the launcher, standing in
-    /// for them on a run it drives itself) on `who`'s own session stream.
+    /// for them on a run it drives itself) on `who`'s own run stream (the bind
+    /// and the outbox signals on its session's).
     pub async fn observe(
         &self,
         who: &Identity,
         observation: &crate::Observation,
     ) -> Result<Recorded, AppError> {
-        let book = observation.book(&who.session);
+        let book = observation.book(&who.session, &who.run);
         match self.edge.serve(book, Arrival::Loopback).await {
             Ok(answered) => Recorded::of(&answered).ok_or_else(|| AppError::Failed {
                 reason: "the kernel gave no delivery outcome".to_string(),

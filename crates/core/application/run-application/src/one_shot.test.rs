@@ -1741,10 +1741,11 @@ async fn an_engine_that_asks_for_nothing_shares_nothing_and_notices_nothing_of_i
 
 /// The caller's own hook variables, as a run started from inside another
 /// session inherits them.
-const INHERITED: [(&str, &str); 5] = [
+const INHERITED: [(&str, &str); 6] = [
     ("CTXLOOM_ENDPOINT", "https://10.0.0.9:1"),
     ("CTXLOOM_BEARER", "inherited.secret"),
     ("CTXLOOM_RUN", "inherited"),
+    ("CTXLOOM_INCARNATION", "99"),
     ("CTXLOOM_TLS_CERT", "inherited-cert"),
     (
         "CTXLOOM_SESSION",
@@ -1770,6 +1771,7 @@ fn names_the_run_alone(
     harp: &str,
 ) {
     assert_eq!(env["CTXLOOM_RUN"], run_text(session));
+    assert_eq!(env["CTXLOOM_INCARNATION"], "1");
     // The hook finds its session by its resource name, the one variable the
     // engine's environment names it in (s3-Q3); no harp variable beside it.
     assert_eq!(env["CTXLOOM_SESSION"], session_name(harp));

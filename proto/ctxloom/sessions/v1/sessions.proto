@@ -154,11 +154,10 @@ message SessionState {
   // What its launch granted it (`AgentLaunch.grant`); absent: the defaults of
   // its kind. Additive.
   optional Grant grant = 50;
-  // The context epoch: how many times the engine's conversation was reset
-  // (`ConversationCleared`, and `Compacted` in its AFTER phase). A hook's
-  // delivery of pending messages is keyed by it, so a new context is a new
-  // delivery. Additive: a snapshot taken before it reads as 0.
-  uint32 context_epoch = 51;
+  // Was `uint32 context_epoch = 51`: the context epoch counts the run's
+  // clears and compactions, so it is the read side's now.
+  reserved 51;
+  reserved "context_epoch";
   // The ids of every message the session has recorded, in the order sent,
   // kept after delivery: a `SendMessage` naming one records nothing, so a
   // message id sent twice is one message. Additive.

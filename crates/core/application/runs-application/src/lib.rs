@@ -39,7 +39,8 @@ mod store_records;
 mod user_gate;
 
 pub use capture::{
-    delivery_budget, no_such_session, observe, Attempt, Capture, Observation, Report,
+    capture_fact_urls, delivery_budget, no_such_session, observe, Attempt, Capture, Observation,
+    Report,
 };
 pub use diagnostic::{diagnosis_of_cause, run_diagnostic};
 pub use enqueue::{CredentialEvidence, EnqueueError, EnqueueRequest, Enqueued, Enqueuer, Evidence};

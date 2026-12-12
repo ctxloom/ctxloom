@@ -265,7 +265,7 @@ fn the_runners_facts_are_every_runner_fact_its_fed_record_and_its_clear() {
         .map(crate::RunnerFact::type_url)
         .collect();
     expected.push(crate::message_url::<runs::RecordTurnFed>());
-    expected.push(crate::message_url::<sessions::RecordConversationCleared>());
+    expected.push(crate::message_url::<runs::RecordConversationCleared>());
     let mut urls = crate::runner_fact_urls();
     expected.sort();
     urls.sort();

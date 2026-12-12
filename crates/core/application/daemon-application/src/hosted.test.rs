@@ -1655,8 +1655,9 @@ async fn what_a_child_says_is_recorded_and_its_exit_ends_it() {
 }
 
 /// Owner 2026-11-15 (clears captured, typed): a child's clear is in its
-/// session's record, then the bind of the conversation after it; a clear
-/// that names no conversation records neither.
+/// run's record (what the engine did is the run's), and the bind of the
+/// conversation after it in its session's; a clear that names no
+/// conversation records neither.
 #[tokio::test]
 async fn a_childs_clear_is_recorded_before_the_bind_of_its_new_conversation() {
     let mut world = World::hosting().await;
@@ -1665,20 +1666,29 @@ async fn a_childs_clear_is_recorded_before_the_bind_of_its_new_conversation() {
     });
     world.say(ChildObservation::Cleared { native_id: None });
     world.tick().await;
-    let said: Vec<String> = world
+    let cleared: Vec<String> = world
+        .run_events()
+        .await
+        .into_iter()
+        .filter_map(|event| match event {
+            RunEvent::ConversationCleared(cleared) => Some(format!(
+                "clear {} {}",
+                cleared.native_session, cleared.trigger
+            )),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(cleared, ["clear n2 clear"]);
+    let bound: Vec<String> = world
         .session_events(CHILD)
         .await
         .into_iter()
         .filter_map(|event| match event {
-            SessionEvent::ConversationCleared(cleared) => Some(format!(
-                "clear {} {}",
-                cleared.native_session, cleared.trigger
-            )),
             SessionEvent::EngineSessionBound(bound) => Some(format!("bind {}", bound.native_id)),
             _ => None,
         })
         .collect();
-    assert_eq!(said, ["clear n2 clear", "bind n2"]);
+    assert_eq!(bound, ["bind n2"]);
 }
 
 /// A turn queued on the hosted run is fed to its child once: the message that
@@ -4945,15 +4955,33 @@ async fn titling_as(reply: Reply) -> Titles {
 }
 
 async fn prompt_the_person(world: &World, prompt: &str) {
-    let fact = sessions::RecordPromptSubmitted {
+    let fact = runs::RecordPromptSubmitted {
         prompt_id: "p1".to_string(),
         prompt: prompt.to_string(),
         extra: Default::default(),
     };
+    // What the engine's hooks observed is the run's: the person's first run
+    // is enqueued (a second prompt finds it so), and the prompt told on it.
+    let _ = runs_application::Enqueuer::new(Arc::clone(&world.edge))
+        .enqueue(runs_application::EnqueueRequest {
+            session: PERSON.to_string(),
+            owner: None,
+            harp: String::new(),
+            incarnation: 1,
+            mode: runs::RunMode::Interactive,
+            evidence: runs_application::Evidence::passing(ENGINE),
+            grant: None,
+            spec: None,
+        })
+        .await;
     world
         .edge
         .handle(sessions::fact_book(
-            session_cover(PERSON),
+            Cover {
+                domain: runs::RUN_DOMAIN.to_string(),
+                root: Some(runs::run_root(PERSON, 1)),
+                edition: None,
+            },
             &fact,
             "prompt:p1",
         ))

@@ -65,6 +65,18 @@ impl Project {
         reason = "a test kernel or store of its own"
     )]
     fn run_book(&mut self, index: &mut Index, book: CommandBook) {
+        let on_run = book
+            .cover
+            .as_ref()
+            .is_some_and(|cover| cover.domain == runs::RUN_DOMAIN);
+        if on_run {
+            let id = session_of_run(book.cover.as_ref().and_then(|c| c.root.as_ref()));
+            if !self.enqueued.contains(&id) {
+                self.enqueued.push(id);
+                self.run_on_run(index, enqueue_book(id));
+            }
+            return self.run_on_run(index, book);
+        }
         self.seconds += 1;
         let sampled = Sampled {
             now: Timestamp {
@@ -177,6 +189,73 @@ fn cover(id: u8) -> Cover {
         domain: SESSION_DOMAIN.to_string(),
         root: Some(Uuid::from_bytes([id; 16])),
         edition: None,
+    }
+}
+
+/// The text of session `id`'s stable id.
+fn id_text_of(id: u8) -> String {
+    uuid::Uuid::from_bytes([id; 16]).to_string()
+}
+
+/// Session `id`'s first run's stream.
+fn run_cover(id: u8) -> Cover {
+    Cover {
+        domain: runs::RUN_DOMAIN.to_string(),
+        root: Some(runs::run_root(&id_text_of(id), 1)),
+        edition: None,
+    }
+}
+
+/// The session whose first run is the stream rooted at `root`.
+fn session_of_run(root: Option<&Uuid>) -> u8 {
+    (0..=u8::MAX)
+        .find(|id| root == Some(&runs::run_root(&id_text_of(*id), 1)))
+        .expect("the run of a test session")
+}
+
+/// The command that enqueues session `id`'s first run.
+fn enqueue_book(id: u8) -> CommandBook {
+    enqueue_run(id, 1)
+}
+
+/// The command that enqueues session `id`'s run of `incarnation`.
+fn enqueue_run(id: u8, incarnation: u32) -> CommandBook {
+    let enqueue = runs::RunCommand::from(runs::EnqueueRun {
+        face: None,
+        session: id_text_of(id),
+        incarnation,
+        mode: runs::RunMode::Interactive,
+        prompt_given: true,
+        engine: "claude-code".to_string(),
+        drivable_engines: vec!["claude-code".to_string()],
+        credential: runs::CredentialEvidence {
+            file_only: false,
+            builtin_variables: Vec::new(),
+            accepted_variables: Vec::new(),
+            accepted_set: false,
+        },
+        fatal_findings: 0,
+        fatal: Vec::new(),
+        grant: None,
+        untrusted_settings: Vec::new(),
+        spec: None,
+        session_runtime: String::new(),
+        owner: None,
+        harp: String::new(),
+    });
+    CommandBook {
+        cover: Some(Cover {
+            domain: runs::RUN_DOMAIN.to_string(),
+            root: Some(runs::run_root(&id_text_of(id), incarnation)),
+            edition: None,
+        }),
+        page: Some(CommandPage {
+            body: Some(command_page::Body::Command(Command {
+                payload: Some(enqueue.to_any()),
+                handling: None,
+            })),
+            ..CommandPage::default()
+        }),
     }
 }
 
@@ -500,12 +579,21 @@ fn a_meta_event_is_not_folded() {
 
 // ------------------------------------------------- the transcript (ruling 87a)
 
-/// A capture fact on session stream `id`, as a hook delivers it: keyed by its
-/// external id, so a redelivery is a DUPLICATE.
+/// A fact on session stream `id`, as the daemon or a hook delivers it: keyed
+/// by its external id, so a redelivery is a DUPLICATE.
 fn fact(id: u8, payload: Any, external_id: &str) -> CommandBook {
+    fact_on(cover(id), payload, external_id)
+}
+
+/// A capture fact on session `id`'s first run's stream, as a hook delivers it.
+fn capture(id: u8, payload: Any, external_id: &str) -> CommandBook {
+    fact_on(run_cover(id), payload, external_id)
+}
+
+fn fact_on(cover: Cover, payload: Any, external_id: &str) -> CommandBook {
     use angzarr_embedded::v1::{Fact, FactOrigin};
     CommandBook {
-        cover: Some(cover(id)),
+        cover: Some(cover),
         page: Some(CommandPage {
             body: Some(command_page::Body::Fact(Fact {
                 payload: Some(payload),
@@ -524,16 +612,16 @@ fn wire<M: angzarr_embedded::markup::DomainMessage>(message: &M) -> Any {
 }
 
 fn prompt(id: u8, prompt_id: &str, text: &str) -> CommandBook {
-    let payload = wire(&sessions::RecordPromptSubmitted {
+    let payload = wire(&runs::RecordPromptSubmitted {
         prompt_id: prompt_id.to_string(),
         prompt: text.to_string(),
         ..Default::default()
     });
-    fact(id, payload, &format!("hook:prompt:{id}:{prompt_id}"))
+    capture(id, payload, &format!("hook:prompt:{id}:{prompt_id}"))
 }
 
 fn words(id: u8, prompt_id: &str, index: u32, text: &str) -> CommandBook {
-    let payload = wire(&sessions::RecordAssistantText {
+    let payload = wire(&runs::RecordAssistantText {
         prompt_id: prompt_id.to_string(),
         turn_id: String::new(),
         message_id: "m1".to_string(),
@@ -542,15 +630,15 @@ fn words(id: u8, prompt_id: &str, index: u32, text: &str) -> CommandBook {
         text: text.to_string(),
         ..Default::default()
     });
-    fact(id, payload, &format!("hook:text:{id}:m1:{index}"))
+    capture(id, payload, &format!("hook:text:{id}:m1:{index}"))
 }
 
 fn turn_end(id: u8, prompt_id: &str) -> CommandBook {
-    let payload = wire(&sessions::RecordTurnEnded {
+    let payload = wire(&runs::RecordTurnEnded {
         prompt_id: prompt_id.to_string(),
         ..Default::default()
     });
-    fact(id, payload, &format!("hook:turn-end:{id}:{prompt_id}"))
+    capture(id, payload, &format!("hook:turn-end:{id}:{prompt_id}"))
 }
 
 /// A session's transcript is read from its capture events as typed log entries in order, numbered by `seq` and dated at the page's instant.
@@ -574,8 +662,127 @@ fn a_sessions_transcript_is_folded_from_its_capture_events() {
     for (n, entry) in got.iter().enumerate() {
         assert_eq!(entry.seq, n as u64);
     }
-    // The mint was sampled at 101, the prompt at 102 (the Project's clock).
-    assert_eq!(got[0].time.as_ref().map(|t| t.seconds), Some(102));
+    // The mint was sampled at 101, the run's enqueue at 102, the prompt at 103
+    // (the Project's clock).
+    assert_eq!(got[0].time.as_ref().map(|t| t.seconds), Some(103));
+}
+
+/// The capture facts of session `id`'s run of `incarnation`: a prompt, then a clear.
+fn second_runs_lines(id: u8, incarnation: u32) -> [CommandBook; 2] {
+    let cover = Cover {
+        domain: runs::RUN_DOMAIN.to_string(),
+        root: Some(runs::run_root(&id_text_of(id), incarnation)),
+        edition: None,
+    };
+    [
+        fact_on(
+            cover.clone(),
+            wire(&runs::RecordPromptSubmitted {
+                prompt_id: "p9".to_string(),
+                prompt: "After the restart".to_string(),
+                ..Default::default()
+            }),
+            "hook:prompt:second:p9",
+        ),
+        fact_on(
+            cover,
+            wire(&runs::RecordConversationCleared {
+                native_session: "n2".to_string(),
+                trigger: "clear".to_string(),
+                ..Default::default()
+            }),
+            "hook:clear:second:n2",
+        ),
+    ]
+}
+
+/// A session's transcript is its runs': a second run's lines follow the first's in the one
+/// transcript, each run's own pages counted once, and the context epoch counts the clears across
+/// them.
+#[test]
+fn a_sessions_transcript_follows_its_runs_and_the_epoch_counts_their_clears() {
+    use daemon_proto::v1::log_entry::Entry as Arm;
+    let mut project = Project::new();
+    let mut index = SessionIndex::catch_up();
+    project.run(&mut index, FIRST, mint("amber-swift-owl"));
+    project.run_book(&mut index, prompt(FIRST, "p1", "Fix the build"));
+    assert_eq!(records(&index)[0].context_epoch, 0);
+    project.run_on_run(&mut index, enqueue_run(FIRST, 2));
+    for line in second_runs_lines(FIRST, 2) {
+        project.run_on_run(&mut index, line);
+    }
+    let got = index
+        .projector()
+        .index()
+        .transcript(&id_text(FIRST))
+        .expect("a transcript");
+    assert!(matches!(&got[0].entry, Some(Arm::Prompt(p)) if p.text == "Fix the build"));
+    assert!(matches!(&got[1].entry, Some(Arm::Prompt(p)) if p.text == "After the restart"));
+    assert!(matches!(&got[2].entry, Some(Arm::Clear(_))));
+    assert_eq!(got.iter().map(|e| e.seq).collect::<Vec<_>>(), [0, 1, 2]);
+    assert_eq!(records(&index)[0].context_epoch, 1, "one clear");
+    // Another process's index, built from the store, folds the same.
+    let rebuilt = project.rebuilt();
+    assert_eq!(
+        rebuilt
+            .projector()
+            .index()
+            .transcript(&id_text(FIRST))
+            .map(|lines| lines.len()),
+        Some(3)
+    );
+}
+
+/// A session's transcript is in the order its lines happened, whichever run's stream a catch-up
+/// folds first: a line of the first run recorded after the second run began sits after the second
+/// run's, in a live index and in one rebuilt from the store, `seq` counting them in that order.
+#[test]
+fn a_transcript_is_ordered_by_time_across_runs_whatever_order_they_are_folded_in() {
+    use daemon_proto::v1::log_entry::Entry as Arm;
+    let texts = |index: &Index| -> Vec<(u64, String)> {
+        index
+            .projector()
+            .index()
+            .transcript(&id_text(FIRST))
+            .expect("a transcript")
+            .iter()
+            .map(|entry| {
+                let text = match &entry.entry {
+                    Some(Arm::Prompt(p)) => p.text.clone(),
+                    Some(Arm::Words(w)) => w.text.clone(),
+                    other => format!("{other:?}"),
+                };
+                (entry.seq, text)
+            })
+            .collect()
+    };
+    let mut project = Project::new();
+    let mut index = SessionIndex::catch_up();
+    project.run(&mut index, FIRST, mint("amber-swift-owl"));
+    project.run_book(&mut index, prompt(FIRST, "p1", "first run"));
+    project.run_on_run(&mut index, enqueue_run(FIRST, 2));
+    let [second, _] = second_runs_lines(FIRST, 2);
+    project.run_on_run(&mut index, second);
+    project.run_book(
+        &mut index,
+        words(FIRST, "p1", 0, "late line of the first run"),
+    );
+    let live = texts(&index);
+    assert_eq!(
+        live.iter()
+            .map(|(_, text)| text.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "first run",
+            "After the restart",
+            "late line of the first run"
+        ]
+    );
+    assert_eq!(
+        live.iter().map(|(seq, _)| *seq).collect::<Vec<_>>(),
+        [0, 1, 2]
+    );
+    assert_eq!(texts(&project.rebuilt()), live);
 }
 
 /// A session no hook has delivered for holds no transcript (it was never captured), and another session's lines are not its.

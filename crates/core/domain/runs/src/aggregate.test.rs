@@ -102,6 +102,17 @@ impl Run {
             .events()
     }
 
+    /// Whether the kernel answers `fact` delivered again DUPLICATE.
+    pub(crate) fn is_duplicate(&mut self, fact: impl DomainMessage, external_id: &str) -> bool {
+        matches!(
+            self.harness
+                .when_book(fact_book(fact, external_id))
+                .handled()
+                .unwrap(),
+            Handled::Duplicate(..)
+        )
+    }
+
     /// Purge the stream as a session's destroy does.
     pub(crate) fn purge(&self) -> u64 {
         use angzarr_embedded::{EventStore, Purge, StreamRef};

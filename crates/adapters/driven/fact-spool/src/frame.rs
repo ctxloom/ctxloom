@@ -235,6 +235,7 @@ fn record_of(entry: &HeldEntry) -> v1::HeldRecord {
             external_id: gap.external_id.clone(),
             held_at: gap.held_at,
             why: gap.why.clone(),
+            incarnation: gap.incarnation,
         }),
         HeldEntry::Command(command) => Kind::Command(v1::HeldCommand {
             stamp: command.stamp.clone(),
@@ -270,6 +271,7 @@ fn entry_of(record: v1::HeldRecord) -> Option<HeldEntry> {
             external_id: gap.external_id,
             held_at: gap.held_at,
             why: gap.why,
+            incarnation: gap.incarnation,
         }),
         Kind::Command(command) => HeldEntry::Command(HeldCommand {
             stamp: command.stamp,

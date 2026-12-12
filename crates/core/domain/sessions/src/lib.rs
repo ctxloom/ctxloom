@@ -19,7 +19,10 @@
 //! a session's title is S55's (a harp never changes).
 
 // Generated code: the event enum's conversions grow a line per event.
-#[allow(dead_code, clippy::too_many_lines)]
+// `large_enum_variant`: the fact enum's biggest message (a loadout) dwarfs the
+// rest now that the engine's observations are the run's; boxing a generated
+// variant is not ours to do, as in the runs, approvals and library-tree layers.
+#[allow(dead_code, clippy::too_many_lines, clippy::large_enum_variant)]
 mod generated {
     include!(concat!(env!("OUT_DIR"), "/ctxloom.sessions.v1.domain.rs"));
 }
@@ -144,38 +147,11 @@ pub fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at: Timest
         SessionEvent::RetitleRequested(requested) => state.retitle = requested.id.clone(),
         SessionEvent::SessionAdopted(adopted) => adopted_applied(state, adopted, recorded_at),
         SessionEvent::EndRecorded(ended) => state.ended_at = Some(ended.at),
-        // The transcript's observations are the read side's: no state of the session.
-        SessionEvent::PromptSubmitted(_)
-        | SessionEvent::AssistantTextShown(_)
-        | SessionEvent::ToolCalled(_)
-        | SessionEvent::ToolStarted(_)
-        | SessionEvent::TaskCompleted(_)
-        | SessionEvent::TaskCreated(_)
-        | SessionEvent::InstructionsLoaded(_)
-        | SessionEvent::PromptExpanded(_)
-        | SessionEvent::ElicitationAnswered(_)
-        | SessionEvent::ElicitationAsked(_)
-        | SessionEvent::EngineSessionEnded(_)
-        | SessionEvent::ToolDenied(_)
-        | SessionEvent::Notified(_)
-        | SessionEvent::SubagentStopped(_)
-        | SessionEvent::SubagentStarted(_)
-        | SessionEvent::TurnFailed(_)
-        | SessionEvent::ToolFailed(_)
-        | SessionEvent::TurnEnded(_)
-        | SessionEvent::SessionEnded(_)
-        | SessionEvent::CaptureGapped(_)
+        // A retired observation (the transcript is the run's now) and the owed
+        // context's records: no state of the session of their own.
+        SessionEvent::SessionEnded(_)
         | SessionEvent::ContentOwed(_)
         | SessionEvent::ContextRedelivered(_) => {}
-        // A new context: a clear, and a compaction once finished (its
-        // BEFORE leaves the context as it was). What a hook's delivery of
-        // messages is keyed by (`hook_delivery_key`).
-        SessionEvent::ConversationCleared(_) => state.context_epoch += 1,
-        SessionEvent::Compacted(compacted) => {
-            if compacted.phase == CompactionPhase::After {
-                state.context_epoch += 1;
-            }
-        }
         // The watches of the session, and so whether a wake is offered it.
         SessionEvent::WatchOpened(_) | SessionEvent::WatchClosed(_) => wake::apply(state, event),
         SessionEvent::SessionRemovalIntended(_) | SessionEvent::RemovalStepDone(_) => {

@@ -87,6 +87,10 @@ message HeldGap {
 
   // Why: "bound" (the session's or the home's), or "disk".
   string why = 4;
+
+  // The incarnation whose run the dropped fact was for: the gap is recorded
+  // on that run's stream, in its place. 0: a fact of the session's own.
+  uint32 incarnation = 5;
 }
 
 // A keyed command a session process sent while no daemon that accepts it

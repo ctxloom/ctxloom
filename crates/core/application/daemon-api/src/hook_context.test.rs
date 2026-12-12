@@ -187,17 +187,17 @@ fn held(f: &Fixture) -> session_index::SessionRecord {
     f.index.index().find_by_id(&uid).expect("the session")
 }
 
-/// `fact` recorded on the primary's stream, keyed `key`.
+/// `fact` recorded on the primary's first run's stream (what its hooks observed is the run's), keyed `key`.
 async fn fact_on_primary<F: angzarr_embedded::markup::DomainMessage>(
     f: &Fixture,
     fact: &F,
     key: &str,
 ) {
-    let cover = Cover {
-        domain: sessions::SESSION_DOMAIN.to_string(),
-        root: Some(sessions::SessionName::parse(&name()).unwrap().root()),
-        edition: None,
-    };
+    let harp = sessions::SessionName::parse(&name())
+        .unwrap()
+        .harp()
+        .to_string();
+    let cover = f.first_run(&harp).await;
     f.world
         .handle(sessions::fact_book(cover, fact, key))
         .await
@@ -313,7 +313,7 @@ async fn test_a_new_context_epoch_hands_what_waits_in_it_once() {
     assert_eq!(held(&f).context_epoch, 0);
     fact_on_primary(
         &f,
-        &sessions::RecordConversationCleared {
+        &runs::RecordConversationCleared {
             native_session: "n2".to_string(),
             trigger: "clear".to_string(),
             ..Default::default()
@@ -331,9 +331,9 @@ async fn test_a_new_context_epoch_hands_what_waits_in_it_once() {
     assert!(second.context.contains("after the clear"), "{second:?}");
     fact_on_primary(
         &f,
-        &sessions::RecordCompaction {
+        &runs::RecordCompaction {
             prompt_id: "p1".to_string(),
-            phase: sessions::CompactionPhase::After,
+            phase: runs::CompactionPhase::After,
             trigger: "auto".to_string(),
             summary_bytes: 0,
             summary_sha256: String::new(),

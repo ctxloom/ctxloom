@@ -8,7 +8,7 @@ use std::collections::{BTreeSet, VecDeque};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use angzarr_embedded::v1::{command_page, CommandBook};
+use angzarr_embedded::v1::{command_page, CommandBook, Uuid};
 use angzarr_embedded::Payload;
 use run_ports::{Arrival, Delivery, Edge, FactSink};
 use sha2::{Digest, Sha256};
@@ -99,13 +99,11 @@ fn a_submitted_prompt_is_one_observation() {
     let observed = observe(&turn_start("p1", "echo hi"));
     assert_eq!(
         observed,
-        [Observation::PromptSubmitted(
-            sessions::RecordPromptSubmitted {
-                prompt_id: "p1".to_string(),
-                prompt: "echo hi".to_string(),
-                ..Default::default()
-            }
-        )]
+        [Observation::PromptSubmitted(runs::RecordPromptSubmitted {
+            prompt_id: "p1".to_string(),
+            prompt: "echo hi".to_string(),
+            ..Default::default()
+        })]
     );
 }
 
@@ -116,7 +114,7 @@ fn every_message_display_delta_is_its_own_observation() {
     let observed = observe(&delta("m1", 2, true, "last piece"));
     assert_eq!(
         observed,
-        [Observation::AssistantText(sessions::RecordAssistantText {
+        [Observation::AssistantText(runs::RecordAssistantText {
             prompt_id: "p1".to_string(),
             turn_id: "t1".to_string(),
             message_id: "m1".to_string(),
@@ -155,11 +153,8 @@ fn a_tool_batch_is_one_observation_per_call_in_call_order() {
 #[test]
 fn a_tool_calls_status_is_carried_to_its_fact() {
     let cases = [
-        (
-            ToolStatus::Completed,
-            Some(sessions::ToolCallStatus::Completed),
-        ),
-        (ToolStatus::Error, Some(sessions::ToolCallStatus::Error)),
+        (ToolStatus::Completed, Some(runs::ToolCallStatus::Completed)),
+        (ToolStatus::Error, Some(runs::ToolCallStatus::Error)),
         (ToolStatus::Unspecified, None),
     ];
     for (said, recorded) in cases {
@@ -213,7 +208,7 @@ fn a_tool_result_is_recorded_as_size_and_digest_only() {
 fn a_turn_end_is_one_observation_without_text() {
     assert_eq!(
         observe(&turn_end()),
-        [Observation::TurnEnded(sessions::RecordTurnEnded {
+        [Observation::TurnEnded(runs::RecordTurnEnded {
             prompt_id: "p1".to_string(),
             ..Default::default()
         })]
@@ -226,9 +221,9 @@ fn a_turn_end_is_one_observation_without_text() {
 fn a_compaction_is_before_or_after_by_the_event() {
     assert_eq!(
         observe(&compaction("compaction_before", "p1")),
-        [Observation::Compaction(sessions::RecordCompaction {
+        [Observation::Compaction(runs::RecordCompaction {
             prompt_id: "p1".to_string(),
-            phase: sessions::CompactionPhase::Before,
+            phase: runs::CompactionPhase::Before,
             trigger: "manual".to_string(),
             summary_bytes: 0,
             summary_sha256: String::new(),
@@ -242,9 +237,9 @@ fn a_compaction_is_before_or_after_by_the_event() {
     let observed = observe(&after);
     assert_eq!(
         observed,
-        [Observation::Compaction(sessions::RecordCompaction {
+        [Observation::Compaction(runs::RecordCompaction {
             prompt_id: "p1".to_string(),
-            phase: sessions::CompactionPhase::After,
+            phase: runs::CompactionPhase::After,
             trigger: "manual".to_string(),
             summary_bytes: 3,
             summary_sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
@@ -272,10 +267,7 @@ fn a_compaction_is_its_unified_event_and_a_native_name_holds_nothing() {
         .collect();
     assert_eq!(
         phases,
-        [
-            sessions::CompactionPhase::Before,
-            sessions::CompactionPhase::After
-        ]
+        [runs::CompactionPhase::Before, runs::CompactionPhase::After]
     );
 }
 
@@ -448,16 +440,16 @@ fn the_same_cause_in_two_kinds_has_two_ids() {
 
 // -------------------------------------------------------------------- book
 
-/// An observation is sent as a fact body on the session's own stream, keyed by its external id and
-/// carrying its type.
+/// An observation of the engine is sent as a fact body on the run's stream, keyed by its external
+/// id and carrying its type; the session's own (a bind, an outbox signal) on the session's.
 #[test]
-fn an_observation_is_a_fact_on_the_session_stream_keyed_by_its_id() {
+fn an_observation_is_a_fact_on_the_run_stream_keyed_by_its_id() {
     let session = uuid(S);
     let observation = &observe(&turn_start("p1", "x"))[0];
-    let book = observation.book(&session);
+    let book = observation.book(&session, &run_of(&session));
     let cover = book.cover.clone().unwrap();
-    assert_eq!(cover.domain, sessions::SESSION_DOMAIN);
-    assert_eq!(cover.root, Some(session.clone()));
+    assert_eq!(cover.domain, runs::RUN_DOMAIN);
+    assert_eq!(cover.root, Some(run_of(&session)));
     let Some(command_page::Body::Fact(fact)) = book.page.unwrap().body else {
         panic!("a fact body");
     };
@@ -466,6 +458,13 @@ fn an_observation_is_a_fact_on_the_session_stream_keyed_by_its_id() {
         observation.external_id(&session)
     );
     assert_eq!(fact.payload.unwrap().type_url, observation.type_url());
+    let flushed = Observation::OutboxFlushed(sessions::RecordOutboxFlushed::default());
+    let own = flushed.book(&session, &run_of(&session)).cover.unwrap();
+    assert_eq!(
+        (own.domain.as_str(), own.root),
+        (sessions::SESSION_DOMAIN, Some(session)),
+        "the session's own facts stay on its stream"
+    );
 }
 
 // ---------------------------------------------------------- delivery policy
@@ -530,7 +529,7 @@ fn three_calls() -> HookEvent {
 #[test]
 fn capture_delivers_every_observation_in_order_within_the_budget() {
     let sink = Sink::default();
-    let report = Capture::new(&sink).record(&uuid(S), &three_calls(), BUDGET);
+    let report = Capture::new(&sink).record((&uuid(S), &run_of(&uuid(S))), &three_calls(), BUDGET);
     assert_eq!(
         external_ids(&sink),
         [
@@ -557,7 +556,11 @@ fn capture_delivers_every_observation_in_order_within_the_budget() {
 #[test]
 fn a_duplicate_is_recorded_not_a_failure() {
     let sink = Sink::answering([Delivery::Duplicate]);
-    let report = Capture::new(&sink).record(&uuid(S), &turn_start("p1", "x"), BUDGET);
+    let report = Capture::new(&sink).record(
+        (&uuid(S), &run_of(&uuid(S))),
+        &turn_start("p1", "x"),
+        BUDGET,
+    );
     assert!(report.unrecorded().is_empty());
 }
 
@@ -568,7 +571,7 @@ fn an_unavailable_sink_is_tried_once_and_the_rest_are_dropped_unattempted() {
     let sink = Sink::answering([Delivery::Unavailable {
         detail: "connection refused".to_string(),
     }]);
-    let report = Capture::new(&sink).record(&uuid(S), &three_calls(), BUDGET);
+    let report = Capture::new(&sink).record((&uuid(S), &run_of(&uuid(S))), &three_calls(), BUDGET);
     assert_eq!(
         sink.got.lock().unwrap().len(),
         1,
@@ -584,7 +587,7 @@ fn an_unavailable_sink_is_tried_once_and_the_rest_are_dropped_unattempted() {
 #[test]
 fn a_timeout_stops_the_remaining_deliveries_too() {
     let sink = Sink::answering([Delivery::Applied, Delivery::TimedOut]);
-    let report = Capture::new(&sink).record(&uuid(S), &three_calls(), BUDGET);
+    let report = Capture::new(&sink).record((&uuid(S), &run_of(&uuid(S))), &three_calls(), BUDGET);
     assert_eq!(sink.got.lock().unwrap().len(), 2);
     let unrecorded: Vec<&str> = report
         .unrecorded()
@@ -607,7 +610,7 @@ fn a_refusal_of_one_fact_does_not_stop_the_others() {
         },
         Delivery::Parked,
     ]);
-    let report = Capture::new(&sink).record(&uuid(S), &three_calls(), BUDGET);
+    let report = Capture::new(&sink).record((&uuid(S), &run_of(&uuid(S))), &three_calls(), BUDGET);
     assert_eq!(sink.got.lock().unwrap().len(), 3);
     assert!(
         report.unrecorded().is_empty(),
@@ -619,7 +622,8 @@ fn a_refusal_of_one_fact_does_not_stop_the_others() {
 #[test]
 fn an_event_that_observes_nothing_touches_no_sink() {
     let sink = Sink::default();
-    let report = Capture::new(&sink).record(&uuid(S), &HookEvent::default(), BUDGET);
+    let report =
+        Capture::new(&sink).record((&uuid(S), &run_of(&uuid(S))), &HookEvent::default(), BUDGET);
     assert!(sink.got.lock().unwrap().is_empty());
     assert!(report.attempts.is_empty());
 }
@@ -632,13 +636,17 @@ fn an_event_that_observes_nothing_touches_no_sink() {
 async fn delivered_to_the_kernel_the_observations_become_events_and_a_redelivery_is_a_duplicate() {
     let world = World::new().await;
     let session = world.me.identity.session.clone();
-    let cover = world.me.identity.session_cover();
+    let cover = world.me.identity.run_cover();
     let before = world.edge.pages(&cover).await.len();
 
     let sink = Sink::default();
     let event = batch(&[("a", "Bash", "{}", "x")]);
-    Capture::new(&sink).record(&session, &turn_start("p1", "echo hi"), BUDGET);
-    Capture::new(&sink).record(&session, &event, BUDGET);
+    Capture::new(&sink).record(
+        (&session, &run_of(&session)),
+        &turn_start("p1", "echo hi"),
+        BUDGET,
+    );
+    Capture::new(&sink).record((&session, &run_of(&session)), &event, BUDGET);
     let books: Vec<CommandBook> = sink
         .got
         .lock()
@@ -658,20 +666,17 @@ async fn delivered_to_the_kernel_the_observations_become_events_and_a_redelivery
     }
     let pages = world.edge.pages(&cover).await;
     assert_eq!(pages.len(), before + 2);
-    let recorded: Vec<sessions::SessionEvent> = pages[before..]
+    let recorded: Vec<runs::RunEvent> = pages[before..]
         .iter()
         .map(|page| match &page.body {
             Some(angzarr_embedded::v1::event_page::Body::Event(any)) => {
-                sessions::SessionEvent::from_any(any).unwrap()
+                runs::RunEvent::from_any(any).unwrap()
             }
             other => panic!("{other:?}"),
         })
         .collect();
-    assert!(matches!(
-        recorded[0],
-        sessions::SessionEvent::PromptSubmitted(_)
-    ));
-    assert!(matches!(recorded[1], sessions::SessionEvent::ToolCalled(_)));
+    assert!(matches!(recorded[0], runs::RunEvent::PromptSubmitted(_)));
+    assert!(matches!(recorded[1], runs::RunEvent::ToolCalled(_)));
 
     // The hook fires again (the engine retried): nothing more is written.
     for book in &books {
@@ -711,7 +716,7 @@ fn each_native_events_delivery_budget_is_exact() {
 async fn a_gap_delivered_to_the_kernel_is_recorded_once() {
     let world = World::new().await;
     let session = world.me.identity.session.clone();
-    let cover = world.me.identity.session_cover();
+    let cover = world.me.identity.run_cover();
     let before = world.edge.pages(&cover).await.len();
     let gap = Observation::gap(&run_ports::HeldGap {
         stamp: "v0.2.0-aaaaaaa".to_string(),
@@ -721,12 +726,16 @@ async fn a_gap_delivered_to_the_kernel_is_recorded_once() {
             nanos: 0,
         }),
         why: "bound".to_string(),
+        incarnation: 1,
     });
     assert_eq!(gap.external_id(&session), "hook:gap:hook:turn-end:s:p1");
     for expected in [Recorded::Applied, Recorded::Duplicate] {
         let answered = world
             .edge
-            .serve(gap.book(&session), Arrival::Loopback)
+            .serve(
+                gap.book(&session, &world.me.identity.run),
+                Arrival::Loopback,
+            )
             .await
             .unwrap();
         assert_eq!(Recorded::of(&answered), Some(expected));
@@ -736,9 +745,7 @@ async fn a_gap_delivered_to_the_kernel_is_recorded_once() {
     let Some(angzarr_embedded::v1::event_page::Body::Event(any)) = &pages[before].body else {
         panic!("an event");
     };
-    let sessions::SessionEvent::CaptureGapped(recorded) =
-        sessions::SessionEvent::from_any(any).unwrap()
-    else {
+    let runs::RunEvent::CaptureGapped(recorded) = runs::RunEvent::from_any(any).unwrap() else {
         panic!("the gap event");
     };
     assert_eq!(recorded.dropped, "hook:turn-end:s:p1");
@@ -754,6 +761,7 @@ fn a_gap_with_no_time_is_dropped_at_the_epoch() {
         external_id: "x".to_string(),
         held_at: None,
         why: "disk".to_string(),
+        incarnation: 1,
     }) else {
         panic!("a gap");
     };
@@ -767,14 +775,15 @@ fn a_gap_with_no_time_is_dropped_at_the_epoch() {
 fn a_capture_fact_applied_with_no_event_had_no_session() {
     use angzarr_embedded::v1::DeliveryOutcome;
     let session = uuid(S);
-    let fact = observe(&turn_start("p1", "echo hi"))[0].book(&session);
+    let fact = observe(&turn_start("p1", "echo hi"))[0].book(&session, &run_of(&session));
     let gap = Observation::gap(&run_ports::HeldGap {
         stamp: String::new(),
         external_id: "x".to_string(),
         held_at: None,
         why: "bound".to_string(),
+        incarnation: 1,
     })
-    .book(&session);
+    .book(&session, &run_of(&session));
     let answered = |delivery, events: usize| angzarr_embedded::Answered {
         delivery,
         events: Some(angzarr_embedded::v1::EventBook {
@@ -814,7 +823,7 @@ fn a_capture_fact_applied_with_no_event_had_no_session() {
         &answered(DeliveryOutcome::Applied, 0)
     ));
     let mut elsewhere = fact.clone();
-    elsewhere.cover.as_mut().unwrap().domain = "runs".to_string();
+    elsewhere.cover.as_mut().unwrap().domain = "sessions".to_string();
     assert!(!no_such_session(
         &elsewhere,
         &answered(DeliveryOutcome::Applied, 0)
@@ -931,7 +940,7 @@ fn a_pre_tool_event_is_one_tool_start_with_its_summary() {
     let held = observe(&pre_tool("toolu_a", ""));
     assert_eq!(
         held,
-        [Observation::ToolStarted(sessions::RecordToolStarted {
+        [Observation::ToolStarted(runs::RecordToolStarted {
             prompt_id: "p1".to_string(),
             tool_use_id: "toolu_a".to_string(),
             tool: "Bash".to_string(),
@@ -1426,4 +1435,10 @@ fn a_session_start_binds_on_an_id_or_a_transcript_alone() {
     );
     assert_eq!(observe(&start("n1", "/t.jsonl")).len(), 1);
     assert!(observe(&start("", "")).is_empty(), "neither");
+}
+
+/// The run stream of the first incarnation of `session`.
+fn run_of(session: &Uuid) -> Uuid {
+    let text = uuid::Uuid::from_slice(&session.value).unwrap().to_string();
+    runs::run_root(&text, 1)
 }

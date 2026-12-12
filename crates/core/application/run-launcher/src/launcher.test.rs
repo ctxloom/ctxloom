@@ -401,13 +401,13 @@ async fn a_childs_turn_records_neither_its_prompt_nor_its_answer_and_still_answe
             native_id: None
         }
     );
-    let observed: Vec<SessionEvent> = session_events(&rig.edge, SESSION)
+    let observed: Vec<RunEvent> = run_events(&rig.edge, SESSION)
         .await
         .into_iter()
         .filter(|e| {
             matches!(
                 e,
-                SessionEvent::PromptSubmitted(_) | SessionEvent::AssistantTextShown(_)
+                RunEvent::PromptSubmitted(_) | RunEvent::AssistantTextShown(_)
             )
         })
         .collect();
@@ -963,11 +963,11 @@ async fn the_terminal_sessions_opening_prompt_is_its_hooks_to_record_not_the_lau
             .any(|a| a.contains("THE-PROMPT")),
         "the opening prompt reached the engine"
     );
-    let events = session_events(&rig.edge, SESSION).await;
+    let events = run_events(&rig.edge, SESSION).await;
     assert!(
         !events.iter().any(|e| matches!(
             e,
-            SessionEvent::PromptSubmitted(_) | SessionEvent::AssistantTextShown(_)
+            RunEvent::PromptSubmitted(_) | RunEvent::AssistantTextShown(_)
         )),
         "{events:?}"
     );

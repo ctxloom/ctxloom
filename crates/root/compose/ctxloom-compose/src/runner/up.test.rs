@@ -60,7 +60,7 @@ fn fed() -> Written {
 }
 
 fn cleared() -> Written {
-    Written::Observed(Observation::Cleared(sessions::RecordConversationCleared {
+    Written::Observed(Observation::Cleared(runs::RecordConversationCleared {
         native_session: "S2".to_string(),
         trigger: "clear".to_string(),
         ..Default::default()
@@ -82,7 +82,7 @@ fn fact_of(book: &CommandBook) -> (String, Vec<u8>, String) {
 fn daemon_book(written: &Written) -> CommandBook {
     match written {
         Written::Runner(fact) => fact.book(&who()),
-        Written::Observed(observation) => observation.book(&who().session),
+        Written::Observed(observation) => observation.book(&who().session, &who().run),
         Written::Fed(fed) => {
             runs_application::turn_fed_book(&who().run, fed.turn, &fed.message_ids)
         }
@@ -125,11 +125,11 @@ fn a_fed_record_is_keyed_by_the_queueing_page_and_its_messages() {
     );
 }
 
-/// A clear the engine made is an observation of the session: it goes up on the session's stream.
+/// A clear the engine made is an observation of the run: it goes up on the run's stream.
 #[test]
-fn a_clear_observed_is_recorded_on_the_session() {
+fn a_clear_observed_is_recorded_on_the_run() {
     let request = record_of(&cleared(), &who());
-    assert_eq!(request.stream(), OwnStream::Session);
+    assert_eq!(request.stream(), OwnStream::Run);
     assert!(!request.fact_id.is_empty(), "a keyed clear");
 }
 

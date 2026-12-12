@@ -82,6 +82,14 @@ pub fn run_root(session: &str, incarnation: u32) -> angzarr_embedded::v1::Uuid {
     angzarr_embedded::v1::Uuid::from_bytes(*root.as_bytes())
 }
 
+/// The root of the run stream for `session`'s `incarnation`, as the text a
+/// run is named by in an environment (`CTXLOOM_RUN`).
+pub fn run_text(session: &str, incarnation: u32) -> String {
+    uuid::Uuid::from_slice(&run_root(session, incarnation).value)
+        .map(|run| run.to_string())
+        .unwrap_or_default()
+}
+
 /// The external id of the fact that `message_ids` of `run` (its root as text)
 /// were fed to the child's LLM, from the page (`turn`: the sequence of the
 /// `TurnQueued` or `MessagesJoined`) they were queued by: `fed:<run>:<turn>:
@@ -125,6 +133,10 @@ pub fn loadout_book(
     };
     fact_book(cover, &RecordLoadout { epoch, loadout }, &key)
 }
+
+#[cfg(test)]
+#[path = "capture.test.rs"]
+mod capture_tests;
 
 #[cfg(test)]
 #[path = "lib.test.rs"]

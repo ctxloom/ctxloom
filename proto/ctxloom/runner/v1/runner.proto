@@ -179,7 +179,31 @@ message AttachResponse {
     TurnReady turn_ready = 10;
     Leaving leaving = 11;
     Policy policy = 12;
+    Distill distill = 13;
   }
+}
+
+// A distill run's answer, recorded and judged plausible, for the runner to
+// write into the file it replaces (the runner station writes it, in its own
+// files, inside the footprint the run was enqueued with). `cause` is the
+// recorded `DistillAnswered` it acts on: cited again, it does nothing. The
+// runner answers by recording `RecordDistillWritten` keyed `distill:<run>`.
+message Distill {
+  Cause cause = 1;
+  // The library tree and the path in it, and the content id the file had at
+  // the ask: the replace is planned on it and refused stale when it moved.
+  string tree = 2;
+  string path = 3;
+  string base_oid = 4;
+  // The item the distilled form is of, its kind and the etag the ask held.
+  string reference = 5;
+  string kind = 6;
+  string etag = 7;
+  // The distillation, trimmed, and its SHA-256 (the new content id).
+  string answer = 8;
+  string content_oid = 9;
+  // The project's root the write is planned in.
+  string cwd = 10;
 }
 
 // The answer to a `Hello` the daemon takes.
@@ -520,6 +544,10 @@ enum OwnStream {
   OWN_STREAM_RUN = 1;
   // Its session: what the session is, beside its launch.
   OWN_STREAM_SESSION = 2;
+  // The library stream of one tree the run's footprint names, `tree` on the
+  // request: library facts (a step done or failed, a tree observed), judged
+  // by the footprint.
+  OWN_STREAM_TREE = 3;
 }
 
 // One fact for `Record`.
@@ -531,6 +559,8 @@ message RecordRequest {
   // The fact: one of the run's or the session's domain messages, as the
   // stream it is recorded on takes them.
   google.protobuf.Any fact = 3;
+  // The tree's name, for `OWN_STREAM_TREE`; empty for the others.
+  string tree = 4;
 }
 
 // What the daemon did with one delivery of an accepted write.
@@ -562,6 +592,9 @@ message SendRequest {
   string command_id = 2;
   // The command: one of the session domain's messages.
   google.protobuf.Any command = 3;
+  // The tree whose library stream the command is for, by name; empty is the
+  // session's stream. Not both a session and a tree.
+  string tree = 4;
 }
 
 // Why the session a command was for refused it.

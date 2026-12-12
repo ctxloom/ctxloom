@@ -68,8 +68,8 @@ pub use hold::{
 };
 pub use holder_gate::ACTING_FOR_METADATA;
 pub use holder_gate::{
-    site_allowlist, station_attach_url, user_allowlist_recut, ActingRefused, Fronting, Holder,
-    HolderGate, HolderPrincipal, HolderRecord, HolderRecords, RunPrincipal, SiteKind,
+    site_allowlist, station_attach_url, user_allowlist_recut, ActingFor, ActingRefused, Fronting,
+    Holder, HolderGate, HolderPrincipal, HolderRecord, HolderRecords, RunPrincipal, SiteKind,
     SitePrincipal, Station,
 };
 pub use hook_commands::{EdgeCommands, EdgeFailure};

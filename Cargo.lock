@@ -1836,6 +1836,7 @@ dependencies = [
  "mutants",
  "prost",
  "prost-types",
+ "run-control",
  "run-launcher",
  "run-ports",
  "runs",

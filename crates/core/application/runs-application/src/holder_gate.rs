@@ -219,6 +219,80 @@ impl RunRecords for RunsOfHolders {
     }
 }
 
+/// The holder records of a store that holds runs alone: every site is
+/// absent, and no run is fronted.
+struct RunsAsHolders(Arc<dyn RunRecords>);
+
+impl HolderRecords for RunsAsHolders {
+    fn record<'a>(&'a self, holder: &'a HolderId) -> BoxFuture<'a, Option<HolderRecord>> {
+        Box::pin(async move {
+            if holder.kind != HolderKind::Run {
+                return None;
+            }
+            let record = self.0.record(&holder.root).await?;
+            Some(HolderRecord {
+                principal: HolderPrincipal::Run(RunPrincipal {
+                    facts: record.facts,
+                    delegation_limit: record.delegation_limit,
+                    footprint: record.footprint,
+                    fronted_by: None,
+                    live: true,
+                }),
+                urls: record.fact_urls,
+                bootstrap: record.bootstrap,
+                attach: record.attach,
+            })
+        })
+    }
+
+    fn issue<'a>(&'a self, holder: &'a HolderId, digest: TokenDigest) -> BoxFuture<'a, Issued> {
+        Box::pin(async move {
+            match holder.kind {
+                HolderKind::Run => self.0.issue(&holder.root, digest).await,
+                HolderKind::Site => Issued::Already,
+            }
+        })
+    }
+}
+
+/// The gate for ONE request: `run`, when it names one, is the run a station
+/// acts for (the request's metadata, never its body), so identifying through
+/// it is [`HolderGate::admit`]. Its streams, `owns`, `stamp` and validity are
+/// the holder gate's.
+#[derive(Clone)]
+pub struct ActingFor {
+    gate: HolderGate,
+    run: Option<String>,
+}
+
+impl Gate for ActingFor {
+    type Identity = Holder;
+
+    fn identify<'a>(
+        &'a self,
+        arrival: Arrival,
+        credential: Option<&'a Credential>,
+    ) -> BoxFuture<'a, Result<Principal<Holder>, Unauthenticated>> {
+        Box::pin(async move {
+            self.gate
+                .admit(arrival, credential, self.run.as_deref())
+                .await
+        })
+    }
+
+    fn owns(&self, holder: &Holder, cover: &Cover) -> bool {
+        self.gate.owns(holder, cover)
+    }
+
+    fn stamp(&self, holder: &Holder, book: CommandBook) -> CommandBook {
+        self.gate.stamp(holder, book)
+    }
+
+    fn still_valid<'a>(&'a self, holder: &'a Holder) -> BoxFuture<'a, bool> {
+        self.gate.still_valid(holder)
+    }
+}
+
 /// The gate over every holder. A run holder is [`RunGate`] over the same
 /// records; a site holder is judged here.
 #[derive(Clone)]
@@ -335,6 +409,24 @@ impl HolderGate {
             principal.delegation_limit,
             principal.footprint,
         ))
+    }
+
+    /// A gate over the run records alone, as the run gate was built: every
+    /// site is absent and no run is fronted by a station.
+    pub fn over_runs(
+        records: Arc<dyn RunRecords>,
+        plans: Arc<dyn ChildPlans>,
+        tokens: Arc<dyn TokenSource>,
+    ) -> HolderGate {
+        HolderGate::new(Arc::new(RunsAsHolders(records)), plans, tokens)
+    }
+
+    /// The gate for one request that acts for `run` (see [`ActingFor`]).
+    pub fn acting(&self, run: Option<String>) -> ActingFor {
+        ActingFor {
+            gate: self.clone(),
+            run,
+        }
     }
 
     /// The run gate over the same records: what the run-facing listeners

@@ -962,3 +962,51 @@ fn test_a_stream_acting_for_a_run_is_fenced_when_its_station_is() {
         "the station's key revoked"
     );
 }
+
+/// The gate for one request names the run it acts for: identifying through it admits a current station as that run's view held by the station, and a request that names none admits as `identify` does.
+#[test]
+fn test_the_gate_for_a_request_admits_what_admit_does() {
+    let (_, gate) = world();
+    let station_key = credential(&site(), &key());
+    let acting = gate.acting(Some(RUN.to_string()));
+    let admitted = block(acting.identify(Arrival::Loopback, Some(&station_key))).expect("acting");
+    assert!(matches!(admitted.identity(), Holder::Acting { .. }));
+    let plain = gate.acting(None);
+    let own = block(plain.identify(Arrival::Loopback, Some(&credential(&run(), &key())))).unwrap();
+    assert!(matches!(own.identity(), Holder::Run(_)));
+    assert!(
+        block(acting.identify(Arrival::Loopback, Some(&credential(&run(), &key())))).is_err(),
+        "a run does not act for a run"
+    );
+}
+
+/// A gate over the run records alone admits runs as the run gate does and holds no site.
+#[test]
+fn test_a_gate_over_run_records_alone_admits_runs_and_no_site() {
+    use crate::{MemoryRunRecords, RunRecord, RunRecords};
+    let store = Arc::new(MemoryRunRecords::default());
+    let HolderPrincipalView(facts, limit, footprint) = view(&run_principal(None, true));
+    store.launched(
+        RUN,
+        RunRecord {
+            facts,
+            delegation_limit: limit,
+            fact_urls: Vec::new(),
+            bootstrap: bootstrap().digest(),
+            attach: Some(key().digest()),
+            footprint,
+        },
+    );
+    let gate = HolderGate::over_runs(
+        Arc::clone(&store) as Arc<dyn RunRecords>,
+        Arc::new(NoPlans),
+        Arc::new(Fixed),
+    );
+    assert!(matches!(
+        identify(&gate, &credential(&run(), &key()))
+            .expect("a run")
+            .identity(),
+        Holder::Run(_)
+    ));
+    assert!(identify(&gate, &credential(&site(), &key())).is_none());
+}

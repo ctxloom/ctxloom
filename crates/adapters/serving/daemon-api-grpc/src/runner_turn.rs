@@ -281,7 +281,7 @@ pub(super) async fn fed_from_feed(
         if let Some(request) = fed_record(&run, sequence, &fed) {
             // At least once: a record that fails leaves the turn owed, and
             // the next attach is told it again.
-            let _ = writes.record(&credential, request).await;
+            let _ = writes.record(&credential, None, request).await;
         }
         drop(sender);
     });
@@ -331,6 +331,7 @@ fn fed_record(run: &str, sequence: u64, ids: &[String]) -> Option<RecordRequest>
             type_url: payload.type_url,
             value: payload.value,
         }),
+        tree: String::new(),
     })
 }
 

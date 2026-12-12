@@ -18,8 +18,9 @@ use run_launcher::fakes::{
 };
 use run_ports::{Bearer, Token, TokenSource};
 use runs_application::{
-    message_url, ChildEvidence, ChildPlans, EdgeCommands, Identity, MemoryRunRecords, RunFacts,
-    RunGate, RunRecord, RunRecords,
+    message_url, ChildEvidence, ChildPlans, EdgeCommands, Fronting, HolderGate, HolderPrincipal,
+    HolderRecord, HolderRecords, Identity, MemoryRunRecords, RunFacts, RunPrincipal, RunRecord,
+    RunRecords, SiteKind, SitePrincipal,
 };
 use tonic::transport::{Channel, Server};
 use tonic::{Code, Request};
@@ -69,6 +70,14 @@ impl ControlEvents for Quiet {
 /// the facts it may record are a runner's start on its run and a turn's end
 /// on its session.
 fn records(attach: Option<run_ports::TokenDigest>) -> Arc<MemoryRunRecords> {
+    records_with(attach, None)
+}
+
+/// [`records`], the run enqueued with `footprint`.
+fn records_with(
+    attach: Option<run_ports::TokenDigest>,
+    footprint: Option<runs::Footprint>,
+) -> Arc<MemoryRunRecords> {
     let records = Arc::new(MemoryRunRecords::default());
     records.launched(
         &run(),
@@ -92,7 +101,7 @@ fn records(attach: Option<run_ports::TokenDigest>) -> Arc<MemoryRunRecords> {
             ],
             bootstrap: bootstrap().digest(),
             attach,
-            footprint: None,
+            footprint,
         },
     );
     records
@@ -118,18 +127,32 @@ impl World {
         records: Arc<MemoryRunRecords>,
         feed: Option<crate::runner::tests::FeedPorts>,
     ) -> World {
+        World::holding(records, feed, None).await
+    }
+
+    /// A daemon whose holders are `holders` (a station among them), or the
+    /// runs of `records` alone.
+    async fn holding(
+        records: Arc<MemoryRunRecords>,
+        feed: Option<crate::runner::tests::FeedPorts>,
+        holders: Option<Arc<dyn HolderRecords>>,
+    ) -> World {
         let edge = Arc::new(TestEdge::new());
         enqueued(&edge, SESSION, HARP).await;
-        let gate = RunGate::new(
-            records as Arc<dyn RunRecords>,
-            Arc::new(NoPlans),
-            Arc::new(Mints),
-        );
+        let holders = match holders {
+            Some(holders) => HolderGate::new(holders, Arc::new(NoPlans), Arc::new(Mints)),
+            None => HolderGate::over_runs(
+                records as Arc<dyn RunRecords>,
+                Arc::new(NoPlans),
+                Arc::new(Mints),
+            ),
+        };
+        let gate = holders.run_gate();
         let server = RunnerServer::new(
             Arc::new(gate.clone()),
             Arc::new(Registry::default()),
             Arc::new(Quiet),
-            Arc::new(CoordinatedWrites::new(Arc::clone(&edge), gate)),
+            Arc::new(CoordinatedWrites::new(Arc::clone(&edge), holders)),
         );
         let server = match feed {
             Some((owed, texts)) => server.with_feed(owed, texts),
@@ -196,6 +219,7 @@ fn record(stream: OwnStream, fact_id: &str, fact: Any) -> RecordRequest {
         stream: stream.into(),
         fact_id: fact_id.to_string(),
         fact: Some(fact),
+        tree: String::new(),
     }
 }
 
@@ -370,6 +394,7 @@ async fn a_command_to_a_child_it_owns_is_accepted_then_a_duplicate() {
         session: CHILD.to_string(),
         command_id: "5f0c7a52-4444-5444-8444-000000000004".to_string(),
         command: Some(command_any(&title)),
+        tree: String::new(),
     };
     let first = world
         .client()
@@ -414,6 +439,7 @@ async fn a_command_its_session_refuses_is_an_ok_answer_carrying_the_refusal() {
                 session: String::new(),
                 command_id: String::new(),
                 command: Some(command_any(&launch)),
+                tree: String::new(),
             },
             &key(),
         ))
@@ -451,6 +477,7 @@ async fn a_send_naming_a_session_that_is_not_a_uuid_is_malformed() {
                 session: "not-a-uuid".to_string(),
                 command_id: String::new(),
                 command: Some(command_any(&title)),
+                tree: String::new(),
             },
             &key(),
         ))
@@ -541,6 +568,7 @@ async fn a_library_command_outside_the_footprint_is_refused_with_its_code_and_cl
                 session: String::new(),
                 command_id: String::new(),
                 command: Some(command),
+                tree: String::new(),
             },
             &key(),
         ))
@@ -553,4 +581,331 @@ async fn a_library_command_outside_the_footprint_is_refused_with_its_code_and_cl
         Some("never")
     );
     assert_eq!(world.run_pages().await, before, "nothing was written");
+}
+
+const OWN: &str = "projects/calm-otter/checkouts/amber-owl/library";
+const HOME: &str = "users/me/library";
+
+fn grant(tree: &str, access: runs::GrantAccess, etag: bool) -> runs::TreeGrant {
+    runs::TreeGrant {
+        tree: tree.to_string(),
+        paths: vec!["content/".to_string()],
+        access,
+        ops: vec![runs::GrantOp::ReplaceFile],
+        etag_required: etag,
+        max_changes: 0,
+        origin: "default".to_string(),
+    }
+}
+
+/// Write on the run's own checkout, read on the home library.
+fn footprint(etag: bool) -> runs::Footprint {
+    runs::Footprint {
+        trees: vec![
+            grant(OWN, runs::GrantAccess::Write, etag),
+            grant(HOME, runs::GrantAccess::Read, false),
+        ],
+    }
+}
+
+fn replace_any(tree: &str, path: &str, base_oid: &str) -> Any {
+    let replace: library_tree::LibraryCommand = library_tree::ReplaceFile {
+        name: tree.to_string(),
+        path: path.to_string(),
+        base_oid: base_oid.to_string(),
+        new_oid: "n".to_string(),
+        ..library_tree::ReplaceFile::default()
+    }
+    .into();
+    let packed = replace.to_any();
+    Any {
+        type_url: packed.type_url,
+        value: packed.value,
+    }
+}
+
+fn send_to_tree(tree: &str, command: Any) -> SendRequest {
+    SendRequest {
+        session: String::new(),
+        command_id: String::new(),
+        command: Some(command),
+        tree: tree.to_string(),
+    }
+}
+
+/// The refusal's reason and class, as the runner reads them.
+fn why(status: &tonic::Status) -> (String, String) {
+    let info = angzarr_coordinator_grpc::error_info(status).expect("an ErrorInfo");
+    (
+        info.reason,
+        info.metadata.get("class").cloned().unwrap_or_default(),
+    )
+}
+
+/// A command to a tree is refused by what the footprint says, and the runner is told which of the three it is: ask for the grant, plan again, or never.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_library_command_to_a_tree_says_ask_replan_or_never() {
+    let world = World::over(records_with(Some(key().digest()), Some(footprint(true)))).await;
+    let before = world.run_pages().await;
+    let mut send = |tree: &str, command: Any| {
+        let mut client = world.client();
+        let request = presenting(send_to_tree(tree, command), &key());
+        async move { client.send(request).await.expect_err("refused") }
+    };
+    assert_eq!(
+        why(&send(OWN, replace_any(OWN, "elsewhere/a.md", "b")).await),
+        (
+            "runs-application-footprint-path-outside".to_string(),
+            "ask".to_string()
+        ),
+    );
+    assert_eq!(
+        why(&send(HOME, replace_any(HOME, "content/a.md", "b")).await),
+        (
+            "runs-application-footprint-no-grant".to_string(),
+            "ask".to_string()
+        ),
+    );
+    assert_eq!(
+        why(&send(OWN, replace_any(OWN, "content/a.md", "")).await),
+        (
+            "runs-application-footprint-base-oid-required".to_string(),
+            "replan".to_string()
+        ),
+    );
+    assert_eq!(
+        why(&send(OWN, replace_any(OWN, "../escape", "b")).await),
+        (
+            "runs-application-footprint-path-not-normal".to_string(),
+            "never".to_string()
+        ),
+    );
+    assert_eq!(world.run_pages().await, before, "nothing was written");
+}
+
+/// A command addressed to a session and a tree at once, and a fact for a tree with none named, are malformed.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_write_naming_two_streams_or_no_tree_is_malformed() {
+    let world = World::over(records_with(Some(key().digest()), Some(footprint(false)))).await;
+    let both = SendRequest {
+        session: CHILD.to_string(),
+        ..send_to_tree(OWN, replace_any(OWN, "content/a.md", "b"))
+    };
+    let refused = world
+        .client()
+        .send(presenting(both, &key()))
+        .await
+        .expect_err("two streams");
+    assert_eq!(refused.code(), Code::InvalidArgument);
+    let none = RecordRequest {
+        stream: OwnStream::Tree.into(),
+        fact_id: "k".to_string(),
+        fact: Some(any_of(&started())),
+        tree: String::new(),
+    };
+    let refused = world
+        .client()
+        .record(presenting(none, &key()))
+        .await
+        .expect_err("no tree");
+    assert_eq!(refused.message(), "daemon-api-runner-stream-missing");
+}
+
+/// A library fact on a tree the footprint only reads, or does not name, is refused with its code and class, and on the run's own writable tree it passes the gate.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_library_fact_off_the_footprint_says_ask() {
+    let world = World::over(records_with(Some(key().digest()), Some(footprint(false)))).await;
+    let step_done = || any_of(&library_tree::RecordStepDone::default());
+    let record_on = |tree: &str| RecordRequest {
+        stream: OwnStream::Tree.into(),
+        fact_id: "done:1".to_string(),
+        fact: Some(step_done()),
+        tree: tree.to_string(),
+    };
+    for tree in [HOME, "projects/other/checkouts/x/library"] {
+        let refused = world
+            .client()
+            .record(presenting(record_on(tree), &key()))
+            .await
+            .expect_err("refused");
+        assert_eq!(
+            why(&refused),
+            (
+                "runs-application-footprint-no-grant".to_string(),
+                "ask".to_string()
+            ),
+            "{tree}"
+        );
+    }
+    // The run's own tree: the gate lets it through to the kernel, which
+    // answers as it does (it holds no such intent), never as a denial.
+    let own = world
+        .client()
+        .record(presenting(record_on(OWN), &key()))
+        .await;
+    if let Err(status) = own {
+        assert!(
+            !why(&status).0.starts_with("runs-application-footprint"),
+            "{status:?}"
+        );
+    }
+}
+
+const SITE: &str = "host-1";
+
+/// The runs of `runs`, fronted by `fronted`, and one site's station holding `key()` at epoch 2.
+struct WithStation {
+    runs: Arc<MemoryRunRecords>,
+    fronted: Option<Fronting>,
+}
+
+impl HolderRecords for WithStation {
+    fn record<'a>(
+        &'a self,
+        holder: &'a run_ports::HolderId,
+    ) -> angzarr_coordinator::angzarr_ports::BoxFuture<'a, Option<HolderRecord>> {
+        Box::pin(async move {
+            match holder.kind {
+                run_ports::HolderKind::Run => {
+                    let record = self.runs.get(&holder.root)?;
+                    Some(HolderRecord {
+                        principal: HolderPrincipal::Run(RunPrincipal {
+                            facts: record.facts,
+                            delegation_limit: record.delegation_limit,
+                            footprint: record.footprint,
+                            fronted_by: self.fronted.clone(),
+                            live: true,
+                        }),
+                        urls: record.fact_urls,
+                        bootstrap: record.bootstrap,
+                        attach: record.attach,
+                    })
+                }
+                run_ports::HolderKind::Site => (holder.root == SITE).then(|| HolderRecord {
+                    principal: HolderPrincipal::Site(SitePrincipal {
+                        site: SITE.to_string(),
+                        kind: SiteKind::Host,
+                        epoch: 2,
+                        trees: Vec::new(),
+                    }),
+                    urls: Vec::new(),
+                    bootstrap: bootstrap().digest(),
+                    attach: Some(key().digest()),
+                }),
+            }
+        })
+    }
+
+    fn issue<'a>(
+        &'a self,
+        _: &'a run_ports::HolderId,
+        _: run_ports::TokenDigest,
+    ) -> angzarr_coordinator::angzarr_ports::BoxFuture<'a, runs_application::Issued> {
+        Box::pin(async { runs_application::Issued::Already })
+    }
+}
+
+/// A station's request: its own bearer, and the run it acts for in the metadata, when it names one.
+fn as_station<T>(message: T, acting_for: Option<&str>) -> Request<T> {
+    let mut request = Request::new(message);
+    let bearer = Bearer::compose_for(&run_ports::HolderId::site(SITE), &key());
+    request.metadata_mut().insert(
+        "authorization",
+        format!("Bearer {}", bearer.expose()).parse().unwrap(),
+    );
+    if let Some(run) = acting_for {
+        request
+            .metadata_mut()
+            .insert(runs_application::ACTING_FOR_METADATA, run.parse().unwrap());
+    }
+    request
+}
+
+async fn station_world(fronted: Option<Fronting>) -> World {
+    let runs = records_with(Some(key().digest()), Some(footprint(false)));
+    let holders: Arc<dyn HolderRecords> = Arc::new(WithStation {
+        runs: Arc::clone(&runs),
+        fronted,
+    });
+    World::holding(runs, None, Some(holders)).await
+}
+
+fn fronted_here() -> Option<Fronting> {
+    Some(Fronting {
+        site: SITE.to_string(),
+        epoch: 2,
+    })
+}
+
+/// A station that names the run it fronts writes as that run, inside its footprint alone: what the run could not write is refused with the same code, and what it could passes the gate.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_station_acting_for_its_run_writes_inside_that_runs_footprint_alone() {
+    let world = station_world(fronted_here()).await;
+    let refused = world
+        .client()
+        .send(as_station(
+            send_to_tree(OWN, replace_any(OWN, "elsewhere/a.md", "b")),
+            Some(&run()),
+        ))
+        .await
+        .expect_err("outside the path set");
+    assert_eq!(
+        why(&refused),
+        (
+            "runs-application-footprint-path-outside".to_string(),
+            "ask".to_string()
+        )
+    );
+    let inside = world
+        .client()
+        .send(as_station(
+            send_to_tree(OWN, replace_any(OWN, "content/a.md", "b")),
+            Some(&run()),
+        ))
+        .await;
+    if let Err(status) = inside {
+        assert!(
+            !why(&status).0.starts_with("runs-application-footprint"),
+            "{status:?}"
+        );
+    }
+}
+
+/// A station that names no run, or a run it does not front, is unauthenticated, and a run that names another is too: nothing is written.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_station_is_unauthenticated_unless_it_acts_for_a_run_it_fronts() {
+    let write = || send_to_tree(OWN, replace_any(OWN, "content/a.md", "b"));
+    let world = station_world(fronted_here()).await;
+    let before = world.run_pages().await;
+    let alone = world
+        .client()
+        .send(as_station(write(), None))
+        .await
+        .expect_err("names no run");
+    assert_eq!(alone.code(), Code::Unauthenticated);
+    let by_run = world
+        .client()
+        .send({
+            let mut request = presenting(write(), &key());
+            request.metadata_mut().insert(
+                runs_application::ACTING_FOR_METADATA,
+                run().parse().unwrap(),
+            );
+            request
+        })
+        .await
+        .expect_err("a run does not act for a run");
+    assert_eq!(by_run.code(), Code::Unauthenticated);
+    let elsewhere = station_world(Some(Fronting {
+        site: "host-2".to_string(),
+        epoch: 2,
+    }))
+    .await;
+    let not_ours = elsewhere
+        .client()
+        .send(as_station(write(), Some(&run())))
+        .await
+        .expect_err("not fronted here");
+    assert_eq!(not_ours.code(), Code::Unauthenticated);
+    assert_eq!(world.run_pages().await, before);
 }

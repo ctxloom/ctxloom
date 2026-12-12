@@ -841,7 +841,7 @@ mod runners {
         WriteDelivery,
     };
     use runs_application::{
-        ChildEvidence, ChildPlans, MemoryRunRecords, RunFacts, RunGate, RunRecord, RunRecords,
+        ChildEvidence, ChildPlans, HolderGate, MemoryRunRecords, RunFacts, RunRecord, RunRecords,
     };
 
     use super::*;
@@ -915,19 +915,17 @@ mod runners {
                 footprint: None,
             },
         );
-        let gate = RunGate::new(
+        let holders = HolderGate::over_runs(
             records as Arc<dyn RunRecords>,
             Arc::new(NoPlans),
             Arc::new(Mints),
         );
+        let gate = holders.run_gate();
         let runner = RunnerServer::new(
             Arc::new(gate.clone()),
             Arc::new(Registry::default()),
             Arc::new(Quiet),
-            Arc::new(CoordinatedWrites::new(
-                Arc::clone(&world.edge),
-                gate.clone(),
-            )),
+            Arc::new(CoordinatedWrites::new(Arc::clone(&world.edge), holders)),
         );
         let listener = HookListener::serve_tcp_beside(
             Arc::clone(&world.edge),
@@ -995,6 +993,7 @@ mod runners {
                         type_url: packed.type_url,
                         value: packed.value,
                     }),
+                    tree: String::new(),
                 },
                 &welcome.attach_key,
             ))
@@ -1029,6 +1028,7 @@ mod runners {
                     stream: OwnStream::Run.into(),
                     fact_id: "started:user".to_string(),
                     fact: None,
+                    tree: String::new(),
                 },
                 &world.bearer,
             ))

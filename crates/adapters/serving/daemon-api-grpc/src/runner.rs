@@ -276,6 +276,21 @@ fn presented(metadata: &tonic::metadata::MetadataMap) -> Result<Credential, Stat
     Ok(Credential::bearer(presented.secret().as_bytes()))
 }
 
+/// The run a station says it acts for ([`runs_application::ACTING_FOR_METADATA`]):
+/// request metadata the gate reads, never the body; none when absent. A value
+/// that is not text is unauthenticated, as a bearer that is not.
+fn acting_for(metadata: &tonic::metadata::MetadataMap) -> Result<Option<String>, Status> {
+    metadata
+        .get(runs_application::ACTING_FOR_METADATA)
+        .map(|value| {
+            value
+                .to_str()
+                .map(str::to_string)
+                .map_err(|_| status_of(&Unauthenticated.coded()))
+        })
+        .transpose()
+}
+
 impl RunnerServer {
     pub fn new(
         gate: Arc<RunGate>,
@@ -552,9 +567,10 @@ impl RunnerService for RunnerServer {
         request: Request<RecordRequest>,
     ) -> Result<Response<RecordResponse>, Status> {
         let credential = presented(request.metadata())?;
+        let acting_for = acting_for(request.metadata())?;
         let answered = self
             .writes
-            .record(&credential, request.into_inner())
+            .record(&credential, acting_for.as_deref(), request.into_inner())
             .await?;
         Ok(Response::new(answered))
     }
@@ -562,7 +578,11 @@ impl RunnerService for RunnerServer {
     /// A command of the runner's, with its attach key.
     async fn send(&self, request: Request<SendRequest>) -> Result<Response<SendResponse>, Status> {
         let credential = presented(request.metadata())?;
-        let answered = self.writes.send(&credential, request.into_inner()).await?;
+        let acting_for = acting_for(request.metadata())?;
+        let answered = self
+            .writes
+            .send(&credential, acting_for.as_deref(), request.into_inner())
+            .await?;
         Ok(Response::new(answered))
     }
 }

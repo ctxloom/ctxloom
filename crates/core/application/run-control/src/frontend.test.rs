@@ -590,3 +590,141 @@ async fn test_an_engine_no_one_declares_is_told_to_resume() {
         vec!["amber-quiet-heron".to_string()]
     );
 }
+
+// ------------------------------------------------------ the run's feeds
+
+use super::{follow_feeds, Fed, FeedsEnd, Inbound, ResumeHold, RunLink, Taken, WakePoster};
+
+fn fed(sequence: u64, id: &str) -> Fed {
+    Fed {
+        sequence,
+        message_id: id.to_string(),
+        text: format!("text of {id}"),
+    }
+}
+
+/// A link that says what it is scripted to, then ends, and records what it was answered.
+struct FakeLink {
+    inbound: VecDeque<Inbound>,
+    answered: Arc<Mutex<Vec<(u64, Taken)>>>,
+}
+
+impl RunLink for FakeLink {
+    fn next(&mut self) -> BoxFuture<'_, Option<Inbound>> {
+        let next = self.inbound.pop_front();
+        Box::pin(async move { next })
+    }
+
+    fn took<'a>(&'a self, fed: &'a Fed, taken: Taken) -> BoxFuture<'a, ()> {
+        self.answered.lock().unwrap().push((fed.sequence, taken));
+        Box::pin(async {})
+    }
+}
+
+/// A poster that records each message it posts, or refuses every one.
+#[derive(Default)]
+struct FakePoster {
+    posted: Mutex<Vec<String>>,
+    refuse: bool,
+}
+
+impl WakePoster for FakePoster {
+    fn post(&self, fed: &Fed) -> Result<(), String> {
+        if self.refuse {
+            return Err("socket gone".to_string());
+        }
+        self.posted.lock().unwrap().push(fed.message_id.clone());
+        Ok(())
+    }
+}
+
+/// A hold of the last sequence handled, in memory.
+struct FakeHold(Mutex<u64>);
+
+impl ResumeHold for FakeHold {
+    fn after(&self) -> u64 {
+        *self.0.lock().unwrap()
+    }
+
+    fn advance(&self, sequence: u64) {
+        *self.0.lock().unwrap() = sequence;
+    }
+}
+
+type Answers = Arc<Mutex<Vec<(u64, Taken)>>>;
+
+fn link(inbound: Vec<Inbound>) -> (FakeLink, Answers) {
+    let answered = Answers::default();
+    let link = FakeLink {
+        inbound: inbound.into(),
+        answered: Arc::clone(&answered),
+    };
+    (link, answered)
+}
+
+/// A fed message is posted once and answered as taken, and the hold moves to its sequence.
+#[tokio::test]
+async fn test_a_feed_is_posted_once_and_answered_took() {
+    let (mut link, answered) = link(vec![Inbound::Feed(fed(5, "m-1"))]);
+    let (poster, hold) = (FakePoster::default(), FakeHold(Mutex::new(0)));
+    let end = follow_feeds(&mut link, &poster, &hold).await;
+    assert_eq!(end, FeedsEnd::LinkLost);
+    assert_eq!(*poster.posted.lock().unwrap(), vec!["m-1".to_string()]);
+    assert_eq!(*answered.lock().unwrap(), vec![(5, Taken::Posted)]);
+    assert_eq!(hold.after(), 5);
+}
+
+/// A feed resent at or below the hold is not posted again, and is answered as already taken.
+#[tokio::test]
+async fn test_a_replayed_feed_at_or_below_resume_after_is_not_posted() {
+    let (mut link, answered) = link(vec![
+        Inbound::Feed(fed(4, "m-old")),
+        Inbound::Feed(fed(5, "m-edge")),
+        Inbound::Feed(fed(6, "m-new")),
+    ]);
+    let (poster, hold) = (FakePoster::default(), FakeHold(Mutex::new(5)));
+    follow_feeds(&mut link, &poster, &hold).await;
+    assert_eq!(*poster.posted.lock().unwrap(), vec!["m-new".to_string()]);
+    assert_eq!(
+        *answered.lock().unwrap(),
+        vec![(4, Taken::Already), (5, Taken::Already), (6, Taken::Posted)]
+    );
+    assert_eq!(hold.after(), 6);
+}
+
+/// A stop ends the loop at once: nothing behind it is posted.
+#[tokio::test]
+async fn test_a_stop_ends_the_feeds_before_what_follows_it() {
+    let (mut link, answered) = link(vec![
+        Inbound::Feed(fed(1, "m-1")),
+        Inbound::Stop,
+        Inbound::Feed(fed(2, "m-2")),
+    ]);
+    let (poster, hold) = (FakePoster::default(), FakeHold(Mutex::new(0)));
+    let end = follow_feeds(&mut link, &poster, &hold).await;
+    assert_eq!(end, FeedsEnd::Stopped);
+    assert_eq!(*poster.posted.lock().unwrap(), vec!["m-1".to_string()]);
+    assert_eq!(answered.lock().unwrap().len(), 1);
+}
+
+/// A post the socket refuses is answered as refused, and the hold stays so the feed comes again.
+#[tokio::test]
+async fn test_a_refused_post_is_answered_refused_and_not_held() {
+    let (mut link, answered) = link(vec![Inbound::Feed(fed(3, "m-1"))]);
+    let poster = FakePoster {
+        refuse: true,
+        ..FakePoster::default()
+    };
+    let hold = FakeHold(Mutex::new(2));
+    follow_feeds(&mut link, &poster, &hold).await;
+    assert_eq!(
+        *answered.lock().unwrap(),
+        vec![(
+            3,
+            Taken::Refused {
+                why: "socket gone".to_string()
+            }
+        )]
+    );
+    assert_eq!(hold.after(), 2);
+}

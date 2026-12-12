@@ -200,6 +200,8 @@ fn owner_launching(limit: u32) -> Result<(), String> {
             requester: None,
             runtime: "host".to_string(),
             workspace: "none".to_string(),
+            harp: String::new(),
+            output_dir: String::new(),
         })
         .result()
     {

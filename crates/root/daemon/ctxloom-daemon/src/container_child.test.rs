@@ -445,6 +445,8 @@ async fn owner_launches_child(edge: &Arc<impl run_ports::Edge>, project: &Path, 
             requester: None,
             runtime: "container-rootless".to_string(),
             workspace: "none".to_string(),
+            harp: String::new(),
+            output_dir: String::new(),
         },
     ))
     .await

@@ -19,6 +19,9 @@ library-domain-proto.workspace = true
 sessions.workspace = true
 # An observation's fact key (L4): ids hashed, never content.
 sha2.workspace = true
+# The stored library events' versions, carried up in memory (upcast.rs).
+tidemark.workspace = true
+tidemark-prost.workspace = true
 hex.workspace = true
 uuid.workspace = true
 

@@ -271,7 +271,6 @@ fn listing(tree: &Tree, files: &[(&str, &str)]) -> crate::RecordTreeListed {
         kind: TreeKind::Checkout,
         base_cause: tree.library().last_cause,
         files: dirty(files),
-        contents: Vec::new(),
     }
 }
 
@@ -1787,102 +1786,54 @@ fn a_tree_installed_completes_its_create_and_ties_its_cache_path_to_its_sequence
     assert!(tree.library().pending.is_empty());
 }
 
-// region file content (P3, owner 2026-11-25: "never a file's text was wrong;
-// we'll need file and assembled context in the streams for cross platform")
+// region content ids (D-ids-only: the stream holds ids, never a file's bytes)
 
-/// A file's bytes as the scanner reads them.
-fn content(path: &str, content_id: &str, bytes: &str) -> crate::FileContent {
-    crate::FileContent {
-        path: path.to_string(),
-        content_id: content_id.to_string(),
-        content: bytes.as_bytes().to_vec(),
-        sealed_fields: Vec::new(),
-    }
-}
-
-/// `listing` with the bytes of the files the scanner read anew.
-fn listing_with(
-    tree: &Tree,
-    files: &[(&str, &str)],
-    contents: Vec<crate::FileContent>,
-) -> crate::RecordTreeListed {
-    crate::RecordTreeListed {
-        contents,
-        ..listing(tree, files)
-    }
-}
-
-/// An observation records the bytes of each file it adds or changes, so file text is in
-/// the stream.
+/// An observation records the content id of each file it adds or changes, and
+/// that id is all it records of the file.
 #[test]
-fn test_an_observation_records_the_bytes_of_each_file_added_or_changed() {
+fn test_an_observation_records_the_content_id_of_each_file_added_or_changed() {
     let mut tree = Tree::new();
-    let first = listing_with(
-        &tree,
-        &[(YAML, "y1"), (FRAGMENT, "f1")],
-        vec![
-            content(YAML, "y1", "name: demo\n"),
-            content(FRAGMENT, "f1", "FRAGMENT-BODY-a\n"),
-        ],
-    );
+    let first = listing(&tree, &[(YAML, "y1"), (FRAGMENT, "f1")]);
     let events = listed(&mut tree, first);
     let [LibraryEvent::TreeObserved(baseline)] = &events[..] else {
         panic!("one baseline: {events:?}")
     };
-    let mut recorded: Vec<(&str, &[u8])> = baseline
-        .contents
+    let mut recorded: Vec<(&str, &str)> = baseline
+        .changes
         .iter()
-        .map(|c| (c.path.as_str(), c.content.as_slice()))
+        .map(|c| (c.path.as_str(), c.to_oid.as_str()))
         .collect();
     recorded.sort();
-    assert_eq!(
-        recorded,
-        // In path order: `.../demo/bundle.yaml` sorts before
-        // `.../demo/fragments/a.md`.
-        [
-            (YAML, b"name: demo\n".as_slice()),
-            (FRAGMENT, b"FRAGMENT-BODY-a\n".as_slice())
-        ]
-    );
+    assert_eq!(recorded, [(YAML, "y1"), (FRAGMENT, "f1")]);
 }
 
-/// A file's bytes are recorded when its content changes and never restated per read,
-/// and a deleted file carries none.
+/// A file's id is recorded when its content changes and never restated per
+/// read; a deleted file carries none.
 #[test]
-fn test_only_a_changed_files_bytes_are_recorded_again() {
+fn test_only_a_changed_files_id_is_recorded_again() {
     let mut tree = Tree::new();
-    let first = listing_with(
-        &tree,
-        &[(YAML, "y1"), (FRAGMENT, "f1")],
-        vec![
-            content(YAML, "y1", "name: demo\n"),
-            content(FRAGMENT, "f1", "one\n"),
-        ],
-    );
+    let first = listing(&tree, &[(YAML, "y1"), (FRAGMENT, "f1")]);
     listed(&mut tree, first);
-    // The scanner re-sends every byte it holds; the aggregate records the
-    // change alone.
-    let next = listing_with(
-        &tree,
-        &[(YAML, "y1"), (FRAGMENT, "f2")],
-        vec![
-            content(YAML, "y1", "name: demo\n"),
-            content(FRAGMENT, "f2", "two\n"),
-        ],
-    );
+    let next = listing(&tree, &[(YAML, "y1"), (FRAGMENT, "f2")]);
     let events = listed(&mut tree, next);
     let [LibraryEvent::TreeObserved(observed)] = &events[..] else {
         panic!("one observation: {events:?}")
     };
-    let paths: Vec<&str> = observed.contents.iter().map(|c| c.path.as_str()).collect();
-    assert_eq!(paths, [FRAGMENT], "the changed file alone");
-    assert_eq!(observed.contents[0].content_id, "f2");
-    let gone = listing_with(&tree, &[(FRAGMENT, "f2")], Vec::new());
+    let paths: Vec<(&str, &str)> = observed
+        .changes
+        .iter()
+        .map(|c| (c.path.as_str(), c.to_oid.as_str()))
+        .collect();
+    assert_eq!(paths, [(FRAGMENT, "f2")], "the changed file alone");
+    let gone = listing(&tree, &[(FRAGMENT, "f2")]);
     let events = listed(&mut tree, gone);
     let [LibraryEvent::TreeObserved(observed)] = &events[..] else {
         panic!("one observation: {events:?}")
     };
-    assert!(observed.contents.is_empty(), "a deleted file has no bytes");
+    assert!(
+        observed.changes.iter().all(|c| c.to_oid.is_empty()),
+        "a deleted file has no id after: {observed:?}"
+    );
 }
 
 // endregion

@@ -3758,7 +3758,6 @@ name = "library-api"
 version = "0.1.0"
 dependencies = [
  "angzarr-embedded",
- "angzarr-yaml",
  "cli-support",
  "client-args",
  "coded-diagnostic",
@@ -3872,6 +3871,8 @@ dependencies = [
  "prost",
  "sessions",
  "sha2 0.10.9",
+ "tidemark",
+ "tidemark-prost",
  "uuid",
 ]
 

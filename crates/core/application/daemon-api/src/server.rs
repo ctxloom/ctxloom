@@ -160,9 +160,6 @@ pub struct Observing {
     pub clock: library_api::Clock,
     /// A tree's regenerable cache, which `clean` measures (step 10b U9).
     pub caches: Arc<dyn crate::Caches>,
-    /// What an MCP server's secret values are sealed with in the record;
-    /// none, its file is recorded by its content id alone.
-    pub sealing: Option<Arc<dyn run_ports::Sealing>>,
 }
 
 /// A session's state now, from its liveness lock in its project (by its
@@ -1546,10 +1543,6 @@ impl<E: Edge + 'static> Api<E> {
         )
         .sweeping(observing.operations)
         .purging(observing.clock);
-        let observations = match observing.sealing {
-            Some(sealing) => observations.sealing(sealing),
-            None => observations,
-        };
         let observations = match observing.versioning {
             Some(versioning) => observations.versioning(versioning),
             None => observations,

@@ -25,7 +25,7 @@ use angzarr_embedded_host::config::Expose;
 use angzarr_embedded_host::stores::Stores;
 use angzarr_embedded_host::App;
 use embedded_edge::EmbeddedEdge;
-use library_tree::LibraryAggregate;
+use library_tree::{library_upcaster, LibraryAggregate};
 use projects::{ProjectAggregate, ProjectNameAggregate};
 use runs::RunAggregate;
 use scheduler::SchedulerAggregate;
@@ -510,7 +510,7 @@ where
         // what it intends to change there; the daemon's and the user's, on
         // loopback alone.
         registry
-            .aggregate::<LibraryAggregate>(LibraryAggregate::default)
+            .aggregate_upcast::<LibraryAggregate>(LibraryAggregate::default, library_upcaster())
             .expect("the library aggregate registers");
         // The user's own engine settings (P3): one stream, written by the
         // daemon's own edge alone, so it is exposed to nobody.

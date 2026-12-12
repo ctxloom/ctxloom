@@ -1878,3 +1878,49 @@ fn a_session_whose_own_stream_records_an_end_is_ended_with_no_run() {
         .unwrap();
     assert_eq!(board.run_open("calm-otter", "kid-harp"), Some(false));
 }
+
+/// An end the holder did not report is no proof. A run the daemon ended for want of a heard
+/// lease (a sleeping laptop whose terminal still runs), or one whose runner was lost or whose
+/// launch was orphaned, reads unproven; one its holder or engine reported, or a stop that was
+/// honoured, reads ended.
+#[test]
+fn a_run_ended_by_lapse_loss_or_orphaning_is_unproven_and_one_the_holder_reported_is_ended() {
+    use runs::EndCause;
+    for (cause, read) in [
+        (EndCause::RunnerLoss, None),
+        (EndCause::LaunchOrphaned, None),
+        (EndCause::RunnerExit, Some(false)),
+        (EndCause::Stopped, Some(false)),
+        (EndCause::LaunchFailed, Some(false)),
+        (EndCause::IdleReaped, Some(false)),
+        (EndCause::Drained, Some(false)),
+    ] {
+        let mut board = Board::new();
+        board
+            .project(&book(SESSION_DOMAIN, root(), 0, minted(None)))
+            .unwrap();
+        let run = run_root(ID, 1);
+        let ended = RunEvent::RunEnded(runs::RunEnded {
+            cause,
+            exit_code: None,
+            detail: String::new(),
+            code: String::new(),
+            args: Vec::new(),
+            refusals: Vec::new(),
+            notices: Vec::new(),
+            exit_status: 0,
+            session: ID.to_string(),
+            stop_cause: String::new(),
+            native_bound: false,
+            incarnation: 1,
+            unfinished: Vec::new(),
+            viewed_trees: Vec::new(),
+        })
+        .to_any();
+        let mut events = run_events()[..1].to_vec();
+        events.push(ended);
+        board.project(&book(RUN_DOMAIN, run, 0, events)).unwrap();
+        assert_eq!(board.run_open("calm-otter", "kid-harp"), read, "{cause:?}");
+        assert!(board.open_runs("calm-otter").is_empty(), "{cause:?}");
+    }
+}

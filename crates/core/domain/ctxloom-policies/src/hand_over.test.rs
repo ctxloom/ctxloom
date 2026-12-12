@@ -108,14 +108,57 @@ fn test_a_turn_end_tells_the_session_only_for_a_hosted_run() {
 }
 
 /// End to end: a wake to an idle driven child owes its next incarnation and
-/// hands the message over in the same decision, so the new run holds its turn.
+/// hands the message over in the same decision; the owed run takes its turn once it is enqueued.
 #[test]
 fn test_a_wake_to_an_idle_child_queues_its_turn_on_the_owed_run() {
     let mut world = World::new();
     world.mint(Some("owner-session"));
     world.end_incarnation();
     world.send("m1");
+    assert!(world.turns(2).is_empty(), "no run to take it yet");
+    world.enqueue_incarnation(2);
     let turns = world.turns(2);
     assert_eq!(turns.len(), 1, "{turns:?}");
     assert_eq!(turns[0].message_ids, ["m1"]);
+}
+
+/// A run's enqueue tells its session too, for a hosted engine only: it is the first moment the
+/// run can take what the session holds.
+#[test]
+fn test_a_run_enqueued_tells_the_session_to_hand_over() {
+    let enqueued = |engine: &str| {
+        RunEvent::RunEnqueued(runs::RunEnqueued {
+            face: None,
+            session: session_text(),
+            incarnation: 1,
+            mode: runs::RunMode::Structured,
+            grant: None,
+            spec: None,
+            harp: String::new(),
+            owner: None,
+            engine: engine.to_string(),
+        })
+    };
+    assert!(super::told(&enqueued("claude-code")).is_some());
+    assert!(super::told(&enqueued("opencode")).is_none());
+}
+
+/// End to end: a message sent before its run is enqueued queues no turn (the run refuses it
+/// `NoRun`, the session holds it), and the run's enqueue hands it over, so the turn is queued
+/// after the enqueue, never before.
+#[test]
+fn test_a_message_sent_before_the_run_is_enqueued_is_queued_when_it_is() {
+    let mut world = World::new();
+    world.mint(None);
+    world.send("m1");
+    assert!(world.run_events(1).is_empty(), "{:?}", world.run_events(1));
+    world.enqueue_run();
+    let turns = world.turns(1);
+    assert_eq!(turns.len(), 1, "{turns:?}");
+    assert_eq!(turns[0].message_ids, ["m1"]);
+    let events = world.run_events(1);
+    assert!(
+        matches!(events[0], RunEvent::RunEnqueued(_)),
+        "the enqueue comes first: {events:?}"
+    );
 }

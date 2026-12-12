@@ -1903,3 +1903,14 @@ fn test_unfinished_leaves_out_the_own_messages_of_a_started_turn() {
     .unwrap();
     assert_eq!(run.state().unfinished(), ["steer", "handed"]);
 }
+
+/// A turn queued on a run that was never enqueued is refused `NoRun`, so a turn is always
+/// numbered by a page after the run's enqueue (>= 1), and 0 stays the "unnamed" turn.
+#[test]
+fn test_a_turn_queued_on_a_run_never_enqueued_is_refused_no_run() {
+    let mut run = Run::new();
+    let (code, _) = run.command(queue_turn()).unwrap_err();
+    assert_eq!(code, "runs-no-run");
+    let mut enqueued = Run::enqueued();
+    assert!(enqueued.command(queue_turn()).is_ok());
+}

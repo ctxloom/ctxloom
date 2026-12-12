@@ -524,6 +524,7 @@ message QueueTurn {
     emits: ["ctxloom.runs.v1.InterruptRequested", "ctxloom.runs.v1.MessagesJoined", "ctxloom.runs.v1.TurnQueued"]
     refuses: "ctxloom.runs.v1.RunIsEnded"
     refuses: "ctxloom.runs.v1.TurnInFlight"
+    refuses: "ctxloom.runs.v1.NoRun"
   };
 
   string prompt_ref = 1;

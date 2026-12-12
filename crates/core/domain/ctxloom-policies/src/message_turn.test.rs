@@ -162,7 +162,7 @@ impl World {
     }
 
     /// The events on the run stream of `incarnation`, in order.
-    fn run_events(&self, incarnation: u32) -> Vec<RunEvent> {
+    pub(crate) fn run_events(&self, incarnation: u32) -> Vec<RunEvent> {
         let cover = run_cover(incarnation);
         let stream = StreamRef::try_from(&cover).unwrap();
         ready(angzarr_embedded::EventStore::read(
@@ -214,9 +214,17 @@ impl World {
 
     /// The first incarnation's run, enqueued as a terminal's.
     pub(crate) fn enqueue_run(&mut self) {
+        self.enqueue_incarnation(1);
+    }
+
+    /// Incarnation `incarnation`'s run, enqueued as a terminal's.
+    pub(crate) fn enqueue_incarnation(&mut self, incarnation: u32) {
         self.handle_run(CommandBook::command_of(
-            run_cover(1),
-            &RunCommand::from(enqueue()),
+            run_cover(incarnation),
+            &RunCommand::from(EnqueueRun {
+                incarnation,
+                ..enqueue()
+            }),
         ));
     }
 

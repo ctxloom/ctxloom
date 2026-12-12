@@ -9,8 +9,8 @@
 //! run ended, a turn is in flight) is the session's `RecordTurnRefused`, which
 //! returns the message to the session's unhanded list for the next hand-over.
 //!
-//! A turn's end on a runner-hosted run is the other trigger: it tells the
-//! session, as a fact, to hand over what it still holds.
+//! A turn's end, or the enqueue of the run, on a runner-hosted run is the other
+//! trigger: it tells the session, as a fact, to hand over what it still holds.
 
 use angzarr_embedded::coded_diagnostic::Report;
 use angzarr_embedded::markup::{no_refusal_handler, Commands, Policy, PolicyContext, Refused};
@@ -107,6 +107,10 @@ fn told(event: &RunEvent) -> Option<(Uuid, RecordRunTurnEnded)> {
         RunEvent::TurnCompletedRecorded(e) => (&e.session, &e.engine),
         RunEvent::TurnFailedRecorded(e) => (&e.session, &e.engine),
         RunEvent::TurnInterrupted(e) => (&e.session, &e.engine),
+        // The run's enqueue is the first thing that can take a turn: what the
+        // session holds (a launch's prompt, refused `NoRun` before it) is
+        // handed now.
+        RunEvent::RunEnqueued(e) => (&e.session, &e.engine),
         _ => return None,
     };
     let session = parse_id(session).ok()?;

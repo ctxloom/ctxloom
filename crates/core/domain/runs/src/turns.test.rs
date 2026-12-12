@@ -526,29 +526,20 @@ fn terminal() -> Run {
     run
 }
 
-/// A turn queued before the run's enqueue is recorded, addressed to its session,
-/// and the later enqueue still succeeds.
+/// A turn queued before the run's enqueue is refused `NoRun`: it records nothing, so the later
+/// enqueue still succeeds and holds no turn.
 #[test]
-fn a_turn_queued_before_the_enqueue_is_recorded_with_its_session() {
+fn a_turn_queued_before_the_enqueue_is_refused_and_the_enqueue_still_succeeds() {
     let mut run = Run::new();
-    let events = run
+    let (code, _) = run
         .command(QueueTurn {
             session: "s1".to_string(),
             ..queue(&["m1"], TurnDelivery::Wake)
         })
-        .unwrap();
-    assert_eq!(
-        events,
-        vec![RunEvent::TurnQueued(TurnQueued {
-            prompt_ref: String::new(),
-            resume: true,
-            message_ids: ids(&["m1"]),
-            delivery: TurnDelivery::Wake,
-            session: "s1".to_string(),
-        })]
-    );
+        .unwrap_err();
+    assert_eq!(code, "runs-no-run");
     run.command(crate::aggregate::tests::enqueue()).unwrap();
-    assert_eq!(run.state().turns.len(), 1);
+    assert!(run.state().turns.is_empty());
 }
 
 /// A stop asked before the enqueue is recorded once, and the enqueue after it is

@@ -128,6 +128,9 @@ impl RunAggregate {
     /// once; a wake waits, unless the run is a terminal's, whose turns are
     /// observed and not gated.
     fn decide_turn(&self, cmd: QueueTurn) -> Result<TurnDecision, RunRejection> {
+        if !self.enqueued() {
+            return Err(RunRejection::NoRun);
+        }
         if self.run.ended.is_some() {
             return Err(RunRejection::Ended);
         }
@@ -576,9 +579,10 @@ impl RunAggregate {
         decide_enqueue(self.enqueued(), self.run.stop_requested, ctx, cmd).map_err(enqueue_refusal)
     }
 
-    /// Queue a turn: one in flight, a steer joining it, an interrupt or an
-    /// urgent behind it cutting it, and none after the end.
-    #[handles_cmd(QueueTurn, refuses(RunIsEnded, TurnInFlight))]
+    /// Queue a turn: none before the run is enqueued or after its end, one in
+    /// flight, a steer joining it, an interrupt or an urgent behind it
+    /// cutting it.
+    #[handles_cmd(QueueTurn, refuses(RunIsEnded, TurnInFlight, NoRun))]
     fn queue_turn(
         &self,
         cmd: QueueTurn,
@@ -590,7 +594,7 @@ impl RunAggregate {
                 RunRejection,
                 rejection,
                 Refuses<Self, QueueTurn>,
-                [Ended => RunIsEnded, TurnInFlight{turn} => TurnInFlight]
+                [NoRun => NoRun, Ended => RunIsEnded, TurnInFlight{turn} => TurnInFlight]
             )
         })?;
         Ok(match decision {

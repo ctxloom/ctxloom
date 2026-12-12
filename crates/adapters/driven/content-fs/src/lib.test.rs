@@ -824,3 +824,44 @@ fn test_a_path_through_a_file_is_an_error_and_not_an_absence() {
     );
     repo.remove_bundle("never-there").unwrap();
 }
+
+// D-secrets: a tree's MCP secrets overlay is `secrets/<server>.yaml` beside the bundles.
+
+/// The overlay of a server is its file under the app dir's `secrets/`, and none where there is none.
+#[test]
+fn test_a_servers_secret_overlay_is_its_file_under_secrets() {
+    let fs = rooted();
+    let repo = ContentFs::new(fs.clone(), &app());
+    assert_eq!(repo.secret_overlay("docs").unwrap(), None, "no overlay");
+    let at = app().join("secrets/docs.yaml");
+    fs.create_dir_all(at.parent().unwrap(), Mode::from_bits(0o700))
+        .unwrap();
+    fs.write_atomic(
+        &at,
+        b"headers:\n  Authorization: v\n",
+        file_system::Perms::Exact(Mode::from_bits(0o600)),
+    )
+    .unwrap();
+    assert_eq!(
+        repo.secret_overlay("docs").unwrap().as_deref(),
+        Some("headers:\n  Authorization: v\n")
+    );
+    assert_eq!(repo.secret_overlay("other").unwrap(), None);
+}
+
+/// A server name that climbs out of `secrets/` names no overlay.
+#[test]
+fn test_a_server_name_that_leaves_secrets_names_no_overlay() {
+    let fs = rooted();
+    let repo = ContentFs::new(fs.clone(), &app());
+    fs.create_dir_all(&app(), Mode::from_bits(0o755)).unwrap();
+    fs.write_atomic(
+        &app().join("config.yaml"),
+        b"not a secret\n",
+        file_system::Perms::Exact(Mode::from_bits(0o644)),
+    )
+    .unwrap();
+    for name in ["../config", "a/b", "..", ""] {
+        assert_eq!(repo.secret_overlay(name).unwrap(), None, "{name:?}");
+    }
+}

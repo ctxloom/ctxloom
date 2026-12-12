@@ -29,6 +29,9 @@ pub use operations::TreeOperations;
 /// Where bundles are below the app dir.
 pub const BUNDLES_BELOW_APP_DIR: &str = "content/bundles/v2";
 
+/// Where a tree keeps its MCP secrets overlay, below the app dir.
+pub const SECRETS_BELOW_APP_DIR: &str = "secrets";
+
 /// The envelope file whose presence makes a directory a bundle.
 pub const MANIFEST: &str = "bundle.yaml";
 
@@ -36,6 +39,8 @@ pub const MANIFEST: &str = "bundle.yaml";
 pub struct ContentFs {
     fs: Arc<dyn Fs>,
     root: PathBuf,
+    /// The app dir the bundles are under: where its `secrets/` is.
+    app_dir: PathBuf,
 }
 
 impl ContentFs {
@@ -44,6 +49,7 @@ impl ContentFs {
         ContentFs {
             fs,
             root: join_rel(app_dir, BUNDLES_BELOW_APP_DIR),
+            app_dir: app_dir.to_path_buf(),
         }
     }
 
@@ -122,6 +128,22 @@ fn list_failure(path: &Path, error: &io::Error) -> Failure {
 }
 
 impl ContentRepo for ContentFs {
+    fn secret_overlay(&self, server: &str) -> Result<Option<String>, Failure> {
+        // A name is one file's: nothing that climbs or nests names one.
+        if server.is_empty() || server == ".." || server.contains('/') || server.contains('\\') {
+            return Ok(None);
+        }
+        let at = self
+            .app_dir
+            .join(SECRETS_BELOW_APP_DIR)
+            .join(format!("{server}.yaml"));
+        match self.fs.read(&at) {
+            Ok(bytes) => Ok(String::from_utf8(bytes).ok()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(read_failure(&at, &e)),
+        }
+    }
+
     fn has_root(&self) -> Result<bool, Failure> {
         match self.kind_of(&self.root) {
             Ok(kind) => Ok(kind == Some(Kind::Dir)),

@@ -145,6 +145,18 @@ pub fn resolve(file: &str, overlay: &BTreeMap<String, String>) -> String {
     angzarr_yaml::write(&Value::Map(entries), usize::MAX)
 }
 
+/// `value`, a header's or an environment variable's, as its overlay value
+/// when it is a reference the overlay (names as `parse_overlay` gives them)
+/// holds; as written otherwise, a reference with no value included.
+pub fn resolve_value(value: &str, overlay: &BTreeMap<String, String>) -> String {
+    value
+        .strip_prefix(REFERENCE)
+        .and_then(|rest| rest.strip_suffix('}'))
+        .and_then(|name| overlay.get(name))
+        .cloned()
+        .unwrap_or_else(|| value.to_string())
+}
+
 /// The overlay file's text: its two maps, `env` and `headers`.
 pub fn overlay_text(overlay: &BTreeMap<String, String>) -> String {
     let mut maps: BTreeMap<&str, Vec<(String, Value)>> = BTreeMap::new();

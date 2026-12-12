@@ -84,6 +84,8 @@ struct State {
     /// The secret files there are, by path as written, and the paths asked.
     secrets: BTreeMap<String, String>,
     secrets_asked: Vec<String>,
+    /// The MCP secrets overlay, by server.
+    overlays: BTreeMap<String, String>,
 }
 
 /// The whole world of the fakes.
@@ -350,6 +352,10 @@ fn clean(path: &str) -> Result<(), Failure> {
 }
 
 impl ContentRepo for Mem {
+    fn secret_overlay(&self, server: &str) -> Result<Option<String>, Failure> {
+        Ok(self.lock().overlays.get(server).cloned())
+    }
+
     fn has_root(&self) -> Result<bool, Failure> {
         Ok(self.lock().root)
     }
@@ -705,6 +711,9 @@ pub struct Setup<'a> {
     pub dotenv: Option<&'a str>,
     /// The secret files there are, by path as a template writes it.
     pub secret_files: &'a [(&'a str, &'a str)],
+    /// The tree's MCP secrets overlay (D-secrets), by server: the text of
+    /// `secrets/<server>.yaml`.
+    pub overlays: &'a [(&'a str, &'a str)],
 }
 
 impl Setup<'_> {
@@ -739,6 +748,11 @@ impl Setup<'_> {
                 .map(|(p, t)| ((*p).to_string(), (*t).to_string()))
                 .collect(),
             secrets_asked: Vec::new(),
+            overlays: self
+                .overlays
+                .iter()
+                .map(|(server, text)| ((*server).to_string(), (*text).to_string()))
+                .collect(),
         };
         for (name, files) in self.bundles {
             let mut tree = tree_of(files);

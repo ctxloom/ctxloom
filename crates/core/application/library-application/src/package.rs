@@ -287,13 +287,25 @@ impl Project {
         };
         for (name, served) in served {
             let s = served.server;
+            // A secret's reference is its value only here, at what a launch
+            // carries; never in a file (D-secrets).
+            let overlay = self.overlay_of(&name);
+            let valued = |map: BTreeMap<String, String>, kind: &str| -> BTreeMap<String, String> {
+                map.into_iter()
+                    .map(|(key, value)| {
+                        let at = format!("{kind}.{key}");
+                        let _ = at;
+                        (key, library::mcp_secrets::resolve_value(&value, &overlay))
+                    })
+                    .collect()
+            };
             package.mcp.push(PackagedMcp {
                 name,
                 command: s.command,
                 args: s.args,
-                env: s.env,
+                env: valued(s.env, "env"),
                 url: s.url,
-                headers: s.headers,
+                headers: valued(s.headers, "headers"),
                 served_by: s.served_by,
             });
         }
@@ -302,6 +314,19 @@ impl Project {
         package.hooks = self.hooks_of(&catalog, set, selection, &mut unread);
         self.notices.extend(unread);
         package
+    }
+
+    /// The tree's secrets overlay for the server `name` (a bare name, or
+    /// `<bundle>#mcp/<name>`): what its file's references name. None where the
+    /// tree has none or it does not read: the references then stay as written.
+    fn overlay_of(&self, name: &str) -> BTreeMap<String, String> {
+        let server = name.rsplit('/').next().unwrap_or(name);
+        self.content
+            .secret_overlay(server)
+            .ok()
+            .flatten()
+            .map(|text| library::mcp_secrets::parse_overlay(&text))
+            .unwrap_or_default()
     }
 
     /// What a launch carries besides its context (owner ruling 2026-11-12:

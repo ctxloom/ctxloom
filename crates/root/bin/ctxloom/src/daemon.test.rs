@@ -2219,10 +2219,61 @@ fn a_busy_child(world: &World, period: Option<&str>) -> Killed {
         ],
     );
     assert_eq!(launched.code, 0, "{}\n{}", launched.said(), world.log());
-    world.until("the child's lingering turn in flight", |w| {
-        w.input().contains("LINGER first task").then_some(())
-    });
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !world.input().contains("LINGER first task") {
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for the child's lingering turn in flight; where its first task \
+             stopped:\n{}\nits runner's log:\n{}\nthe daemon's log:\n{}",
+            where_the_first_task_stopped(world),
+            runner_logs(world),
+            world.log()
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
     daemon
+}
+
+/// What the store holds of the child's first task when it did not reach the engine: its
+/// session's and its run's events, by type, and its pending messages.
+fn where_the_first_task_stopped(world: &World) -> String {
+    let session = world.run(&["test", "session-events", CHILD]);
+    let run = world.run(&["test", "session-events", CHILD, "--run", "1"]);
+    let types = |ran: &crate::tests::Ran| -> Vec<String> {
+        ran.json()["events"]
+            .as_array()
+            .map(|events| {
+                events
+                    .iter()
+                    .filter_map(|e| e["type"].as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    format!(
+        "session {:?}\nrun {:?}\nshown {}",
+        types(&session),
+        types(&run),
+        world
+            .run(&["session", "show", CHILD, "--format", "json"])
+            .said()
+    )
+}
+
+/// The logs of the runner processes the daemon spawned, one per run.
+fn runner_logs(world: &World) -> String {
+    let dir = world.project.home().join(".ctxloom/daemon/runners");
+    files::children(&dir)
+        .iter()
+        .map(|run| {
+            format!(
+                "{}:\n{}",
+                run.display(),
+                files::read(run.join("runner.log")).unwrap_or_default()
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// `daemon stop --drain` asked of the serving daemon: answered at once

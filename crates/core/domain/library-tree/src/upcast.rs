@@ -10,7 +10,7 @@
 
 use std::any::Any as StdAny;
 
-use angzarr_embedded::{Any, PayloadError, UpcastError, Upcaster};
+use angzarr_embedded::{Any, UpcastError, Upcaster};
 use coded_diagnostic::Report;
 use library_domain_proto::v1 as wire;
 use prost::Message;
@@ -34,28 +34,28 @@ struct Versions<C> {
     rule: &'static str,
 }
 
-impl<C: StdAny + Message + Default + PartialEq> Versions<C> {
-    /// `stored` as the current version. A payload the step altered nothing of
-    /// is returned as stored, byte for byte (unknown fields kept: the bytes a
-    /// removed field held stay in the store, unread).
+impl<C: StdAny + Message + Default> Versions<C> {
+    /// `stored` as the current version, as BYTES: the payload every reader is
+    /// handed (the aggregate's load, an outbox, a gRPC stream, a dump, a
+    /// remote runner) is the current event's own encoding. A payload that
+    /// holds what the current version no longer names (a removed field's
+    /// bytes, which a decode alone drops without trace) therefore differs from
+    /// the encoding of what it migrates to, and is handed on as that
+    /// encoding; one that holds nothing of the kind is the very bytes stored.
+    /// The store itself is never rewritten.
     fn recast(&self, stored: &Any) -> Result<Any, UpcastError> {
         let migrated = tidemark_prost::load(&self.registry, &self.decoders, &stored.value, FROM)
             .map_err(|error| UpcastError::Rule {
                 source: self.rule.to_string(),
                 error: Report::of(&error),
             })?;
-        let as_read = C::decode(&stored.value[..]).map_err(|error| {
-            UpcastError::Payload(PayloadError::Decode {
-                type_url: stored.type_url.clone(),
-                error,
-            })
-        })?;
-        if as_read == migrated.object {
+        let current = tidemark_prost::encode(&migrated.object);
+        if current == stored.value {
             return Ok(stored.clone());
         }
         Ok(Any {
             type_url: stored.type_url.clone(),
-            value: tidemark_prost::encode(&migrated.object),
+            value: current,
         })
     }
 }

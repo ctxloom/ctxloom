@@ -284,6 +284,37 @@ fn test_a_commit_takes_the_trees_lock() {
         .is_some());
 }
 
+/// A project's library is the `.ctxloom` of a repository that is the human's: a revision's file is
+/// asked for by its path from the tree's own directory, not from the repository's root.
+#[test]
+fn test_show_asks_for_a_path_from_the_tree_not_the_repository_root() {
+    let root = root();
+    let repository = root.root().join("project");
+    mkdirs(repository.join(".ctxloom/content/bundles/v2/demo/fragments"));
+    git(&repository, &["init", "-q"]);
+    put(repository.join("README.md"), "the human's\n");
+    put(repository.join(".ctxloom").join(FILE), "one\n");
+    git(&repository, &["add", "-A"]);
+    git(&repository, &["commit", "-q", "-m", "first"]);
+    let head = Revision::new(git(&repository, &["rev-parse", "HEAD"]).trim());
+    let tree = repository.join(".ctxloom");
+    assert_eq!(
+        vcs().show(&dir(&tree), &head, FILE).unwrap(),
+        Some(b"one\n".to_vec()),
+        "the tree's file, from the tree's own directory"
+    );
+    assert_eq!(
+        vcs().show(&dir(&tree), &head, "README.md").unwrap(),
+        None,
+        "a file of the repository outside the tree is not the tree's"
+    );
+    assert_eq!(
+        vcs().show(&dir(&tree), &head, "../README.md").unwrap(),
+        None,
+        "a path that leaves the tree is not asked for"
+    );
+}
+
 /// The library's files at a revision are listed with ctxloom's content ids (the SHA-256 of the
 /// bytes), shown as the revision held them, and a diff names what differs and what it became.
 #[test]

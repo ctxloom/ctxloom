@@ -10,6 +10,9 @@
 //! it cannot judge is refused: a foreign file, a move into another tree, a
 //! slot purge (the janitor's), a command with no footprint to judge it by.
 
+use std::fmt;
+
+use coded_diagnostic::{code, Arg, Diagnostic};
 use library_tree::{CreateDirectory, LibraryCommand, MovePath, ReplaceFile, RunSequence, Step};
 use runs::{Footprint, GrantAccess, GrantOp, TreeGrant};
 
@@ -32,6 +35,90 @@ pub enum Denied {
     /// Another tool's file, a move into another tree, a slot purge or a
     /// command no run may send.
     NotARunsCommand,
+    /// The command was sent to the stream of a tree other than the one it
+    /// names.
+    WrongStream { tree: String },
+}
+
+/// The word of a library operation, as a refusal says it.
+fn op_word(op: GrantOp) -> &'static str {
+    match op {
+        GrantOp::ReplaceFile => "replace-file",
+        GrantOp::CreateDirectory => "create-directory",
+        GrantOp::TrashPath => "trash-path",
+        GrantOp::MovePath => "move-path",
+    }
+}
+
+impl fmt::Display for Denied {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        coded_diagnostic::display(self, f)
+    }
+}
+
+impl std::error::Error for Denied {}
+
+/// Each refusal has a stable code, so a runner can tell what to do next:
+/// `no-grant`, `path-outside` and `op-not-granted` are answered by asking
+/// (`RequestGrant`); `base-oid-required` by planning again on the file's
+/// current id; `path-not-normal`, `not-a-runs-command` and `wrong-stream` by
+/// never sending it.
+impl Diagnostic for Denied {
+    fn code(&self) -> &str {
+        match self {
+            Denied::NoGrant { .. } => code!("footprint-no-grant"),
+            Denied::PathOutside { .. } => code!("footprint-path-outside"),
+            Denied::PathNotNormal { .. } => code!("footprint-path-not-normal"),
+            Denied::OpNotGranted { .. } => code!("footprint-op-not-granted"),
+            Denied::BaseOidRequired { .. } => code!("footprint-base-oid-required"),
+            Denied::NotARunsCommand => code!("footprint-not-a-runs-command"),
+            Denied::WrongStream { .. } => code!("footprint-wrong-stream"),
+        }
+    }
+
+    fn args(&self) -> Vec<(&str, Arg)> {
+        match self {
+            Denied::NoGrant { tree } | Denied::WrongStream { tree } => {
+                vec![("tree", tree.as_str().into())]
+            }
+            Denied::PathOutside { tree, path } | Denied::BaseOidRequired { tree, path } => vec![
+                ("tree", tree.as_str().into()),
+                ("path", path.as_str().into()),
+            ],
+            Denied::PathNotNormal { path } => vec![("path", path.as_str().into())],
+            Denied::OpNotGranted { tree, op } => {
+                vec![("tree", tree.as_str().into()), ("op", op_word(*op).into())]
+            }
+            Denied::NotARunsCommand => Vec::new(),
+        }
+    }
+}
+
+/// One value of every refusal, for the catalog test.
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) fn denied_samples() -> Vec<Box<dyn Diagnostic>> {
+    let tree = || "users/me/library".to_string();
+    let path = || "content/a.md".to_string();
+    vec![
+        Box::new(Denied::NoGrant { tree: tree() }),
+        Box::new(Denied::PathOutside {
+            tree: tree(),
+            path: path(),
+        }),
+        Box::new(Denied::PathNotNormal {
+            path: "content/../a.md".to_string(),
+        }),
+        Box::new(Denied::OpNotGranted {
+            tree: tree(),
+            op: GrantOp::TrashPath,
+        }),
+        Box::new(Denied::BaseOidRequired {
+            tree: tree(),
+            path: path(),
+        }),
+        Box::new(Denied::NotARunsCommand),
+        Box::new(Denied::WrongStream { tree: tree() }),
+    ]
 }
 
 /// `path` as a plain relative path, or none: no empty component, no `.`, no

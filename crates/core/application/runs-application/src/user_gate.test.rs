@@ -429,19 +429,3 @@ fn the_user_gate_stamps_the_outputs_folder_of_a_launch() {
         "/forged"
     );
 }
-
-/// The user may narrow the predefined home write set by recording the settings fact, and may record no other settings fact (the daemon's own scan writes those in process) nor answer a grant ask with any command but the one that answers asks.
-#[test]
-fn the_user_may_narrow_the_home_write_set_and_nothing_else_of_the_settings() {
-    let list = user_allowlist();
-    let narrow = url::<user_settings::RecordHomeWriteNarrowed>();
-    assert!(list.permits_body(BodyKind::Fact, &narrow).is_ok());
-    assert!(list.permits_body(BodyKind::Command, &narrow).is_err());
-    let observed = url::<user_settings::RecordSettingsObserved>();
-    assert!(list.permits_body(BodyKind::Fact, &observed).is_err());
-    let extended = url::<runs::GrantExtended>();
-    assert!(list.permits_body(BodyKind::Fact, &extended).is_err());
-    assert!(list
-        .permits_body(BodyKind::Command, &url::<runs::AnswerRunAsk>())
-        .is_ok());
-}

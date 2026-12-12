@@ -131,10 +131,10 @@ impl<E: Edge> Enqueuer<E> {
             root: Some(run.clone()),
             edition: None,
         };
-        // The footprint is the daemon's to stamp, as its own record on the
-        // run's stream before the enqueue: the evidence resolved, the user's
-        // narrowing read from its own store. Boxed: the enqueue sits under
-        // callers whose futures are nested deep.
+        // The footprint is the daemon's to stamp: the evidence resolved, the
+        // user's narrowing read from its own store, whatever a caller put in
+        // its own grant. Boxed: the enqueue sits under callers whose futures
+        // are nested deep.
         let disabled = Box::pin(self.disabled_home_writes()).await;
         let mut evidence = *request.footprint;
         // A distill run's one target is the evidence its own purpose
@@ -150,7 +150,10 @@ impl<E: Edge> Enqueuer<E> {
                     base_oid: purpose.base_oid.clone(),
                 });
         }
-        let footprint = crate::footprint_for(&evidence, &disabled);
+        let grant = runs::Grant {
+            footprint: Some(crate::footprint_for(&evidence, &disabled)),
+            ..request.grant.unwrap_or_default()
+        };
         let enqueue = runs::EnqueueRun {
             // An interactive run is the human's own TUI: its turns are
             // observed, and its client is fed what the run owes it.
@@ -180,7 +183,7 @@ impl<E: Edge> Enqueuer<E> {
                 )
                 .collect(),
             untrusted_settings: request.evidence.untrusted_settings,
-            grant: request.grant,
+            grant: Some(grant),
             spec: request.spec,
             // Evidence no caller gathers yet: empty is "not stated".
             session_runtime: String::new(),
@@ -188,44 +191,15 @@ impl<E: Edge> Enqueuer<E> {
             harp: request.harp,
             open_incarnation: request.open_incarnation,
         };
-        let book = CommandBook::command_of(cover.clone(), &runs::RunCommand::from(enqueue));
-        // Boxed, as the stamp is: this future is held by value in every caller
-        // up the daemon's call chain, and the kernel's is a large one.
-        let enqueued = Box::pin(self.edge.handle(book)).await.map_err(refused);
-        // Stamped once the run exists, keyed by it, so a stamp a crash cost the
-        // first attempt is made by the next, which finds the run enqueued: a
-        // run with none may write no library tree.
-        if matches!(
-            enqueued,
-            Ok(_) | Err(EnqueueError::Refused(RunRejection::AlreadyEnqueued))
-        ) {
-            Box::pin(self.stamp(&cover, footprint)).await?;
-        }
-        enqueued?;
+        let book = CommandBook::command_of(cover, &runs::RunCommand::from(enqueue));
+        // Boxed: this future is held by value in every caller up the daemon's
+        // call chain, and the kernel's is a large one.
+        Box::pin(self.edge.handle(book)).await.map_err(refused)?;
         Ok(Enqueued { run })
     }
 }
 
 impl<E: Edge> Enqueuer<E> {
-    /// Record `footprint` on the run `cover` names, once.
-    async fn stamp(&self, cover: &Cover, footprint: runs::Footprint) -> Result<(), EnqueueError> {
-        let key = format!(
-            "footprint:{}",
-            cover
-                .root
-                .as_ref()
-                .and_then(|root| uuid::Uuid::from_slice(&root.value).ok())
-                .map(|id| id.hyphenated().to_string())
-                .unwrap_or_default()
-        );
-        let stamp = runs::StampFootprint { footprint };
-        self.edge
-            .handle(runs::fact_book(cover.clone(), &stamp, &key))
-            .await
-            .map(|_| ())
-            .map_err(refused)
-    }
-
     /// The predefined home write entries the user disabled, by name, read from
     /// the settings stream; every entry when it cannot be read, so a store that
     /// fails closes the set rather than opening it.

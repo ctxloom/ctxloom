@@ -39,8 +39,7 @@ impl<E: Edge> StoreRunRecords<E> {
     /// The record of the run `root`: none when its stream holds no run, no
     /// bootstrap token was minted for its runner, or it ended.
     async fn read(&self, root: Uuid) -> Option<RunRecord> {
-        let run_pages = self.pages(runs::RUN_DOMAIN, &root).await;
-        let run = folded_run(&run_pages);
+        let run = folded_run(&self.pages(runs::RUN_DOMAIN, &root).await);
         if run.ended.is_some() {
             return None;
         }
@@ -79,9 +78,8 @@ impl<E: Edge> StoreRunRecords<E> {
             },
             bootstrap,
             attach,
-            // What the daemon stamped on the run, and every answered grant ask
-            // added.
-            footprint: footprint_of(&run_pages),
+            // What the enqueue recorded, and every answered grant ask added.
+            footprint: run.grant.as_ref().and_then(|grant| grant.footprint.clone()),
         })
     }
 
@@ -140,27 +138,6 @@ fn event_of(page: &EventPage) -> Option<RunEvent> {
 }
 
 /// The run as its aggregate folds it.
-/// The run's footprint as its stream holds it: the stamp, then each grant an
-/// answered ask extended it by, in order; none for a run never stamped.
-fn footprint_of(pages: &[EventPage]) -> Option<runs::Footprint> {
-    let mut footprint: Option<runs::Footprint> = None;
-    for page in pages {
-        match event_of(page) {
-            Some(runs::RunEvent::FootprintStamped(stamped)) if footprint.is_none() => {
-                footprint = Some(stamped.footprint);
-            }
-            Some(runs::RunEvent::GrantExtended(extended)) => {
-                footprint
-                    .get_or_insert_with(runs::Footprint::default)
-                    .trees
-                    .push(extended.grant);
-            }
-            _ => {}
-        }
-    }
-    footprint
-}
-
 fn folded_run(pages: &[EventPage]) -> runs::RunState {
     let mut state = runs::RunState::default();
     for page in pages {

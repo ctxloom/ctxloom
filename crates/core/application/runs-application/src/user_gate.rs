@@ -161,15 +161,9 @@ pub fn user_allowlist() -> Allowlist {
                 .into_iter()
                 .map(|url| (BodyKind::Fact, url)),
         );
-    // The user narrows the predefined home write set by name (D-home-footprint).
-    let settings = std::iter::once((
-        BodyKind::Fact,
-        url::<user_settings::RecordHomeWriteNarrowed>(),
-    ));
     commands
         .chain(facts)
         .chain(std::iter::once(stop))
-        .chain(settings)
         .chain(reports)
         .chain(trust)
         .chain(approvals)

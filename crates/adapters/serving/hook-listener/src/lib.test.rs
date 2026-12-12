@@ -911,7 +911,6 @@ mod runners {
                 fact_urls: vec![runs_application::message_url::<runs::RecordRunnerStarted>()],
                 bootstrap: boot().digest(),
                 attach: None,
-                footprint: None,
             },
         );
         let gate = RunGate::new(

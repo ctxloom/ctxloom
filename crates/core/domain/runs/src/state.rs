@@ -7,10 +7,8 @@ pub const RUN_DOMAIN: &str = "runs";
 
 /// The run, folded from its events.
 ///
-/// It holds no footprint: the stamp and its extensions (`FootprintStamped`,
-/// `GrantExtended`) are read from the stream by the gate, because this state
-/// is copied by value all the way up the daemon's call chain, and each byte
-/// of it counts against a test thread's stack.
+/// The footprint rides in `grant` (stamped at the enqueue, then extended in
+/// order by each `GrantExtended`), so the gate's record is this state's.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RunState {
     pub session: String,
@@ -247,7 +245,7 @@ fn fold(
         RunEvent::LeaseReleased(_) => state.lease = None,
         RunEvent::HolderNotified(told) => state.told = Some(told.text.clone()),
         RunEvent::RunNoticed(_) => state.noticed = true,
-        RunEvent::FootprintStamped(_) | RunEvent::GrantExtended(_) => {}
+        RunEvent::GrantExtended(extended) => crate::grants::fold_extended(state, extended),
         RunEvent::RunAsked(_)
         | RunEvent::RunAskAnswered(_)
         | RunEvent::RunAskExpired(_)

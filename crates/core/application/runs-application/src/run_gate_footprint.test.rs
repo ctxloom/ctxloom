@@ -249,3 +249,84 @@ fn test_the_allowlist_admits_library_intents_and_grant_requests_only() {
         );
     }
 }
+
+/// The code the gate gives a refused book, none for one it allows or one that is no library command.
+fn denial_of(
+    footprint: Option<Footprint>,
+    command: &LibraryCommand,
+    cover: Cover,
+) -> Option<String> {
+    let (gate, runner) = admitted(footprint);
+    gate.denial(&runner, &sent(command, cover))
+        .map(|denied| coded_diagnostic::Diagnostic::code(&denied).to_string())
+}
+
+/// Each refusal the gate makes says why by a stable code, so a runner can tell asking, re-planning and never apart; an allowed command has none.
+#[test]
+fn test_each_refusal_says_why_by_its_code() {
+    let fp = || Some(footprint());
+    let ok = replace(OWN, "content/a.md");
+    assert_eq!(denial_of(fp(), &ok, library_cover(OWN)), None);
+    let cases = [
+        (
+            "ask: a path outside the set",
+            replace(OWN, "remotes.yaml"),
+            OWN,
+            "runs-application-footprint-path-outside",
+        ),
+        (
+            "ask: a tree it holds no write on",
+            replace(HOME, "content/a.md"),
+            HOME,
+            "runs-application-footprint-no-grant",
+        ),
+        (
+            "never: a path that is not plain",
+            replace(OWN, "content/../remotes.yaml"),
+            OWN,
+            "runs-application-footprint-path-not-normal",
+        ),
+        (
+            "never: the stream of another tree",
+            ok.clone(),
+            HOME,
+            "runs-application-footprint-wrong-stream",
+        ),
+    ];
+    for (what, command, tree, code) in cases {
+        let got = denial_of(fp(), &command, library_cover(tree));
+        assert_eq!(got.as_deref(), Some(code), "{what}");
+    }
+}
+
+/// A replace the grant requires a base for is refused with the code that says to plan again, and a command no run may send with the one that says never.
+#[test]
+fn test_replanning_and_never_are_told_apart() {
+    let mut grant = grant(
+        OWN,
+        &["content/"],
+        GrantAccess::Write,
+        &[GrantOp::ReplaceFile],
+    );
+    grant.etag_required = true;
+    let fp = Footprint { trees: vec![grant] };
+    let unplanned = ReplaceFile {
+        name: OWN.to_string(),
+        path: "content/a.md".to_string(),
+        ..ReplaceFile::default()
+    };
+    assert_eq!(
+        denial_of(Some(fp), &unplanned.into(), library_cover(OWN)).as_deref(),
+        Some("runs-application-footprint-base-oid-required")
+    );
+    let purge: LibraryCommand = library_tree::PurgeTrash {
+        name: OWN.to_string(),
+        request_id: "r".to_string(),
+        age_days: 9,
+    }
+    .into();
+    assert_eq!(
+        denial_of(Some(footprint()), &purge, library_cover(OWN)).as_deref(),
+        Some("runs-application-footprint-not-a-runs-command")
+    );
+}

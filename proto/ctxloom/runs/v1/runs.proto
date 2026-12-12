@@ -497,17 +497,23 @@ message Grant {
   // The engine's permissions document, JSON text as the plan wrote it; empty
   // for none.
   string permissions = 2;
+  // What the run's runner may do to the library trees (D-scope): stamped by
+  // the daemon at the enqueue from what its enqueuer evidenced, never
+  // supplied by a runner. Unset on a run enqueued before it existed: such a
+  // run may write no library tree. Additive.
+  optional Footprint footprint = 3;
 }
 
-// The library trees a run's runner may touch (D-scope, design 5): stamped on
-// the run's stream before its enqueue (`FootprintStamped`), extended only by
-// an answered `RequestGrant` ask (`GrantExtended`). A run with none stamped
-// may write no library tree. It is its own event, not a field of `Grant`:
-// a `Grant` is held by value in every run command, event and state, so each
-// byte there is a byte of each of them. The design's checkout and project
-// are the placement facts', not this event's.
+// The library trees a run's runner may touch (D-scope, design 5): granted at
+// the enqueue, extended only by an answered `RequestGrant` ask
+// (`GrantExtended`). The design's checkout and project are not here: the
+// `Grant` that holds this is copied by value in every run command, event and
+// state, so each byte of it counts against a test thread's stack, and they are
+// the placement facts' (S15) to carry.
 message Footprint {
   repeated TreeGrant trees = 1;
+  reserved 2, 3, 4;
+  reserved "checkout", "project", "project_marker";
 }
 
 // What a run may do on one library tree.
@@ -1474,25 +1480,6 @@ message RunAsked {
   ctxloom.type.v1.SessionRef child = 14;
   // Set when the ask is a `RequestGrant`'s. Additive.
   optional GrantRequest grant = 15;
-}
-
-// The daemon's own record of the footprint a run is enqueued with, from what
-// its enqueuer evidenced and the user's narrowing of the home write set. Keyed
-// `footprint:<run>`, so a second stamp is a DUPLICATE; recorded before the
-// enqueue, so a live run never lacks it. A runner never sends it.
-message StampFootprint {
-  option (io.angzarr.v1.fact) = {
-    component: "ctxloom.runs.v1.RunState"
-    emits: ["ctxloom.runs.v1.FootprintStamped"]
-  };
-
-  Footprint footprint = 1;
-}
-
-message FootprintStamped {
-  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
-
-  Footprint footprint = 1;
 }
 
 // The run's footprint gained `grant`, because its ask `request_id` was

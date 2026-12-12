@@ -73,9 +73,8 @@ async fn the_enqueue_journals_the_run_once_and_no_credential() {
         edition: None,
     };
     let pages = edge.pages(&cover).await;
-    // The enqueue, then the daemon's stamp of its footprint.
-    let [page, _stamp] = pages.as_slice() else {
-        panic!("the enqueue and its stamp: {pages:?}");
+    let [page] = pages.as_slice() else {
+        panic!("one page: {pages:?}");
     };
     let Some(angzarr_embedded::v1::event_page::Body::Event(any)) = &page.body else {
         panic!("an event: {page:?}");
@@ -175,6 +174,18 @@ async fn the_enqueue_journals_what_the_run_was_given() {
     let grant = runs::Grant {
         mcp_servers: vec!["ctxloom".to_string(), "review-tools".to_string()],
         permissions: r#"{"defaultMode":"plan"}"#.to_string(),
+        // A caller's own footprint is never kept.
+        footprint: Some(runs::Footprint {
+            trees: vec![runs::TreeGrant {
+                tree: "users/me/library".to_string(),
+                paths: vec!["content/".to_string()],
+                access: runs::GrantAccess::Write,
+                ops: vec![runs::GrantOp::ReplaceFile],
+                etag_required: false,
+                max_changes: 0,
+                origin: "forged".to_string(),
+            }],
+        }),
     };
     let enqueued = enqueuer
         .enqueue(EnqueueRequest {
@@ -198,7 +209,13 @@ async fn the_enqueue_journals_what_the_run_was_given() {
         }
         _ => None,
     });
-    assert_eq!(journaled, Some(Some(grant)));
+    // What the caller named is journaled, its footprint stamped by the
+    // daemon: the default one, whatever the caller put in its own.
+    let stamped = runs::Grant {
+        footprint: Some(footprint_for(&FootprintEvidence::default(), &[])),
+        ..grant
+    };
+    assert_eq!(journaled, Some(Some(stamped)));
 }
 
 /// Fatal findings in the evidence come back in the refusal beside their count, as the hand-off pre-
@@ -288,12 +305,13 @@ async fn footprint_of(edge: &KernelEdge, run: &angzarr_embedded::v1::Uuid) -> ru
         .find_map(|page| match &page.body {
             Some(angzarr_embedded::v1::event_page::Body::Event(any)) => {
                 match runs::RunEvent::from_any(any) {
-                    Ok(runs::RunEvent::FootprintStamped(stamped)) => Some(stamped.footprint),
+                    Ok(runs::RunEvent::RunEnqueued(enqueued)) => enqueued.grant,
                     _ => None,
                 }
             }
             _ => None,
         })
+        .and_then(|grant| grant.footprint)
         .expect("a footprint")
 }
 
@@ -308,7 +326,7 @@ fn distilling() -> FootprintEvidence {
     }
 }
 
-/// Every enqueue stamps the footprint its evidence resolves to on the run, even for a run with no grant of its own.
+/// Every enqueue stamps the footprint its evidence resolves to, even for a run with no grant of its own, and a footprint a caller put in its grant is replaced by it.
 #[tokio::test]
 async fn the_enqueue_stamps_the_footprint_from_its_evidence() {
     let edge = Arc::new(KernelEdge::new());

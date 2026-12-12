@@ -55,9 +55,8 @@ use crate::{
 };
 use crate::{
     AnswerRunAsk, AskIsSettled, AskMessageNotRelayed, AskOptionNotOffered, AskUnknown,
-    FootprintStamped, GrantExtended, GrantMalformed, NeedsRelaunch, RecordRunAskWithdrawn,
-    RecordRunAsked, RequestGrant, RunAskAnswered, RunAskExpired, RunAskWithdrawn, RunAsked,
-    StampFootprint,
+    GrantExtended, GrantMalformed, NeedsRelaunch, RecordRunAskWithdrawn, RecordRunAsked,
+    RequestGrant, RunAskAnswered, RunAskExpired, RunAskWithdrawn, RunAsked,
 };
 use crate::{
     CredentialEvidence, FileOnlyCredential, LaunchRefusals, NoCredential, NoPrompt, Refusal,
@@ -1415,27 +1414,6 @@ impl RunAggregate {
 
     #[applies(LeaseGraced)]
     fn lease_graced_applied(&mut self, event: LeaseGraced, page: &PageContext) {
-        apply(
-            &mut self.run,
-            &event.into(),
-            page.sequence,
-            recorded_of(page),
-        );
-    }
-
-    /// The daemon stamps the run's footprint: recorded once, keyed by the run,
-    /// unless the run ended.
-    #[handles_fact(StampFootprint)]
-    fn stamp_footprint(&self, fact: StampFootprint, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
-        let _ = ctx;
-        let open = self.run.ended.is_none();
-        Ok(FactEmit::of(
-            grants::decide_stamp(open, fact).map(|stamped| pack_message(&stamped)),
-        ))
-    }
-
-    #[applies(FootprintStamped)]
-    fn footprint_stamped_applied(&mut self, event: FootprintStamped, page: &PageContext) {
         apply(
             &mut self.run,
             &event.into(),

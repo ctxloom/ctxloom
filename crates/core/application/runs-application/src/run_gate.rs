@@ -33,6 +33,7 @@ use library_tree::LibraryCommand;
 use run_ports::{Bearer, Token, TokenDigest, TokenSource};
 use sessions::{DeliverMessages, LaunchChild, SessionCommand, TargetTrust};
 
+use crate::footprint::Denied;
 use crate::gate::url;
 use crate::identity::Identity;
 use crate::stamp::stamped;
@@ -261,6 +262,33 @@ impl RunGate {
             })
     }
 
+    /// Why `runner` may not send the library command `book` carries, or none:
+    /// the book is no library command, or the footprint allows it. The stamp
+    /// leaves a refused command no stream; this says why, by a stable code
+    /// ([`Denied`]).
+    pub fn denial(&self, runner: &Runner, book: &CommandBook) -> Option<Denied> {
+        let Some(command_page::Body::Command(command)) =
+            book.page.as_ref().and_then(|page| page.body.as_ref())
+        else {
+            return None;
+        };
+        let library = LibraryCommand::from_any(command.payload.as_ref()?).ok()?;
+        let Some(tree) = crate::footprint::tree_of(&library) else {
+            return Some(Denied::NotARunsCommand);
+        };
+        let addressed = book
+            .cover
+            .as_ref()
+            .and_then(|cover| cover.root.as_ref())
+            .is_some_and(|root| root.value == library_tree::tree_root(tree).value);
+        if !addressed {
+            return Some(Denied::WrongStream {
+                tree: tree.to_string(),
+            });
+        }
+        crate::footprint::judge(runner.footprint.as_ref(), &library).err()
+    }
+
     /// `asked` with its evidence replaced by what the daemon derives.
     fn evidenced(&self, runner: &Runner, asked: LaunchChild) -> LaunchChild {
         let derived = self.plans.plan(&runner.facts, &asked);
@@ -334,6 +362,7 @@ impl Gate for RunGate {
     }
 
     fn stamp(&self, runner: &Runner, mut book: CommandBook) -> CommandBook {
+        let refused = self.denial(runner, &book).is_some();
         let identity = runner.identity();
         let Some(page) = book.page.as_mut() else {
             return book;
@@ -346,23 +375,15 @@ impl Gate for RunGate {
             }
             None => return book,
         };
-        let library = command
+        let is_library = command
             .payload
             .as_ref()
-            .and_then(|payload| LibraryCommand::from_any(payload).ok());
-        if let Some(library) = library {
-            // A library command is judged against the footprint, and must
-            // address the stream of the tree it names: one refused is left
-            // no stream, which the re-check after the stamp refuses.
-            let named = crate::footprint::tree_of(&library);
-            let addressed = named.is_some_and(|tree| {
-                book.cover
-                    .as_ref()
-                    .and_then(|cover| cover.root.as_ref())
-                    .is_some_and(|root| root.value == library_tree::tree_root(tree).value)
-            });
-            let judged = crate::footprint::judge(runner.footprint.as_ref(), &library);
-            if !(addressed && judged.is_ok()) {
+            .is_some_and(|payload| LibraryCommand::from_any(payload).is_ok());
+        if is_library {
+            // A library command is judged against the footprint (`denial`): one
+            // refused is left no stream, which the re-check after the stamp
+            // refuses.
+            if refused {
                 book.cover = book.cover.take().map(|cover| Cover {
                     root: None,
                     ..cover

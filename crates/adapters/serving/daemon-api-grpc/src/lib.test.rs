@@ -1957,7 +1957,6 @@ fn run_gate() -> runs_application::RunGate {
         fact_urls: Vec::new(),
         bootstrap: run_ports::Token::from_bytes([9; 32]).digest(),
         attach: Some(run_token().digest()),
-        footprint: None,
     };
     let records = Arc::new(runs_application::MemoryRunRecords::default());
     records.launched(RUN, record);

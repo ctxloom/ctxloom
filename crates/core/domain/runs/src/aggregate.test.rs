@@ -181,6 +181,7 @@ fn grant() -> Grant {
     Grant {
         mcp_servers: vec!["ctxloom".to_string(), "fix-tools".to_string()],
         permissions: r#"{"defaultMode":"acceptEdits"}"#.to_string(),
+        footprint: None,
     }
 }
 
@@ -1847,6 +1848,17 @@ fn full_run() -> RunState {
         grant: Some(Grant {
             mcp_servers: vec!["ctxloom".to_string()],
             permissions: "{}".to_string(),
+            footprint: Some(crate::Footprint {
+                trees: vec![crate::TreeGrant {
+                    tree: "users/me/library".to_string(),
+                    paths: vec!["content/".to_string()],
+                    access: crate::GrantAccess::Read,
+                    ops: Vec::new(),
+                    etag_required: false,
+                    max_changes: 0,
+                    origin: "default".to_string(),
+                }],
+            }),
         }),
         lease: Some(crate::Lease {
             holder: "daemon:5".to_string(),

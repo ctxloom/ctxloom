@@ -934,7 +934,7 @@ impl HostedDistilling {
             calls: Arc::clone(calls),
             say: Arc::clone(say),
         });
-        self.set(Arc::clone(&writes));
+        self.set(&writes);
         writes
     }
 }

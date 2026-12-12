@@ -43,16 +43,21 @@ fn the_host_site_is_the_pinned_uuid_of_sites_host() {
     );
 }
 
-/// A takeover's bootstrap is keyed by the site, the epoch it buys and the request that asked for
-/// it, so the same request again is a DUPLICATE and another request is a takeover of its own.
+/// A takeover's bootstrap is keyed by the site and the request that asked for it, and not by an
+/// epoch, so the same request again is the same key even after the first moved the epoch, and
+/// another request is a takeover of its own.
 #[test]
-fn a_takeovers_key_is_its_site_epoch_and_request() {
+fn a_takeovers_key_is_its_site_and_request() {
     assert_eq!(
-        takeover_key("host-1", 2, "req-1"),
-        "station:host-1:2:takeover:req-1"
+        takeover_key("host-1", "req-1"),
+        "station:host-1:takeover:req-1"
     );
     assert_ne!(
-        takeover_key("host-1", 2, "req-1"),
-        takeover_key("host-1", 2, "req-2")
+        takeover_key("host-1", "req-1"),
+        takeover_key("host-1", "req-2")
+    );
+    assert_ne!(
+        takeover_key("host-1", "req-1"),
+        takeover_key("host-2", "req-1")
     );
 }

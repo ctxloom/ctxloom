@@ -104,6 +104,7 @@ fn presented(bootstrap: &Token) -> Presented<'_> {
         ttl_seconds: 30,
         kind: StationKind::Host,
         parent: "",
+        take_over: false,
     }
 }
 

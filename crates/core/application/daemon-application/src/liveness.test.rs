@@ -172,3 +172,22 @@ fn a_holder_is_silent_past_its_time_or_when_never_heard() {
         "a renewal makes it heard"
     );
 }
+
+/// How long ago a holder was last heard is what a status read says of a renewal: none for a
+/// holder this daemon has not heard since it started, and the time since for one it has.
+#[test]
+fn test_heard_ago_is_none_until_a_renewal_and_then_the_time_since() {
+    let (clock, live) = liveness();
+    assert_eq!(live.heard_ago("run-1", "frontend:7"), None);
+    live.renewed("run-1", "frontend:7");
+    clock.by(12);
+    assert_eq!(
+        live.heard_ago("run-1", "frontend:7"),
+        Some(Duration::from_secs(12))
+    );
+    assert_eq!(
+        live.heard_ago("run-1", "frontend:8"),
+        None,
+        "another holder's renewal is not this one's"
+    );
+}

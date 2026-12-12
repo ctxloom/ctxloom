@@ -47,6 +47,7 @@ mod rehost;
 mod reports;
 mod runner_child;
 mod station_attach;
+mod station_takeover;
 mod station_watch;
 mod tail;
 mod terminal;
@@ -71,6 +72,7 @@ pub use station_attach::{
     station_holder, AttachError, Attached, LaunchStation, Launched, Presented, StationAttach,
     StationHosts,
 };
+pub use station_takeover::{site_status, SiteStatus, TakeOver, TakeOverError, TakenOver};
 pub use tail::{
     stop_requested, unreadable_reason, BoxFuture, Logged, Read, Retry, RunLog, RunTail, Sleeper,
 };

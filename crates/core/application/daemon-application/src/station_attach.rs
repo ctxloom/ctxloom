@@ -32,7 +32,7 @@ fn cover_of(site: &str) -> Cover {
 }
 
 /// A fact on the site's station stream under `key`.
-fn fact_book(
+pub(crate) fn fact_book(
     site: &str,
     fact: impl angzarr_embedded::markup::DomainMessage,
     key: String,
@@ -60,6 +60,10 @@ pub struct Presented<'a> {
     pub ttl_seconds: u32,
     pub kind: StationKind,
     pub parent: &'a str,
+    /// The human's explicit takeover: the holder is ended in the same decision as
+    /// this attach, live or not. Only the takeover sets it; a station's own attach
+    /// never does.
+    pub take_over: bool,
 }
 
 /// What an attach gives back: its epoch, and the attach key whose digest the
@@ -129,7 +133,7 @@ impl<E: Edge> StationAttach<E> {
             parent: presented.parent.to_string(),
             seen_epoch,
             holder_silent,
-            take_over: false,
+            take_over: presented.take_over,
             daemon_started: holder_silent.then_some(self.started).flatten(),
         };
         // Silence without the daemon's start is refused by the aggregate: a

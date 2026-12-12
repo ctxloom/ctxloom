@@ -9,10 +9,14 @@
 //! only leave here: no value of the environment is in the evidence.
 
 use std::collections::BTreeMap;
+use std::future::Future;
+use std::marker::PhantomData;
+use std::sync::Arc;
 
 use library_application::Previewed;
-use run_ports::{Credentials, EngineSettings};
-use runs_application::Evidence;
+use run_ports::{ChildError, Credentials, Edge, EngineSettings};
+use runs::RunRejection;
+use runs_application::{EnqueueError, EnqueueRequest, Enqueuer, Evidence};
 
 use crate::credential::credential_evidence;
 use crate::one_shot::settings_of;
@@ -116,6 +120,171 @@ pub(crate) fn grant_of(surfaces: &surface_ports::Inputs, permissions: Option<&st
         mcp_servers: mcp_servers.into_iter().collect(),
         permissions: permissions.unwrap_or_default().to_string(),
     }
+}
+
+/// An incarnation a session owes (`IncarnationOwed`), as the launch runner
+/// folds it: the session, the incarnation, and the engine the session runs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Owed {
+    /// The session's stable id, as UUID text.
+    pub session: String,
+    pub incarnation: u32,
+    pub engine: String,
+}
+
+/// What the environment says an owed run is judged and started on. `handoff`
+/// is what the spawner starts the runner from; the effect only carries it.
+pub struct Gathered<H> {
+    pub evidence: Evidence,
+    pub grant: runs::Grant,
+    pub spec: runs::LaunchSpec,
+    pub handoff: H,
+}
+
+/// Reads the environment an owed run depends on: the credential, the engines
+/// driven, the settings' trust, the plan's findings and the sealed launch
+/// spec. This is why the launch is an effect and not a stateless policy: a
+/// policy sees one event and may read none of these.
+pub trait Gather: Send + Sync {
+    type Handoff: Send;
+
+    /// The environment of `owed`; an error is the code of why it cannot be
+    /// read, and refuses the launch.
+    fn gather(&self, owed: &Owed) -> Result<Gathered<Self::Handoff>, String>;
+}
+
+/// Spawns the runner process that is the client of a run.
+pub trait Spawn<H>: Send + Sync {
+    /// The pid of the runner of `run`, spawned from `handoff`. An `Err`
+    /// started nothing.
+    fn spawn(
+        &self,
+        run: &str,
+        owed: &Owed,
+        handoff: H,
+    ) -> impl Future<Output = Result<u32, ChildError>> + Send;
+}
+
+/// Tells the owed incarnation's session its launch ended without a run to
+/// host it, as a fact on the session.
+pub trait RecordRefusal: Send + Sync {
+    fn refused(&self, owed: &Owed, code: &str) -> impl Future<Output = ()> + Send;
+}
+
+/// What the launch runner did with one owed incarnation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Launched {
+    /// Enqueued, and its runner spawned.
+    Spawned { run: String, pid: u32 },
+    /// Its run was enqueued already (a redelivery, a restart): nothing done.
+    Duplicate,
+    /// An engine the daemon loop hosts: nothing done.
+    Left,
+    /// Refused for good; the session was told `code`.
+    Refused { code: String },
+    /// Enqueued, but the runner could not be spawned; the session was told.
+    Unstarted,
+    /// The kernel failed the enqueue; deliver the owed incarnation again.
+    Again,
+}
+
+/// The enqueue-and-spawn half of a hosted child's launch: a runner-shaped
+/// effect keyed by the run's root, which `EnqueueRun` is keyed by too, so a
+/// redelivery is the run's own `already-enqueued` refusal and spawns nothing.
+pub struct LaunchRunner<E: Edge, G: Gather, S, R> {
+    enqueuer: Enqueuer<E>,
+    environment: G,
+    spawner: S,
+    refusals: R,
+    /// The engines whose children a runner hosts; any other is the daemon
+    /// loop's.
+    hosted: Vec<String>,
+    handoff: PhantomData<fn() -> G::Handoff>,
+}
+
+impl<E, G, S, R> LaunchRunner<E, G, S, R>
+where
+    E: Edge,
+    G: Gather,
+    S: Spawn<G::Handoff>,
+    R: RecordRefusal,
+{
+    pub fn new(edge: Arc<E>, environment: G, spawner: S, refusals: R, hosted: Vec<String>) -> Self {
+        LaunchRunner {
+            enqueuer: Enqueuer::new(edge),
+            environment,
+            spawner,
+            refusals,
+            hosted,
+            handoff: PhantomData,
+        }
+    }
+
+    pub fn spawner(&self) -> &S {
+        &self.spawner
+    }
+
+    pub fn refusals(&self) -> &R {
+        &self.refusals
+    }
+
+    pub fn environment(&self) -> &G {
+        &self.environment
+    }
+
+    /// Launch the run `owed` names.
+    pub async fn owed(&self, owed: &Owed) -> Launched {
+        if !self.hosted.contains(&owed.engine) {
+            return Launched::Left;
+        }
+        let gathered = match self.environment.gather(owed) {
+            Ok(gathered) => gathered,
+            Err(code) => return self.refused(owed, code).await,
+        };
+        let enqueued = self
+            .enqueuer
+            .enqueue(EnqueueRequest {
+                session: owed.session.clone(),
+                incarnation: owed.incarnation,
+                mode: runs::RunMode::Structured,
+                evidence: gathered.evidence,
+                grant: Some(gathered.grant),
+                spec: Some(gathered.spec),
+            })
+            .await;
+        let run = match enqueued {
+            Ok(enqueued) => run_text(&enqueued.run),
+            Err(EnqueueError::Refused(RunRejection::AlreadyEnqueued)) => {
+                return Launched::Duplicate
+            }
+            Err(EnqueueError::Refused(rejection)) => {
+                let code = coded_diagnostic::Diagnostic::code(&rejection).to_string();
+                return self.refused(owed, code).await;
+            }
+            Err(EnqueueError::Failed(_)) => return Launched::Again,
+        };
+        match self.spawner.spawn(&run, owed, gathered.handoff).await {
+            Ok(pid) => Launched::Spawned { run, pid },
+            Err(_) => {
+                self.refusals.refused(owed, LAUNCH_FAILED).await;
+                Launched::Unstarted
+            }
+        }
+    }
+
+    async fn refused(&self, owed: &Owed, code: String) -> Launched {
+        self.refusals.refused(owed, &code).await;
+        Launched::Refused { code }
+    }
+}
+
+/// What the session is told when a runner could not be spawned for its run.
+pub const LAUNCH_FAILED: &str = "launch-failed";
+
+fn run_text(run: &angzarr_embedded::v1::Uuid) -> String {
+    uuid::Uuid::from_slice(&run.value)
+        .map(|id| id.hyphenated().to_string())
+        .unwrap_or_default()
 }
 
 #[cfg(test)]

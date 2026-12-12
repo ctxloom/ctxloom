@@ -14,7 +14,7 @@ use daemon_application::{RunnerHosts, RunnerLaunch, RunnerStreams};
 use file_system::{Fs, Open, Perms};
 use local_record::PublicCert;
 use os::Mode;
-use run_ports::{Bearer, ChildError};
+use run_ports::{Bearer, ChildError, ChildSpec, Edge, Launch, Token, TokenSource};
 
 use super::{launch_context_wire, RegistryStreams};
 
@@ -58,13 +58,22 @@ fn unstarted(program: &Path, cause: impl std::fmt::Display) -> ChildError {
     ChildError::unstarted(&program.display().to_string(), failure)
 }
 
+/// One runner to start: the run it is the client of, as UUID text, and what
+/// its process is told of it.
+struct Starting<'a> {
+    run: &'a str,
+    session: String,
+    engine: &'a str,
+    transcripts: Option<&'a str>,
+    bootstrap: &'a Token,
+    launch: &'a Launch,
+    spec: &'a ChildSpec,
+}
+
 impl ProcessHosts {
-    /// The arguments of the runner of `launch`, its bootstrap file at
+    /// The arguments of the runner of `starting`, its bootstrap file at
     /// `bootstrap`.
-    fn args(&self, launch: &RunnerLaunch<'_>, bootstrap: &Path) -> Vec<OsString> {
-        let session = uuid::Uuid::from_slice(&launch.who.session.value)
-            .map(|u| u.hyphenated().to_string())
-            .unwrap_or_default();
+    fn args(&self, starting: &Starting<'_>, bootstrap: &Path) -> Vec<OsString> {
         let mut args: Vec<OsString> = vec![
             RUNNER_VERB.into(),
             "--endpoint".into(),
@@ -74,31 +83,31 @@ impl ProcessHosts {
             "--bootstrap".into(),
             bootstrap.as_os_str().to_os_string(),
             "--run".into(),
-            launch.run.into(),
+            starting.run.into(),
             "--session".into(),
-            session.into(),
+            starting.session.clone().into(),
             "--engine".into(),
-            launch.engine.into(),
+            starting.engine.into(),
         ];
-        if let Some(transcripts) = &launch.transcripts {
+        if let Some(transcripts) = starting.transcripts {
             args.extend(["--transcripts".into(), transcripts.into()]);
         }
         args
     }
-}
 
-impl RunnerHosts for ProcessHosts {
-    fn spawn(&self, launch: RunnerLaunch<'_>) -> Result<u32, ChildError> {
+    /// The runner of `starting` spawned: its launch context offered to the
+    /// registry first, its bootstrap token in a file only its user reads.
+    fn start(&self, starting: Starting<'_>) -> Result<u32, ChildError> {
         let program = &self.program;
-        let context = launch_context_wire(launch.launch, launch.spec)
+        let context = launch_context_wire(starting.launch, starting.spec)
             .map_err(|lifted| unstarted(program, format!("{lifted:?}")))?;
-        self.registry.offer(launch.run, context);
-        let dir = self.dir.join(launch.run);
+        self.registry.offer(starting.run, context);
+        let dir = self.dir.join(starting.run);
         self.fs
             .create_dir_all(&dir, Mode::from_bits(0o700))
             .map_err(|e| unstarted(program, e))?;
         let bootstrap = dir.join(BOOTSTRAP_FILE);
-        let bearer = Bearer::compose(launch.run, &launch.bootstrap);
+        let bearer = Bearer::compose(starting.run, starting.bootstrap);
         self.fs
             .write_atomic(
                 &bootstrap,
@@ -108,7 +117,7 @@ impl RunnerHosts for ProcessHosts {
             .map_err(|e| unstarted(program, e))?;
         let mut command = os::process::Detach::new(program);
         command
-            .args(self.args(&launch, &bootstrap))
+            .args(self.args(&starting, &bootstrap))
             .env_clear()
             .envs(self.env.clone())
             .current_dir(&dir);
@@ -121,8 +130,90 @@ impl RunnerHosts for ProcessHosts {
         let detached = os::process::spawn_detached(command).map_err(|e| unstarted(program, e))?;
         Ok(detached.id())
     }
+}
+
+/// A session id's UUID text; empty for bytes that are no UUID.
+fn uuid_text(bytes: &[u8]) -> String {
+    uuid::Uuid::from_slice(bytes)
+        .map(|u| u.hyphenated().to_string())
+        .unwrap_or_default()
+}
+
+impl RunnerHosts for ProcessHosts {
+    fn spawn(&self, launch: RunnerLaunch<'_>) -> Result<u32, ChildError> {
+        self.start(Starting {
+            run: launch.run,
+            session: uuid_text(&launch.who.session.value),
+            engine: launch.engine,
+            transcripts: launch.transcripts.as_deref(),
+            bootstrap: &launch.bootstrap,
+            launch: launch.launch,
+            spec: launch.spec,
+        })
+    }
 
     fn streams(&self) -> Arc<dyn RunnerStreams> {
         Arc::new(RegistryStreams::new(Arc::clone(&self.registry)))
     }
 }
+
+/// What the launch runner is given to start a run's runner from: the engine's
+/// launch and the child spec, as the environment's gathering made them.
+pub type RunnerHandoff = (Launch, ChildSpec);
+
+/// The spawn half of the launch runner: a bootstrap token minted and its
+/// digest recorded on the run BEFORE the runner is spawned, so the runner
+/// gate admits its exchange whenever it dials; then the runner spawned by
+/// `hosts`.
+pub struct SpawnRunners<E: Edge> {
+    pub hosts: ProcessHosts,
+    pub tokens: Arc<dyn TokenSource>,
+    pub edge: Arc<E>,
+    /// Where the engine writes its transcripts, by engine name.
+    pub transcripts: fn(&str, &ChildSpec) -> Option<String>,
+}
+
+impl<E: Edge> run_application::Spawn<RunnerHandoff> for SpawnRunners<E> {
+    async fn spawn(
+        &self,
+        run: &str,
+        owed: &run_application::Owed,
+        (launch, spec): RunnerHandoff,
+    ) -> Result<u32, ChildError> {
+        let program = &self.hosts.program;
+        let root = uuid::Uuid::parse_str(run)
+            .map(|id| angzarr_embedded::v1::Uuid {
+                value: id.as_bytes().to_vec().into(),
+            })
+            .map_err(|e| unstarted(program, e))?;
+        let token = self.tokens.mint();
+        let book = runs_application::credential_book(
+            &root,
+            runs::CredentialKind::Bootstrap,
+            token.digest().as_bytes(),
+        );
+        // A projection or downstream failure still wrote the digest.
+        match self.edge.handle(book).await {
+            Ok(_)
+            | Err(
+                angzarr_embedded::Failure::Projection { .. }
+                | angzarr_embedded::Failure::Downstream { .. },
+            ) => {}
+            Err(other) => return Err(unstarted(program, format!("{other:?}"))),
+        }
+        let transcripts = (self.transcripts)(&owed.engine, &spec);
+        self.hosts.start(Starting {
+            run,
+            session: owed.session.clone(),
+            engine: &owed.engine,
+            transcripts: transcripts.as_deref(),
+            bootstrap: &token,
+            launch: &launch,
+            spec: &spec,
+        })
+    }
+}
+
+#[cfg(test)]
+#[path = "runner_hosts.test.rs"]
+mod tests;

@@ -59,6 +59,23 @@ pub fn written(fact: &Fact, transcripts: Option<&str>) -> Vec<Written> {
             message_ids,
             outcome,
         } => vec![Written::Runner(turn_ended(message_ids, outcome))],
+        // The engine could not be started: the run ends as a failed launch,
+        // with the diagnostic of why (its program named), as the daemon's own
+        // spawn that failed records it.
+        Fact::LaunchFailed { error } => vec![Written::Runner(RunnerFact::LaunchFailed(
+            runs::RecordLaunchFailed {
+                // Whether another try would fail alike (a program missing).
+                deterministic: matches!(
+                    error,
+                    run_ports::ChildError::NotStarted {
+                        deterministic: true,
+                        ..
+                    }
+                ),
+                detail: error.to_string(),
+                diagnosis: runs_application::diagnosis_of_cause(error),
+            },
+        ))],
         Fact::RunExited { exit } => vec![Written::Runner(RunnerFact::RunExited(
             runs::RecordRunExited {
                 code: exit.code.unwrap_or(-1),
@@ -75,7 +92,6 @@ pub fn written(fact: &Fact, transcripts: Option<&str>) -> Vec<Written> {
         Fact::ConversationCleared { native_id: None }
         | Fact::ClearHanded { .. }
         | Fact::RunnerStarted { .. }
-        | Fact::LaunchFailed { .. }
         | Fact::AgentRestarted { .. }
         | Fact::AgentCrashLoop { .. }
         | Fact::GraceWarned

@@ -101,7 +101,9 @@ pub(crate) fn closed(
     }))
 }
 
-/// What a message records: refused on a closed session, a steer from
+/// What a message records: nothing for a message id the session already
+/// recorded (an idempotent receiver: the repeat is one message, however it
+/// was addressed); otherwise refused on a closed session, a steer from
 /// a steer, urgent or interrupt from a session that is not the owner, to a
 /// primary nobody watches, and with a delivery the session's engine cannot
 /// honour (S-c); any delivery to a session
@@ -110,8 +112,12 @@ pub(crate) fn closed(
 pub(crate) fn message_sent(
     held: &SessionState,
     send: &SendMessage,
-) -> Result<(MessageSent, Option<IncarnationOwed>), SessionRejection> {
-    let held = open(live(held)?)?;
+) -> Result<Option<(MessageSent, Option<IncarnationOwed>)>, SessionRejection> {
+    let held = live(held)?;
+    if held.sent_messages.contains(&send.message_id) {
+        return Ok(None);
+    }
+    let held = open(held)?;
     // A wake reaches any session from any session; a steer, urgent or
     // interrupt acts on its target's running turn, so it stays the owner's.
     if send.delivery != Delivery::Wake {
@@ -123,7 +129,7 @@ pub(crate) fn message_sent(
     // delivers it at its next turn.
     let unwatched_primary = held.owner.is_none() && !wakeable(held);
     if unwatched_primary && send.record_unwakeable && send.delivery == Delivery::Wake {
-        return Ok((sent(held, send), None));
+        return Ok(Some((sent(held, send), None)));
     }
     if unwatched_primary {
         return Err(SessionRejection::NotWakeable {
@@ -147,7 +153,7 @@ pub(crate) fn message_sent(
         reason: "wake".to_string(),
         runtime: held.runtime.clone(),
     });
-    Ok((sent(held, send), owed))
+    Ok(Some((sent(held, send), owed)))
 }
 
 /// The message `send` records, addressed with what its policy cannot read

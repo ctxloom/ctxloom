@@ -160,6 +160,10 @@ message SessionState {
   // delivery of pending messages is keyed by it, so a new context is a new
   // delivery. Additive: a snapshot taken before it reads as 0.
   uint32 context_epoch = 51;
+  // The ids of every message the session has recorded, in the order sent,
+  // kept after delivery: a `SendMessage` naming one records nothing, so a
+  // message id sent twice is one message. Additive.
+  repeated string sent_messages = 52;
 }
 
 // What a titler failure says about trying again.
@@ -652,6 +656,11 @@ message IncarnationEnded {
   // Whether the parent is to be noticed of this end (every end but an idle
   // reap's).
   bool notice_parent = 3;
+  // The session's own name and its owner (absent for a top-level session),
+  // so a policy on this event can address the owner without reading the
+  // session.
+  string harp = 4;
+  optional ctxloom.type.v1.SessionRef owner = 5;
 }
 
 // RETIRED (owner 2026-11-15: the stop latch is removed): never emitted;

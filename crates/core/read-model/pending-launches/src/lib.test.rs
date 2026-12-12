@@ -97,6 +97,9 @@ fn ended_by(cause: EndCause) -> RunEvent {
         refusals: Vec::new(),
         notices: Vec::new(),
         exit_status: 0,
+        session: String::new(),
+        stop_cause: String::new(),
+        native_bound: false,
     })
 }
 

@@ -567,6 +567,7 @@ fn a_session_keeps_its_last_incarnations_end() {
             incarnation,
             cause: cause.to_string(),
             notice_parent: true,
+            ..Default::default()
         })
         .to_any()
     };
@@ -647,6 +648,9 @@ fn a_run_keeps_how_its_last_turn_failed_until_one_completes_and_its_ends_words()
             refusals: Vec::new(),
             notices: Vec::new(),
             exit_status: 0,
+            session: String::new(),
+            stop_cause: String::new(),
+            native_bound: false,
         })
         .to_any(),
     ];
@@ -915,6 +919,9 @@ fn the_live_runs_of_a_mode_are_those_enqueued_and_not_ended() {
                 refusals: Vec::new(),
                 notices: Vec::new(),
                 exit_status: 0,
+                session: String::new(),
+                stop_cause: String::new(),
+                native_bound: false,
             })
             .to_any(),
         ],
@@ -939,6 +946,9 @@ fn lapse(cause: runs::EndCause, detail: &str) -> Vec<Any> {
             refusals: Vec::new(),
             notices: Vec::new(),
             exit_status: 0,
+            session: String::new(),
+            stop_cause: String::new(),
+            native_bound: false,
         })
         .to_any(),
     ]
@@ -959,6 +969,7 @@ fn lapsed_of(events: Vec<Any>, ended_incarnation: Option<u32>) -> Vec<crate::Lap
                     incarnation,
                     cause: "orphaned".to_string(),
                     notice_parent: false,
+                    ..Default::default()
                 })
                 .to_any()],
             ))
@@ -1035,6 +1046,7 @@ fn a_session_lists_the_incarnations_that_ended() {
                 incarnation: 1,
                 cause: "runner-exit".to_string(),
                 notice_parent: false,
+                ..Default::default()
             })
             .to_any()],
         ))
@@ -1514,6 +1526,9 @@ fn attempt_run(attempt: u32, end: Option<runs::EndCause>, answered: bool) -> Vec
                 refusals: Vec::new(),
                 notices: Vec::new(),
                 exit_status: 0,
+                session: String::new(),
+                stop_cause: String::new(),
+                native_bound: false,
             })
             .to_any(),
         );

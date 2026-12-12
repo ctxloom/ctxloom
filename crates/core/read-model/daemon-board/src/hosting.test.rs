@@ -71,6 +71,9 @@ pub(super) fn engine_ended() -> Any {
         refusals: Vec::new(),
         notices: Vec::new(),
         exit_status: 0,
+        session: String::new(),
+        stop_cause: String::new(),
+        native_bound: false,
     }))
 }
 
@@ -183,6 +186,7 @@ fn the_next_incarnation_closes_the_restart_and_a_fold_from_zero_agrees() {
             incarnation: 1,
             cause: "restarted".to_string(),
             notice_parent: true,
+            ..Default::default()
         })),
         session_event(SessionEvent::IncarnationOwed(IncarnationOwed {
             incarnation: 2,

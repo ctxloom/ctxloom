@@ -368,6 +368,10 @@ pub struct Daemon<E: Edge> {
     /// The wall clock a titler's backoff is measured on; none, the epoch
     /// (no backoff passes).
     dated: Option<Arc<dyn crate::WallClock>>,
+    /// The wall-clock instant this daemon started (when it was given its
+    /// wall clock): the evidence a lease's lapse is fenced by, so a holder
+    /// this daemon has not heard from is given a full lease time from here.
+    pub(crate) started: Option<angzarr_embedded::Timestamp>,
     /// How long a hand-over waits for a busy child ([`HAND_OVER_PERIOD`]).
     hand_over_period: std::time::Duration,
     /// When its hand-over began, on its clock.
@@ -513,6 +517,7 @@ impl<E: Edge + 'static> Daemon<E> {
             clock: None,
             ticked: false,
             dated: None,
+            started: None,
             hand_over_period: HAND_OVER_PERIOD,
             hand_over_began: None,
             guided_once: false,
@@ -756,8 +761,10 @@ impl<E: Edge + 'static> Daemon<E> {
         self
     }
 
-    /// The daemon, measuring a titler's backoff on `clock`.
+    /// The daemon, measuring a titler's backoff on `clock`, and started at the
+    /// instant it reads: the evidence its lease lapses carry.
     pub fn dated(mut self, clock: Arc<dyn crate::WallClock>) -> Daemon<E> {
+        self.started = Some(clock.now());
         self.dated = Some(clock);
         self
     }

@@ -1080,18 +1080,15 @@ async fn start(
         (&engines, terminals, kept, sealing),
     );
     let distilling = hosted_distilling.write_through(&calls, say);
-    let titling = Arc::clone(&calls);
     let runners = crate::runner_hosting::Runners::switched(env, &edge, kept);
-    let minted = (&bearer, &identity, Some(&runners));
-    let outputs = Arc::new(ChildOutputRoots {
-        home: home.to_path_buf(),
-        temp: temp.to_path_buf(),
-    });
     let listener = listening(
         &edge,
         files,
         (&calls, holders, kept),
-        (minted, outputs),
+        (
+            (&bearer, &identity, Some(&runners)),
+            child_outputs(home, temp),
+        ),
         say,
     )
     .await?;
@@ -1118,7 +1115,9 @@ async fn start(
     .hosting_one_shots(Arc::clone(one_shots))
     .keeping_liveness(liveness)
     .distilling(distilling)
-    .titling(Arc::new(TitleHostings { calls: titling }))
+    .titling(Arc::new(TitleHostings {
+        calls: Arc::clone(&calls),
+    }))
     .dated(Arc::new(SystemClock));
     let launcher = under_runners(
         launcher,
@@ -1130,23 +1129,52 @@ async fn start(
         // OD-59 (2), the ONE named exception to "the daemon never reads a
         // hold": its start delivers a judged run's session's hold first.
         .flushing_at_start(start_flush(fs, home, &edge, &stamp));
-    let own = Discovery {
-        stamp,
-        pid: std::process::id(),
-        endpoint,
-        cert: identity.public().clone(),
-        bearer,
-        home: home.display().to_string(),
-    };
-    match advertised_and_swept(
+    let own = discovery_of(stamp, endpoint, (&identity, bearer), home);
+    let swept = advertised_and_swept(
         launcher,
         core,
         (files, shared.as_ref()),
         (&own, &readiness),
         (say, phases),
     )
-    .await
-    {
+    .await;
+    stopped_unless_swept(listener, swept, own).await
+}
+
+/// What a start advertises in the discovery file: its stamp, its endpoint, its
+/// certificate, the user bearer and the home it serves.
+fn discovery_of(
+    stamp: String,
+    endpoint: String,
+    (identity, bearer): (&local_record::TlsIdentity, run_ports::Token),
+    home: &Path,
+) -> Discovery {
+    Discovery {
+        stamp,
+        pid: std::process::id(),
+        endpoint,
+        cert: identity.public().clone(),
+        bearer,
+        home: home.display().to_string(),
+    }
+}
+
+/// Where each child's outputs are kept, from the daemon's home and temp.
+fn child_outputs(home: &Path, temp: &Path) -> Arc<ChildOutputRoots> {
+    Arc::new(ChildOutputRoots {
+        home: home.to_path_buf(),
+        temp: temp.to_path_buf(),
+    })
+}
+
+/// The listener, the swept launcher and the discovery a start serves with; a
+/// start whose sweep failed stops its listener before it says why.
+async fn stopped_unless_swept(
+    listener: HookListener,
+    swept: Result<Daemon<CoreEdge>, String>,
+    own: Discovery,
+) -> Result<(HookListener, Daemon<CoreEdge>, Discovery), String> {
+    match swept {
         Ok(launcher) => Ok((listener, launcher, own)),
         Err(detail) => {
             let _ = listener.stop().await;

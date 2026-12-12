@@ -4762,7 +4762,6 @@ impl crate::Distilling for Distilled {
             let fact = runs::RecordDistillWritten {
                 end: Vec::new(),
                 notices: Vec::new(),
-                ..Default::default()
             };
             self.edge
                 .handle(sessions::fact_book(cover, &fact, &key))

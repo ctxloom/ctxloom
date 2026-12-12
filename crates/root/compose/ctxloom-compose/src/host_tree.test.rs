@@ -128,7 +128,7 @@ fn ensure_marker_writes_the_id_and_reads_it_back() {
         .unwrap();
     tree.ensure_marker(&base.join("app"), "calm-otter").unwrap();
     assert_eq!(
-        tree.read_small_file(&base.join("app/project-id")).unwrap(),
+        tree.read_small_file(&base.join("app/project")).unwrap(),
         b"calm-otter"
     );
 }

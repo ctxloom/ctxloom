@@ -30,12 +30,13 @@ fn wire(id: uuid::Uuid) -> angzarr_embedded::v1::Uuid {
     angzarr_embedded::v1::Uuid::from_bytes(*id.as_bytes())
 }
 
-/// The root of the stream keyed by the project id `project_id` (the
-/// `projects` aggregate, which mints the project's harp and so cannot be
-/// rooted on it): the UUIDv5 of the id in [`NAMESPACE`]. An id holds no
-/// `/`, so this is never a resource name's root.
+/// The root of a project's stream: the UUIDv5 of its resource name,
+/// `projects/{harp}` (owner ruling K4: a project's id IS its harp, held in the
+/// committed `.ctxloom/project` marker, so every clone, shallow clone and
+/// worktree derives the same root). It is the root [`ProjectName::root`]
+/// gives, in the `projects` domain rather than `project-names`.
 pub fn project_id_root(project_id: &str) -> angzarr_embedded::v1::Uuid {
-    wire(root_of(project_id))
+    wire(root_of(&format!("{PROJECTS}/{project_id}")))
 }
 
 /// `projects/{project}`.

@@ -429,8 +429,10 @@ impl ExitClass for ApiRejection {
 pub enum Rejection {
     /// The daemon's own.
     Api(ApiRejection),
-    /// The sessions domain's (a project's registration, a name's claim).
+    /// The sessions domain's (a name's claim, a session command).
     Sessions(sessions::SessionRejection),
+    /// The projects domain's (a project's registration, a harp's claim).
+    Projects(projects::ProjectRejection),
     /// A removal's (`DeleteSession`'s `RemovalRefusal`), in the words of
     /// the use case that refused it.
     Removal(RemovalRejection),
@@ -457,6 +459,7 @@ impl Rejection {
         match self {
             Rejection::Api(api) => Report::of(api),
             Rejection::Sessions(sessions) => Report::of(sessions),
+            Rejection::Projects(projects) => Report::of(projects),
             Rejection::Removal(removal) => Report::of(removal),
             Rejection::Runs(runs) => Report::of(runs),
             Rejection::Trust(trust) => Report::of(trust),
@@ -674,9 +677,9 @@ pub fn rejection_of_parts(type_url: &str, value: &[u8]) -> Option<Rejection> {
 /// The rejection a typed refusal is, by its type; `None` for one this
 /// crate does not know.
 pub fn rejection_of(refusal: &Any) -> Option<Rejection> {
-    use sessions_proto::v1 as wire;
+    use projects_proto::v1 as wire;
     let api = |rejection| Some(Rejection::Api(rejection));
-    let ours = |rejection| Some(Rejection::Sessions(rejection));
+    let ours = |rejection| Some(Rejection::Projects(rejection));
     let name = refusal.type_url.rsplit('/').next().unwrap_or_default();
     match name {
         "ctxloom.v1.NameInvalid" => decode::<v1::NameInvalid>(refusal).and_then(|r| {
@@ -718,9 +721,9 @@ pub fn rejection_of(refusal: &Any) -> Option<Rejection> {
                 .unwrap_or_else(|| r.name.rsplit('/').next().unwrap_or_default().to_string());
             RemovalRejection::of(&r, &harp).map(Rejection::Removal)
         }),
-        "ctxloom.sessions.v1.ProjectIdentityMismatch" => {
+        "ctxloom.projects.v1.ProjectIdentityMismatch" => {
             decode::<wire::ProjectIdentityMismatch>(refusal).and_then(|r| {
-                ours(sessions::SessionRejection::ProjectIdentityChanged {
+                ours(projects::ProjectRejection::IdentityChanged {
                     project: r.project,
                     root: r.root,
                     registered_commit: r.registered_commit,
@@ -728,16 +731,16 @@ pub fn rejection_of(refusal: &Any) -> Option<Rejection> {
                 })
             })
         }
-        "ctxloom.sessions.v1.ProjectHarpMismatch" => decode::<wire::ProjectHarpMismatch>(refusal)
+        "ctxloom.projects.v1.ProjectHarpMismatch" => decode::<wire::ProjectHarpMismatch>(refusal)
             .and_then(|r| {
-                ours(sessions::SessionRejection::ProjectHarpMismatch {
+                ours(projects::ProjectRejection::HarpMismatch {
                     project: r.project,
                     expected: r.expected,
                 })
             }),
-        "ctxloom.sessions.v1.UnnamedProject" => {
+        "ctxloom.projects.v1.UnnamedProject" => {
             decode::<wire::UnnamedProject>(refusal).and_then(|r| {
-                ours(sessions::SessionRejection::ProjectNotNamed {
+                ours(projects::ProjectRejection::NotNamed {
                     project_id: r.project_id,
                 })
             })

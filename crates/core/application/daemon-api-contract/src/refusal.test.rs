@@ -65,19 +65,19 @@ fn the_daemons_own_refusals_are_told_in_its_words() {
     }
 }
 
-/// A registration's refusals are the sessions domain's, told in its words.
+/// A registration's refusals are the projects domain's, told in its words.
 #[test]
-fn a_registrations_refusals_are_the_sessions_domains() {
-    let changed = Any::from_msg(&sessions_proto::v1::ProjectIdentityMismatch {
+fn a_registrations_refusals_are_the_projects_domains() {
+    let changed = Any::from_msg(&projects_proto::v1::ProjectIdentityMismatch {
         project: "projects/calm-quiet-heron".to_string(),
         root: "/work/calm".to_string(),
         registered_commit: "a".to_string(),
         found_commit: "b".to_string(),
     })
     .unwrap();
-    assert_eq!(code_of(&changed), "sessions-project-identity-changed");
-    let mismatch = Any::from_msg(&sessions_proto::v1::ProjectHarpMismatch::default()).unwrap();
-    assert_eq!(code_of(&mismatch), "sessions-project-harp-mismatch");
+    assert_eq!(code_of(&changed), "projects-identity-changed");
+    let mismatch = Any::from_msg(&projects_proto::v1::ProjectHarpMismatch::default()).unwrap();
+    assert_eq!(code_of(&mismatch), "projects-harp-mismatch");
 }
 
 /// A refusal of a type no crate here knows is none of these.
@@ -169,20 +169,18 @@ fn a_configurations_refusals_are_the_daemons() {
     );
 }
 
-/// A project with no name is the sessions domain's refusal.
+/// A project with no name is the projects domain's refusal.
 #[test]
-fn an_unnamed_project_is_the_sessions_domains() {
-    let unnamed = Any::from_msg(&sessions_proto::v1::UnnamedProject {
+fn an_unnamed_project_is_the_projects_domains() {
+    let unnamed = Any::from_msg(&projects_proto::v1::UnnamedProject {
         project_id: "p-1".to_string(),
     })
     .unwrap();
     assert_eq!(
         rejection_of(&unnamed),
-        Some(Rejection::Sessions(
-            sessions::SessionRejection::ProjectNotNamed {
-                project_id: "p-1".to_string(),
-            }
-        ))
+        Some(Rejection::Projects(projects::ProjectRejection::NotNamed {
+            project_id: "p-1".to_string(),
+        }))
     );
 }
 

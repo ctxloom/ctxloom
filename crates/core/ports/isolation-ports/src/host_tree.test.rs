@@ -61,8 +61,8 @@ fn a_path_of_real_directories_is_found_with_its_kind() {
 fn an_absent_entry_is_reported_absent_at_the_first_missing_component() {
     let t = fake(&[("/p/.ctxloom", TreeKind::Dir)]);
     assert_eq!(
-        walk(&t, Path::new("/p"), Path::new(".ctxloom/project-id")),
-        Ok(Walked::Absent(PathBuf::from("/p/.ctxloom/project-id")))
+        walk(&t, Path::new("/p"), Path::new(".ctxloom/project")),
+        Ok(Walked::Absent(PathBuf::from("/p/.ctxloom/project")))
     );
     assert_eq!(
         walk(&t, Path::new("/p"), Path::new("nope/deeper")),

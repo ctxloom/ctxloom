@@ -254,6 +254,11 @@ impl super::Initializing for InitIn<'_> {
         Ok(answered)
     }
 
+    fn remint_project(&self) -> Result<String, Failure> {
+        self.bound.lock().unwrap().push("<remint>".to_string());
+        Ok("far-heron".to_string())
+    }
+
     fn bind_project(&self, project_id: &str) -> Result<Option<Report>, Failure> {
         self.bound.lock().unwrap().push(project_id.to_string());
         Ok(self
@@ -976,6 +981,16 @@ fn clean_without_yes_reports_removes_nothing_and_says_so_on_the_error_stream() {
     );
     assert!(r.err.contains("ctxloom project clean --yes"), "{}", r.err);
     assert_eq!(r.world.trees.lock().unwrap().len(), 1);
+}
+
+/// Remint names the project at the root anew and says its resource name on the output stream: it is bound once, writes nothing on the error stream and exits OK.
+#[test]
+fn remint_binds_a_new_project_and_says_its_name() {
+    let r = go(&["project", "remint"], Format::Text, |_, _| {});
+    assert_eq!(r.exit.unwrap(), Exit::OK);
+    assert_eq!(r.out, "projects/far-heron\n");
+    assert_eq!(r.err, "");
+    assert_eq!(r.bound, ["<remint>"]);
 }
 
 /// A clean preview with nothing cached has nothing to change, so it exits OK rather than "would

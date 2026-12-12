@@ -3,19 +3,21 @@
 //! daemon, the one owner of the store (T1, ruling 131), so no client opens
 //! the store to destroy a session.
 //!
-//! A removal is a T28 sequence on the PROJECT stream (O2, step 10b U9): the
-//! domain's `RemoveSession`, its command id the request id (which the
-//! project stream keeps when the session's own is purged), decided on the
+//! A removal is a T28 sequence on the SESSION's own stream (O2, step 10b U9;
+//! ruling "Homes"): the domain's `RemoveSession`, its command id the request
+//! id, decided on the
 //! evidence gathered here ([`sessions::removal_refused`], the one judgement
 //! a preview shares) and recorded as `SessionRemovalIntended` with its
 //! steps ([`sessions::RemovalStep`]); then each step carried out and
 //! recorded done (`RecordRemovalStepDone`): the worktrees (reclaim's, made
 //! just before the intent, so recorded done at once), the directory and
 //! its lock beside it renamed into the ctxloom home's `state/trash/<request id>/`
-//! ([`Places::operations`]), the streams purged, the trash slot removed. A
-//! retry of a removal still open resumes it at the first step not done,
-//! never judged again; one done is answered applied from the store's facts
-//! (its name claimed, its stream empty).
+//! ([`Places::operations`]), the trash slot removed, and LAST the streams
+//! purged, which destroys the stream the record is on, so that step is not
+//! recorded: the stream's tombstone is the record that it is done. A retry of
+//! a removal still open resumes it at the first step not done, never judged
+//! again; one done is answered applied from the store's facts (its name
+//! claimed, its stream closed).
 //!
 //! A removal is reclaim-application's [`reclaim_application::remove`], the
 //! one safe order both verbs share: the session's scratch worktrees
@@ -265,13 +267,12 @@ impl<E: Edge + 'static> Removing<'_, E> {
         (evidence, even_if_live): (sessions::RemovalEvidence, bool),
     ) -> Result<Removal, AppError> {
         let command = sessions::RemoveSession {
-            project: record.project_id.clone(),
             harp: record.harp.clone(),
             even_if_live,
             evidence,
         };
         let key = self.removal_key(&record.harp);
-        let book = sessions::keyed_book(project_cover(&record.project_id), &command, &key);
+        let book = sessions::keyed_book(session_cover(&record.id), &command, &key);
         match self.api.parts.edge.handle(book).await {
             Ok(answered) if answered.delivery == DeliveryOutcome::Duplicate => {
                 removal.applied = true;
@@ -293,6 +294,7 @@ impl<E: Edge + 'static> Removing<'_, E> {
         removal.files.bytes_freed = files.size(&record.harp).map_err(AppError::Files)?;
         let removing = Removed {
             request_id: removal_id(&key),
+            session: record.id.clone(),
             project_id: record.project_id.clone(),
             project_dir: record.project_dir.clone(),
             harp: record.harp.clone(),
@@ -479,19 +481,24 @@ fn removal_id(key: &str) -> String {
         .unwrap_or_default()
 }
 
-/// The project stream of `project_id`.
-fn project_cover(project_id: &str) -> Cover {
+/// The stream of the session whose id is `session`.
+fn session_cover(session: &str) -> Cover {
     Cover {
-        domain: sessions::PROJECTS_DOMAIN.to_string(),
-        root: Some(sessions::project_id_root(project_id)),
+        domain: SESSION_DOMAIN.to_string(),
+        root: Some(Uuid::from_bytes(
+            uuid::Uuid::parse_str(session)
+                .unwrap_or_default()
+                .into_bytes(),
+        )),
         edition: None,
     }
 }
 
 /// A removal being carried out: its id (the domain's, its slot's name), its
-/// session's project and harp.
+/// session, its project and harp.
 struct Removed {
     request_id: String,
+    session: String,
     project_id: String,
     project_dir: String,
     harp: String,
@@ -577,6 +584,10 @@ impl<E: Edge + 'static> Api<E> {
                 }
                 sessions::RemovalStep::PurgeTrash => operate(ctxloom_ports::Operation::Purge)?,
             }
+            // The purge destroyed the stream the record is on.
+            if !step.is_recorded() {
+                continue;
+            }
             let fact = sessions::RecordRemovalStepDone {
                 request_id: removed.request_id.clone(),
                 step: at as u32,
@@ -584,7 +595,7 @@ impl<E: Edge + 'static> Api<E> {
             let key = format!("removal:{}:{at}", removed.request_id);
             self.parts
                 .edge
-                .handle(fact_book(project_cover(&removed.project_id), &fact, &key))
+                .handle(fact_book(session_cover(&removed.session), &fact, &key))
                 .await
                 .map_err(|failure| app_failed(&format!("{failure:?}")))?;
         }
@@ -607,12 +618,26 @@ impl<E: Edge + 'static> Api<E> {
         let Some(row) = row else {
             return Ok(None);
         };
-        let state = self.project(&row.project_id).await?;
+        let pages = self
+            .parts
+            .edge
+            .events(&session_cover(&name.uid()), 0)
+            .await
+            .map_err(ApiError::failed)?;
+        let mut state = sessions::SessionState::default();
+        for page in pages {
+            let Some(angzarr_embedded::v1::event_page::Body::Event(event)) = page.body else {
+                continue;
+            };
+            // A purged stream holds a tombstone, which is no session event.
+            if let Ok(event) = sessions::SessionEvent::from_any(&event) {
+                sessions::apply(&mut state, &event, Timestamp::default());
+            }
+        }
         let id = removal_id(&format!("removal:{request_id}"));
         Ok(state
-            .removals
-            .get(&id)
-            .cloned()
+            .removal
+            .filter(|open| open.request_id == id)
             .map(|open| (row.project_id.clone(), row.root.clone(), open)))
     }
 }
@@ -834,6 +859,7 @@ impl<E: Edge + 'static> Api<E> {
         };
         let removed = Removed {
             request_id: open.request_id.clone(),
+            session: name.uid(),
             project_id,
             project_dir,
             harp: open.harp.clone(),

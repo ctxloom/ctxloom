@@ -89,6 +89,11 @@ pub trait Initializing {
     /// of the root that taskloom was absent to release is returned, as the
     /// cause of a warning; it is no failure.
     fn bind_project(&self, project_id: &str) -> Result<Option<Report>, Failure>;
+
+    /// The project at the root named anew (ruling K4): a new harp written
+    /// into its committed marker, which is returned. The new project starts
+    /// empty; the old one's history stays under its own harp.
+    fn remint_project(&self) -> Result<String, Failure>;
 }
 
 /// Whether this machine can run an agent in a container: the container
@@ -184,6 +189,7 @@ pub fn run<G>(
         .unwrap_or_else(|| unreachable!("the line named {path:?}"));
     match path.last().copied().unwrap_or_default() {
         "clean" => clean(uses, sub, speaker, out, err),
+        "remint" => remint(uses, out),
         "doctor" => doctor(uses, sub, speaker, out, err),
         _ => init(uses, sub, speaker, out, err),
     }
@@ -232,6 +238,14 @@ fn clean(
             return Ok(Exit::WOULD_CHANGE);
         }
     }
+    Ok(Exit::OK)
+}
+
+/// `project remint`: the project at the root named anew, its resource name on
+/// the output stream.
+fn remint(uses: &UseCases<'_>, out: &mut dyn Write) -> Result<Exit, Failure> {
+    let harp = uses.initializing.remint_project()?;
+    writeln!(out, "projects/{harp}").map_err(output)?;
     Ok(Exit::OK)
 }
 

@@ -20,7 +20,7 @@ use super::{binary, files, Ran};
 pub(crate) const MINIMAL_CONFIG: &str = "schema_version: 9\n";
 
 /// Where a project's id is kept, as `init` and a run write it.
-pub(crate) const PROJECT_MARKER: &str = ".ctxloom/project-id";
+pub(crate) const PROJECT_MARKER: &str = ".ctxloom/project";
 
 /// The id an initialized fixture project carries, as `init` would mint one.
 pub(crate) const FIXTURE_PROJECT_ID: &str = "initialized-fixture-project";

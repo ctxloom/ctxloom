@@ -16,6 +16,7 @@ angzarr-embedded.workspace = true
 angzarr-embedded-runner.workspace = true
 ports.workspace = true
 session-index.workspace = true
+projects.workspace = true
 sessions.workspace = true
 uuid.workspace = true
 

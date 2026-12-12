@@ -3,7 +3,7 @@
 //! the working directory (the git top only when there is none; `CTXLOOM_ROOT`
 //! overrides). A command that must NAME the project mints its id at that
 //! resolved root (owner ruling 2026-11-14, revising "only run and init
-//! mint", since `.ctxloom/project-id` is gitignored and every fresh clone has
+//! mint", since `.ctxloom/project` is committed and every fresh clone carries it, so only a project that has
 //! none), never in a subfolder; a read that prints no project name writes
 //! nothing, and a dry run never mints (owner: "dry run should *not* mint").
 
@@ -167,12 +167,12 @@ fn test_runs_sessions_and_library_reads_name_the_nearest_ctxloom_project() {
 
     run_from(&project, &engine, &app, &[]);
     assert!(
-        project.exists("app/.ctxloom/project-id"),
+        project.exists("app/.ctxloom/project"),
         "the run minted at the subfolder's project: {:?}",
         project.tree("").keys()
     );
     assert!(
-        !project.exists(".ctxloom/project-id"),
+        !project.exists(".ctxloom/project"),
         "the top got the subfolder's run"
     );
     let app_project = library_names(&project, &app, &env);
@@ -183,7 +183,7 @@ fn test_runs_sessions_and_library_reads_name_the_nearest_ctxloom_project() {
 
     run_from(&project, &engine, &lib, &[]);
     assert!(
-        project.exists(".ctxloom/project-id"),
+        project.exists(".ctxloom/project"),
         "a run from a folder with no .ctxloom minted at the top"
     );
     assert!(
@@ -213,9 +213,9 @@ fn test_ctxloom_root_overrides_the_nearest_ctxloom_for_all_three() {
     let env = engine.env(&root);
 
     run_from(&project, &engine, &app, &root);
-    assert!(project.exists(".ctxloom/project-id"), "minted at the root");
+    assert!(project.exists(".ctxloom/project"), "minted at the root");
     assert!(
-        !project.exists("app/.ctxloom/project-id"),
+        !project.exists("app/.ctxloom/project"),
         "the subfolder got the root's run"
     );
     let named = library_names(&project, &app, &env);
@@ -264,7 +264,7 @@ fn test_a_fresh_projects_json_read_mints_at_the_root_and_names_it() {
     assert!(named.starts_with("projects/"), "{named}");
     let mut minted = project.tree("");
     assert!(
-        minted.remove(".ctxloom/project-id").is_some(),
+        minted.remove(".ctxloom/project").is_some(),
         "minted at the root: {:?}",
         minted.keys()
     );
@@ -307,7 +307,7 @@ fn test_a_dry_run_in_a_fresh_project_writes_nothing() {
         );
         assert!(ran.code == 0, "{format}: {}", ran.said());
         assert_eq!(project.tree(""), before, "a {format} dry run wrote");
-        assert!(!project.exists(".ctxloom/project-id"), "{format}");
+        assert!(!project.exists(".ctxloom/project"), "{format}");
     }
 }
 
@@ -342,7 +342,7 @@ fn test_a_json_dry_run_is_named_once_its_project_is_and_unnamed_before() {
     assert_eq!(run["agent"], "dev", "{run}");
     assert_eq!(run["engine"], "claude-code", "{run}");
     assert_eq!(run["profiles"], serde_json::json!(["dev"]), "{run}");
-    assert!(!project.exists(".ctxloom/project-id"), "a dry run minted");
+    assert!(!project.exists(".ctxloom/project"), "a dry run minted");
     let named = library_names(&project, project.dir(), &[]);
     let run = project.run_in(project.dir(), &dry).json()["run"].clone();
     assert_eq!(run["name"], format!("{named}/runs/-"), "{run}");
@@ -426,7 +426,7 @@ fn test_an_unnamed_projects_dry_run_starts_a_daemon_and_writes_nothing() {
             ran.said()
         );
         assert_eq!(project.tree(""), before, "a {format} dry run wrote");
-        assert!(!project.exists(".ctxloom/project-id"), "{format}");
+        assert!(!project.exists(".ctxloom/project"), "{format}");
     }
 }
 
@@ -473,12 +473,12 @@ fn test_init_names_the_project_a_read_then_names() {
     let project = Project::configured();
     let init = project.run_in(project.dir(), &["init", "--bare", "--format", "json"]);
     assert_eq!(init.code, 0, "init: {}", init.said());
-    assert!(project.exists(".ctxloom/project-id"), "init minted it");
-    let id = project.read(".ctxloom/project-id");
+    assert!(project.exists(".ctxloom/project"), "init minted it");
+    let id = project.read(".ctxloom/project");
     let named = library_names(&project, project.dir(), &[]);
     assert!(named.starts_with("projects/"), "{named}");
     assert_eq!(
-        project.read(".ctxloom/project-id"),
+        project.read(".ctxloom/project"),
         id,
         "the read kept init's id"
     );
@@ -496,7 +496,7 @@ fn test_an_init_where_another_repository_was_registered_rebinds_the_root() {
     let init = project.run_in(project.dir(), &["init", "--bare", "--format", "json"]);
     assert_eq!(init.code, 0, "init: {}", init.said());
     let old = project
-        .read(".ctxloom/project-id")
+        .read(".ctxloom/project")
         .expect("the id")
         .trim()
         .to_string();
@@ -514,7 +514,7 @@ fn test_an_init_where_another_repository_was_registered_rebinds_the_root() {
     let again = project.run_in(project.dir(), &["init", "--bare", "--format", "json"]);
     assert_eq!(again.code, 0, "re-bound: {}", again.said());
     let new = project
-        .read(".ctxloom/project-id")
+        .read(".ctxloom/project")
         .expect("the id")
         .trim()
         .to_string();
@@ -538,7 +538,7 @@ fn test_an_init_where_another_repository_was_registered_rebinds_the_root() {
 }
 
 /// PROJECT_MARKER's contract: a project that already has taskloom's root
-/// `.project-id` keeps that id, adopted into `.ctxloom/project-id`, the root
+/// `.project-id` keeps that id, adopted into `.ctxloom/project`, the root
 /// marker left in place.
 #[test]
 fn test_an_init_on_a_root_with_only_a_legacy_project_id_keeps_and_adopts_it() {
@@ -548,7 +548,7 @@ fn test_an_init_on_a_root_with_only_a_legacy_project_id_keeps_and_adopts_it() {
     assert_eq!(init.code, 0, "init: {}", init.said());
     assert_eq!(
         project
-            .read(".ctxloom/project-id")
+            .read(".ctxloom/project")
             .map(|id| id.trim().to_string()),
         Some("calm-otter".to_string()),
         "the legacy id is adopted into ctxloom's marker"
@@ -566,7 +566,7 @@ fn test_an_init_on_a_root_with_only_a_legacy_project_id_keeps_and_adopts_it() {
 fn test_an_init_where_the_legacy_and_ctxloom_markers_disagree_is_refused() {
     let project = Project::bare_in_git();
     project.write(".project-id", "calm-otter\n");
-    project.write(".ctxloom/project-id", "bold-heron\n");
+    project.write(".ctxloom/project", "bold-heron\n");
     let init = project.run_in(project.dir(), &["init", "--bare", "--format", "json"]);
     assert_ne!(init.code, 0, "init must refuse: {}", init.said());
     assert!(init.said().contains("marker-conflict"), "{}", init.said());
@@ -583,7 +583,7 @@ fn test_an_init_remote_on_an_unnamed_ctxloom_names_the_project_and_registers_it(
     let init = project.run_in(project.dir(), &["init", "--bare", "--format", "json"]);
     assert_eq!(init.code, 0, "init: {}", init.said());
     // As a clone has it: the `.ctxloom` tracked, no id, nothing bound.
-    files::remove(project.dir().join(".ctxloom/project-id"));
+    files::remove(project.dir().join(".ctxloom/project"));
     project.write_home(".ctxloom/projects/index.yaml", "projects: []\n");
     let again = project.run_in(
         project.dir(),
@@ -604,7 +604,7 @@ fn test_an_init_remote_on_an_unnamed_ctxloom_names_the_project_and_registers_it(
     let id = said["project_id"].as_str().unwrap_or_default().to_string();
     assert!(!id.is_empty(), "the daemon named the project: {said}");
     assert_eq!(
-        project.read(".ctxloom/project-id").expect("bound").trim(),
+        project.read(".ctxloom/project").expect("bound").trim(),
         id,
         "the root is bound to the id the answer carries"
     );

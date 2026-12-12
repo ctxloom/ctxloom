@@ -363,6 +363,14 @@ impl setup_cli::Initializing for DaemonServed {
         crate::daemon::answered(client.init_project("", request))
     }
 
+    fn remint_project(&self) -> Result<String, Failure> {
+        let wiring = self.wiring()?;
+        wiring
+            .remint_project()
+            .map(|project| project.id)
+            .map_err(|e| Failure::new(e, cli_support::Exit::FAILED))
+    }
+
     fn bind_project(&self, project_id: &str) -> Result<Option<coded_diagnostic::Report>, Failure> {
         let wiring = self.wiring()?;
         let bound = if project_id.is_empty() {

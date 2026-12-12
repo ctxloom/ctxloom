@@ -782,12 +782,12 @@ impl World {
 
     /// The project named `calm-quiet-heron`, as a registration names it.
     async fn name_project(&self) {
-        let named = sessions::ProjectCommand::from(sessions::NameProject {
+        let named = projects::ProjectCommand::from(projects::NameProject {
             project_id: "calm-otter".to_string(),
             harp: "calm-quiet-heron".to_string(),
         });
         let cover = Cover {
-            domain: sessions::PROJECTS_DOMAIN.to_string(),
+            domain: projects::PROJECTS_DOMAIN.to_string(),
             root: Some(sessions::project_id_root("calm-otter")),
             edition: None,
         };

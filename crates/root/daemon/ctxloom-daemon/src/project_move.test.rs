@@ -119,7 +119,7 @@ impl World {
     }
 
     fn marker(&self) -> PathBuf {
-        self.project.join(".ctxloom/project-id")
+        self.project.join(".ctxloom/project")
     }
 
     fn legacy_checkout(&self) -> PathBuf {

@@ -114,7 +114,7 @@ fn profile_denying(w: &mut World, name: String, bundle: String, tool: String) {
 /// of its own.)
 #[given("the session store cannot be opened")]
 fn store_unopenable(w: &mut World) {
-    let marker = w.common.project.dir().join(".ctxloom/project-id");
+    let marker = w.common.project.dir().join(".ctxloom/project");
     if !crate::tests::files::exists(&marker) {
         crate::tests::files::put(&marker, "calm-otter\n");
     }

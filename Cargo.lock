@@ -1213,6 +1213,7 @@ dependencies = [
  "presentation",
  "process-env",
  "project-dir",
+ "projects",
  "pty-ports",
  "pty-unix",
  "reclaim-application",
@@ -1429,6 +1430,7 @@ dependencies = [
  "presentation",
  "process-env",
  "project-registry",
+ "projects",
  "prost",
  "reclaim-application",
  "run-application",
@@ -1716,6 +1718,8 @@ dependencies = [
  "pending-approvals",
  "pending-launches",
  "pending-messages",
+ "projects",
+ "projects-proto",
  "prost",
  "prost-types",
  "reclaim-application",
@@ -1760,6 +1764,7 @@ dependencies = [
  "library-api",
  "library-application",
  "mutants",
+ "projects-proto",
  "prost",
  "prost-types",
  "run-ports",
@@ -1791,6 +1796,8 @@ dependencies = [
  "library-application",
  "library-tree",
  "mutants",
+ "projects",
+ "projects-proto",
  "prost",
  "prost-types",
  "run-control",
@@ -1799,7 +1806,6 @@ dependencies = [
  "runs-proto",
  "sessions",
  "sessions-application",
- "sessions-proto",
  "tokio",
  "trust",
  "trust-proto",
@@ -1853,6 +1859,7 @@ dependencies = [
  "pending-launches",
  "pending-messages",
  "process-env",
+ "projects",
  "run-application",
  "run-control",
  "run-launcher",
@@ -4686,6 +4693,24 @@ dependencies = [
 [[package]]
 name = "projects"
 version = "0.1.0"
+dependencies = [
+ "angzarr-build",
+ "angzarr-embedded",
+ "angzarr-embedded-macros",
+ "coded-diagnostic",
+ "projects-proto",
+ "prost",
+ "sessions",
+ "uuid",
+]
+
+[[package]]
+name = "projects-proto"
+version = "0.1.0"
+dependencies = [
+ "angzarr-build",
+ "prost",
+]
 
 [[package]]
 name = "prost"
@@ -5252,6 +5277,7 @@ dependencies = [
  "library-tree",
  "mutants",
  "pending-launches",
+ "projects",
  "run-ports",
  "runs",
  "runs-application",
@@ -5878,6 +5904,7 @@ dependencies = [
  "hex",
  "mutants",
  "pending-messages",
+ "projects",
  "prost",
  "serde_json",
  "sessions",
@@ -5950,6 +5977,7 @@ dependencies = [
  "exit-code",
  "mutants",
  "ports",
+ "projects",
  "serde_json",
  "session-index",
  "sessions",

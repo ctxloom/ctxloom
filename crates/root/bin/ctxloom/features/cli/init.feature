@@ -600,7 +600,7 @@ Feature: init — the setup interview, and what it does to a project that alread
     # command that makes it one, and what it finds there is the project's.
     Scenario: Init writes the config, remotes and project content a half-made .ctxloom lacks
       Given an empty project directory that is a git repository
-      And the project already has the file ".ctxloom/project-id":
+      And the project already has the file ".ctxloom/project":
         """
         deflected-sultry-viability
         """

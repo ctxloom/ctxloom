@@ -11,12 +11,6 @@ pub const SESSION_DOMAIN: &str = "sessions";
 /// The name claims' domain: every claim stream's `Cover.domain`.
 pub const NAMES_DOMAIN: &str = "session-names";
 
-/// The projects' domain (S54): one stream per project, holding its harp.
-pub const PROJECTS_DOMAIN: &str = "projects";
-
-/// The project harps' claim domain (S54): one stream per harp text.
-pub const PROJECT_NAMES_DOMAIN: &str = "project-names";
-
 /// The session, folded from its events. Derived values (its summary, its
 /// state now) are computed when read, never stored.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -129,6 +123,8 @@ pub struct SessionState {
     /// compaction's AFTER): the context epoch a hook's delivery of messages
     /// is keyed by.
     pub context_epoch: u32,
+    /// The removal intended and not yet done (`removal.rs`); none when none is.
+    pub removal: Option<crate::OpenRemoval>,
 }
 
 impl From<SessionState> for sessions_proto::v1::SessionState {
@@ -195,6 +191,7 @@ impl From<SessionState> for sessions_proto::v1::SessionState {
                 .admission
                 .map(sessions_proto::v1::ChildAdmissionRecorded::from),
             context_epoch: value.context_epoch,
+            removal: value.removal.map(Into::into),
         }
     }
 }
@@ -283,6 +280,10 @@ impl TryFrom<sessions_proto::v1::SessionState> for SessionState {
                 .map(crate::ChildAdmissionRecorded::try_from)
                 .transpose()?,
             context_epoch: value.context_epoch,
+            removal: value
+                .removal
+                .map(crate::OpenRemoval::try_from)
+                .transpose()?,
         })
     }
 }
@@ -351,134 +352,6 @@ impl TryFrom<sessions_proto::v1::NameClaimState> for NameClaimState {
             harp: value.harp,
             session: value.session,
             claimed: value.claimed,
-        })
-    }
-}
-
-/// A project, folded from its events (S54): its harp, empty until named,
-/// and its registration (owner, 2026-11-12): the root a daemon client
-/// registered it from and its VCS identity, empty until registered.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ProjectState {
-    pub project_id: String,
-    pub harp: String,
-    pub root: String,
-    pub git_common_dir: String,
-    pub root_commit: String,
-    /// The session removals intended and not yet done, by request id (O2,
-    /// step 10b U9).
-    pub removals: std::collections::BTreeMap<String, OpenRemoval>,
-    /// The seal keys seen, by id, each with its fingerprint (never a key).
-    pub seal_keys: std::collections::BTreeMap<String, String>,
-    /// The id of the project's current seal key; empty until one is seen.
-    pub current_seal_key: String,
-    /// Its directories are keyed by its harp, moved there from its id (owner
-    /// rulings 2026-12-08 and 2026-12-09): a client naming it by its harp is
-    /// this project.
-    pub id_moved: bool,
-}
-
-impl From<ProjectState> for sessions_proto::v1::ProjectState {
-    fn from(value: ProjectState) -> Self {
-        sessions_proto::v1::ProjectState {
-            project_id: value.project_id,
-            harp: value.harp,
-            root: value.root,
-            git_common_dir: value.git_common_dir,
-            root_commit: value.root_commit,
-            removals: value
-                .removals
-                .into_iter()
-                .map(|(id, removal)| (id, removal.into()))
-                .collect(),
-            seal_keys: value.seal_keys.into_iter().collect(),
-            current_seal_key: value.current_seal_key,
-            id_moved: value.id_moved,
-        }
-    }
-}
-
-impl TryFrom<sessions_proto::v1::ProjectState> for ProjectState {
-    type Error = WireError;
-
-    fn try_from(value: sessions_proto::v1::ProjectState) -> Result<Self, WireError> {
-        Ok(ProjectState {
-            project_id: value.project_id,
-            harp: value.harp,
-            root: value.root,
-            git_common_dir: value.git_common_dir,
-            root_commit: value.root_commit,
-            removals: value
-                .removals
-                .into_iter()
-                .map(|(id, removal)| Ok((id, removal.try_into()?)))
-                .collect::<Result<_, WireError>>()?,
-            seal_keys: value.seal_keys.into_iter().collect(),
-            current_seal_key: value.current_seal_key,
-            id_moved: value.id_moved,
-        })
-    }
-}
-
-/// A session removal intended and not yet done (O2, step 10b U9): its
-/// steps in order, and how many are done.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct OpenRemoval {
-    pub request_id: String,
-    pub harp: String,
-    pub steps: Vec<String>,
-    pub done: u32,
-}
-
-impl From<OpenRemoval> for sessions_proto::v1::OpenRemoval {
-    fn from(value: OpenRemoval) -> Self {
-        sessions_proto::v1::OpenRemoval {
-            request_id: value.request_id,
-            harp: value.harp,
-            steps: value.steps,
-            done: value.done,
-        }
-    }
-}
-
-impl TryFrom<sessions_proto::v1::OpenRemoval> for OpenRemoval {
-    type Error = WireError;
-
-    fn try_from(value: sessions_proto::v1::OpenRemoval) -> Result<Self, WireError> {
-        Ok(OpenRemoval {
-            request_id: value.request_id,
-            harp: value.harp,
-            steps: value.steps,
-            done: value.done,
-        })
-    }
-}
-
-/// A project harp's claim, folded from its events: held by a project, or
-/// free (never yet claimed).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ProjectNameState {
-    pub harp: String,
-    /// The project that holds the harp; empty while it is free.
-    pub project_id: String,
-}
-
-impl From<ProjectNameState> for sessions_proto::v1::ProjectNameState {
-    fn from(value: ProjectNameState) -> Self {
-        sessions_proto::v1::ProjectNameState {
-            harp: value.harp,
-            project_id: value.project_id,
-        }
-    }
-}
-
-impl TryFrom<sessions_proto::v1::ProjectNameState> for ProjectNameState {
-    type Error = WireError;
-
-    fn try_from(value: sessions_proto::v1::ProjectNameState) -> Result<Self, WireError> {
-        Ok(ProjectNameState {
-            harp: value.harp,
-            project_id: value.project_id,
         })
     }
 }

@@ -38,7 +38,7 @@ use session_ports::{Liveness, LockState};
 const SESSION_HOME: &str = "home";
 
 /// The project marker under a checkout's root (`ctxloom_compose::PROJECT_MARKER`).
-const MARKER: &str = ".ctxloom/project-id";
+const MARKER: &str = ".ctxloom/project";
 
 /// A project as its stream registers it: its uid (the id its directories
 /// are keyed by until moved), its harp and its checkout's root.

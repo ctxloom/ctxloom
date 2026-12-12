@@ -244,7 +244,7 @@ fn project(root: &Root, rel: &str) -> PathBuf {
     root.dir(&format!("{rel}/.git/hooks"));
     root.dir(&format!("{rel}/.ctxloom/cache"));
     root.dir(&format!("{rel}/.ctxloom/state"));
-    root.file(&format!("{rel}/.ctxloom/project-id"), "calm-otter");
+    root.file(&format!("{rel}/.ctxloom/project"), "calm-otter");
     root.path(rel)
 }
 
@@ -281,9 +281,9 @@ fn nested_mounts_apply_parent_first_on_podman() {
         echo x > edit.txt && echo edit=ok || echo edit=fail; \
         echo x > .ctxloom/cache/c && echo cache=ok || echo cache=fail; \
         echo x > .ctxloom/state/s && echo state=ok || echo state=fail; \
-        echo x > .ctxloom/project-id && echo marker=ok || echo marker=fail; \
+        echo x > .ctxloom/project && echo marker=ok || echo marker=fail; \
         echo x > .git/hooks/h && echo hooks=ok || echo hooks=fail; \
-        echo marker_text=$(cat .ctxloom/project-id)";
+        echo marker_text=$(cat .ctxloom/project)";
     let out = run_script(&lane, test, &home, &proj, vec![], script);
     assert_eq!(flag(&out, "edit"), "ok", "{out}");
     for protected in ["cache", "state", "marker", "hooks"] {
@@ -312,7 +312,7 @@ fn a_container_cannot_rename_an_anchored_ctxloom_directory() {
         rmdir .ctxloom 2>/dev/null && echo rmdir=ok || echo rmdir=fail; \
         rm -rf .ctxloom 2>/dev/null; test -d .ctxloom/cache && echo rm=fail || echo rm=ok; \
         mv .ctxloom .ctxloom.x 2>/dev/null; mkdir -p .ctxloom/cache/repos 2>/dev/null; \
-        echo marker_text=$(cat .ctxloom/project-id 2>&1)";
+        echo marker_text=$(cat .ctxloom/project 2>&1)";
     let out = run_script(&lane, test, &home, &proj, vec![], script);
     assert_eq!(flag(&out, "mv"), "fail", "{out}");
     assert_eq!(flag(&out, "rmdir"), "fail", "{out}");
@@ -326,7 +326,7 @@ fn a_container_cannot_rename_an_anchored_ctxloom_directory() {
         !root.exists(&proj.join(".ctxloom.x")),
         "the directory was renamed away"
     );
-    assert_eq!(root.read(&proj.join(".ctxloom/project-id")), "calm-otter");
+    assert_eq!(root.read(&proj.join(".ctxloom/project")), "calm-otter");
     assert!(
         !root.exists(&proj.join(".ctxloom/cache/repos")),
         "a planted tree reached the host"
@@ -358,7 +358,7 @@ fn a_rw_map_of_a_scratch_home_cannot_have_the_project_or_its_parents_renamed() {
     );
     assert_eq!(flag(&out, "parent"), "fail", "{out}");
     assert_eq!(flag(&out, "project"), "fail", "{out}");
-    assert!(root.exists(&proj.join(".ctxloom/project-id")));
+    assert!(root.exists(&proj.join(".ctxloom/project")));
     assert!(!root.exists(&root.path("home/work2")));
 }
 
@@ -404,7 +404,7 @@ fn the_masks_hide_the_sensitive_set_on_podman() {
     root.dir("home/.git/hooks");
     root.dir("home/.ctxloom/cache");
     root.dir("home/.ctxloom/state");
-    root.file("home/.ctxloom/project-id", "calm-otter");
+    root.file("home/.ctxloom/project", "calm-otter");
     root.file("home/.ctxloom/keys/abc/seal.key", "SEALSECRET");
     root.file("home/.ctxloom/daemon/daemon.discovery", "BEARERSECRET");
     root.file("home/.ctxloom/ctxloom.db", "DBSECRET");

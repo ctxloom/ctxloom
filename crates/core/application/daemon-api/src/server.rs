@@ -19,13 +19,13 @@ use angzarr_embedded::{Failure, Payload, Timestamp};
 use daemon_proto::v1;
 use daemon_proto::Carries as _;
 use pending_messages::PendingMessages;
+use projects::{
+    ClaimProjectName, NameProject, ProjectEvent, ProjectNameEvent, RegisterProject,
+    PROJECTS_DOMAIN, PROJECT_NAMES_DOMAIN,
+};
 use run_ports::Edge;
 use session_index::{Captured, SessionIndex, SessionIndexes, SessionRecord, State, View};
-use sessions::{
-    keyed_book, project_id_root, ClaimProjectName, NameProject, ProjectEvent, ProjectName,
-    ProjectNameEvent, RegisterProject, SessionName, SessionRejection, PROJECTS_DOMAIN,
-    PROJECT_NAMES_DOMAIN,
-};
+use sessions::{keyed_book, project_id_root, ProjectName, SessionName, SessionRejection};
 
 use daemon_api_contract::{ApiError, ApiRefusal};
 
@@ -1991,7 +1991,7 @@ impl<E: Edge + 'static> Api<E> {
     /// project's own stream, keyed `project-id-moved:<uid>:<harp>`, so a
     /// resend is a DUPLICATE. The project records it only for its own harp.
     pub async fn record_project_id_moved(&self, uid: &str, harp: &str) -> Result<(), ApiError> {
-        let fact = sessions::RecordProjectIdMoved {
+        let fact = projects::RecordProjectIdMoved {
             harp: harp.to_string(),
         };
         let key = format!("project-id-moved:{uid}:{harp}");
@@ -2048,19 +2048,19 @@ impl<E: Edge + 'static> Api<E> {
     }
 
     /// The project `id` as its own stream says it now.
-    pub(crate) async fn project(&self, id: &str) -> Result<sessions::ProjectState, ApiError> {
+    pub(crate) async fn project(&self, id: &str) -> Result<projects::ProjectState, ApiError> {
         let pages = self
             .parts
             .edge
             .events(&project_cover(id), 0)
             .await
             .map_err(ApiError::failed)?;
-        let mut state = sessions::ProjectState::default();
+        let mut state = projects::ProjectState::default();
         for page in pages {
             let Some(event_page::Body::Event(event)) = page.body else {
                 continue;
             };
-            sessions::fold_project(
+            projects::fold_project(
                 &mut state,
                 ProjectEvent::from_any(&event).map_err(ApiError::failed)?,
             );

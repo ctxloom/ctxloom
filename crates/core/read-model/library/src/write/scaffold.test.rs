@@ -109,14 +109,8 @@ fn test_init_answers_ride_in_the_scaffolded_config() {
 fn test_the_nested_gitignore_lists_every_private_state_pattern() {
     let text = nested_gitignore();
     assert!(text.starts_with("# ctxloom's private working state"));
-    assert!(
-        text.ends_with("/cache\n/project-id\n/state\n*.lock\n"),
-        "{text}"
-    );
-    assert_eq!(
-        PRIVATE_STATE_PATTERNS,
-        ["/cache", "/project-id", "/state", "*.lock"]
-    );
+    assert!(text.ends_with("/cache\n/state\n*.lock\n"), "{text}");
+    assert_eq!(PRIVATE_STATE_PATTERNS, ["/cache", "/state", "*.lock"]);
     assert!(unignored_private_state(None, Some(&text)).is_empty());
 }
 
@@ -157,7 +151,7 @@ fn test_with_no_ignore_file_all_private_state_is_unignored() {
 /// and surrounding blanks.
 #[test]
 fn test_the_nested_spellings_each_ignore_their_pattern() {
-    let nested = "cache/\nproject-id\n /state \n";
+    let nested = "cache/\n /state \n";
     assert_eq!(unignored_private_state(None, Some(nested)), ["*.lock"]);
 }
 
@@ -165,15 +159,15 @@ fn test_the_nested_spellings_each_ignore_their_pattern() {
 /// pattern; a bare name at the root belongs to some other directory.
 #[test]
 fn test_the_root_spellings_each_ignore_their_pattern() {
-    let root = ".ctxloom/cache/\n.ctxloom/project-id\n/.ctxloom/state/\n*.lock\n";
+    let root = ".ctxloom/cache/\n/.ctxloom/state/\n*.lock\n";
     assert!(unignored_private_state(Some(root), None).is_empty());
     assert_eq!(
         unignored_private_state(Some("cache/\nstate\n.ctxloom/*.lock\n"), None),
-        ["/cache", "/project-id", "/state"]
+        ["/cache", "/state"]
     );
     assert_eq!(
         unignored_private_state(Some("/cache\n"), Some("*.lock\n")),
-        ["/cache", "/project-id", "/state"],
+        ["/cache", "/state"],
         "an anchored pattern is ignored at the root by its .ctxloom/ spelling only"
     );
 }

@@ -14,10 +14,10 @@ use angzarr_embedded::CommandBookExt;
 use crate::dispatch::Dispatch;
 use crate::{failed, AppError};
 use ports::Project;
-use sessions::{
-    project_id_root, ClaimProjectName, NameProject, ProjectEvent, ProjectName, PROJECTS_DOMAIN,
-    PROJECT_NAMES_DOMAIN,
+use projects::{
+    ClaimProjectName, NameProject, ProjectEvent, PROJECTS_DOMAIN, PROJECT_NAMES_DOMAIN,
 };
+use sessions::{project_id_root, ProjectName};
 
 /// A project's harp, and whether this call named it.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -108,7 +108,7 @@ pub async fn name_with<K: Dispatch>(
             root: Some(name.root()),
             edition: None,
         };
-        let book = CommandBook::command_of(cover, &sessions::ProjectNameCommand::from(claim));
+        let book = CommandBook::command_of(cover, &projects::ProjectNameCommand::from(claim));
         let id = step_id(project_id, &format!("claim:{harp}"));
         if let Err(refusal) = sink.send(project, book, &id).await? {
             taken = Some(refusal);
@@ -120,7 +120,7 @@ pub async fn name_with<K: Dispatch>(
         };
         let book = CommandBook::command_of(
             project_cover(project_id),
-            &sessions::ProjectCommand::from(named),
+            &projects::ProjectCommand::from(named),
         );
         let id = step_id(project_id, &format!("name:{harp}"));
         sink.send(project, book, &id)

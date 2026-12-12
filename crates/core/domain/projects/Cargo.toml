@@ -1,13 +1,38 @@
 [package]
 name = "projects"
 version = "0.1.0"
-description = "The projects domain"
+description = "The projects domain: a project's harp and registration, and the claim that keeps a harp unique, decided and folded on angzarr-embedded"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
 [dependencies]
+angzarr-embedded.workspace = true
+coded-diagnostic.workspace = true
+angzarr-embedded-macros.workspace = true
+# The refusals of the project commands are the sessions catalog's, and a
+# project's name and root are `sessions::ProjectName`'s.
+sessions.workspace = true
+prost.workspace = true
+projects-proto.workspace = true
+
+[build-dependencies]
+angzarr-build.workspace = true
+
+[dev-dependencies]
+angzarr-embedded = { workspace = true, features = ["test-support"] }
+uuid.workspace = true
+
+[features]
+# `diagnostic_samples`, for other crates' catalog tests.
+test-support = []
 
 [lints]
 workspace = true
+
+[package.metadata.cargo-machete]
+# The generated domain layer (include!d from OUT_DIR) names
+# ::projects_proto::v1, build.rs's extern path; machete does not read
+# generated code.
+ignored = ["projects-proto", "prost"]

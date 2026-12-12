@@ -39,6 +39,7 @@ tokio = { workspace = true, features = ["macros", "rt", "sync"] }
 prost-types.workspace = true
 trust-proto.workspace = true
 runs-proto.workspace = true
+projects-proto.workspace = true
 [features]
 test-support = []
 

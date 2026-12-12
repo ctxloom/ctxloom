@@ -404,7 +404,7 @@ impl Commands {
             "list" => self.trusted(speaker, out, err),
             "trust" => self.trust(args, speaker, out, err),
             "key" => self.key(call, speaker, out),
-            "clean" => self.setup(&[PROJECT_NOUN, verb], call, speaker, out, err),
+            "clean" | "remint" => self.setup(&[PROJECT_NOUN, verb], call, speaker, out, err),
             _ => {
                 let env = Arc::clone(&self.env);
                 let version = self.version.clone();

@@ -142,7 +142,7 @@ fn launcher_with_tree(
         .dir(SESSION_HOME);
     for pattern in PRIVATE_STATE_PATTERNS {
         tree = match pattern.strip_prefix('/') {
-            Some("project-id") => tree.file("/w/p/.ctxloom/project-id", "calm-otter"),
+            Some("project-id") => tree.file("/w/p/.ctxloom/project", "calm-otter"),
             Some(name) => tree.dir(&format!("/w/p/.ctxloom/{name}")),
             None => tree.file("/w/p/.ctxloom/x.lock", ""),
         };

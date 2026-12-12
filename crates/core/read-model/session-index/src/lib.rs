@@ -45,9 +45,9 @@ use angzarr_embedded::{
     Any, CatchUp, Domain, PageContext, Payload, PayloadError, ProjectorHandler, Timestamp,
 };
 use held_projection::{Fill, Held, Lock, Model};
+use projects::{ProjectEvent, PROJECTS_DOMAIN};
 use sessions::{
-    Child, Origin, ProjectEvent, Rotation, SessionAggregate, SessionEvent, SessionRef,
-    PROJECTS_DOMAIN, SESSION_DOMAIN,
+    Child, Origin, Rotation, SessionAggregate, SessionEvent, SessionRef, SESSION_DOMAIN,
 };
 
 pub use log::Projection;
@@ -324,7 +324,7 @@ impl SessionIndex {
                 continue;
             };
             let row = self.projects.entry(root.clone()).or_default();
-            let mut state = sessions::ProjectState {
+            let mut state = projects::ProjectState {
                 project_id: std::mem::take(&mut row.project_id),
                 harp: std::mem::take(&mut row.harp),
                 root: std::mem::take(&mut row.root),
@@ -332,14 +332,13 @@ impl SessionIndex {
                 root_commit: std::mem::take(&mut row.root_commit),
                 // The index keeps no removal (O2): the daemon reads them
                 // from the project's stream.
-                removals: Default::default(),
                 seal_keys: std::mem::take(&mut row.seal_keys),
                 current_seal_key: std::mem::take(&mut row.current_seal_key),
                 // Nor a move of its directories: the daemon's resolution
                 // reads it from the project's stream.
                 id_moved: false,
             };
-            sessions::fold_project(&mut state, ProjectEvent::from_any(event)?);
+            projects::fold_project(&mut state, ProjectEvent::from_any(event)?);
             *row = ProjectRow {
                 project_id: state.project_id,
                 harp: state.harp,

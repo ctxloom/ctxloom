@@ -21,15 +21,15 @@ fn parse(args: &[&str]) -> clap::ArgMatches {
     root().try_get_matches_from(line).expect("parses")
 }
 
-/// This crate adds exactly the nouns doctor and init and the project verb clean, each with help text.
+/// This crate adds exactly the nouns doctor and init and the project verbs clean and remint, each with help text.
 #[test]
-fn the_nouns_are_doctor_and_init_and_clean_is_a_project_verb() {
+fn the_nouns_are_doctor_and_init_and_clean_and_remint_are_project_verbs() {
     let nouns = nouns();
     let names: Vec<&str> = nouns.iter().map(Command::get_name).collect();
     assert_eq!(names, vec!["doctor", "init"]);
     let verbs = project_verbs();
     let names: Vec<&str> = verbs.iter().map(Command::get_name).collect();
-    assert_eq!(names, vec!["clean"]);
+    assert_eq!(names, vec!["clean", "remint"]);
     for noun in &nouns {
         assert!(noun.get_about().is_some(), "{} has help", noun.get_name());
     }
@@ -51,6 +51,17 @@ fn clean_takes_yes_long_or_short() {
         .and_then(|m| m.subcommand_matches("clean"))
         .unwrap()
         .get_flag("yes"));
+}
+
+/// remint takes no argument: it names the project at the working root anew.
+#[test]
+fn remint_takes_no_argument() {
+    let m = parse(&["project", "remint"]);
+    let remint = m
+        .subcommand_matches("project")
+        .and_then(|m| m.subcommand_matches("remint"))
+        .expect("parsed");
+    assert_eq!(remint.ids().count(), 0);
 }
 
 /// doctor takes --deps as a switch; the removed --fix and --all are refused as unknown arguments.

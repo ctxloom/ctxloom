@@ -1,0 +1,146 @@
+// A session's removal (O2, step 10b U9), decided and recorded on the
+// session's own stream: its intent and the steps done. The last step purges
+// that stream, so the removal ends with the record of it.
+//
+// Destroying event-store history is the `purge` build's: the records here
+// only say what is intended and done; the purge itself is sessions-application
+// and daemon-api behind the `purge` feature.
+syntax = "proto3";
+
+package ctxloom.sessions.v1;
+
+import "io/angzarr/v1/options.proto";
+
+// A session's removal intended and not yet done (O2): its steps, in order,
+// and how many are done.
+message OpenRemoval {
+  string request_id = 1;
+  string harp = 2;
+  repeated string steps = 3;
+  uint32 done = 4;
+}
+
+
+// What a removal is judged on, found by the daemon before it sends the
+// command (S41: decide reads no lock, clock or disk): the lock's verdict,
+// the session's kept flag, its transcript retention, its worktrees'
+// classification.
+message RemovalEvidence {
+  string harp = 1;
+  // The lock proves the owner ended (it is there and free).
+  bool ended = 2;
+  // When it does not: why (held, or no lock), as the refusal says it.
+  string not_ended = 3;
+  bool kept = 4;
+  // Within the transcript retention: how (when it ended, or that nothing
+  // records it); empty once past it.
+  string retained = 5;
+  // Its worktrees a removal would spare (work in them) and skip (their
+  // owner not proven ended).
+  uint64 spared = 6;
+  uint64 skipped = 7;
+  // Field 8 was `blocking_lock`, the lock a Windows rename was refused for
+  // (gone with the run's lock files).
+  reserved 8;
+  reserved "blocking_lock";
+}
+
+// Remove one session (`session remove --session <harp> --yes`), a T28 sequence the
+// daemon runs on the event: its worktrees (reclaim), then its directory,
+// lock inside, renamed into the checkout's `state/trash/<request id>/`,
+// then its streams purged, then the slot removed. The steps are listed in
+// the event, and a retry resumes at the first not done. Its command id is
+// the request id, which this stream keeps when the session's own is purged.
+message RemoveSession {
+  option (io.angzarr.v1.command) = {
+    component: "ctxloom.sessions.v1.SessionState"
+    emits: ["ctxloom.sessions.v1.SessionRemovalIntended"]
+    refuses: "ctxloom.sessions.v1.SessionLive"
+    refuses: "ctxloom.sessions.v1.SessionKept"
+    refuses: "ctxloom.sessions.v1.WithinRetention"
+    refuses: "ctxloom.sessions.v1.KeepsSession"
+    refuses: "ctxloom.sessions.v1.SessionLockHeld"
+  };
+
+  reserved 1;
+  reserved "project";
+  string harp = 2;
+  bool even_if_live = 3;
+  RemovalEvidence evidence = 4;
+}
+
+message SessionRemovalIntended {
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+  string request_id = 1;
+  string harp = 2;
+  // `worktrees`, `trash`, `purge`, `purge_trash`, in order.
+  repeated string steps = 3;
+}
+
+// The daemon's word that a step is done (keyed `{request_id}:{step}`).
+message RecordRemovalStepDone {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.sessions.v1.SessionState"
+    emits: ["ctxloom.sessions.v1.RemovalStepDone"]
+  };
+  string request_id = 1;
+  uint32 step = 2;
+}
+
+message RemovalStepDone {
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+  string request_id = 1;
+  uint32 step = 2;
+}
+
+// region refusals
+
+// A removal of a session whose lock does not prove its owner ended (held,
+// or no lock), without `even_if_live`. Maps back to
+// `sessions-application-refused-not-dead`'s words.
+message SessionLive {
+  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+
+  string harp = 1;
+  string reason = 2;
+}
+
+// A removal of a session marked keep (`sessions-application-refused-kept`).
+message SessionKept {
+  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+
+  string harp = 1;
+}
+
+// A removal within the transcript retention
+// (`sessions-application-refused-retained`).
+message WithinRetention {
+  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+
+  string harp = 1;
+  string detail = 2;
+}
+
+// A removal a spared or skipped worktree keeps the session from
+// (`isolation-application-keeps-session`): removed whole or not at all.
+message KeepsSession {
+  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+
+  string harp = 1;
+  uint64 spared = 2;
+  uint64 skipped = 3;
+}
+
+// A removal, `--even-if-live` or not, of a session whose lock is held
+// where a held lock keeps its directory from being moved (D18, Windows):
+// refused before anything is touched, naming the lock; end the session
+// first (`sessions-session-lock-held`).
+message SessionLockHeld {
+  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+
+  string harp = 1;
+  // The lock's path, as the daemon found it held.
+  string lock = 2;
+}
+
+// endregion refusals

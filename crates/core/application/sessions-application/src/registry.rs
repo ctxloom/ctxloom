@@ -1,9 +1,8 @@
 //! What the sessions domains run under, and the daemon's retention default.
 
 use angzarr_embedded::Registry;
-use sessions::{
-    session_upcaster, NameClaimAggregate, ProjectAggregate, ProjectNameAggregate, SessionAggregate,
-};
+use projects::{ProjectAggregate, ProjectNameAggregate};
+use sessions::{session_upcaster, NameClaimAggregate, SessionAggregate};
 
 /// The registry the sessions domains run under: the session aggregate and the
 /// name claims'.

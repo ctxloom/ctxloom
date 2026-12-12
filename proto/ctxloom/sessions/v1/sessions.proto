@@ -15,6 +15,7 @@ import "google/protobuf/timestamp.proto";
 import "ctxloom/sessions/v1/capture.proto";
 import "ctxloom/sessions/v1/daemon.proto";
 import "ctxloom/sessions/v1/outbox.proto";
+import "ctxloom/sessions/v1/removal.proto";
 import "ctxloom/type/v1/type.proto";
 import "io/angzarr/v1/options.proto";
 
@@ -170,6 +171,9 @@ message SessionState {
   // The owner's admission of this child, recorded on its own stream
   // (`ChildAdmissionRecorded`), which `MintChild` mints with; absent: none.
   optional ChildAdmissionRecorded admission = 54;
+  // The removal intended and not yet done (`removal.proto`); none when none
+  // is. Additive.
+  optional OpenRemoval removal = 55;
 }
 
 // What a titler failure says about trying again.

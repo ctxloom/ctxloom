@@ -355,7 +355,7 @@ fn lay_project(fs: &Arc<dyn file_system::Fs>, project: &Path) {
             ".devcontainer/Dockerfile",
             "FROM docker.io/library/alpine:3.20\n",
         ),
-        (".ctxloom/project-id", PROJECT),
+        (".ctxloom/project", PROJECT),
     ] {
         fs.write_atomic(
             &project.join(name),
@@ -373,11 +373,11 @@ fn lay_project(fs: &Arc<dyn file_system::Fs>, project: &Path) {
 async fn owner_launches_child(edge: &Arc<impl run_ports::Edge>, project: &Path, path: &str) {
     edge.handle(CommandBook::command_of(
         Cover {
-            domain: sessions::PROJECTS_DOMAIN.to_string(),
+            domain: projects::PROJECTS_DOMAIN.to_string(),
             root: Some(sessions::project_id_root(PROJECT)),
             edition: None,
         },
-        &sessions::ProjectCommand::from(sessions::NameProject {
+        &projects::ProjectCommand::from(projects::NameProject {
             project_id: PROJECT.to_string(),
             harp: "calm-quiet-heron".to_string(),
         }),

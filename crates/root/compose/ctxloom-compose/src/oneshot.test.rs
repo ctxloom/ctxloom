@@ -97,7 +97,7 @@ mod told {
         assert_eq!(project.id, "jolly-mute-magma");
         assert_eq!(project.root.as_deref(), Some(at("/work/proj").as_str()));
         assert_eq!(
-            text(&fs, &at("/work/proj/.ctxloom/project-id")).as_deref(),
+            text(&fs, &at("/work/proj/.ctxloom/project")).as_deref(),
             Some("jolly-mute-magma\n")
         );
         assert!(!fs.exists(Path::new(&at("/work/proj/.project-id"))).unwrap());
@@ -127,7 +127,7 @@ mod told {
         let project = tell_project(fs.clone(), env, Scripted(VecDeque::new())).unwrap();
         assert_eq!(project.id, "calm-otter");
         assert_eq!(
-            text(&fs, &at("/work/proj/.ctxloom/project-id")).as_deref(),
+            text(&fs, &at("/work/proj/.ctxloom/project")).as_deref(),
             Some("calm-otter\n")
         );
         // The root marker is left where it is.
@@ -142,7 +142,7 @@ mod told {
     fn markers_that_disagree_are_refused_with_the_registrys_code() {
         let (fs, env) = world();
         mark(&fs, &at("/work/proj/.project-id"), "calm-otter");
-        mark(&fs, &at("/work/proj/.ctxloom/project-id"), "bold-heron");
+        mark(&fs, &at("/work/proj/.ctxloom/project"), "bold-heron");
         let refused = tell_project(fs, env, Scripted(VecDeque::new())).unwrap_err();
         assert_eq!(refused.code(), "project-registry-marker-conflict");
     }

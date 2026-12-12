@@ -123,6 +123,7 @@ ctxloom-policies = { path = "crates/core/domain/ctxloom-policies" }
 tree-viewers = { path = "crates/core/domain/tree-viewers" }
 tree-viewers-proto = { path = "crates/core/wire/tree-viewers-proto" }
 projects = { path = "crates/core/domain/projects" }
+projects-proto = { path = "crates/core/wire/projects-proto" }
 user-settings-proto = { path = "crates/core/wire/user-settings-proto" }
 user-settings = { path = "crates/core/domain/user-settings" }
 # The engine environment's template grammar, pure; the config validates it and the launch resolves it.

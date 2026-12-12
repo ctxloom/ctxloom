@@ -66,6 +66,7 @@ duration-text.workspace = true
 ports.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "net", "sync", "time"] }
 uuid.workspace = true
+projects.workspace = true
 sessions.workspace = true
 runs.workspace = true
 scheduler.workspace = true

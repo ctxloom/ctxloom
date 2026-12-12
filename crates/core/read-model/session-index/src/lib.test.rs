@@ -726,7 +726,7 @@ fn handle_sync_answers_the_session_as_its_resource_named_by_both_harps() {
         .aggregate::<SessionAggregate>(SessionAggregate::default)
         .unwrap();
     registry
-        .aggregate::<sessions::ProjectAggregate>(sessions::ProjectAggregate::default)
+        .aggregate::<projects::ProjectAggregate>(projects::ProjectAggregate::default)
         .unwrap();
     registry
         .projector_handler(&super::SOURCES, index.clone())
@@ -739,12 +739,12 @@ fn handle_sync_answers_the_session_as_its_resource_named_by_both_harps() {
         },
         command_id: Uuid::from_bytes([n; 16]),
     };
-    let named = sessions::ProjectCommand::from(sessions::NameProject {
+    let named = projects::ProjectCommand::from(projects::NameProject {
         project_id: "calm-otter".to_string(),
         harp: "calm-quiet-heron".to_string(),
     });
     let project = Cover {
-        domain: sessions::PROJECTS_DOMAIN.to_string(),
+        domain: projects::PROJECTS_DOMAIN.to_string(),
         root: Some(sessions::project_id_root("calm-otter")),
         edition: None,
     };
@@ -791,7 +791,7 @@ fn project_book(harp: Option<&str>, next_sequence: u64) -> angzarr_embedded::v1:
             vec![EventPage {
                 sequence: 0,
                 body: Some(event_page::Body::Event(
-                    sessions::ProjectEvent::ProjectNamed(sessions::ProjectNamed {
+                    projects::ProjectEvent::ProjectNamed(projects::ProjectNamed {
                         project_id: "calm-otter".to_string(),
                         harp: harp.to_string(),
                     })
@@ -803,7 +803,7 @@ fn project_book(harp: Option<&str>, next_sequence: u64) -> angzarr_embedded::v1:
         .unwrap_or_default();
     EventBook {
         cover: Some(Cover {
-            domain: sessions::PROJECTS_DOMAIN.to_string(),
+            domain: projects::PROJECTS_DOMAIN.to_string(),
             root: Some(sessions::project_id_root("calm-otter")),
             edition: None,
         }),
@@ -1045,7 +1045,7 @@ fn a_project_is_found_by_its_harp_with_its_registration() {
     book.pages.push(EventPage {
         sequence: 1,
         body: Some(event_page::Body::Event(
-            sessions::ProjectEvent::ProjectRegistered(sessions::ProjectRegistered {
+            projects::ProjectEvent::ProjectRegistered(projects::ProjectRegistered {
                 project_id: "calm-otter".to_string(),
                 root: "/work/calm".to_string(),
                 git_common_dir: "/work/calm/.git".to_string(),
@@ -1096,13 +1096,13 @@ fn a_project_that_adopted_its_identity_is_found_with_it() {
     let index = SessionIndexes::default();
     let mut book = project_book(Some("calm-quiet-heron"), 3);
     let events = [
-        sessions::ProjectEvent::ProjectRegistered(sessions::ProjectRegistered {
+        projects::ProjectEvent::ProjectRegistered(projects::ProjectRegistered {
             project_id: "calm-otter".to_string(),
             root: "/work/calm".to_string(),
             git_common_dir: String::new(),
             root_commit: String::new(),
         }),
-        sessions::ProjectEvent::ProjectIdentityAdopted(sessions::ProjectIdentityAdopted {
+        projects::ProjectEvent::ProjectIdentityAdopted(projects::ProjectIdentityAdopted {
             project_id: "calm-otter".to_string(),
             git_common_dir: "/work/calm/.git".to_string(),
             root_commit: "c0ffee".to_string(),

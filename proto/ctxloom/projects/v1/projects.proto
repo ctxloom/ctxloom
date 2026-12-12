@@ -5,9 +5,10 @@ syntax = "proto3";
 // has a harp of its own, minted ONCE and never changed, as a session's is.
 // Two aggregates in the one store (T14):
 //
-// - `projects`: one stream per project, its root the project's namespace
-//   (`project_namespace(project_id)`, owner-approved and fixed), holding the
-//   harp it was named with;
+// - `projects`: one stream per project, its root the UUIDv5 of its resource
+//   name `projects/{harp}` (ruling K4: the project's id IS its harp, held in
+//   the committed `.ctxloom/project` marker), holding the harp it was named
+//   with;
 // - `project-names`: one claim stream per harp text, its root UUIDv5 of the
 //   harp in the user's project-names namespace, so a project harp is unique
 //   for the user because a stream is.
@@ -15,7 +16,7 @@ syntax = "proto3";
 // A project is named by claiming a harp for it first (`ClaimProjectName`),
 // then `NameProject`; a project already named records nothing, whatever
 // harp is asked, and keeps the one it has.
-package ctxloom.sessions.v1;
+package ctxloom.projects.v1;
 
 import "io/angzarr/v1/options.proto";
 
@@ -36,10 +37,10 @@ message ProjectState {
   string root = 3;
   string git_common_dir = 4;
   string root_commit = 5;
-  // O2 (step 10b U9): the session removals intended and not yet done, by
-  // request id. A removal done is dropped, so nothing of a removed session
-  // stays here.
-  map<string, OpenRemoval> removals = 6;
+  // The session removals this field held now live on the session's own
+  // stream (`removal.proto`).
+  reserved 6;
+  reserved "removals";
   // The seal keys the project's launches have been sealed with (owner
   // 2026-11-27): each key's id to its fingerprint, and the id of the current
   // one. Never key material: a lost key is told by its id.
@@ -53,22 +54,13 @@ message ProjectState {
   bool id_moved = 9;
 }
 
-// A session's removal intended and not yet done (O2): its steps, in order,
-// and how many are done.
-message OpenRemoval {
-  string request_id = 1;
-  string harp = 2;
-  repeated string steps = 3;
-  uint32 done = 4;
-}
-
 // Name the project `harp`, once. A project already named records nothing
 // (its harp is permanent); its stream says the harp it has.
 message NameProject {
   option (io.angzarr.v1.command) = {
-    component: "ctxloom.sessions.v1.ProjectState"
-    emits: ["ctxloom.sessions.v1.ProjectNamed"]
-    refuses: "ctxloom.sessions.v1.HarpInvalid"
+    component: "ctxloom.projects.v1.ProjectState"
+    emits: ["ctxloom.projects.v1.ProjectNamed"]
+    refuses: "ctxloom.projects.v1.ProjectHarpInvalid"
   };
 
   string project_id = 1;
@@ -83,8 +75,8 @@ message NameProject {
 // current one. Never refused.
 message RecordSealKeySeen {
   option (io.angzarr.v1.fact) = {
-    component: "ctxloom.sessions.v1.ProjectState"
-    emits: ["ctxloom.sessions.v1.SealKeySeen"]
+    component: "ctxloom.projects.v1.ProjectState"
+    emits: ["ctxloom.projects.v1.SealKeySeen"]
   };
 
   string key_id = 1;
@@ -93,7 +85,7 @@ message RecordSealKeySeen {
 }
 
 message SealKeySeen {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.ProjectState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.projects.v1.ProjectState"};
 
   string key_id = 1;
   string fingerprint = 2;
@@ -108,21 +100,21 @@ message SealKeySeen {
 // refused.
 message RecordProjectIdMoved {
   option (io.angzarr.v1.fact) = {
-    component: "ctxloom.sessions.v1.ProjectState"
-    emits: ["ctxloom.sessions.v1.ProjectIdMoved"]
+    component: "ctxloom.projects.v1.ProjectState"
+    emits: ["ctxloom.projects.v1.ProjectIdMoved"]
   };
 
   string harp = 1;
 }
 
 message ProjectIdMoved {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.ProjectState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.projects.v1.ProjectState"};
 
   string harp = 1;
 }
 
 message ProjectNamed {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.ProjectState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.projects.v1.ProjectState"};
 
   string project_id = 1;
   string harp = 2;
@@ -141,11 +133,11 @@ message ProjectNamed {
 // that the comparison is strict, as for a project registered inside git.
 message RegisterProject {
   option (io.angzarr.v1.command) = {
-    component: "ctxloom.sessions.v1.ProjectState"
-    emits: ["ctxloom.sessions.v1.ProjectRegistered", "ctxloom.sessions.v1.ProjectIdentityAdopted"]
-    refuses: "ctxloom.sessions.v1.UnnamedProject"
-    refuses: "ctxloom.sessions.v1.ProjectIdentityMismatch"
-    refuses: "ctxloom.sessions.v1.ProjectHarpMismatch"
+    component: "ctxloom.projects.v1.ProjectState"
+    emits: ["ctxloom.projects.v1.ProjectRegistered", "ctxloom.projects.v1.ProjectIdentityAdopted"]
+    refuses: "ctxloom.projects.v1.UnnamedProject"
+    refuses: "ctxloom.projects.v1.ProjectIdentityMismatch"
+    refuses: "ctxloom.projects.v1.ProjectHarpMismatch"
   };
 
   string project_id = 1;
@@ -158,7 +150,7 @@ message RegisterProject {
 }
 
 message ProjectRegistered {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.ProjectState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.projects.v1.ProjectState"};
 
   string project_id = 1;
   string root = 2;
@@ -170,7 +162,7 @@ message ProjectRegistered {
 // seen with (owner, 2026-11-12, after step 5). Its root stays the one
 // registered.
 message ProjectIdentityAdopted {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.ProjectState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.projects.v1.ProjectState"};
 
   string project_id = 1;
   string git_common_dir = 2;
@@ -192,9 +184,9 @@ message ProjectNameState {
 // while another project holds it; the holder asking again records nothing.
 message ClaimProjectName {
   option (io.angzarr.v1.command) = {
-    component: "ctxloom.sessions.v1.ProjectNameState"
-    emits: ["ctxloom.sessions.v1.ProjectNameClaimed"]
-    refuses: "ctxloom.sessions.v1.ProjectNameTaken"
+    component: "ctxloom.projects.v1.ProjectNameState"
+    emits: ["ctxloom.projects.v1.ProjectNameClaimed"]
+    refuses: "ctxloom.projects.v1.ProjectNameTaken"
   };
 
   string harp = 1;
@@ -202,135 +194,20 @@ message ClaimProjectName {
 }
 
 message ProjectNameClaimed {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.ProjectNameState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.projects.v1.ProjectNameState"};
 
   string harp = 1;
   string project_id = 2;
 }
 
-// region session removal (O2, step 10b U9)
-
-// What a removal is judged on, found by the daemon before it sends the
-// command (S41: decide reads no lock, clock or disk): the lock's verdict,
-// the session's kept flag, its transcript retention, its worktrees'
-// classification.
-message RemovalEvidence {
-  string harp = 1;
-  // The lock proves the owner ended (it is there and free).
-  bool ended = 2;
-  // When it does not: why (held, or no lock), as the refusal says it.
-  string not_ended = 3;
-  bool kept = 4;
-  // Within the transcript retention: how (when it ended, or that nothing
-  // records it); empty once past it.
-  string retained = 5;
-  // Its worktrees a removal would spare (work in them) and skip (their
-  // owner not proven ended).
-  uint64 spared = 6;
-  uint64 skipped = 7;
-  // Field 8 was `blocking_lock`, the lock a Windows rename was refused for
-  // (gone with the run's lock files).
-  reserved 8;
-  reserved "blocking_lock";
-}
-
-// Remove one session (`session remove --session <harp> --yes`), a T28 sequence the
-// daemon runs on the event: its worktrees (reclaim), then its directory,
-// lock inside, renamed into the checkout's `state/trash/<request id>/`,
-// then its streams purged, then the slot removed. The steps are listed in
-// the event, and a retry resumes at the first not done. Its command id is
-// the request id, which this stream keeps when the session's own is purged.
-message RemoveSession {
-  option (io.angzarr.v1.command) = {
-    component: "ctxloom.sessions.v1.ProjectState"
-    emits: ["ctxloom.sessions.v1.SessionRemovalIntended"]
-    refuses: "ctxloom.sessions.v1.SessionLive"
-    refuses: "ctxloom.sessions.v1.SessionKept"
-    refuses: "ctxloom.sessions.v1.WithinRetention"
-    refuses: "ctxloom.sessions.v1.KeepsSession"
-    refuses: "ctxloom.sessions.v1.SessionLockHeld"
-  };
-
-  string project = 1;
-  string harp = 2;
-  bool even_if_live = 3;
-  RemovalEvidence evidence = 4;
-}
-
-message SessionRemovalIntended {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.ProjectState"};
-  string request_id = 1;
-  string harp = 2;
-  // `worktrees`, `trash`, `purge`, `purge_trash`, in order.
-  repeated string steps = 3;
-}
-
-// The daemon's word that a step is done (keyed `{request_id}:{step}`).
-message RecordRemovalStepDone {
-  option (io.angzarr.v1.fact) = {
-    component: "ctxloom.sessions.v1.ProjectState"
-    emits: ["ctxloom.sessions.v1.RemovalStepDone"]
-  };
-  string request_id = 1;
-  uint32 step = 2;
-}
-
-message RemovalStepDone {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.ProjectState"};
-  string request_id = 1;
-  uint32 step = 2;
-}
-
-// endregion session removal
-
 // region refusals
 
-// A removal of a session whose lock does not prove its owner ended (held,
-// or no lock), without `even_if_live`. Maps back to
-// `sessions-application-refused-not-dead`'s words.
-message SessionLive {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+// A project named with a harp that is no harp.
+message ProjectHarpInvalid {
+  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
 
   string harp = 1;
   string reason = 2;
-}
-
-// A removal of a session marked keep (`sessions-application-refused-kept`).
-message SessionKept {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
-
-  string harp = 1;
-}
-
-// A removal within the transcript retention
-// (`sessions-application-refused-retained`).
-message WithinRetention {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
-
-  string harp = 1;
-  string detail = 2;
-}
-
-// A removal a spared or skipped worktree keeps the session from
-// (`isolation-application-keeps-session`): removed whole or not at all.
-message KeepsSession {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
-
-  string harp = 1;
-  uint64 spared = 2;
-  uint64 skipped = 3;
-}
-
-// A removal, `--even-if-live` or not, of a session whose lock is held
-// where a held lock keeps its directory from being moved (D18, Windows):
-// refused before anything is touched, naming the lock; end the session
-// first (`sessions-session-lock-held`).
-message SessionLockHeld {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
-
-  string harp = 1;
-  // The lock's path, as the daemon found it held.
-  string lock = 2;
 }
 
 // A claim on a project harp another project holds.

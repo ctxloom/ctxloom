@@ -26,11 +26,10 @@ use angzarr_embedded_host::stores::Stores;
 use angzarr_embedded_host::App;
 use embedded_edge::EmbeddedEdge;
 use library_tree::LibraryAggregate;
+use projects::{ProjectAggregate, ProjectNameAggregate};
 use runs::RunAggregate;
 use scheduler::SchedulerAggregate;
-use sessions::{
-    session_upcaster, NameClaimAggregate, ProjectAggregate, ProjectNameAggregate, SessionAggregate,
-};
+use sessions::{session_upcaster, NameClaimAggregate, SessionAggregate};
 use std::num::NonZeroU32;
 use trust::TrustAggregate;
 

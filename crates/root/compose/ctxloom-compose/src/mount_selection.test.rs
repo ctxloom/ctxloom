@@ -38,7 +38,7 @@ fn the_private_state_list_reaches_the_mount_table_from_compose() {
     let mut tree = project(FakeTree::new(), "/w/p");
     for pattern in PRIVATE_STATE_PATTERNS {
         tree = match pattern.strip_prefix('/') {
-            Some("project-id") => tree.file("/w/p/.ctxloom/project-id", "calm-otter"),
+            Some("project-id") => tree.file("/w/p/.ctxloom/project", "calm-otter"),
             Some(name) => tree.dir(&format!("/w/p/.ctxloom/{name}")),
             None => tree.file("/w/p/.ctxloom/x.lock", ""),
         };

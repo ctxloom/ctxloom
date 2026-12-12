@@ -439,19 +439,19 @@ pub(crate) fn session_entries(user_home: &Path, project: &Path) -> Vec<PathBuf> 
 /// Whether no session directory was made for `project`: its marker is not
 /// written, or its sessions directory is absent.
 pub(crate) fn no_sessions(user_home: &Path, project: &Path) -> bool {
-    !exists(project.join(".ctxloom/project-id")) || !exists(sessions_dir(user_home, project))
+    !exists(project.join(".ctxloom/project")) || !exists(sessions_dir(user_home, project))
 }
 
 /// The id in `project`'s marker, none while the marker is not written.
 pub(crate) fn try_project_id(project: &Path) -> Option<String> {
-    read(project.join(".ctxloom/project-id"))
+    read(project.join(".ctxloom/project"))
         .ok()
         .map(|id| id.trim().to_string())
 }
 
-/// The id in `project`'s marker (`.ctxloom/project-id`).
+/// The id in `project`'s marker (`.ctxloom/project`).
 pub(crate) fn project_id(project: &Path) -> String {
-    let marker = project.join(".ctxloom/project-id");
+    let marker = project.join(".ctxloom/project");
     read(&marker)
         .unwrap_or_else(|e| panic!("{}: {e}", marker.display()))
         .trim()

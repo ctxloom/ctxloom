@@ -280,3 +280,106 @@ async fn replace_installs_the_named_key_over_the_one_held() {
         OTHER
     );
 }
+
+fn names() -> local_tls::CertNames {
+    local_tls::CertNames::dialing(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST))
+}
+
+fn at(seconds: u64) -> std::time::SystemTime {
+    std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_800_000_000 + seconds)
+}
+
+fn kept_in(dir: &Path, now: std::time::SystemTime) -> super::KeptIdentity {
+    super::load_or_mint_identity(fixtures::fs().as_ref(), dir, &names(), now).unwrap()
+}
+
+/// The first start mints an identity and keeps it, saying nothing was wrong.
+#[test]
+fn first_start_mints_and_keeps_an_identity_without_a_diagnostic() {
+    let home = fixtures::root();
+    let kept = kept_in(home.root(), at(0));
+    assert_eq!(kept.reminted, None);
+    assert!(super::identity_path(home.root()).exists());
+}
+
+/// Two starts on one data directory publish the same certificate and key.
+#[test]
+fn two_starts_on_one_data_directory_publish_the_same_certificate() {
+    let home = fixtures::root();
+    let first = kept_in(home.root(), at(0));
+    let second = kept_in(home.root(), at(60));
+    assert_eq!(first.identity.public(), second.identity.public());
+    assert_eq!(first.identity.key_pem(), second.identity.key_pem());
+    assert_eq!(second.reminted, None);
+}
+
+/// A kept key file is private to the daemon's user.
+#[test]
+fn the_kept_identity_file_is_private_to_its_owner() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = fixtures::root();
+    kept_in(home.root(), at(0));
+    let mode = std::fs::metadata(super::identity_path(home.root()))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o077, 0, "{mode:o}");
+}
+
+/// A corrupt file is replaced by a fresh identity, and the diagnostic says why.
+#[test]
+fn a_corrupt_identity_file_is_reminted_with_a_diagnostic() {
+    let home = fixtures::root();
+    let first = kept_in(home.root(), at(0));
+    put(&super::identity_path(home.root()), "not an identity\n");
+    let second = kept_in(home.root(), at(60));
+    assert_ne!(first.identity.public(), second.identity.public());
+    assert!(second.reminted.is_some());
+    let third = kept_in(home.root(), at(120));
+    assert_eq!(second.identity.public(), third.identity.public());
+    assert_eq!(third.reminted, None);
+}
+
+/// A file cut short (the key lost) is re-minted, not served half-read.
+#[test]
+fn a_partial_identity_file_is_reminted_with_a_diagnostic() {
+    let home = fixtures::root();
+    let first = kept_in(home.root(), at(0));
+    let path = super::identity_path(home.root());
+    let whole = read(&path);
+    let cut: String = whole.lines().take(2).collect::<Vec<_>>().join("\n");
+    put(&path, &cut);
+    let second = kept_in(home.root(), at(60));
+    assert_ne!(first.identity.public(), second.identity.public());
+    assert!(second.reminted.is_some());
+}
+
+/// An empty file is the same as a corrupt one.
+#[test]
+fn an_empty_identity_file_is_reminted_with_a_diagnostic() {
+    let home = fixtures::root();
+    put(&super::identity_path(home.root()), "");
+    assert!(kept_in(home.root(), at(0)).reminted.is_some());
+}
+
+/// An identity past half its lifetime is renewed, so a long-lived data
+/// directory never serves an expired certificate.
+#[test]
+fn an_identity_past_half_its_lifetime_is_renewed_with_a_diagnostic() {
+    let home = fixtures::root();
+    let first = kept_in(home.root(), at(0));
+    let half = run_ports::DAEMON_CERT_LIFETIME_SECONDS as u64 / 2;
+    let before = kept_in(home.root(), at(half - 1));
+    assert_eq!(first.identity.public(), before.identity.public());
+    let after = kept_in(home.root(), at(half));
+    assert_ne!(first.identity.public(), after.identity.public());
+    assert!(after.reminted.is_some());
+}
+
+/// An identity minted in the future (the clock went back) is re-minted.
+#[test]
+fn an_identity_from_the_future_is_reminted() {
+    let home = fixtures::root();
+    kept_in(home.root(), at(1000));
+    assert!(kept_in(home.root(), at(0)).reminted.is_some());
+}

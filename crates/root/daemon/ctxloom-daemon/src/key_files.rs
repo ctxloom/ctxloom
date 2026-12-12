@@ -10,13 +10,18 @@
 //! any new file the daemon's user can create, or the key of any file the
 //! daemon's user can read (64 hex digits only) installed as a project's.
 //! That reach is the user's own, and the bearer is the user's.
+//!
+//! It also keeps the daemon's own TLS identity in the data directory
+//! ([`load_or_mint_identity`]), so a client that outlives the daemon pins
+//! the same certificate after a restart.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use daemon_api::{Answer, ApiError, Keys};
 use daemon_proto::v1;
-use file_system::Fs;
+use file_system::{Fs, Perms};
 use run_ports::{ProjectEvidence, ProjectFacts, ProjectSecrets, SealingError};
 
 /// The key RPCs where the daemon stands.
@@ -122,6 +127,122 @@ impl Keys for KeyFiles {
             })
         })
     }
+}
+
+/// The daemon's TLS identity as kept in its data directory, and why it was
+/// not the kept one when it was minted anew.
+pub(crate) struct KeptIdentity {
+    pub(crate) identity: local_record::TlsIdentity,
+    /// Set when a file was there but unusable (corrupt, partial, expired or
+    /// from the future) and a fresh identity replaced it; the daemon says it.
+    pub(crate) reminted: Option<String>,
+}
+
+const IDENTITY_FILE: &str = "tls-identity";
+const IDENTITY_HEADER: &str = "ctxloom-daemon-identity 1";
+
+/// Where the identity is kept: under the daemon's directory in the ctxloom
+/// home.
+pub(crate) fn identity_path(home: &Path) -> PathBuf {
+    home.join(run_ports::DAEMON_DIR).join(IDENTITY_FILE)
+}
+
+/// An identity is renewed once half its lifetime has passed, so a certificate
+/// a client pins never lapses while that client is attached.
+fn renew_after() -> Duration {
+    Duration::from_secs(run_ports::DAEMON_CERT_LIFETIME_SECONDS as u64 / 2)
+}
+
+/// The identity kept in `home`, or a freshly minted one when none is kept or
+/// the kept one is unusable. The minted identity is written whole in one
+/// atomic replace, so a crash leaves the old file or the new, never a mix;
+/// a file cut short by anything else is found by [`parse_identity`] and
+/// re-minted.
+pub(crate) fn load_or_mint_identity(
+    fs: &dyn Fs,
+    home: &Path,
+    names: &local_tls::CertNames,
+    now: SystemTime,
+) -> Result<KeptIdentity, String> {
+    let path = identity_path(home);
+    let reminted = match fs.read_to_string(&path) {
+        Ok(text) => match parse_identity(&text, now) {
+            Ok(identity) => {
+                return Ok(KeptIdentity {
+                    identity,
+                    reminted: None,
+                })
+            }
+            Err(why) => Some(format!("{}: {why}; minted a new identity", path.display())),
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => Some(format!(
+            "{}: unreadable ({e}); minted a new identity",
+            path.display()
+        )),
+    };
+    let identity = local_tls::mint(
+        names,
+        now,
+        Duration::from_secs(run_ports::DAEMON_CERT_LIFETIME_SECONDS as u64),
+    )
+    .map_err(|e| coded_diagnostic::Diagnostic::code(&e).to_string())?;
+    keep_identity(fs, &path, &identity, now)?;
+    Ok(KeptIdentity { identity, reminted })
+}
+
+fn keep_identity(
+    fs: &dyn Fs,
+    path: &Path,
+    identity: &local_record::TlsIdentity,
+    now: SystemTime,
+) -> Result<(), String> {
+    let minted = now
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs());
+    let text = format!(
+        "{IDENTITY_HEADER}\n{minted}\n{}\n{}",
+        identity.public().to_base64(),
+        identity.key_pem()
+    );
+    let failed = |e: std::io::Error| format!("{}: not kept ({e})", path.display());
+    if let Some(dir) = path.parent() {
+        fs.create_dir_all(dir, os::Mode::from_bits(0o700))
+            .map_err(failed)?;
+    }
+    fs.write_atomic(
+        path,
+        text.as_bytes(),
+        Perms::Exact(os::Mode::from_bits(0o600)),
+    )
+    .map_err(failed)
+}
+
+/// The kept identity in `text`, or what is wrong with it.
+fn parse_identity(text: &str, now: SystemTime) -> Result<local_record::TlsIdentity, String> {
+    let mut lines = text.splitn(4, '\n');
+    if lines.next() != Some(IDENTITY_HEADER) {
+        return Err("not an identity file".to_string());
+    }
+    let minted: u64 = lines
+        .next()
+        .and_then(|line| line.parse().ok())
+        .ok_or("no mint time")?;
+    let cert = lines
+        .next()
+        .and_then(|line| local_record::PublicCert::from_base64(line).ok())
+        .ok_or("no certificate")?;
+    let key = lines
+        .next()
+        .filter(|key| key.starts_with("-----BEGIN") && key.contains("-----END"))
+        .ok_or("no private key")?;
+    let age = now
+        .duration_since(UNIX_EPOCH + Duration::from_secs(minted))
+        .map_err(|_| "minted in the future")?;
+    if age >= renew_after() {
+        return Err(format!("minted {}s ago, due for renewal", age.as_secs()));
+    }
+    Ok(local_record::TlsIdentity::new(cert, key))
 }
 
 #[cfg(test)]

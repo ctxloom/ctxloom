@@ -102,16 +102,8 @@ pub fn serve(
         env.non_empty(name)
             .map(|value| value.to_string_lossy().into_owned())
     };
-    // Only a server constructed with the poster (a terminal session's) has
-    // one; a hosted child's deliveries are the daemon's. claude's terminal is
-    // fed by its run client alone, so only the engines a runner has not taken
-    // over are asked.
-    let poster = run_ports::wake_of(&[&engine_opencode::TerminalWake], &exported)
-        // A run whose client is fed by the daemon posts its own turns: this
-        // server posts none beside it. Only claude's client sets this variable
-        // today; opencode's run client will, when it lands.
-        .filter(|_| wakes && env.non_empty(run_ports::RUN_CLIENT_VARIABLE).is_none());
-    let server = match poster {
+    let run_client = env.non_empty(run_ports::RUN_CLIENT_VARIABLE).is_some();
+    let server = match terminal_poster(wakes, &exported, run_client) {
         Some(post) => server.waking(mcp_server::wake::Wakes {
             post,
             mint: Box::new(nonce),
@@ -121,6 +113,30 @@ pub fn serve(
     };
     mcp_server::serve(server, out).map_err(|e| Failure::new(e, Exit::FAILED))?;
     Ok(Exit::OK)
+}
+
+/// The terminal wake's poster of this server, if it has one: only a server
+/// constructed with it (a terminal session's, `wakes`) has one, a hosted
+/// child's deliveries being the daemon's, and only where its engine exported
+/// a way to wake it.
+///
+/// A run whose client is fed by the daemon (`run_client`: only claude's sets
+/// the variable today, opencode's will when it lands) posts its own turns:
+/// this server posts none beside it, or each message would start two. A
+/// claude terminal with no run client, which claude exports its socket to all
+/// the same, is woken here: nothing else would.
+fn terminal_poster(
+    wakes: bool,
+    exported: &dyn Fn(&str) -> Option<String>,
+    run_client: bool,
+) -> Option<Arc<dyn daemon_api_client::AgentFeed>> {
+    if !wakes || run_client {
+        return None;
+    }
+    run_ports::wake_of(
+        &[&engine_claude::TerminalWake, &engine_opencode::TerminalWake],
+        exported,
+    )
 }
 
 /// The delegation limit the session's grant names, as the daemon told it in

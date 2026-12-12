@@ -1579,12 +1579,12 @@ fn owed(tree: &str, loaded: &runs::Loadout, now: &[(&str, &str)]) -> CommandBook
             profiles: Vec::new(),
         }),
     });
-    let key = sessions::owed_content_key(
-        &Uuid::from_bytes([FIRST; 16]).to_string(),
-        tree,
-        &now.iter()
-            .map(|(path, id)| session_file(path, id))
-            .collect::<Vec<_>>(),
+    // Each telling is a fact of its own, as each announcement's is (the kernel keys a policy's fact
+    // by the event it answers).
+    static TOLD: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let key = format!(
+        "owed-test:{}",
+        TOLD.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     );
     fact(FIRST, payload, &key)
 }

@@ -542,15 +542,6 @@ pub fn files_text(files: &[LoadedFile]) -> String {
     named.join(",")
 }
 
-/// The external id of the change of `files` of `tree` owed to `session`:
-/// `owed-ids:<session>:<tree>:<H(files)>`, H the UUIDv5 of their text, so a
-/// change told again (a replay, a resend) is a DUPLICATE and an id that
-/// differs is another change.
-pub fn owed_content_key(session: &str, tree: &str, files: &[LoadedFile]) -> String {
-    let hashed = uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_URL, files_text(files).as_bytes());
-    format!("owed-ids:{session}:{tree}:{hashed}")
-}
-
 /// The external id of the redelivery of `files` at the ids they hold to
 /// `session`, the `deliveries`th it has had: `reinject:<session>:<n>:<H(files)>`.
 /// A batch handed again while the count has not moved (a second hook that read

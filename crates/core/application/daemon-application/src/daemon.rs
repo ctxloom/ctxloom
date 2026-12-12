@@ -10,7 +10,7 @@ use angzarr_embedded::{Catalog, CatchUp, Failure, Payload, Processed, ReadStore,
 use daemon_board::{run_text, Boards};
 use pending_launches::{PendingLaunch, PendingLaunches, StartedRun};
 use pending_messages::PendingMessages;
-use run_ports::{ChildControl, Edge, HeldLock, RunnerLauncher};
+use run_ports::{ChildControl, Edge, RunnerLauncher};
 
 use crate::lease::root_of;
 use crate::unlaunched::Unlaunched;
@@ -78,8 +78,6 @@ pub(crate) struct Hosted {
     pub(crate) at: RunAt,
     who: Identity,
     pub(crate) control: Box<dyn ChildControl>,
-    /// Its session's lock, held for its life (U6): its session reads live.
-    _session_lock: Option<HeldLock>,
     /// The checkout it works in, let go WIP-safe once it exits (s4-Q11).
     checkout: Option<Placed>,
     /// The ids its engine took and only HELD behind a turn in flight: not
@@ -184,12 +182,10 @@ struct Ready {
     engine: HostedEngine,
     child: Planned,
     handed: ChildInputs,
-    session_lock: HeldLock,
 }
 
 /// What a hosted child holds for its life.
 struct Locks {
-    session: Option<HeldLock>,
     checkout: Option<Placed>,
 }
 
@@ -1818,7 +1814,6 @@ impl<E: Edge + 'static> Daemon<E> {
         let run = at.run();
         let Some(hosted_engine) = self.engine(engine) else {
             (self.say)(&format!("{harp}: no child engine for {engine}"));
-            self.leave_lock(project_id, harp);
             let _ = facts
                 .incarnation_ended(&at.session, at.incarnation, "launch-failed")
                 .await;
@@ -1829,7 +1824,7 @@ impl<E: Edge + 'static> Daemon<E> {
             Err(error) => {
                 let code = coded_diagnostic::Diagnostic::code(&error).to_string();
                 (self.say)(&format!("{harp}: its launch inputs do not open: {code}"));
-                self.launch_refused(project_id, harp, &at, &code).await;
+                self.launch_refused(project_id, &at, &code).await;
                 return Taken::Done;
             }
         };
@@ -1845,19 +1840,8 @@ impl<E: Edge + 'static> Daemon<E> {
             Ok(child) => child,
             Err(code) => {
                 (self.say)(&format!("{harp}: not planned: {code}"));
-                self.launch_refused(project_id, harp, &at, &code).await;
+                self.launch_refused(project_id, &at, &code).await;
                 return Taken::Done;
-            }
-        };
-        // Its session's lock, held for its life (U6): one another holds is
-        // a session running elsewhere, tried again later.
-        let session_lock = match self.homes.hold_session(project_id, harp) {
-            Ok(held) => held,
-            Err(why) => {
-                if self.complained.insert(format!("session-lock:{run}")) {
-                    (self.say)(&format!("{harp}: its session's lock: {why}"));
-                }
-                return Taken::Again;
             }
         };
         // What its plan decided, recorded on its enqueue (owner ruling
@@ -1869,27 +1853,13 @@ impl<E: Edge + 'static> Daemon<E> {
             Err(error) => {
                 let code = coded_diagnostic::Diagnostic::code(&error).to_string();
                 (self.say)(&format!("{harp}: its launch cannot be recorded: {code}"));
-                drop(session_lock);
-                self.launch_refused(project_id, harp, &at, &code).await;
+                self.launch_refused(project_id, &at, &code).await;
                 return Taken::Done;
             }
         };
         // Who its turns' ends are told to, and the incarnation the session has
         // open, as its fold holds them.
-        let (owner, open_incarnation) = {
-            let projected = self.board.projector();
-            let board = projected.board();
-            let session = board.session(&at.session);
-            (
-                session
-                    .and_then(|session| session.owner.clone())
-                    .map(|owner| runs::Requester {
-                        project_id: owner.project_id,
-                        session: owner.session,
-                    }),
-                session.and_then(|session| session.open_incarnation),
-            )
-        };
+        let (owner, open_incarnation) = self.owner_and_open(&at.session);
         let enqueued = Enqueuer::new(Arc::clone(&self.edge))
             .enqueue(EnqueueRequest {
                 session: at.session.clone(),
@@ -1922,15 +1892,13 @@ impl<E: Edge + 'static> Daemon<E> {
                 (self.say)(&format!(
                     "{harp}: its run was opened by another: left to it"
                 ));
-                drop(session_lock);
                 return Taken::Done;
             }
             // Judged as any child is (rulings 53, 73e): refused for good.
             Err(EnqueueError::Refused(rejection)) => {
                 let code = coded_diagnostic::Diagnostic::code(&rejection).to_string();
                 (self.say)(&format!("{harp}: refused: {code}"));
-                drop(session_lock);
-                self.launch_refused(project_id, harp, &at, &code).await;
+                self.launch_refused(project_id, &at, &code).await;
                 return Taken::Done;
             }
             Err(EnqueueError::Failed(error)) => {
@@ -1942,7 +1910,6 @@ impl<E: Edge + 'static> Daemon<E> {
             engine: hosted_engine,
             child,
             handed,
-            session_lock,
         };
         self.started(project_id, at, start, ready).await
     }
@@ -2015,7 +1982,6 @@ impl<E: Edge + 'static> Daemon<E> {
             engine: hosted_engine,
             child: planned,
             handed,
-            session_lock,
         } = ready;
         let (Ok(run_root), Ok(session_root)) = (root_of(&run), root_of(&at.session)) else {
             (self.say)(&format!(
@@ -2101,16 +2067,7 @@ impl<E: Edge + 'static> Daemon<E> {
             (self.say)(&format!("{harp}: its start not recorded: {error:?}"));
         }
         (self.say)(&format!("{harp}: started, pid {pid}"));
-        self.host(
-            child,
-            transcripts,
-            at,
-            who,
-            Locks {
-                session: Some(session_lock),
-                checkout,
-            },
-        );
+        self.host(child, transcripts, at, who, Locks { checkout });
         Taken::Done
     }
 
@@ -2198,7 +2155,6 @@ impl<E: Edge + 'static> Daemon<E> {
                 at,
                 who,
                 control,
-                _session_lock: locks.session,
                 checkout: locks.checkout,
                 held: BTreeMap::new(),
                 runner,
@@ -2341,12 +2297,28 @@ impl<E: Edge + 'static> Daemon<E> {
         }
     }
 
+    /// Who `session`'s turns' ends are told to, and the incarnation it has
+    /// open, as the board's fold holds them.
+    fn owner_and_open(&self, session: &str) -> (Option<runs::Requester>, Option<u32>) {
+        let projected = self.board.projector();
+        let board = projected.board();
+        let session = board.session(session);
+        (
+            session
+                .and_then(|session| session.owner.clone())
+                .map(|owner| runs::Requester {
+                    project_id: owner.project_id,
+                    session: owner.session,
+                }),
+            session.and_then(|session| session.open_incarnation),
+        )
+    }
+
     /// A child that could not be started (`code`, a refusal's or a plan's):
     /// its incarnation ended, and, for its launch (its first incarnation),
     /// its owner told the launch failed (K2's compensation), so nothing is
     /// left owed and the owner holds it no longer.
-    async fn launch_refused(&mut self, project_id: &str, harp: &str, at: &RunAt, code: &str) {
-        self.leave_lock(project_id, harp);
+    async fn launch_refused(&mut self, project_id: &str, at: &RunAt, code: &str) {
         let facts = Facts::new(Arc::clone(&self.edge));
         let _ = facts
             .incarnation_ended(&at.session, at.incarnation, "launch-failed")

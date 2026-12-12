@@ -3,7 +3,7 @@
 //! started with, what its observations record, how its turns are fed, and
 //! how it ends.
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
 use agent_feed_port::MessageDelivery as ChildDelivery;
@@ -485,22 +485,9 @@ impl Inputs {
 /// A file of a project's session directories: its project, harp and path.
 type HomeKey = (String, String, String);
 
-/// The session locks held, by `<project>/<harp>`, shared by every clone.
-type SessionsHeld = Arc<Mutex<BTreeSet<String>>>;
-
-/// Every project's session directories, in memory, shared by every clone,
-/// and the session locks held there.
+/// Every project's session directories, in memory, shared by every clone.
 #[derive(Clone, Default)]
-struct Homes(Arc<Mutex<BTreeMap<HomeKey, Vec<u8>>>>, SessionsHeld);
-
-/// A session lock [`Homes`] holds: let go when dropped.
-struct HeldSession(SessionsHeld, String);
-
-impl Drop for HeldSession {
-    fn drop(&mut self) {
-        self.0.lock().unwrap().remove(&self.1);
-    }
-}
+struct Homes(Arc<Mutex<BTreeMap<HomeKey, Vec<u8>>>>);
 
 impl Homes {
     fn key(project_dir: &str, harp: &str, rel: &str) -> HomeKey {
@@ -589,21 +576,6 @@ impl run_ports::SessionRecords for ProjectHomes {
 impl ChildHomes for Homes {
     fn records(&self, project_id: &str) -> Box<dyn run_ports::SessionRecords> {
         Box::new(ProjectHomes(self.clone(), project_id.to_string()))
-    }
-
-    fn hold_session(&self, project_id: &str, harp: &str) -> Result<run_ports::HeldLock, String> {
-        let key = format!("{project_id}/{harp}");
-        if !self.1.lock().unwrap().insert(key.clone()) {
-            return Err(format!("{key} is held"));
-        }
-        Ok(run_ports::HeldLock::new(
-            format!("/home/u/.ctxloom/projects/{project_id}/locks/{harp}.lock"),
-            HeldSession(Arc::clone(&self.1), key),
-        ))
-    }
-
-    fn leave_session_lock(&self, _: &str, _: &str) -> Result<(), String> {
-        Ok(())
     }
 }
 
@@ -2457,39 +2429,6 @@ async fn test_a_child_no_daemon_holds_is_lost_at_the_next_start() {
         .await
         .iter()
         .any(|event| matches!(event, RunEvent::RunEnded(_))));
-}
-
-/// U6: its session's lock is let go once it exits; one another holds keeps
-/// it from starting at all (nothing enqueued), tried again later.
-#[tokio::test]
-async fn a_childs_session_lock_is_let_go_at_its_exit_and_one_held_elsewhere_starts_nothing() {
-    let mut world = World::hosting().await;
-    world.say(ChildObservation::Exited {
-        exit: Exit {
-            code: Some(0),
-            signal: None,
-        },
-        detail: String::new(),
-    });
-    world.tick().await;
-    assert!(world.homes.1.lock().unwrap().is_empty(), "let go");
-
-    let mut world = World::new(Box::new(Plans));
-    world.name_project().await;
-    world
-        .homes
-        .1
-        .lock()
-        .unwrap()
-        .insert("calm-otter/kid".to_string());
-    world.mint(OWNER, "boss", None).await;
-    world.mint(CHILD, "kid", Some(OWNER)).await;
-    world.tick().await;
-    assert_eq!(world.daemon.hosting(), 0, "not started");
-    assert!(world.run_events().await.is_empty(), "nothing enqueued");
-    world.homes.1.lock().unwrap().clear();
-    world.tick().await;
-    assert_eq!(world.daemon.hosting(), 1, "started once it could be had");
 }
 
 /// The checkout a `worktree` child's workspaces make.

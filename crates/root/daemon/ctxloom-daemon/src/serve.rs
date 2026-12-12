@@ -1046,6 +1046,11 @@ async fn broker_link(
 /// composed, the discovery file published): the listener, the launcher and
 /// its own advertisement. On a failure what it started is let go (the
 /// listener stopped) before it answers, so its caller can close the store.
+/// The run record the liveness readers ask: the board the daemon folds.
+fn liveness_record(kept: &Projectors) -> Arc<daemon_board::Boards> {
+    Arc::new(kept.board.clone().unwrap_or_default())
+}
+
 async fn start(
     fs: &Arc<dyn Fs>,
     (home, temp): (&Path, &Path),
@@ -1077,9 +1082,8 @@ async fn start(
     // Which frontends are alive: their renewals reach it over the API and
     // the loop ends the run of one that went silent. It is the loop's own
     // state, kept in memory and never recorded.
-    let liveness = Arc::new(daemon_application::Liveness::new(Arc::new(
-        ProcessClock::new(files),
-    )));
+    let clock = Arc::new(ProcessClock::new(files));
+    let liveness = Arc::new(daemon_application::Liveness::new(clock));
     let api = daemon_api::Api::new(daemon_api::Parts {
         edge: Arc::clone(&edge),
         index: kept.index.clone().unwrap_or_default(),
@@ -1087,11 +1091,7 @@ async fn start(
         board: kept.board.clone().unwrap_or_default(),
         commits: core.store_handle(),
         hosting: Arc::clone(shared) as Arc<dyn daemon_api::Hosting>,
-        states: Arc::new(Locks::new(
-            fs,
-            home,
-            Arc::new(kept.board.clone().unwrap_or_default()),
-        )),
+        states: Arc::new(Locks::new(fs, home, liveness_record(kept))),
         harps: Arc::new(FreshHarps),
         about: about(&stamp, seconds_now(), pace),
         broker: broker_link(fs, home, files).await,
@@ -1108,20 +1108,13 @@ async fn start(
     .logging(Arc::new(DaemonSays(Arc::clone(say))))
     .running_containers(super::container_work::workers(home, temp, env))
     // `session worktrees`, in every build (a listing removes nothing).
-    .scratching(Arc::new(ProjectScratches::at(
-        fs,
-        home,
-        temp,
-        Arc::new(kept.board.clone().unwrap_or_default()),
-    )));
+    .scratching(ProjectScratches::at(
+        (fs, home, temp),
+        liveness_record(kept),
+    ));
     #[cfg(feature = "purge")]
     let api = api.destroying(
-        Arc::new(super::places::ProjectPlaces::at(
-            fs,
-            home,
-            temp,
-            Arc::new(kept.board.clone().unwrap_or_default()),
-        )),
+        super::places::ProjectPlaces::at((fs, home, temp), liveness_record(kept)),
         Arc::new(super::places::StorePurges(core.share())),
     );
     // Before anything is served, so no session of this daemon starts
@@ -1328,12 +1321,7 @@ async fn move_split_projects<E: run_ports::Edge + 'static>(
             root: row.root,
         })
         .collect();
-    let mover = match Mover::new(
-        Arc::clone(fs),
-        home,
-        Arc::clone(env),
-        Arc::new(kept.board.clone().unwrap_or_default()),
-    ) {
+    let mover = match Mover::new(Arc::clone(fs), home, Arc::clone(env), liveness_record(kept)) {
         Ok(mover) => mover,
         Err(refused) => return said(say, &format!("no project moved: {refused}")),
     };
@@ -3276,36 +3264,6 @@ impl ChildHomes for Homes {
             self.home.clone(),
             self.dirs.dir_of(project_id),
         ))
-    }
-
-    /// Its session's lock, `liveness`' (the platform's file lock), the
-    /// sessions directory made first.
-    fn hold_session(&self, project_id: &str, harp: &str) -> Result<run_ports::HeldLock, String> {
-        use session_ports::SessionLock;
-        let mut locks = liveness::LockFiles::new(
-            Arc::clone(&self.fs),
-            &self.home,
-            self.dirs.dir_of(project_id),
-        );
-        let path = locks.path(harp);
-        if let Some(dir) = path.parent() {
-            self.fs
-                .create_dir_all(dir, os::Mode::from_bits(0o755))
-                .map_err(|e| e.to_string())?;
-        }
-        let held = locks.hold(harp).map_err(|e| e.report().to_string())?;
-        Ok(run_ports::HeldLock::new(path.display().to_string(), held))
-    }
-
-    /// Its session's lock file made if missing, `liveness`': held by none.
-    fn leave_session_lock(&self, project_id: &str, harp: &str) -> Result<(), String> {
-        liveness::LockFiles::new(
-            Arc::clone(&self.fs),
-            &self.home,
-            self.dirs.dir_of(project_id),
-        )
-        .leave(harp)
-        .map_err(|e| e.to_string())
     }
 }
 

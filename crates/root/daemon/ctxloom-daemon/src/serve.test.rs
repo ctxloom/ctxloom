@@ -170,30 +170,6 @@ fn a_daemon_whose_discovery_file_is_gone_exits_and_makes_it_nothing_again() {
     assert!(!fixtures::exists(&discovery), "advertised again");
 }
 
-/// A hosted child's session lock is the platform's file lock under the project's locks directory,
-/// which is made: while held a second hold is refused and once dropped it is free again (U6).
-#[test]
-fn a_childs_session_lock_is_held_once_and_let_go_when_dropped() {
-    let root = fixtures::root();
-    let project = root.root().join("work");
-    fixtures::mkdirs(&project);
-    let homes = Homes::new(&fixtures::fs(), &project);
-    let held = homes.hold_session("p-1", "kid").unwrap();
-    assert_eq!(
-        held.path(),
-        project
-            .join("projects")
-            .join("p-1")
-            .join("locks")
-            .join("kid.lock")
-            .display()
-            .to_string()
-    );
-    assert!(homes.hold_session("p-1", "kid").is_err(), "held already");
-    drop(held);
-    assert!(homes.hold_session("p-1", "kid").is_ok(), "free again");
-}
-
 /// Each step of the kill switch is named by the type of the book applied: enqueued, minted,
 /// started, turn or hook, and none for any other or an empty book (U6).
 #[test]
@@ -2033,12 +2009,6 @@ fn a_moved_projects_session_paths_are_under_its_harp() {
         after.contains("/projects/crushing-unhappy-switch/locks/kid.lock"),
         "{after}"
     );
-    use daemon_application::ChildHomes as _;
-    super::Homes::new(&fs, &home)
-        .leave_session_lock("high-tight-gulf", "kid")
-        .unwrap();
-    let left = home.join("projects/crushing-unhappy-switch/locks/kid.lock");
-    assert!(fs.exists(&left).unwrap(), "the lock left is under the harp");
     assert!(!fs.exists(&home.join("projects/high-tight-gulf")).unwrap());
 }
 

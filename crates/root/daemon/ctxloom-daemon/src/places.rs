@@ -56,18 +56,16 @@ impl ProjectScratches {
     /// The scratch worktrees under `home`, git run with `temp` as its
     /// temporary root.
     pub(crate) fn at(
-        fs: &Arc<dyn Fs>,
-        home: &std::path::Path,
-        temp: &std::path::Path,
+        (fs, home, temp): (&Arc<dyn Fs>, &std::path::Path, &std::path::Path),
         board: Arc<dyn RunRecord>,
-    ) -> Self {
-        ProjectScratches {
+    ) -> Arc<Self> {
+        Arc::new(ProjectScratches {
             board,
             fs: Arc::clone(fs),
             home: home.to_path_buf(),
             temp: temp.to_path_buf(),
             dirs: Arc::new(super::project_dirs::RegistryDirs::new(Arc::clone(fs), home)),
-        }
+        })
     }
 
     /// The caller's environment `env` (S7), as a process at `dir` sees it.
@@ -122,18 +120,16 @@ pub(crate) struct ProjectPlaces {
 impl ProjectPlaces {
     /// The places under `home`, git run with `temp` as its temporary root.
     pub(crate) fn at(
-        fs: &Arc<dyn Fs>,
-        home: &std::path::Path,
-        temp: &std::path::Path,
+        (fs, home, temp): (&Arc<dyn Fs>, &std::path::Path, &std::path::Path),
         board: Arc<dyn RunRecord>,
-    ) -> Self {
-        ProjectPlaces {
+    ) -> Arc<Self> {
+        Arc::new(ProjectPlaces {
             board,
             fs: Arc::clone(fs),
             home: home.to_path_buf(),
             temp: temp.to_path_buf(),
             dirs: Arc::new(super::project_dirs::RegistryDirs::new(Arc::clone(fs), home)),
-        }
+        })
     }
 }
 

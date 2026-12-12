@@ -7,6 +7,8 @@ use session_ports::{Liveness, LockState};
 
 use super::{read, BoardLiveness};
 
+/// A run open reads as a held lock, an ended run as a free one, and a session the record lacks as
+/// unproven.
 #[test]
 fn an_open_run_reads_held_an_ended_one_free_and_an_unknown_session_unproven() {
     assert_eq!(read(Some(true)), LockState::Held);
@@ -14,6 +16,7 @@ fn an_open_run_reads_held_an_ended_one_free_and_an_unknown_session_unproven() {
     assert_eq!(read(None), LockState::Unproven);
 }
 
+/// An empty board proves nothing about any session.
 #[test]
 fn a_session_the_board_does_not_hold_is_unproven() {
     let mut liveness = BoardLiveness::new(Arc::new(daemon_board::Boards::default()), "calm-otter");

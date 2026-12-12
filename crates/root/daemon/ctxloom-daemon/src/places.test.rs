@@ -19,11 +19,13 @@ impl crate::board_liveness::RunRecord for Idle {
     }
 }
 
-fn places(root: &file_system::Rooted) -> ProjectPlaces {
+fn places(root: &file_system::Rooted) -> std::sync::Arc<ProjectPlaces> {
     ProjectPlaces::at(
-        &fixtures::fs(),
-        &root.root().join("home"),
-        &root.root().join("tmp"),
+        (
+            &fixtures::fs(),
+            &root.root().join("home"),
+            &root.root().join("tmp"),
+        ),
         std::sync::Arc::new(Idle),
     )
 }
@@ -71,11 +73,13 @@ fn now_is_the_clocks() {
     assert!(places(&root).now().seconds > 1_700_000_000);
 }
 
-fn scratches(root: &file_system::Rooted) -> ProjectScratches {
+fn scratches(root: &file_system::Rooted) -> std::sync::Arc<ProjectScratches> {
     ProjectScratches::at(
-        &fixtures::fs(),
-        &root.root().join("home"),
-        &root.root().join("tmp"),
+        (
+            &fixtures::fs(),
+            &root.root().join("home"),
+            &root.root().join("tmp"),
+        ),
         std::sync::Arc::new(Idle),
     )
 }

@@ -89,6 +89,14 @@ pub(crate) struct Hosted {
     /// done key of the buffered turn it was held in, which its runner's
     /// refusal undoes.
     pub(crate) held: BTreeMap<String, String>,
+    /// Its runner records what its engine takes, so the daemon's feed
+    /// records nothing for it; a child the daemon hosts itself is recorded
+    /// fed by the feed, before each send.
+    pub(crate) runner: bool,
+    /// What the feed recorded fed and its engine refused, as entries of the
+    /// messages left to send: the buffer no longer holds them, so the next
+    /// round sends them first.
+    pub(crate) owed: Vec<pending_messages::Unfed>,
 }
 
 /// A hosted child's checkout: where the launch placed it, what it wrote
@@ -1478,6 +1486,7 @@ impl<E: Edge + 'static> Daemon<E> {
         // keeps the order things were recorded in.
         let mut behind: BTreeSet<String> = BTreeSet::new();
         self.unhold_the_refused();
+        behind.extend(self.feed_owed().await);
         for (project_id, step) in self.plan() {
             // Draining, it starts no child and gives none a turn but the
             // drain's guidance: what is pending is the next daemon's to
@@ -2147,6 +2156,7 @@ impl<E: Edge + 'static> Daemon<E> {
         locks: Locks,
     ) {
         let run = at.run();
+        let runner = matches!(child, Spawned::Runner { .. });
         let control: Box<dyn ChildControl> = match child {
             Spawned::Engine(started) => {
                 let recording = crate::recorder::Recorder {
@@ -2172,6 +2182,8 @@ impl<E: Edge + 'static> Daemon<E> {
                 _session_lock: locks.session,
                 checkout: locks.checkout,
                 held: BTreeMap::new(),
+                runner,
+                owed: Vec::new(),
             },
         );
     }

@@ -5,11 +5,16 @@
 //! (`TurnQueued`, or `MessagesJoined` for a steer taken into the turn in
 //! flight); the feed puts its messages into the child's conversation; and
 //! `RecordTurnFed` records that it did (`TurnFed`), which drops the turn from
-//! the buffer the pending-messages model keeps of recorded, unfed turns. FEED,
-//! THEN RECORD FED: a crash between the two feeds the turn once more, usually
-//! to a new incarnation that never saw it (rule 6: at most once more after a
-//! crash between feed and record), and a turn nothing fed is never lost, for
-//! its entry stays in the buffer until a fed record drops it.
+//! the buffer the pending-messages model keeps of recorded, unfed turns.
+//! RECORD FED, THEN FEED, one message at a time (rule 6: record, then hand):
+//! a crash between the two loses that message to the child, never feeds it
+//! twice, so the child's LLM takes a message at most once. A send the child
+//! refuses leaves its record where it is, and the daemon keeps the message
+//! owed to send again ([`Daemon::feed_owed`]), for the buffer has dropped it.
+//! A message recorded fed and not taken by the engine (it refused it, or only
+//! held it and exited) is given back to the session's next run when its run
+//! ends, a fresh conversation to which it is a new delivery. A child under a runner is the exception: its runner records what its engine
+//! takes, before it tells the engine, so the daemon records none for it.
 //!
 //! - [`Daemon::feed`] takes a run's buffered entries in the order the run
 //!   recorded them. The entry exists only because its turn was recorded,
@@ -22,14 +27,13 @@
 //!   the turn was recorded by an earlier attempt and the buffer feeds it.
 //!
 //! An entry is fed message by message, the first with its turn's delivery and
-//! the rest as steers (a join is all steers). A send the child refuses hands
-//! its token back ([`Unsent`]): the messages fed so far are recorded fed, as
-//! a range of their own (`runs::turn_fed_key`), and the rest stays buffered
-//! for the next round. A conversation that already took an id answers
-//! [`Queued::Already`], which counts as fed. A message the engine only holds
-//! ([`Queued::Held`]) is not fed: it earns no fed record, and the engine's
-//! own turn start records it fed; an engine that exits holding it leaves it
-//! in the buffer, and the run's end gives it back to the next run.
+//! the rest as steers (a join is all steers). Each message has a fed record
+//! of its own (`runs::turn_fed_key`). A send the child refuses hands its token
+//! back ([`Unsent`]): that message is owed. A message
+//! the engine only holds ([`Queued::Held`]) is recorded like one it wrote, and
+//! is not sent again.
+
+use std::collections::BTreeSet;
 
 use agent_feed_port::{
     Cause, ChildMessage, Gate, MessageDelivery, Queued, Queueing, Recorded, Unsent,
@@ -66,56 +70,49 @@ impl Right {
     }
 }
 
-/// What `hosted`'s child did with an entry's messages.
-struct Handed {
-    /// How many of them, from the front, it took: written, or held.
-    taken: usize,
-    /// The ids it wrote: fed.
-    written: Vec<String>,
-}
-
-/// Hand `entry`'s messages to `hosted`'s child, from the front. The first has
-/// its turn's delivery unless the entry is a join or the rest of a turn (its
-/// first was fed already); the others are steers. A message the engine only
-/// held is taken but not fed: it is noted held, not sent again, and left
-/// unrecorded so an engine that exits with it gives it back.
-fn hand(hosted: &mut Hosted, entry: &Unfed, right: Right) -> Handed {
-    let mut written = Vec::new();
+/// Hand `entry`'s messages to `hosted`'s child, from the front, a runner's
+/// child that records them itself. The first has its turn's delivery unless
+/// the entry is a join or the rest of a turn (its first was fed already); the
+/// others are steers. A message the engine only held is taken but not fed: it
+/// is noted held and not sent again.
+fn hand_to_runner(hosted: &mut Hosted, entry: &Unfed, right: Right) -> usize {
     for (at, message) in entry.messages.iter().enumerate() {
         if hosted.held.contains_key(&message.message_id) {
             continue;
         }
-        let delivery = match (at, entry.steers) {
-            (0, false) => child_delivery(message.delivery),
-            _ => MessageDelivery::Steer,
-        };
         let Some(token) = right.token() else {
-            return Handed { taken: at, written };
+            return at;
         };
-        let queueing = Queueing {
-            cause: Cause::on(runs::RUN_DOMAIN, &hosted.at.run(), entry.turn),
-            turn: entry.into_turn,
-        };
-        let sent: Result<Queued, Unsent> = hosted.control.send(
-            token,
-            &queueing,
-            ChildMessage::new(message.message_id.clone(), message.text.clone()),
-            delivery,
-        );
+        let sent = send_one(hosted, entry, at, token);
         match sent {
-            Err(_) => return Handed { taken: at, written },
-            Ok(Queued::Held) => {
+            Err(_) => return at,
+            Ok(_) => {
                 hosted
                     .held
                     .insert(message.message_id.clone(), fed_key(&hosted.at, entry));
             }
-            Ok(_) => written.push(message.message_id.clone()),
         }
     }
-    Handed {
-        taken: entry.messages.len(),
-        written,
-    }
+    entry.messages.len()
+}
+
+/// Send the message `at` of `entry` to `hosted`'s child.
+fn send_one(hosted: &Hosted, entry: &Unfed, at: usize, token: Recorded) -> Result<Queued, Unsent> {
+    let message = &entry.messages[at];
+    let delivery = match (at, entry.steers) {
+        (0, false) => child_delivery(message.delivery),
+        _ => MessageDelivery::Steer,
+    };
+    let queueing = Queueing {
+        cause: Cause::on(runs::RUN_DOMAIN, &hosted.at.run(), entry.turn),
+        turn: entry.into_turn,
+    };
+    hosted.control.send(
+        token,
+        &queueing,
+        ChildMessage::new(message.message_id.clone(), message.text.clone()),
+        delivery,
+    )
 }
 
 /// The page, in `books`, that recorded the turn the delivery queued: its
@@ -143,6 +140,14 @@ impl<E: Edge + 'static> Daemon<E> {
     /// the prefix the child took). Done when every entry was fed; else again
     /// next round, from where it stopped.
     pub(crate) async fn feed(&mut self, at: &RunAt, entries: &[Unfed]) -> Taken {
+        // What the child refused is sent first: no entry overtakes it.
+        if self
+            .hosted
+            .get(&at.run())
+            .is_some_and(|hosted| !hosted.owed.is_empty())
+        {
+            return Taken::Again;
+        }
         for entry in entries {
             if !self.hand_entry(at, entry, Right::Buffered).await {
                 return Taken::Again;
@@ -205,16 +210,42 @@ impl<E: Edge + 'static> Daemon<E> {
         Taken::Done
     }
 
-    /// Hand one entry and record what the child took. Whether the whole of
-    /// it was fed and recorded.
+    /// Hand one entry to `at`'s child. Whether the whole of it was handed.
     async fn hand_entry(&mut self, at: &RunAt, entry: &Unfed, right: Right) -> bool {
         let run = at.run();
         let Some(hosted) = self.hosted.get_mut(&run) else {
             return false;
         };
-        let handed = hand(hosted, entry, right);
-        if !handed.written.is_empty() {
-            let ids = handed.written;
+        if hosted.runner {
+            if hand_to_runner(hosted, entry, right) < entry.messages.len() {
+                return false;
+            }
+        } else if !self.hand_recording(at, entry, right).await {
+            return false;
+        }
+        self.done.insert(fed_key(at, entry));
+        true
+    }
+
+    /// Hand the messages of `entry` to a child the daemon hosts, each
+    /// recorded fed BEFORE the child is sent it (rule 6: record, then hand).
+    /// A send the child refuses leaves its record where it is and owes that
+    /// message to a later round, for the buffer has dropped it; the messages
+    /// behind it are unrecorded, and wait in the buffer behind it. A record that fails is not owed: nothing was recorded,
+    /// and the buffer feeds it again.
+    async fn hand_recording(&mut self, at: &RunAt, entry: &Unfed, right: Right) -> bool {
+        let run = at.run();
+        for (index, message) in entry.messages.iter().enumerate() {
+            let Some(hosted) = self.hosted.get(&run) else {
+                return false;
+            };
+            if hosted.held.contains_key(&message.message_id) {
+                continue;
+            }
+            let Some(token) = right.token() else {
+                return false;
+            };
+            let ids = [message.message_id.clone()];
             let book = turn_fed_book(
                 &runs::run_root(&at.session, at.incarnation),
                 entry.turn,
@@ -230,11 +261,85 @@ impl<E: Edge + 'static> Daemon<E> {
                     return false;
                 }
             }
+            let Some(hosted) = self.hosted.get_mut(&run) else {
+                return false;
+            };
+            match send_one(hosted, entry, index, token) {
+                Err(_) => {
+                    let rest = Unfed {
+                        turn: entry.turn,
+                        messages: vec![entry.messages[index].clone()],
+                        steers: entry.steers || index > 0,
+                        into_turn: entry.into_turn,
+                    };
+                    hosted.owed.push(rest);
+                    return false;
+                }
+                Ok(Queued::Held) => {
+                    hosted
+                        .held
+                        .insert(message.message_id.clone(), fed_key(at, entry));
+                }
+                Ok(_) => {}
+            }
         }
-        if handed.taken < entry.messages.len() {
+        true
+    }
+
+    /// Send what a refused send left owed, each run's entries in the order
+    /// they were owed, and stop a run's at the first the child refuses again.
+    /// The runs still owing, so no later turn overtakes them.
+    pub(crate) async fn feed_owed(&mut self) -> BTreeSet<String> {
+        let mut owing = BTreeSet::new();
+        let runs: Vec<String> = self
+            .hosted
+            .iter()
+            .filter(|(_, hosted)| !hosted.owed.is_empty())
+            .map(|(run, _)| run.clone())
+            .collect();
+        for run in runs {
+            let Some(hosted) = self.hosted.get_mut(&run) else {
+                continue;
+            };
+            let at = hosted.at.clone();
+            for entry in std::mem::take(&mut hosted.owed) {
+                if !self.hand_sent(&at, &entry).await {
+                    owing.insert(run.clone());
+                }
+            }
+        }
+        owing
+    }
+
+    /// Hand an owed `entry`: its messages were recorded already, so each is
+    /// only sent. The rest of it is owed again at the first the child
+    /// refuses.
+    async fn hand_sent(&mut self, at: &RunAt, entry: &Unfed) -> bool {
+        let Some(hosted) = self.hosted.get_mut(&at.run()) else {
             return false;
+        };
+        for index in 0..entry.messages.len() {
+            let id = &entry.messages[index].message_id;
+            if hosted.held.contains_key(id) {
+                continue;
+            }
+            // Its turn and its messages' fed records were recorded: the proof.
+            match send_one(hosted, entry, index, Recorded::pending()) {
+                Err(_) => {
+                    hosted.owed.push(Unfed {
+                        turn: entry.turn,
+                        messages: vec![entry.messages[index].clone()],
+                        steers: entry.steers || index > 0,
+                        into_turn: entry.into_turn,
+                    });
+                    return false;
+                }
+                Ok(Queued::Held) => {
+                    hosted.held.insert(id.clone(), fed_key(at, entry));
+                }
+                Ok(_) => {}
+            }
         }
-        self.done.insert(fed_key(at, entry));
         true
     }
 }

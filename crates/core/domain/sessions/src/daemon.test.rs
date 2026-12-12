@@ -9,9 +9,9 @@ use crate::{
     AdmitInternalChild, AgentLaunch, AgentLaunched, Child, ChildAdmitted, ChildEnded,
     ChildForgotten, ChildLaunchFailed, ChildLaunched, ClearChild, ClearRequested, CloseSession,
     Delivery, EndChild, ForgetChild, IncarnationOwed, LaunchChild, MessageSent, MintChild,
-    MintSession, RecordAgentLaunch, RecordChildLaunchFailed, RecordIncarnationEnded,
-    RecordTurnRefused, SendMessage, SessionClosed, SessionEvent, SessionRef, TargetTrust,
-    TurnRefused,
+    MintSession, RecordAgentLaunch, RecordChildAdmission, RecordChildLaunchFailed,
+    RecordIncarnationEnded, RecordTurnRefused, SendMessage, SessionClosed, SessionEvent,
+    SessionRef, TargetTrust, TurnRefused,
 };
 
 /// The stream the harness addresses: root `[7; 16]`, as text.
@@ -1154,12 +1154,24 @@ fn launched_child() -> Session {
 }
 
 fn mint_child() -> MintChild {
-    MintChild {
+    MintChild {}
+}
+
+fn admission() -> RecordChildAdmission {
+    RecordChildAdmission {
         project_id: "calm-otter".to_string(),
         project_dir: "/work/proj".to_string(),
         output_dir: "/out".to_string(),
         depth: 1,
+        internal: false,
     }
+}
+
+/// A child's stream with its launch and its owner's admission recorded.
+fn admitted_child() -> Session {
+    let mut session = launched_child();
+    session.fact(admission(), "admission:child");
+    session
 }
 
 /// A close carries the children the session held open and the run it had
@@ -1207,7 +1219,7 @@ fn an_admitted_child_carries_its_name_outputs_and_owner() {
 /// incarnation, with the admission's project, directories and depth.
 #[test]
 fn a_child_is_minted_from_its_own_recorded_launch() {
-    let mut child = launched_child();
+    let mut child = admitted_child();
     let events = child.run(mint_child()).unwrap();
     let [SessionEvent::SessionMinted(minted), SessionEvent::IncarnationOwed(owed)] =
         events.as_slice()
@@ -1222,18 +1234,19 @@ fn a_child_is_minted_from_its_own_recorded_launch() {
     assert_eq!((owed.incarnation, owed.reason.as_str()), (1, "first"));
 }
 
-/// A stream with no recorded launch has nothing to mint from: refused.
+/// A stream with no recorded launch has nothing to mint from: nothing is
+/// recorded (a name's claim answered by a primary's own stream is not a
+/// child's), and no refusal is dead-lettered.
 #[test]
-fn minting_a_child_with_no_recorded_launch_is_refused() {
+fn minting_a_child_with_no_recorded_launch_records_nothing() {
     let mut empty = Session::new();
-    let said = empty.run(mint_child()).unwrap_err();
-    assert_eq!(said.0, "sessions-child-target-missing");
+    assert!(empty.run(mint_child()).unwrap().is_empty());
 }
 
 /// A resent mint finds the session there: refused as any second mint is.
 #[test]
 fn minting_a_child_twice_is_refused() {
-    let mut child = launched_child();
+    let mut child = admitted_child();
     child.run(mint_child()).unwrap();
     let said = child.run(mint_child()).unwrap_err();
     assert_eq!(said.0, "sessions-session-exists");
@@ -1325,4 +1338,26 @@ fn a_refused_or_failed_launch_is_recorded_as_an_end_with_its_cause() {
         assert!(ended.notice_parent);
         assert_eq!(ended.owner, Some(at(OWNER)));
     }
+}
+
+/// An admission is recorded on the child's own stream once, whatever the
+/// stream holds, and a resend with the same key records nothing.
+#[test]
+fn a_child_admission_is_recorded_once_on_the_childs_stream() {
+    let mut child = Session::new();
+    let events = child.fact(admission(), "admission:child");
+    let [SessionEvent::ChildAdmissionRecorded(recorded)] = events.as_slice() else {
+        panic!("expected one recorded admission, got {events:?}");
+    };
+    assert_eq!((recorded.depth, recorded.output_dir.as_str()), (1, "/out"));
+    assert_eq!(child.state().admission.as_ref(), Some(recorded));
+    assert!(child.fact(admission(), "admission:child").is_empty());
+}
+
+/// A launch with no admission recorded is not minted: the admission is what
+/// says where the child works and how deep it is. Nothing is recorded.
+#[test]
+fn minting_a_child_with_no_recorded_admission_records_nothing() {
+    let mut child = launched_child();
+    assert!(child.run(mint_child()).unwrap().is_empty());
 }

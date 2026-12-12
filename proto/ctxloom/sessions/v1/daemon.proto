@@ -243,11 +243,29 @@ message MintChild {
     refuses: "ctxloom.sessions.v1.ChildTargetMissing"
   };
 
+  // What the mint needs beyond the launch is the stream's own recorded
+  // admission (`RecordChildAdmission`): the command carries no evidence.
+  reserved 1 to 4;
+  reserved "project_id", "project_dir", "output_dir", "depth";
+}
+
+// The owner's admission of this child, recorded on the CHILD's stream by the
+// admission policy, so the mint decides on the stream's own state (a policy
+// sees one event, and the name's claim carries none of this). Keyed
+// `admission:<child uid>`: a resend answers DUPLICATE.
+message RecordChildAdmission {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.sessions.v1.SessionState"
+    emits: ["ctxloom.sessions.v1.ChildAdmissionRecorded"]
+  };
+
   string project_id = 1;
   string project_dir = 2;
   string output_dir = 3;
   // The owner's depth plus one.
   uint32 depth = 4;
+  // An internal child takes no project-wide name claim.
+  bool internal = 5;
 }
 
 // The terminal wake (owner ruling 2026-11-18): a primary terminal
@@ -575,6 +593,16 @@ message ChildAdmitted {
   // An internal child (`AdmitInternalChild`): no project-wide name claim,
   // its mint follows at once.
   bool internal = 7;
+}
+
+message ChildAdmissionRecorded {
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+
+  string project_id = 1;
+  string project_dir = 2;
+  string output_dir = 3;
+  uint32 depth = 4;
+  bool internal = 5;
 }
 
 // The LEGACY owner-side launch record, which carried every input: no longer

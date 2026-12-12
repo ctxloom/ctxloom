@@ -15,7 +15,7 @@ use crate::wake::wakeable;
 use crate::{
     live, takes, AdmitInternalChild, Child, ChildAdmitted, ChildEnded, ChildForgotten,
     ChildLaunchFailed, ChildLaunched, ClearChild, ClearRequested, CloseSession, Delivery, EndChild,
-    Face, ForgetChild, IncarnationOwed, LaunchChild, MessageSent, MintChild, MintSession, Origin,
+    Face, ForgetChild, IncarnationOwed, LaunchChild, MessageSent, MintSession, Origin,
     RecordChildLaunchFailed, SendMessage, SessionClosed, SessionEvent, SessionRef,
     SessionRejection, SessionState,
 };
@@ -344,27 +344,21 @@ pub(crate) fn internal_admitted(
 }
 
 /// The mint of the child whose stream `held` is: made from the launch the
-/// stream recorded before it (`AgentLaunched`) and what its owner's admission
-/// carried. Refused when the stream holds no launch (`ChildTargetMissing`
-/// naming `agent_launch`) and when it holds a session already.
-pub(crate) fn child_minted(
-    held: &SessionState,
-    mint: &MintChild,
-) -> Result<MintSession, SessionRejection> {
-    let Some(launch) = &held.launch else {
-        return Err(SessionRejection::ChildTargetMissing {
-            field: "agent_launch".to_string(),
-        });
-    };
-    Ok(MintSession {
+/// stream recorded before it (`AgentLaunched`) and the owner's admission
+/// recorded beside it (`ChildAdmissionRecorded`). None while the stream holds
+/// either: a name's claim answered by a stream that is no child's (a
+/// primary's own mint follows its claim) mints nothing.
+pub(crate) fn child_minted(held: &SessionState) -> Option<MintSession> {
+    let (launch, admission) = held.launch.as_ref().zip(held.admission.as_ref())?;
+    Some(MintSession {
         harp: launch.harp.clone(),
-        project_id: mint.project_id.clone(),
-        project_dir: mint.project_dir.clone(),
-        output_dir: mint.output_dir.clone(),
+        project_id: admission.project_id.clone(),
+        project_dir: admission.project_dir.clone(),
+        output_dir: admission.output_dir.clone(),
         engine: launch.engine.clone(),
         origin: Origin::Agent,
         started_at: None,
-        depth: mint.depth,
+        depth: admission.depth,
         owner: launch.owner.clone(),
         workspace: launch.workspace.clone(),
         title: launch.title.clone(),

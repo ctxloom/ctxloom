@@ -17,7 +17,7 @@ use runs::{
 };
 use sessions::{
     Delivery, MintSession, Origin, RecordIncarnationEnded, RecordWatchOpened, SendMessage,
-    SessionAggregate, SessionCommand, SessionRef, SESSION_DOMAIN,
+    SessionAggregate, SessionCommand, SessionEvent, SessionRef, SESSION_DOMAIN,
 };
 
 const SESSION_BYTES: [u8; 16] = [7; 16];
@@ -176,6 +176,26 @@ impl World {
         .collect()
     }
 
+    /// The events on the session stream, in order.
+    fn session_events(&self) -> Vec<SessionEvent> {
+        let cover = session_cover();
+        let stream = StreamRef::try_from(&cover).unwrap();
+        ready(angzarr_embedded::EventStore::read(
+            &self.store,
+            stream,
+            0,
+            None,
+        ))
+        .unwrap()
+        .pages
+        .iter()
+        .map(|page| match &page.body {
+            Some(event_page::Body::Event(event)) => SessionEvent::from_any(event).unwrap(),
+            other => panic!("not a domain event: {other:?}"),
+        })
+        .collect()
+    }
+
     /// The turns queued on the run of `incarnation`.
     fn turns(&self, incarnation: u32) -> Vec<runs::TurnQueued> {
         self.run_events(incarnation)
@@ -317,14 +337,52 @@ fn test_message_to_session_with_no_open_run_queues_nothing() {
     assert!(world.turns(1).is_empty());
 }
 
-/// A run that has ended refuses the turn; the refusal answers nothing, so the
-/// send still succeeds and no turn lands on the run.
+/// A run that has ended refuses the turn; the refusal is answered as a
+/// `TurnRefused` on the session, naming the message, the run and the typed
+/// refusal. The message stays pending: nothing delivers it, and no turn lands
+/// on the ended run.
 #[test]
-fn test_message_to_ended_run_is_refused_and_answers_nothing() {
+fn test_message_to_ended_run_is_recorded_refused_and_stays_pending() {
     let mut world = World::new();
     world.mint(None);
     world.enqueue_run();
     world.end_run();
     world.send("m1");
     assert!(world.turns(1).is_empty());
+    let events = world.session_events();
+    let refused: Vec<_> = events
+        .iter()
+        .filter_map(|event| match event {
+            SessionEvent::TurnRefused(refused) => Some(refused),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(refused.len(), 1, "{events:?}");
+    assert_eq!(refused[0].message_id, "m1");
+    assert_eq!(refused[0].run, run_root(&session_text(), 1).to_string());
+    assert_eq!(refused[0].reason, "RunIsEnded");
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, SessionEvent::MessagesDelivered(_))),
+        "the message stays pending: {events:?}"
+    );
+}
+
+/// The same message id sent twice, under two command ids, is one message: one
+/// `MessageSent` and one turn on the run.
+#[test]
+fn test_same_message_id_sent_twice_queues_one_turn() {
+    let mut world = World::new();
+    world.mint(None);
+    world.enqueue_run();
+    world.send("m1");
+    world.send("m1");
+    let sent = world
+        .session_events()
+        .into_iter()
+        .filter(|event| matches!(event, SessionEvent::MessageSent(_)))
+        .count();
+    assert_eq!(sent, 1);
+    assert_eq!(world.turns(1).len(), 1);
 }

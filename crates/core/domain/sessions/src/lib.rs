@@ -234,6 +234,8 @@ pub fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at: Timest
         | SessionEvent::WakeRedeemed(_)
         | SessionEvent::MessageSent(_)
         | SessionEvent::MessagesDelivered(_) => wake::apply(state, event),
+        // A refused turn leaves its message pending: nothing to fold.
+        SessionEvent::TurnRefused(_) => {}
         SessionEvent::SessionClosed(_)
         | SessionEvent::SessionReopened(_)
         | SessionEvent::ChildAdmitted(_)

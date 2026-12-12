@@ -78,7 +78,9 @@ pub fn written(fact: &Fact, transcripts: Option<&str>) -> Vec<Written> {
                     }
                 ),
                 detail: error.to_string(),
-                diagnosis: Default::default(),
+                // The cause keeps its code and args, as the daemon's own
+                // record of a launch it never made says them.
+                diagnosis: runs_application::diagnosis_of_cause(error),
             },
         ))],
         Fact::TurnFed { cause, message_ids } => vec![Written::Fed(runs::RecordTurnFed {

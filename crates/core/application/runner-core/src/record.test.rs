@@ -361,7 +361,7 @@ fn an_engine_that_cannot_start_is_the_runs_failed_launch() {
                 runs::RecordLaunchFailed {
                     deterministic,
                     detail: error.to_string(),
-                    diagnosis: Default::default(),
+                    diagnosis: runs_application::diagnosis_of_cause(&error),
                 }
             ))]
         );

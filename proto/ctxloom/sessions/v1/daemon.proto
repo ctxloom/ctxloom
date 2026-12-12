@@ -332,6 +332,20 @@ message MessageSent {
   optional ctxloom.type.v1.SessionRef sender = 4;
   // The id of the message it answers, when it is an answer.
   optional string in_reply_to = 5;
+  // The session's open incarnation when the message was decided; 0 when none
+  // was open (the message then owes the next).
+  uint32 run = 6;
+  // How the session is faced: a primary is a terminal the human uses, a
+  // session with an owner is driven by it.
+  Face face = 7;
+}
+
+// How a message's addressee is faced, as the policy that turns the message
+// into a turn needs to know without reading the session.
+enum Face {
+  FACE_UNSPECIFIED = 0;
+  FACE_TERMINAL = 1;
+  FACE_DRIVEN = 2;
 }
 
 message ClearRequested {

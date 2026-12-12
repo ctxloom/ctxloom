@@ -113,7 +113,8 @@ struct MessageSentV0 {
 }
 
 /// 0 to 1: an inform becomes a wake whose text opens with
-/// [`INFORM_RECAST_NOTE`]; any other delivery is carried as it is.
+/// [`INFORM_RECAST_NOTE`]; any other delivery is carried as it is. The
+/// message predates its addressing: no incarnation, and the gated face.
 impl From<MessageSentV0> for sessions_proto::v1::MessageSent {
     fn from(old: MessageSentV0) -> Self {
         let inform = old.delivery == INFORM;
@@ -131,6 +132,8 @@ impl From<MessageSentV0> for sessions_proto::v1::MessageSent {
             },
             sender: old.sender,
             in_reply_to: old.in_reply_to,
+            run: 0,
+            face: sessions_proto::v1::Face::Driven.into(),
         }
     }
 }

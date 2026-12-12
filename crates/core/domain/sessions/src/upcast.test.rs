@@ -10,8 +10,8 @@ use prost::Message;
 
 use super::{session_upcaster, INFORM_RECAST_NOTE, RECAST_TITLE_ATTEMPT};
 use crate::{
-    failures_for, Delivery, MessageSent, SendMessage, SessionAggregate, SessionEvent, TitleFailed,
-    TitleFailureKind, SESSION_DOMAIN,
+    failures_for, Delivery, Face, MessageSent, SendMessage, SessionAggregate, SessionEvent,
+    TitleFailed, TitleFailureKind, SESSION_DOMAIN,
 };
 
 fn cover() -> Cover {
@@ -84,6 +84,8 @@ fn an_old_inform_replays_as_a_wake_marked_as_one_once_an_inform() {
             text: format!("{INFORM_RECAST_NOTE}\nthe tests pass"),
             sender: None,
             in_reply_to: None,
+            run: 0,
+            face: Face::Driven,
         }]
     );
 }
@@ -134,6 +136,8 @@ fn a_wake_and_other_events_are_read_as_stored() {
         text: "now".to_string(),
         sender: None,
         in_reply_to: None,
+        run: 0,
+        face: Face::Driven,
     };
     let pages = [page(
         0,
@@ -269,6 +273,8 @@ fn current_versions_come_back_byte_identical() {
         text: "now".to_string(),
         sender: None,
         in_reply_to: None,
+        run: 0,
+        face: sessions_proto::v1::Face::Driven.into(),
     });
     sent.value.extend_from_slice(&[0x78, 0x01]);
     assert_eq!(super::message_sent().recast(&sent).unwrap(), sent);

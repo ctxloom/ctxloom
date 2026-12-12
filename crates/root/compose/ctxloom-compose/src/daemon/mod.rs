@@ -815,6 +815,34 @@ pub fn declined(refused: impl coded_diagnostic::Diagnostic + Send + Sync + 'stat
     Unreached::Declined(Arc::new(refused))
 }
 
+/// What a reach does after reconciling its stamp with the daemon it found.
+#[derive(Debug)]
+enum AfterSkew {
+    /// The daemon serves the call.
+    Use,
+    /// It was asked to stop: wait for it to go, then start one.
+    AwaitExit,
+    /// It could not be asked (no answer in the call's bound): the call goes
+    /// on with the daemon found, whose versions every call negotiates, and
+    /// the next command asks again.
+    GoOn,
+    /// It is busy, or may not be stopped: the call is refused.
+    Decline(daemon_api_client::SkewError),
+}
+
+fn after_skew(
+    reconciled: Result<daemon_api_client::Reconciled, daemon_api_client::SkewError>,
+) -> AfterSkew {
+    match reconciled {
+        Ok(daemon_api_client::Reconciled::Same | daemon_api_client::Reconciled::Permitted) => {
+            AfterSkew::Use
+        }
+        Ok(daemon_api_client::Reconciled::Stopped) => AfterSkew::AwaitExit,
+        Err(daemon_api_client::SkewError::Call(_)) => AfterSkew::GoOn,
+        Err(busy) => AfterSkew::Decline(busy),
+    }
+}
+
 impl Daemons for Reach<'_> {
     type Api = daemon_client::DaemonClient;
 
@@ -854,18 +882,16 @@ impl Daemons for Reach<'_> {
             } else {
                 daemon_api_client::reconcile(&api, &self.stamp, &found.stamp).await
             };
-            match reconciled {
-                Ok(
-                    daemon_api_client::Reconciled::Same | daemon_api_client::Reconciled::Permitted,
-                ) => return Ok(self.reached(&found)),
-                Ok(daemon_api_client::Reconciled::Stopped) => {
+            match after_skew(reconciled) {
+                AfterSkew::Use => return Ok(self.reached(&found)),
+                AfterSkew::AwaitExit => {
                     let deadline = Instant::now() + STOPPED_WAIT;
                     while Instant::now() < deadline && files.discovery().is_some_and(|d| live(&d)) {
                         std::thread::sleep(Duration::from_millis(20));
                     }
                 }
-                Err(daemon_api_client::SkewError::Call(_)) => {}
-                Err(busy) => return Err(declined(busy)),
+                AfterSkew::GoOn => {}
+                AfterSkew::Decline(busy) => return Err(declined(busy)),
             }
         }
         // The one gate: a child (CTXLOOM_SESSION set) only connects. It

@@ -1654,6 +1654,28 @@ async fn what_a_child_says_is_recorded_and_its_exit_ends_it() {
     assert_eq!(world.daemon.hosting(), 0, "let go");
 }
 
+/// A child whose engine has exited is still hosted, and so still a live run a `daemon stop`
+/// refuses on, until the daemon's round has recorded its end: the window a client that waits
+/// only for the engine to be gone can fall in. The round that records the end closes it.
+#[tokio::test]
+async fn a_child_whose_engine_exited_is_hosted_until_its_end_is_recorded() {
+    let mut world = World::hosting().await;
+    world.say(ChildObservation::Exited {
+        exit: Exit {
+            code: Some(0),
+            signal: None,
+        },
+        detail: String::new(),
+    });
+    assert_eq!(
+        world.daemon.hosting(),
+        1,
+        "exited, its end not yet recorded: still a live run"
+    );
+    world.tick().await;
+    assert_eq!(world.daemon.hosting(), 0, "its end recorded: let go");
+}
+
 /// Owner 2026-11-15 (clears captured, typed): a child's clear is in its
 /// run's record (what the engine did is the run's), and the bind of the
 /// conversation after it in its session's; a clear that names no

@@ -21,6 +21,13 @@ const PROMPT: &str =
 fn hook_over_a_missing_home(root: &Path, lifeline: &Path) -> crate::tests::Ran {
     let (home, project) = (root.join("home"), root.join("project"));
     files::mkdirs(&project);
+    // What the engine did is its session's first run's, as its environment names it.
+    let run = runs::run_text(
+        &sessions::SessionName::parse(SESSION)
+            .expect("a session name")
+            .uid(),
+        1,
+    );
     let mut command = Command::new(crate::tests::binary());
     command
         .args(["hook", "claude-code", "execute", "UserPromptSubmit"])
@@ -32,6 +39,8 @@ fn hook_over_a_missing_home(root: &Path, lifeline: &Path) -> crate::tests::Ran {
         .env(crate::tests::DAEMON_WAIT.0, crate::tests::DAEMON_WAIT.1)
         .env("CTXLOOM_ROOT", &project)
         .env("CTXLOOM_SESSION", SESSION)
+        .env("CTXLOOM_RUN", run)
+        .env("CTXLOOM_INCARNATION", "1")
         .current_dir(&project)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

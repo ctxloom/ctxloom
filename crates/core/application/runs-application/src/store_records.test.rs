@@ -62,6 +62,7 @@ async fn launched() -> Arc<KernelEdge> {
     edge.handle(command_book(
         run_cover(),
         runs::EnqueueRun {
+            face: None,
             session: SESSION.to_string(),
             incarnation: 1,
             mode: runs::RunMode::Structured,

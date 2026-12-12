@@ -1638,6 +1638,7 @@ async fn owed_unminted(edge: &TestEdge, session: &str) {
     use angzarr_embedded::CommandBookExt as _;
     use run_ports::Edge as _;
     let enqueue: runs::RunCommand = runs::EnqueueRun {
+        face: None,
         session: session.to_string(),
         incarnation: 1,
         mode: runs::RunMode::OneShot,
@@ -1704,6 +1705,7 @@ async fn queued(edge: &Arc<TestEdge>, message: &str) {
     let book = angzarr_embedded::CommandBookExt::command_of(
         cover,
         &runs::RunCommand::from(runs::QueueTurn {
+            session: String::new(),
             prompt_ref: String::new(),
             resume: false,
             message_ids: vec![message.to_string()],

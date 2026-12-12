@@ -288,6 +288,7 @@ pub async fn enqueued_by(edge: &TestEdge, session: &str, harp: &str, holder: &st
         permissions: order.permissions.clone().unwrap_or_default(),
     });
     let enqueue: runs::RunCommand = runs::EnqueueRun {
+        face: None,
         session: session.to_string(),
         incarnation: 1,
         mode: match order.as_ref().is_some_and(|o| o.interactive) {

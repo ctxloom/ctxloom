@@ -236,6 +236,7 @@ pub fn deliver(gate: &RunGate, pending: &[PendingMessage]) -> Option<Keyed<Queue
         cover: run_cover(&gate.session.session, gate.incarnation),
         key: format!("{DELIVERY_KEY}{}", trigger.message_id),
         command: QueueTurn {
+            session: String::new(),
             prompt_ref: String::new(),
             resume: true,
             message_ids: carried.iter().map(|m| m.message_id.clone()).collect(),

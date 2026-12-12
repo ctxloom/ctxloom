@@ -273,6 +273,7 @@ async fn a_run_of_the_record(f: &crate::server::tests::Fixture) -> String {
         edition: None,
     };
     let enqueue = runs::EnqueueRun {
+        face: None,
         session: session.clone(),
         incarnation: 1,
         mode: runs::RunMode::OneShot,
@@ -288,6 +289,7 @@ async fn a_run_of_the_record(f: &crate::server::tests::Fixture) -> String {
         session_runtime: String::new(),
     };
     let queue = runs::QueueTurn {
+        session: String::new(),
         prompt_ref: String::new(),
         resume: false,
         message_ids: Vec::new(),

@@ -13,7 +13,7 @@
 
 use angzarr_embedded::markup::{
     pack_message, Bug, Context, DomainMessage, Emit, FactEmit, Failed, PageContext, Refuses,
-    Report, Snapshots,
+    Report, Snapshots, Unrefusable,
 };
 use angzarr_embedded_macros::{aggregate, applies, handles_cmd, handles_fact};
 
@@ -34,7 +34,7 @@ use crate::{DAEMON_HOLDERS, LEASE_EXPIRED, LOST_TURN};
 
 /// What a cut nobody asked for is told as: a failure of the engine.
 const UNASKED_CUT: &str = "the engine cut a turn nobody asked it to";
-use crate::{AlreadyEnqueued, NoRun, NotItsStream, RunIsEnded, TurnInFlight};
+use crate::{AlreadyEnqueued, NoRun, NotItsStream, RunIsEnded, StoppedBeforeEnqueue, TurnInFlight};
 use crate::{
     CredentialEvidence, FileOnlyCredential, LaunchRefusals, NoCredential, NoPrompt, Refusal,
     RunMode, UnknownEngine, UntrustedProjectSettings,
@@ -101,14 +101,13 @@ impl RunAggregate {
             .filter(|lease| self.live() && lease.holder == holder)
     }
 
-    /// The turn gate (S-b): none after the end; one turn in flight, which a
-    /// steer joins (its messages ride the turn, nothing queued), behind which
-    /// an interrupt or an urgent is queued, asking the turn in flight to be
-    /// cut once; a wake waits.
+    /// The turn gate (S-b): none after the end, and one before the enqueue
+    /// (the turn waits for its run); one turn in flight, which a steer joins
+    /// (its messages ride the turn, nothing queued), behind which an
+    /// interrupt or an urgent is queued, asking the turn in flight to be cut
+    /// once; a wake waits, unless the run is a terminal's, whose turns are
+    /// observed and not gated.
     fn decide_turn(&self, cmd: QueueTurn) -> Result<TurnDecision, RunRejection> {
-        if !self.enqueued() {
-            return Err(RunRejection::NoRun);
-        }
         if self.run.ended.is_some() {
             return Err(RunRejection::Ended);
         }
@@ -130,6 +129,7 @@ impl RunAggregate {
                     requester: cmd.requester.clone(),
                 });
             }
+            Some(_) if self.run.face == Some(crate::Face::Terminal) => {}
             Some(head) => return Err(RunRejection::TurnInFlight { turn: head.turn }),
         }
         let queued = TurnQueued {
@@ -137,22 +137,21 @@ impl RunAggregate {
             resume: cmd.resume,
             message_ids: cmd.message_ids,
             delivery: cmd.delivery,
+            session: cmd.session,
         };
         Ok(TurnDecision::Queue(interrupt, queued))
     }
 
-    /// The stop request: recorded once; an ended run has nothing left to
-    /// stop and a second request changes nothing.
-    fn decide_stop(&self, cmd: RequestStop) -> Result<Option<StopRequested>, RunRejection> {
-        if !self.enqueued() {
-            return Err(RunRejection::NoRun);
-        }
+    /// The stop request: recorded once, before the enqueue too (the enqueue is
+    /// then refused); an ended run has nothing left to stop and a second
+    /// request changes nothing.
+    fn decide_stop(&self, cmd: RequestStop) -> Option<StopRequested> {
         let stoppable = self.run.ended.is_none() && !self.run.stop_requested;
-        Ok(stoppable.then_some(StopRequested {
+        stoppable.then_some(StopRequested {
             reason: cmd.reason,
             requester: cmd.requester,
             cause: cmd.cause,
-        }))
+        })
     }
 
     /// The end of the run, once: `None` when it is not live.
@@ -179,6 +178,7 @@ impl RunAggregate {
 /// The enqueue: once, on its own derived stream.
 fn decide_enqueue(
     enqueued: bool,
+    stop_requested: bool,
     ctx: &Context,
     cmd: EnqueueRun,
 ) -> Result<RunEnqueued, RunRejection> {
@@ -186,6 +186,9 @@ fn decide_enqueue(
     // tombstone leaves a stream with an event and no run.
     if enqueued {
         return Err(RunRejection::AlreadyEnqueued);
+    }
+    if stop_requested {
+        return Err(RunRejection::StoppedBeforeEnqueue);
     }
     if ctx.root() != Some(&run_root(&cmd.session, cmd.incarnation)) {
         return Err(RunRejection::NotItsStream);
@@ -197,6 +200,7 @@ fn decide_enqueue(
         mode: cmd.mode,
         grant: cmd.grant,
         spec: cmd.spec,
+        face: cmd.face,
     })
 }
 
@@ -319,6 +323,7 @@ pub(crate) fn enqueue_refusal(
         Refuses<RunAggregate, EnqueueRun>,
         [
             AlreadyEnqueued => AlreadyEnqueued,
+            StoppedBeforeEnqueue => StoppedBeforeEnqueue,
             NotItsStream => NotItsStream,
             NoCredential{engine, variables} => NoCredential,
             FileOnlyCredential{engine, variables} => FileOnlyCredential,
@@ -401,6 +406,7 @@ pub(crate) fn anchor_of(run: &RunState) -> crate::generated::RunState {
         session: run.session.clone(),
         incarnation: run.incarnation,
         mode: run.mode,
+        face: run.face,
         runner_attached: run.runner_attached,
         runner_started: run.runner_started.clone(),
         launch_prepared: run.launch_prepared,
@@ -450,6 +456,7 @@ pub(crate) fn state_of(anchor: crate::generated::RunState) -> RunState {
         session: anchor.session,
         incarnation: anchor.incarnation,
         mode: anchor.mode,
+        face: anchor.face,
         runner_attached: anchor.runner_attached,
         runner_started: anchor.runner_started,
         launch_prepared: anchor.launch_prepared,
@@ -506,7 +513,8 @@ impl RunAggregate {
             NoPrompt,
             UnknownEngine,
             UntrustedProjectSettings,
-            LaunchRefusals
+            LaunchRefusals,
+            StoppedBeforeEnqueue
         )
     )]
     // The refusal is the generated `Refuses` choice, which holds
@@ -518,12 +526,12 @@ impl RunAggregate {
         cmd: EnqueueRun,
         ctx: &Context,
     ) -> Result<RunEnqueued, Failed<Refuses<Self, EnqueueRun>>> {
-        decide_enqueue(self.enqueued(), ctx, cmd).map_err(enqueue_refusal)
+        decide_enqueue(self.enqueued(), self.run.stop_requested, ctx, cmd).map_err(enqueue_refusal)
     }
 
     /// Queue a turn: one in flight, a steer joining it, an interrupt or an
     /// urgent behind it cutting it, and none after the end.
-    #[handles_cmd(QueueTurn, refuses(NoRun, RunIsEnded, TurnInFlight))]
+    #[handles_cmd(QueueTurn, refuses(RunIsEnded, TurnInFlight))]
     fn queue_turn(
         &self,
         cmd: QueueTurn,
@@ -535,7 +543,7 @@ impl RunAggregate {
                 RunRejection,
                 rejection,
                 Refuses<Self, QueueTurn>,
-                [NoRun => NoRun, Ended => RunIsEnded, TurnInFlight{turn} => TurnInFlight]
+                [Ended => RunIsEnded, TurnInFlight{turn} => TurnInFlight]
             )
         })?;
         Ok(match decision {
@@ -550,21 +558,14 @@ impl RunAggregate {
     }
 
     /// Ask the run to stop: recorded once; the run ends later, by its exit.
-    #[handles_cmd(RequestStop, refuses(NoRun))]
+    #[handles_cmd(RequestStop)]
     fn request_stop(
         &self,
         cmd: RequestStop,
         ctx: &Context,
-    ) -> Result<Option<StopRequested>, Failed<Refuses<Self, RequestStop>>> {
+    ) -> Result<Option<StopRequested>, Failed<Unrefusable>> {
         let _ = ctx;
-        self.decide_stop(cmd).map_err(|rejection| {
-            refuse!(
-                RunRejection,
-                rejection,
-                Refuses<Self, RequestStop>,
-                [NoRun => NoRun]
-            )
-        })
+        Ok(self.decide_stop(cmd))
     }
 
     /// Tell the run's holder something for its human: once per distinct

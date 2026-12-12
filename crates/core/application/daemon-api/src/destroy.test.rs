@@ -314,6 +314,7 @@ async fn purged(world: &World, domain: &str, root: uuid::Uuid) -> bool {
 async fn a_run_of(world: &World, session: &str, root: uuid::Uuid) {
     use angzarr_embedded::{Payload, Write};
     let enqueued = runs::RunEvent::RunEnqueued(runs::RunEnqueued {
+        face: None,
         session: session.to_string(),
         incarnation: 1,
         mode: runs::RunMode::Structured,

@@ -143,7 +143,7 @@ fn fact_book(fact: impl DomainMessage, external_id: &str) -> CommandBook {
     }
 }
 
-fn enqueue() -> EnqueueRun {
+pub(crate) fn enqueue() -> EnqueueRun {
     EnqueueRun {
         session: SESSION.to_string(),
         incarnation: 1,
@@ -158,6 +158,7 @@ fn enqueue() -> EnqueueRun {
         grant: None,
         spec: None,
         session_runtime: String::new(),
+        face: None,
     }
 }
 
@@ -221,6 +222,7 @@ fn queue_turn() -> QueueTurn {
         message_ids: Vec::new(),
         delivery: crate::TurnDelivery::Wake,
         requester: None,
+        session: String::new(),
     }
 }
 
@@ -995,20 +997,11 @@ fn a_prepared_launch_is_recorded_once_and_only_while_the_run_is_live() {
     assert!(none.fact(prepared(), "prepared:r").is_empty());
 }
 
-/// A command sent to a stream holding no run is refused as having no run instead of
-/// being decided on an empty state.
+/// A fact for a stream holding no run records nothing: a run cannot use it.
 #[test]
-fn commands_to_a_stream_with_no_run_are_refused() {
+fn a_fact_to_a_stream_with_no_run_records_nothing() {
     let mut run = Run::new();
-    let (code, _) = run.command(queue_turn()).unwrap_err();
-    assert_eq!(code, "runs-no-run");
-    let stop = RequestStop {
-        reason: "x".to_string(),
-        requester: None,
-        cause: String::new(),
-    };
-    let (code, _) = run.command(stop).unwrap_err();
-    assert_eq!(code, "runs-no-run");
+    assert!(run.fact(exited(0), "exit").is_empty());
 }
 
 /// The domain event a page carries.
@@ -1679,6 +1672,7 @@ fn full_run() -> RunState {
         session: SESSION.to_string(),
         incarnation: 3,
         mode: Some(RunMode::OneShot),
+        face: Some(crate::Face::Terminal),
         runner_attached: true,
         bootstrap_digest: Some(vec![5; 32]),
         attach_digest: Some(vec![6; 32]),

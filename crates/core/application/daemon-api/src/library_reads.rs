@@ -329,6 +329,7 @@ impl<E: Edge + 'static> Api<E> {
         let plan = &previewed.plan;
         if !plan.untrusted.is_empty() {
             let checks = runs::EnqueueRun {
+                face: None,
                 session: String::new(),
                 incarnation: 1,
                 mode: runs::RunMode::Interactive,

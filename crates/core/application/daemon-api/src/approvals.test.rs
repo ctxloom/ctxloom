@@ -119,6 +119,7 @@ async fn record_run_of(
         ..Default::default()
     };
     let enqueue = runs::EnqueueRun {
+        face: None,
         session: session.clone(),
         incarnation: 1,
         mode: runs::RunMode::Structured,

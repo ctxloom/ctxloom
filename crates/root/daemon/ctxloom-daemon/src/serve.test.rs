@@ -311,6 +311,7 @@ fn what_the_daemon_hosts_is_the_children_of_the_round_and_the_live_one_shots_of_
     hand(vec![page(
         0,
         runs::RunEvent::RunEnqueued(runs::RunEnqueued {
+            face: None,
             session: SESSION.to_string(),
             incarnation: 1,
             mode: runs::RunMode::OneShot,

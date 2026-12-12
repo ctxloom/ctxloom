@@ -138,6 +138,7 @@ fn closed_by_owner() -> SessionEvent {
 
 fn enqueued() -> RunEvent {
     RunEvent::RunEnqueued(RunEnqueued {
+        face: None,
         session: CHILD.to_string(),
         incarnation: 1,
         mode: RunMode::Structured,
@@ -148,6 +149,7 @@ fn enqueued() -> RunEvent {
 
 fn queued(ids: &[&str], delivery: TurnDelivery) -> RunEvent {
     RunEvent::TurnQueued(TurnQueued {
+        session: String::new(),
         prompt_ref: String::new(),
         resume: true,
         message_ids: ids.iter().map(|id| id.to_string()).collect(),

@@ -18,6 +18,10 @@ fn table() -> Vec<(TypedRefusal, RunRejection)> {
         ),
         (TypedRefusal::of(&NoRun {}), RunRejection::NoRun),
         (
+            TypedRefusal::of(&StoppedBeforeEnqueue {}),
+            RunRejection::StoppedBeforeEnqueue,
+        ),
+        (
             TypedRefusal::of(&TurnInFlight { turn: 7 }),
             RunRejection::TurnInFlight { turn: 7 },
         ),
@@ -163,7 +167,7 @@ fn queue_turn_refuses(rejection: RunRejection) -> Failed<Refuses<RunAggregate, Q
         RunRejection,
         rejection,
         Refuses<RunAggregate, QueueTurn>,
-        [NoRun => NoRun, Ended => RunIsEnded, TurnInFlight{turn} => TurnInFlight]
+        [Ended => RunIsEnded, TurnInFlight{turn} => TurnInFlight]
     )
 }
 
@@ -172,11 +176,6 @@ fn queue_turn_refuses(rejection: RunRejection) -> Failed<Refuses<RunAggregate, Q
 #[test]
 fn a_handler_refuses_with_the_message_of_the_rejection_under_its_declared_status() {
     let cases = [
-        (
-            RunRejection::NoRun,
-            TypedRefusal::of(&NoRun {}),
-            <NoRun as Refusal>::REFUSAL_STATUS,
-        ),
         (
             RunRejection::Ended,
             TypedRefusal::of(&RunIsEnded {}),
@@ -209,6 +208,24 @@ fn a_rejection_the_command_lists_no_message_for_is_the_handlers_bug() {
         queue_turn_refuses(RunRejection::AlreadyEnqueued),
         Failed::Bug(_)
     ));
+}
+
+/// An enqueue on a stream stopped before it is refused with the typed
+/// stopped-before-enqueue message, under its declared status.
+#[test]
+fn the_enqueue_refuses_a_stopped_stream_with_its_message_under_its_status() {
+    let Failed::Rejected {
+        rejection: choice,
+        status,
+    } = enqueue_refuses(RunRejection::StoppedBeforeEnqueue)
+    else {
+        panic!("a refusal");
+    };
+    assert_eq!(
+        TypedRefusal::from(choice),
+        TypedRefusal::of(&StoppedBeforeEnqueue {})
+    );
+    assert_eq!(status, <StoppedBeforeEnqueue as Refusal>::REFUSAL_STATUS);
 }
 
 /// What `EnqueueRun` refuses with for `rejection`.

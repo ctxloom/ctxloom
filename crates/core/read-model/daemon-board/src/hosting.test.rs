@@ -26,6 +26,7 @@ fn run_event(event: RunEvent) -> Any {
 pub(super) fn started() -> Vec<Any> {
     vec![
         run_event(RunEvent::RunEnqueued(RunEnqueued {
+            face: None,
             session: ID.to_string(),
             incarnation: 1,
             mode: RunMode::Structured,
@@ -42,6 +43,7 @@ pub(super) fn started() -> Vec<Any> {
 
 pub(super) fn turn_queued() -> Any {
     run_event(RunEvent::TurnQueued(TurnQueued {
+        session: String::new(),
         prompt_ref: String::new(),
         resume: true,
         message_ids: vec!["m1".to_string()],

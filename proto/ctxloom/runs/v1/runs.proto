@@ -53,6 +53,8 @@ message RunState {
   // The digests of the run's two credentials, once issued: never a token.
   optional bytes bootstrap_digest = 24;
   optional bytes attach_digest = 25;
+  // How the run is faced, as its `RunEnqueued` recorded it.
+  optional Face face = 26;
 }
 
 // A turn queued and not yet ended, as `RunState` holds it.
@@ -80,6 +82,16 @@ enum RunMode {
   RUN_MODE_INTERACTIVE = 1;
   RUN_MODE_STRUCTURED = 2;
   RUN_MODE_ONE_SHOT = 3;
+}
+
+// How a run's engine is faced: a terminal run is the human's own TUI, whose
+// turns are OBSERVED (a wake queues behind a turn in flight); a driven run is
+// ctxloom's, whose turn gate admits one wake at a time. A run with no face
+// recorded is driven.
+enum Face {
+  FACE_UNSPECIFIED = 0;
+  FACE_TERMINAL = 1;
+  FACE_DRIVEN = 2;
 }
 
 // Why a run ended: Go's `Cause*` (internal/core/coord/facts.go).
@@ -124,6 +136,7 @@ message EnqueueRun {
     refuses: "ctxloom.runs.v1.UnknownEngine"
     refuses: "ctxloom.runs.v1.UntrustedProjectSettings"
     refuses: "ctxloom.runs.v1.LaunchRefusals"
+    refuses: "ctxloom.runs.v1.StoppedBeforeEnqueue"
   };
 
   string session = 1;
@@ -194,6 +207,8 @@ message EnqueueRun {
   // EVIDENCE, like the fields above, judged against the spec's runtime once
   // that is recorded; `RunEnqueued` carries none of it. Read by nobody yet.
   string session_runtime = 18;
+  // How the run is faced; recorded on `RunEnqueued`.
+  optional Face face = 19;
 }
 
 // region the launch spec (P3, owner rulings 2026-11-25)
@@ -440,17 +455,18 @@ message CredentialEvidence {
 }
 
 // Queue the next turn, for the session's messages `message_ids` (the turn's
-// key, S-b): the delivery policy sends it, keyed `send:<message_id>`. Refused
-// after the run's end (the end fence: there is no courier, D5 Q4). While a
+// key, S-b): the delivery policy sends it, keyed `send:<message_id>`. Taken
+// before the run's enqueue too (the turn waits for its run), refused after the
+// run's end (the end fence: there is no courier, D5 Q4). While a
 // turn is in flight: a STEER joins it (`MessagesJoined`, nothing queued); an
 // INTERRUPT or URGENT is queued and asks the turn in flight to be cut, once
 // (`InterruptRequested`); a wake is refused `TurnInFlight` (it waits in the
-// pending messages until the turn ends).
+// pending messages until the turn ends), except on a TERMINAL run, whose turns
+// are observed, not gated: there it is queued.
 message QueueTurn {
   option (io.angzarr.v1.command) = {
     component: "ctxloom.runs.v1.RunState"
     emits: ["ctxloom.runs.v1.InterruptRequested", "ctxloom.runs.v1.MessagesJoined", "ctxloom.runs.v1.TurnQueued"]
-    refuses: "ctxloom.runs.v1.NoRun"
     refuses: "ctxloom.runs.v1.RunIsEnded"
     refuses: "ctxloom.runs.v1.TurnInFlight"
   };
@@ -462,6 +478,9 @@ message QueueTurn {
   // The session whose message asks it (an interrupt or an urgent): absent,
   // the user.
   optional ctxloom.type.v1.SessionRef requester = 5;
+  // The session the turn is for (its addressee): the turn event carries it so
+  // a reader of the run stream alone knows whom it is addressed to.
+  string session = 6;
 }
 
 // Ask the run to stop: a hosted one-shot's signal (U4), and the session's
@@ -471,7 +490,6 @@ message RequestStop {
   option (io.angzarr.v1.command) = {
     component: "ctxloom.runs.v1.RunState"
     emits: ["ctxloom.runs.v1.StopRequested"]
-    refuses: "ctxloom.runs.v1.NoRun"
   };
 
   string reason = 1;
@@ -806,6 +824,8 @@ message RunEnqueued {
   // The plan's outputs (P3; `EnqueueRun.spec`, numbered alike). The grant is
   // recorded for a terminal session too, and the spec for every run.
   optional LaunchSpec spec = 17;
+  // How the run is faced (`EnqueueRun.face`).
+  optional Face face = 18;
 }
 
 message RunCredentialIssued {
@@ -927,6 +947,8 @@ message TurnQueued {
   // pending messages they were consume here.
   repeated string message_ids = 3;
   ctxloom.type.v1.Delivery delivery = 4;
+  // The session the turn is for (`QueueTurn.session`).
+  string session = 5;
 }
 
 // An interrupt or an urgent asked the turn in flight to be cut (S-b): the
@@ -1125,6 +1147,12 @@ message AlreadyEnqueued {
 // A command to a stream holding no run.
 message NoRun {
   option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
+}
+
+// An enqueue on a stream whose stop was already requested: the stop and the
+// queued turns may reach the stream before its enqueue, and the stop wins.
+message StoppedBeforeEnqueue {
+  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 }
 
 // A turn queued while one is in flight.

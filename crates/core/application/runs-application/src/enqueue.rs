@@ -118,6 +118,7 @@ impl<E: Edge> Enqueuer<E> {
             edition: None,
         };
         let enqueue = runs::EnqueueRun {
+            face: None,
             session: request.session,
             incarnation: request.incarnation,
             mode: request.mode,

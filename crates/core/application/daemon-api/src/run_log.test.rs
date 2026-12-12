@@ -153,6 +153,7 @@ fn test_a_stream_that_reported_nothing_tells_nothing() {
 #[test]
 fn test_a_terminal_sessions_end_is_told_with_what_was_said_after_its_exit() {
     let enqueued = runs::RunEnqueued {
+        face: None,
         session: "s".to_string(),
         incarnation: 1,
         mode: runs::RunMode::Interactive,
@@ -427,6 +428,7 @@ async fn test_a_watch_reads_only_the_new_tail_when_its_stream_grows() {
 #[tokio::test]
 async fn test_a_watch_tells_what_the_whole_stream_derive_tells_however_pages_arrive() {
     let enqueued = |mode| runs::RunEnqueued {
+        face: None,
         session: "s".to_string(),
         incarnation: 1,
         mode,

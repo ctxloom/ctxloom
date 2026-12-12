@@ -280,6 +280,7 @@ impl World {
         edge.handle(command_book(
             run_cover,
             runs::EnqueueRun {
+                face: None,
                 session: session.to_string(),
                 incarnation: 1,
                 mode: runs::RunMode::Interactive,

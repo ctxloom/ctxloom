@@ -331,7 +331,7 @@ fn a_session_start_observes_its_conversations_bind() {
     for source in ["startup", "resume", "compact"] {
         assert_eq!(
             ids(&[session_start(source, "n1")]),
-            [format!("bind:{S}:n1"), format!("transcript:{S}:n1")],
+            [format!("bind:{S}:n1")],
             "{source}"
         );
     }
@@ -343,11 +343,7 @@ fn a_session_start_observes_its_conversations_bind() {
 fn a_clear_observes_the_clear_then_the_new_conversations_bind() {
     assert_eq!(
         ids(&[session_start("clear", "n2")]),
-        [
-            format!("hook:clear:{S}:n2"),
-            format!("bind:{S}:n2"),
-            format!("transcript:{S}:n2")
-        ]
+        [format!("hook:clear:{S}:n2"), format!("bind:{S}:n2")]
     );
 }
 
@@ -375,7 +371,6 @@ fn an_external_id_spells_its_kind_session_and_cause() {
             format!("hook:turn-end:{S}:p1"),
             format!("hook:clear:{S}:n1"),
             format!("bind:{S}:n1"),
-            format!("transcript:{S}:n1"),
             format!("hook:compact:{S}:p1:manual:before"),
             format!("hook:compact:{S}:p1:manual:after"),
         ]
@@ -1432,17 +1427,13 @@ fn a_session_start_binds_on_an_id_or_a_transcript_alone() {
         source: "startup".to_string(),
         ..HookEvent::default()
     };
-    assert_eq!(
-        observe(&start("n1", "")).len(),
-        1,
-        "an id alone: no transcript to locate"
-    );
+    assert_eq!(observe(&start("n1", "")).len(), 1, "an id alone");
     assert_eq!(
         observe(&start("", "/t.jsonl")).len(),
-        2,
-        "a transcript alone: bound by its path, and located"
+        1,
+        "a transcript alone"
     );
-    assert_eq!(observe(&start("n1", "/t.jsonl")).len(), 2);
+    assert_eq!(observe(&start("n1", "/t.jsonl")).len(), 1);
     assert!(observe(&start("", "")).is_empty(), "neither");
 }
 

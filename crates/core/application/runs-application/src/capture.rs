@@ -44,7 +44,6 @@ pub enum Observation {
     EngineSessionEnded(runs::RecordEngineSessionEnded),
     ToolDenied(runs::RecordToolDenied),
     Notified(runs::RecordNotified),
-    TranscriptLocated(runs::RecordTranscriptLocated),
     SubagentStopped(runs::RecordSubagentStopped),
     SubagentStarted(runs::RecordSubagentStarted),
     TurnFailed(runs::RecordEngineTurnFailed),
@@ -370,16 +369,6 @@ fn session_start(event: &HookEvent) -> Vec<Observation> {
             engine_version: None,
         }));
     }
-    // Where the engine keeps the conversation's transcript is the run's, not
-    // the session's (ruling D-locations, L2).
-    if !event.transcript.is_empty() {
-        held.push(Observation::TranscriptLocated(
-            runs::RecordTranscriptLocated {
-                native_id: event.native_session.clone(),
-                path: event.transcript.clone(),
-            },
-        ));
-    }
     held
 }
 
@@ -481,10 +470,6 @@ impl Observation {
                 format!("bind:{session}:path:{}", f.transcript_path)
             }
             Observation::Bound(f) => format!("bind:{session}:{}", f.native_id),
-            Observation::TranscriptLocated(f) if f.native_id.is_empty() => {
-                format!("transcript:{session}:path:{}", f.path)
-            }
-            Observation::TranscriptLocated(f) => format!("transcript:{session}:{}", f.native_id),
             Observation::Compaction(f) => {
                 let phase = match f.phase {
                     runs::CompactionPhase::After => "after",
@@ -526,7 +511,6 @@ impl Observation {
             Observation::EngineSessionEnded(f) => any(f),
             Observation::ToolDenied(f) => any(f),
             Observation::Notified(f) => any(f),
-            Observation::TranscriptLocated(f) => any(f),
             Observation::SubagentStopped(f) => any(f),
             Observation::SubagentStarted(f) => any(f),
             Observation::TurnFailed(f) => any(f),
@@ -652,7 +636,6 @@ pub fn capture_fact_urls() -> Vec<String> {
         url::<runs::RecordEngineSessionEnded>(),
         url::<runs::RecordToolDenied>(),
         url::<runs::RecordNotified>(),
-        url::<runs::RecordTranscriptLocated>(),
         url::<runs::RecordSubagentStopped>(),
         url::<runs::RecordSubagentStarted>(),
         url::<runs::RecordEngineTurnFailed>(),

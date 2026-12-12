@@ -31,6 +31,11 @@ fn id_of(name: &str) -> Uuid {
     Uuid::from_bytes(*sessions::SessionName::parse(name).unwrap().id().as_bytes())
 }
 
+/// The run of `name`'s first incarnation: where its hooks' facts go.
+fn run_of(name: &str) -> Uuid {
+    runs::run_root(&sessions::SessionName::parse(name).unwrap().uid(), 1)
+}
+
 fn root_of(name: &str) -> uuid::Uuid {
     sessions::SessionName::parse(name).unwrap().id()
 }
@@ -69,6 +74,39 @@ async fn kernel() -> Arc<TheEdge> {
         ))
         .await
         .unwrap();
+        // The transcript is the run's: its first run, enqueued.
+        edge.handle(CommandBook::command_of(
+            Cover {
+                domain: runs::RUN_DOMAIN.to_string(),
+                root: Some(run_of(name)),
+                edition: None,
+            },
+            &runs::RunCommand::from(runs::EnqueueRun {
+                face: None,
+                session: sessions::SessionName::parse(name).unwrap().uid(),
+                incarnation: 1,
+                mode: runs::RunMode::Interactive,
+                prompt_given: true,
+                engine: "claude-code".to_string(),
+                drivable_engines: vec!["claude-code".to_string()],
+                credential: runs::CredentialEvidence {
+                    file_only: false,
+                    builtin_variables: Vec::new(),
+                    accepted_variables: Vec::new(),
+                    accepted_set: false,
+                },
+                fatal_findings: 0,
+                fatal: Vec::new(),
+                grant: None,
+                untrusted_settings: Vec::new(),
+                spec: None,
+                session_runtime: String::new(),
+                owner: None,
+                harp: String::new(),
+            }),
+        ))
+        .await
+        .unwrap();
     }
     edge
 }
@@ -104,9 +142,10 @@ fn hold(held: &fact_spool::Spool, name: &str, event: &HookEvent) -> Held {
         OWN,
         name,
         observation.external_id(&id_of(name)),
-        &observation.book(&id_of(name)),
+        &observation.book(&id_of(name), &run_of(name)),
         None,
-    );
+    )
+    .of_run(1);
     held.hold(&root_of(name), fact).unwrap()
 }
 
@@ -114,28 +153,37 @@ fn id(name: &str, event: &HookEvent) -> String {
     observe(event)[0].external_id(&id_of(name))
 }
 
-/// `delivered`, the capture facts one flush of `name`'s hold sent, as its
-/// stream records them: the outbox signal's "draining" right after the
-/// first (said once a record settled), keyed by it, and its "flushed" last,
-/// keyed by the last.
+/// The outbox signals one flush of `name`'s hold said of `delivered`, the
+/// capture facts it sent, as the session's stream records them: "draining"
+/// after the first (said once a record settled), keyed by it, and "flushed"
+/// last, keyed by the last.
 fn signalled(name: &str, delivered: Vec<String>) -> Vec<String> {
     let root = root_of(name).hyphenated().to_string();
-    let draining = format!("outbox-draining:{root}:{}", delivered[0]);
-    let flushed = format!("outbox-flushed:{root}:{}", delivered[delivered.len() - 1]);
-    [
-        delivered[..1].to_vec(),
-        vec![draining],
-        delivered[1..].to_vec(),
-        vec![flushed],
+    vec![
+        format!("outbox-draining:{root}:{}", delivered[0]),
+        format!("outbox-flushed:{root}:{}", delivered[delivered.len() - 1]),
     ]
-    .concat()
 }
 
-/// The external ids of the facts `name`'s stream recorded, in order.
+/// The external ids of the facts `name`'s session stream recorded (the outbox
+/// signals), in order.
+async fn signals(edge: &TheEdge, name: &str) -> Vec<String> {
+    external_ids_of(edge.events(&cover_of(name), 0).await.unwrap())
+}
+
+/// The external ids of the facts `name`'s run stream recorded (what its hooks
+/// observed), in order.
 async fn recorded(edge: &TheEdge, name: &str) -> Vec<String> {
-    edge.events(&cover_of(name), 0)
-        .await
-        .unwrap()
+    let run = Cover {
+        domain: runs::RUN_DOMAIN.to_string(),
+        root: Some(run_of(name)),
+        edition: None,
+    };
+    external_ids_of(edge.events(&run, 0).await.unwrap())
+}
+
+fn external_ids_of(pages: Vec<angzarr_embedded::v1::EventPage>) -> Vec<String> {
+    pages
         .iter()
         .filter_map(|page| match page.meta.as_ref()?.causation.as_ref()? {
             angzarr_embedded::v1::event_meta::Causation::Fact(fact) => {
@@ -235,14 +283,12 @@ async fn a_command_delivers_every_sessions_hold_in_held_order() {
             .map(|r| (r, Left::Nothing))
             .collect::<Vec<_>>()
     );
-    assert_eq!(
-        recorded(&edge, ONE).await,
-        signalled(ONE, vec![id(ONE, &prompt("p1")), id(ONE, &turn_end("p1"))])
-    );
-    assert_eq!(
-        recorded(&edge, TWO).await,
-        signalled(TWO, vec![id(TWO, &prompt("q1"))])
-    );
+    let one = vec![id(ONE, &prompt("p1")), id(ONE, &turn_end("p1"))];
+    assert_eq!(recorded(&edge, ONE).await, one);
+    assert_eq!(signals(&edge, ONE).await, signalled(ONE, one));
+    let two = vec![id(TWO, &prompt("q1"))];
+    assert_eq!(recorded(&edge, TWO).await, two);
+    assert_eq!(signals(&edge, TWO).await, signalled(TWO, two));
     assert!(held.sessions().unwrap().is_empty(), "no hold is left");
 }
 
@@ -270,16 +316,12 @@ async fn a_gap_is_delivered_in_its_place() {
     tokio::task::spawn_blocking(move || flush_with(&h, &soon(), OWN, OWN, &Racing::over(&e)))
         .await
         .unwrap();
-    assert_eq!(
-        recorded(&edge, ONE).await,
-        signalled(
-            ONE,
-            vec![
-                id(ONE, &prompt("p1")),
-                format!("hook:gap:{}", id(ONE, &turn_end("p1")))
-            ]
-        )
-    );
+    let delivered = vec![
+        id(ONE, &prompt("p1")),
+        format!("hook:gap:{}", id(ONE, &turn_end("p1"))),
+    ];
+    assert_eq!(recorded(&edge, ONE).await, delivered);
+    assert_eq!(signals(&edge, ONE).await, signalled(ONE, delivered));
 }
 
 /// A command older than the serving daemon delivers nothing and leaves every hold as it was.
@@ -429,14 +471,14 @@ async fn two_commands_at_once_one_flushes_a_hold_the_other_skips_it() {
         lefts(&flushed),
         vec![(roots[0], Left::Nothing), (roots[1], Left::Nothing)]
     );
-    assert_eq!(
-        recorded(&edge, first).await,
-        signalled(first, vec![id(first, &prompt("p1"))])
+    let (one, other) = (
+        vec![id(first, &prompt("p1"))],
+        vec![id(second, &prompt("q1"))],
     );
-    assert_eq!(
-        recorded(&edge, second).await,
-        signalled(second, vec![id(second, &prompt("q1"))])
-    );
+    assert_eq!(recorded(&edge, first).await, one);
+    assert_eq!(signals(&edge, first).await, signalled(first, one));
+    assert_eq!(recorded(&edge, second).await, other);
+    assert_eq!(signals(&edge, second).await, signalled(second, other));
     assert!(held.sessions().unwrap().is_empty());
 }
 
@@ -597,9 +639,10 @@ fn a_parked_and_a_foreign_record_are_set_aside_each_reason_said_once() {
             OWN,
             ONE,
             observation.external_id(&id_of(TWO)),
-            &observation.book(&id_of(TWO)),
+            &observation.book(&id_of(TWO), &run_of(TWO)),
             None,
-        ),
+        )
+        .of_run(1),
     )
     .unwrap();
     let flushed = flush_with(&held, &soon(), OWN, OWN, &Answering(Delivery::Parked));
@@ -653,9 +696,10 @@ fn a_flush_says_queued_when_records_remain_and_draining_when_the_daemon_stopped(
             "v0.3.0-ccccccc",
             name,
             observation.external_id(&id_of(name)),
-            &observation.book(&id_of(name)),
+            &observation.book(&id_of(name), &run_of(name)),
             None,
         )
+        .of_run(1)
     };
     let held = spool();
     hold(&held, ONE, &prompt("p1"));
@@ -785,10 +829,9 @@ async fn the_starts_flush_delivers_the_judged_sessions_hold_alone() {
             left: None,
         }
     );
-    assert_eq!(
-        recorded(&edge, ONE).await,
-        signalled(ONE, vec![id(ONE, &prompt("p1")), id(ONE, &turn_end("p1"))])
-    );
+    let one = vec![id(ONE, &prompt("p1")), id(ONE, &turn_end("p1"))];
+    assert_eq!(recorded(&edge, ONE).await, one);
+    assert_eq!(signals(&edge, ONE).await, signalled(ONE, one));
     assert!(
         recorded(&edge, TWO).await.is_empty(),
         "not judged, not read"

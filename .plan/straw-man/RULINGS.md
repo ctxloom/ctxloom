@@ -130,3 +130,18 @@ Straw man being built with the owner, 2026-12-11 (decisions so far):
 - **R-polling-pass: queue it for the next free agent.** Replace polling waits in the gherkin suite with forced events, feature by feature, starting with cli::daemon and cli::run.
 - **R-lost-report: file it, plus a straw-man test.** Task thumping-carol covers the main-build defect. The acceptance scenario goes into the feed-only delivery slice.
 - **R-old-bytes: leave them** (Captain, 2026-12-12). After S4, older library events still hold file bytes, and secrets sealed to the daemon's key, on disk. The upcaster reads them as ids, and nothing reads the bytes. There is no purge and no compaction verb. Accepted cost: the store is larger than needed, and a stolen store together with the daemon's key would reveal old secret values.
+
+## Rulings of 2026-12-12 (evening, Captain)
+
+- **R-purge-gate: KEEP `RemoveSession` and `RecordRemovalStepDone` on the purge build's user allowlist**, for purge-build clients. This went against the coordinator's recommendation, which was to drop them from both builds and leave destroy's CLI as the only path.
+  - The plain build has neither: since purge-plain-2, the list is built without the pair and adds it back only under `cfg(feature = "purge")`.
+  - Accepted cost: in a purge build, a raw gRPC client can book a removal intent without the CLI's checks. The aggregate still decides it, so R-liveness's UNPROVEN refusal holds.
+  - Related ask to angzarr's agent (2026-12-12): feature-gated generated commands, so the plain build does not even carry the variant.
+- **R-s2-footprint: the design's shape.** The footprint rides the enqueue's Grant (`RunEnqueued.grant.footprint`), and the test-stack overflow that pushed S2 to a separate `FootprintStamped` event is fixed at its cause (oversized daemon futures, boxed). `StampFootprint`, `FootprintStamped` and the heal path are deleted. They never left a branch, so no upcaster is needed. Rejected: the separate event (more code, a window with no footprint, a trap left for the next field).
+- **R-loop-path: planning delivery for loop-path engines (opencode) from the session's own unhanded list goes with the opencode work** (task angelic-theater, Deferred until it starts). Until then, opencode plans from the pending-messages read model. Claude Code is fed from its run feed.
+- **Coordinator calls, same evening:**
+  - S8a: a station's release also revokes its credential. The fact names are `RecordStationCredential`, `RecordLapse` and `ReportRelease`.
+  - The S8a review's K3 gate half (old-epoch refusal, take-over from the user only) belongs to S7's holder gate, not S8b.
+  - The writer-generation review's G2 is an acceptance item on S9 and S13. "Abandoned = not my generation" is safe only while the daemon is the sole writer. Once a station holds intents, the evidence must be the set of LIVE writer generations.
+  - Feed-only: the `CTXLOOM_TEST_HOSTING=runner` whole-suite mode is retired. It no longer simulated anything and was in no gate.
+  - Polling pass: measured, so the premise changed. Polling is a small share of the time; give-up bounds and load dominate. The pass now targets the give-up waits (`@gives-up-fast`), the 2 s rounds and the fixed sleeps.

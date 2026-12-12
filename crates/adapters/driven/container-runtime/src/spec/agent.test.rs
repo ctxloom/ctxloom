@@ -186,6 +186,26 @@ fn planned_with_secret(host: &str) -> (MountPlan, Chosen) {
     (mounts, chosen)
 }
 
+/// The project's committed marker renders as a read-only bind of the file over itself, listed
+/// after the read-write project mount it overlays, and validates on both clis (R-sandbox-marker:
+/// only `ctxloom project remint`, outside the container, changes it).
+#[test]
+fn the_projects_marker_renders_as_a_read_only_bind_after_the_project_mount() {
+    let (plan, chosen) = planned(&tree("/w/p"), "/w/p", vec![]);
+    let marker = "--mount type=bind,src=/w/p/.ctxloom/project,dst=/w/p/.ctxloom/project,ro";
+    for cli in [Cli::Podman, Cli::Docker] {
+        let text = argv(cli, &plan);
+        let project = text
+            .find("--mount type=bind,src=/w/p,dst=/w/p ")
+            .unwrap_or_else(|| panic!("the project's mount: {text}"));
+        let at = text
+            .find(marker)
+            .unwrap_or_else(|| panic!("the marker's read-only bind: {text}"));
+        assert!(project < at, "layered after the project's: {text}");
+        assert_eq!(check(cli, &plan, &chosen), Ok(()), "{cli:?}");
+    }
+}
+
 /// A secret file layer renders as a read-only bind at /run/secrets/NAME without exposing its
 /// contents, validates on both clis, and is refused if shown anywhere else.
 #[test]

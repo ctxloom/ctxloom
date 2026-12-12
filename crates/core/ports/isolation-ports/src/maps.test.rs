@@ -193,6 +193,7 @@ fn no_maps_means_the_project_alone() {
             "/w/p",
             "/w/p/.ctxloom",
             "/w/p/.ctxloom/cache",
+            "/w/p/.ctxloom/project",
             "/w/p/.ctxloom/state",
             "/w/p/.git/hooks",
         ]
@@ -220,6 +221,69 @@ fn private_state_and_hooks_are_read_only_over_their_own_host_path() {
     }
     let hooks = at(&plan, "/w/p/.git/hooks");
     assert_eq!((hooks.kind, hooks.access), (MountKind::Hooks, Access::Ro));
+}
+
+/// The project's committed marker is bound read-only over itself, as a file of its own: a contained
+/// session cannot change the project's id, and only `ctxloom project remint` outside the container
+/// does.
+#[test]
+fn the_projects_marker_is_a_read_only_file_mount_over_its_own_host_path() {
+    let tree = project_tree(FakeTree::new(), "/w/p");
+    let plan = project_plan(&tree, "/w/p", vec![]);
+    let marker = at(&plan, "/w/p/.ctxloom/project");
+    assert_eq!(
+        (marker.kind, marker.access, marker.src.as_str()),
+        (MountKind::Marker, Access::Ro, "/w/p/.ctxloom/project")
+    );
+    // Layered after the project's own (read-write) mount, which it overlays.
+    let order: Vec<&str> = plan.mounts.iter().map(|m| m.dst.as_str()).collect();
+    let (project, marker) = (
+        order.iter().position(|d| *d == "/w/p"),
+        order.iter().position(|d| *d == "/w/p/.ctxloom/project"),
+    );
+    assert!(project < marker, "{order:?}");
+}
+
+/// In a worktree run the marker is overlaid read-only at the checkout's image, after the checkout's
+/// own read-write mount, and at the live project's.
+#[test]
+fn a_worktree_runs_marker_is_read_only_in_the_checkout_after_its_mount() {
+    let checkout = "/h/.ctxloom/worktrees/x/agent";
+    let tree = project_tree(FakeTree::new(), "/p").dir(checkout);
+    let tree = tree.file(&format!("{checkout}/.ctxloom/project"), "calm-otter");
+    let plan = plan_in(
+        &tree,
+        RunShape::Worktree {
+            checkout,
+            live: "/p",
+        },
+        vec![],
+    )
+    .unwrap();
+    let marker = at(&plan, &format!("{checkout}/.ctxloom/project"));
+    assert_eq!(
+        (marker.kind, marker.access),
+        (MountKind::Marker, Access::Ro)
+    );
+    let order: Vec<&str> = plan.mounts.iter().map(|m| m.dst.as_str()).collect();
+    let after = |dst: &str| order.iter().position(|d| *d == dst).unwrap();
+    assert!(after(checkout) < after(&format!("{checkout}/.ctxloom/project")));
+}
+
+/// A checkout with no marker yet (a fresh project, before the first mint) gets no marker mount and
+/// nothing to ensure: the marker is written, never made as an empty file for a container to fill.
+#[test]
+fn an_absent_marker_is_neither_mounted_nor_ensured() {
+    let tree = FakeTree::new().dir("/w/p/.git/hooks").dir("/w/p/.ctxloom");
+    let plan = project_plan(&tree, "/w/p", vec![]);
+    assert!(dsts(&plan, MountKind::Marker).is_empty());
+    assert!(
+        plan.ensure
+            .iter()
+            .all(|e| !matches!(e, Ensure::Leaf { name, .. } if name == "project")),
+        "{:?}",
+        plan.ensure
+    );
 }
 
 /// A glob pattern such as `*.lock` makes a matching file private state, while a

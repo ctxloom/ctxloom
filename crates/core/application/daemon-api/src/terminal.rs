@@ -75,12 +75,13 @@ impl<E: Edge + 'static> Api<E> {
             ..v1::Run::default()
         };
         Ok(match created {
-            TerminalCreated::Prepared(placed, launch) => v1::Run {
+            TerminalCreated::Prepared(placed, launch, credential) => v1::Run {
                 name: run_name(&placed.name, &placed.run),
                 engine: crate::runs::engine_name(&request.parent, &placed.engine),
                 session: placed.name,
                 launch: Some(daemon_api_contract::launch::to_wire(&launch)),
                 notices: placed.notices,
+                attach_credential: credential.unwrap_or_default(),
                 ..run
             },
             TerminalCreated::Ended(events) => {

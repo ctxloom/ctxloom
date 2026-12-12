@@ -1724,6 +1724,7 @@ dependencies = [
  "reclaim-application",
  "run-application",
  "run-control",
+ "run-feed",
  "run-launcher",
  "run-ports",
  "runs",

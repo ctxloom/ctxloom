@@ -131,7 +131,8 @@ pub use run_ports::{wake_line, wake_nonce};
 pub use run_ports::{Infrastructure, DIAGNOSED};
 pub use run_scope::{run_scoped, OutsideRunScope, RUN_SCOPED};
 pub use runner_attach::{
-    Backlogged, HelloMissing, IdMalformed, NotAttached, OpenMissing, StreamMissing, WriteEmpty,
+    dues, Backlogged, Due, HelloMissing, IdMalformed, MessageTexts, NotAttached, OpenMissing,
+    Pending, RunOwed, StreamMissing, WriteEmpty,
 };
 pub use server::{
     About, Answer, Api, BrokerLinks, Calls, DaemonLog, Glance, Harps, Hosting, Observing, Parts,

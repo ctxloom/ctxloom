@@ -2780,6 +2780,11 @@ message Run {
   // The runtime the launch settles on: the agent's, else the config's
   // `runtime`, else `host`.
   string settled_runtime = 20 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // TERMINAL only: the bearer its frontend presents to the daemon's runner
+  // service to attach and be fed what the run owes it (the run's bootstrap
+  // token, exchanged on the first attach for the run's attach key). A secret:
+  // never logged. Empty when the daemon serves no runner service.
+  string attach_credential = 21 [(google.api.field_behavior) = OUTPUT_ONLY];
   // On a preview, the needs a person must answer before the apply.
   repeated Need needs = 90;
   // On a preview, the etag of what it was planned against, for the apply to

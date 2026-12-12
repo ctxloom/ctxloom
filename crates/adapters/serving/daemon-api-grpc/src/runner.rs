@@ -16,12 +16,14 @@ use std::sync::{Arc, Mutex};
 use angzarr_coordinator::{Arrival, Credential, Gate, Unauthenticated};
 use angzarr_coordinator_grpc::{bearer, status_of};
 use coded_diagnostic::{Arg, Diagnostic};
-use daemon_api::{Backlogged, HelloMissing, Infrastructure, NotAttached, OpenMissing};
+use daemon_api::{
+    Backlogged, HelloMissing, Infrastructure, MessageTexts, NotAttached, OpenMissing, RunOwed,
+};
 use daemon_proto::runner::service::runner_service_server::RunnerService;
 use daemon_proto::runner::{
-    attach_request, attach_response, turn_request, Applied, AttachRequest, AttachResponse, Dismiss,
-    DismissReason, LaunchContext, RecordRequest, RecordResponse, SendRequest, SendResponse,
-    TurnRequest, TurnResponse, Welcome,
+    attach_request, attach_response, turn_request, Applied, AttachRequest, AttachResponse, Cause,
+    Close, Dismiss, DismissReason, LaunchContext, RecordRequest, RecordResponse, SendRequest,
+    SendResponse, TurnReady, TurnRef, TurnRequest, TurnResponse, Welcome,
 };
 use runs_application::{RunGate, Runner};
 use tokio::sync::mpsc;
@@ -41,6 +43,9 @@ mod turn;
 
 #[path = "runner_writes.rs"]
 mod writes;
+
+/// How long a terminal client has to end its TUI after a stop is owed.
+const STOP_GRACE_SECONDS: i64 = 5;
 
 pub use writes::{CoordinatedWrites, RunnerWrites};
 
@@ -250,6 +255,15 @@ pub struct RunnerServer {
     registry: Arc<Registry>,
     events: Arc<dyn ControlEvents>,
     writes: Arc<dyn RunnerWrites>,
+    feeding: Option<Feeding>,
+}
+
+/// What serves a terminal run from the run feed projection: what the run
+/// owes its client, and the text of the messages a turn names.
+#[derive(Clone)]
+pub(crate) struct Feeding {
+    owed: Arc<dyn RunOwed>,
+    texts: Arc<dyn MessageTexts>,
 }
 
 /// The attach key a request presents, as the gate's credential; none when
@@ -274,7 +288,22 @@ impl RunnerServer {
             registry,
             events,
             writes,
+            feeding: None,
         }
+    }
+
+    /// Serve the terminal runs from the run feed: a client attaching is told
+    /// what its run owes it after its `Hello.resume_after`, as the feed
+    /// moves, and each turn it opens is fed message by message; what it
+    /// answers is recorded fed, keyed by the turn's sequence. A run the feed
+    /// does not know as terminal is served as before.
+    pub fn with_feed(
+        mut self,
+        owed: Arc<dyn RunOwed>,
+        texts: Arc<dyn MessageTexts>,
+    ) -> RunnerServer {
+        self.feeding = Some(Feeding { owed, texts });
+        self
     }
 
     /// Who the request presents: the runner its attach key admits, or the
@@ -299,6 +328,64 @@ impl RunnerServer {
             .map_err(|_| unauthenticated())?;
         Ok((runner, credential, true))
     }
+}
+
+/// Resolves once the feed moved past `since`; never, with no feed.
+async fn moved(feeding: &Option<Feeding>, since: Option<u64>) {
+    match (feeding, since) {
+        (Some(feeding), Some(since)) => {
+            feeding.owed.changed(since).await;
+        }
+        _ => std::future::pending().await,
+    }
+}
+
+/// Tell the runner of `run` what its run owes after `told`, oldest first, and
+/// move `told` to the last told: a turn as `TurnReady` naming it by its
+/// sequence, a stop as `Close`, the run's end as `Dismiss`. A run the feed
+/// does not know as terminal is told nothing. A runner whose control stream
+/// is backed up is told the rest at the feed's next move; one that is gone
+/// is an error, and ends the task.
+async fn tell_owed(
+    feeding: &Feeding,
+    registry: &Registry,
+    run: &str,
+    told: &mut u64,
+) -> Result<(), ()> {
+    let Some(owed) = feeding.owed.owed(run, *told).await else {
+        return Ok(());
+    };
+    for due in owed {
+        let sequence = due.sequence();
+        let cause = Cause {
+            stream: format!("runs/{run}"),
+            sequence,
+        };
+        let kind = match due {
+            daemon_api::Due::Turn { .. } => attach_response::Kind::TurnReady(TurnReady {
+                turn: Some(TurnRef {
+                    run: run.to_string(),
+                    turn: sequence.to_string(),
+                }),
+            }),
+            daemon_api::Due::Stop { .. } => attach_response::Kind::Close(Close {
+                cause: Some(cause),
+                grace: Some(daemon_proto::google::protobuf::Duration {
+                    seconds: STOP_GRACE_SECONDS,
+                    nanos: 0,
+                }),
+            }),
+            daemon_api::Due::End { .. } => attach_response::Kind::Dismiss(Dismiss {
+                why: DismissReason::Closed.into(),
+            }),
+        };
+        match registry.send(run, kind) {
+            Ok(_) => *told = sequence,
+            Err(Unsent::Backlogged(_)) => return Ok(()),
+            Err(Unsent::NotAttached(_)) => return Err(()),
+        }
+    }
+    Ok(())
 }
 
 /// A control message that is only an answer, with its number.
@@ -366,13 +453,34 @@ impl RunnerService for RunnerServer {
                 })?;
         }
         let events = Arc::clone(&self.events);
+        let feeding = self.feeding.clone();
+        let registry = Arc::clone(&self.registry);
+        let mut told = hello.resume_after;
         tokio::spawn(async move {
-            while let Ok(Some(message)) = incoming.message().await {
-                match message.kind {
-                    Some(attach_request::Kind::Alive(_)) => events.alive(&run),
-                    Some(attach_request::Kind::Applied(applied)) => events.applied(&run, &applied),
-                    Some(attach_request::Kind::Flushed(_)) => events.flushed(&run),
-                    Some(attach_request::Kind::Hello(_)) | None => {}
+            loop {
+                // Read before the list: a change between them is not lost.
+                let position = feeding.as_ref().map(|feeding| feeding.owed.position());
+                if let Some(feeding) = &feeding {
+                    if tell_owed(feeding, &registry, &run, &mut told)
+                        .await
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+                tokio::select! {
+                    message = incoming.message() => match message {
+                        Ok(Some(message)) => match message.kind {
+                            Some(attach_request::Kind::Alive(_)) => events.alive(&run),
+                            Some(attach_request::Kind::Applied(applied)) => {
+                                events.applied(&run, &applied);
+                            }
+                            Some(attach_request::Kind::Flushed(_)) => events.flushed(&run),
+                            Some(attach_request::Kind::Hello(_)) | None => {}
+                        },
+                        _ => break,
+                    },
+                    () = moved(&feeding, position) => {}
                 }
             }
             drop(attachment);
@@ -411,6 +519,22 @@ impl RunnerService for RunnerServer {
         };
         if turn.run != run {
             return Err(unauthenticated());
+        }
+        if let Some(feeding) = &self.feeding {
+            if feeding.owed.owed(&run, 0).await.is_some() {
+                let receiver = turn::fed_from_feed(
+                    feeding,
+                    Arc::clone(&self.writes),
+                    credential,
+                    &run,
+                    &turn.turn,
+                    incoming,
+                )
+                .await;
+                return Ok(Response::new(Box::pin(
+                    ReceiverStream::new(receiver).map(Ok),
+                )));
+            }
         }
         let (epoch, receiver) = self.registry.opened(&run, &turn.turn);
         let registry = Arc::clone(&self.registry);

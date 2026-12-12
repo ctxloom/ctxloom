@@ -87,6 +87,7 @@ fn records(attach: Option<run_ports::TokenDigest>) -> Arc<MemoryRunRecords> {
             fact_urls: vec![
                 message_url::<runs::RecordRunnerStarted>(),
                 message_url::<sessions::RecordTurnEnded>(),
+                message_url::<runs::RecordTurnFed>(),
             ],
             bootstrap: bootstrap().digest(),
             attach,
@@ -108,6 +109,13 @@ impl World {
     }
 
     async fn over(records: Arc<MemoryRunRecords>) -> World {
+        World::serving(records, None).await
+    }
+
+    async fn serving(
+        records: Arc<MemoryRunRecords>,
+        feed: Option<crate::runner::tests::FeedPorts>,
+    ) -> World {
         let edge = Arc::new(TestEdge::new());
         enqueued(&edge, SESSION, HARP).await;
         let gate = RunGate::new(
@@ -121,6 +129,10 @@ impl World {
             Arc::new(Quiet),
             Arc::new(CoordinatedWrites::new(Arc::clone(&edge), gate)),
         );
+        let server = match feed {
+            Some((owed, texts)) => server.with_feed(owed, texts),
+            None => server,
+        };
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         tokio::spawn(
@@ -442,4 +454,57 @@ async fn a_send_naming_a_session_that_is_not_a_uuid_is_malformed() {
         .expect_err("malformed");
     assert_eq!(refused.code(), Code::InvalidArgument);
     assert_eq!(refused.message(), "daemon-api-runner-id-malformed");
+}
+
+/// A client that answers the same turn twice (it re-attached and was told it again) is recorded
+/// fed once: the second `Took` of the sequence is a DUPLICATE and writes nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_second_took_for_the_same_sequence_is_a_duplicate() {
+    use crate::runner::tests::{turn_due, Owes, Texts};
+    use daemon_proto::runner::{turn_request, Open, Queued, Took, TurnRef, TurnRequest};
+    use tokio::sync::mpsc;
+    use tonic::codegen::tokio_stream::wrappers::ReceiverStream;
+
+    let owes = Arc::new(Owes::default());
+    owes.set(&run(), vec![turn_due(3, &["a"])]);
+    let world = World::serving(records(Some(key().digest())), Some((owes, Arc::new(Texts)))).await;
+    let before = world.run_pages().await;
+    let answered = |run: String| async {
+        let (up, receiver) = mpsc::channel(4);
+        up.send(TurnRequest {
+            kind: Some(turn_request::Kind::Open(Open {
+                turn: Some(TurnRef {
+                    run,
+                    turn: "3".to_string(),
+                }),
+            })),
+        })
+        .await
+        .unwrap();
+        let mut down = world
+            .client()
+            .turn(presenting(ReceiverStream::new(receiver), &key()))
+            .await
+            .expect("the turn is served")
+            .into_inner();
+        down.message().await.unwrap().expect("the feed");
+        up.send(TurnRequest {
+            kind: Some(turn_request::Kind::Took(Took {
+                message_id: "a".to_string(),
+                queued: Queued::Written.into(),
+            })),
+        })
+        .await
+        .unwrap();
+        // The stream ends once the fed record is written.
+        assert!(down.message().await.unwrap().is_none());
+    };
+    answered(run()).await;
+    assert_eq!(world.run_pages().await, before + 1, "recorded fed once");
+    answered(run()).await;
+    assert_eq!(
+        world.run_pages().await,
+        before + 1,
+        "the second Took is a duplicate"
+    );
 }

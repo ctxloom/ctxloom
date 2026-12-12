@@ -64,9 +64,18 @@ impl<E: Edge> StoreRunRecords<E> {
             },
             // The grant the session's launch recorded: none (a primary's, or
             // a launch from before grants) grants no child and no fact
-            // beyond what every run may send.
+            // beyond what every run may send, and the fed record of a
+            // terminal run.
             delegation_limit: grant.as_ref().map_or(0, |grant| grant.delegation_limit),
-            fact_urls: grant.map(|_| runner_fact_urls()).unwrap_or_default(),
+            fact_urls: match (grant, run.face) {
+                (Some(_), _) => runner_fact_urls(),
+                // A terminal primary has no grant, yet its client records the
+                // turns it fed: that fact alone.
+                (None, Some(runs::Face::Terminal)) => {
+                    vec![crate::gate::url::<runs::RecordTurnFed>()]
+                }
+                (None, _) => Vec::new(),
+            },
             bootstrap,
             attach,
         })

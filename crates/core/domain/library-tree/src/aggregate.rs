@@ -466,6 +466,7 @@ impl LibraryAggregate {
                 request_id,
                 step,
                 observed: seen,
+                name: self.library.name.clone(),
             }));
         }
         observed.external = None;
@@ -876,6 +877,7 @@ impl LibraryAggregate {
             request_id: fact.request_id,
             step: fact.step,
             observed: fact.observed,
+            name: self.library.name.clone(),
         }))
     }
 

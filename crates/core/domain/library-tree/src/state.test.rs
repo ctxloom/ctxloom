@@ -85,6 +85,7 @@ fn applied(request: &str, step: u32, observed: &[(&str, &str)]) -> LibraryEvent 
                 oid: oid.to_string(),
             })
             .collect(),
+        ..Default::default()
     })
 }
 

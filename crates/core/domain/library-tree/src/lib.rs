@@ -23,6 +23,7 @@ mod generated {
     include!(concat!(env!("OUT_DIR"), "/ctxloom.library.v1.domain.rs"));
 }
 mod aggregate;
+mod announce;
 mod key;
 mod name;
 mod refusal;
@@ -35,6 +36,7 @@ pub type LibraryCommand = LibraryStateCommand;
 pub type LibraryEvent = LibraryStateEvent;
 
 pub use aggregate::{LibraryAggregate, FOREIGN_OUTSIDE_WRITER, FOREIGN_WRITERS, TREE_UNREADABLE};
+pub use announce::{announced, Announcement};
 pub use generated::*;
 pub use key::{
     content_id, etag_of, in_library, listing_book, listing_key, observation_book, observation_key,

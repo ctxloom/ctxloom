@@ -187,3 +187,17 @@ Noted, no action tonight: MintChild is a quiet no-op without an admission, so un
   - Accepted cost 1: the clock reads whole seconds and the comparison is `<=`, so a live write recorded in a daemon's first second can be superseded by a concurrent same-path request in that same second. Revisit if the Clock port gains sub-second precision.
   - Accepted cost 2 (carry into S10/S13): a station that stages under intents recorded before a daemon restart would lose its staging to the daemon's first-sight sweep and be judged abandoned. A station-owned liveness (site lease) must take over that judgement when stations write.
 - 2026-12-12 OBSERVED on the installed daemon (main ddeb8ce, not straw-man): session_show for this session lists three child reports still `pending`, two of them already read. anemic's atomic_writes report (01a26b5d) was never put in front of me by the hook, only its "finished its turn" notice; I found the report in session_show. Not yet matched to a task; area:delivery has neighbours (difficult-supernova, unmoving-subtype). Raised with the Captain.
+- 2026-12-12 COORDINATOR DECISION (S3, the one-open-run rule; the Captain may overrule): liveness comes from the record only, in three states.
+  - LIVE: an open run.
+  - ENDED: an end on the record, either on a run or on the session's own stream.
+  - UNPROVEN (STATE_UNKNOWN): the session is on the board, but the record shows neither an open run nor an end.
+  - Destructive verbs (remove, sweep, scratch-worktree removal) still refuse UNPROVEN, with the named escape. This keeps the old "lock cannot prove it" refusal without the OS lock. A hand-started session has no run until S20 gives it a hooks run, so treating "no run" as ENDED would let remove destroy a live session.
+  - The seven lock-model tests are re-seeded on run state; none of their intent is deleted.
+- 2026-12-12 COORDINATOR DECISIONS (S22, locations on the run; the Captain may overrule):
+  - RunLocation's `cwd` is renamed `project_dir`: the project's directory on the run's site.
+  - The worktree checkout stays on RecordRunnerStarted.workspace, and last_location folds it as `workspace_dir`. The design's "cwd" is workspace_dir if set, else project_dir.
+  - No path rides the launch (ids only): the launch shapes, ChildAdmissionRecorded and SessionState drop project_dir and output_dir too.
+  - The enqueue site resolves the project dir via ProjectDirs::dir_of(project_id) and computes output_dir as the gates do now.
+  - The transcript path becomes a new additive run fact, RecordTranscriptLocated{native_id, path} → TranscriptLocated, keyed by run and native_id. EngineSessionBound drops transcript_path.
+  - Upcasters cover the three design events, plus ChildAdmissionRecorded and any snapshot shape, and must keep an old session's location readable.
+- 2026-12-12: S3 reports cli::atomic_writes red at its base 9f8b7ffde. That is the known red that anemic's 589ab11d7 fixes; it is not an S3 regression.

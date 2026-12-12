@@ -145,3 +145,55 @@ fn every_record_goes_up_as_the_daemons_recorder_writes_it() {
         );
     }
 }
+
+// ------------------------------------------------- the run client's wire
+
+use run_control::frontend::{Fed, Taken};
+
+use super::{fed_of, hello_of, took_of};
+
+/// A feed down the wire becomes the sequence, id and text the client posts.
+#[test]
+fn a_wire_feed_is_read_as_its_sequence_id_and_text() {
+    let feed = daemon_proto::runner::Feed {
+        message_id: "m-1".to_string(),
+        text: "hello".to_string(),
+        sequence: 7,
+        ..Default::default()
+    };
+    assert_eq!(
+        fed_of(&feed),
+        Fed {
+            sequence: 7,
+            message_id: "m-1".to_string(),
+            text: "hello".to_string()
+        }
+    );
+}
+
+/// The attach names the session and carries where the client resumes, so the daemon feeds only what came after.
+#[test]
+fn the_hello_carries_the_session_and_resume_after() {
+    let hello = hello_of("amber-quiet-heron", 12);
+    assert_eq!(hello.session, "amber-quiet-heron");
+    assert_eq!(hello.resume_after, 12);
+}
+
+/// Each answer is keyed by the message id: posted and already-handled feeds are Took, a refused post is Refused with its reason.
+#[test]
+fn an_answer_is_took_for_posted_and_already_and_refused_otherwise() {
+    use daemon_proto::runner::{turn_request::Kind, Queued};
+    let kind = |taken| took_of("m-1", &taken).kind.expect("a kind");
+    assert!(matches!(
+        kind(Taken::Posted),
+        Kind::Took(t) if t.message_id == "m-1" && t.queued() == Queued::Written
+    ));
+    assert!(matches!(
+        kind(Taken::Already),
+        Kind::Took(t) if t.queued() == Queued::Already
+    ));
+    assert!(matches!(
+        kind(Taken::Refused { why: "gone".to_string() }),
+        Kind::Refused(r) if r.message_id == "m-1" && r.why == "gone"
+    ));
+}

@@ -131,6 +131,8 @@ fn forged() -> Option<SessionRef> {
 fn launch() -> LaunchChild {
     LaunchChild {
         child_project_id: "registered".to_string(),
+        harp: String::new(),
+        output_dir: String::new(),
         child_session: "forged-session".to_string(),
         child_root: "/forged/root".to_string(),
         trust: TargetTrust {

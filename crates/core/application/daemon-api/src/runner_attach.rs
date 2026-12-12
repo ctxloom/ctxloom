@@ -184,6 +184,27 @@ pub trait MessageTexts: Send + Sync {
     fn text<'a>(&'a self, session: &'a str, message_id: &'a str) -> Pending<'a, Option<String>>;
 }
 
+/// The run feed projection as the runner service reads it: each read takes
+/// the model's lock on the blocking side, as every held read model is read
+/// from a task.
+impl RunOwed for run_feed::RunFeed {
+    fn owed<'a>(&'a self, run: &'a str, after: u64) -> Pending<'a, Option<Vec<Due>>> {
+        let run = run.to_string();
+        Box::pin(async move {
+            self.read_off_worker(move |feed| dues(feed, &run, after))
+                .await
+        })
+    }
+
+    fn position(&self) -> u64 {
+        run_feed::RunFeed::position(self)
+    }
+
+    fn changed(&self, since: u64) -> Pending<'_, u64> {
+        Box::pin(run_feed::RunFeed::changed(self, since))
+    }
+}
+
 /// `feed`'s answer for `run`: the owed items of a terminal-faced run after
 /// `after` as [`Due`]s; none for a run that is not terminal-faced or not
 /// seen.

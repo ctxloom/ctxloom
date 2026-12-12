@@ -130,3 +130,54 @@ fn test_dues_of_a_driven_or_unseen_run_are_none() {
     assert_eq!(dues(&driven, &run_text(), 0), None);
     assert_eq!(dues(&Feed::new(), &run_text(), 0), None);
 }
+
+/// The projection itself is a `RunOwed`: what its inline fold recorded is what the service reads, and a fold wakes a waiter on `changed`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_the_run_feed_projection_serves_dues_and_wakes_on_a_fold() {
+    use angzarr_embedded::angzarr_router::hpb::ProjectRequest;
+    use angzarr_embedded::ProjectorHandler as _;
+    use run_feed::RunFeed;
+
+    use super::RunOwed;
+
+    let model = RunFeed::default();
+    assert_eq!(RunOwed::owed(&model, &run_text(), 0).await, None);
+    let since = RunOwed::position(&model);
+    let waiter = tokio::spawn({
+        let model = model.clone();
+        async move { RunOwed::changed(&model, since).await }
+    });
+    let pages = vec![
+        EventPage {
+            sequence: 0,
+            body: Some(event_page::Body::Event(enqueued(Face::Terminal).to_any())),
+            meta: None,
+        },
+        EventPage {
+            sequence: 1,
+            body: Some(event_page::Body::Event(queued(&["a"]).to_any())),
+            meta: None,
+        },
+    ];
+    model
+        .dispatch(&ProjectRequest {
+            events: Some(EventBook {
+                cover: Some(Cover {
+                    domain: RUN_DOMAIN.to_string(),
+                    root: Some(run_root(SESSION, 1)),
+                    edition: None,
+                }),
+                next_sequence: 2,
+                pages,
+                snapshot: None,
+                ..Default::default()
+            }),
+        })
+        .await
+        .unwrap();
+    assert!(waiter.await.unwrap() > since);
+    assert_eq!(
+        RunOwed::owed(&model, &run_text(), 0).await,
+        Some(vec![turn(1, &["a"])])
+    );
+}

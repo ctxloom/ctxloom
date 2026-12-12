@@ -1660,6 +1660,7 @@ async fn owed_unminted(edge: &TestEdge, session: &str) {
         session_runtime: String::new(),
         owner: None,
         harp: String::new(),
+        location: None,
     }
     .into();
     edge.handle(angzarr_embedded::v1::CommandBook::command_of(

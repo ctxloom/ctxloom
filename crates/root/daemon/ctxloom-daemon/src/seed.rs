@@ -735,6 +735,7 @@ fn first_run(session: &str) -> runs::EnqueueRun {
         face: None,
         owner: None,
         harp: String::new(),
+        location: None,
     }
 }
 

@@ -172,6 +172,7 @@ pub(crate) fn enqueue() -> EnqueueRun {
         face: None,
         owner: None,
         harp: String::new(),
+        location: None,
     }
 }
 
@@ -283,6 +284,28 @@ fn enqueue_journals_what_the_run_was_given() {
     };
     assert_eq!(enqueued.grant, Some(grant()));
     assert_eq!(run.state().grant, Some(grant()));
+}
+
+/// The location an enqueue carries (the run's cwd, transcript and outputs folder) is journaled on the
+/// event, so the session holds no path and `last_location` is folded from the runs (ruling D-locations).
+#[test]
+fn enqueue_journals_where_the_run_is() {
+    let location = crate::RunLocation {
+        cwd: "/work/proj".to_string(),
+        transcript_path: "/h/.claude/projects/p/n1.jsonl".to_string(),
+        output_dir: "/work/proj/ctxloom/amber-swift-owl".to_string(),
+    };
+    let mut run = Run::new();
+    let events = run
+        .command(EnqueueRun {
+            location: Some(location.clone()),
+            ..enqueue()
+        })
+        .unwrap();
+    let [RunEvent::RunEnqueued(enqueued)] = events.as_slice() else {
+        panic!("one RunEnqueued, got {events:?}");
+    };
+    assert_eq!(enqueued.location, Some(location));
 }
 
 /// A run is enqueued once: enqueueing on a stream that already has history is refused.

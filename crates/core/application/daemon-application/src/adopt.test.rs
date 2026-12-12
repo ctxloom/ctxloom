@@ -151,6 +151,7 @@ impl Rig {
                 evidence: runs_application::Evidence::passing("claude-code"),
                 grant: None,
                 spec: None,
+                location: None,
             })
             .await
             .unwrap();

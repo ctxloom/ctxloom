@@ -562,6 +562,7 @@ impl Fixture {
             session_runtime: String::new(),
             owner: None,
             harp: String::new(),
+            location: None,
         };
         // A second call finds it enqueued, and refused: no matter.
         use angzarr_embedded::CommandBookExt as _;
@@ -661,6 +662,7 @@ impl Fixture {
             session_runtime: String::new(),
             owner: None,
             harp: String::new(),
+            location: None,
         };
         let run_cover = Cover {
             domain: runs::RUN_DOMAIN.to_string(),
@@ -756,6 +758,7 @@ impl Fixture {
             session_runtime: String::new(),
             owner: None,
             harp: String::new(),
+            location: None,
         };
         let queue = runs::QueueTurn {
             session: String::new(),

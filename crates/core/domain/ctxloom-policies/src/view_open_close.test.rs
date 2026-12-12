@@ -110,6 +110,7 @@ impl World {
             face: None,
             owner: None,
             harp: String::new(),
+            location: None,
         };
         self.run_book(CommandBook::command_of(
             run_cover(),

@@ -117,6 +117,7 @@ fn enqueue_book() -> angzarr_embedded::v1::CommandBook {
             session_runtime: String::new(),
             owner: None,
             harp: String::new(),
+            location: None,
         }),
     )
 }

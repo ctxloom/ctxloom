@@ -103,6 +103,7 @@ async fn kernel() -> Arc<TheEdge> {
                 session_runtime: String::new(),
                 owner: None,
                 harp: String::new(),
+                location: None,
             }),
         ))
         .await

@@ -18,6 +18,7 @@ fn request() -> EnqueueRequest {
         spec: None,
         owner: None,
         harp: String::new(),
+        location: None,
     }
 }
 

@@ -251,6 +251,26 @@ message EnqueueRun {
   // can say whom to tell without a read of the session.
   optional ctxloom.type.v1.SessionRef owner = 20;
   string harp = 21;
+  // Where the run is: its working directory, the engine's transcript and the
+  // readable outputs folder, as the enqueuer's files say them (ruling
+  // D-locations, L2). Journaled on `RunEnqueued`; the session itself holds no
+  // path.
+  optional RunLocation location = 22;
+}
+
+// Where a run is, as its start records it (ruling D-locations, L2): the places
+// the session no longer holds. The `site` they are on is not recorded yet; its
+// number and name are held for it.
+message RunLocation {
+  // The working directory the run's engine starts in.
+  string cwd = 1;
+  // Where the engine writes its transcript for this run's conversation; empty
+  // until the engine's own location is known.
+  string transcript_path = 2;
+  // The folder the run's readable outputs go to.
+  string output_dir = 3;
+  reserved 4;
+  reserved "site";
 }
 
 // region the launch spec (P3, owner rulings 2026-11-25)
@@ -978,6 +998,8 @@ message RunEnqueued {
   // The engine the run is for (`EnqueueRun.engine`): what a policy decides on
   // whether a runner or the daemon's loop hosts it.
   string engine = 21;
+  // Where the run is (`EnqueueRun.location`): the session holds no path.
+  optional RunLocation location = 22;
 }
 
 message RunCredentialIssued {

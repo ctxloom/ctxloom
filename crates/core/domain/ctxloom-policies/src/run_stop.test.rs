@@ -260,6 +260,7 @@ fn enqueue() -> EnqueueRun {
         face: Some(RunFace::Terminal),
         owner: None,
         harp: String::new(),
+        location: None,
     }
 }
 

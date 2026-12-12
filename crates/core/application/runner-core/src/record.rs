@@ -19,34 +19,43 @@ pub enum Written {
 }
 
 /// The records `fact` is written as. `transcripts` is where the engine writes
-/// its transcripts: a bind names the transcript of its conversation there.
+/// its transcripts: a bind is followed by the run's record of where the
+/// transcript of its conversation is there (ruling D-locations, L2).
 pub fn written(fact: &Fact, transcripts: Option<&str>) -> Vec<Written> {
     let bound = |native_id: &str| {
-        Written::Runner(RunnerFact::EngineSessionBound(
+        let bind = Written::Runner(RunnerFact::EngineSessionBound(
             sessions::BindEngineSession {
-                transcript_path: transcripts
-                    .map(|dir| format!("{dir}/{native_id}.jsonl"))
-                    .unwrap_or_default(),
                 native_id: native_id.to_string(),
                 engine_version: None,
             },
-        ))
+        ));
+        let located = transcripts.map(|dir| {
+            Written::Observed(Observation::TranscriptLocated(
+                runs::RecordTranscriptLocated {
+                    native_id: native_id.to_string(),
+                    path: format!("{dir}/{native_id}.jsonl"),
+                },
+            ))
+        });
+        std::iter::once(bind).chain(located)
     };
     match fact {
-        Fact::EngineSessionBound { native_id } => vec![bound(native_id)],
+        Fact::EngineSessionBound { native_id } => bound(native_id).collect(),
         // A clear is in the session's record before the bind of the
         // conversation after it, keyed by that conversation as the hook keys
         // it, so the two reports of one clear are one fact.
         Fact::ConversationCleared {
             native_id: Some(native_id),
-        } => vec![
-            Written::Observed(Observation::Cleared(runs::RecordConversationCleared {
+        } => vec![Written::Observed(Observation::Cleared(
+            runs::RecordConversationCleared {
                 native_session: native_id.clone(),
                 trigger: "clear".to_string(),
                 ..Default::default()
-            })),
-            bound(native_id),
-        ],
+            },
+        ))]
+        .into_iter()
+        .chain(bound(native_id))
+        .collect(),
         // The turn's number is the run's to resolve from the messages it
         // queued.
         Fact::TurnStarted { message_ids } => vec![Written::Runner(RunnerFact::TurnStarted(

@@ -448,14 +448,6 @@ async fn the_engines_own_session_is_bound_to_the_session() {
         });
     let bound = bound.expect("the session was bound");
     assert_eq!(bound.native_id, "native-7");
-    // Ruling 87a: the bind names no ctxloom transcript file (none is written).
-    assert!(
-        !bound
-            .transcript_path
-            .contains("transcripts/transcript.jsonl"),
-        "{}",
-        bound.transcript_path
-    );
     let completed = run_events(&rig.edge, SESSION)
         .await
         .into_iter()

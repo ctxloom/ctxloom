@@ -68,9 +68,9 @@ pub struct SessionRecord {
     pub output_dir: String,
     pub engine: String,
     pub origin: Option<Origin>,
-    /// The engine's own session key and transcript for the current binding.
+    /// The engine's own session key for the current binding (where its
+    /// transcript is, is [`SessionRecord::last_location`]'s).
     pub native_id: String,
-    pub transcript_path: String,
     pub engine_version: String,
     /// Every binding displaced, oldest first.
     pub rotations: Vec<Rotation>,
@@ -1067,7 +1067,9 @@ impl SessionIndex {
                 .iter()
                 .map(|rotation| daemon_proto::v1::SessionRotation {
                     native_id: rotation.native_id.clone(),
-                    transcript_path: rotation.transcript_path.clone(),
+                    // The API's field stays for its clients; a session no
+                    // longer holds the path (ruling D-locations, L2).
+                    transcript_path: String::new(),
                     rotated_at: rotation.rotated_at.map(Into::into),
                 })
                 .collect(),
@@ -1229,7 +1231,6 @@ fn record_of(root: &[u8], session: &SessionAggregate) -> SessionRecord {
         engine: state.engine.clone(),
         origin: state.origin,
         native_id: state.native_id.clone(),
-        transcript_path: state.transcript_path.clone(),
         engine_version: state.engine_version.clone(),
         rotations: state.rotations.clone(),
         kept: state.kept,

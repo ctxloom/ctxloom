@@ -19,7 +19,6 @@ fn lived() -> Session {
     session
         .bound(BindEngineSession {
             native_id: "native-1".to_string(),
-            transcript_path: "/tmp/t.jsonl".to_string(),
             engine_version: Some("2.1.0".to_string()),
         })
         .unwrap();
@@ -27,7 +26,6 @@ fn lived() -> Session {
         .run(AdoptRotations {
             rotations: vec![Rotation {
                 native_id: "older".to_string(),
-                transcript_path: "/tmp/older.jsonl".to_string(),
                 rotated_at: Some(at(50)),
             }],
         })

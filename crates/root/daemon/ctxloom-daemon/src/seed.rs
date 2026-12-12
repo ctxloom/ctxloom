@@ -448,7 +448,7 @@ impl Harness<'_> {
         claim_name(store, &project.id, seed, &name, started).await?;
         let mint = seed_mint(seed, &project.id, (&cwd, &output_dir), started);
         run(started, mint.into()).await?;
-        if let Some((native_id, transcript_path)) = &seed.native {
+        if let Some((native_id, _)) = &seed.native {
             // A bind is a fact (owner ruling 2026-11-04, S5 review item 8).
             run_book(
                 before(seed.started_ago.saturating_sub(1)),
@@ -456,7 +456,6 @@ impl Harness<'_> {
                     session_cover.clone(),
                     &BindEngineSession {
                         native_id: native_id.clone(),
-                        transcript_path: transcript_path.clone(),
                         engine_version: None,
                     },
                 ),
@@ -525,6 +524,17 @@ impl Harness<'_> {
         if let Some(loadout) = &seed.loadout {
             let loadout = self.seeded_trees(loadout, cwd, project_harp);
             books.push(runs::loadout_book(session, 1, 0, loadout));
+        }
+        // Where the engine keeps its conversation's transcript is the run's.
+        if let Some((native_id, path)) = seed.native.as_ref().filter(|(_, path)| !path.is_empty()) {
+            books.push(fact_book(
+                &run_cover,
+                &runs::RecordTranscriptLocated {
+                    native_id: native_id.clone(),
+                    path: path.clone(),
+                },
+                format!("transcript:{session}:{native_id}"),
+            )?);
         }
         if seed.transcript {
             books.push(first_prompt(&run_cover, session, &seed.harp)?);
@@ -742,22 +752,30 @@ fn first_run(session: &str) -> runs::EnqueueRun {
 /// The fact its hooks would deliver for the session's first prompt, Go's
 /// fixture's: keyed as a hook keys it.
 fn first_prompt(cover: &Cover, session: &str, harp: &str) -> Result<CommandBook, TestError> {
-    use angzarr_embedded::markup::DomainMessage;
-    use angzarr_embedded::v1::{Fact, FactOrigin};
     let prompt = runs::RecordPromptSubmitted {
         prompt_id: "seed".to_string(),
         prompt: format!("Seeded prompt for {harp}."),
         ..Default::default()
     };
+    fact_book(cover, &prompt, format!("hook:prompt:{session}:seed"))
+}
+
+/// `fact` as the book of a fact on `cover`'s stream, keyed `external_id`.
+fn fact_book<M: angzarr_embedded::markup::DomainMessage>(
+    cover: &Cover,
+    fact: &M,
+    external_id: String,
+) -> Result<CommandBook, TestError> {
+    use angzarr_embedded::v1::{Fact, FactOrigin};
     Ok(CommandBook {
         cover: Some(cover.clone()),
         page: Some(CommandPage {
             body: Some(command_page::Body::Fact(Fact {
                 payload: Some(
-                    angzarr_embedded::Any::from_msg(&prompt.to_wire()).map_err(seed_error)?,
+                    angzarr_embedded::Any::from_msg(&fact.to_wire()).map_err(seed_error)?,
                 ),
                 origin: Some(FactOrigin {
-                    external_id: format!("hook:prompt:{session}:seed"),
+                    external_id,
                     description: String::new(),
                 }),
             })),

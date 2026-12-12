@@ -1376,21 +1376,26 @@ fn task_completed_observes_its_fact() {
     );
 }
 
-/// A bind with no native id is keyed by its transcript path, as the bind book keys it, and one with
-/// an id is keyed by the id.
+/// A located transcript is keyed by its conversation's native id, or by its path when the engine
+/// named none; a bind is keyed by the id.
 #[test]
-fn a_bind_with_no_native_id_is_keyed_by_its_transcript() {
+fn a_located_transcript_is_keyed_by_its_conversation_or_its_path() {
     let session = uuid(S);
-    let bound = |native_id: &str| {
-        Observation::Bound(sessions::BindEngineSession {
+    let located = |native_id: &str| {
+        Observation::TranscriptLocated(runs::RecordTranscriptLocated {
             native_id: native_id.to_string(),
-            transcript_path: "/t/x.jsonl".to_string(),
-            engine_version: None,
+            path: "/t/x.jsonl".to_string(),
         })
         .external_id(&session)
     };
-    assert_eq!(bound(""), format!("bind:{session}:path:/t/x.jsonl"));
-    assert_eq!(bound("n9"), format!("bind:{session}:n9"));
+    assert_eq!(located(""), format!("transcript:{session}:path:/t/x.jsonl"));
+    assert_eq!(located("n9"), format!("transcript:{session}:n9"));
+    let bound = Observation::Bound(sessions::BindEngineSession {
+        native_id: "n9".to_string(),
+        engine_version: None,
+    })
+    .external_id(&session);
+    assert_eq!(bound, format!("bind:{session}:n9"));
 }
 
 fn detailed(event: &str, details: &[(&str, &str)], agent_id: &str) -> HookEvent {
@@ -1421,10 +1426,10 @@ fn a_subagent_stop_and_a_task_without_their_ids_observe_nothing() {
     }
 }
 
-/// A session start binds when it names a native id or a transcript, either alone, and binds nothing
-/// when it names neither.
+/// A session start binds the conversation when it names a native id, and locates its transcript on
+/// the run when it names one, either alone; it observes nothing when it names neither.
 #[test]
-fn a_session_start_binds_on_an_id_or_a_transcript_alone() {
+fn a_session_start_binds_on_an_id_and_locates_a_transcript_alone() {
     let start = |native: &str, transcript: &str| HookEvent {
         event: "session_start".to_string(),
         native_session: native.to_string(),
@@ -1439,8 +1444,8 @@ fn a_session_start_binds_on_an_id_or_a_transcript_alone() {
     );
     assert_eq!(
         observe(&start("", "/t.jsonl")).len(),
-        2,
-        "a transcript alone: bound by its path, and located"
+        1,
+        "a transcript alone is located, and binds nothing"
     );
     assert_eq!(observe(&start("n1", "/t.jsonl")).len(), 2);
     assert!(observe(&start("", "")).is_empty(), "neither");

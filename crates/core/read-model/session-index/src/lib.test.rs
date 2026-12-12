@@ -806,7 +806,6 @@ fn placed(project: &str, workspace: &str) -> crate::Location {
         project_dir: project.to_string(),
         workspace_dir: workspace.to_string(),
         output_dir: format!("{project}/out"),
-        transcript_path: String::new(),
     }
 }
 

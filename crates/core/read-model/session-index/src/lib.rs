@@ -128,8 +128,6 @@ pub struct Location {
     pub workspace_dir: String,
     /// The folder its readable outputs go to.
     pub output_dir: String,
-    /// The engine's transcript of the conversation it last located.
-    pub transcript_path: String,
 }
 
 impl Location {
@@ -798,18 +796,35 @@ impl SessionIndex {
         Ok(())
     }
 
+    /// Where the session `root` last was: its latest run's records, a place
+    /// they leave empty read from what its mint says (`minted`).
+    fn location_of(&self, root: &[u8], minted: Option<&Location>) -> Option<Location> {
+        let latest = self
+            .places
+            .get(root)
+            .and_then(|runs| runs.last_key_value())
+            .map(|(_, location)| location);
+        let Some(latest) = latest else {
+            return minted.cloned();
+        };
+        let held = |own: &String, said: Option<&String>| match own.is_empty() {
+            true => said.cloned().unwrap_or_default(),
+            false => own.clone(),
+        };
+        Some(Location {
+            project_dir: held(&latest.project_dir, minted.map(|m| &m.project_dir)),
+            output_dir: held(&latest.output_dir, minted.map(|m| &m.output_dir)),
+            ..latest.clone()
+        })
+    }
+
     /// The record of the session folded from the stream rooted at `root`.
     fn record_of(&self, root: &[u8], session: &SessionAggregate) -> SessionRecord {
         let record = record_of(root, session);
         SessionRecord {
             last_captured: self.transcripts.get(root).and_then(|t| t.last),
             context_epoch: self.transcripts.get(root).map_or(0, |t| t.epoch),
-            last_location: self
-                .places
-                .get(root)
-                .and_then(|runs| runs.last_key_value())
-                .map(|(_, location)| location.clone())
-                .or(record.last_location.clone()),
+            last_location: self.location_of(root, record.last_location.as_ref()),
             name: self.name_of(&record),
             loadout: self.loadouts.get(root).cloned(),
             context: self.loadouts.get(root).map(|loadout| {

@@ -1,0 +1,354 @@
+//! A run's permission asks (S25, S26): the engine asks, the run holds the ask
+//! keyed by the engine's request id (claude's `tool_use_id`, ACP's JSON-RPC
+//! request id), and it is settled once: answered with one of the options it
+//! offers, expired by its own alarm, or withdrawn (its engine cancelled the
+//! call, or the run ended with it waiting).
+//!
+//! The decisions here are pure functions of the folded [`RunState`] and what
+//! the handlers of `aggregate.rs` receive; `state.rs` folds the events with
+//! [`fold`]. The expiry alarm's id and instant are derived from the run's root
+//! and the ask's recording ([`ask_expiry_alarm`], [`ask_expiry_at`]), which
+//! the arming policy (`ctxloom-policies`) computes the same way.
+
+use angzarr_embedded::markup::{pack_message, Bug, FactEmit, Failed, Refuses};
+use angzarr_embedded::{Any, Timestamp};
+use scheduler::RecordAlarmReached;
+
+use crate::refusal::refuse;
+use crate::{
+    run_root, AnswerRunAsk, ApprovalOption, ApprovalStatus, RecordRunAskWithdrawn, RecordRunAsked,
+    RunAggregate, RunAskAnswered, RunAskExpired, RunAskWithdrawn, RunAsked, RunEnded, RunRejection,
+    RunState,
+};
+
+/// What an ask's expiry alarm's id begins with.
+pub const ASK_EXPIRY_ALARM_PREFIX: &str = "run-ask-expiry:";
+
+/// What a withdrawal for an ended run is told as.
+pub const RUN_ENDED_REASON: &str = "the run ended";
+
+/// Where an ask stands.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AskStatus {
+    /// Asked, and waiting for its answer.
+    Waiting,
+    /// Answered with the option of this id.
+    Answered(String),
+    /// Denied for want of an answer (its time ran out, or it was 0).
+    Expired,
+    /// Withdrawn: its engine cancelled the call, or the run ended.
+    Withdrawn,
+}
+
+impl AskStatus {
+    /// How a settled ask was settled, as `runs-ask-settled` says it:
+    /// `answered (<option>)`, `expired` or `withdrawn`; none while it waits.
+    pub fn how(&self) -> Option<String> {
+        match self {
+            AskStatus::Answered(option) => Some(format!("answered ({option})")),
+            AskStatus::Expired => Some("expired".to_string()),
+            AskStatus::Withdrawn => Some("withdrawn".to_string()),
+            AskStatus::Waiting => None,
+        }
+    }
+}
+
+/// An ask as the run holds it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RunAsk {
+    /// The engine's request id: the ask's key within the run.
+    pub request_id: String,
+    /// `ask-<adjective>-<noun>`: the name a person answers by.
+    pub ask_id: String,
+    pub engine: String,
+    pub tool_name: String,
+    pub options: Vec<ApprovalOption>,
+    pub status: AskStatus,
+    /// Its expiry alarm's id; empty for an ask with no time.
+    pub alarm_id: String,
+    /// When it runs out: recorded plus its time; none with no time.
+    pub expires: Option<Timestamp>,
+}
+
+/// The external id of the fact that the engine asked `request_id` in `run`
+/// (its root as text): a redelivery is a DUPLICATE.
+pub fn ask_key(run: &str, request_id: &str) -> String {
+    format!("ask:{run}:{request_id}")
+}
+
+/// The expiry alarm of the ask `request_id` of the run whose stream's root is
+/// `root`: `run-ask-expiry:<the root as a UUID's text>:<request id>`.
+pub fn ask_expiry_alarm(root: &[u8], request_id: &str) -> String {
+    let uid = uuid::Uuid::from_slice(root)
+        .map(|id| id.hyphenated().to_string())
+        .unwrap_or_default();
+    format!("{ASK_EXPIRY_ALARM_PREFIX}{uid}:{request_id}")
+}
+
+/// When an ask recorded at `asked` with `timeout_seconds` runs out.
+pub fn ask_expiry_at(asked: Timestamp, timeout_seconds: u32) -> Timestamp {
+    Timestamp {
+        seconds: asked.seconds + i64::from(timeout_seconds),
+        nanos: asked.nanos,
+    }
+}
+
+impl RunState {
+    /// The ask the engine's `request_id` keys, if the run holds it.
+    pub fn ask(&self, request_id: &str) -> Option<&RunAsk> {
+        self.asks.iter().find(|ask| ask.request_id == request_id)
+    }
+
+    /// The asks still waiting, oldest first.
+    pub fn waiting_asks(&self) -> impl Iterator<Item = &RunAsk> {
+        self.asks
+            .iter()
+            .filter(|ask| ask.status == AskStatus::Waiting)
+    }
+}
+
+/// The events of an ask the engine made: recorded once (a redelivery is the
+/// same ask), and with a timeout of 0 (`approval_timeout: now`) expired in
+/// the same decide. Nothing on a run that cannot take it.
+pub(crate) fn decide_asked(state: &RunState, live: bool, fact: RecordRunAsked) -> Vec<Any> {
+    if !live || state.ask(&fact.request_id).is_some() {
+        return Vec::new();
+    }
+    let at_once = fact.timeout_seconds == 0;
+    let request_id = fact.request_id.clone();
+    let asked = RunAsked {
+        request_id: fact.request_id,
+        ask_id: fact.ask_id,
+        engine: fact.engine,
+        root: fact.root,
+        tool_name: fact.tool_name,
+        input_excerpt: fact.input_excerpt,
+        input_bytes: fact.input_bytes,
+        input_sha256: fact.input_sha256,
+        timeout_seconds: fact.timeout_seconds,
+        options: fact.options,
+        name: fact.name,
+        child_name: fact.child_name,
+        root_name: fact.root_name,
+        child: fact.child,
+    };
+    let mut events = vec![pack_message(&asked)];
+    if at_once {
+        events.push(pack_message(&RunAskExpired { request_id }));
+    }
+    events
+}
+
+/// The engine cancelled its call: withdrawn while the ask waits; nothing on a
+/// settled or unknown one.
+pub(crate) fn decide_withdrawn(state: &RunState, fact: RecordRunAskWithdrawn) -> Option<Any> {
+    let waiting = state
+        .ask(&fact.request_id)
+        .is_some_and(|ask| ask.status == AskStatus::Waiting);
+    waiting.then(|| {
+        pack_message(&RunAskWithdrawn {
+            request_id: fact.request_id,
+            reason: fact.reason,
+        })
+    })
+}
+
+/// The scheduler says an alarm is reached: re-checked against the ask's own
+/// state, it expires the ask only while it waits, for its own alarm at the
+/// instant it armed. Anything else records nothing.
+pub(crate) fn decide_expired(state: &RunState, fact: &RecordAlarmReached) -> Option<Any> {
+    let ask = state
+        .asks
+        .iter()
+        .find(|ask| !ask.alarm_id.is_empty() && ask.alarm_id == fact.alarm_id)?;
+    let due = ask.expires == Some(fact.at);
+    (ask.status == AskStatus::Waiting && due).then(|| {
+        pack_message(&RunAskExpired {
+            request_id: ask.request_id.clone(),
+        })
+    })
+}
+
+/// The answer, or why it cannot be given, in the order judged: no ask, a
+/// settled one, an option it does not offer, a message its engine cannot
+/// carry.
+pub(crate) fn decide_answer(
+    state: &RunState,
+    cmd: AnswerRunAsk,
+) -> Result<RunAskAnswered, RunRejection> {
+    let request_id = cmd.request_id.clone();
+    let Some(ask) = state.ask(&request_id) else {
+        return Err(RunRejection::AskUnknown { request_id });
+    };
+    if let Some(how) = ask.status.how() {
+        return Err(RunRejection::AskSettled { request_id, how });
+    }
+    let Some(option) = ask.options.iter().find(|o| o.id == cmd.option) else {
+        let offered: Vec<&str> = ask.options.iter().map(|o| o.id.as_str()).collect();
+        return Err(RunRejection::AskOptionNotOffered {
+            request_id,
+            option: cmd.option,
+            offered: offered.join(", "),
+        });
+    };
+    // An ACP option is relayed by its own id, and ACP's answer is that id
+    // alone (Q6).
+    if !cmd.message.is_empty() && !option.engine_option_id.is_empty() {
+        return Err(RunRejection::AskMessageNotRelayed {
+            request_id,
+            engine: ask.engine.clone(),
+        });
+    }
+    Ok(RunAskAnswered {
+        request_id,
+        option: cmd.option,
+        kind: option.kind,
+        message: cmd.message,
+    })
+}
+
+/// The run's end withdraws the asks still waiting, in the same decision
+/// that records the end: events to record before `RunEnded`.
+pub(crate) fn withdrawn_by_end(state: &RunState) -> Vec<Any> {
+    state
+        .waiting_asks()
+        .map(|ask| {
+            pack_message(&RunAskWithdrawn {
+                request_id: ask.request_id.clone(),
+                reason: RUN_ENDED_REASON.to_string(),
+            })
+        })
+        .collect()
+}
+
+/// The withdrawals to record before `ended`, when there is one.
+pub(crate) fn withdrawn_with(state: &RunState, ended: &Option<RunEnded>) -> Vec<Any> {
+    match ended {
+        Some(_) => withdrawn_by_end(state),
+        None => Vec::new(),
+    }
+}
+
+/// An end fact's events: the run's end (none when it is not live) with the
+/// withdrawal of the asks still waiting before it.
+pub(crate) fn recorded_end(
+    state: &RunState,
+    ended: Option<RunEnded>,
+) -> Result<FactEmit<RunAggregate>, Bug> {
+    let withdrawn = withdrawn_with(state, &ended);
+    Ok(FactEmit::of(
+        withdrawn
+            .into_iter()
+            .chain(ended.map(|ended| pack_message(&ended))),
+    ))
+}
+
+/// What `AnswerRunAsk` fails with for `rejection`, under the status its
+/// refusal message declares.
+pub(crate) fn answer_refused(
+    rejection: RunRejection,
+) -> Failed<Refuses<RunAggregate, AnswerRunAsk>> {
+    refuse!(
+        RunRejection,
+        rejection,
+        Refuses<RunAggregate, AnswerRunAsk>,
+        [
+            AskUnknown{request_id} => AskUnknown,
+            AskSettled{request_id, how} => AskIsSettled,
+            AskOptionNotOffered{request_id, option, offered} => AskOptionNotOffered,
+            AskMessageNotRelayed{request_id, engine} => AskMessageNotRelayed
+        ]
+    )
+}
+
+/// The anchor of an ask.
+pub(crate) fn anchor_of(ask: &RunAsk) -> crate::generated::RunAskState {
+    let (status, answered_option) = match &ask.status {
+        AskStatus::Waiting => (ApprovalStatus::Waiting, String::new()),
+        AskStatus::Answered(option) => (ApprovalStatus::Answered, option.clone()),
+        AskStatus::Expired => (ApprovalStatus::Expired, String::new()),
+        AskStatus::Withdrawn => (ApprovalStatus::Withdrawn, String::new()),
+    };
+    crate::generated::RunAskState {
+        request_id: ask.request_id.clone(),
+        ask_id: ask.ask_id.clone(),
+        engine: ask.engine.clone(),
+        tool_name: ask.tool_name.clone(),
+        options: ask.options.clone(),
+        status: Some(status),
+        answered_option,
+        alarm_id: ask.alarm_id.clone(),
+        expires: ask.expires,
+    }
+}
+
+/// The ask an anchor holds; an anchor with no status reads as waiting.
+pub(crate) fn ask_of(anchor: crate::generated::RunAskState) -> RunAsk {
+    let status = match anchor.status {
+        None | Some(ApprovalStatus::Waiting) => AskStatus::Waiting,
+        Some(ApprovalStatus::Answered) => AskStatus::Answered(anchor.answered_option),
+        Some(ApprovalStatus::Expired) => AskStatus::Expired,
+        Some(ApprovalStatus::Withdrawn) => AskStatus::Withdrawn,
+    };
+    RunAsk {
+        request_id: anchor.request_id,
+        ask_id: anchor.ask_id,
+        engine: anchor.engine,
+        tool_name: anchor.tool_name,
+        options: anchor.options,
+        status,
+        alarm_id: anchor.alarm_id,
+        expires: anchor.expires,
+    }
+}
+
+/// Fold an ask's event into `state`; `recorded` is the page's instant. The
+/// expiry alarm is derived from the run's own root, which its session and
+/// incarnation make.
+pub(crate) fn fold(state: &mut RunState, event: &crate::RunEvent, recorded: Option<Timestamp>) {
+    use crate::RunEvent;
+    match event {
+        RunEvent::RunAsked(asked) => {
+            // An ask with no time is expired in its own decide: no alarm.
+            let timed = asked.timeout_seconds > 0;
+            let root = run_root(&state.session, state.incarnation);
+            state.asks.push(RunAsk {
+                request_id: asked.request_id.clone(),
+                ask_id: asked.ask_id.clone(),
+                engine: asked.engine.clone(),
+                tool_name: asked.tool_name.clone(),
+                options: asked.options.clone(),
+                status: AskStatus::Waiting,
+                alarm_id: match timed {
+                    true => ask_expiry_alarm(&root.value, &asked.request_id),
+                    false => String::new(),
+                },
+                expires: recorded
+                    .filter(|_| timed)
+                    .map(|at| ask_expiry_at(at, asked.timeout_seconds)),
+            });
+        }
+        RunEvent::RunAskAnswered(answered) => {
+            settle(
+                state,
+                &answered.request_id,
+                AskStatus::Answered(answered.option.clone()),
+            );
+        }
+        RunEvent::RunAskExpired(expired) => settle(state, &expired.request_id, AskStatus::Expired),
+        RunEvent::RunAskWithdrawn(withdrawn) => {
+            settle(state, &withdrawn.request_id, AskStatus::Withdrawn);
+        }
+        _ => {}
+    }
+}
+
+fn settle(state: &mut RunState, request_id: &str, status: AskStatus) {
+    if let Some(ask) = state.asks.iter_mut().find(|a| a.request_id == request_id) {
+        ask.status = status;
+    }
+}
+
+#[cfg(test)]
+#[path = "asks.test.rs"]
+mod tests;

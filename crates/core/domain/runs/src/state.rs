@@ -70,6 +70,8 @@ pub struct RunState {
     /// A completed turn named a native session: the engine's session was
     /// bound.
     pub native_bound: bool,
+    /// The permission asks the run holds, oldest first, settled ones included.
+    pub asks: Vec<crate::RunAsk>,
 }
 
 /// A turn queued and not yet ended (S-b).
@@ -186,6 +188,10 @@ fn fold(
         RunEvent::LeaseReleased(_) => state.lease = None,
         RunEvent::HolderNotified(told) => state.told = Some(told.text.clone()),
         RunEvent::RunNoticed(_) => state.noticed = true,
+        RunEvent::RunAsked(_)
+        | RunEvent::RunAskAnswered(_)
+        | RunEvent::RunAskExpired(_)
+        | RunEvent::RunAskWithdrawn(_) => crate::asks::fold(state, event, recorded),
     }
 }
 

@@ -17,7 +17,14 @@ mod generated {
 mod shared {
     include!(concat!(env!("OUT_DIR"), "/ctxloom.type.v1.domain.rs"));
 }
+// The approvals' option and status types a run's asks carry: this crate's own
+// generated copy, of which the asks use the option types alone.
+#[allow(dead_code, clippy::large_enum_variant, clippy::too_many_lines)]
+mod approval_types {
+    include!(concat!(env!("OUT_DIR"), "/ctxloom.approvals.v1.domain.rs"));
+}
 mod aggregate;
+mod asks;
 mod lease;
 mod refusal;
 mod rejection;
@@ -30,6 +37,10 @@ pub type RunCommand = RunStateCommand;
 pub type RunEvent = RunStateEvent;
 
 pub use aggregate::{pre_launch_refusal, RunAggregate};
+pub use approval_types::{ApprovalOption, ApprovalStatus, OptionKind};
+pub use asks::{
+    ask_expiry_alarm, ask_expiry_at, ask_key, AskStatus, RunAsk, ASK_EXPIRY_ALARM_PREFIX,
+};
 pub use generated::*;
 pub use lease::{lease_expires, DeliverToRuns, Lease, DAEMON_HOLDERS, LEASE_EXPIRED, LOST_TURN};
 pub use refusal::NotOurs;

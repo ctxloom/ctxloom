@@ -14,6 +14,14 @@ pub mod ctxloom {
             pub use super::super::r#type::v1::TurnFailureClass;
         }
     }
+    /// The option types of `ctxloom.approvals.v1`, which a run's asks carry,
+    /// generated here for this crate's own use.
+    pub mod approvals {
+        pub mod v1 {
+            include!(concat!(env!("OUT_DIR"), "/ctxloom.approvals.v1.rs"));
+            pub use super::super::r#type::v1::SessionRef;
+        }
+    }
     /// The shared value types of `ctxloom.type.v1`
     /// (`proto/ctxloom/type/v1`), generated here for this crate's own use.
     pub mod r#type {

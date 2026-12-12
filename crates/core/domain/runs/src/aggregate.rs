@@ -17,6 +17,7 @@ use angzarr_embedded::markup::{
 };
 use angzarr_embedded_macros::{aggregate, applies, handles_cmd, handles_fact};
 
+use crate::asks;
 use crate::refusal::refuse;
 use crate::{
     apply, run_root, CredentialKind, DistillWritten, EndCause, EnqueueRun, FinalReportedRecorded,
@@ -35,6 +36,11 @@ use crate::{DAEMON_HOLDERS, LEASE_EXPIRED, LOST_TURN};
 /// What a cut nobody asked for is told as: a failure of the engine.
 const UNASKED_CUT: &str = "the engine cut a turn nobody asked it to";
 use crate::{AlreadyEnqueued, NoRun, NotItsStream, RunIsEnded, StoppedBeforeEnqueue, TurnInFlight};
+use crate::{
+    AnswerRunAsk, AskIsSettled, AskMessageNotRelayed, AskOptionNotOffered, AskUnknown,
+    RecordRunAskWithdrawn, RecordRunAsked, RunAskAnswered, RunAskExpired, RunAskWithdrawn,
+    RunAsked,
+};
 use crate::{
     CredentialEvidence, FileOnlyCredential, LaunchRefusals, NoCredential, NoPrompt, Refusal,
     RunMode, UnknownEngine, UntrustedProjectSettings,
@@ -451,6 +457,7 @@ pub(crate) fn anchor_of(run: &RunState) -> crate::generated::RunState {
         bootstrap_digest: run.bootstrap_digest.clone(),
         attach_digest: run.attach_digest.clone(),
         native_bound: run.native_bound,
+        asks: run.asks.iter().map(asks::anchor_of).collect(),
     }
 }
 
@@ -499,6 +506,7 @@ pub(crate) fn state_of(anchor: crate::generated::RunState) -> RunState {
         bootstrap_digest: anchor.bootstrap_digest,
         attach_digest: anchor.attach_digest,
         native_bound: anchor.native_bound,
+        asks: anchor.asks.into_iter().map(asks::ask_of).collect(),
     }
 }
 
@@ -858,9 +866,11 @@ impl RunAggregate {
             .as_ref()
             .and(self.run.lease.as_ref())
             .map(|_| pack_message(&LeaseReleased {}));
+        let withdrawn = asks::withdrawn_with(&self.run, &ended);
         Ok(FactEmit::of(
             released
                 .into_iter()
+                .chain(withdrawn)
                 .chain(ended.map(|ended| pack_message(&ended))),
         ))
     }
@@ -872,7 +882,10 @@ impl RunAggregate {
         ctx: &Context,
     ) -> Result<FactEmit<Self>, Bug> {
         let _ = ctx;
-        recorded(self.end(EndCause::LaunchFailed, None, fact.detail, fact.diagnosis))
+        asks::recorded_end(
+            &self.run,
+            self.end(EndCause::LaunchFailed, None, fact.detail, fact.diagnosis),
+        )
     }
 
     /// A started run whose owner is gone (rulings 93, 95): it ends for
@@ -880,12 +893,15 @@ impl RunAggregate {
     #[handles_fact(RecordRunnerLost)]
     fn runner_lost(&self, fact: RecordRunnerLost, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
         let _ = (fact, ctx);
-        recorded(self.end(
-            EndCause::RunnerLoss,
-            None,
-            String::new(),
-            RunDiagnosis::default(),
-        ))
+        asks::recorded_end(
+            &self.run,
+            self.end(
+                EndCause::RunnerLoss,
+                None,
+                String::new(),
+                RunDiagnosis::default(),
+            ),
+        )
     }
 
     /// A run owed a runner whose launcher died before starting one (ruling
@@ -897,12 +913,15 @@ impl RunAggregate {
         ctx: &Context,
     ) -> Result<FactEmit<Self>, Bug> {
         let _ = (fact, ctx);
-        recorded(self.end(
-            EndCause::LaunchOrphaned,
-            None,
-            String::new(),
-            RunDiagnosis::default(),
-        ))
+        asks::recorded_end(
+            &self.run,
+            self.end(
+                EndCause::LaunchOrphaned,
+                None,
+                String::new(),
+                RunDiagnosis::default(),
+            ),
+        )
     }
 
     /// A model's claim: advisory evidence, recorded and nothing else (owner
@@ -1005,21 +1024,60 @@ impl RunAggregate {
             })
         });
         Ok(FactEmit::of(
-            failed.chain(std::iter::once(pack_message(&ended))),
+            failed
+                .chain(asks::withdrawn_with(&self.run, &Some(ended.clone())))
+                .chain(std::iter::once(pack_message(&ended))),
         ))
     }
 
-    /// An alarm an earlier store armed for this run's lease came due. Leases
-    /// no longer arm one (the daemon's liveness watch ends a lapsed run), so
-    /// it ends nothing and settles.
+    /// An alarm came due: an ask's own expiry denies the ask while it
+    /// waits (`asks::decide_expired`). An alarm an earlier store armed for
+    /// this run's lease ends nothing and settles: leases no longer arm one
+    /// (the daemon's liveness watch ends a lapsed run).
     #[handles_fact(RecordAlarmReached)]
     fn alarm_reached(
         &self,
         fact: RecordAlarmReached,
         ctx: &Context,
     ) -> Result<FactEmit<Self>, Bug> {
-        let _ = (fact, ctx);
-        Ok(FactEmit::of(None))
+        let _ = ctx;
+        Ok(FactEmit::of(asks::decide_expired(&self.run, &fact)))
+    }
+
+    /// Answer one of the run's asks with one of its options.
+    #[handles_cmd(
+        AnswerRunAsk,
+        refuses(AskUnknown, AskIsSettled, AskOptionNotOffered, AskMessageNotRelayed)
+    )]
+    fn answer_ask(
+        &self,
+        cmd: AnswerRunAsk,
+        ctx: &Context,
+    ) -> Result<RunAskAnswered, Failed<Refuses<Self, AnswerRunAsk>>> {
+        let _ = ctx;
+        asks::decide_answer(&self.run, cmd).map_err(asks::answer_refused)
+    }
+
+    /// The engine asked for permission: held by its request id (`asks`).
+    #[handles_fact(RecordRunAsked)]
+    fn run_asked(&self, fact: RecordRunAsked, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        Ok(FactEmit::of(asks::decide_asked(
+            &self.run,
+            self.live(),
+            fact,
+        )))
+    }
+
+    /// The engine cancelled its call: its waiting ask is withdrawn.
+    #[handles_fact(RecordRunAskWithdrawn)]
+    fn run_ask_withdrawn(
+        &self,
+        fact: RecordRunAskWithdrawn,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        Ok(FactEmit::of(asks::decide_withdrawn(&self.run, fact)))
     }
 
     #[applies(RunEnqueued)]
@@ -1214,6 +1272,46 @@ impl RunAggregate {
 
     #[applies(LeaseGraced)]
     fn lease_graced_applied(&mut self, event: LeaseGraced, page: &PageContext) {
+        apply(
+            &mut self.run,
+            &event.into(),
+            page.sequence,
+            recorded_of(page),
+        );
+    }
+
+    #[applies(RunAsked)]
+    fn run_asked_applied(&mut self, event: RunAsked, page: &PageContext) {
+        apply(
+            &mut self.run,
+            &event.into(),
+            page.sequence,
+            recorded_of(page),
+        );
+    }
+
+    #[applies(RunAskAnswered)]
+    fn run_ask_answered_applied(&mut self, event: RunAskAnswered, page: &PageContext) {
+        apply(
+            &mut self.run,
+            &event.into(),
+            page.sequence,
+            recorded_of(page),
+        );
+    }
+
+    #[applies(RunAskExpired)]
+    fn run_ask_expired_applied(&mut self, event: RunAskExpired, page: &PageContext) {
+        apply(
+            &mut self.run,
+            &event.into(),
+            page.sequence,
+            recorded_of(page),
+        );
+    }
+
+    #[applies(RunAskWithdrawn)]
+    fn run_ask_withdrawn_applied(&mut self, event: RunAskWithdrawn, page: &PageContext) {
         apply(
             &mut self.run,
             &event.into(),

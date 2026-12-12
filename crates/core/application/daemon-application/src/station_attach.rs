@@ -178,7 +178,7 @@ fn refused(failure: Failure<Rejected>) -> AttachError {
 }
 
 /// Starts the process of a station: given the bootstrap it attaches with, its
-/// pid. The root's is `ctxloom station` spawned detached, its bootstrap in a
+/// pid. The root's is `ctxloom station-process` spawned detached, its bootstrap in a
 /// file only its user reads (as `ProcessHosts` does a runner's); a test's a
 /// fake.
 pub trait StationHosts: Send + Sync {

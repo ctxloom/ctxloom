@@ -85,7 +85,7 @@ rule = "the feed port depends on no workspace crate; only the crates listed unde
 # ports), a role of its own for the same reason: no role lists `core/station`,
 # so no frontend, no library-CLI or other driving-CLI command path and no
 # other application crate may depend on it. The one crate that does is the
-# composition that runs the hidden `ctxloom station` verb, an `[[exception]]`
+# composition that runs the hidden `ctxloom station-process` verb, an `[[exception]]`
 # under STATION below, naming why; any other is refused (`just lint-arch`).
 # The binary (root/bin, `*`) composes everything and needs no entry.
 [roles."core/station"]
@@ -202,7 +202,7 @@ reason = "owner ruling 2026-12-08: the edge runs everything that takes a read-mo
 [[exception]]
 from = "ctxloom-compose"
 to = "site-station"
-reason = "the hidden `ctxloom station` verb and its adapters (the loopback listener, the endpoint file, the daemon's process host), as the runner verb is; the catalog source of the station's error messages (EN_US)"
+reason = "the hidden `ctxloom station-process` verb and its adapters (the loopback listener, the endpoint file, the daemon's process host), as the runner verb is; the catalog source of the station's error messages (EN_US)"
 
 # RULE 6: the whole set of crates that may depend on agent-feed-port. Each is
 # a crate that mints the token from an answer that recorded a gate's fact, or

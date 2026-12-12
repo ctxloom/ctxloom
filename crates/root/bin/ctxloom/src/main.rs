@@ -145,8 +145,8 @@ fn main() -> ExitCode {
     {
         return ExitCode::from(ctxloom_compose::runner::main(args[1..].to_vec(), &env));
     }
-    // The station verb: hidden too, started by the daemon (or `ctxloom station
-    // --home H --site S status` by the human, the one command it answers to).
+    // The station process verb: hidden too, started by the daemon alone. The
+    // human's `ctxloom station` is the visible verb (status, takeover).
     if args
         .get(1)
         .is_some_and(|verb| verb == ctxloom_compose::station_process::STATION_VERB)

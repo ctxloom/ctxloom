@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 angzarr-embedded.workspace = true
+library-tree.workspace = true
 runs.workspace = true
 scheduler.workspace = true
 sessions.workspace = true

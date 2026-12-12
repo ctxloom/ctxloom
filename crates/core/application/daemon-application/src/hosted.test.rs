@@ -4766,6 +4766,7 @@ async fn distill_run(world: &World, answer: Option<&str>) -> Cover {
                 digest: "d1".to_string(),
                 etag: "3".to_string(),
                 cwd: "/work".to_string(),
+                ..Default::default()
             }),
             ..Default::default()
         }),

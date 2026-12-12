@@ -104,6 +104,7 @@ async fn answered_run(f: &crate::server::tests::Fixture, session: &str) {
                 digest: "d1".to_string(),
                 etag: "3".to_string(),
                 cwd: "/work".to_string(),
+                ..Default::default()
             }),
             ..Default::default()
         }),

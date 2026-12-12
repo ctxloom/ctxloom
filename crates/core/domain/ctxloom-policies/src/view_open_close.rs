@@ -54,6 +54,7 @@ impl Policy for OpenViews {
                 paths: files.iter().map(|file| file.path.clone()).collect(),
                 files,
                 bundles: recorded.loadout.bundles.clone(),
+                epoch: recorded.epoch,
             };
             commands = commands.to(
                 tree_viewers_root(tree),

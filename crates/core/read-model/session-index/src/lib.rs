@@ -353,6 +353,10 @@ pub struct SessionIndex {
     /// Each session's last recorded loadout (step 10c U13), by root, and
     /// what its context covers and is owed.
     loadouts: BTreeMap<Vec<u8>, sessions::Loadout>,
+    /// The run and the epoch of each session's loadout: a recording of the
+    /// same run at an earlier epoch (one that arrived late) is not the
+    /// session's. A run's epochs start again at 0, so another run's is.
+    loadout_epochs: BTreeMap<Vec<u8>, (Vec<u8>, u32)>,
     /// What each session was told is owed it and what has been delivered it,
     /// by root: kept apart from the loadout, which is another stream's, so
     /// what is owed is the same whichever stream a catch-up folds first.
@@ -522,6 +526,7 @@ impl SessionIndex {
                 self.transcripts.remove(&root);
                 self.run_sessions.retain(|_, session| *session != root);
                 self.loadouts.remove(&root);
+                self.loadout_epochs.remove(&root);
                 self.owing.remove(&root);
                 session = SessionAggregate::default();
                 closed = true;
@@ -668,6 +673,15 @@ impl SessionIndex {
                         continue;
                     };
                     let root = session.as_bytes().to_vec();
+                    let stale = self
+                        .loadout_epochs
+                        .get(&root)
+                        .is_some_and(|(held, epoch)| held == &run && recorded.epoch < *epoch);
+                    if stale {
+                        continue;
+                    }
+                    self.loadout_epochs
+                        .insert(root.clone(), (run.clone(), recorded.epoch));
                     self.loadouts
                         .insert(root.clone(), session_loadout(&recorded.loadout));
                     touched.push(root);

@@ -258,3 +258,18 @@ fn test_run_end_closes_every_view_it_opened() {
         assert!(state.closed.contains(&key), "{tree}: {state:?}");
     }
 }
+
+/// A loadout recorded at an earlier epoch than one already recorded (a late recording) does not
+/// put its files back on the view: the run keeps the later one, and so does the view.
+#[test]
+fn test_a_loadout_recorded_late_does_not_replace_the_view_of_a_later_epoch() {
+    let mut world = World::new();
+    world.enqueue();
+    world.record_loadout(1, vec![file(TREE_A, FILE_A, "later")]);
+    world.record_loadout(0, vec![file(TREE_A, FILE_A, "earlier")]);
+    let key = (SESSION.to_string(), run_name());
+    assert_eq!(
+        world.viewers(TREE_A).viewers[&key].files[0].content_id,
+        "later"
+    );
+}

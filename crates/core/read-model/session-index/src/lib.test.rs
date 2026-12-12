@@ -1528,6 +1528,29 @@ fn a_record_carries_the_loadout_its_sessions_run_last_recorded() {
     );
 }
 
+/// A loadout recorded at an earlier epoch of a run than one already recorded (a late recording) is
+/// not the session's: its record keeps the later epoch's loadout. A new run (another incarnation)
+/// starts again at epoch 0 and is the session's.
+#[test]
+fn a_loadout_recorded_late_does_not_replace_the_record_of_a_later_epoch() {
+    let mut project = Project::new();
+    let mut index = SessionIndex::catch_up();
+    project.run(&mut index, FIRST, mint("amber-swift-owl"));
+    let of = |index: &Index| {
+        index
+            .projector()
+            .index()
+            .find("amber-swift-owl")
+            .and_then(|record| record.loadout)
+            .map(|loadout| loadout.profiles)
+    };
+    project.loaded(&mut index, FIRST, 1, run_loadout("later", &[]));
+    project.loaded(&mut index, FIRST, 0, run_loadout("earlier", &[]));
+    assert_eq!(of(&index), Some(vec!["later".to_string()]));
+    project.loaded(&mut index, FIRST, 2, run_loadout("latest", &[]));
+    assert_eq!(of(&index), Some(vec!["latest".to_string()]));
+}
+
 /// A library change of `tree`, its files and the id each holds now, as the
 /// fan-out tells the session, with the loadout the run recorded as the
 /// evidence: the session decides what is owed.

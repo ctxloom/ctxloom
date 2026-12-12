@@ -251,7 +251,12 @@ pub fn clear_handed_book(session: &Uuid, session_text: &str, clear_id: &str) -> 
 /// The book of the daemon's fact that the engine of `run` refused
 /// `message_ids` of the turn `turn` the feed gave it
 /// (`runs::feed_refused_key`).
-pub fn feed_refused_book(run: &Uuid, turn: u64, message_ids: &[String]) -> CommandBook {
+pub fn feed_refused_book(
+    run: &Uuid,
+    turn: u64,
+    message_ids: &[String],
+    attempt: u32,
+) -> CommandBook {
     let cover = Cover {
         domain: runs::RUN_DOMAIN.to_string(),
         root: Some(run.clone()),
@@ -264,7 +269,7 @@ pub fn feed_refused_book(run: &Uuid, turn: u64, message_ids: &[String]) -> Comma
     book_of(
         cover,
         any_of(&fact),
-        runs::feed_refused_key(&text(run), turn, message_ids),
+        runs::feed_refused_key(&text(run), turn, message_ids, attempt),
     )
 }
 

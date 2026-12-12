@@ -1845,6 +1845,7 @@ fn full_run() -> RunState {
         stop_requester: Some(requester()),
         summaries: 4,
         clears: vec!["c-1".to_string()],
+        refusals: std::collections::BTreeMap::from([("m-2".to_string(), 2)]),
         final_reported: Some(9),
         ended: Some(crate::EndCause::Drained),
         grant: Some(Grant {
@@ -2179,4 +2180,50 @@ fn test_a_run_end_owes_each_message_with_its_delivery_and_requester() {
             ("urgent", crate::TurnDelivery::Urgent, Some(parent)),
         ]
     );
+}
+
+/// A message the engine refuses `FEED_GIVE_UP_AFTER` times in a row is given up: the run records
+/// that it owes it no more, with its delivery and requester, so the session holds it as a new
+/// delivery; a fed record in between starts the count again. A refusal that never stops leaves a
+/// bounded number of events.
+#[test]
+fn test_a_message_refused_too_many_times_in_a_row_is_given_up() {
+    let mut run = Run::enqueued();
+    run.command(QueueTurn {
+        message_ids: vec!["m1".to_string()],
+        delivery: crate::TurnDelivery::Steer,
+        ..queue_turn()
+    })
+    .unwrap();
+    let refuse = |run: &mut Run, n: u32| {
+        run.fact(
+            crate::RecordFeedRefused {
+                turn: 1,
+                message_ids: vec!["m1".to_string()],
+            },
+            &format!("refused:r:1:m1:{n}"),
+        )
+    };
+    for n in 1..crate::FEED_GIVE_UP_AFTER {
+        let events = refuse(&mut run, n);
+        assert!(
+            matches!(&events[..], [RunEvent::FeedRefused(_)]),
+            "{events:?}"
+        );
+    }
+    run.fact(fed(1, &["m1"]), "fed:r:1:m1:again");
+    for n in 1..crate::FEED_GIVE_UP_AFTER {
+        let events = refuse(&mut run, 100 + n);
+        assert!(
+            matches!(&events[..], [RunEvent::FeedRefused(_)]),
+            "{events:?}"
+        );
+    }
+    let events = refuse(&mut run, 200);
+    let [RunEvent::FeedRefused(_), RunEvent::FeedGaveUp(gave)] = events.as_slice() else {
+        panic!("a refusal and a give-up, got {events:?}");
+    };
+    assert_eq!(gave.message_ids, ["m1"]);
+    assert_eq!(gave.session, SESSION);
+    assert_eq!(gave.messages[0].delivery, crate::TurnDelivery::Steer);
 }

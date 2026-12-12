@@ -71,6 +71,11 @@ pub use shared::{
 };
 pub use state::{apply, OpenTurn, RunState, RUN_DOMAIN};
 
+/// How many times in a row the engine may refuse one message before the run
+/// gives it up: the session then holds it as a new delivery, so a message an
+/// engine refuses for good leaves a bounded number of events.
+pub const FEED_GIVE_UP_AFTER: u32 = 3;
+
 /// The root of the run stream for `session`'s `incarnation`: UUIDv5 of the
 /// incarnation's decimal text in the session's own UUID namespace. FIXED once
 /// chosen: run ids are derived from it. A session that is not UUID text has
@@ -110,12 +115,16 @@ pub fn turn_refed_key(run: &str, turn: u64, message_ids: &[String]) -> String {
 }
 
 /// The external id of the fact that the engine of `run` (its root as text)
-/// refused `message_ids` of the turn `turn` the feed gave it: `refused:<run>:
-/// <turn>:<first message id>:<count>`. A resend of the same range is a
-/// DUPLICATE.
-pub fn feed_refused_key(run: &str, turn: u64, message_ids: &[String]) -> String {
+/// refused `message_ids` of the turn `turn` the feed gave it, the
+/// `attempt`th time (0 for the first): `refused:<run>:<turn>:<first message
+/// id>:<count>:<attempt>`. A resend of the same refusal is a DUPLICATE; a
+/// refusal of the same range again is another.
+pub fn feed_refused_key(run: &str, turn: u64, message_ids: &[String], attempt: u32) -> String {
     let first = message_ids.first().map_or("", String::as_str);
-    format!("refused:{run}:{turn}:{first}:{}", message_ids.len())
+    format!(
+        "refused:{run}:{turn}:{first}:{}:{attempt}",
+        message_ids.len()
+    )
 }
 
 /// The external id of the fact that the clear `clear_id` was handed to the

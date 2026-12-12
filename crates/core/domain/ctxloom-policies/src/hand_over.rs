@@ -21,7 +21,7 @@ use angzarr_embedded::{Any, Payload as _, Registry};
 use runs::{run_root, QueueClear, QueueTurn, Requester, RunAggregate, RunEvent};
 use sessions::{
     parse_id, runner_hosts, ClearsDue, PendingHanded, RecordClearRefused, RecordRunTurnEnded,
-    SessionAggregate, SessionEvent, UnhandedMessage,
+    RecordTurnRefused, SessionAggregate, SessionEvent, UnhandedMessage,
 };
 
 use crate::message_turn::{turn_delivery, MessageToTurn};
@@ -138,6 +138,62 @@ fn clears_for(due: &ClearsDue, session: &str) -> Option<Commands<RunAggregate>> 
     }))
 }
 
+/// `FeedGaveUp` on a run → one `RecordTurnRefused` per message on its session:
+/// the engine refused them too often, so the session holds them as a new
+/// delivery, with the delivery and sender they came with, handed to the run at
+/// its next hand-over under a new key.
+pub(crate) struct GaveUpToSession;
+
+impl Policy for GaveUpToSession {
+    const NAME: &'static str = "ctxloom-policies::gave_up_to_session";
+    type Source = RunAggregate;
+    type Target = SessionAggregate;
+
+    fn on_event(
+        &self,
+        event: &Any,
+        ctx: &PolicyContext,
+    ) -> Result<Option<Commands<SessionAggregate>>, Report> {
+        let RunEvent::FeedGaveUp(gave) = RunEvent::from_any(event).map_err(|e| Report::of(&e))?
+        else {
+            return Ok(None);
+        };
+        Ok(handed_back(&gave, &ctx.source_root().to_string()))
+    }
+}
+
+/// The session's facts for what the run gave up; none for a session that is no
+/// UUID.
+fn handed_back(gave: &runs::FeedGaveUp, run: &str) -> Option<Commands<SessionAggregate>> {
+    let session = parse_id(&gave.session).ok()?;
+    let root = Uuid::from_bytes(*session.as_bytes());
+    Some(
+        gave.messages
+            .iter()
+            .fold(Commands::none(), |commands, owed| {
+                commands.fact(
+                    root.clone(),
+                    RecordTurnRefused {
+                        message_id: owed.message_id.clone(),
+                        run: run.to_string(),
+                        reason: GAVE_UP.to_string(),
+                        delivery: crate::message_turn::session_delivery(owed.delivery),
+                        sender: owed
+                            .requester
+                            .as_ref()
+                            .map(|requester| sessions::SessionRef {
+                                project_id: requester.project_id.clone(),
+                                session: requester.session.clone(),
+                            }),
+                    },
+                )
+            }),
+    )
+}
+
+/// Why the session holds a message again: the engine refused it too often.
+const GAVE_UP: &str = "FeedGaveUp";
+
 /// A turn's end on a run → `RecordRunTurnEnded` on its session.
 pub(crate) struct TurnEndToHandOver;
 
@@ -179,6 +235,9 @@ pub(crate) fn register(registry: &mut Registry) {
     registry
         .policy(HandedToTurns)
         .expect("the handed-to-turns policy registers once");
+    registry
+        .policy(GaveUpToSession)
+        .expect("the gave-up policy registers once");
     registry
         .policy(ClearsToQueue)
         .expect("the clears-to-queue policy registers once");

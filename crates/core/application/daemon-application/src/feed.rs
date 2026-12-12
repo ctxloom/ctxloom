@@ -303,6 +303,7 @@ impl<E: Edge + 'static> Daemon<E> {
             &runs::run_root(&at.session, at.incarnation),
             turn,
             ids,
+            0,
         );
         if let Err(other) = self.edge.handle(book).await {
             if !matches!(

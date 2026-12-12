@@ -220,3 +220,32 @@ fn test_a_clear_is_queued_on_the_run_before_the_message_behind_it() {
         "the turn after the clear: {events:?}"
     );
 }
+
+/// What a run gives up is told to its session as a refused turn, one per message, keeping the
+/// delivery and the sender it came with, so it is held as a new delivery.
+#[test]
+fn test_what_a_run_gives_up_is_held_by_its_session_with_its_delivery_and_sender() {
+    let gave = runs::FeedGaveUp {
+        turn: 3,
+        message_ids: vec!["m1".to_string()],
+        session: session_text(),
+        messages: vec![runs::OwedMessage {
+            message_id: "m1".to_string(),
+            delivery: runs::TurnDelivery::Urgent,
+            requester: Some(runs::Requester {
+                project_id: "p".to_string(),
+                session: "parent".to_string(),
+            }),
+        }],
+    };
+    let commands = super::handed_back(&gave, "run-1").expect("a session to tell");
+    assert_eq!(commands.orders().len(), 1);
+    assert!(super::handed_back(
+        &runs::FeedGaveUp {
+            session: "no".to_string(),
+            ..gave
+        },
+        "run-1"
+    )
+    .is_none());
+}

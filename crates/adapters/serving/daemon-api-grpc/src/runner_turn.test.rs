@@ -294,6 +294,35 @@ mod feeding {
         assert_eq!(next_ready(&mut runner).await, "5");
     }
 
+    /// The same message refused again is recorded again under the key of its attempt, so the run
+    /// counts the refusals and gives the message up; a resend of one refusal stays a DUPLICATE.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn a_message_refused_again_is_recorded_under_the_key_of_its_attempt() {
+        let mut due = turn_due(3, &["m1"]);
+        if let Due::Turn { attempts, .. } = &mut due {
+            *attempts = 2;
+        }
+        let world = world(vec![due]).await;
+        let mut turn = dial_turn(&world.daemon, &attach_key(), open_turn("3"))
+            .await
+            .unwrap();
+        assert_eq!(next_fed(&mut turn).await, "m1");
+        turn.up
+            .send(TurnRequest {
+                kind: Some(turn_request::Kind::Refused(Refused {
+                    message_id: "m1".to_string(),
+                    ..Refused::default()
+                })),
+            })
+            .await
+            .unwrap();
+        let facts = world.recorded.until(1).await;
+        assert_eq!(
+            facts[0].fact_id,
+            runs::feed_refused_key(RUN, 3, &["m1".to_string()], 2)
+        );
+    }
+
     /// A client attaching at sequence s is told only what comes after s.
     #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
     async fn a_client_attaching_at_a_sequence_is_told_only_what_comes_after() {
@@ -460,7 +489,7 @@ mod feeding {
         );
         assert_eq!(
             facts[1].fact_id,
-            runs::feed_refused_key(RUN, 3, &["b".to_string()])
+            runs::feed_refused_key(RUN, 3, &["b".to_string()], 0)
         );
         assert!(facts[1]
             .fact
@@ -496,6 +525,7 @@ mod feeding {
             turn: 5,
             session: crate::runner::tests::SESSION.to_string(),
             message_ids: vec!["m2".to_string()],
+            attempts: 0,
         }])
         .await;
         let mut turn = dial_turn(&world.daemon, &attach_key(), open_turn("7"))
@@ -544,7 +574,7 @@ mod feeding {
         );
         assert_eq!(
             facts[1].fact_id,
-            runs::feed_refused_key(RUN, 3, &["m2".to_string(), "m3".to_string()])
+            runs::feed_refused_key(RUN, 3, &["m2".to_string(), "m3".to_string()], 0)
         );
     }
 

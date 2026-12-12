@@ -51,6 +51,8 @@ pub struct RunState {
     pub summaries: u32,
     /// The ids of the clears queued on the run, so one is queued once.
     pub clears: Vec<String>,
+    /// How many times in a row the engine refused each message, by id.
+    pub refusals: std::collections::BTreeMap<String, u32>,
     /// The turn of the model's final claim, if it made one. A CLAIM: the run
     /// stays live and its next turn queueable.
     pub final_reported: Option<u64>,
@@ -200,11 +202,17 @@ fn mark_refused(state: &mut RunState, refused: &crate::FeedRefused) {
     for open in &mut state.turns {
         open.fed.retain(|id| !refused.message_ids.contains(id));
     }
+    for id in &refused.message_ids {
+        *state.refusals.entry(id.clone()).or_insert(0) += 1;
+    }
 }
 
 /// The messages `fed` names were handed to the engine: each is consumed by
 /// the open turn that holds it.
 fn mark_fed(state: &mut RunState, fed: &crate::TurnFed) {
+    for id in &fed.message_ids {
+        state.refusals.remove(id);
+    }
     for open in &mut state.turns {
         let held: Vec<String> = fed
             .message_ids
@@ -287,6 +295,12 @@ fn fold(
         RunEvent::TurnFed(fed) => mark_fed(state, fed),
         RunEvent::ClearQueued(queued) => state.clears.push(queued.clear_id.clone()),
         RunEvent::ClearFed(_) => {}
+        // Given up: the run owes them no more, and the count starts again.
+        RunEvent::FeedGaveUp(gave) => {
+            for id in &gave.message_ids {
+                state.refusals.remove(id);
+            }
+        }
         RunEvent::FeedRefused(refused) => mark_refused(state, refused),
         // A later epoch replaces the loadout; an earlier one (a recording
         // that arrived late) leaves it.

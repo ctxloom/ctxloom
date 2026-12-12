@@ -90,7 +90,8 @@ pub(super) async fn fed_from_feed(
     turn: &str,
     mut incoming: Streaming<TurnRequest>,
 ) -> mpsc::Receiver<TurnResponse> {
-    let Some((session, ids, delivery, sequence)) = owed_turn(feeding, run, turn).await else {
+    let Some((session, ids, delivery, sequence, attempts)) = owed_turn(feeding, run, turn).await
+    else {
         return mpsc::channel(1).1;
     };
     let mut feeds = Vec::new();
@@ -148,7 +149,7 @@ pub(super) async fn fed_from_feed(
         // next attach is told it again.
         for request in [
             fed_record(&run, sequence, &fed),
-            refused_record(&run, sequence, &refused),
+            refused_record(&run, sequence, &refused, attempts),
         ]
         .into_iter()
         .flatten()
@@ -167,7 +168,7 @@ async fn owed_turn(
     feeding: &Feeding,
     run: &str,
     turn: &str,
-) -> Option<(String, Vec<String>, i32, u64)> {
+) -> Option<(String, Vec<String>, i32, u64, u32)> {
     let sequence: u64 = turn.parse().ok()?;
     let owed = feeding.owed.owed(run, sequence.saturating_sub(1)).await?;
     owed.into_iter().find_map(|due| match due {
@@ -176,18 +177,21 @@ async fn owed_turn(
             session,
             message_ids,
             delivery,
-        } if at == sequence => Some((session, message_ids, delivery, sequence)),
+            attempts,
+        } if at == sequence => Some((session, message_ids, delivery, sequence, attempts)),
         // A steer joined to a turn in flight is fed as a steer.
         Due::Join {
             sequence: at,
             session,
             message_ids,
+            attempts,
             ..
         } if at == sequence => Some((
             session,
             message_ids,
             daemon_proto::ctxloom::r#type::v1::Delivery::Steer as i32,
             sequence,
+            attempts,
         )),
         _ => None,
     })
@@ -203,9 +207,14 @@ fn fed_record(run: &str, sequence: u64, ids: &[String]) -> Option<RecordRequest>
 
 /// The `Record` of `ids` of `run`'s turn `sequence` the engine refused, which
 /// the feed then owes again; none when it refused none.
-fn refused_record(run: &str, sequence: u64, ids: &[String]) -> Option<RecordRequest> {
+fn refused_record(
+    run: &str,
+    sequence: u64,
+    ids: &[String],
+    attempts: u32,
+) -> Option<RecordRequest> {
     record_of(run, ids, |root| {
-        runs_application::feed_refused_book(root, sequence, ids)
+        runs_application::feed_refused_book(root, sequence, ids, attempts)
     })
 }
 

@@ -22,8 +22,8 @@ use crate::refusal::refuse;
 use crate::DistillAnswered;
 use crate::{
     apply, run_root, ClearFed, ClearQueued, CredentialKind, DistillWritten, EndCause, EnqueueRun,
-    FeedRefused, FinalReportedRecorded, LaunchPrepared, LoadoutRecorded, QueueClear, QueueTurn,
-    RecordClearFed, RecordDistillWritten, RecordFeedRefused, RecordFinalReported,
+    FeedGaveUp, FeedRefused, FinalReportedRecorded, LaunchPrepared, LoadoutRecorded, QueueClear,
+    QueueTurn, RecordClearFed, RecordDistillWritten, RecordFeedRefused, RecordFinalReported,
     RecordLaunchFailed, RecordLaunchOrphaned, RecordLaunchPrepared, RecordLoadout,
     RecordRunCredential, RecordRunExited, RecordRunNoticed, RecordRunnerAttached, RecordRunnerLost,
     RecordRunnerStarted, RecordSummaryReported, RecordTitleWritten, RecordTurnCompleted,
@@ -422,9 +422,9 @@ fn launch_refused(
     message
 }
 /// The shape of the anchor this build writes and restores: 2 held each open
-/// turn's `started` and `fed`, 3 held the clears queued, 4 holds each open turn's messages with their delivery and requester. An anchor of a lower one is refused, and the run
+/// turn's `started` and `fed`, 3 held the clears queued, 4 held each open turn's messages with their delivery and requester, 5 holds the refusal counts. An anchor of a lower one is refused, and the run
 /// refolds from its events.
-const ANCHOR_SCHEMA: u32 = 4;
+const ANCHOR_SCHEMA: u32 = 5;
 
 /// Snapshots the folded run as its anchor, which holds every field of it.
 impl Snapshots for RunAggregate {
@@ -487,6 +487,7 @@ pub(crate) fn anchor_of(run: &RunState) -> crate::generated::RunState {
         stop_requester: run.stop_requester.clone(),
         summaries: run.summaries,
         clears: run.clears.clone(),
+        refusals: run.refusals.clone().into_iter().collect(),
         final_reported: run.final_reported,
         ended: run.ended,
         grant: run.grant.clone(),
@@ -549,6 +550,7 @@ pub(crate) fn state_of(anchor: crate::generated::RunState) -> RunState {
         stop_requester: anchor.stop_requester,
         summaries: anchor.summaries,
         clears: anchor.clears,
+        refusals: anchor.refusals.into_iter().collect(),
         final_reported: anchor.final_reported,
         ended: anchor.ended,
         grant: anchor.grant,
@@ -910,10 +912,42 @@ impl RunAggregate {
     #[handles_fact(RecordFeedRefused)]
     fn feed_refused(&self, fact: RecordFeedRefused, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
         let _ = ctx;
-        recorded(self.enqueued().then_some(FeedRefused {
+        if !self.enqueued() {
+            return recorded::<FeedRefused>(None);
+        }
+        // A message refused `FEED_GIVE_UP_AFTER` times in a row is given up:
+        // the session holds it as a new delivery.
+        let given_up: Vec<String> = fact
+            .message_ids
+            .iter()
+            .filter(|id| {
+                self.run.refusals.get(*id).copied().unwrap_or(0) + 1 >= crate::FEED_GIVE_UP_AFTER
+            })
+            .cloned()
+            .collect();
+        let gave = (!given_up.is_empty()).then(|| FeedGaveUp {
+            turn: fact.turn,
+            messages: given_up
+                .iter()
+                .filter_map(|id| {
+                    self.run
+                        .turns
+                        .iter()
+                        .flat_map(|open| open.messages.iter())
+                        .find(|message| &message.message_id == id)
+                        .cloned()
+                })
+                .collect(),
+            message_ids: given_up,
+            session: self.run.session.clone(),
+        });
+        let refused = FeedRefused {
             turn: fact.turn,
             message_ids: fact.message_ids,
-        }))
+        };
+        Ok(FactEmit::of(
+            std::iter::once(pack_message(&refused)).chain(gave.map(|gave| pack_message(&gave))),
+        ))
     }
 
     /// The loadout the run's context was assembled from, recorded on a live
@@ -1365,6 +1399,16 @@ impl RunAggregate {
 
     #[applies(ClearFed)]
     fn clear_fed_recorded(&mut self, event: ClearFed, page: &PageContext) {
+        apply(
+            &mut self.run,
+            &event.into(),
+            page.sequence,
+            recorded_of(page),
+        );
+    }
+
+    #[applies(FeedGaveUp)]
+    fn feed_gave_up_recorded(&mut self, event: FeedGaveUp, page: &PageContext) {
         apply(
             &mut self.run,
             &event.into(),

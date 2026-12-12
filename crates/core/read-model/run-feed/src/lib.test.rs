@@ -143,6 +143,10 @@ fn a_queued_turn_is_owed_with_what_the_client_feeds_it_from() {
                 delivery: TurnDelivery::Wake,
                 session: SESSION.to_string(),
             }),
+
+            held: false,
+
+            attempts: 0,
         }]
     );
 }
@@ -420,27 +424,50 @@ fn refused(turn: u64, ids: &[&str]) -> RunEvent {
     })
 }
 
-/// A turn whose messages the engine all refused is owed again at the refusal's
-/// sequence, with the refused messages and the turn's delivery and addressee.
+fn gave_up(turn: u64, ids: &[&str]) -> RunEvent {
+    RunEvent::FeedGaveUp(runs::FeedGaveUp {
+        turn,
+        message_ids: ids.iter().map(ToString::to_string).collect(),
+        session: "s1".to_string(),
+        messages: Vec::new(),
+    })
+}
+
+/// A turn whose messages the engine refused stays owed at ITS OWN sequence, so a turn queued
+/// after it does not overtake it, and is held (not told) until a turn ends or the engine starts one.
 #[test]
-fn test_a_refused_turn_is_owed_again_at_the_refusals_sequence() {
+fn test_a_refused_turn_stays_owed_at_its_original_position_held_until_a_turn_ends() {
     let feed = fold(vec![
         enqueued(None),
         queued(&["a", "b"]),
+        queued(&["c"]),
         refused(1, &["a", "b"]),
     ]);
     let owed = feed.owed(&root(), 0);
-    assert_eq!(sequences(&owed), vec![2]);
+    assert_eq!(sequences(&owed), vec![1, 2], "{owed:?}");
     assert_eq!(
-        turn_ids(&owed),
-        vec![vec!["a".to_string(), "b".to_string()]]
+        owed.iter().map(|o| o.held).collect::<Vec<_>>(),
+        [true, false]
     );
+    let released = fold(vec![
+        enqueued(None),
+        queued(&["a", "b"]),
+        queued(&["c"]),
+        refused(1, &["a", "b"]),
+        turn_completed(9),
+    ]);
+    let owed = released.owed(&root(), 0);
+    assert_eq!(
+        owed.iter().map(|o| o.held).collect::<Vec<_>>(),
+        [false, false]
+    );
+    assert_eq!(turn_ids(&owed)[0], vec!["a".to_string(), "b".to_string()]);
 }
 
-/// A partly refused turn owes only the refused messages again, whichever of
-/// the fed and the refused records came first.
+/// A partly refused turn owes only the refused messages again at its position, whichever of the
+/// fed and the refused records came first.
 #[test]
-fn test_a_partly_refused_turn_owes_only_the_refused_messages_again() {
+fn test_a_partly_refused_turn_owes_only_the_refused_messages_at_its_position() {
     for events in [
         vec![
             enqueued(None),
@@ -455,17 +482,16 @@ fn test_a_partly_refused_turn_owes_only_the_refused_messages_again() {
             fed(1, &["a"]),
         ],
     ] {
-        let feed = fold(events);
-        let owed = feed.owed(&root(), 0);
+        let owed = fold(events).owed(&root(), 0);
+        assert_eq!(sequences(&owed), vec![1]);
         assert_eq!(turn_ids(&owed), vec![vec!["b".to_string()]], "{owed:?}");
-        assert_eq!(owed.len(), 1);
     }
 }
 
-/// A refused steer is owed again as a steer of the same turn, and a refusal of
-/// what is no longer known owes nothing.
+/// A refused steer is owed again as a steer of the same turn at its own position, and a refusal
+/// of what is unknown owes nothing.
 #[test]
-fn test_a_refused_steer_is_owed_again_as_a_steer_and_an_unknown_refusal_owes_nothing() {
+fn test_a_refused_steer_stays_a_steer_at_its_position_and_an_unknown_refusal_owes_nothing() {
     let feed = fold(vec![
         enqueued(None),
         queued(&["a"]),
@@ -474,11 +500,35 @@ fn test_a_refused_steer_is_owed_again_as_a_steer_and_an_unknown_refusal_owes_not
     ]);
     let owed = feed.owed(&root(), 0);
     assert!(matches!(
-        owed.last().map(|o| &o.item),
-        Some(Owing::Join(join)) if join.turn == 1 && join.message_ids == ["s"]
+        owed.last().map(|o| (&o.item, o.sequence)),
+        Some((Owing::Join(join), 2)) if join.turn == 1 && join.message_ids == ["s"]
     ));
-    let unknown = fold(vec![enqueued(None), refused(9, &["z"])]);
-    assert!(unknown.owed(&root(), 0).is_empty());
+    assert!(fold(vec![enqueued(None), refused(9, &["z"])])
+        .owed(&root(), 0)
+        .is_empty());
+}
+
+/// A message the run gave up on (refused too many times) is owed no more: the session holds it
+/// as a new delivery.
+#[test]
+fn test_a_given_up_message_is_owed_no_more() {
+    let feed = fold(vec![
+        enqueued(None),
+        queued(&["a", "b"]),
+        refused(1, &["a", "b"]),
+        gave_up(1, &["a"]),
+    ]);
+    assert_eq!(
+        turn_ids(&feed.owed(&root(), 0)),
+        vec![vec!["b".to_string()]]
+    );
+    let gone = fold(vec![
+        enqueued(None),
+        queued(&["a"]),
+        refused(1, &["a"]),
+        gave_up(1, &["a"]),
+    ]);
+    assert!(gone.owed(&root(), 0).is_empty());
 }
 
 fn clear_queued(id: &str) -> RunEvent {

@@ -138,6 +138,8 @@ pub enum Due {
         session: String,
         message_ids: Vec<String>,
         delivery: i32,
+        /// How many times the engine refused it: the key of its next refusal.
+        attempts: u32,
     },
     /// Messages joined to the turn in flight (a steer), not yet fed: the
     /// turn they ride (the sequence of its `TurnQueued`), their session and
@@ -147,6 +149,8 @@ pub enum Due {
         turn: u64,
         session: String,
         message_ids: Vec<String>,
+        /// How many times the engine refused it: the key of its next refusal.
+        attempts: u32,
     },
     /// The turn in flight is asked to be cut: the turn (the sequence of its
     /// `TurnQueued`).
@@ -271,6 +275,7 @@ pub fn dues(feed: &run_feed::Feed, run: &str, after: u64) -> Option<Vec<Due>> {
         all.into_iter()
             .filter(|owed| {
                 owed.sequence > after
+                    && !owed.held
                     && (terminal
                         || (head.is_none_or(|head| owed.sequence <= head)
                             && !matches!(
@@ -284,12 +289,14 @@ pub fn dues(feed: &run_feed::Feed, run: &str, after: u64) -> Option<Vec<Due>> {
                     session: turn.session,
                     message_ids: turn.message_ids,
                     delivery: wire_delivery(turn.delivery),
+                    attempts: owed.attempts,
                 },
                 run_feed::Owing::Join(join) => Due::Join {
                     sequence: owed.sequence,
                     turn: join.turn,
                     session: join.session,
                     message_ids: join.message_ids,
+                    attempts: owed.attempts,
                 },
                 run_feed::Owing::Interrupt(cut) => Due::Interrupt {
                     sequence: owed.sequence,

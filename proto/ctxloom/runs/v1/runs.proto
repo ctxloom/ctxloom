@@ -79,6 +79,8 @@ message RunState {
   uint32 schema = 36;
   // The ids of the clears queued on the run (`ClearQueued`), so one is queued once.
   repeated string clears = 37;
+  // How many times in a row the engine refused each message, by id.
+  map<string, uint32> refusals = 38;
 }
 
 // An ask the run holds, as `RunState` holds it, keyed by the engine's request
@@ -705,7 +707,7 @@ message RecordTurnFed {
 message RecordFeedRefused {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.runs.v1.RunState"
-    emits: ["ctxloom.runs.v1.FeedRefused"]
+    emits: ["ctxloom.runs.v1.FeedRefused", "ctxloom.runs.v1.FeedGaveUp"]
   };
 
   uint64 turn = 1;
@@ -1271,6 +1273,21 @@ message TurnFed {
 
   uint64 turn = 1;
   repeated string message_ids = 2;
+}
+
+// The engine refused the same messages too many times (`FEED_GIVE_UP_AFTER`
+// in a row): the run owes them no more, and the session holds them as a new
+// delivery (the policy on this event). Folded by no aggregate state beyond the
+// refusal counts: the run feed stops owing them.
+message FeedGaveUp {
+  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+
+  uint64 turn = 1;
+  repeated string message_ids = 2;
+  // The run's session, so the policy addresses the hand-back without reading
+  // the run, and the messages with the delivery and requester they came with.
+  string session = 3;
+  repeated OwedMessage messages = 4;
 }
 
 // The engine refused messages of a turn the feed gave it: they are owed again.

@@ -78,6 +78,7 @@ fn turn(sequence: u64, ids: &[&str]) -> Due {
         session: SESSION.to_string(),
         message_ids: ids.iter().map(|id| id.to_string()).collect(),
         delivery: super::wire_delivery(TurnDelivery::Wake),
+        attempts: 0,
     }
 }
 
@@ -246,6 +247,7 @@ fn test_dues_carry_a_joined_steer_and_an_asked_interrupt() {
                 turn: 1,
                 session: SESSION.to_string(),
                 message_ids: vec!["m2".to_string()],
+                attempts: 0,
             },
             Due::Interrupt {
                 sequence: 3,
@@ -268,6 +270,44 @@ fn test_a_clear_gates_the_items_behind_it_on_a_driven_run() {
     assert_eq!(owed.len(), 1, "{owed:?}");
     assert!(
         matches!(&owed[0], Due::Clear { clear_id, session, .. } if clear_id == "c1" && session == SESSION),
+        "{owed:?}"
+    );
+}
+
+fn refused_turn(turn: u64, ids: &[&str]) -> RunEvent {
+    RunEvent::FeedRefused(::runs::FeedRefused {
+        turn,
+        message_ids: ids.iter().map(ToString::to_string).collect(),
+    })
+}
+
+/// A turn the engine refused keeps its place and is not told until a turn ends: nothing queued after it
+/// is told before it, and told again it carries how many times it was refused.
+#[test]
+fn test_a_refused_turn_holds_its_place_and_is_told_again_after_a_turn_ends() {
+    let events = vec![
+        enqueued(Face::Driven),
+        queued(&["a"]),
+        queued(&["b"]),
+        refused_turn(1, &["a"]),
+    ];
+    let feed = folded(events.clone());
+    assert_eq!(
+        dues(&feed, &run_text(), 0),
+        Some(Vec::new()),
+        "held, and b behind it"
+    );
+    let mut released = events;
+    released.push(RunEvent::TurnCompletedRecorded(
+        ::runs::TurnCompletedRecorded {
+            turn: 9,
+            ..Default::default()
+        },
+    ));
+    let owed = dues(&folded(released), &run_text(), 0).unwrap();
+    assert_eq!(owed.len(), 1, "{owed:?}");
+    assert!(
+        matches!(&owed[0], Due::Turn { message_ids, attempts: 1, .. } if message_ids == &["a"]),
         "{owed:?}"
     );
 }

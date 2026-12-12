@@ -34,6 +34,12 @@ use runs::{EndCause, Face, Requester, RunEvent, TurnDelivery, RUN_DOMAIN};
 pub struct Owed {
     pub sequence: u64,
     pub item: Owing,
+    /// Refused by the engine and owed again once a turn ends or the engine
+    /// starts one: kept at its position, so nothing queued after it
+    /// overtakes it, and not told until then.
+    pub held: bool,
+    /// How many times the engine refused it (0: never).
+    pub attempts: u32,
 }
 
 /// What is owed.
@@ -121,6 +127,11 @@ struct Run {
     /// Each turn and steer as it was owed, by the sequence that owed it, kept
     /// after it is fed so a refusal of part of it owes that part as it was.
     shapes: BTreeMap<u64, Owing>,
+    /// The owed turns and steers the engine refused, until a turn ends or the
+    /// engine starts one.
+    held: std::collections::BTreeSet<u64>,
+    /// How many times the engine refused each owed turn or steer.
+    attempts: BTreeMap<u64, u32>,
 }
 
 /// The feeds of every run, by run stream root.
@@ -182,6 +193,8 @@ impl Feed {
             .map(|(sequence, item)| Owed {
                 sequence: *sequence,
                 item: item.clone(),
+                held: run.held.contains(sequence),
+                attempts: run.attempts.get(sequence).copied().unwrap_or(0),
             })
             .collect()
     }
@@ -204,9 +217,51 @@ impl Run {
     /// The turn `turn` ended (completed, failed or cut): it is no longer open,
     /// and an interrupt asked of it is moot.
     fn turn_ended(&mut self, turn: u64) {
+        self.held.clear();
         self.open.retain(|open| *open != turn);
         self.owed
             .retain(|_, item| !matches!(item, Owing::Interrupt(cut) if cut.turn == turn));
+    }
+
+    /// `ids` of the owed turn or steer at `turn` are owed no more (fed, or
+    /// given up): the rest stays owed.
+    fn give_up(&mut self, turn: u64, ids: &[String]) {
+        let emptied = match self.owed.get_mut(&turn) {
+            Some(Owing::Turn(owed)) => {
+                owed.message_ids.retain(|id| !ids.contains(id));
+                owed.message_ids.is_empty()
+            }
+            Some(Owing::Join(owed)) => {
+                owed.message_ids.retain(|id| !ids.contains(id));
+                owed.message_ids.is_empty()
+            }
+            _ => false,
+        };
+        if emptied {
+            self.owed.remove(&turn);
+            self.held.remove(&turn);
+            self.attempts.remove(&turn);
+        }
+    }
+
+    /// The engine refused `refused.message_ids` of the turn or steer at
+    /// `refused.turn`: it is owed again at that position with just those
+    /// messages, held, and counted.
+    fn refuse(&mut self, refused: runs::FeedRefused) {
+        let again = match self.shapes.get(&refused.turn) {
+            Some(Owing::Turn(turn)) => Owing::Turn(OwedTurn {
+                message_ids: refused.message_ids,
+                ..turn.clone()
+            }),
+            Some(Owing::Join(join)) => Owing::Join(OwedJoin {
+                message_ids: refused.message_ids,
+                ..join.clone()
+            }),
+            _ => return,
+        };
+        self.owed.insert(refused.turn, again);
+        self.held.insert(refused.turn);
+        *self.attempts.entry(refused.turn).or_insert(0) += 1;
     }
 
     /// Owe `item` at `sequence`, remembering a turn's or steer's shape so that
@@ -264,40 +319,15 @@ impl Run {
                     }),
                 );
             }
-            // The engine refused messages of a turn it was fed: that turn is
-            // not owed as it was, and the refused messages are owed again, as
-            // a turn (or steer) of their own at this event's sequence.
-            RunEvent::FeedRefused(refused) => {
-                if matches!(
-                    self.owed.get(&refused.turn),
-                    Some(Owing::Turn(_) | Owing::Join(_))
-                ) {
-                    self.owed.remove(&refused.turn);
-                }
-                let again = match self.shapes.get(&refused.turn) {
-                    Some(Owing::Turn(turn)) => Some(Owing::Turn(OwedTurn {
-                        message_ids: refused.message_ids,
-                        ..turn.clone()
-                    })),
-                    Some(Owing::Join(join)) => Some(Owing::Join(OwedJoin {
-                        message_ids: refused.message_ids,
-                        ..join.clone()
-                    })),
-                    _ => None,
-                };
-                if let Some(again) = again {
-                    self.owe(sequence, again);
-                }
-            }
-            RunEvent::TurnFed(fed) => {
-                if matches!(
-                    self.owed.get(&fed.turn),
-                    Some(Owing::Turn(_) | Owing::Join(_))
-                ) {
-                    self.owed.remove(&fed.turn);
-                }
-            }
+            // The engine refused messages of a turn it was fed: they stay owed
+            // at the turn's own position, held until a turn ends or the engine
+            // starts one, so nothing queued after them overtakes them.
+            RunEvent::FeedRefused(refused) => self.refuse(refused),
+            RunEvent::FeedGaveUp(gave) => self.give_up(gave.turn, &gave.message_ids),
+            RunEvent::TurnFed(fed) => self.give_up(fed.turn, &fed.message_ids),
             // A turn's end frees the gate and ends the cut asked of it.
+            // The engine started a turn: what it refused is told again.
+            RunEvent::TurnStartedRecorded(_) => self.held.clear(),
             RunEvent::TurnCompletedRecorded(done) => self.turn_ended(done.turn),
             RunEvent::TurnFailedRecorded(failed) => self.turn_ended(failed.turn),
             RunEvent::TurnInterrupted(cut) => self.turn_ended(cut.turn),
@@ -315,6 +345,8 @@ impl Run {
                 self.ended = Some(Owed {
                     sequence,
                     item: Owing::End(OwedEnd { cause: ended.cause }),
+                    held: false,
+                    attempts: 0,
                 });
             }
             _ => {}

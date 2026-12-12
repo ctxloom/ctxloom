@@ -82,8 +82,8 @@ fn the_user_may_send_everything_the_session_domain_handles_to_any_session() {
         );
     }
     for type_url in [
-        url::<sessions::RecordTurnEnded>(),
-        url::<sessions::RecordPromptSubmitted>(),
+        url::<runs::RecordTurnEnded>(),
+        url::<runs::RecordPromptSubmitted>(),
         url::<sessions::BindEngineSession>(),
     ] {
         assert!(

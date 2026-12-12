@@ -40,6 +40,7 @@ impl Gen {
                 external_id: format!("hook:text:s:{}:{}", self.next(), self.below(4)),
                 held_at,
                 why: ["bound", "disk"][self.below(2)].to_string(),
+                incarnation: self.below(3) as u32,
             })
         } else {
             HeldEntry::Fact(HeldFact {

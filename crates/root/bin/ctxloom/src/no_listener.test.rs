@@ -136,7 +136,7 @@ fn no_listener(seen: &Seen) {
             "the engine was given {name}: {names:?}"
         );
     }
-    for name in ["CTXLOOM_SESSION", "CTXLOOM_RUN"] {
+    for name in ["CTXLOOM_SESSION", "CTXLOOM_RUN", "CTXLOOM_INCARNATION"] {
         assert!(names.contains(&name), "the engine lacked {name}: {names:?}");
     }
     assert_eq!(

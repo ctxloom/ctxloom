@@ -157,8 +157,9 @@ fn types(events: &serde_json::Value) -> Vec<String> {
         .collect()
 }
 
-/// The seed answers the minted session's UUID, and the session's stream holds its mint, its engine
-/// binding and the prompt from its fixture transcript, as its hooks would deliver them.
+/// The seed answers the minted session's UUID, and the session's stream holds its mint and its
+/// engine binding, and its first run's the prompt from its fixture transcript, as its hooks would
+/// deliver them.
 #[test]
 fn a_seeded_session_is_minted_bound_and_captured_on_its_stream() {
     let world = World::new("seed-events");
@@ -174,9 +175,14 @@ fn a_seeded_session_is_minted_bound_and_captured_on_its_stream() {
         id
     );
     let seen = types(&Harness(&wiring).session_events(HARP, None).unwrap());
-    for expected in ["SessionMinted", "EngineSessionBound", "PromptSubmitted"] {
+    for expected in ["SessionMinted", "EngineSessionBound"] {
         assert!(seen.iter().any(|t| t == expected), "{expected} in {seen:?}");
     }
+    let run = types(&Harness(&wiring).session_events(HARP, Some(1)).unwrap());
+    assert!(
+        run.iter().any(|t| t == "PromptSubmitted"),
+        "PromptSubmitted in {run:?}"
+    );
 }
 
 /// How many events the name `harp` holds on its claim stream.

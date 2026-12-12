@@ -33,6 +33,18 @@ use crate::{
     TurnFailedRecorded, TurnFed, TurnInterrupted, TurnQueued, TurnStartedRecorded,
 };
 use crate::{DAEMON_HOLDERS, LEASE_EXPIRED, LOST_TURN};
+// What the engine's hooks observed (`capture.proto`).
+use crate::{
+    AssistantTextShown, CaptureGapped, Compacted, ConversationCleared, ElicitationAnswered,
+    ElicitationAsked, EngineSessionEnded, InstructionsLoaded, Notified, PromptExpanded,
+    PromptSubmitted, RecordAssistantText, RecordCaptureGap, RecordCompaction,
+    RecordConversationCleared, RecordElicitationAnswered, RecordElicitationAsked,
+    RecordEngineSessionEnded, RecordEngineTurnFailed, RecordInstructionsLoaded, RecordNotified,
+    RecordPromptExpanded, RecordPromptSubmitted, RecordSubagentStarted, RecordSubagentStopped,
+    RecordTaskCompleted, RecordTaskCreated, RecordToolCall, RecordToolDenied, RecordToolFailed,
+    RecordToolStarted, RecordTurnEnded, SubagentStarted, SubagentStopped, TaskCompleted,
+    TaskCreated, ToolCalled, ToolDenied, ToolFailed, ToolStarted, TurnEnded, TurnFailed,
+};
 
 /// What a cut nobody asked for is told as: a failure of the engine.
 const UNASKED_CUT: &str = "the engine cut a turn nobody asked it to";
@@ -1409,6 +1421,490 @@ impl RunAggregate {
             page.sequence,
             recorded_of(page),
         );
+    }
+
+    /// RecordPromptSubmitted: a FACT (it already happened in the engine), so never refused;
+    /// recorded as its event on a run that was enqueued, ended or not,
+    /// nothing on a stream with none.
+    #[handles_fact(RecordPromptSubmitted)]
+    fn hook_prompt_submitted(
+        &self,
+        fact: RecordPromptSubmitted,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        recorded(self.enqueued().then_some(PromptSubmitted {
+            prompt_id: fact.prompt_id,
+            prompt: fact.prompt,
+            extra: fact.extra,
+        }))
+    }
+    /// RecordAssistantText: a FACT (it already happened in the engine), so never refused;
+    /// recorded as its event on a run that was enqueued, ended or not,
+    /// nothing on a stream with none.
+    #[handles_fact(RecordAssistantText)]
+    fn hook_assistant_text(
+        &self,
+        fact: RecordAssistantText,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        recorded(self.enqueued().then_some(AssistantTextShown {
+            prompt_id: fact.prompt_id,
+            turn_id: fact.turn_id,
+            message_id: fact.message_id,
+            index: fact.index,
+            is_final: fact.is_final,
+            text: fact.text,
+            extra: fact.extra,
+        }))
+    }
+    /// RecordToolCall: a FACT (it already happened in the engine), so never refused;
+    /// recorded as its event on a run that was enqueued, ended or not,
+    /// nothing on a stream with none.
+    #[handles_fact(RecordToolCall)]
+    fn hook_tool_call(&self, fact: RecordToolCall, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        recorded(self.enqueued().then_some(ToolCalled {
+            prompt_id: fact.prompt_id,
+            tool_use_id: fact.tool_use_id,
+            tool: fact.tool,
+            input: fact.input,
+            input_bytes: fact.input_bytes,
+            input_sha256: fact.input_sha256,
+            response_bytes: fact.response_bytes,
+            response_sha256: fact.response_sha256.clone(),
+            status: fact.status,
+            extra: fact.extra,
+        }))
+    }
+    /// RecordToolStarted: a FACT (it already happened in the engine), so never refused;
+    /// recorded as its event on a run that was enqueued, ended or not,
+    /// nothing on a stream with none.
+    #[handles_fact(RecordToolStarted)]
+    fn hook_tool_started(
+        &self,
+        fact: RecordToolStarted,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        recorded(self.enqueued().then_some(ToolStarted {
+            prompt_id: fact.prompt_id,
+            tool_use_id: fact.tool_use_id,
+            tool: fact.tool,
+            extra: fact.extra,
+        }))
+    }
+    /// RecordTurnEnded: a FACT (it already happened in the engine), so never refused;
+    /// recorded as its event on a run that was enqueued, ended or not,
+    /// nothing on a stream with none.
+    #[handles_fact(RecordTurnEnded)]
+    fn hook_turn_ended(&self, fact: RecordTurnEnded, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        recorded(self.enqueued().then_some(TurnEnded {
+            prompt_id: fact.prompt_id,
+            extra: fact.extra,
+        }))
+    }
+    /// RecordCompaction: a FACT (it already happened in the engine), so never refused;
+    /// recorded as its event on a run that was enqueued, ended or not,
+    /// nothing on a stream with none.
+    #[handles_fact(RecordCompaction)]
+    fn hook_compaction(
+        &self,
+        fact: RecordCompaction,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        recorded(self.enqueued().then_some(Compacted {
+            prompt_id: fact.prompt_id,
+            phase: fact.phase,
+            trigger: fact.trigger,
+            summary_bytes: fact.summary_bytes,
+            summary_sha256: fact.summary_sha256,
+            extra: fact.extra,
+        }))
+    }
+    /// RecordCaptureGap (s4-Q14, H3): a FACT (a hook dropped what it
+    /// observed), so never refused; recorded as its event on a live session,
+    /// nothing on a stream with none.
+    #[handles_fact(RecordCaptureGap)]
+    fn hook_capture_gap(
+        &self,
+        fact: RecordCaptureGap,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        recorded(self.enqueued().then_some(CaptureGapped {
+            dropped: fact.dropped,
+            why: fact.why,
+            dropped_at: fact.dropped_at,
+            stamp: fact.stamp,
+        }))
+    }
+    #[handles_fact(RecordConversationCleared)]
+    fn hook_conversation_cleared(
+        &self,
+        fact: RecordConversationCleared,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        recorded(self.enqueued().then_some(ConversationCleared {
+            native_session: fact.native_session,
+            trigger: fact.trigger,
+            extra: fact.extra,
+        }))
+    }
+    /// RecordToolFailed: a FACT (it already happened in the engine), so never refused;
+    /// recorded as its event on a run that was enqueued, ended or not,
+    /// nothing on a stream with none.
+    #[handles_fact(RecordToolFailed)]
+    fn hook_tool_failed(
+        &self,
+        fact: RecordToolFailed,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        recorded(self.enqueued().then_some(ToolFailed {
+            prompt_id: fact.prompt_id,
+            tool_use_id: fact.tool_use_id,
+            tool: fact.tool,
+            error_bytes: fact.error_bytes,
+            error_sha256: fact.error_sha256,
+            is_interrupt: fact.is_interrupt,
+            duration_ms: fact.duration_ms,
+            extra: fact.extra,
+        }))
+    }
+    /// RecordEngineTurnFailed: a FACT (it already happened in the engine), so never refused;
+    /// recorded as its event on a run that was enqueued, ended or not,
+    /// nothing on a stream with none.
+    #[handles_fact(RecordEngineTurnFailed)]
+    fn hook_turn_failed(
+        &self,
+        fact: RecordEngineTurnFailed,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        recorded(self.enqueued().then_some(TurnFailed {
+            prompt_id: fact.prompt_id,
+            error: fact.error,
+            details_bytes: fact.details_bytes,
+            details_sha256: fact.details_sha256,
+            extra: fact.extra,
+        }))
+    }
+    /// RecordSubagentStarted: a FACT (it already happened in the engine), so never refused;
+    /// recorded as its event on a run that was enqueued, ended or not,
+    /// nothing on a stream with none.
+    #[handles_fact(RecordSubagentStarted)]
+    fn hook_subagent_started(
+        &self,
+        fact: RecordSubagentStarted,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        recorded(self.enqueued().then_some(SubagentStarted {
+            prompt_id: fact.prompt_id,
+            agent_id: fact.agent_id,
+            agent_type: fact.agent_type,
+            extra: fact.extra,
+        }))
+    }
+    /// RecordSubagentStopped: a FACT (it already happened in the engine), so never refused;
+    /// recorded as its event on a run that was enqueued, ended or not,
+    /// nothing on a stream with none.
+    #[handles_fact(RecordSubagentStopped)]
+    fn hook_subagent_stopped(
+        &self,
+        fact: RecordSubagentStopped,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        recorded(self.enqueued().then_some(SubagentStopped {
+            prompt_id: fact.prompt_id,
+            agent_id: fact.agent_id,
+            agent_type: fact.agent_type,
+            message_bytes: fact.message_bytes,
+            message_sha256: fact.message_sha256,
+            extra: fact.extra,
+        }))
+    }
+    /// RecordNotified: a FACT (it already happened in the engine), so never refused;
+    /// recorded as its event on a run that was enqueued, ended or not,
+    /// nothing on a stream with none.
+    #[handles_fact(RecordNotified)]
+    fn hook_notified(&self, fact: RecordNotified, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        recorded(self.enqueued().then_some(Notified {
+            prompt_id: fact.prompt_id,
+            notification_type: fact.notification_type,
+            title: fact.title,
+            message_bytes: fact.message_bytes,
+            message_sha256: fact.message_sha256,
+            extra: fact.extra,
+        }))
+    }
+    /// RecordToolDenied: a FACT (it already happened in the engine), so never refused;
+    /// recorded as its event on a run that was enqueued, ended or not,
+    /// nothing on a stream with none.
+    #[handles_fact(RecordToolDenied)]
+    fn hook_tool_denied(
+        &self,
+        fact: RecordToolDenied,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        recorded(self.enqueued().then_some(ToolDenied {
+            prompt_id: fact.prompt_id,
+            tool_use_id: fact.tool_use_id,
+            tool: fact.tool,
+            reason: fact.reason,
+            extra: fact.extra,
+        }))
+    }
+    /// RecordEngineSessionEnded: a FACT (it already happened in the engine), so never refused;
+    /// recorded as its event on a run that was enqueued, ended or not,
+    /// nothing on a stream with none.
+    #[handles_fact(RecordEngineSessionEnded)]
+    fn hook_engine_session_ended(
+        &self,
+        fact: RecordEngineSessionEnded,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        recorded(self.enqueued().then_some(EngineSessionEnded {
+            native_session: fact.native_session,
+            reason: fact.reason,
+            extra: fact.extra,
+        }))
+    }
+    /// RecordElicitationAsked: a FACT (it already happened in the engine), so never refused;
+    /// recorded as its event on a run that was enqueued, ended or not,
+    /// nothing on a stream with none.
+    #[handles_fact(RecordElicitationAsked)]
+    fn hook_elicitation_asked(
+        &self,
+        fact: RecordElicitationAsked,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        recorded(self.enqueued().then_some(ElicitationAsked {
+            prompt_id: fact.prompt_id,
+            mcp_server: fact.mcp_server,
+            mode: fact.mode,
+            elicitation_id: fact.elicitation_id,
+            message_bytes: fact.message_bytes,
+            message_sha256: fact.message_sha256,
+            extra: fact.extra,
+        }))
+    }
+    /// RecordElicitationAnswered: a FACT (it already happened in the engine), so never refused;
+    /// recorded as its event on a run that was enqueued, ended or not,
+    /// nothing on a stream with none.
+    #[handles_fact(RecordElicitationAnswered)]
+    fn hook_elicitation_answered(
+        &self,
+        fact: RecordElicitationAnswered,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        recorded(self.enqueued().then_some(ElicitationAnswered {
+            prompt_id: fact.prompt_id,
+            mcp_server: fact.mcp_server,
+            mode: fact.mode,
+            elicitation_id: fact.elicitation_id,
+            action: fact.action,
+            content_bytes: fact.content_bytes,
+            content_sha256: fact.content_sha256,
+            extra: fact.extra,
+        }))
+    }
+    /// RecordPromptExpanded: a FACT (it already happened in the engine), so never refused;
+    /// recorded as its event on a run that was enqueued, ended or not,
+    /// nothing on a stream with none.
+    #[handles_fact(RecordPromptExpanded)]
+    fn hook_prompt_expanded(
+        &self,
+        fact: RecordPromptExpanded,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        recorded(self.enqueued().then_some(PromptExpanded {
+            prompt_id: fact.prompt_id,
+            expansion_type: fact.expansion_type,
+            command_name: fact.command_name,
+            command_source: fact.command_source,
+            args_bytes: fact.args_bytes,
+            args_sha256: fact.args_sha256,
+            expansion_bytes: fact.expansion_bytes,
+            expansion_sha256: fact.expansion_sha256,
+            extra: fact.extra,
+        }))
+    }
+    /// RecordInstructionsLoaded: a FACT (it already happened in the engine), so never refused;
+    /// recorded as its event on a run that was enqueued, ended or not,
+    /// nothing on a stream with none.
+    #[handles_fact(RecordInstructionsLoaded)]
+    fn hook_instructions_loaded(
+        &self,
+        fact: RecordInstructionsLoaded,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        recorded(self.enqueued().then_some(InstructionsLoaded {
+            prompt_id: fact.prompt_id,
+            file_path: fact.file_path,
+            memory_type: fact.memory_type,
+            load_reason: fact.load_reason,
+            globs: fact.globs,
+            trigger_file_path: fact.trigger_file_path,
+            parent_file_path: fact.parent_file_path,
+            extra: fact.extra,
+        }))
+    }
+    /// RecordTaskCreated: a FACT (it already happened in the engine), so never refused;
+    /// recorded as its event on a run that was enqueued, ended or not,
+    /// nothing on a stream with none.
+    #[handles_fact(RecordTaskCreated)]
+    fn hook_task_created(
+        &self,
+        fact: RecordTaskCreated,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        recorded(self.enqueued().then_some(TaskCreated {
+            prompt_id: fact.prompt_id,
+            task_id: fact.task_id,
+            subject: fact.subject,
+            teammate_name: fact.teammate_name,
+            extra: fact.extra,
+        }))
+    }
+    /// RecordTaskCompleted: a FACT (it already happened in the engine), so never refused;
+    /// recorded as its event on a run that was enqueued, ended or not,
+    /// nothing on a stream with none.
+    #[handles_fact(RecordTaskCompleted)]
+    fn hook_task_completed(
+        &self,
+        fact: RecordTaskCompleted,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        recorded(self.enqueued().then_some(TaskCompleted {
+            prompt_id: fact.prompt_id,
+            task_id: fact.task_id,
+            subject: fact.subject,
+            teammate_name: fact.teammate_name,
+            extra: fact.extra,
+        }))
+    }
+
+    // The capture events carry no state of the run: its snapshot holds none of
+    // them, so it bounds the replay of a long transcript.
+    #[applies(PromptSubmitted)]
+    fn captured_prompt_submitted(&mut self, event: PromptSubmitted, page: &PageContext) {
+        let _ = (event, page);
+    }
+
+    #[applies(AssistantTextShown)]
+    fn captured_assistant_text_shown(&mut self, event: AssistantTextShown, page: &PageContext) {
+        let _ = (event, page);
+    }
+
+    #[applies(ToolCalled)]
+    fn captured_tool_called(&mut self, event: ToolCalled, page: &PageContext) {
+        let _ = (event, page);
+    }
+
+    #[applies(ToolStarted)]
+    fn captured_tool_started(&mut self, event: ToolStarted, page: &PageContext) {
+        let _ = (event, page);
+    }
+
+    #[applies(TurnEnded)]
+    fn captured_turn_ended(&mut self, event: TurnEnded, page: &PageContext) {
+        let _ = (event, page);
+    }
+
+    #[applies(Compacted)]
+    fn captured_compacted(&mut self, event: Compacted, page: &PageContext) {
+        let _ = (event, page);
+    }
+
+    #[applies(CaptureGapped)]
+    fn captured_capture_gapped(&mut self, event: CaptureGapped, page: &PageContext) {
+        let _ = (event, page);
+    }
+
+    #[applies(ConversationCleared)]
+    fn captured_conversation_cleared(&mut self, event: ConversationCleared, page: &PageContext) {
+        let _ = (event, page);
+    }
+
+    #[applies(ToolFailed)]
+    fn captured_tool_failed(&mut self, event: ToolFailed, page: &PageContext) {
+        let _ = (event, page);
+    }
+
+    #[applies(TurnFailed)]
+    fn captured_turn_failed(&mut self, event: TurnFailed, page: &PageContext) {
+        let _ = (event, page);
+    }
+
+    #[applies(SubagentStarted)]
+    fn captured_subagent_started(&mut self, event: SubagentStarted, page: &PageContext) {
+        let _ = (event, page);
+    }
+
+    #[applies(SubagentStopped)]
+    fn captured_subagent_stopped(&mut self, event: SubagentStopped, page: &PageContext) {
+        let _ = (event, page);
+    }
+
+    #[applies(Notified)]
+    fn captured_notified(&mut self, event: Notified, page: &PageContext) {
+        let _ = (event, page);
+    }
+
+    #[applies(ToolDenied)]
+    fn captured_tool_denied(&mut self, event: ToolDenied, page: &PageContext) {
+        let _ = (event, page);
+    }
+
+    #[applies(EngineSessionEnded)]
+    fn captured_engine_session_ended(&mut self, event: EngineSessionEnded, page: &PageContext) {
+        let _ = (event, page);
+    }
+
+    #[applies(ElicitationAsked)]
+    fn captured_elicitation_asked(&mut self, event: ElicitationAsked, page: &PageContext) {
+        let _ = (event, page);
+    }
+
+    #[applies(ElicitationAnswered)]
+    fn captured_elicitation_answered(&mut self, event: ElicitationAnswered, page: &PageContext) {
+        let _ = (event, page);
+    }
+
+    #[applies(PromptExpanded)]
+    fn captured_prompt_expanded(&mut self, event: PromptExpanded, page: &PageContext) {
+        let _ = (event, page);
+    }
+
+    #[applies(InstructionsLoaded)]
+    fn captured_instructions_loaded(&mut self, event: InstructionsLoaded, page: &PageContext) {
+        let _ = (event, page);
+    }
+
+    #[applies(TaskCreated)]
+    fn captured_task_created(&mut self, event: TaskCreated, page: &PageContext) {
+        let _ = (event, page);
+    }
+
+    #[applies(TaskCompleted)]
+    fn captured_task_completed(&mut self, event: TaskCompleted, page: &PageContext) {
+        let _ = (event, page);
     }
 }
 

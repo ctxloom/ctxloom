@@ -230,19 +230,29 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Holding<'a, H, C> {
     }
 
     /// Deliver or hold `event`'s observations for `session` (the stream
-    /// root), as `serving` allows. Infallible by type.
+    /// root) and its run of `incarnation`, as `serving` allows: what the
+    /// engine did is the run's stream's, the bind and the outbox signals the
+    /// session's. Infallible by type.
     pub fn record<S: FactSink + CommandSink + ?Sized>(
         &self,
-        session: &Uuid,
+        (session, incarnation): (&Uuid, u32),
         event: &HookEvent,
         serving: Serving<'_, S>,
     ) -> HoldReport {
+        let text = uuid::Uuid::from_slice(&session.value)
+            .map(|id| id.to_string())
+            .unwrap_or_default();
+        let run = runs::run_root(&text, incarnation);
         let observed: Vec<Item> = observe(event)
             .iter()
             .map(|observation| Item {
                 external_id: observation.external_id(session),
-                book: observation.book(session),
-                incarnation: 0,
+                book: observation.book(session, &run),
+                incarnation: if observation.is_the_sessions() {
+                    0
+                } else {
+                    incarnation
+                },
             })
             .collect();
         self.items(session, &observed, serving)
@@ -598,7 +608,8 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Flush<'a, H, C> {
             oldest_remaining: tally.oldest_remaining.as_ref().map(embedded_instant),
             last_key: tally.last_key.clone(),
         });
-        sink.deliver(fact.book(session), None, within).settled()
+        sink.deliver(fact.session_book(session), None, within)
+            .settled()
     }
 
     /// The outbox signal's "draining", before `batch`'s `deliverable`
@@ -623,7 +634,7 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Flush<'a, H, C> {
                 .map(embedded_instant),
             first_key: deliverable[0].external_id.clone(),
         });
-        let delivery = sink.deliver(fact.book(session), None, within);
+        let delivery = sink.deliver(fact.session_book(session), None, within);
         (!delivery.settled()).then_some(Left::Unsettled(delivery))
     }
 
@@ -823,11 +834,15 @@ impl Pending {
             // own stream (H3).
             HeldEntry::Gap(gap) => {
                 let observation = Observation::gap(gap);
+                let text = uuid::Uuid::from_slice(&session.value)
+                    .map(|id| id.to_string())
+                    .unwrap_or_default();
+                let run = runs::run_root(&text, gap.incarnation);
                 Pending {
                     stamp: gap.stamp.clone(),
                     external_id: observation.external_id(session),
                     held_at: gap.held_at,
-                    book: Some(observation.book(session)),
+                    book: Some(observation.book(session, &run)),
                     command: None,
                     offer: None,
                 }

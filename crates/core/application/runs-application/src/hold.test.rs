@@ -26,6 +26,16 @@ const OLDER: &str = "v0.1.0-bbbbbbb";
 const NEWER: &str = "v0.3.0-ccccccc";
 const NAME: &str = "projects/amber-quiet-heron/sessions/brisk-copper-moth";
 
+/// The run of the session's first incarnation.
+fn run() -> Uuid {
+    run_of(SESSION_ME)
+}
+
+/// The run stream of the first incarnation of the session `text`.
+fn run_of(text: &str) -> Uuid {
+    runs::run_root(text, 1)
+}
+
 fn session() -> Uuid {
     uuid(SESSION_ME)
 }
@@ -79,13 +89,16 @@ fn ids_of(event: &HookEvent) -> Vec<String> {
 /// A held record of `event`'s first observation, held by a hook of `stamp`.
 fn held_of(event: &HookEvent, stamp: &str) -> HeldEntry {
     let observation = &observe(event)[0];
-    HeldEntry::Fact(HeldFact::of_book(
-        stamp,
-        NAME,
-        observation.external_id(&session()),
-        &observation.book(&session()),
-        None,
-    ))
+    HeldEntry::Fact(
+        HeldFact::of_book(
+            stamp,
+            NAME,
+            observation.external_id(&session()),
+            &observation.book(&session(), &run()),
+            None,
+        )
+        .of_run(1),
+    )
 }
 
 /// A gap record: the fact `dropped` could not be kept by a hook of `stamp`.
@@ -98,6 +111,7 @@ fn gap_of(dropped: &str, stamp: &str) -> HeldEntry {
             nanos: 7,
         }),
         why: "bound".to_string(),
+        incarnation: 1,
     })
 }
 
@@ -489,7 +503,7 @@ fn a_hook_that_reaches_no_daemon_holds_every_fact_in_order() {
     let clock = long();
     let holding = Holding::new(&memory, &clock, OWN, NAME);
     let report = holding.record::<Sink>(
-        &session(),
+        (&session(), 1),
         &pieces(1),
         Serving::Unreached {
             why: "no daemon".to_string(),
@@ -510,7 +524,7 @@ fn a_hook_that_reaches_no_daemon_holds_every_fact_in_order() {
     assert_eq!(fact.held_at, clock.now());
     assert_eq!(
         fact.decode_book().unwrap(),
-        observe(&pieces(1))[0].book(&session()),
+        observe(&pieces(1))[0].book(&session(), &run()),
         "the book exactly as the observation made it"
     );
     assert!(report.flushed.is_empty());
@@ -524,7 +538,7 @@ fn a_hook_newer_than_its_daemon_holds_and_delivers_nothing() {
     let clock = long();
     let sink = Sink::new();
     let report = Holding::new(&memory, &clock, OWN, NAME).record(
-        &session(),
+        (&session(), 1),
         &prompt("p1"),
         daemon(OLDER, &sink),
     );
@@ -551,7 +565,7 @@ fn a_hook_of_the_daemons_version_with_nothing_held_delivers_directly() {
     let clock = long();
     let sink = Sink::new();
     let report = Holding::new(&memory, &clock, OWN, NAME).record(
-        &session(),
+        (&session(), 1),
         &prompt("p1"),
         daemon(OWN, &sink),
     );
@@ -572,7 +586,7 @@ fn a_hook_older_than_its_daemon_delivers() {
     let clock = long();
     let sink = Sink::new();
     let report = Holding::new(&memory, &clock, OWN, NAME).record(
-        &session(),
+        (&session(), 1),
         &prompt("p1"),
         daemon(NEWER, &sink),
     );
@@ -595,7 +609,7 @@ fn an_up_to_date_hook_flushes_its_sessions_hold_in_order_then_delivers_its_own()
     let clock = long();
     let sink = Sink::new();
     let report = Holding::new(&memory, &clock, OWN, NAME).record(
-        &session(),
+        (&session(), 1),
         &turn_end("p1"),
         daemon(OWN, &sink),
     );
@@ -634,7 +648,7 @@ fn a_budget_spent_mid_flush_cuts_what_was_delivered_and_holds_the_rest() {
     let clock = Clock::with(Duration::from_secs(2));
     let sink = Sink::spending(&clock, Duration::from_secs(1));
     let report = Holding::new(&memory, &clock, OWN, NAME).record(
-        &session(),
+        (&session(), 1),
         &turn_end("p3"),
         daemon(OWN, &sink),
     );
@@ -666,7 +680,7 @@ fn an_unsettled_held_delivery_keeps_it_and_holds_the_hook_behind() {
     let clock = long();
     let sink = Sink::new().answering([Delivery::Applied, Delivery::TimedOut]);
     let report = Holding::new(&memory, &clock, OWN, NAME).record(
-        &session(),
+        (&session(), 1),
         &turn_end("p2"),
         daemon(OWN, &sink),
     );
@@ -697,7 +711,7 @@ fn a_refused_or_parked_held_fact_is_set_aside_and_said() {
         let clock = long();
         let sink = Sink::new().answering([answer.clone()]);
         let report = Holding::new(&memory, &clock, OWN, NAME).record(
-            &session(),
+            (&session(), 1),
             &turn_end("p2"),
             daemon(OWN, &sink),
         );
@@ -733,8 +747,11 @@ fn an_unsettled_own_delivery_is_held_and_the_rest_behind_it() {
         detail: "gone".to_string(),
     };
     let sink = Sink::new().answering([Delivery::Applied, unavailable.clone()]);
-    let report =
-        Holding::new(&memory, &clock, OWN, NAME).record(&session(), &event, daemon(OWN, &sink));
+    let report = Holding::new(&memory, &clock, OWN, NAME).record(
+        (&session(), 1),
+        &event,
+        daemon(OWN, &sink),
+    );
     assert_eq!(
         outcomes(&report.own),
         vec![
@@ -754,7 +771,7 @@ fn an_own_fact_with_no_time_left_is_held() {
     let clock = Clock::with(Duration::ZERO);
     let sink = Sink::new();
     let report = Holding::new(&memory, &clock, OWN, NAME).record(
-        &session(),
+        (&session(), 1),
         &prompt("p1"),
         daemon(OWN, &sink),
     );
@@ -771,7 +788,7 @@ fn a_hold_another_process_is_taking_holds_the_hook_behind() {
     let clock = long();
     let sink = Sink::new();
     let report = Holding::new(&memory, &clock, OWN, NAME).record(
-        &session(),
+        (&session(), 1),
         &turn_end("p1"),
         daemon(OWN, &sink),
     );
@@ -800,7 +817,7 @@ fn two_hooks_of_one_session_at_once_keep_its_facts_first_in_first_out() {
             let clock = long();
             let other = Sink::new();
             let report = Holding::new(&memory, &clock, OWN, NAME).record(
-                &session(),
+                (&session(), 1),
                 &pieces(1),
                 daemon(OWN, &other),
             );
@@ -809,7 +826,7 @@ fn two_hooks_of_one_session_at_once_keep_its_facts_first_in_first_out() {
         }));
     }
     let first = Holding::new(&memory, &clock, OWN, NAME).record(
-        &session(),
+        (&session(), 1),
         &turn_end("p1"),
         daemon(OWN, &sink),
     );
@@ -842,7 +859,7 @@ fn a_record_held_for_a_newer_daemon_is_kept_and_blocks_nothing() {
     let clock = long();
     let sink = Sink::new();
     let report = Holding::new(&memory, &clock, OWN, NAME).record(
-        &session(),
+        (&session(), 1),
         &turn_end("p2"),
         daemon(OWN, &sink),
     );
@@ -862,25 +879,31 @@ fn a_record_held_for_a_newer_daemon_is_kept_and_blocks_nothing() {
 #[test]
 fn a_held_record_of_another_stream_is_dropped_and_said() {
     let observation = &observe(&prompt("p1"))[0];
-    let elsewhere = HeldEntry::Fact(HeldFact::of_book(
-        OWN,
-        NAME,
-        observation.external_id(&uuid(SESSION_OTHER)),
-        &observation.book(&uuid(SESSION_OTHER)),
-        None,
-    ));
-    let relabelled = HeldEntry::Fact(HeldFact::of_book(
-        OWN,
-        NAME,
-        "hook:prompt:not-its-book",
-        &observation.book(&session()),
-        None,
-    ));
+    let elsewhere = HeldEntry::Fact(
+        HeldFact::of_book(
+            OWN,
+            NAME,
+            observation.external_id(&uuid(SESSION_OTHER)),
+            &observation.book(&uuid(SESSION_OTHER), &run_of(SESSION_OTHER)),
+            None,
+        )
+        .of_run(1),
+    );
+    let relabelled = HeldEntry::Fact(
+        HeldFact::of_book(
+            OWN,
+            NAME,
+            "hook:prompt:not-its-book",
+            &observation.book(&session(), &run()),
+            None,
+        )
+        .of_run(1),
+    );
     let memory = Memory::holding(vec![elsewhere, relabelled]);
     let clock = long();
     let sink = Sink::new();
     let report = Holding::new(&memory, &clock, OWN, NAME).record(
-        &session(),
+        (&session(), 1),
         &turn_end("p1"),
         daemon(OWN, &sink),
     );
@@ -915,7 +938,7 @@ fn a_hold_at_its_bound_drops_the_fact_and_says_so() {
     }));
     let clock = long();
     let report = Holding::new(&memory, &clock, OWN, NAME).record::<Sink>(
-        &session(),
+        (&session(), 1),
         &prompt("p1"),
         Serving::Unreached {
             why: "no daemon".to_string(),
@@ -939,7 +962,7 @@ fn a_hold_that_cannot_be_used_says_why() {
     let clock = long();
     let sink = Sink::new();
     let report = Holding::new(&memory, &clock, OWN, NAME).record(
-        &session(),
+        (&session(), 1),
         &prompt("p1"),
         daemon(OLDER, &sink),
     );
@@ -957,7 +980,7 @@ fn an_event_of_no_observation_touches_no_hold() {
     let clock = long();
     let sink = Sink::new();
     let report = Holding::new(&memory, &clock, OWN, NAME).record(
-        &session(),
+        (&session(), 1),
         &HookEvent::default(),
         daemon(OWN, &sink),
     );
@@ -1001,7 +1024,7 @@ fn a_fact_is_held_recording_the_offer_it_was_written_under() {
     Holding::new(&memory, &clock, OWN, NAME)
         .offering(written.clone())
         .record::<Sink>(
-            &session(),
+            (&session(), 1),
             &pieces(1),
             Serving::Unreached {
                 why: "no daemon".to_string(),
@@ -1017,7 +1040,7 @@ fn a_fact_is_held_recording_the_offer_it_was_written_under() {
     }
 }
 
-/// A gap record is delivered as the gap fact in its place in the order, on the session's own
+/// A gap record is delivered as the gap fact in its place in the order, on the run's
 /// stream, naming what was dropped, why, when and by which hook.
 #[test]
 fn a_gap_is_delivered_as_the_gap_fact_in_its_place() {
@@ -1041,13 +1064,13 @@ fn a_gap_is_delivered_as_the_gap_fact_in_its_place() {
     );
     let book = sink.books.borrow()[1].clone();
     let cover = book.cover.clone().unwrap();
-    assert_eq!(cover.domain, sessions::SESSION_DOMAIN);
-    assert_eq!(cover.root, Some(session()), "the hold's own stream");
+    assert_eq!(cover.domain, runs::RUN_DOMAIN);
+    assert_eq!(cover.root, Some(run()), "the run the dropped fact was for");
     let HeldEntry::Gap(held) = gap_of("hook:turn-end:s:p1", OWN) else {
         unreachable!()
     };
     let expected = Observation::gap(&held);
-    assert_eq!(book, expected.book(&session()));
+    assert_eq!(book, expected.book(&session(), &run()));
     let Observation::CaptureGap(gap) = expected else {
         panic!("a gap");
     };
@@ -1138,13 +1161,16 @@ fn other_root() -> uuid::Uuid {
 /// A held record of `event`'s first observation on the stream `on`.
 fn held_on(on: &str, event: &HookEvent) -> HeldEntry {
     let observation = &observe(event)[0];
-    HeldEntry::Fact(HeldFact::of_book(
-        OWN,
-        NAME,
-        observation.external_id(&uuid(on)),
-        &observation.book(&uuid(on)),
-        None,
-    ))
+    HeldEntry::Fact(
+        HeldFact::of_book(
+            OWN,
+            NAME,
+            observation.external_id(&uuid(on)),
+            &observation.book(&uuid(on), &run_of(on)),
+            None,
+        )
+        .of_run(1),
+    )
 }
 
 fn ids_on(on: &str, event: &HookEvent) -> Vec<String> {
@@ -1451,6 +1477,7 @@ fn a_frontends_next_report_delivers_what_is_held_first_in_order() {
         held_of(&prompt("p1"), OWN),
         HeldEntry::Fact(
             HeldFact::of_book(OWN, NAME, started.external_id.clone(), &started.book, None)
+                .of_run(1)
                 .of_run(1),
         ),
     ]);
@@ -1548,7 +1575,7 @@ fn draining_book(entries: u32, oldest: Option<i64>, first: &HookEvent) -> Comman
         oldest: oldest.map(moment),
         first_key: ids_of(first).remove(0),
     })
-    .book(&session())
+    .book(&session(), &run())
 }
 
 struct Flushed {
@@ -1568,7 +1595,7 @@ fn flushed_book(counts: Flushed, last: &HookEvent) -> CommandBook {
         oldest_remaining: counts.oldest_remaining.map(moment),
         last_key: ids_of(last).remove(0),
     })
-    .book(&session())
+    .book(&session(), &run())
 }
 
 fn key_of(book: &CommandBook) -> String {
@@ -1795,7 +1822,7 @@ fn a_hooks_hold_report_carries_where_its_flush_left_the_outbox() {
     let clock = long();
     let sink = Sink::new();
     let report = Holding::new(&memory, &clock, OWN, NAME).record(
-        &session(),
+        (&session(), 1),
         &turn_end("p1"),
         daemon(OWN, &sink),
     );
@@ -1833,7 +1860,7 @@ fn a_flush_delivers_facts_and_commands_in_the_order_they_were_held() {
     let clock = long();
     let sink = Sink::new();
     let report = Holding::new(&memory, &clock, OWN, NAME).record(
-        &session(),
+        (&session(), 1),
         &turn_end("p1"),
         daemon(OWN, &sink),
     );
@@ -1963,7 +1990,7 @@ fn a_hook_of_a_session_with_a_large_hold_delivers_at_most_one_slice_of_it() {
         let clock = long();
         let sink = Sink::new();
         let report = Holding::new(&memory, &clock, OWN, NAME).record(
-            &session(),
+            (&session(), 1),
             &turn_end("p1"),
             daemon(OWN, &sink),
         );
@@ -1998,7 +2025,7 @@ fn a_hold_no_larger_than_a_slice_is_cleared_and_the_hooks_own_facts_delivered() 
     let clock = long();
     let sink = Sink::new();
     let report = Holding::new(&memory, &clock, OWN, NAME).record(
-        &session(),
+        (&session(), 1),
         &turn_end("p1"),
         daemon(OWN, &sink),
     );

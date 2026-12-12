@@ -40,6 +40,11 @@ pub const ENDPOINT_VARIABLE: &str = "CTXLOOM_ENDPOINT";
 pub const BEARER_VARIABLE: &str = "CTXLOOM_BEARER";
 /// The variable that names the run (UUID text): not a secret.
 pub const RUN_VARIABLE: &str = "CTXLOOM_RUN";
+/// The variable that names the incarnation of the session whose run
+/// [`RUN_VARIABLE`] names (decimal): a run's root is a hash of it, so a hook
+/// that holds a fact for the run (and checks a held fact's book against it)
+/// is told it rather than searching for it. Not a secret.
+pub const INCARNATION_VARIABLE: &str = "CTXLOOM_INCARNATION";
 
 /// The variable that holds [`ENDPOINT_VARIABLE`]'s listener certificate, the
 /// hook's sole trust root: base64 of the DER on one line. Public, not a
@@ -64,13 +69,15 @@ pub const SESSION_VARIABLE: &str = "CTXLOOM_SESSION";
 /// launch context replaces this variable (R6).
 pub const DELEGATION_LIMIT_VARIABLE: &str = "CTXLOOM_DELEGATION_LIMIT";
 
-/// The five hook variables. A host run's engine is given its run's own
-/// session and run and none of the other three ([`name_the_run`]): an
-/// inherited value of any of the five is never passed on.
-pub const HOOK_VARIABLES: [&str; 5] = [
+/// The six hook variables. A host run's engine is given its run's own
+/// session, run and incarnation and none of the other three
+/// ([`name_the_run`]): an inherited value of any of the six is never passed
+/// on.
+pub const HOOK_VARIABLES: [&str; 6] = [
     ENDPOINT_VARIABLE,
     BEARER_VARIABLE,
     RUN_VARIABLE,
+    INCARNATION_VARIABLE,
     TLS_CERT_VARIABLE,
     SESSION_VARIABLE,
 ];
@@ -306,13 +313,14 @@ pub fn hook_environment(
 /// `env` as a HOST run's engine is given it for its hooks (slice 4 U7):
 /// every inherited hook variable taken out (one from a session the caller
 /// was started inside is never passed on), then the run's own session, by
-/// its resource name, and run set. Nothing names an endpoint, a bearer or a
+/// its resource name, run and the run's `incarnation` set. Nothing names an endpoint, a bearer or a
 /// certificate, so a hook delivers to the user's daemon (U2). The session's
 /// delegation limit, where its launch granted one, is told as
 /// [`DELEGATION_LIMIT_VARIABLE`]; an inherited value of it is never passed on.
 pub fn name_the_run(
     env: &mut BTreeMap<String, String>,
     run: &str,
+    incarnation: u32,
     session: &str,
     delegation_limit: Option<u32>,
 ) {
@@ -327,6 +335,7 @@ pub fn name_the_run(
     }
     env.insert(SESSION_VARIABLE.to_string(), session.to_string());
     env.insert(RUN_VARIABLE.to_string(), run.to_string());
+    env.insert(INCARNATION_VARIABLE.to_string(), incarnation.to_string());
 }
 
 /// An environment as `Debug` shows it: every variable's name, no value.

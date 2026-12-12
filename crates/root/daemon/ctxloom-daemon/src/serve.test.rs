@@ -2127,7 +2127,15 @@ fn a_daemon_start_moves_a_project_the_store_already_names_apart_from_its_id() {
     let log = Arc::clone(&lines);
     let say: Box<dyn FnMut(&str) + Send> =
         Box::new(move |line: &str| log.lock().unwrap().push(line.to_string()));
-    super::serve(fixtures::fs(), place, pace, say).expect("served to its idle end");
+    // On the daemon's own stack, as the process runs it: the start's first round
+    // outgrows a test thread's in an unoptimized build.
+    std::thread::Builder::new()
+        .stack_size(crate::DAEMON_STACK)
+        .spawn(move || super::serve(fixtures::fs(), place, pace, say))
+        .expect("a thread for the daemon")
+        .join()
+        .expect("the daemon did not panic")
+        .expect("served to its idle end");
     let lines = lines.lock().unwrap();
     assert!(
         lines

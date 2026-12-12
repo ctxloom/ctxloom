@@ -2652,7 +2652,7 @@ impl<E: Edge + 'static> Daemon<E> {
         }
         // The grant's limit reaches its MCP server in the environment until the
         // runner's launch context replaces it (R6).
-        run_ports::name_the_run(&mut env, &at.run(), name, delegation_limit);
+        run_ports::name_the_run(&mut env, &at.run(), at.incarnation, name, delegation_limit);
         env
     }
 

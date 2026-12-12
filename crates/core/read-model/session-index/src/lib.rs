@@ -299,6 +299,9 @@ pub struct SessionIndex {
     /// Each session's transcript (owner ruling 87a), by root: its folding
     /// and the text so far.
     transcripts: BTreeMap<Vec<u8>, Folded>,
+    /// The session each run stream belongs to (the session its `RunEnqueued`
+    /// names), by the run's root: what finds a run's transcript lines' session.
+    run_sessions: BTreeMap<Vec<u8>, Vec<u8>>,
     /// Each project's harp (S54), by its project stream's root: its id and
     /// the harp it was named with.
     projects: BTreeMap<Vec<u8>, ProjectRow>,
@@ -324,6 +327,29 @@ struct Folded {
     printed: u64,
     /// The instant of the newest line.
     last: Option<Timestamp>,
+    /// How many times the engine's conversation was reset (a clear, a
+    /// compaction once finished): the context epoch a hook's delivery of
+    /// messages is keyed by.
+    epoch: u32,
+}
+
+impl Folded {
+    /// `entry` among the entries, after every one no later than it: runs'
+    /// streams are folded one after another, so a catch-up meets a later
+    /// run's lines before an earlier run's late ones, and the transcript is in
+    /// the order its lines happened whichever it met first. An entry placed
+    /// before the end moves the `seq` of those after it.
+    fn insert_by_time(&mut self, mut entry: daemon_proto::v1::LogEntry) {
+        let at = |entry: &daemon_proto::v1::LogEntry| {
+            entry.time.as_ref().map(|time| (time.seconds, time.nanos))
+        };
+        let place = self.entries.partition_point(|held| at(held) <= at(&entry));
+        entry.seq = place as u64;
+        self.entries.insert(place, entry);
+        for (seq, later) in self.entries.iter_mut().enumerate().skip(place + 1) {
+            later.seq = seq as u64;
+        }
+    }
 }
 
 impl SessionIndex {
@@ -339,7 +365,8 @@ impl SessionIndex {
 
     /// `index` caught up from a store: its catch-up, sharing its fold (S32).
     pub fn caught_up(index: SessionIndexes) -> CatchUp<SessionIndexes> {
-        CatchUp::new(&SOURCES, index).expect("a session index reads the sessions and projects")
+        CatchUp::new(&SOURCES, index)
+            .expect("a session index reads the sessions, projects and runs")
     }
 
     /// The harp the project `project_id` was named with (S54), if it was.
@@ -440,7 +467,7 @@ impl SessionIndex {
         if book.pages.is_empty() {
             return Ok(());
         }
-        if !self.streams.contains_key(&root) && !self.transcripts.contains_key(&root) {
+        if !self.streams.contains_key(&root) {
             self.roots.insert(uuid_text(&root), root.clone());
         }
         let mut session = self.streams.remove(&root).unwrap_or_default();
@@ -448,6 +475,7 @@ impl SessionIndex {
         for page in &book.pages {
             if tombstone::is(page) {
                 self.transcripts.remove(&root);
+                self.run_sessions.retain(|_, session| *session != root);
                 self.loadouts.remove(&root);
                 self.owing.remove(&root);
                 session = SessionAggregate::default();
@@ -467,13 +495,7 @@ impl SessionIndex {
             };
             let event = SessionEvent::from_any(event)?;
             SessionAggregate::apply(&mut session, &event, &at);
-            let recorded = page
-                .meta
-                .as_ref()
-                .and_then(|meta| meta.recorded_at)
-                .unwrap_or_default();
             self.handed(&root, &event);
-            self.transcribe(&root, page.sequence, recorded, &event);
         }
         let id = uuid_text(&root);
         if !closed {
@@ -530,56 +552,103 @@ impl SessionIndex {
         }
     }
 
-    /// Fold `book`, one run stream's events: the loadout a run records is the
-    /// session's (`loadouts`), which a re-record replaces; what the session
-    /// is owed is read against it ([`Owing::owed`]), so which stream a
-    /// catch-up folds first is of no matter. A tombstone is the run's purge,
-    /// which a session's own destroy accompanies.
-    pub fn project_run(&mut self, book: &EventBook) -> Result<(), PayloadError> {
-        for page in &book.pages {
-            if tombstone::is(page) {
-                continue;
-            }
-            let Some(event_page::Body::Event(event)) = &page.body else {
-                continue;
-            };
-            let RunEvent::LoadoutRecorded(recorded) = RunEvent::from_any(event)? else {
-                continue;
-            };
-            let Ok(session) = sessions::parse_id(&recorded.session) else {
-                continue;
-            };
-            let root = session.as_bytes().to_vec();
-            self.loadouts
-                .insert(root.clone(), session_loadout(&recorded.loadout));
-            self.refresh_session(&uuid_text(&root));
-        }
-        Ok(())
-    }
-
     /// Fold `event`, page `sequence` of the stream rooted at `root` recorded
     /// at `recorded`, into the session's transcript.
     fn transcribe(
         &mut self,
-        root: &[u8],
+        (session, run): (&[u8], &[u8]),
         sequence: u64,
         recorded: Timestamp,
-        event: &SessionEvent,
+        event: &RunEvent,
     ) {
         let folded = self
             .transcripts
-            .entry(root.to_vec())
+            .entry(session.to_vec())
             .or_insert_with(|| Folded {
                 projection: Projection::new(),
                 entries: Vec::new(),
                 printed: 0,
                 last: None,
+                epoch: 0,
             });
-        if let Some(entry) = folded.projection.fold(sequence, recorded, event) {
-            folded.last = Some(recorded);
+        if let Some(entry) = folded.projection.fold(run, sequence, recorded, event) {
+            if folded
+                .last
+                .is_none_or(|last| (last.seconds, last.nanos) <= (recorded.seconds, recorded.nanos))
+            {
+                folded.last = Some(recorded);
+            }
             folded.printed += view::printed_len(&entry);
-            folded.entries.push(entry);
+            folded.insert_by_time(entry);
+            // A new context: a clear, and a compaction once finished (its
+            // BEFORE leaves the context as it was).
+            match event {
+                RunEvent::ConversationCleared(_) => folded.epoch += 1,
+                RunEvent::Compacted(compacted)
+                    if compacted.phase == runs::CompactionPhase::After =>
+                {
+                    folded.epoch += 1;
+                }
+                _ => {}
+            }
         }
+    }
+
+    /// Fold `book`, one run stream's events. The loadout a run records is the
+    /// session's (`loadouts`), which a re-record replaces; what the session
+    /// is owed is read against it ([`Owing::owed`]), so which stream a
+    /// catch-up folds first is of no matter. The engine's observations are
+    /// the session's transcript: the session a run belongs to is the one its
+    /// first event, `RunEnqueued`, names. A tombstone is the run's purge,
+    /// which a session's own destroy accompanies.
+    pub fn project_run(&mut self, book: &EventBook) -> Result<(), PayloadError> {
+        let run = root(book.cover.as_ref());
+        let mut touched = Vec::new();
+        for page in &book.pages {
+            if tombstone::is(page) {
+                self.run_sessions.remove(&run);
+                continue;
+            }
+            let Some(event_page::Body::Event(event)) = &page.body else {
+                continue;
+            };
+            let event = RunEvent::from_any(event)?;
+            match &event {
+                RunEvent::RunEnqueued(enqueued) => {
+                    if let Ok(session) = uuid::Uuid::parse_str(&enqueued.session) {
+                        self.run_sessions
+                            .insert(run.clone(), session.as_bytes().to_vec());
+                    }
+                }
+                RunEvent::LoadoutRecorded(recorded) => {
+                    let Ok(session) = sessions::parse_id(&recorded.session) else {
+                        continue;
+                    };
+                    let root = session.as_bytes().to_vec();
+                    self.loadouts
+                        .insert(root.clone(), session_loadout(&recorded.loadout));
+                    touched.push(root);
+                }
+                _ => {
+                    let Some(session) = self.run_sessions.get(&run).cloned() else {
+                        continue;
+                    };
+                    let recorded = page
+                        .meta
+                        .as_ref()
+                        .and_then(|meta| meta.recorded_at)
+                        .unwrap_or_default();
+                    self.transcribe((&session, &run), page.sequence, recorded, &event);
+                    touched.push(session);
+                }
+            }
+        }
+        touched.sort();
+        touched.dedup();
+        for session in touched {
+            self.refresh_session(&uuid_text(&session));
+        }
+        Ok(())
     }
 
     /// The record of the session folded from the stream rooted at `root`.
@@ -587,6 +656,7 @@ impl SessionIndex {
         let record = record_of(root, session);
         SessionRecord {
             last_captured: self.transcripts.get(root).and_then(|t| t.last),
+            context_epoch: self.transcripts.get(root).map_or(0, |t| t.epoch),
             name: self.name_of(&record),
             loadout: self.loadouts.get(root).cloned(),
             context: self.loadouts.get(root).map(|loadout| {
@@ -768,7 +838,8 @@ impl SessionIndex {
 }
 
 /// The domains the index folds: the sessions, the projects for their harps
-/// (S54) and the runs, whose recorded loadout is the session's.
+/// (S54) and the runs: their recorded loadout is the session's, and their
+/// streams hold the transcripts (ruling "Capture").
 pub const SOURCES: [&str; 3] = [SESSION_DOMAIN, PROJECTS_DOMAIN, RUN_DOMAIN];
 
 impl SessionIndex {
@@ -1019,7 +1090,7 @@ fn record_of(root: &[u8], session: &SessionAggregate) -> SessionRecord {
         loadout: None,
         context: None,
         outbox: state.outbox.clone(),
-        context_epoch: state.context_epoch,
+        context_epoch: 0,
     }
 }
 

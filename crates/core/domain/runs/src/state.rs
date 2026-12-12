@@ -205,30 +205,38 @@ fn fold(
         RunEvent::DistillWritten(_) => state.distill_written = true,
         // Addressed to the answer's target: no state of the run's own.
         RunEvent::TitleAnswered(_) | RunEvent::DistillAnswered(_) => {}
+        // What the engine's hooks observed: transcript, no state of the run.
+        RunEvent::PromptSubmitted(_)
+        | RunEvent::AssistantTextShown(_)
+        | RunEvent::ToolCalled(_)
+        | RunEvent::ToolStarted(_)
+        | RunEvent::TurnEnded(_)
+        | RunEvent::Compacted(_)
+        | RunEvent::CaptureGapped(_)
+        | RunEvent::ConversationCleared(_)
+        | RunEvent::ToolFailed(_)
+        | RunEvent::TurnFailed(_)
+        | RunEvent::SubagentStarted(_)
+        | RunEvent::SubagentStopped(_)
+        | RunEvent::Notified(_)
+        | RunEvent::ToolDenied(_)
+        | RunEvent::EngineSessionEnded(_)
+        | RunEvent::ElicitationAsked(_)
+        | RunEvent::ElicitationAnswered(_)
+        | RunEvent::PromptExpanded(_)
+        | RunEvent::InstructionsLoaded(_)
+        | RunEvent::TaskCreated(_)
+        | RunEvent::TaskCompleted(_) => {}
         RunEvent::TitleWritten(_) => state.title_written = true,
         RunEvent::TurnFailedRecorded(failed) => {
             free_the_gate(state, failed.turn, &failed.message_ids);
         }
-        RunEvent::StopRequested(stop) => {
-            state.stop_requested = true;
-            state.stop_cause = if stop.cause.is_empty() {
-                "stopped".to_string()
-            } else {
-                stop.cause.clone()
-            };
-            state.stop_requester = stop.requester.clone();
-        }
+        RunEvent::StopRequested(stop) => stop_requested(state, stop),
         RunEvent::TurnInterrupted(cut) => free_the_gate(state, cut.turn, &cut.message_ids),
         RunEvent::SummaryReportedRecorded(_) => state.summaries += 1,
         RunEvent::FinalReportedRecorded(reported) => state.final_reported = Some(reported.turn),
         RunEvent::RunEnded(ended) => state.ended = Some(ended.cause),
-        RunEvent::LeaseTaken(taken) => {
-            state.lease = Some(Lease {
-                holder: taken.holder.clone(),
-                ttl_seconds: taken.ttl_seconds,
-                expires: recorded.map(|at| crate::lease_expires(at, taken.ttl_seconds)),
-            });
-        }
+        RunEvent::LeaseTaken(taken) => state.lease = Some(lease_taken(taken, recorded)),
         // A renewal and a grace are no longer recorded: stores written before
         // that hold them, and they move nothing (liveness is the daemon's).
         RunEvent::LeaseRenewed(_) | RunEvent::LeaseGraced(_) => {}
@@ -239,6 +247,26 @@ fn fold(
         | RunEvent::RunAskAnswered(_)
         | RunEvent::RunAskExpired(_)
         | RunEvent::RunAskWithdrawn(_) => crate::asks::fold(state, event, recorded),
+    }
+}
+
+/// A stop asked: why, and by whom (a stop with no cause is a plain one).
+fn stop_requested(state: &mut RunState, stop: &crate::StopRequested) {
+    state.stop_requested = true;
+    state.stop_cause = if stop.cause.is_empty() {
+        "stopped".to_string()
+    } else {
+        stop.cause.clone()
+    };
+    state.stop_requester = stop.requester.clone();
+}
+
+/// The lease a take records, expiring a time to live after the page's instant.
+fn lease_taken(taken: &crate::LeaseTaken, recorded: Option<angzarr_embedded::Timestamp>) -> Lease {
+    Lease {
+        holder: taken.holder.clone(),
+        ttl_seconds: taken.ttl_seconds,
+        expires: recorded.map(|at| crate::lease_expires(at, taken.ttl_seconds)),
     }
 }
 

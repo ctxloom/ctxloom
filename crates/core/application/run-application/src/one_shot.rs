@@ -1125,7 +1125,7 @@ where
             .name_of(&placed.harp)
             .map(|name| name.to_string())
             .unwrap_or_default();
-        run_ports::name_the_run(&mut env, &run_text, &name, None);
+        run_ports::name_the_run(&mut env, &run_text, placed.incarnation, &name, None);
         Order {
             harp: placed.harp.clone(),
             engine,

@@ -1560,6 +1560,23 @@ async fn a_fresh_daemon_holds_the_library_trees_observed_before_its_first_round(
     assert!(etag().is_some(), "the tree is held at the start");
 }
 
+/// `session`'s first run, enqueued and never started.
+async fn enqueue_first_run(edge: &Arc<TestEdge>, session: &str) {
+    runs_application::Enqueuer::new(Arc::clone(edge))
+        .enqueue(runs_application::EnqueueRequest {
+            session: session.to_string(),
+            owner: None,
+            harp: String::new(),
+            incarnation: 1,
+            mode: runs::RunMode::Structured,
+            evidence: runs_application::Evidence::passing("claude-code"),
+            grant: None,
+            spec: None,
+        })
+        .await
+        .unwrap();
+}
+
 /// The owner's condition on a FRESH daemon: every read model it plans and
 /// answers from (the session index, its transcripts included, the board and
 /// the pending messages) is caught up with the store's log at its start,
@@ -1573,15 +1590,21 @@ async fn a_fresh_daemon_catches_every_read_model_up_before_its_first_round() {
     // a message to it, and a project's trust (step 8 U1).
     mint(&edge, CHILD, "kid", "opencode", None).await;
     trusted(&edge, "projects/calm-quiet-heron/trust").await;
+    // Its first run (the transcript is the run's), enqueued and never started.
+    enqueue_first_run(&edge, CHILD).await;
     let prompt = CommandBook {
-        cover: Some(session_cover(CHILD)),
+        cover: Some(Cover {
+            domain: runs::RUN_DOMAIN.to_string(),
+            root: Some(runs::run_root(CHILD, 1)),
+            edition: None,
+        }),
         page: Some(angzarr_embedded::v1::CommandPage {
             body: Some(angzarr_embedded::v1::command_page::Body::Fact(
                 angzarr_embedded::v1::Fact {
                     payload: Some(
                         angzarr_embedded::Any::from_msg(
                             &angzarr_embedded::markup::DomainMessage::to_wire(
-                                &sessions::RecordPromptSubmitted {
+                                &runs::RecordPromptSubmitted {
                                     prompt_id: "p1".to_string(),
                                     prompt: "left by the previous daemon".to_string(),
                                     ..Default::default()

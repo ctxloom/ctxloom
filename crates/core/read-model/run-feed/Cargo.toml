@@ -1,0 +1,13 @@
+[package]
+name = "run-feed"
+version = "0.1.0"
+description = "The run feed read model: what a runner's stream reads of a run"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

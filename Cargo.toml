@@ -119,6 +119,10 @@ held-projection = { path = "crates/core/read-model/held-projection" }
 daemon-board = { path = "crates/core/read-model/daemon-board" }
 trust-proto = { path = "crates/core/wire/trust-proto" }
 trust = { path = "crates/core/domain/trust" }
+ctxloom-policies = { path = "crates/core/domain/ctxloom-policies" }
+tree-viewers = { path = "crates/core/domain/tree-viewers" }
+tree-viewers-proto = { path = "crates/core/wire/tree-viewers-proto" }
+projects = { path = "crates/core/domain/projects" }
 user-settings-proto = { path = "crates/core/wire/user-settings-proto" }
 user-settings = { path = "crates/core/domain/user-settings" }
 # The engine environment's template grammar, pure; the config validates it and the launch resolves it.
@@ -126,6 +130,7 @@ env-template = { path = "crates/core/domain/env-template" }
 # The variant sets the engine adapters declare (engines, credential types): data the config reader judges a use: against.
 declared-engines = { path = "crates/core/domain/declared-engines" }
 trust-index = { path = "crates/core/read-model/trust-index" }
+run-feed = { path = "crates/core/read-model/run-feed" }
 library-domain-proto = { path = "crates/core/wire/library-domain-proto" }
 library-tree = { path = "crates/core/domain/library-tree" }
 library-checkout = { path = "crates/core/read-model/library-checkout" }

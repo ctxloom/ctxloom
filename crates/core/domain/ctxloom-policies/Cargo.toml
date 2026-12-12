@@ -1,0 +1,17 @@
+[package]
+name = "ctxloom-policies"
+version = "0.1.0"
+description = "The cross-domain policies: each reacts to one domain's events by sending another's commands, registered through one entry point"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+angzarr-embedded.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+angzarr-embedded = { workspace = true, features = ["test-support"] }

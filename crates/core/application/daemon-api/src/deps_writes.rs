@@ -24,7 +24,7 @@
 //! step done.
 
 use daemon_proto::v1;
-use library_api::writes::{command_book, step_book, Intended, Lands, Shape, Shaped};
+use library_api::writes::{step_book, Intended, Lands, Shape, Shaped};
 use library_checkout::End;
 use library_tree::{
     CreateDirectory, DirtyPath, Evidence, ForeignFile, RecordTreeInstalled, ReplaceFile,
@@ -35,8 +35,8 @@ use run_ports::Edge;
 use crate::foreign::{files_of, ForeignPut};
 use crate::library_writes::{landing_of, notice_of, Made};
 use crate::server::Api;
+use daemon_api_contract::ApiError;
 use daemon_api_contract::LibraryWriteRequest;
-use daemon_api_contract::{ApiError, ApiRefusal};
 
 /// The registry's path in its tree.
 const REGISTRY: &str = "remotes.yaml";
@@ -666,19 +666,13 @@ impl<E: Edge + 'static> Api<E> {
             }
         }
         let steps = sequence.steps.clone();
-        observations
-            .send(command_book(
-                tree,
-                &Intended::Sequence(sequence),
-                id.into_bytes(),
-            ))
-            .await
-            .map_err(|failure| match failure {
-                angzarr_embedded::Failure::Rejected(rejected) => {
-                    ApiError::Refused(ApiRefusal::rejected(&rejected))
-                }
-                other => ApiError::failed(other),
-            })?;
+        self.send_intent(
+            observations,
+            tree,
+            &Intended::Sequence(sequence),
+            id.into_bytes(),
+        )
+        .await?;
         Ok(steps)
     }
 

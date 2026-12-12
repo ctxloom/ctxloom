@@ -293,6 +293,21 @@ message RecordStepDone {
   string commit = 4;
 }
 
+// A writer found an intent that another, gone writer left pending (the daemon
+// that made it stopped), and decides it is abandoned: superseded, so it covers
+// no path and its retry replans. Keyed `abandoned:{request_id}`; a request
+// that is not pending records nothing. Additive.
+message RecordIntentAbandoned {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.library.v1.LibraryState"
+    emits: ["ctxloom.library.v1.IntentSuperseded"]
+  };
+
+  string request_id = 1;
+  // The request that found it.
+  string by_cause = 2;
+}
+
 // 10b (U3): a step failed; final.
 message RecordStepFailed {
   option (io.angzarr.v1.fact) = {

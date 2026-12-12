@@ -1116,3 +1116,121 @@ async fn test_a_step_records_no_revision_without_version_control() {
     assert_eq!(steps.len(), 1);
     assert_eq!(steps[0].commit, "");
 }
+
+/// A write that failed settles its intent: its request is failed, so a write of the same path
+/// right after is not held back by it.
+#[tokio::test]
+async fn test_a_write_that_failed_does_not_hold_its_path_against_a_retry() {
+    use crate::Calls;
+    let w = super::harness::writing().await;
+    let edited = b"schema_version: 9\nhand_edit: true\n".to_vec();
+    w.edit_after_intent("config.yaml", &edited);
+    let first = "7a1f3c52-0d4e-4b6a-9f10-0123456789c1";
+    w.api
+        .update_config(config_set(first, false, ""))
+        .await
+        .expect_err("the writer refuses it stale");
+    // Judged on the content it reads, the retry may be stale; held back by the
+    // failed intent it is not.
+    let retried = w
+        .api
+        .update_config(config_set(
+            "7a1f3c52-0d4e-4b6a-9f10-0123456789c2",
+            false,
+            "",
+        ))
+        .await;
+    if let Err(crate::ApiError::Refused(refusal)) = retried {
+        assert!(
+            !refusal.refusal.type_url.ends_with("PathPending"),
+            "{refusal:?}"
+        );
+    }
+    let (observations, _) = w.api.observing.as_ref().unwrap();
+    assert!(matches!(
+        observations.known(first).unwrap().end,
+        library_checkout::End::Failed
+    ));
+}
+
+/// A write a daemon that is gone left pending (killed after its intent) does not hold its path:
+/// the next daemon's write of it finds the intent abandoned, supersedes it, and goes on.
+#[tokio::test]
+async fn test_an_intent_a_gone_daemon_left_pending_is_superseded_by_the_next_write() {
+    use crate::Calls;
+    let w = super::harness::writing_restarted_at("intended").await;
+    let left = "7a1f3c52-0d4e-4b6a-9f10-0123456789d1";
+    assert!(
+        super::harness::dying(w.api.update_config(config_set(left, false, "")))
+            .await
+            .is_none(),
+        "killed after the intent"
+    );
+    w.revive();
+    let answered = w
+        .api
+        .update_config(config_set(
+            "7a1f3c52-0d4e-4b6a-9f10-0123456789d2",
+            false,
+            "",
+        ))
+        .await
+        .expect("not held back by the intent a gone daemon left");
+    assert_eq!(answered.applied, Some(true));
+    let (observations, _) = w.api.observing.as_ref().unwrap();
+    assert!(matches!(
+        observations.known(left).unwrap().end,
+        library_checkout::End::Superseded
+    ));
+}
+
+/// The same request, retried after the daemon was killed, resumes its own intent: abandonment is
+/// only for another request's.
+#[tokio::test]
+async fn test_a_retry_of_the_killed_request_itself_resumes_it() {
+    use crate::Calls;
+    let w = super::harness::writing_restarted_at("intended").await;
+    let id = "7a1f3c52-0d4e-4b6a-9f10-0123456789d3";
+    assert!(
+        super::harness::dying(w.api.update_config(config_set(id, false, "")))
+            .await
+            .is_none()
+    );
+    w.revive();
+    let answered = w
+        .api
+        .update_config(config_set(id, false, ""))
+        .await
+        .expect("resumed");
+    assert_eq!(answered.applied, Some(true));
+}
+
+/// A failure of the version control (a stale `index.lock`, a rebase under way, the tree's lock held)
+/// is no failure of the write: its file was made, so the step is recorded done with no revision,
+/// the write answers, and the daemon's log says what git could not do.
+#[tokio::test]
+async fn test_a_version_control_failure_does_not_fail_the_write() {
+    use crate::Calls;
+    let w = super::harness::writing_versioned_failing().await;
+    let id = "7a1f3c52-0d4e-4b6a-9f10-0123456789e1";
+    let answered = w
+        .api
+        .update_config(config_set(id, false, ""))
+        .await
+        .expect("the write succeeds");
+    assert_eq!(answered.applied, Some(true));
+    let steps = applied(&w, id).await;
+    assert_eq!(steps.len(), 1, "the step is recorded done");
+    assert_eq!(steps[0].commit, "", "with no revision");
+    let said = w.said.lock().unwrap().clone();
+    assert!(
+        said.iter()
+            .any(|line| line.contains(id) && line.contains("revision")),
+        "{said:?}"
+    );
+    let (observations, _) = w.api.observing.as_ref().unwrap();
+    assert!(matches!(
+        observations.known(id).unwrap().end,
+        library_checkout::End::Done
+    ));
+}

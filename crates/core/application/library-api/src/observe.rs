@@ -221,6 +221,11 @@ pub struct Observations<E> {
     /// The version control a write's change is recorded in as a revision;
     /// none, no revision is recorded.
     versioning: Option<Arc<dyn ctxloom_ports::LibraryVcs>>,
+    /// The instant this daemon began, by the clock: an intent recorded before
+    /// it is one a daemon that is gone left (the daemon is the one writer),
+    /// so its staging is nobody's and nothing of its own is behind it. None
+    /// without a clock: no intent is told abandoned.
+    began: Option<i64>,
     /// The trees whose staging this daemon has swept.
     swept: Mutex<BTreeSet<String>>,
     /// The daemon's clock, in seconds since the epoch, by which a kept
@@ -234,6 +239,28 @@ pub struct Observations<E> {
     /// What an MCP server's secret values are sealed with; none, its file is
     /// recorded by its content id alone.
     sealing: Option<Arc<dyn run_ports::Sealing>>,
+}
+
+/// The requests of `held`'s pending intents whose writers may still be at work: those recorded
+/// after `began`, this daemon's start (all of them where there is no clock to tell by). One
+/// recorded before, or in the second it began (the clock reads whole seconds, and a daemon
+/// restarted at once is the usual case), was left by a daemon that is gone, and nothing of it is
+/// in flight.
+fn in_flight(held: &library_tree::Library, began: Option<i64>) -> Vec<String> {
+    held.pending
+        .values()
+        .filter(|intent| began.is_none_or(|began| intent.intended_at.seconds > began))
+        .map(|intent| intent.request_id.clone())
+        .collect()
+}
+
+/// Whether the pending intent `request_id` of `held` was left by a daemon that is gone: recorded
+/// by `began`, in whole seconds (or at no known time). A request not pending is none.
+fn abandoned(held: &library_tree::Library, began: Option<i64>, request_id: &str) -> bool {
+    let Some(began) = began else { return false };
+    held.pending
+        .get(request_id)
+        .is_some_and(|intent| intent.intended_at.seconds <= began)
 }
 
 /// The longest stretch between two of the daemon's own purge checks that
@@ -287,6 +314,7 @@ impl<E: Edge> Observations<E> {
             harps,
             operations: None,
             versioning: None,
+            began: None,
             swept: Mutex::new(BTreeSet::new()),
             clock: None,
             scanned: Mutex::new(std::collections::BTreeMap::new()),
@@ -335,9 +363,41 @@ impl<E: Edge> Observations<E> {
     #[must_use]
     pub fn purging(self, clock: Clock) -> Observations<E> {
         Observations {
+            began: Some(clock()),
             clock: Some(clock),
             ..self
         }
+    }
+
+    /// Whether the pending intent `request_id` of `tree` was left by a daemon
+    /// that is gone (see [`Observations::abandon`]).
+    pub fn abandoned(&self, tree: &TreeName, request_id: &str) -> bool {
+        abandoned(&self.held(tree), self.began, request_id)
+    }
+
+    /// The pending intent `request_id` of `tree`, which its daemon left,
+    /// decided abandoned: superseded by the request `by` that found it, so it
+    /// covers no path and its retry replans (`RecordIntentAbandoned`, keyed by
+    /// the request, so a second decision is a DUPLICATE).
+    pub async fn abandon(
+        &self,
+        tree: &TreeName,
+        request_id: &str,
+        by: &str,
+    ) -> Result<(), ReadError> {
+        let fact = library_tree::RecordIntentAbandoned {
+            request_id: request_id.to_string(),
+            by_cause: by.to_string(),
+        };
+        self.edge
+            .handle(crate::writes::step_book(
+                tree,
+                &fact,
+                &format!("abandoned:{request_id}"),
+            ))
+            .await
+            .map(drop)
+            .map_err(|failure| ReadError::Failed(Box::new(failure)))
     }
 
     /// The operations a write makes its change through, if any.
@@ -360,7 +420,7 @@ impl<E: Edge> Observations<E> {
         if swept.contains(tree) {
             return Ok(());
         }
-        let live: Vec<String> = self.held(name).pending.keys().cloned().collect();
+        let live = in_flight(&self.held(name), self.began);
         operations
             .sweep_staging(tree, &live)
             .map_err(ReadError::Failed)?;

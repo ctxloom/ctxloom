@@ -1016,3 +1016,39 @@ async fn a_server_that_cannot_be_sealed_is_recorded_by_its_id_alone() {
     observations.observe(&serving(), &site()).await.unwrap();
     assert!(recorded_files(&under.world).await.is_empty());
 }
+
+/// An intent pending in a tree is a write in flight only when it was recorded after this
+/// daemon began: an earlier one is a daemon's that is gone, its staging nobody's. With no clock to
+/// tell by, every pending intent is kept.
+#[test]
+fn only_the_intents_this_daemon_recorded_are_in_flight() {
+    let intent = |request: &str, at: i64| library_tree::Intent {
+        request_id: request.to_string(),
+        intended_at: angzarr_embedded::Timestamp {
+            seconds: at,
+            nanos: 0,
+        },
+        ..Default::default()
+    };
+    let held = library_tree::Library {
+        pending: [("old", 90), ("new", 100), ("later", 150), ("unknown", 0)]
+            .into_iter()
+            .map(|(id, at)| (id.to_string(), intent(id, at)))
+            .collect(),
+        ..Default::default()
+    };
+    assert_eq!(super::in_flight(&held, Some(100)), ["later"]);
+    assert_eq!(
+        super::in_flight(&held, None),
+        ["later", "new", "old", "unknown"]
+    );
+    assert!(super::abandoned(&held, Some(100), "old"));
+    assert!(super::abandoned(&held, Some(100), "unknown"));
+    assert!(
+        super::abandoned(&held, Some(100), "new"),
+        "recorded in the second it began"
+    );
+    assert!(!super::abandoned(&held, Some(100), "later"));
+    assert!(!super::abandoned(&held, None, "old"));
+    assert!(!super::abandoned(&held, Some(100), "not pending"));
+}

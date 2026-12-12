@@ -44,6 +44,9 @@ pub struct Wrote<T> {
     /// Where a write done before read from, when it was an export (its
     /// retry's answer, AIP-155: the record's); empty otherwise.
     pub source: String,
+    /// The tree the write lands in, by its resource name (what a `ReplaceFile`
+    /// on it names); empty when nothing lands.
+    pub tree: String,
 }
 
 /// The library writes the daemon serves (step 10b U3, D12), in the shape

@@ -86,6 +86,34 @@ pub(crate) struct HostedOneShots {
     pub(crate) log: Arc<dyn daemon_application::RunLog>,
     /// Where each run's loadout reads the files it names.
     pub(crate) loadouts: Arc<dyn run_application::LoadoutSource>,
+    /// Where a distill run's answer is written once its run has ended.
+    pub(crate) distilling: HostedDistilling,
+}
+
+/// The write of a distill run's answer, bound late: the daemon's API that
+/// makes it is built after the one-shots it hosts. INTERIM (owner ruling Q2): the
+/// distilled file is written HOST-SIDE by the effect that hosts the distill
+/// run, through the daemon's own API; the runner client does not write it yet.
+///
+/// Bound WEAKLY: the write holds the daemon's API, which holds the one-shots
+/// that hold this, so a strong binding is a reference cycle that keeps every
+/// holder of the store alive past the daemon's exit, and its store unclosed.
+/// The launcher owns the write; once it is dropped nothing is bound.
+#[derive(Clone, Default)]
+pub(crate) struct HostedDistilling(
+    Arc<std::sync::OnceLock<std::sync::Weak<dyn daemon_application::Distilling>>>,
+);
+
+impl HostedDistilling {
+    /// Bind the write; a second binding changes nothing.
+    pub(crate) fn set(&self, distilling: &Arc<dyn daemon_application::Distilling>) {
+        let _ = self.0.set(Arc::downgrade(distilling));
+    }
+
+    /// The write, while its owner still holds it.
+    fn bound(&self) -> Option<Arc<dyn daemon_application::Distilling>> {
+        self.0.get().and_then(std::sync::Weak::upgrade)
+    }
 }
 
 impl daemon_application::OneShotHost for HostedOneShots {
@@ -104,6 +132,7 @@ impl daemon_application::OneShotHost for HostedOneShots {
         let sealing = Arc::clone(&self.sealing);
         let log = Arc::clone(&self.log);
         let loadouts = Arc::clone(&self.loadouts);
+        let distilling = self.distilling.clone();
         let spawned = std::thread::Builder::new()
             .name("ctxloom-one-shot".to_string())
             // The whole run is driven on it (the plan, the enqueue with its
@@ -120,6 +149,7 @@ impl daemon_application::OneShotHost for HostedOneShots {
                             request,
                             stop,
                             (told.clone(), sealing, log, loadouts),
+                            distilling,
                         ))
                     }));
                     let panicked = || Done {
@@ -261,6 +291,7 @@ async fn host_one_shot(
     request: daemon_application::HostRequest,
     stop: host_launcher::Stop,
     (told, sealing, log, loadouts): Hosting,
+    distilling: HostedDistilling,
 ) -> Done<Answer> {
     let edge = core.edge();
     let hosted = match hosted_setup(places, &request, &edge).await {
@@ -285,6 +316,8 @@ async fn host_one_shot(
     let stop_handle = stop.clone();
     let stop_edge = Arc::clone(&edge);
     let follower: Arc<std::sync::Mutex<Option<tokio::task::JoinHandle<()>>>> = Arc::default();
+    // The run it was placed as, for the write that follows its answer.
+    let placed_run: Arc<std::sync::Mutex<Option<String>>> = Arc::default();
     let mut runs = runs_over(
         &wiring,
         library,
@@ -298,8 +331,12 @@ async fn host_one_shot(
     .beside(synced)
     .telling(Box::new({
         let follower = Arc::clone(&follower);
+        let placed_run = Arc::clone(&placed_run);
         move |placed| {
             told.placed(placed);
+            *placed_run
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(placed.run.clone());
             // Its stop is `RequestStop` on its run's stream: followed here,
             // and answered by stopping its engine, its end the stop's. A
             // read that failed every try leaves a stop no way to arrive, so
@@ -336,7 +373,40 @@ async fn host_one_shot(
     // Every part of the run let go (its edges) before it is told over: the daemon closes its store once its one-shots have ended.
     drop(runs);
     record_title_failure(&edge, &request.request, &done).await;
+    let run = placed_run
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take();
+    write_distillation(&distilling, &request.request, run, &done).await;
     done
+}
+
+/// The distilled form of a distill run's recorded answer, written once its run
+/// has ended with an answer, and what it came to recorded on the run
+/// (`RecordDistillWritten`, keyed `distill:<run>`, so a resend writes once). A
+/// run that is no distill's, or ended without an answer, writes nothing.
+async fn write_distillation(
+    distilling: &HostedDistilling,
+    request: &run_control::OneShot,
+    run: Option<String>,
+    done: &Done<Answer>,
+) {
+    let (Some(purpose), Some(write), Some(run), Ok(answer)) = (
+        request.distill.clone(),
+        distilling.bound(),
+        run,
+        &done.result,
+    ) else {
+        return;
+    };
+    let _ = write
+        .write(run_control::DistillDue {
+            run,
+            session: answer.session.clone(),
+            purpose,
+            answer: answer.answer.clone(),
+        })
+        .await;
 }
 
 /// How a stop follower treats a failing read: SQLite's busy and locked errors

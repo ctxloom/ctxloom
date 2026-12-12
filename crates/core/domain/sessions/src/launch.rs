@@ -1,31 +1,6 @@
-//! The launch of a session as one record. A store recorded the old way holds
-//! it on the owner's stream, in the legacy `ChildLaunched`; every reader sees
-//! that record as the launch a child's own `AgentLaunched` records now.
+//! The launch of a session as one record: the child's own `AgentLaunched`.
 
-use crate::{AgentLaunch, ChildLaunched, Grant, NativeTool, SessionRef};
-
-impl AgentLaunch {
-    /// The launch `legacy`, an owner's `ChildLaunched`, recorded for its
-    /// child: the same inputs, launched by `owner`, with the grant an owned
-    /// child has always been given (its engine's subagents and messaging
-    /// denied).
-    pub fn lift(legacy: &ChildLaunched, owner: SessionRef) -> AgentLaunch {
-        AgentLaunch {
-            owner: Some(owner),
-            harp: legacy.harp.clone(),
-            engine: legacy.engine.clone(),
-            agent: legacy.agent.clone(),
-            prompt: legacy.prompt.clone(),
-            env: legacy.env.clone(),
-            settings_places: legacy.settings_places.clone(),
-            client_program: legacy.client_program.clone(),
-            title: legacy.title.clone(),
-            runtime: legacy.runtime.clone(),
-            workspace: legacy.workspace.clone(),
-            grant: Some(owned_child_grant()),
-        }
-    }
-}
+use crate::{AgentLaunch, Grant, NativeTool};
 
 /// How many open children a session may hold when nothing says (the
 /// delegation limit's default; no config key yet).

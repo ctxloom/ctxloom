@@ -30,6 +30,19 @@ pub struct OneShot {
     pub titling: Option<runs::TitlePurpose>,
 }
 
+/// A distill run whose answer is recorded and waits to be written as the item's
+/// form: what the effect that hosts the run writes (INTERIM: the file is
+/// written host-side by that effect until the runner client writes it).
+#[derive(Clone, Debug, PartialEq)]
+pub struct DistillDue {
+    /// The run's stream root, as text.
+    pub run: String,
+    /// The session's id.
+    pub session: String,
+    pub purpose: runs::DistillPurpose,
+    pub answer: String,
+}
+
 /// What a one-shot answered.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Answer {

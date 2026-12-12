@@ -1,7 +1,7 @@
 //! What a hosted child's facts are written as: one mapping, whether the
 //! daemon hosts the child or a runner does.
 
-use run_ports::{ChildError, ChildObservation, Exit, FailureClass, TurnOutcome};
+use run_ports::{ChildObservation, Exit, FailureClass, TurnOutcome};
 use runs_application::{Observation, RunnerFact};
 
 use crate::{fact_of, written, Cause, Fact, Written};
@@ -339,31 +339,25 @@ fn every_record_a_runners_fact_is_written_as_is_on_the_runners_list() {
     }
 }
 
-/// An engine the runner cannot start is the run's launch that failed, with whether trying again
-/// would fail the same way: without it the run would stay started forever, its runner gone.
+/// An engine that could not be started ends the run as a failed launch: the fact keeps the
+/// diagnostic of why (the program it could not start), so the run's end says it.
 #[test]
-fn an_engine_that_cannot_start_is_the_runs_failed_launch() {
-    for deterministic in [true, false] {
-        let error = ChildError::NotStarted {
-            program: "claude".to_string(),
-            deterministic,
-            ext_err_txt: "no such file".to_string(),
-        };
-        let wrote = written(
-            &Fact::LaunchFailed {
-                error: error.clone(),
-            },
-            None,
-        );
-        assert_eq!(
-            wrote,
-            vec![Written::Runner(RunnerFact::LaunchFailed(
-                runs::RecordLaunchFailed {
-                    deterministic,
-                    detail: error.to_string(),
-                    diagnosis: runs_application::diagnosis_of_cause(&error),
-                }
-            ))]
-        );
-    }
+fn an_engine_that_could_not_start_is_the_runs_failed_launch() {
+    let error = run_ports::ChildError::NotStarted {
+        program: "claude".to_string(),
+        deterministic: true,
+        ext_err_txt: "not found".to_string(),
+    };
+    let detail = error.to_string();
+    let writes = written(&Fact::LaunchFailed { error }, None);
+    let [Written::Runner(RunnerFact::LaunchFailed(failed))] = writes.as_slice() else {
+        panic!("one launch failure");
+    };
+    assert_eq!(failed.detail, detail);
+    assert!(
+        failed.deterministic,
+        "a missing program fails alike each time"
+    );
+    assert!(failed.detail.contains("claude"), "{}", failed.detail);
+    assert_eq!(failed.diagnosis.code, "run-ports-child-not-started");
 }

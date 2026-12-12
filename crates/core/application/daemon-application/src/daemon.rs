@@ -357,7 +357,8 @@ pub struct Daemon<E: Edge> {
     /// grace, by session: said when that run's lease lapses and it ends
     /// without it.
     pub(crate) unflushed: BTreeMap<String, String>,
-    /// Where a distill run's recorded answer is written (owner 2026-11-28).
+    /// Where a distill whose write was owed at a start is written; none,
+    /// none is. The write of a run being hosted is its host's.
     distilling: Option<Arc<dyn crate::Distilling>>,
     /// What hosts a session's titler; none, none is titled.
     titling: Option<Arc<dyn crate::TitleHosting>>,
@@ -562,8 +563,10 @@ impl<E: Edge + 'static> Daemon<E> {
         self
     }
 
-    /// The daemon, writing each distill run's recorded answer through
-    /// `distilling` (a policy on the record: the board lists the runs due).
+    /// The daemon, writing at its start each distill run whose answer is
+    /// recorded and whose write was never made (its host died between the two)
+    /// through `distilling`: under the key the host writes it by, so a write
+    /// made once is not made twice.
     pub fn distilling(mut self, distilling: Arc<dyn crate::Distilling>) -> Daemon<E> {
         self.distilling = Some(distilling);
         self
@@ -681,6 +684,30 @@ impl<E: Edge + 'static> Daemon<E> {
         self.record_title_losses(lost, TITLE_RUN_LOST).await
     }
 
+    /// At the start, before this daemon hosts anything: each distill run the
+    /// board lists as answered and not written (its host died after the answer
+    /// and before the write) is written now, as its host would have, under the
+    /// run's own key, so the write is made once whoever makes it.
+    async fn write_owed_distills(&mut self) {
+        let Some(distilling) = self.distilling.clone() else {
+            return;
+        };
+        for owed in self.board.projector().board().distills_owed() {
+            let name = owed.run.clone();
+            let due = run_control::DistillDue {
+                run: owed.run,
+                session: owed.session,
+                purpose: owed.purpose,
+                answer: owed.answer,
+            };
+            if let Err(why) = distilling.write(due).await {
+                if self.complained.insert(format!("distill:{name}")) {
+                    (self.say)(&format!("a distill's write not made: {why}"));
+                }
+            }
+        }
+    }
+
     /// At the start, before this daemon has launched anything: a titler
     /// attempt handed that no run was ever enqueued for (the daemon died
     /// between the record and the launch) is a failed attempt.
@@ -738,27 +765,6 @@ impl<E: Edge + 'static> Daemon<E> {
                 }
             }
             self.send(&Sent::from(written)).await;
-        }
-        busy
-    }
-
-    /// The distill runs the board lists as answered and not yet written:
-    /// each written, its outcome recorded by the write itself, so a run
-    /// stays due until it is. Whether any was.
-    async fn write_distills(&mut self) -> bool {
-        let Some(distilling) = self.distilling.clone() else {
-            return false;
-        };
-        let due = self.board.projector().board().distills_due();
-        let mut busy = false;
-        for run in due {
-            let name = run.run.clone();
-            busy = true;
-            if let Err(why) = distilling.write(run).await {
-                if self.complained.insert(format!("distill:{name}")) {
-                    (self.say)(&format!("a distill's write not made: {why}"));
-                }
-            }
         }
         busy
     }
@@ -992,15 +998,13 @@ impl<E: Edge + 'static> Daemon<E> {
             .await
             .map_err(|e| format!("the pending launches' catch-up: {e:?}"))?;
         lap.said(&mut self.say, "the pending launches' catch-up");
-        self.migrate_feed_buffer().await?;
-        lap.said(&mut self.say, "the feed buffer's migration");
-        self.migrate_agent_launches().await?;
-        lap.said(&mut self.say, "the agent launches' migration");
         self.close_stale_watches().await;
         let swept = self.sweep().await?;
         lap.said(&mut self.say, "the sweep");
         self.record_unrun_titles().await;
         lap.said(&mut self.say, "the unrun titles' record");
+        self.write_owed_distills().await;
+        lap.said(&mut self.say, "the owed distills' write");
         Ok(swept)
     }
 
@@ -1438,7 +1442,6 @@ impl<E: Edge + 'static> Daemon<E> {
         // 2a): its engine is ended, and its next incarnation resumed by the
         // plan's re-host once it has exited.
         busy |= self.restart_the_due(board.is_ok()).await;
-        busy |= self.write_distills().await;
         busy |= self.write_titles().await;
         if self.handing_over {
             busy |= self.guide_the_busy().await;
@@ -2284,10 +2287,7 @@ impl<E: Edge + 'static> Daemon<E> {
         // any call (no read waits for a round to keep them apart).
         let (launched, project) = {
             let board = self.board.projector().board();
-            let launched = match owner {
-                Some(owner) => board.launch_from(owner, session),
-                None => board.launch_of(session),
-            };
+            let launched = board.launch_of(session);
             // Whose seal key opened the environment: the project the child
             // is minted in, or, before its mint, the one its owner admitted
             // it into.

@@ -36,8 +36,8 @@ use crate::{
 };
 use crate::{
     daemon, AdmitInternalChild, AgentLaunched, ChildAdmissionRecorded, ChildAdmitted, ChildEnded,
-    ChildForgotten, ChildLaunchFailed, ChildLaunched, ChildTargetMissing, ClearChild, ClearHanded,
-    ClearRequested, CloseSession, DelegationLimit, DeliveryUnsupported, EndChild, ForgetChild,
+    ChildForgotten, ChildLaunchFailed, ChildTargetMissing, ClearChild, ClearHanded, ClearRequested,
+    CloseSession, DelegationLimit, DeliveryUnsupported, EndChild, ForgetChild,
     IsolationAxisInvalid, LaunchChild, LessContainedChild, MessageSent, NoOpenIncarnation,
     NotOwner, OneShotHanded, OwnerIsClosed, RecordAgentLaunch, RecordChildAdmission,
     RecordChildLaunchFailed, SendMessage, SessionClosed, SessionIsClosed, SessionNotWakeable,
@@ -1638,11 +1638,6 @@ impl SessionAggregate {
 
     #[applies(AgentLaunched)]
     fn agent_launched(&mut self, event: AgentLaunched, page: &PageContext) {
-        fold(&mut self.session, event.into(), page);
-    }
-
-    #[applies(ChildLaunched)]
-    fn child_launched(&mut self, event: ChildLaunched, page: &PageContext) {
         fold(&mut self.session, event.into(), page);
     }
 

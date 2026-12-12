@@ -341,6 +341,7 @@ macro_rules! written_by_library_api {
                 Ok(library_api::served_writes::$method::respond(
                     &request,
                     library_api::served_writes::Wrote {
+tree: String::new(),
                         answer: Some(answer),
                         applied: apply,
                         etag: String::new(),

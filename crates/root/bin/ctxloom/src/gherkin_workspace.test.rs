@@ -110,17 +110,20 @@ fn two_workdirs(w: &mut World) {
     assert_ne!(dirs[0].parent(), dirs[1].parent(), "a session each");
 }
 
-#[then("Alice's project shows no change in git")]
+/// The file a project's identity is held in (K4: a project has one id, its
+/// harp, in a marker the user commits), which a run in a project without one
+/// establishes.
+const IDENTITY_MARKER: &str = ".ctxloom/project";
+
+#[then("Alice's project shows no change in git but ctxloom's identity marker")]
 fn project_clean(w: &mut World) {
     w.ran().succeeds();
     let status = w.git(w.common.project.dir(), &["status", "--porcelain"]);
-    // The project's own marker (K4: its one id, to be committed) is written
-    // when the project is first registered, whatever the run does.
-    let changes: Vec<&str> = status
-        .lines()
-        .filter(|line| line.trim() != "?? .ctxloom/project")
-        .collect();
-    assert!(changes.is_empty(), "{status}");
+    let changes: Vec<&str> = status.lines().map(str::trim).collect();
+    assert!(
+        changes.is_empty() || changes == [format!("?? {IDENTITY_MARKER}")],
+        "{status}"
+    );
 }
 
 // ------------------------------------------------- the session-home outlines

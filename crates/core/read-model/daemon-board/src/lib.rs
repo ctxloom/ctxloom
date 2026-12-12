@@ -32,8 +32,8 @@ use angzarr_embedded::{
 use held_projection::{Fill, Held, Lock, Model};
 use runs::{RunEvent, RunState, TurnFailureClass, RUN_DOMAIN};
 use sessions::{
-    AgentLaunch, ChildAdmitted, ChildLaunched, IncarnationEnded, Origin, SessionAggregate,
-    SessionEvent, SessionRef, SessionState, SESSION_DOMAIN,
+    AgentLaunch, ChildAdmitted, IncarnationEnded, Origin, SessionAggregate, SessionEvent,
+    SessionRef, SessionState, SESSION_DOMAIN,
 };
 
 pub use hosting::{Agent, RestartDue};
@@ -104,9 +104,11 @@ pub struct Lapsed {
     pub started: bool,
 }
 
-/// A distill run whose answer waits to be written as the item's form.
+/// A distill run whose answer is recorded and waits to be written as the
+/// item's form: the write its host owes, found again at a daemon's start when
+/// the host died before it was made.
 #[derive(Clone, Debug, PartialEq)]
-pub struct DistillDue {
+pub struct DistillOwed {
     /// The run's stream root, as text.
     pub run: String,
     /// The session's id.
@@ -182,14 +184,6 @@ impl Admission {
             depth: admitted.depth,
         })
     }
-
-    fn of_legacy(launched: &ChildLaunched) -> Option<Admission> {
-        Some(Admission {
-            child: launched.child.clone()?,
-            child_root: launched.child_root.clone(),
-            depth: launched.depth,
-        })
-    }
 }
 
 /// One session stream: its aggregate, and what of its events the aggregate's
@@ -197,13 +191,8 @@ impl Admission {
 #[derive(Default)]
 struct SessionFold {
     aggregate: SessionAggregate,
-    /// The children it admitted, in the order admitted: its own
-    /// `ChildAdmitted`, and the legacy `ChildLaunched` of a store recorded
-    /// the old way.
+    /// The children it admitted, in the order admitted (its `ChildAdmitted`).
     admitted: Vec<Admission>,
-    /// The legacy `ChildLaunched` records of its children, each child's id
-    /// beside it: read as the launch a child's own `AgentLaunched` records now.
-    lifted: Vec<(String, ChildLaunched)>,
     /// Its own launch, as its own stream recorded it.
     own_launch: Option<AgentLaunch>,
     /// The clears it was asked and the daemon has not recorded handing.
@@ -223,12 +212,6 @@ impl SessionFold {
     fn fold(&mut self, event: &SessionEvent) {
         match event {
             SessionEvent::ChildAdmitted(admitted) => self.admitted.extend(Admission::of(admitted)),
-            SessionEvent::ChildLaunched(launched) => {
-                self.admitted.extend(Admission::of_legacy(launched));
-                if let Some(child) = launched.child.as_ref() {
-                    self.lifted.push((child.session.clone(), launched.clone()));
-                }
-            }
             SessionEvent::AgentLaunched(launched) => {
                 self.own_launch.clone_from(&launched.launch);
             }
@@ -430,67 +413,12 @@ impl Board {
             .map_or(&[], |session| session.admitted.as_slice())
     }
 
-    /// The launch of `session` (its id): its own `AgentLaunched`, else, for
-    /// a child of a store recorded the old way, the launch its owner's legacy
-    /// `ChildLaunched` carried. It holds the inputs its starts are made from
-    /// (its agent, the launcher's program and places, its sealed
-    /// environment). None for a session no launch is known for.
+    /// The launch of `session` (its id): its own `AgentLaunched`. It holds the
+    /// inputs its starts are made from (its agent, the launcher's program and
+    /// places, its sealed environment). None for a session no launch is known
+    /// for.
     pub fn launch_of(&self, session: &str) -> Option<AgentLaunch> {
-        let fold = self.sessions.get(session)?;
-        match &fold.own_launch {
-            Some(own) => Some(own.clone()),
-            None => {
-                let owner = fold.aggregate.state().owner.as_ref()?;
-                self.launch_from(&owner.session, session)
-            }
-        }
-    }
-
-    /// The launch of `child` as its own stream recorded it, else as its
-    /// `owner` (an id) legacy-recorded it: what the mint of a child not yet
-    /// minted is made from.
-    pub fn launch_from(&self, owner: &str, child: &str) -> Option<AgentLaunch> {
-        if let Some(own) = self.sessions.get(child).and_then(|f| f.own_launch.as_ref()) {
-            return Some(own.clone());
-        }
-        let fold = self.sessions.get(owner)?;
-        let (_, legacy) = fold.lifted.iter().rev().find(|(id, _)| id == child)?;
-        let state = fold.aggregate.state();
-        let owner = SessionRef {
-            project_id: state.project_id.clone(),
-            session: owner.to_string(),
-        };
-        Some(AgentLaunch::lift(legacy, owner))
-    }
-
-    /// The launches a store recorded the old way keeps on its owners'
-    /// streams alone: each child's id with the launch its owner's legacy
-    /// `ChildLaunched` carried, for every child whose own stream records none
-    /// and that is minted or still held by its owner (the latest record
-    /// for a child). What a migration records on the children's own streams.
-    pub fn unrecorded_launches(&self) -> Vec<(String, AgentLaunch)> {
-        let mut found = BTreeMap::new();
-        for (owner, fold) in &self.sessions {
-            for (child, _) in &fold.lifted {
-                let own = self
-                    .sessions
-                    .get(child)
-                    .is_some_and(|f| f.own_launch.is_some());
-                let held = fold
-                    .aggregate
-                    .state()
-                    .children
-                    .iter()
-                    .any(|held| held.session.as_ref().is_some_and(|s| s.session == *child));
-                if own || !(held || self.session(child).is_some()) {
-                    continue;
-                }
-                if let Some(launch) = self.launch_from(owner, child) {
-                    found.insert(child.clone(), launch);
-                }
-            }
-        }
-        found.into_iter().collect()
+        self.sessions.get(session)?.own_launch.clone()
     }
 
     /// The clears `session` was asked and the daemon has not recorded handing,
@@ -523,16 +451,16 @@ impl Board {
         self.sessions().find(|(_, state)| state.harp == harp)
     }
 
-    /// The distill runs whose answer is recorded and whose outcome is not: a
-    /// policy writes each (owner 2026-11-28), and a daemon that restarts
-    /// mid-write finds it here again.
-    pub fn distills_due(&self) -> Vec<DistillDue> {
+    /// The distill runs whose answer is recorded and whose outcome is not: the
+    /// effect that hosts a run writes it once the run has ended, and a daemon
+    /// that restarts before that finds it here again.
+    pub fn distills_owed(&self) -> Vec<DistillOwed> {
         self.runs
             .iter()
             .filter_map(|(run, fold)| {
                 let state = &fold.state;
                 match (&state.distill, &state.answer, state.distill_written) {
-                    (Some(purpose), Some(answer), false) => Some(DistillDue {
+                    (Some(purpose), Some(answer), false) => Some(DistillOwed {
                         run: run.clone(),
                         session: state.session.clone(),
                         purpose: purpose.clone(),

@@ -40,6 +40,7 @@ use session_files::SessionDirs;
 
 use super::files::{DaemonFiles, Instance, Unheld};
 use super::snapshots::snapshots_for_this_build;
+use crate::hosted_oneshots::HostedDistilling;
 use crate::phases::Phases;
 use crate::{heartbeat, probes, InProcessCore, Pace, Projectors};
 
@@ -163,54 +164,49 @@ pub(crate) fn serve(
     let _watch = lifeline.watching(&say);
     let runtime = super::runtime::build(super::runtime::workers()).map_err(|e| e.to_string())?;
     let phases = Phases::begin();
-    let served = runtime.block_on(async move {
+    // Boxed: the daemon's whole start and loop is this one future, and a
+    // caller's thread (a test's) keeps it on its stack otherwise.
+    let served = runtime.block_on(Box::pin(async move {
         let (core, kept) = opened_core(&fs, home, (&files, &stamp), (&say, &phases)).await?;
         // Under test-support, the kill switch at a step (U6), on every book
         // the core applies: the launcher's, its one-shots', its clients'.
         #[cfg(feature = "test-support")]
         dies_at_steps(&core.edge(), &files, &say);
-        // What the loop shares with the API's use cases (slice 2 step 5).
-        // A project's seal key is its own (owner ruling 2026-11-27): the one
-        // ctxloom generated for it, or its trusted `.env`'s; the daemon holds
-        // one key set per project.
+        // What the loop shares with the API's use cases (slice 2 step 5). A
+        // project's seal key is its own (owner ruling 2026-11-27): the one
+        // ctxloom generated for it, or its trusted `.env`'s; one set each.
         sweeps_seal_key_temps(&fs, home, &say);
         let sealing = project_sealing(&fs, (&kept, &core.edge()), home);
-        let loadouts: Arc<dyn run_application::LoadoutSource> =
-            Arc::new(crate::loadouts::CheckoutLoadouts {
-                checkouts: kept.checkouts.clone().unwrap_or_default(),
-            });
-        let one_shots = one_shots_over(&core, (home, &temp), &sealing, &loadouts);
+        let (one_shots, distilling) =
+            one_shots_over(&core, (home, &temp), &sealing, &checkout_loadouts(&kept));
         let shared = shared_over(&kept, (&fs, home), pace);
-        let terminals = terminals_over(&core, home, &temp, &sealing, &loadouts);
+        let terminals = terminals_over(&core, home, &temp, &sealing, &checkout_loadouts(&kept));
         // Everything detached that holds the store: the exit ends it and waits.
         let holders = daemon_api::Holders::default();
         // Listening for SIGTERM BEFORE it advertises: a signal sent as the
         // advertisement is seen must not meet the default disposition.
         let terminated = hear_terminate(&fs, &shared, &say);
-        let started = start(
+        let started = Box::pin(start(
             &fs,
             (home, &temp),
             &core,
             &kept,
             (os, user_home, stamp, pace, engines),
-            (&files, &shared, &one_shots, &terminals, &holders),
+            (
+                &files,
+                &shared,
+                &one_shots,
+                &terminals,
+                (&holders, &distilling),
+            ),
             (&say, &env, &sealing, &phases),
-        )
+        ))
         .await;
         let (listener, mut launcher, own) = match started {
             Ok(started) => started,
             Err(detail) => {
-                // A start that fails before it serves closes its store as
-                // every exit does (ruling 131): what holds it is let go first.
-                cut(terminated).await;
-                holders_ended(&holders, &say).await;
-                drop((shared, kept, one_shots, terminals, sealing));
-                said(&say, &format!("the start failed: {detail}"));
-                match core.close().await {
-                    Ok(()) => said(&say, "the store is closed"),
-                    Err(unclosed) => said(&say, &format!("the store did not close: {unclosed}")),
-                }
-                return Err(detail);
+                let held = (shared, kept, one_shots, terminals, sealing);
+                return start_failed(detail, (terminated, &holders, held), (core, &say)).await;
             }
         };
         let endpoint = own.endpoint.clone();
@@ -272,7 +268,7 @@ pub(crate) fn serve(
         // Closed, not dropped (ruling 131).
         store_closed(core.close().await, (&fs, home), &say).await;
         result
-    });
+    }));
     // Its runtime let go within a bound, never waited on for good: a live
     // frontend's session keeps a blocking task (its `WatchRun`, waiting on
     // the session's thread, which waits on the frontend) that a plain drop
@@ -903,13 +899,14 @@ fn one_shots_over(
     (home, temp): (&Path, &Path),
     sealing: &Arc<dyn run_ports::Sealing>,
     loadouts: &Arc<dyn run_application::LoadoutSource>,
-) -> Arc<daemon_application::OneShots> {
+) -> (Arc<daemon_application::OneShots>, HostedDistilling) {
+    let distilling = HostedDistilling::default();
     let runtime = tokio::runtime::Handle::current();
     let log = Arc::new(daemon_api::StreamRunLog::new(
         core.edge(),
         core.store_handle(),
     ));
-    Arc::new(daemon_application::OneShots::new(Box::new(
+    let shots = Arc::new(daemon_application::OneShots::new(Box::new(
         crate::hosted_oneshots::HostedOneShots {
             core: core.share(),
             runtime,
@@ -918,8 +915,28 @@ fn one_shots_over(
             sealing: Arc::clone(sealing),
             log,
             loadouts: Arc::clone(loadouts),
+            distilling: distilling.clone(),
         },
-    )))
+    )));
+    (shots, distilling)
+}
+
+impl HostedDistilling {
+    /// INTERIM (owner ruling Q2: the runner client writes the file): a distill
+    /// run's answer is written host-side, by the effect that hosts the run,
+    /// through the daemon's own API.
+    fn write_through(
+        &self,
+        calls: &Arc<dyn daemon_api::Calls>,
+        say: &Say,
+    ) -> Arc<dyn daemon_application::Distilling> {
+        let writes: Arc<dyn daemon_application::Distilling> = Arc::new(DistillWrites {
+            calls: Arc::clone(calls),
+            say: Arc::clone(say),
+        });
+        self.set(&writes);
+        writes
+    }
 }
 
 /// What a daemon's start shares with its loop and its API: its files, the
@@ -929,7 +946,7 @@ type Hosts<'a> = (
     &'a Arc<Shared>,
     &'a Arc<OneShots>,
     &'a Arc<daemon_application::Terminals>,
-    &'a daemon_api::Holders,
+    (&'a daemon_api::Holders, &'a HostedDistilling),
 );
 
 /// The interactive sessions the daemon prepares (U5), each over `core`
@@ -998,7 +1015,7 @@ async fn start(
         Pace,
         Vec<daemon_application::HostedEngine>,
     ),
-    (files, shared, one_shots, terminals, holders): Hosts<'_>,
+    (files, shared, one_shots, terminals, (holders, hosted_distilling)): Hosts<'_>,
     (say, env, sealing, phases): (
         &Say,
         &Arc<process_env::EnvSnapshot>,
@@ -1059,10 +1076,19 @@ async fn start(
         (home, temp, &stamp),
         (&engines, terminals, kept, sealing),
     );
-    let (distilling, titling) = (Arc::clone(&calls), Arc::clone(&calls));
+    let distilling = hosted_distilling.write_through(&calls, say);
     let runners = crate::runner_hosting::Runners::switched(env, &edge, kept);
-    let minted = (&bearer, &identity, Some(&runners), (home, temp));
-    let listener = listening(&edge, files, (&calls, holders, kept), minted, say).await?;
+    let listener = listening(
+        &edge,
+        files,
+        (&calls, holders, kept),
+        (
+            (&bearer, &identity, Some(&runners)),
+            child_outputs(home, temp),
+        ),
+        say,
+    )
+    .await?;
     said(say, &phases.lap("the listener bound"));
     let readiness = Readiness::registered_on(&listener).await;
     let (listener, endpoint) = endpoint_of(listener).await?;
@@ -1085,8 +1111,10 @@ async fn start(
     )
     .hosting_one_shots(Arc::clone(one_shots))
     .keeping_liveness(liveness)
-    .distilling(Arc::new(DistillWrites(distilling)))
-    .titling(Arc::new(TitleHostings { calls: titling }))
+    .distilling(distilling)
+    .titling(Arc::new(TitleHostings {
+        calls: Arc::clone(&calls),
+    }))
     .dated(Arc::new(SystemClock));
     let launcher = under_runners(
         launcher,
@@ -1154,6 +1182,42 @@ async fn advertised_or_stopped(
             Err(detail)
         }
     }
+}
+
+/// A start that fails before it serves closes its store as every exit does
+/// (ruling 131): what holds it (`held`, the listener's signal task and the
+/// holders) is let go first, then the store is closed, and the start's failure
+/// is answered.
+async fn start_failed<H, R>(
+    detail: String,
+    (terminated, holders, held): (Option<tokio::task::JoinHandle<()>>, &daemon_api::Holders, H),
+    (core, say): (InProcessCore<SqliteStore>, &Say),
+) -> Result<R, String> {
+    cut(terminated).await;
+    holders_ended(holders, say).await;
+    drop(held);
+    said(say, &format!("the start failed: {detail}"));
+    match core.close().await {
+        Ok(()) => said(say, "the store is closed"),
+        Err(unclosed) => said(say, &format!("the store did not close: {unclosed}")),
+    }
+    Err(detail)
+}
+
+/// What each run's loadout reads its files from: the library checkouts the
+/// daemon keeps.
+fn checkout_loadouts(kept: &Projectors) -> Arc<dyn run_application::LoadoutSource> {
+    Arc::new(crate::loadouts::CheckoutLoadouts {
+        checkouts: kept.checkouts.clone().unwrap_or_default(),
+    })
+}
+
+/// Where each child's outputs are kept, from the daemon's home and temp.
+fn child_outputs(home: &Path, temp: &Path) -> Arc<ChildOutputRoots> {
+    Arc::new(ChildOutputRoots {
+        home: home.to_path_buf(),
+        temp: temp.to_path_buf(),
+    })
 }
 
 /// The move of each split project's directories to its one id (owner
@@ -1679,20 +1743,16 @@ async fn listening(
         &daemon_api::Holders,
         &Projectors,
     ),
-    (bearer, identity, runners, (home, temp)): (
-        &run_ports::Token,
-        &local_record::TlsIdentity,
-        Option<&crate::runner_hosting::Runners>,
-        (&Path, &Path),
+    ((bearer, identity, runners), outputs): (
+        (
+            &run_ports::Token,
+            &local_record::TlsIdentity,
+            Option<&crate::runner_hosting::Runners>,
+        ),
+        Arc<dyn runs_application::ChildOutputs>,
     ),
     say: &Say,
 ) -> Result<HookListener, String> {
-    // Where each project keeps its outputs, for the user gate to stamp a
-    // launch's outputs folder from.
-    let outputs: Arc<dyn runs_application::ChildOutputs> = Arc::new(ChildOutputRoots {
-        home: home.to_path_buf(),
-        temp: temp.to_path_buf(),
-    });
     let bearers = hook_listener::DaemonBearers::user(bearer.digest());
     let bearers = match runners {
         Some(runners) => bearers.with_runners(Arc::clone(&runners.gate)),
@@ -3055,16 +3115,24 @@ impl ChildPlans for Plans {
 }
 
 /// The write a distill run's recorded answer is due, made by the daemon's
-/// own API (owner 2026-11-28).
-struct DistillWrites(Arc<dyn daemon_api::Calls>);
+/// own API for the effect that hosts the run. A write whose outcome could not
+/// be recorded is said, and not made again: the run's watchers are told what
+/// it came to by the record alone.
+struct DistillWrites {
+    calls: Arc<dyn daemon_api::Calls>,
+    say: Say,
+}
 
 impl daemon_application::Distilling for DistillWrites {
-    fn write(&self, due: daemon_board::DistillDue) -> run_ports::BoxFuture<'_, Result<(), String>> {
+    fn write(&self, due: run_control::DistillDue) -> run_ports::BoxFuture<'_, Result<(), String>> {
         Box::pin(async move {
-            self.0
-                .write_distilled(due)
-                .await
-                .map_err(|error| format!("{error:?}"))
+            if let Err(error) = self.calls.write_distilled(due).await {
+                said(
+                    &self.say,
+                    &format!("a distill's write not recorded: {error:?}"),
+                );
+            }
+            Ok(())
         })
     }
 }

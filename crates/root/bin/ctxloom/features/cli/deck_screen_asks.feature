@@ -173,7 +173,7 @@ Feature: deck — the screen's asks, bell and hotkeys
       And the file ".ctxloom/config.yaml" of the project "api" does not contain "Bash(rm -rf build/)"
 
     Scenario: An answer to an ask that was settled meanwhile is said on the screen, and nothing else changes
-      # new: DRAFT; the refusal is `approvals-approval-settled`'s.
+      # new: DRAFT; the refusal is `runs-ask-settled`'s.
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" whose engine has asked to run "Bash" with "rm -rf build/"
       When I start "ctxloom deck --format text" in a terminal and read its frames

@@ -42,8 +42,9 @@ pub enum RunnerFact {
     /// The engine cut the turn: the run decides whether anyone asked.
     TurnCut(runs::RecordTurnCut),
     RunExited(runs::RecordRunExited),
-    /// The runner could not start the engine: `launch-failed:<run>`, the key the
-    /// daemon's own record of a launch it never made has, so the two are one fact.
+    /// The engine could not be started at all: the run's end as a failed
+    /// launch, `launch-failed:<run>` (the key the daemon's own record of one
+    /// has, so the two are one fact).
     LaunchFailed(runs::RecordLaunchFailed),
     /// The SessionStart hook's bind, a fact since the owner ruling of
     /// 2026-11-04 (S5 review item 8): `bind:<session>:<native_id>`. The hook
@@ -325,8 +326,8 @@ impl RunnerFact {
                 diagnosis: Default::default(),
             }),
             RunnerFact::LaunchFailed(runs::RecordLaunchFailed {
-                deterministic: true,
-                detail: "no such program".to_string(),
+                deterministic: false,
+                detail: String::new(),
                 diagnosis: Default::default(),
             }),
             RunnerFact::EngineSessionBound(sessions::BindEngineSession {

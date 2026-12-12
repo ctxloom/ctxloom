@@ -12,7 +12,7 @@
 //!   gives `EndChild` on its owner, `child-ended:<owner>:<child>`;
 //! - notice: a child's `IncarnationEnded{notice_parent}` gives `SendMessage`
 //!   to its owner, `notice:<child>:<incarnation>`;
-//! - launch (K2): the owner's `ChildLaunched` gives the child's name claim and
+//! - launch (K2): the owner's `ChildAdmitted` gives the child's name claim and
 //!   `MintSession{owner}` in the target store, and a refusal of either gives
 //!   the fact `RecordChildLaunchFailed` on the owner (the compensation);
 //! - title: a live untitled session with a prompt is owed a generated title,

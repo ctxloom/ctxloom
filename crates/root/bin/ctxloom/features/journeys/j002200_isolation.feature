@@ -79,14 +79,16 @@ Feature: Bounding what the agent can reach, even with permissions bypassed
       """
     Then the two runs' workdirs are distinct, neither is under the project directory, and each is in its own session's directory under ctxloom's home
 
-  # When the agent is done, Alice's project shows nothing it did not ask for.
+  # When the agent is done, Alice's project shows nothing it did not ask for:
+  # the one file a run adds is the project's identity marker (ruling K4: a
+  # project has one id, held in a marker she commits).
   Scenario: A worktree run leaves the project tree clean
     # substitution: the project's git status is what Alice sees; the exclude file is cli/run.pending.feature's
     When Alice runs the mock agent under workspace "worktree":
       """
       ctxloom run --one-shot --agent mock --workspace worktree "write a short note"
       """
-    Then Alice's project shows no change in git
+    Then Alice's project shows no change in git but ctxloom's identity marker
 
   # Alice asks for a container on a machine that cannot run one. The run
   # stops and tells her why, and saying --degraded does not change that.

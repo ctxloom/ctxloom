@@ -2,7 +2,7 @@
 //! of what its engine said, whether the daemon hosts the child or a runner
 //! does, so both write the same records under the same keys.
 
-use run_ports::{ChildError, ChildObservation, FailureClass, TurnOutcome};
+use run_ports::{ChildObservation, FailureClass, TurnOutcome};
 use runs_application::{Observation, RunnerFact};
 
 use crate::fact::Fact;
@@ -59,28 +59,28 @@ pub fn written(fact: &Fact, transcripts: Option<&str>) -> Vec<Written> {
             message_ids,
             outcome,
         } => vec![Written::Runner(turn_ended(message_ids, outcome))],
-        Fact::RunExited { exit } => vec![Written::Runner(RunnerFact::RunExited(
-            runs::RecordRunExited {
-                code: exit.code.unwrap_or(-1),
-                signal: exit.signal.unwrap_or(0),
-                diagnosis: Default::default(),
-            },
-        ))],
-        // An engine that cannot be started ends the run as a launch that
-        // failed, as the daemon's own launch of one does.
+        // The engine could not be started: the run ends as a failed launch,
+        // with the diagnostic of why (its program named), as the daemon's own
+        // spawn that failed records it.
         Fact::LaunchFailed { error } => vec![Written::Runner(RunnerFact::LaunchFailed(
             runs::RecordLaunchFailed {
+                // Whether another try would fail alike (a program missing).
                 deterministic: matches!(
                     error,
-                    ChildError::NotStarted {
+                    run_ports::ChildError::NotStarted {
                         deterministic: true,
                         ..
                     }
                 ),
                 detail: error.to_string(),
-                // The cause keeps its code and args, as the daemon's own
-                // record of a launch it never made says them.
                 diagnosis: runs_application::diagnosis_of_cause(error),
+            },
+        ))],
+        Fact::RunExited { exit } => vec![Written::Runner(RunnerFact::RunExited(
+            runs::RecordRunExited {
+                code: exit.code.unwrap_or(-1),
+                signal: exit.signal.unwrap_or(0),
+                diagnosis: Default::default(),
             },
         ))],
         Fact::TurnFed { cause, message_ids } => vec![Written::Fed(runs::RecordTurnFed {

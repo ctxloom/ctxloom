@@ -116,12 +116,30 @@ impl Git {
     /// `git args` in `dir`: stdout whole, as bytes (a file's content is not
     /// text), on success, git's own words on failure.
     pub(crate) fn run_bytes(&self, dir: &Path, args: &[&str]) -> Result<Vec<u8>, GitError> {
+        self.run_with(dir, args, None, &[])
+    }
+
+    /// `git args` in `dir`, fed `stdin` and run with `env` set besides its
+    /// scrubbed environment (a private `GIT_INDEX_FILE`): stdout whole, as
+    /// bytes, on success, git's own words on failure.
+    pub(crate) fn run_with(
+        &self,
+        dir: &Path,
+        args: &[&str],
+        stdin: Option<&[u8]>,
+        env: &[(std::ffi::OsString, std::ffi::OsString)],
+    ) -> Result<Vec<u8>, GitError> {
         let label = subcommand(args);
         // Paths past Windows' MAX_PATH (a deep repository's checkout); other
         // platforms ignore it, and no repository's config changes.
         let mut all = vec!["-c", "core.longpaths=true"];
         all.extend_from_slice(args);
-        match self.runner.run(&Invocation::new(Some(dir), &all)) {
+        let invocation = Invocation {
+            stdin,
+            extra_env: env,
+            ..Invocation::new(Some(dir), &all)
+        };
+        match self.runner.run(&invocation) {
             Ok(ran) => Ok(ran.stdout),
             // A spawn that finds nothing is the program missing or the
             // directory missing; only the directory can be checked here.

@@ -1862,6 +1862,51 @@ fn a_session_with_no_run_and_no_end_on_record_is_unproven() {
     );
 }
 
+/// A session that ended once and is owed its next run (resumed or woken, the launch not yet
+/// enqueued) is unproven, not ended: the end it holds is the earlier run's, and nothing on the
+/// record proves the next one's. A move of its project waits for it, and the listing does not read
+/// it ended.
+#[test]
+fn a_session_that_ended_once_and_is_owed_its_next_run_is_unproven() {
+    let mut events = minted(None);
+    events.push(
+        SessionEvent::EndRecorded(sessions::EndRecorded {
+            at: Timestamp {
+                seconds: 1_700_000_000,
+                nanos: 0,
+            },
+        })
+        .to_any(),
+    );
+    let mut board = Board::new();
+    board
+        .project(&book(SESSION_DOMAIN, root(), 0, events.clone()))
+        .unwrap();
+    assert_eq!(
+        board.run_open("calm-otter", "kid-harp"),
+        None,
+        "the first incarnation is owed and has no run: unproven even with an end on record"
+    );
+    events.push(
+        SessionEvent::IncarnationOwed(IncarnationOwed {
+            incarnation: 2,
+            reason: "resume".to_string(),
+            runtime: String::new(),
+        })
+        .to_any(),
+    );
+    let mut board = Board::new();
+    board
+        .project(&book(SESSION_DOMAIN, root(), 0, events))
+        .unwrap();
+    assert_eq!(
+        board.run_open("calm-otter", "kid-harp"),
+        None,
+        "the next incarnation is owed and has no run: the earlier end proves nothing"
+    );
+    assert_eq!(board.unsettled("calm-otter"), ["kid-harp"]);
+}
+
 /// A session older than the runs aggregate has no incarnation, only an end its own stream
 /// records: that reads as ended.
 #[test]

@@ -247,3 +247,16 @@ Noted, no action tonight: MintChild is a quiet no-op without an admission, so un
   - Lesson for parallel slices on one proto: the second to land takes the next free number. Check before reporting.
   - Corrected aggregate-measure.md §1.3: ProjectDirs::dir_of is not a checkout resolver.
   - The polling pass moves to squishy, after the S22 merge. unsocial keeps the S4 fixes and purge-plain.
+
+## 2026-12-12 evening: w22
+
+- **Merged into straw-man for w22, at 47009a03e:** the S3 fix-forward (00d4fa300), S22 (403aa3ed4), writer-generation-2 (60ce4ba28), purge-plain (a75f604ec) and S8a (b629ce8e7).
+  - The S3 and S22 merge conflicted in daemon.rs, hosted.rs and one_shot.rs. I resolved it by hand: S3's stated `open_incarnation` plus S22's `location`. Comments now cite D-locations-session.
+  - S4's fixes (e84c499cb) conflicted with straw-man in two test files, so they ride in through S5 (sensitive merged them at 8ead96e5f).
+- **w22 RED:** build 42 s, lint 242 s, test 647 s; 9695 tests run, 3 failed. Nothing pushed.
+  - cli::launch_spec "A hosted child's enqueue records its plan": a RunEnqueued with no spec. Assigned to unsocial.
+  - journeys::j002700_user_daemon: after a kill and an idle restart, the session is not listed as live. S3 liveness is suspected. Assigned to anemic.
+  - workspace accepted_families: S8a's station proto is missing from daemon-api-contract's family table. Assigned to anemic.
+- **Reviews in** (unrevised): writer-generation (G1–G4), S8a (K1–K4), S3 fix (P1–P3), S5 (T1–T4) and S2 (F1–F4). All say merge with follow-ups, and each follow-up is routed to its author.
+- **Captain's rulings:** R-s2-footprint (the design's shape) and R-loop-path (task angelic-theater). R-purge-gate is recorded.
+- **Next gate, w23:** the w22 fixes, feed-only (9cadd4038 or later), purge-plain-2 (194a42291), S23-vcs, then S5 once sensitive's binary run is green.

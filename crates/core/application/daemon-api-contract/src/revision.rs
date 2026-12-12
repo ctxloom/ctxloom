@@ -19,6 +19,15 @@ use crate::{ApiRefusal, ApiRejection, Rejection};
 /// whose offer named it.
 pub const RUNNER_FAMILY: &str = "ctxloom.runner";
 
+/// The station's family (`ctxloom.station.v1`): the attachment of a site's
+/// station, its credential and its lapse. Its messages are commands and facts
+/// the daemon records (the host site's attachment) and, later, the station's
+/// own process sends; no CLI, hook or runner sends one, and the user's
+/// allowlist names none. Accepted like every family, but in no shared offer
+/// ([`offer`] and [`runner_offer`] leave it out): a daemon that predates it
+/// would refuse every client whose offer named it.
+pub const STATION_FAMILY: &str = "ctxloom.station";
+
 /// The families a runner speaks besides its own: the daemon API (its reads
 /// and use cases) and the domains whose facts and commands it writes.
 const RUNNER_SPEAKS: [&str; 3] = [API_FAMILY, "ctxloom.runs", "ctxloom.sessions"];
@@ -36,7 +45,7 @@ struct Family {
 
 /// Every family under `proto/ctxloom/`: the daemon API and the domains'.
 /// `floor == current` until a family has a second package.
-const FAMILIES: [Family; 10] = [
+const FAMILIES: [Family; 11] = [
     Family {
         name: "ctxloom",
         floor: 1,
@@ -78,6 +87,11 @@ const FAMILIES: [Family; 10] = [
         current: 1,
     },
     Family {
+        name: STATION_FAMILY,
+        floor: 1,
+        current: 1,
+    },
+    Family {
         name: "ctxloom.tree_viewers",
         floor: 1,
         current: 1,
@@ -90,9 +104,9 @@ const FAMILIES: [Family; 10] = [
 ];
 
 /// The package of every family this build's clients send, at its current
-/// version: every family but the runner's.
+/// version: every family but the runner's and the station's.
 pub fn offer() -> Packages {
-    offer_of(|name| name != RUNNER_FAMILY)
+    offer_of(|name| name != RUNNER_FAMILY && name != STATION_FAMILY)
 }
 
 /// What a runner offers: its own family's package and those of the

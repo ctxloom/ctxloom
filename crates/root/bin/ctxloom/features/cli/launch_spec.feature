@@ -70,8 +70,8 @@ Feature: launch spec — what a plan decided is on the event that records it, so
       # new: P3 item 2: the hand-off file, the daemon's environment cache and its client programs are gone.
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" that is open and idle
-      Then the record's RunEnqueued event says "spec.session_home" is "session"
-      And the record's RunEnqueued event names the environment variable "PATH"
+      Then the record's RunEnqueued event of "brisk-copper-moth" says "spec.session_home" is "session"
+      And the record's RunEnqueued event of "brisk-copper-moth" names the environment variable "PATH"
       And no hand-off file is kept for "brisk-copper-moth"
 
   Rule: A turn's answer is a fact of its run's stream

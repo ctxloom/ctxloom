@@ -18,7 +18,7 @@ pub use operation::{
     Base, Operated, Operation, Operations, Point, LOCK_DIR, STAGING_DIR, STATE_DIR, TRASH_DIR,
 };
 pub use scan::{LibraryScanner, LIBRARY_PATHS};
-pub use vcs::{Checkout, Commit, Integrated, LibraryVcs, Revision};
+pub use vcs::{Checkout, Commit, Destination, Integrated, LibraryVcs, Recorded, Revision, Step};
 
 /// Why an adapter could not do what it was asked: its own diagnostic.
 pub type Failure = Box<dyn Diagnostic>;

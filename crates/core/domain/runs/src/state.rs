@@ -186,7 +186,7 @@ fn fold(
             }
         }
         // The buffer of unfed turns folds it; the run's own state does not.
-        RunEvent::TurnStartedRecorded(_) | RunEvent::TurnFed(_) => {}
+        RunEvent::TurnStartedRecorded(_) | RunEvent::TurnFed(_) | RunEvent::FeedRefused(_) => {}
         // A later epoch replaces the loadout; an earlier one (a recording
         // that arrived late) leaves it.
         RunEvent::LoadoutRecorded(recorded) => {

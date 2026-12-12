@@ -108,6 +108,9 @@ struct Run {
     /// The session each queued turn is addressed to, by that sequence, so a
     /// steer joined to it names it.
     sessions: BTreeMap<u64, String>,
+    /// Each turn and steer as it was owed, by the sequence that owed it, kept
+    /// after it is fed so a refusal of part of it owes that part as it was.
+    shapes: BTreeMap<u64, Owing>,
 }
 
 /// The feeds of every run, by run stream root.
@@ -196,6 +199,13 @@ impl Run {
             .retain(|_, item| !matches!(item, Owing::Interrupt(cut) if cut.turn == turn));
     }
 
+    /// Owe `item` at `sequence`, remembering a turn's or steer's shape so that
+    /// a refusal of part of it can owe the refused part as it was.
+    fn owe(&mut self, sequence: u64, item: Owing) {
+        self.shapes.insert(sequence, item.clone());
+        self.owed.insert(sequence, item);
+    }
+
     fn fold(&mut self, sequence: u64, event: RunEvent) {
         match event {
             RunEvent::RunEnqueued(enqueued) => {
@@ -204,7 +214,7 @@ impl Run {
             RunEvent::TurnQueued(queued) => {
                 self.open.push(sequence);
                 self.sessions.insert(sequence, queued.session.clone());
-                self.owed.insert(
+                self.owe(
                     sequence,
                     Owing::Turn(OwedTurn {
                         prompt_ref: queued.prompt_ref,
@@ -217,7 +227,7 @@ impl Run {
             }
             RunEvent::MessagesJoined(joined) => {
                 let session = self.sessions.get(&joined.turn).cloned().unwrap_or_default();
-                self.owed.insert(
+                self.owe(
                     sequence,
                     Owing::Join(OwedJoin {
                         turn: joined.turn,
@@ -233,6 +243,31 @@ impl Run {
                         turn: interrupt.turn,
                     }),
                 );
+            }
+            // The engine refused messages of a turn it was fed: that turn is
+            // not owed as it was, and the refused messages are owed again, as
+            // a turn (or steer) of their own at this event's sequence.
+            RunEvent::FeedRefused(refused) => {
+                if matches!(
+                    self.owed.get(&refused.turn),
+                    Some(Owing::Turn(_) | Owing::Join(_))
+                ) {
+                    self.owed.remove(&refused.turn);
+                }
+                let again = match self.shapes.get(&refused.turn) {
+                    Some(Owing::Turn(turn)) => Some(Owing::Turn(OwedTurn {
+                        message_ids: refused.message_ids,
+                        ..turn.clone()
+                    })),
+                    Some(Owing::Join(join)) => Some(Owing::Join(OwedJoin {
+                        message_ids: refused.message_ids,
+                        ..join.clone()
+                    })),
+                    _ => None,
+                };
+                if let Some(again) = again {
+                    self.owe(sequence, again);
+                }
             }
             RunEvent::TurnFed(fed) => {
                 if matches!(

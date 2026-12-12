@@ -21,16 +21,17 @@ use crate::asks;
 use crate::refusal::refuse;
 use crate::DistillAnswered;
 use crate::{
-    apply, run_root, CredentialKind, DistillWritten, EndCause, EnqueueRun, FinalReportedRecorded,
-    LaunchPrepared, LoadoutRecorded, QueueTurn, RecordDistillWritten, RecordFinalReported,
-    RecordLaunchFailed, RecordLaunchOrphaned, RecordLaunchPrepared, RecordLoadout,
-    RecordRunCredential, RecordRunExited, RecordRunNoticed, RecordRunnerAttached, RecordRunnerLost,
-    RecordRunnerStarted, RecordSummaryReported, RecordTitleWritten, RecordTurnCompleted,
-    RecordTurnCut, RecordTurnFailed, RecordTurnFed, RecordTurnStarted, RequestStop, RunCommand,
-    RunCredentialIssued, RunDiagnosis, RunEnded, RunEnqueued, RunEvent, RunNoticed, RunRejection,
-    RunState, RunnerAttachedRecorded, RunnerStartedRecorded, StopRequested,
-    SummaryReportedRecorded, TitleAnswered, TitleWritten, TurnCompletedRecorded,
-    TurnFailedRecorded, TurnFed, TurnInterrupted, TurnQueued, TurnStartedRecorded,
+    apply, run_root, CredentialKind, DistillWritten, EndCause, EnqueueRun, FeedRefused,
+    FinalReportedRecorded, LaunchPrepared, LoadoutRecorded, QueueTurn, RecordDistillWritten,
+    RecordFeedRefused, RecordFinalReported, RecordLaunchFailed, RecordLaunchOrphaned,
+    RecordLaunchPrepared, RecordLoadout, RecordRunCredential, RecordRunExited, RecordRunNoticed,
+    RecordRunnerAttached, RecordRunnerLost, RecordRunnerStarted, RecordSummaryReported,
+    RecordTitleWritten, RecordTurnCompleted, RecordTurnCut, RecordTurnFailed, RecordTurnFed,
+    RecordTurnStarted, RequestStop, RunCommand, RunCredentialIssued, RunDiagnosis, RunEnded,
+    RunEnqueued, RunEvent, RunNoticed, RunRejection, RunState, RunnerAttachedRecorded,
+    RunnerStartedRecorded, StopRequested, SummaryReportedRecorded, TitleAnswered, TitleWritten,
+    TurnCompletedRecorded, TurnFailedRecorded, TurnFed, TurnInterrupted, TurnQueued,
+    TurnStartedRecorded,
 };
 use crate::{DAEMON_HOLDERS, LEASE_EXPIRED, LOST_TURN};
 // What the engine's hooks observed (`capture.proto`).
@@ -832,6 +833,18 @@ impl RunAggregate {
         }))
     }
 
+    /// The engine refused messages the feed gave it: recorded on an enqueued
+    /// run, ended or not, as the fed record is. The aggregate folds nothing
+    /// from it; the run feed owes the messages again.
+    #[handles_fact(RecordFeedRefused)]
+    fn feed_refused(&self, fact: RecordFeedRefused, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        recorded(self.enqueued().then_some(FeedRefused {
+            turn: fact.turn,
+            message_ids: fact.message_ids,
+        }))
+    }
+
     /// The loadout the run's context was assembled from, recorded on a live
     /// run; nothing before the enqueue or after the end.
     #[handles_fact(RecordLoadout)]
@@ -1253,6 +1266,16 @@ impl RunAggregate {
 
     #[applies(LoadoutRecorded)]
     fn loadout_recorded(&mut self, event: LoadoutRecorded, page: &PageContext) {
+        apply(
+            &mut self.run,
+            &event.into(),
+            page.sequence,
+            recorded_of(page),
+        );
+    }
+
+    #[applies(FeedRefused)]
+    fn feed_refused_recorded(&mut self, event: FeedRefused, page: &PageContext) {
         apply(
             &mut self.run,
             &event.into(),

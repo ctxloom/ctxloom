@@ -72,7 +72,10 @@ impl<E: Edge> StoreRunRecords<E> {
                 // A terminal primary has no grant, yet its client records the
                 // turns it fed: that fact alone.
                 (None, Some(runs::Face::Terminal)) => {
-                    vec![crate::gate::url::<runs::RecordTurnFed>()]
+                    vec![
+                        crate::gate::url::<runs::RecordTurnFed>(),
+                        crate::gate::url::<runs::RecordFeedRefused>(),
+                    ]
                 }
                 (None, _) => Vec::new(),
             },

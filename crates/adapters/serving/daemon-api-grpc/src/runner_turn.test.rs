@@ -591,6 +591,43 @@ mod feeding {
         );
     }
 
+    /// A message the engine refuses is recorded refused, as a range of its own keyed by the run,
+    /// the sequence and the refused messages, beside the fed record of what it took.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn a_refused_message_is_recorded_refused_beside_what_was_taken() {
+        let world = world(vec![turn_due(3, &["a", "b"])]).await;
+        let mut turn = dial_turn(&world.daemon, &attach_key(), open_turn("3"))
+            .await
+            .unwrap();
+        assert_eq!(next_fed(&mut turn).await, "a");
+        turn.up.send(took("a")).await.unwrap();
+        assert_eq!(next_fed(&mut turn).await, "b");
+        turn.up
+            .send(TurnRequest {
+                kind: Some(turn_request::Kind::Refused(Refused {
+                    message_id: "b".to_string(),
+                    ..Refused::default()
+                })),
+            })
+            .await
+            .unwrap();
+        let facts = world.recorded.until(2).await;
+        assert_eq!(
+            facts[0].fact_id,
+            runs::turn_fed_key(RUN, 3, &["a".to_string()])
+        );
+        assert_eq!(
+            facts[1].fact_id,
+            runs::feed_refused_key(RUN, 3, &["b".to_string()])
+        );
+        assert!(facts[1]
+            .fact
+            .as_ref()
+            .unwrap()
+            .type_url
+            .ends_with("RecordFeedRefused"));
+    }
+
     /// The gate refuses a client without the run's credential on the feed's Turn stream, and on
     /// its Attach, and feeds it nothing.
     #[tokio::test(flavor = "multi_thread", worker_threads = 1)]

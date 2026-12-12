@@ -14,7 +14,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use angzarr_coordinator::angzarr_proto::v1::{command_page, Uuid};
+use angzarr_coordinator::angzarr_proto::v1::{command_page, CommandBook, Uuid};
 use angzarr_coordinator::Credential;
 use daemon_proto::google::protobuf::Any;
 use daemon_proto::runner::{
@@ -219,8 +219,9 @@ impl Registry {
 /// sequence and the messages (`runs::turn_fed_key`), so the same turn
 /// answered again, as a client that re-attaches does, is a DUPLICATE and
 /// changes nothing. A turn that is no longer owed answers an empty stream.
-/// What the client refuses is not recorded fed and so is not given back: the
-/// feed still owes the turn's messages.
+/// What the client refuses is recorded refused (`RecordFeedRefused`), and the
+/// feed owes those messages again as a turn of their own; the fed record
+/// covers only what was taken.
 pub(super) async fn fed_from_feed(
     feeding: &Feeding,
     writes: std::sync::Arc<dyn RunnerWrites>,
@@ -255,6 +256,7 @@ pub(super) async fn fed_from_feed(
     let run = run.to_string();
     tokio::spawn(async move {
         let mut fed = Vec::new();
+        let mut refusals = Vec::new();
         while !pending.is_empty() {
             let Ok(Some(message)) = incoming.message().await else {
                 break;
@@ -271,16 +273,26 @@ pub(super) async fn fed_from_feed(
                     }
                 }
                 Some(turn_request::Kind::Refused(refused)) => {
-                    pending.retain(|id| *id != refused.message_id);
+                    if let Some(at) = pending.iter().position(|id| *id == refused.message_id) {
+                        pending.remove(at);
+                        refusals.push(refused.message_id);
+                    }
                 }
                 Some(turn_request::Kind::Closing(_)) => break,
                 Some(turn_request::Kind::Output(_) | turn_request::Kind::Open(_)) | None => {}
             }
         }
-        let fed: Vec<String> = ids.into_iter().filter(|id| fed.contains(id)).collect();
-        if let Some(request) = fed_record(&run, sequence, &fed) {
-            // At least once: a record that fails leaves the turn owed, and
-            // the next attach is told it again.
+        let fed: Vec<String> = ids.iter().filter(|id| fed.contains(id)).cloned().collect();
+        let refused: Vec<String> = ids.into_iter().filter(|id| refusals.contains(id)).collect();
+        // At least once: a record that fails leaves the turn owed, and the
+        // next attach is told it again.
+        for request in [
+            fed_record(&run, sequence, &fed),
+            refused_record(&run, sequence, &refused),
+        ]
+        .into_iter()
+        .flatten()
+        {
             let _ = writes.record(&credential, request).await;
         }
         drop(sender);
@@ -324,6 +336,26 @@ async fn owed_turn(
 /// The `Record` of `ids` of `run`'s turn `sequence` fed; none when no
 /// message was.
 fn fed_record(run: &str, sequence: u64, ids: &[String]) -> Option<RecordRequest> {
+    record_of(run, ids, |root| {
+        runs_application::turn_fed_book(root, sequence, ids)
+    })
+}
+
+/// The `Record` of `ids` of `run`'s turn `sequence` the engine refused, which
+/// the feed then owes again; none when it refused none.
+fn refused_record(run: &str, sequence: u64, ids: &[String]) -> Option<RecordRequest> {
+    record_of(run, ids, |root| {
+        runs_application::feed_refused_book(root, sequence, ids)
+    })
+}
+
+/// The run-stream `Record` of the fact `book_of` builds for `run`; none when
+/// `ids` is empty.
+fn record_of(
+    run: &str,
+    ids: &[String],
+    book_of: impl FnOnce(&Uuid) -> CommandBook,
+) -> Option<RecordRequest> {
     if ids.is_empty() {
         return None;
     }
@@ -331,7 +363,7 @@ fn fed_record(run: &str, sequence: u64, ids: &[String]) -> Option<RecordRequest>
     let root = Uuid {
         value: root.as_bytes().to_vec().into(),
     };
-    let book = runs_application::turn_fed_book(&root, sequence, ids);
+    let book = book_of(&root);
     let Some(command_page::Body::Fact(fact)) = book.page?.body else {
         return None;
     };

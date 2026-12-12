@@ -100,6 +100,15 @@ pub fn turn_fed_key(run: &str, turn: u64, message_ids: &[String]) -> String {
     format!("fed:{run}:{turn}:{first}:{}", message_ids.len())
 }
 
+/// The external id of the fact that the engine of `run` (its root as text)
+/// refused `message_ids` of the turn `turn` the feed gave it: `refused:<run>:
+/// <turn>:<first message id>:<count>`. A resend of the same range is a
+/// DUPLICATE.
+pub fn feed_refused_key(run: &str, turn: u64, message_ids: &[String]) -> String {
+    let first = message_ids.first().map_or("", String::as_str);
+    format!("refused:{run}:{turn}:{first}:{}", message_ids.len())
+}
+
 /// The external id of the fact that `run` (its root as text) holds `loadout`
 /// at `epoch`: `loadout:<run>:<epoch>:<H(files)>`, H the UUIDv5 of the sorted
 /// `<tree>:<path>@<content id>` text. A resend of one recording is a

@@ -406,3 +406,71 @@ fn the_turn_in_flight_is_the_oldest_open_one() {
     assert_eq!(none.in_flight(&root()), None);
     assert_eq!(Feed::new().in_flight(&root()), None);
 }
+
+fn refused(turn: u64, ids: &[&str]) -> RunEvent {
+    RunEvent::FeedRefused(runs::FeedRefused {
+        turn,
+        message_ids: ids.iter().map(ToString::to_string).collect(),
+    })
+}
+
+/// A turn whose messages the engine all refused is owed again at the refusal's
+/// sequence, with the refused messages and the turn's delivery and addressee.
+#[test]
+fn test_a_refused_turn_is_owed_again_at_the_refusals_sequence() {
+    let feed = fold(vec![
+        enqueued(None),
+        queued(&["a", "b"]),
+        refused(1, &["a", "b"]),
+    ]);
+    let owed = feed.owed(&root(), 0);
+    assert_eq!(sequences(&owed), vec![2]);
+    assert_eq!(
+        turn_ids(&owed),
+        vec![vec!["a".to_string(), "b".to_string()]]
+    );
+}
+
+/// A partly refused turn owes only the refused messages again, whichever of
+/// the fed and the refused records came first.
+#[test]
+fn test_a_partly_refused_turn_owes_only_the_refused_messages_again() {
+    for events in [
+        vec![
+            enqueued(None),
+            queued(&["a", "b"]),
+            fed(1, &["a"]),
+            refused(1, &["b"]),
+        ],
+        vec![
+            enqueued(None),
+            queued(&["a", "b"]),
+            refused(1, &["b"]),
+            fed(1, &["a"]),
+        ],
+    ] {
+        let feed = fold(events);
+        let owed = feed.owed(&root(), 0);
+        assert_eq!(turn_ids(&owed), vec![vec!["b".to_string()]], "{owed:?}");
+        assert_eq!(owed.len(), 1);
+    }
+}
+
+/// A refused steer is owed again as a steer of the same turn, and a refusal of
+/// what is no longer known owes nothing.
+#[test]
+fn test_a_refused_steer_is_owed_again_as_a_steer_and_an_unknown_refusal_owes_nothing() {
+    let feed = fold(vec![
+        enqueued(None),
+        queued(&["a"]),
+        joined(1, &["s"]),
+        refused(2, &["s"]),
+    ]);
+    let owed = feed.owed(&root(), 0);
+    assert!(matches!(
+        owed.last().map(|o| &o.item),
+        Some(Owing::Join(join)) if join.turn == 1 && join.message_ids == ["s"]
+    ));
+    let unknown = fold(vec![enqueued(None), refused(9, &["z"])]);
+    assert!(unknown.owed(&root(), 0).is_empty());
+}

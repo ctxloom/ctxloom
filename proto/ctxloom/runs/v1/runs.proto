@@ -673,6 +673,21 @@ message RecordTurnFed {
   repeated string message_ids = 2;
 }
 
+// The runner's engine refused `message_ids` of turn `turn` (the sequence of the
+// queueing page they came from), fed down the run's Turn stream: the run feed
+// owes them again, as a turn of their own. Recorded after the refusal
+// (at-least-once), on an enqueued run; keyed
+// `refused:<run>:<turn>:<first message id>:<count>`.
+message RecordFeedRefused {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.runs.v1.RunState"
+    emits: ["ctxloom.runs.v1.FeedRefused"]
+  };
+
+  uint64 turn = 1;
+  repeated string message_ids = 2;
+}
+
 // The loadout the run's context was assembled from, path → content id with
 // its trees (`ctxloom.type.v1.Loadout`), recorded on the run once its context
 // is assembled and AGAIN whenever the run's context is replaced (a clear, a
@@ -1176,6 +1191,15 @@ message TurnStartedRecorded {
 // The messages of a turn (or of the steers joined to it) were fed to the
 // child's LLM. Folded by no aggregate: the pending-messages buffer drops them.
 message TurnFed {
+  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+
+  uint64 turn = 1;
+  repeated string message_ids = 2;
+}
+
+// The engine refused messages of a turn the feed gave it: they are owed again.
+// Folded by no aggregate: the run feed re-owes them.
+message FeedRefused {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
 
   uint64 turn = 1;

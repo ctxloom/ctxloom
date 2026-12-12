@@ -191,6 +191,26 @@ pub fn turn_fed_book(run: &Uuid, turn: u64, message_ids: &[String]) -> CommandBo
     )
 }
 
+/// The book of the daemon's fact that the engine of `run` refused
+/// `message_ids` of the turn `turn` the feed gave it
+/// (`runs::feed_refused_key`).
+pub fn feed_refused_book(run: &Uuid, turn: u64, message_ids: &[String]) -> CommandBook {
+    let cover = Cover {
+        domain: runs::RUN_DOMAIN.to_string(),
+        root: Some(run.clone()),
+        edition: None,
+    };
+    let fact = runs::RecordFeedRefused {
+        turn,
+        message_ids: message_ids.to_vec(),
+    };
+    book_of(
+        cover,
+        any_of(&fact),
+        runs::feed_refused_key(&text(run), turn, message_ids),
+    )
+}
+
 /// The book of a fact on `cover`.
 fn book_of(cover: Cover, payload: Any, external_id: String) -> CommandBook {
     CommandBook {
@@ -405,6 +425,7 @@ pub fn runner_fact_urls() -> Vec<String> {
         url::<runs::RecordLaunchFailed>(),
         url::<sessions::BindEngineSession>(),
         url::<runs::RecordTurnFed>(),
+        url::<runs::RecordFeedRefused>(),
         url::<runs::RecordConversationCleared>(),
     ]
 }

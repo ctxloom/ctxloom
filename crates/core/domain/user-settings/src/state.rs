@@ -1,6 +1,6 @@
 //! The user's settings, folded from their events.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{SettingsKind, SettingsObserved};
 
@@ -23,6 +23,8 @@ pub struct ObservedFile {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UserSettings {
     pub files: BTreeMap<SettingsKind, ObservedFile>,
+    /// The predefined home write entries the user disabled, by name.
+    pub home_writes_disabled: BTreeSet<String>,
 }
 
 impl UserSettings {
@@ -38,6 +40,21 @@ impl UserSettings {
                 content: event.content,
             },
         );
+    }
+
+    /// Fold the user's narrowing of one home write entry.
+    pub fn narrow(&mut self, entry: &str, disabled: bool) {
+        if disabled {
+            self.home_writes_disabled.insert(entry.to_string());
+        } else {
+            self.home_writes_disabled.remove(entry);
+        }
+    }
+
+    /// Whether narrowing `entry` to `disabled` says something the stream does
+    /// not hold.
+    pub fn narrows(&self, entry: &str, disabled: bool) -> bool {
+        self.home_writes_disabled.contains(entry) != disabled
     }
 
     /// Whether observing `kind` as (`present`, `content_id`) says something

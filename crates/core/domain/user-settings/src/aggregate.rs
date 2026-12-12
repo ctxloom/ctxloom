@@ -6,7 +6,10 @@ use angzarr_embedded::markup::{
 };
 use angzarr_embedded_macros::{aggregate, applies, handles_fact};
 
-use crate::{RecordSettingsObserved, SettingsEvent, SettingsObserved, UserSettings};
+use crate::{
+    HomeWriteNarrowed, RecordHomeWriteNarrowed, RecordSettingsObserved, SettingsEvent,
+    SettingsObserved, UserSettings,
+};
 
 #[derive(Clone, Debug, Default)]
 pub struct SettingsAggregate {
@@ -52,6 +55,7 @@ pub(crate) fn anchor_of(settings: &UserSettings) -> crate::generated::UserSettin
                 content: file.content.clone(),
             })
             .collect(),
+        home_writes_disabled: settings.home_writes_disabled.iter().cloned().collect(),
     }
 }
 
@@ -74,6 +78,7 @@ pub(crate) fn settings_of(anchor: crate::generated::UserSettingsState) -> UserSe
                 )
             })
             .collect(),
+        home_writes_disabled: anchor.home_writes_disabled.into_iter().collect(),
     }
 }
 
@@ -97,6 +102,31 @@ impl SettingsAggregate {
                 sealed: fact.sealed,
             });
         Ok(FactEmit::of(event.map(|event| pack_message(&event))))
+    }
+
+    /// The user narrows or restores a predefined home write entry: recorded
+    /// only when it changes what the stream holds.
+    #[handles_fact(RecordHomeWriteNarrowed)]
+    fn narrowed(
+        &self,
+        fact: RecordHomeWriteNarrowed,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        let event =
+            self.settings
+                .narrows(&fact.entry, fact.disabled)
+                .then_some(HomeWriteNarrowed {
+                    entry: fact.entry,
+                    disabled: fact.disabled,
+                });
+        Ok(FactEmit::of(event.map(|event| pack_message(&event))))
+    }
+
+    #[applies(HomeWriteNarrowed)]
+    fn home_write_narrowed(&mut self, event: HomeWriteNarrowed, page: &PageContext) {
+        let _ = page;
+        self.settings.narrow(&event.entry, event.disabled);
     }
 
     #[applies(SettingsObserved)]

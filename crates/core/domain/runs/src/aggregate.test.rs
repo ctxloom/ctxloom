@@ -1785,6 +1785,21 @@ fn full_asks() -> Vec<crate::RunAsk> {
     ]
 }
 
+/// A footprint that reads the home library.
+fn read_footprint() -> crate::Footprint {
+    crate::Footprint {
+        trees: vec![crate::TreeGrant {
+            tree: "users/me/library".to_string(),
+            paths: vec!["content/".to_string()],
+            access: crate::GrantAccess::Read,
+            ops: Vec::new(),
+            etag_required: false,
+            max_changes: 0,
+            origin: "default".to_string(),
+        }],
+    }
+}
+
 /// A run with every field of its state set to something its default is not.
 fn full_run() -> RunState {
     let requester = || crate::Requester {
@@ -1848,17 +1863,7 @@ fn full_run() -> RunState {
         grant: Some(Grant {
             mcp_servers: vec!["ctxloom".to_string()],
             permissions: "{}".to_string(),
-            footprint: Some(crate::Footprint {
-                trees: vec![crate::TreeGrant {
-                    tree: "users/me/library".to_string(),
-                    paths: vec!["content/".to_string()],
-                    access: crate::GrantAccess::Read,
-                    ops: Vec::new(),
-                    etag_required: false,
-                    max_changes: 0,
-                    origin: "default".to_string(),
-                }],
-            }),
+            footprint: Some(read_footprint()),
         }),
         lease: Some(crate::Lease {
             holder: "daemon:5".to_string(),

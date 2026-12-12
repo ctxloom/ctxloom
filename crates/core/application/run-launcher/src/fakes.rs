@@ -86,7 +86,10 @@ impl TestEdge {
             .unwrap();
         // A library tree (step 10a U0), which the daemon's checkouts fold.
         registry
-            .aggregate::<library_tree::LibraryAggregate>(library_tree::LibraryAggregate::default)
+            .aggregate_upcast::<library_tree::LibraryAggregate>(
+                library_tree::LibraryAggregate::default,
+                library_tree::library_upcaster(),
+            )
             .unwrap();
         // Who views a library tree: opened and closed by policies on the
         // runs' events, announced to by policies on the library's.

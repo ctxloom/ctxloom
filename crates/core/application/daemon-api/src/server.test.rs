@@ -2222,7 +2222,7 @@ pub(crate) struct Gits {
     pub(crate) forgot: Arc<std::sync::atomic::AtomicU32>,
 }
 
-impl library_api::Observers for Gits {
+impl library_station::Observers for Gits {
     fn scanner(&self) -> Arc<dyn ctxloom_ports::LibraryScanner> {
         Arc::new(NoFiles {
             scans: Arc::clone(&self.scans),
@@ -2265,7 +2265,7 @@ impl ctxloom_ports::LibraryScanner for NoFiles {
 
 pub(crate) struct OneHarp;
 
-impl library_api::CheckoutHarps for OneHarp {
+impl library_station::CheckoutHarps for OneHarp {
     fn harp(&self, _: &str) -> Result<String, ctxloom_ports::Failure> {
         Ok("brisk-copper-moth".to_string())
     }
@@ -2279,12 +2279,11 @@ pub(crate) fn observing(world: &World, gits: &Arc<Gits>) -> crate::Observing {
     crate::Observing {
         checkouts: world.checkouts.clone(),
         harps: Arc::new(OneHarp),
-        observers: Arc::clone(gits) as Arc<dyn library_api::Observers>,
+        observers: Arc::clone(gits) as Arc<dyn library_station::Observers>,
         operations: Arc::new(NoOperations),
         versioning: None,
         clock: Arc::new(|| 0),
         caches: Arc::new(NoCaches),
-        sealing: None,
     }
 }
 

@@ -166,7 +166,11 @@ pub fn catalog_sources() -> Vec<presentation::Source> {
     sources.extend(isolation_application::CATALOGS);
     sources.push(container_application::EN_US);
     sources.push(worktree_git::EN_US);
-    sources.extend([library_tree::EN_US, library_api::EN_US]);
+    sources.extend([
+        library_tree::EN_US,
+        library_api::EN_US,
+        library_station::EN_US,
+    ]);
     sources.push(tasks_ports::EN_US);
     sources.extend([scheduler::EN_US, scheduler_loop::EN_US]);
     sources.extend([

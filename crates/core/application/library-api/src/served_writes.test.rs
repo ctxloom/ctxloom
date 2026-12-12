@@ -654,7 +654,7 @@ fn test_a_bundle_edit_of_the_manifest_alone_is_one_step_and_beside_an_item_is_re
             .result
             .unwrap();
         let _ = &library;
-        crate::writes::shape(recorder.take())
+        library_station::writes::shape(recorder.take())
     };
     let manifest = bundle_edit(&["description", "version", "tags"], |r| {
         r.bundle.as_mut().unwrap().description = "updated-desc".to_string();

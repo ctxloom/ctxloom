@@ -1,0 +1,37 @@
+//! The shared layer of a library station: the process on the machine whose
+//! files a library write touches does its file I/O through this crate and
+//! records what it did. A station is the daemon today, called in process;
+//! the CLI and the runner are the same layer in their own processes.
+//!
+//! The write pipeline has two halves:
+//! - the INTENT half: a plan shaped into the one step it is ([`writes`]),
+//!   its command, and the step recorded done;
+//! - the FILE-STEP AND OBSERVE half: the plan on the files, the step made by
+//!   its atomic operation, and the tree read back ([`Observations`]).
+//!
+//! This crate depends on neither the runner (`runner-core`) nor the site
+//! station's janitor duties (`just lint-arch`).
+
+mod error;
+mod notice;
+mod observe;
+mod pipeline;
+mod recording;
+pub mod writes;
+
+pub use error::StationError;
+#[cfg(any(test, feature = "test-support"))]
+pub use notice::diagnostic_samples;
+pub use notice::{StationNotice, EN_US};
+pub use observe::{
+    listed_as_held, CheckoutHarps, Clock, Observations, Observed, Observers, ReadError, Site, Trees,
+};
+pub use pipeline::{
+    landing_of, not_made, planned_on, request_bytes, step_path, trashed_notice, Landing, Made,
+    Pipeline,
+};
+pub use recording::Recording;
+
+#[cfg(test)]
+#[path = "fakes.test.rs"]
+mod fakes;

@@ -22,7 +22,7 @@
   - Feature scenarios run as `just test-pkg --filter='<nextest filterset>' ctxloom`. `_tests` takes `--filter=` as its first argument (`gates/gates.just` `_tests`).
   - The developer confirms the test name that runs a given `.feature` file. The gherkin runner walks `features/` (`gherkin_common::feature_files`), and I did not trace how it is split into nextest test names.
 
-**Measured.** `just test-pkg trust` was started at 22:45 in this worktree. It was still compiling at commit time, behind another session's `just build --release` and `just lint` on the same target. The seconds are recorded in "Gate timing" at the end, in a follow-up commit.
+**Measured.** `just test-pkg trust` was started at 22:45 in this worktree. It passed in **448 s**. Almost all of that was compiling, behind another session's `just build --release` and `just lint` on the same target. Plan slice time accordingly: a developer's first `just test-pkg` in a fresh tree costs minutes, and its later runs cost seconds.
 
 **Note.** The brief says CLAUDE.md describes the crate layout. There is **no CLAUDE.md** in this worktree or in the main checkout: neither tracked nor on disk. The crate layout here was read from `Cargo.toml`, `arch-rules.toml` and the crate directories.
 
@@ -613,4 +613,4 @@ The plain-build and `purge` checks must stay green. Each removal is its own slic
 
 ## Gate timing
 
-`just test-pkg trust` (a small domain crate) in this worktree: PENDING. Still compiling after 6 minutes; the result follows in its own commit. Contention: two other sessions were running `just build --release` and `just lint` on this worktree's target.
+`just test-pkg trust` (a small domain crate) in this worktree: **448 s, passed** (`ok test-pkg (trust) 447.9s`), started 22:45. Almost all of it was compilation under contention, not test time. Contention: two other sessions were running `just build --release` and `just lint` on this worktree's target.

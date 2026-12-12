@@ -365,7 +365,7 @@ pub struct RemoveArgs {
     /// Apply the plan this invocation printed (default: report only)
     #[arg(short = 'y', long)]
     pub yes: bool,
-    /// Permit destroying a session whose owner may still be running: its lock is held, or it has none
+    /// Permit destroying a session whose owner may still be running: its run is open, or nothing on its record proves it ended
     #[arg(long, requires = "harp")]
     pub even_if_live: bool,
 }

@@ -344,6 +344,21 @@ async fn a_run_of(world: &World, session: &str, root: uuid::Uuid) {
 /// `harp` (its lock free, its engine last active 60 days ago), whose
 /// directory holds `files`.
 async fn finished(harp: &str, files: Vec<FileItem>) -> Fixture {
+    let f = registered().await;
+    add(&f, harp, files).await;
+    f
+}
+
+/// A fixture whose project is registered, holding the session `harp` with its incarnation still
+/// open, so it can launch children: a test ends it once they are launched.
+async fn owner_running(harp: &str, files: Vec<FileItem>) -> Fixture {
+    let f = registered().await;
+    add_open(&f, harp, files).await;
+    f
+}
+
+/// A fixture whose project is registered.
+async fn registered() -> Fixture {
     let f = fixture_folding(vec!["calm-quiet-heron"]);
     f.api
         .resolve_project(v1::ResolveProjectRequest {
@@ -357,12 +372,18 @@ async fn finished(harp: &str, files: Vec<FileItem>) -> Fixture {
         })
         .await
         .unwrap();
-    add(&f, harp, files).await;
     f
 }
 
 /// Another finished session of the fixture's project.
 async fn add(f: &Fixture, harp: &str, files: Vec<FileItem>) {
+    add_open(f, harp, files).await;
+    f.end_incarnation(harp).await;
+    f.catch_up().await;
+}
+
+/// A session of the fixture's project, its incarnation open.
+async fn add_open(f: &Fixture, harp: &str, files: Vec<FileItem>) {
     f.mint(harp).await;
     f.catch_up().await;
     let mut held = f.places.held();
@@ -439,11 +460,11 @@ async fn a_delete_destroys_the_session_its_runs_and_its_directory() {
         + head(&f.world, runs::RUN_DOMAIN, run).await;
     let done = f.api.delete_session(delete(NAME, true)).await.unwrap();
     assert_eq!(done.applied, Some(true));
-    // The run was enqueued and never ended: the destroy ends it (its end, and
-    // its incarnation's) through the kernel before it purges, two events more;
+    // The run was enqueued and never ended: the destroy ends it through the
+    // kernel before it purges, one event more (the incarnation ended already);
     // the removal's own record on the session stream is the intent and the
     // three steps done before the purge, four more.
-    assert_eq!(done.events_destroyed, events + 2 + 4);
+    assert_eq!(done.events_destroyed, events + 1 + 4);
     assert_eq!(done.bytes_freed, 7);
     assert!(purged(&f.world, sessions::SESSION_DOMAIN, session).await);
     assert!(purged(&f.world, runs::RUN_DOMAIN, run).await);
@@ -574,7 +595,7 @@ fn removal_refused(result: Result<v1::DeleteSessionResponse, ApiError>) -> v1::R
 async fn a_session_its_lock_cannot_prove_ended_is_refused_with_its_plan() {
     for (state, says) in [
         (State::Live, "owner is alive"),
-        (State::Unknown, "no lock to prove"),
+        (State::Unknown, "nothing on its record proves"),
     ] {
         let f = finished(HARP, transcript_and_notes(HARP)).await;
         f.locks.0.lock().unwrap().insert(HARP.to_string(), state);
@@ -1025,9 +1046,11 @@ const OTHER_KID: &str = "ended-kid-far";
 /// redelivered close step (its keyed command again) records nothing.
 #[tokio::test]
 async fn a_destroy_closes_the_children_of_the_session_first() {
-    let f = finished(HARP, transcript_and_notes(HARP)).await;
+    let f = owner_running(HARP, transcript_and_notes(HARP)).await;
     launched_child(&f, HARP, KID).await;
     launched_child(&f, HARP, OTHER_KID).await;
+    f.end_incarnation(HARP).await;
+    f.catch_up().await;
     assert_eq!(record_of(&f, HARP).children.len(), 2);
     let done = f.api.delete_session(delete(NAME, true)).await.unwrap();
     assert_eq!(done.applied, Some(true));
@@ -1058,8 +1081,11 @@ async fn a_destroy_closes_the_children_of_the_session_first() {
 /// owner stays open.
 #[tokio::test]
 async fn a_destroyed_child_is_forgotten_by_its_owner() {
-    let f = finished(HARP, transcript_and_notes(HARP)).await;
+    let f = owner_running(HARP, transcript_and_notes(HARP)).await;
     launched_child(&f, HARP, KID).await;
+    f.end_incarnation(HARP).await;
+    f.end_incarnation(KID).await;
+    f.catch_up().await;
     assert_eq!(record_of(&f, HARP).children.len(), 1);
     let done = f
         .api
@@ -1076,8 +1102,10 @@ async fn a_destroyed_child_is_forgotten_by_its_owner() {
 /// A destroy that is only planned sends nothing to the children.
 #[tokio::test]
 async fn a_destroy_planned_and_not_applied_closes_no_child() {
-    let f = finished(HARP, transcript_and_notes(HARP)).await;
+    let f = owner_running(HARP, transcript_and_notes(HARP)).await;
     launched_child(&f, HARP, KID).await;
+    f.end_incarnation(HARP).await;
+    f.catch_up().await;
     f.api.delete_session(delete(NAME, false)).await.unwrap();
     f.catch_up().await;
     assert!(!record_of(&f, KID).closed);

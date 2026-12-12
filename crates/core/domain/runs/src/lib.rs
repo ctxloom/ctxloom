@@ -33,6 +33,7 @@ mod approval_types {
 mod aggregate;
 mod answers;
 mod asks;
+mod grants;
 mod lease;
 #[cfg(test)]
 #[path = "loadout.test.rs"]
@@ -56,6 +57,7 @@ pub use asks::{
     ASK_EXPIRY_ALARM_PREFIX,
 };
 pub use generated::*;
+pub use grants::{normalised, GRANT_ASK_SECONDS, GRANT_TOOL};
 pub use lease::{lease_expires, DeliverToRuns, Lease, DAEMON_HOLDERS, LEASE_EXPIRED, LOST_TURN};
 pub use options::{
     bounded, claude_options, kind_word, Bounded, ALLOW_ALWAYS, ALLOW_ONCE, ALLOW_SESSION, DENY,

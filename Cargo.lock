@@ -5345,6 +5345,8 @@ dependencies = [
  "angzarr-embedded-macros",
  "coded-diagnostic",
  "hex",
+ "isolation-axes",
+ "library-tree",
  "mutants",
  "prost",
  "runs-proto",

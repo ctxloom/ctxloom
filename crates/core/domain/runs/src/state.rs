@@ -246,6 +246,7 @@ fn fold(
         RunEvent::LeaseReleased(_) => state.lease = None,
         RunEvent::HolderNotified(told) => state.told = Some(told.text.clone()),
         RunEvent::RunNoticed(_) => state.noticed = true,
+        RunEvent::GrantExtended(extended) => crate::grants::fold_extended(state, extended),
         RunEvent::RunAsked(_)
         | RunEvent::RunAskAnswered(_)
         | RunEvent::RunAskExpired(_)

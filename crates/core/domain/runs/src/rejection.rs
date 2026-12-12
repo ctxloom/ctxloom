@@ -166,6 +166,11 @@ pub enum RunRejection {
     /// A message given with the answer to an ask whose engine's answer carries
     /// none (ACP, Q6).
     AskMessageNotRelayed { request_id: String, engine: String },
+    /// A grant asked for by a container runner on the home tree: its mounts
+    /// were fixed at its launch, so only a new run can hold the write.
+    NeedsRelaunch { tree: String },
+    /// A grant ask that names nothing a gate could judge.
+    GrantMalformed { why: String },
     /// A launch refused for more than one reason, or for one beside the plan's
     /// fatal findings (rulings 73, 73b, 73c): each refusal, in check order;
     /// `fatal_findings`, how many fatal findings the plan had too (the library says
@@ -225,6 +230,8 @@ impl Diagnostic for RunRejection {
             RunRejection::AskSettled { .. } => code!("ask-settled"),
             RunRejection::AskOptionNotOffered { .. } => code!("ask-option-not-offered"),
             RunRejection::AskMessageNotRelayed { .. } => code!("ask-message-not-relayed"),
+            RunRejection::NeedsRelaunch { .. } => code!("needs-relaunch"),
+            RunRejection::GrantMalformed { .. } => code!("grant-malformed"),
             RunRejection::LaunchRefused { .. } => code!("launch-refused"),
         }
     }
@@ -264,6 +271,8 @@ impl Diagnostic for RunRejection {
                 ("request_id", request_id.as_str().into()),
                 ("engine", engine.as_str().into()),
             ],
+            RunRejection::NeedsRelaunch { tree } => vec![("tree", tree.as_str().into())],
+            RunRejection::GrantMalformed { why } => vec![("why", why.as_str().into())],
             RunRejection::LaunchRefused {
                 refusals,
                 fatal_findings,
@@ -325,6 +334,12 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
             request_id: "toolu_01".to_string(),
             option: "deny-always".to_string(),
             offered: "allow-once, deny".to_string(),
+        }),
+        Box::new(RunRejection::NeedsRelaunch {
+            tree: "users/me/library".to_string(),
+        }),
+        Box::new(RunRejection::GrantMalformed {
+            why: "no path".to_string(),
         }),
         Box::new(RunRejection::AskMessageNotRelayed {
             request_id: "toolu_01".to_string(),

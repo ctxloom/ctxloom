@@ -180,6 +180,7 @@ fn grant() -> Grant {
     Grant {
         mcp_servers: vec!["ctxloom".to_string(), "fix-tools".to_string()],
         permissions: r#"{"defaultMode":"acceptEdits"}"#.to_string(),
+        footprint: None,
     }
 }
 
@@ -1730,6 +1731,18 @@ fn full_asks() -> Vec<crate::RunAsk> {
                 seconds: 402,
                 nanos: 5,
             }),
+            grant: Some(crate::GrantRequest {
+                want: crate::TreeGrant {
+                    tree: "users/me/library".to_string(),
+                    paths: vec!["content/a.md".to_string()],
+                    access: crate::GrantAccess::Write,
+                    ops: vec![crate::GrantOp::ReplaceFile],
+                    etag_required: true,
+                    max_changes: 1,
+                    origin: String::new(),
+                },
+                reason: "notes".to_string(),
+            }),
         },
         crate::RunAsk {
             request_id: "toolu_2".to_string(),
@@ -1740,6 +1753,7 @@ fn full_asks() -> Vec<crate::RunAsk> {
             status: crate::AskStatus::Withdrawn,
             alarm_id: String::new(),
             expires: None,
+            grant: None,
         },
     ]
 }
@@ -1807,6 +1821,18 @@ fn full_run() -> RunState {
         grant: Some(Grant {
             mcp_servers: vec!["ctxloom".to_string()],
             permissions: "{}".to_string(),
+            footprint: Some(crate::Footprint {
+                trees: vec![crate::TreeGrant {
+                    tree: "users/me/library".to_string(),
+                    paths: vec!["content/".to_string()],
+                    access: crate::GrantAccess::Read,
+                    ops: Vec::new(),
+                    etag_required: false,
+                    max_changes: 0,
+                    origin: "default".to_string(),
+                }],
+                ..crate::Footprint::default()
+            }),
         }),
         lease: Some(crate::Lease {
             holder: "daemon:5".to_string(),

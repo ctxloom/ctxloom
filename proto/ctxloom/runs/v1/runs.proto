@@ -92,6 +92,8 @@ message RunAskState {
   string alarm_id = 8;
   // When it runs out: recorded plus its time; absent with no time.
   optional google.protobuf.Timestamp expires = 9;
+  // The grant the ask is for, when it is a `RequestGrant`'s.
+  optional GrantRequest grant = 10;
 }
 
 // A turn queued and not yet ended, as `RunState` holds it.
@@ -488,6 +490,68 @@ message Grant {
   // The engine's permissions document, JSON text as the plan wrote it; empty
   // for none.
   string permissions = 2;
+  // What the run's runner may do to the library trees (D-scope): stamped by
+  // the daemon at the enqueue from what its enqueuer evidenced, never
+  // supplied by a runner. Unset on a run enqueued before it existed: such a
+  // run may write no library tree. Additive.
+  optional Footprint footprint = 3;
+}
+
+// The library trees a run's runner may touch, and the one path it may place
+// its checkout at (D-scope, design 5): granted at the enqueue, extended only
+// by an answered `RequestGrant` ask (`GrantExtended`).
+message Footprint {
+  repeated TreeGrant trees = 1;
+  // The one path the runner may place its checkout at; empty names none.
+  string checkout = 2;
+  // The project the run is enqueued for (its harp) and the content id of
+  // the `.ctxloom/project` marker the enqueuing station read.
+  string project = 3;
+  string project_marker = 4;
+}
+
+// What a run may do on one library tree.
+message TreeGrant {
+  // The tree's name, as its stream is named (`users/me/library`,
+  // `projects/{p}/checkouts/{c}/library`).
+  string tree = 1;
+  // The path set, relative to the tree's `.ctxloom`: an entry ending in `/`
+  // is a directory (anything below it), any other is that one file. A
+  // write grant with no path names none.
+  repeated string paths = 2;
+  GrantAccess access = 3;
+  // The library commands a WRITE may use; a read has none.
+  repeated GrantOp ops = 4;
+  // A replace must carry the content id it was planned on (`base_oid`).
+  bool etag_required = 5;
+  // At most this many changes in the run; 0 is no bound.
+  uint32 max_changes = 6;
+  // Where the entry came from: `default`, `predefined:<name>` or
+  // `ask:<request id>`.
+  string origin = 7;
+}
+
+enum GrantAccess {
+  GRANT_ACCESS_UNSPECIFIED = 0;
+  GRANT_ACCESS_READ = 1;
+  GRANT_ACCESS_WRITE = 2;
+}
+
+// The library's commands a write grant may name.
+enum GrantOp {
+  GRANT_OP_UNSPECIFIED = 0;
+  GRANT_OP_REPLACE_FILE = 1;
+  GRANT_OP_CREATE_DIRECTORY = 2;
+  GRANT_OP_TRASH_PATH = 3;
+  GRANT_OP_MOVE_PATH = 4;
+}
+
+// What a run asks to be allowed beyond its footprint: the grant it wants and
+// why. Held by the run as an ask (`RunAsked.grant`); answered allow, it
+// records `GrantExtended`.
+message GrantRequest {
+  TreeGrant want = 1;
+  string reason = 2;
 }
 
 // A child's credential, as the run application found it (ruling 53 and owner
@@ -587,6 +651,28 @@ message AnswerRunAsk {
   // Said to the engine with a claude deny; empty means the default deny text.
   // Refused on an ACP ask, which cannot carry one.
   string message = 3;
+}
+
+// Ask for more than the run's footprint (D-scope, design 5): a tree, paths
+// and an access it was not granted, with the reason. Held as an ask the user
+// answers with `AnswerRunAsk`; answered allow, it extends the footprint
+// (`GrantExtended`). Keyed by `request_id`: a resend is the same ask. Refused
+// after the run's end, for a grant that names nothing or no operation, and,
+// for a home-tree write a container runner holds no mount for, `needs-relaunch`
+// (D-container-grant).
+message RequestGrant {
+  option (io.angzarr.v1.command) = {
+    component: "ctxloom.runs.v1.RunState"
+    emits: ["ctxloom.runs.v1.RunAsked"]
+    refuses: "ctxloom.runs.v1.RunIsEnded"
+    refuses: "ctxloom.runs.v1.NeedsRelaunch"
+    refuses: "ctxloom.runs.v1.GrantMalformed"
+  };
+
+  string request_id = 1;
+  GrantRequest grant = 2;
+  // The asking engine's name, for the ask's listing.
+  string engine = 3;
 }
 
 // endregion commands
@@ -1386,6 +1472,17 @@ message RunAsked {
   string child_name = 12;
   string root_name = 13;
   ctxloom.type.v1.SessionRef child = 14;
+  // Set when the ask is a `RequestGrant`'s. Additive.
+  optional GrantRequest grant = 15;
+}
+
+// The run's footprint gained `grant`, because its ask `request_id` was
+// answered allow.
+message GrantExtended {
+  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+
+  string request_id = 1;
+  TreeGrant grant = 2;
 }
 
 message RunAskAnswered {
@@ -1570,6 +1667,22 @@ message AskMessageNotRelayed {
 
   string request_id = 1;
   string engine = 2;
+}
+
+// A home-tree write asked for by a runner in a container: its mounts were
+// fixed at its launch, so the grant needs a new run (D-container-grant).
+message NeedsRelaunch {
+  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+
+  string tree = 1;
+}
+
+// A `RequestGrant` that asks for nothing a gate could judge: no tree, no
+// path, an access that is none, or a write with no operation.
+message GrantMalformed {
+  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
+
+  string why = 1;
 }
 
 // endregion refusals

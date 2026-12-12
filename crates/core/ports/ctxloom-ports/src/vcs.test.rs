@@ -67,9 +67,8 @@ fn test_the_default_record_is_a_commit_of_the_steps_change() {
             left: Vec::new(),
         }),
     };
-    assert_eq!(
-        vcs.record("/tree", &step).unwrap(),
-        Some(Revision::new("rev-1"))
-    );
+    let recorded = vcs.record("/tree", &step).unwrap();
+    assert_eq!(recorded.revision, Some(Revision::new("rev-1")));
+    assert!(matches!(recorded.destination, Ok(None)));
     assert_eq!(*vcs.0.lock().unwrap(), vec![change("req-1")]);
 }

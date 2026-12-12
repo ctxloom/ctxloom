@@ -244,32 +244,66 @@ pub(crate) fn ended(
         closed_by: held.closed.then(|| held.closed_by.clone()).flatten(),
     };
     let mut events = vec![pack_message(&ended)];
+    // What the ended run never handed its engine is owed a run again: the run
+    // reports only messages never recorded fed, so the next incarnation (fresh,
+    // or a re-host later) is handed each as a new delivery, never a replay.
+    let unfinished = pending_again(held, &end.unfinished_messages, &end.unfinished);
     if starts_fresh {
         events.push(pack_message(&IncarnationOwed {
             incarnation: end.incarnation + 1,
             reason: FRESH.to_string(),
             runtime: held.runtime.clone(),
         }));
-        // The fresh incarnation has no conversation, so what the lost one
-        // never answered is owed again. A bound child's resume holds it.
-        let unfinished = pending_again(held, &end.unfinished);
-        if !unfinished.is_empty() {
-            events.push(pack_message(&MessagesRequeued {
-                incarnation: end.incarnation,
-                message_ids: unfinished,
+    }
+    if !unfinished.is_empty() {
+        events.push(pack_message(&MessagesRequeued {
+            incarnation: end.incarnation,
+            message_ids: unfinished.iter().map(|m| m.message_id.clone()).collect(),
+            messages: unfinished.clone(),
+        }));
+    }
+    if starts_fresh {
+        // The fresh incarnation takes what the session held, and these.
+        let mut messages = held.unhanded.clone();
+        messages.extend(unfinished.iter().cloned());
+        if !messages.is_empty() {
+            events.push(pack_message(&crate::PendingHanded {
+                run: end.incarnation + 1,
+                engine: held.engine.clone(),
+                messages,
             }));
         }
     }
     Ok(FactEmit::of(events))
 }
 
-/// The ids of `unfinished` not already pending, in order and without repeats.
-fn pending_again(held: &SessionState, unfinished: &[String]) -> Vec<String> {
-    let mut owed: Vec<String> = Vec::new();
-    for id in unfinished {
-        if !held.pending_messages.contains(id) && !owed.contains(id) {
-            owed.push(id.clone());
+/// The messages of `unfinished` not already owed a run, in order and without
+/// repeats, each as it was sent (`messages`); an id `messages` does not name is a
+/// wake from the user.
+fn pending_again(
+    held: &SessionState,
+    messages: &[crate::UnhandedMessage],
+    unfinished: &[String],
+) -> Vec<crate::UnhandedMessage> {
+    let mut owed: Vec<crate::UnhandedMessage> = Vec::new();
+    let named = messages.iter().map(|m| m.message_id.clone());
+    for id in named.chain(unfinished.iter().cloned()) {
+        let taken = held.unhanded.iter().any(|held| held.message_id == id)
+            || owed.iter().any(|owed| owed.message_id == id);
+        if taken {
+            continue;
         }
+        owed.push(
+            messages
+                .iter()
+                .find(|m| m.message_id == id)
+                .cloned()
+                .unwrap_or(crate::UnhandedMessage {
+                    message_id: id,
+                    delivery: crate::Delivery::Wake,
+                    sender: None,
+                }),
+        );
     }
     owed
 }
@@ -292,6 +326,12 @@ pub(crate) fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at:
             for id in &requeued.message_ids {
                 if !state.pending_messages.contains(id) {
                     state.pending_messages.push(id.clone());
+                }
+                // Owed the next incarnation, as it was sent when the event says
+                // so, else as a wake from the user.
+                match requeued.messages.iter().find(|m| m.message_id == *id) {
+                    Some(m) => crate::wake::unhand(state, id, m.delivery, m.sender.as_ref()),
+                    None => crate::wake::unhand(state, id, crate::Delivery::Wake, None),
                 }
             }
         }

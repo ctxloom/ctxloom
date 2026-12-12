@@ -305,6 +305,8 @@ where
                             incarnation,
                             cause: "orphaned".to_string(),
                             unfinished: Vec::new(),
+
+                            unfinished_messages: Vec::new(),
                         },
                     ),
                 )

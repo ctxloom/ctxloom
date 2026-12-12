@@ -107,6 +107,8 @@ fn on_run(n: u8, incarnation: u32, first: u64, turns: &[&[&str]]) -> EventBook {
             resume: true,
             message_ids: ids.iter().map(|id| id.to_string()).collect(),
             delivery: TurnDelivery::Wake,
+
+            requester: None,
         }));
     }
     let pages = (first..)
@@ -462,6 +464,8 @@ fn a_message_joined_to_a_turn_in_flight_is_consumed() {
     let joined = RunEvent::MessagesJoined(runs::MessagesJoined {
         turn: 1,
         message_ids: vec!["m2".to_string()],
+
+        requester: None,
     });
     pending
         .project(&book(
@@ -514,6 +518,8 @@ fn queued(of: &[&str]) -> RunEvent {
         resume: true,
         message_ids: ids(of),
         delivery: TurnDelivery::Wake,
+
+        requester: None,
     })
 }
 
@@ -521,6 +527,8 @@ fn joined(turn: u64, of: &[&str]) -> RunEvent {
     RunEvent::MessagesJoined(runs::MessagesJoined {
         turn,
         message_ids: ids(of),
+
+        requester: None,
     })
 }
 
@@ -532,6 +540,13 @@ fn fed(turn: u64, of: &[&str]) -> RunEvent {
 }
 
 fn ended() -> RunEvent {
+    ended_owing(&[])
+}
+
+/// A run's end, owing `unfinished` again: what the run aggregate reports of the
+/// messages of its turns recorded and never taken, the one decision of what is
+/// pending again.
+fn ended_owing(unfinished: &[&str]) -> RunEvent {
     RunEvent::RunEnded(runs::RunEnded {
         cause: runs::EndCause::RunnerLoss,
         exit_code: None,
@@ -545,8 +560,10 @@ fn ended() -> RunEvent {
         stop_cause: String::new(),
         native_bound: false,
         incarnation: 1,
-        unfinished: Vec::new(),
+        unfinished: ids(unfinished),
         viewed_trees: Vec::new(),
+
+        unfinished_messages: Vec::new(),
     })
 }
 
@@ -680,7 +697,7 @@ fn a_turn_the_engine_started_or_ended_is_no_longer_unfed() {
     }
 }
 
-/// A message recorded fed (the record precedes the feed, rule 6) and not taken by the engine (no turn start or end names it) when its run ends is pending again for the session's next run, as is one never fed; what the engine took stays consumed.
+/// What a run's end owes again (`unfinished`: the messages of its turns the engine never started, those recorded fed included) is pending again for the session's next run; what the engine took stays consumed.
 #[test]
 fn an_ended_run_gives_back_what_was_recorded_fed_and_never_taken() {
     let (m1, m2, m3) = (
@@ -705,7 +722,7 @@ fn an_ended_run_gives_back_what_was_recorded_fed_and_never_taken() {
     );
     assert!(pending.pending(&session(1).1).is_empty());
     pending
-        .project(&on_run_events(1, 1, 7, vec![ended()]))
+        .project(&on_run_events(1, 1, 7, vec![ended_owing(&["m2", "m3"])]))
         .unwrap();
     assert_eq!(pending.pending(&session(1).1), vec![m2, m3]);
     assert!(pending.unfed(&run_text(1, 1)).is_empty());
@@ -752,27 +769,31 @@ fn a_turn_failed_by_the_loss_of_its_host_does_not_count_as_taken() {
         vec![entry(3, &[&m2], false)]
     );
     pending
-        .project(&on_run_events(1, 1, 6, vec![ended()]))
+        .project(&on_run_events(1, 1, 6, vec![ended_owing(&["m1", "m2"])]))
         .unwrap();
     assert_eq!(pending.pending(&session(1).1), vec![m1, m2]);
 }
 
-/// A fed record that follows the run's end (the run ended between feed and record) consumes its messages again, so the next run is not handed them.
+/// A fed record that follows the run's end (the run ended between feed and record) changes
+/// nothing: what the end owed stays pending, since the run's `unfinished` is the one decision.
 #[test]
-fn a_fed_record_after_the_runs_end_consumes_its_messages_again() {
+fn a_fed_record_after_the_runs_end_does_not_undo_what_the_end_owed() {
     let (m1, m2) = (message("m1", Delivery::Wake), message("m2", Delivery::Wake));
-    let mut pending = buffered(&[&m1, &m2], vec![queued(&["m1"]), queued(&["m2"]), ended()]);
+    let mut pending = buffered(
+        &[&m1, &m2],
+        vec![queued(&["m1"]), queued(&["m2"]), ended_owing(&["m1", "m2"])],
+    );
     assert_eq!(pending.pending(&session(1).1), vec![m1.clone(), m2.clone()]);
     pending
         .project(&on_run_events(1, 1, 4, vec![fed(1, &["m1"])]))
         .unwrap();
-    assert_eq!(pending.pending(&session(1).1), vec![m2], "m1 was fed");
+    assert_eq!(pending.pending(&session(1).1), vec![m1, m2]);
     assert!(pending.unfed_runs().is_empty());
 }
 
-/// The entries no fed record has dropped are listed, for live and for ended runs, until a fed record names them, with no message resolved.
+/// The entries no fed record has dropped are listed for a live run until a fed record names them, with no message resolved; an ended run feeds none, so lists none.
 #[test]
-fn the_buffered_entries_of_live_and_ended_runs_are_listed_for_the_migration() {
+fn the_buffered_entries_of_a_live_run_are_listed_for_the_migration() {
     let mut pending = buffered(
         &[],
         vec![queued(&["m1"]), queued(&["m2", "m3"]), fed(1, &["m1"])],
@@ -789,23 +810,12 @@ fn the_buffered_entries_of_live_and_ended_runs_are_listed_for_the_migration() {
         )])
     );
     pending
-        .project(&on_run_events(1, 1, 4, vec![ended()]))
+        .project(&on_run_events(1, 1, 4, vec![ended_owing(&["m2", "m3"])]))
         .unwrap();
-    assert_eq!(
-        pending.buffered_runs(),
-        BTreeMap::from([(
-            live,
-            vec![Buffered {
-                turn: 2,
-                message_ids: ids(&["m2", "m3"])
-            }]
-        )]),
-        "given back by the end, still listed until a fed record"
+    assert!(
+        pending.buffered_runs().is_empty(),
+        "an ended run feeds none"
     );
-    pending
-        .project(&on_run_events(1, 1, 5, vec![fed(2, &["m2", "m3"])]))
-        .unwrap();
-    assert!(pending.buffered_runs().is_empty());
 }
 
 /// An entry whose `MessageSent` is not folded yet is withheld, and so is every entry behind it, to keep the feed's order.
@@ -945,7 +955,7 @@ fn reading_what_is_owed_visits_only_the_sessions_with_something_outstanding() {
     assert_eq!(few_work, many_work);
 }
 
-/// The index of what runs carry follows a run's ids over its life: carried by a turn, given back at an unfed end, carried again by a late fed record, and owed again after the run's tombstone.
+/// The index of what runs carry follows a run's ids over its life: carried by a turn, given back at an unfed end (a late fed record does not carry it again), and owed after the run's tombstone.
 #[test]
 fn what_a_run_carries_follows_its_turns_its_end_and_its_tombstone() {
     let m1 = message("m1", Delivery::Wake);
@@ -960,16 +970,16 @@ fn what_a_run_carries_follows_its_turns_its_end_and_its_tombstone() {
         ))
         .unwrap();
     assert!(pending.owed().is_empty());
-    // Ended unfed: given back, owed again.
+    // Ended with it owed: pending again.
     pending
-        .project(&on_run_events(1, 1, 2, vec![ended()]))
+        .project(&on_run_events(1, 1, 2, vec![ended_owing(&["m1"])]))
         .unwrap();
     assert_eq!(pending.owed(), vec![(session(1).1, vec![m1.clone()])]);
-    // A fed record after the end carries it again.
+    // A fed record after the end changes nothing.
     pending
         .project(&on_run_events(1, 1, 3, vec![fed(1, &["m1"])]))
         .unwrap();
-    assert!(pending.owed().is_empty());
+    assert_eq!(pending.owed(), vec![(session(1).1, vec![m1.clone()])]);
     // A tombstone of the run leaves it owed again.
     let (_, text) = session(1);
     let mut tomb = book(RUN_DOMAIN, run_root(&text, 1), vec![]);

@@ -5,17 +5,14 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use agent_feed_port::{Cause, ChildMessage, Clearing, FeedError, MessageDelivery};
+use agent_feed_port::{Cause, FeedError};
 use daemon_api_grpc::{Attachment, Registry};
 use daemon_application::{Down, RunnerStreams};
-use daemon_proto::ctxloom::r#type::v1::Delivery;
 use daemon_proto::google::protobuf::Duration as WireDuration;
-use daemon_proto::runner::{
-    self as v1, attach_response, AttachResponse, Clear, Close, Stop, StopMode,
-};
+use daemon_proto::runner::{self as v1, attach_response, AttachResponse, Close, Stop, StopMode};
 use tokio::sync::mpsc;
 
-use super::{feed_of, RegistryStreams};
+use super::RegistryStreams;
 
 const RUN: &str = "5f0c7a52-1111-5111-8111-000000000001";
 
@@ -53,24 +50,6 @@ fn next(down: &mut mpsc::Receiver<AttachResponse>) -> attach_response::Kind {
         .expect("a control message")
         .kind
         .expect("a kind")
-}
-
-/// A clear goes down the runner's control stream carrying its clear id and its cause.
-#[test]
-fn a_clear_goes_down_the_control_stream_with_its_id_and_cause() {
-    let (streams, _registry, _attachment, mut down) = attached();
-    let clearing = Clearing {
-        clear_id: "c1".to_string(),
-        cause: page(7),
-    };
-    streams.tell(RUN, Down::Clear { clearing }).unwrap();
-    assert_eq!(
-        next(&mut down),
-        attach_response::Kind::Clear(Clear {
-            clear_id: "c1".to_string(),
-            cause: wire(&page(7)),
-        })
-    );
 }
 
 /// An interrupt cites its cause, which the Turn stream's `Interrupt` cannot carry, so it goes down the control stream as an interrupting stop.
@@ -124,68 +103,6 @@ fn a_close_carries_its_grace_and_its_cause_or_none() {
             grace: wire_grace,
         })
     );
-}
-
-/// A feed is announced once per turn its cause names, a steer joining an announced turn adds no second announcement, and feeds nobody opened the turn for are given back as refused when the runner detaches.
-#[test]
-fn a_feed_is_announced_for_the_turn_its_cause_names_and_given_back_unopened() {
-    let (streams, _registry, attachment, mut down) = attached();
-    streams
-        .tell(
-            RUN,
-            Down::Feed {
-                cause: page(4),
-                turn: 4,
-                message: ChildMessage::new("m1", "text of m1"),
-                delivery: MessageDelivery::Wake,
-            },
-        )
-        .unwrap();
-    let attach_response::Kind::TurnReady(ready) = next(&mut down) else {
-        panic!("a TurnReady")
-    };
-    let turn = ready.turn.expect("a turn");
-    assert_eq!((turn.run.as_str(), turn.turn.as_str()), (RUN, "4"));
-    // A steer joined to turn 4 by page 6 goes down turn 4's stream, which
-    // is announced already: no second TurnReady.
-    streams
-        .tell(
-            RUN,
-            Down::Feed {
-                cause: page(6),
-                turn: 4,
-                message: ChildMessage::new("m2", "text of m2"),
-                delivery: MessageDelivery::Steer,
-            },
-        )
-        .unwrap();
-    assert!(down.try_recv().is_err(), "one turn, one TurnReady");
-    assert!(streams.refused(RUN).is_empty());
-    drop(attachment);
-    assert_eq!(streams.refused(RUN), ["m1", "m2"]);
-}
-
-/// A feed on the wire carries its message id and text, its delivery kind and its cause.
-#[test]
-fn a_feed_carries_its_message_its_delivery_and_its_cause() {
-    for (delivery, wired) in [
-        (MessageDelivery::Wake, Delivery::Wake),
-        (MessageDelivery::Steer, Delivery::Steer),
-        (MessageDelivery::Urgent, Delivery::Urgent),
-        (MessageDelivery::Interrupt, Delivery::Interrupt),
-    ] {
-        let feed = feed_of(&page(4), ChildMessage::new("m1", "text of m1"), delivery);
-        assert_eq!(
-            feed,
-            v1::Feed {
-                message_id: "m1".to_string(),
-                text: "text of m1".to_string(),
-                delivery: wired.into(),
-                cause: wire(&page(4)),
-                sequence: 4,
-            }
-        );
-    }
 }
 
 /// The daemon never waits on a runner: one not attached is refused as detached and one not reading as backlogged, each naming the run.

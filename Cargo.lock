@@ -7843,15 +7843,18 @@ dependencies = [
  "coded-diagnostic",
  "ctxloom-ports",
  "duration-text",
+ "file-lock",
  "file-system",
  "fixture-program",
  "git-cli",
+ "hex",
  "isolation-ports",
  "mutants",
  "os",
  "process-env",
  "run-within",
  "session-ports",
+ "sha2 0.10.9",
 ]
 
 [[package]]

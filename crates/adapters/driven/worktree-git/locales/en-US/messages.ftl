@@ -6,3 +6,7 @@ worktree-git-unadoptable-fix = inspect { $path } by hand: if it is this agent's 
 worktree-git-unreadable = cannot read { $path }: { $why }
 worktree-git-git-timed-out = git { $command } did not finish within { $timeout } and was killed
 worktree-git-git-timed-out-fix = check that the repository is reachable and that no other git process holds it (a stale index.lock, a hung hook or a stalled network mount), then run again
+worktree-git-library-vcs = the library's version control could not { $operation } ({ $why })
+worktree-git-library-vcs-fix = check that the library repository is intact and that no other git process holds it, then run again
+worktree-git-tree-locked = { $tree } is being recorded into by another step ({ $why })
+worktree-git-tree-locked-fix = wait for it to finish, then run the command again

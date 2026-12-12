@@ -239,9 +239,9 @@ pub(crate) fn ended(
         closed_by: held.closed.then(|| held.closed_by.clone()).flatten(),
     };
     let mut events = vec![pack_message(&ended)];
-    // What the ended run never answered is owed a run again: the next
-    // incarnation (fresh, or a re-host later) is handed it. A message its
-    // engine took already is answered `Already` when given again.
+    // What the ended run never handed its engine is owed a run again: the run
+    // reports only messages never recorded fed, so the next incarnation (fresh,
+    // or a re-host later) is handed each as a new delivery, never a replay.
     let unfinished = pending_again(held, &end.unfinished_messages, &end.unfinished);
     if starts_fresh {
         events.push(pack_message(&IncarnationOwed {

@@ -176,9 +176,12 @@ fn sent(held: &SessionState, send: &SendMessage) -> MessageSent {
         text: send.text.clone(),
         sender: send.requester.clone(),
         in_reply_to: send.in_reply_to.clone(),
-        // None while a restart or a clear is owed: the message waits for the
-        // run the restart brings, or for the clear, and is handed then.
-        run: if held.restart_owed.is_some() || !held.clears_owed.is_empty() {
+        // None while a restart is owed, or a runner-hosted engine's clear: the
+        // message waits for the run the restart brings, or for the clear
+        // (which its run feed orders ahead of it), and is handed then.
+        run: if held.restart_owed.is_some()
+            || (!held.clears_owed.is_empty() && crate::runner_hosts(&held.engine))
+        {
             0
         } else {
             held.open_incarnation.unwrap_or(0)

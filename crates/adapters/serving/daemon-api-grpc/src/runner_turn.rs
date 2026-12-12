@@ -71,17 +71,16 @@ pub(super) fn clear_fed_record(run: &str, clear_id: &str) -> Option<RecordReques
     )
 }
 
-/// The Turn stream of a terminal run's turn `turn` (the sequence of the
-/// `TurnQueued` that owes it), served from the run feed: each message the
-/// turn names, whose text is known, is fed down it with that sequence. What
-/// the client took is recorded fed (`RecordTurnFed`) once every message is
-/// answered, or when its stream ends; the record is keyed by the run, the
-/// sequence and the messages (`runs::turn_fed_key`), so the same turn
-/// answered again, as a client that re-attaches does, is a DUPLICATE and
-/// changes nothing. A turn that is no longer owed answers an empty stream.
-/// What the client refuses is recorded refused (`RecordFeedRefused`), and the
-/// feed owes those messages again as a turn of their own; the fed record
-/// covers only what was taken.
+/// The Turn stream of a run's turn `turn` (the sequence of the `TurnQueued`
+/// that owes it), served from the run feed: each message the turn names, whose
+/// text is known, is fed down it with that sequence, after its fed record
+/// (`RecordTurnFed`, keyed by the run, the sequence and the message,
+/// `runs::turn_fed_key`), so a turn answered again, as a client that
+/// re-attaches does, is a DUPLICATE and changes nothing. A turn that is no
+/// longer owed answers an empty stream.
+/// Each message is recorded fed BEFORE it is sent (rule 6); what the engine
+/// refuses, or only holds, is recorded refused (`RecordFeedRefused`), which
+/// un-feeds it, and the feed owes those messages again at the turn's place.
 pub(super) async fn fed_from_feed(
     feeding: &Feeding,
     writes: std::sync::Arc<dyn RunnerWrites>,
@@ -110,14 +109,31 @@ pub(super) async fn fed_from_feed(
         }
     }
     let (sender, receiver) = mpsc::channel(feeds.len().max(1));
-    let mut pending: Vec<String> = feeds.iter().map(|feed| feed.message_id.clone()).collect();
-    for feed in feeds {
-        let _ = sender.try_send(wrapped(feed));
-    }
     let run = run.to_string();
     tokio::spawn(async move {
-        let mut fed = Vec::new();
-        let mut refusals = Vec::new();
+        // Rule 6, record before the hand: each message is recorded fed before
+        // it is sent down the stream, so a host lost between the two has it
+        // consumed (lost, accepted) and never owed to a run that resumes the
+        // conversation that may hold it. One whose record fails is not sent,
+        // nor are the ones behind it: the feed still owes them.
+        let mut pending: Vec<String> = Vec::new();
+        for feed in feeds {
+            let ids = [feed.message_id.clone()];
+            let Some(request) = fed_record(&run, sequence, &ids) else {
+                break;
+            };
+            if writes.record(&credential, request).await.is_err() {
+                break;
+            }
+            if sender.send(wrapped(feed)).await.is_err() {
+                break;
+            }
+            pending.push(ids[0].clone());
+        }
+        // What came back not taken: refused, or only held by the engine (held
+        // until its turn ends, not handed over, so owed to a run that never
+        // sees it as a new delivery).
+        let mut unhanded = Vec::new();
         while !pending.is_empty() {
             let Ok(Some(message)) = incoming.message().await else {
                 break;
@@ -126,34 +142,25 @@ pub(super) async fn fed_from_feed(
                 Some(turn_request::Kind::Took(took)) => {
                     if let Some(at) = pending.iter().position(|id| *id == took.message_id) {
                         pending.remove(at);
-                        // A message the engine only holds is not fed: its own
-                        // turn start records it.
-                        if took.queued != i32::from(Queued::Held) {
-                            fed.push(took.message_id);
+                        if took.queued == i32::from(Queued::Held) {
+                            unhanded.push(took.message_id);
                         }
                     }
                 }
                 Some(turn_request::Kind::Refused(refused)) => {
                     if let Some(at) = pending.iter().position(|id| *id == refused.message_id) {
                         pending.remove(at);
-                        refusals.push(refused.message_id);
+                        unhanded.push(refused.message_id);
                     }
                 }
                 Some(turn_request::Kind::Closing(_)) => break,
                 Some(turn_request::Kind::Output(_) | turn_request::Kind::Open(_)) | None => {}
             }
         }
-        let fed: Vec<String> = ids.iter().filter(|id| fed.contains(id)).cloned().collect();
-        let refused: Vec<String> = ids.into_iter().filter(|id| refusals.contains(id)).collect();
-        // At least once: a record that fails leaves the turn owed, and the
-        // next attach is told it again.
-        for request in [
-            fed_record(&run, sequence, &fed),
-            refused_record(&run, sequence, &refused, attempts),
-        ]
-        .into_iter()
-        .flatten()
-        {
+        let unhanded: Vec<String> = ids.into_iter().filter(|id| unhanded.contains(id)).collect();
+        // At least once: a record that fails leaves the message recorded fed,
+        // lost to the next run, as the ruling accepts.
+        if let Some(request) = refused_record(&run, sequence, &unhanded, attempts) {
             let _ = writes.record(&credential, request).await;
         }
         drop(sender);

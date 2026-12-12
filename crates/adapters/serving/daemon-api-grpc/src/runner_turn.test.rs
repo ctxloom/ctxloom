@@ -316,9 +316,9 @@ mod feeding {
             })
             .await
             .unwrap();
-        let facts = world.recorded.until(1).await;
+        let facts = world.recorded.until(2).await;
         assert_eq!(
-            facts[0].fact_id,
+            facts[1].fact_id,
             runs::feed_refused_key(RUN, 3, &["m1".to_string()], 2)
         );
     }
@@ -423,9 +423,9 @@ mod feeding {
     }
 
     /// An opened turn is fed message by message with its sequence, each as the run's own text, and
-    /// what the client took is recorded fed once, keyed by the run, sequence and messages.
+    /// each message is recorded fed BEFORE it is sent (rule 6), keyed by the run, sequence and message.
     #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
-    async fn a_turn_opened_is_fed_and_what_was_taken_is_recorded_fed() {
+    async fn a_turn_opened_is_fed_and_each_message_is_recorded_fed_before_it_is_sent() {
         let world = world(vec![turn_due(3, &["a", "b"])]).await;
         let mut turn = dial_turn(&world.daemon, &attach_key(), open_turn("3"))
             .await
@@ -440,11 +440,20 @@ mod feeding {
                 }
                 other => panic!("a feed, not {other:?}"),
             }
+            // Already recorded when it arrives: recorded before the hand.
+            let recorded = world.recorded.facts.lock().unwrap().len();
+            assert!(recorded >= 1, "{id} is recorded fed before it is given");
             turn.up.send(took(id)).await.unwrap();
         }
-        let facts = world.recorded.until(1).await;
-        let ids = ["a".to_string(), "b".to_string()];
-        assert_eq!(facts[0].fact_id, runs::turn_fed_key(RUN, 3, &ids));
+        let facts = world.recorded.until(2).await;
+        assert_eq!(
+            facts[0].fact_id,
+            runs::turn_fed_key(RUN, 3, &["a".to_string()])
+        );
+        assert_eq!(
+            facts[1].fact_id,
+            runs::turn_fed_key(RUN, 3, &["b".to_string()])
+        );
         assert_eq!(
             facts[0].stream,
             i32::from(daemon_proto::runner::OwnStream::Run)
@@ -459,7 +468,32 @@ mod feeding {
             turn.down.message().await.unwrap().is_none(),
             "the turn's stream ends"
         );
-        assert_eq!(world.recorded.facts.lock().unwrap().len(), 1);
+        assert_eq!(world.recorded.facts.lock().unwrap().len(), 2);
+    }
+
+    /// A message the engine only holds behind a turn in flight is not handed over: it is recorded
+    /// refused after its fed record, so it is owed again and not lost with a host that dies holding it.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn a_message_the_engine_only_holds_is_recorded_unhanded() {
+        let world = world(vec![turn_due(3, &["m1"])]).await;
+        let mut turn = dial_turn(&world.daemon, &attach_key(), open_turn("3"))
+            .await
+            .unwrap();
+        assert_eq!(next_fed(&mut turn).await, "m1");
+        turn.up
+            .send(TurnRequest {
+                kind: Some(turn_request::Kind::Took(Took {
+                    message_id: "m1".to_string(),
+                    queued: Queued::Held.into(),
+                })),
+            })
+            .await
+            .unwrap();
+        let facts = world.recorded.until(2).await;
+        assert_eq!(
+            facts[1].fact_id,
+            runs::feed_refused_key(RUN, 3, &["m1".to_string()], 0)
+        );
     }
 
     /// A turn the feed no longer owes (fed already) is served an empty stream and records nothing;
@@ -483,10 +517,11 @@ mod feeding {
         );
     }
 
-    /// A client that closes its stream with a message unanswered has the answered ones recorded
-    /// fed, as a range of their own; the rest stays owed.
+    /// A client that closes its stream with a message unanswered: each message was recorded fed
+    /// before it was sent, so both are recorded fed and none is recorded refused (the unanswered one
+    /// is lost with the stream, as the ruling accepts).
     #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
-    async fn a_stream_closed_early_records_the_answered_prefix() {
+    async fn a_stream_closed_early_leaves_every_sent_message_recorded_fed() {
         let world = world(vec![turn_due(3, &["a", "b"])]).await;
         let mut turn = dial_turn(&world.daemon, &attach_key(), open_turn("3"))
             .await
@@ -499,10 +534,14 @@ mod feeding {
             })
             .await
             .unwrap();
-        let facts = world.recorded.until(1).await;
+        let facts = world.recorded.until(2).await;
         assert_eq!(
             facts[0].fact_id,
             runs::turn_fed_key(RUN, 3, &["a".to_string()])
+        );
+        assert_eq!(
+            facts[1].fact_id,
+            runs::turn_fed_key(RUN, 3, &["b".to_string()])
         );
     }
 
@@ -526,16 +565,16 @@ mod feeding {
             })
             .await
             .unwrap();
-        let facts = world.recorded.until(2).await;
+        let facts = world.recorded.until(3).await;
         assert_eq!(
             facts[0].fact_id,
             runs::turn_fed_key(RUN, 3, &["a".to_string()])
         );
         assert_eq!(
-            facts[1].fact_id,
+            facts[2].fact_id,
             runs::feed_refused_key(RUN, 3, &["b".to_string()], 0)
         );
-        assert!(facts[1]
+        assert!(facts[2]
             .fact
             .as_ref()
             .unwrap()
@@ -611,13 +650,13 @@ mod feeding {
                 .await
                 .unwrap();
         }
-        let facts = world.recorded.until(2).await;
+        let facts = world.recorded.until(4).await;
         assert_eq!(
             facts[0].fact_id,
             runs::turn_fed_key(RUN, 3, &["m1".to_string()])
         );
         assert_eq!(
-            facts[1].fact_id,
+            facts[3].fact_id,
             runs::feed_refused_key(RUN, 3, &["m2".to_string(), "m3".to_string()], 0)
         );
     }

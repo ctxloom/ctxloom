@@ -1510,3 +1510,25 @@ fn test_a_clear_owed_an_unhosted_engine_is_not_handed_to_a_run() {
         "{events:?}"
     );
 }
+
+/// A message to a session whose engine no runner hosts is recorded with the run open whether or
+/// not a clear is owed: only a runner-hosted engine's clear holds messages behind it (the daemon loop
+/// plans the others' clear before their delivery).
+#[test]
+fn test_a_clear_owed_an_unhosted_engine_does_not_park_its_messages() {
+    let mut session = Session::new();
+    session
+        .run(MintSession {
+            owner: Some(at(OWNER)),
+            depth: 1,
+            engine: "opencode".to_string(),
+            ..mint(HARP)
+        })
+        .unwrap();
+    session.run(clear(None)).unwrap();
+    let events = session.run(send("m1", Delivery::Wake, None)).unwrap();
+    assert!(
+        matches!(&events[0], SessionEvent::MessageSent(m) if m.run == 1),
+        "{events:?}"
+    );
+}

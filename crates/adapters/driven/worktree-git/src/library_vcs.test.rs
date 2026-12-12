@@ -1280,8 +1280,5 @@ fn test_a_revision_is_unsigned_whatever_git_is_configured_to_do() {
         .record_revision(&dir(&tree), &step("req-g", &[(FILE, &id(b"two\n"))]))
         .unwrap()
         .is_some());
-    assert_eq!(
-        git(&tree, &["cat-file", "-p", "HEAD"]).contains("gpgsig"),
-        false
-    );
+    assert!(!git(&tree, &["cat-file", "-p", "HEAD"]).contains("gpgsig"));
 }

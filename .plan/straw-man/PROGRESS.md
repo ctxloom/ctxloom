@@ -108,6 +108,11 @@ SLICES.md by the planner child unrevised-baffling-savor (a5c48a2d9, ac2b43565). 
 | W8b views + announce + loadout switch | MERGED 5193553e9: view_open_close, viewers_fanout, tree_announce; TreePosition/owed_key/redelivery_key/sessions loadout deleted; LoadoutSource port (snapshot before plan); seed writes through policies; all proto build.rs rerun on proto/ctxloom. Scenarios library_changes, context_status, post_tool_hooks green |
 | W9 follow-up | 6733a2b02: distill write in the hosting effect (INTERIM per Q2), the policy ReplaceFile dropped (PlanStale retry), restart sweep distills_owed at start; titler retirement HELD. Merging the tip (conflicts in serve/hosted_oneshots) |
 
+| W9 follow-up | MERGED 2950df092 → d77afc956 (start future boxed: it outgrows a default thread stack) |
+| integrated gate w10 (4f1190b0a) | build ok, lint ok, 15 red in the ctxloom bin → green-the-binary (revivable: catalog, store-close, project_resolver, tui_adopt, cli::daemon, j002700) + green-the-scenarios (anemic: cli::run, session_approvals, j000100, j002200, j002300, j002900) |
+| capture-on-run | 960abcfea DONE in shape; sent back to drop the incarnation search, sort the CLI transcript by time, and merge the tip (squishy) |
+| launch-runner-effect (W6-5 deviation 1) | unlucky-oblivious-atom: extract Gather; the effect launches the claude-code runner; the loop's Start stands down |
+
 ## Log
 - W9 follow-up decided: the DISTILL RUN'S RUNNER CLIENT (not the asking CLI) writes the file on its own DistillAnswered and records DistillWritten keyed distill:<run> with refusal variants; the CLI keeps reporting via WatchRun; the old board-driven write, distill-run, OneShotHanded and titler retry fields are deleted in the same change. content_distill scenarios passed on the old path (1003.8 s).
 - W8b decided: (a) the run's Loadout carries agent+profiles (whole loadout on the run, ruling Q1); session-index folds runs' LoadoutRecorded; a clear or compaction re-records at the SessionStart hook with epoch = session context_epoch.

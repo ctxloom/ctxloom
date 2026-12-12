@@ -327,9 +327,6 @@ pub struct Daemon<E: Edge> {
     /// Which frontends are alive (their renewals reach it); none, no lease
     /// is judged by it.
     pub(crate) liveness: Option<Arc<crate::Liveness>>,
-    /// Which stations are alive, keyed `station:<site>:<epoch>` (their
-    /// renewals reach it); none, no attachment is judged by it.
-    pub(crate) station_liveness: Option<Arc<crate::Liveness>>,
     place: Place,
     pub(crate) say: Box<dyn FnMut(&str) + Send>,
     pub(crate) board: CatchUp<Boards>,
@@ -518,7 +515,6 @@ impl<E: Edge + 'static> Daemon<E> {
             holder,
             lease_seconds,
             liveness: None,
-            station_liveness: None,
             place,
             say,
             board: daemon_board::caught_up(folds.board),
@@ -799,19 +795,11 @@ impl<E: Edge + 'static> Daemon<E> {
 
     /// The daemon, ending the run of each frontend `liveness` has not heard
     /// from within its lease's time, and recording the lapse of each station
-    /// attachment it has not heard from within its time (by a liveness of
-    /// its own on the same clock: each forgets what it is not handed).
+    /// attachment (`station:<site>:<epoch>`) it has not heard from within its
+    /// time. The one liveness is the renewals' too, so a station's renewal
+    /// reaches the watch that judges it.
     pub fn keeping_liveness(mut self, liveness: Arc<crate::Liveness>) -> Daemon<E> {
-        self.station_liveness = Some(Arc::new(liveness.sibling()));
         self.liveness = Some(liveness);
-        self
-    }
-
-    /// The daemon, recording the lapse of each station attachment
-    /// `liveness` has not heard from within its time, and judging no
-    /// frontend's lease by it.
-    pub fn keeping_station_liveness(mut self, liveness: Arc<crate::Liveness>) -> Daemon<E> {
-        self.station_liveness = Some(liveness);
         self
     }
 

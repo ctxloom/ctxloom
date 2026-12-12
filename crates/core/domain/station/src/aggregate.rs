@@ -10,10 +10,10 @@ use angzarr_embedded_macros::{aggregate, applies, handles_cmd, handles_fact};
 use crate::refusal::refuse;
 use crate::state::apply;
 use crate::{
-    AttachStation, BootstrapInvalid, RecordLapse, RecordStationCredential, ReportRelease,
-    RetireStation, SiteRetired, StaleEpoch, Station, StationAttached, StationCommand,
-    StationCredentialIssued, StationCredentialKind, StationCredentialRevoked, StationEvent,
-    StationHeld, StationLapsed, StationRejection, StationReleased, StationRetired,
+    AttachStation, BootstrapInvalid, DaemonStartMissing, RecordLapse, RecordStationCredential,
+    ReportRelease, RetireStation, SiteRetired, StaleEpoch, Station, StationAttached,
+    StationCommand, StationCredentialIssued, StationCredentialKind, StationCredentialRevoked,
+    StationEvent, StationHeld, StationLapsed, StationRejection, StationReleased, StationRetired,
     StationTakenOver, TtlInvalid, DIGEST_LEN,
 };
 
@@ -98,7 +98,14 @@ impl StationAggregate {
     /// stream's order, so the second finds the first's attachment held.
     #[handles_cmd(
         AttachStation,
-        refuses(StationHeld, StaleEpoch, BootstrapInvalid, TtlInvalid, SiteRetired)
+        refuses(
+            StationHeld,
+            StaleEpoch,
+            BootstrapInvalid,
+            TtlInvalid,
+            SiteRetired,
+            DaemonStartMissing
+        )
     )]
     fn attach(
         &self,
@@ -117,11 +124,17 @@ impl StationAggregate {
                     BootstrapInvalid => BootstrapInvalid,
                     TtlInvalid => TtlInvalid,
                     SiteRetired{site} => SiteRetired,
+                    DaemonStartMissing => DaemonStartMissing,
                 ]
             )
         };
         if held.retired {
             return Err(refused(StationRejection::SiteRetired { site: cmd.site }));
+        }
+        // Renewals never move the attachment's expiry, so silence is judged only
+        // against the daemon's start: evidence of it without the start is refused.
+        if cmd.holder_silent && cmd.daemon_started.is_none() {
+            return Err(refused(StationRejection::DaemonStartMissing));
         }
         // A held site refuses first, so the loser of two racing attaches (both
         // decided on the same view) finds it held, as it is; a takeover or an

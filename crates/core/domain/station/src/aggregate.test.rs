@@ -126,7 +126,7 @@ impl Site {
                 kind: StationCredentialKind::Bootstrap,
                 digest: digest.to_vec(),
             },
-            &format!("station:{SITE}:{epoch}:bootstrap"),
+            &crate::bootstrap_key(SITE, epoch, digest),
         )
     }
 
@@ -249,7 +249,7 @@ fn a_bootstrap_is_recorded_once_and_folds_unspent() {
                 kind: StationCredentialKind::Bootstrap,
                 digest: D1.to_vec(),
             },
-            "station:host-1:1:bootstrap"
+            &crate::bootstrap_key(SITE, 1, D1)
         ),
         "the same key again is a DUPLICATE"
     );
@@ -641,6 +641,23 @@ fn an_attach_over_a_silent_holder_lapses_it_and_attaches_the_next_epoch() {
     assert_eq!(site.state().epoch, 2);
 }
 
+/// Evidence that the holder is silent without the start of the daemon that found it so is
+/// refused, whatever the time: renewals never move the expiry, so the first expiry alone would
+/// let any silent attach evict a holder that renewed a moment ago.
+#[test]
+fn an_attach_over_a_silent_holder_without_the_daemons_start_is_refused() {
+    let mut site = held(1);
+    site.bootstrap(2, D2);
+    assert_eq!(
+        code(site.command(AttachStation {
+            holder_silent: true,
+            ..attach(D2, 1, 30)
+        })),
+        "station-daemon-start-missing"
+    );
+    assert!(site.state().attached);
+}
+
 /// A holder is silent only past the attachment's expiry: evidence of silence before it ends
 /// nothing, and the site is held.
 #[test]
@@ -650,6 +667,10 @@ fn a_silent_holder_is_not_evicted_before_its_attachment_expires() {
     assert_eq!(
         code(site.command(AttachStation {
             holder_silent: true,
+            daemon_started: Some(Timestamp {
+                seconds: 0,
+                nanos: 0,
+            }),
             ..attach(D2, 1, 30)
         })),
         "station-held"

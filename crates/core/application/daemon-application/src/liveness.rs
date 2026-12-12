@@ -39,13 +39,6 @@ impl Liveness {
         }
     }
 
-    /// A liveness that knows no lease, on this one's clock: the stations'
-    /// beside the frontends'. Each `lapsed` forgets every lease it was not
-    /// handed, so the two kinds are kept apart.
-    pub fn sibling(&self) -> Liveness {
-        Liveness::new(Arc::clone(&self.clock))
-    }
-
     /// `holder` of the lease on `run` (its root as text) renewed it now. A
     /// renewal by one that does not hold the lease keeps nothing alive.
     pub fn renewed(&self, run: &str, holder: &str) {
@@ -61,11 +54,21 @@ impl Liveness {
     /// seen now (its time starts at its first sight); one no longer open is
     /// forgotten.
     pub fn lapsed(&self, open: &[Open]) -> Vec<(String, String)> {
+        self.lapsed_within("", open)
+    }
+
+    /// As [`Liveness::lapsed`] for the leases whose holder begins with
+    /// `kind` (`frontend:`, `station:<site>:`): one liveness serves every kind
+    /// of holder, so a watch over one forgets nothing of another's, and a
+    /// renewal (which names no kind) reaches whichever watch judges it.
+    pub fn lapsed_within(&self, kind: &str, open: &[Open]) -> Vec<(String, String)> {
         let now = self.clock.now();
         let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
         seen.retain(|(run, holder), _| {
-            open.iter()
-                .any(|lease| &lease.run == run && &lease.holder == holder)
+            !holder.starts_with(kind)
+                || open
+                    .iter()
+                    .any(|lease| &lease.run == run && &lease.holder == holder)
         });
         open.iter()
             .filter(|lease| {

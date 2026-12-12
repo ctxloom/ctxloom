@@ -6451,6 +6451,7 @@ dependencies = [
  "angzarr-embedded",
  "angzarr-embedded-macros",
  "coded-diagnostic",
+ "hex",
  "mutants",
  "sessions",
  "station-proto",

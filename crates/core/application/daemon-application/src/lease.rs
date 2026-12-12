@@ -73,7 +73,7 @@ impl<E: Edge + 'static> Daemon<E> {
                 ttl_seconds: lease.ttl_seconds,
             })
             .collect();
-        let lapsed = liveness.lapsed(&open);
+        let lapsed = liveness.lapsed_within(FRONTEND_HOLDERS, &open);
         let facts = Facts::new(Arc::clone(&self.edge));
         for (run, holder) in &lapsed {
             let Ok(root) = root_of(run) else { continue };

@@ -101,6 +101,7 @@ message AttachStation {
     refuses: "ctxloom.station.v1.BootstrapInvalid"
     refuses: "ctxloom.station.v1.TtlInvalid"
     refuses: "ctxloom.station.v1.SiteRetired"
+    refuses: "ctxloom.station.v1.DaemonStartMissing"
   };
 
   string site = 1;
@@ -116,7 +117,9 @@ message AttachStation {
   // restarted daemon has heard no renewal and sees every holder silent, so the
   // old attachment is ended only at or after the later of its expiry and this
   // instant plus its ttl (`RecordLapse`'s fence); earlier, it is still held.
-  // Absent, only the expiry measures it.
+  // Required with `holder_silent`: renewals never move the attachment's
+  // expiry, so without the daemon's start the first expiry alone would let any
+  // silent attach evict a holder that renewed a moment ago.
   optional google.protobuf.Timestamp daemon_started = 9;
 }
 
@@ -143,7 +146,8 @@ message RetireStation {
 // digest of it. A bootstrap is recorded unless it is the unspent one already,
 // and REPLACES an unspent one (a launch that died before attaching leaves the
 // relaunch its own), keyed by its digest,
-// `station:<site>:<epoch it buys>:bootstrap:<digest hex>`; the attach key once per epoch
+// `station::bootstrap_key(site, epoch it buys, digest)`, which is
+// `station:<site>:<epoch>:bootstrap:<digest hex>`; the attach key once per epoch
 // while that epoch's attachment is held, keyed `station:<site>:<epoch>:attach`,
 // so a second issue is a DUPLICATE.
 message RecordStationCredential {
@@ -281,6 +285,12 @@ message BootstrapInvalid {
 
 // An attachment with no time to live would lapse as it is made.
 message TtlInvalid {
+  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
+}
+
+// An attach on the evidence that the holder is silent carries no start of the
+// daemon that found it so: nothing attached.
+message DaemonStartMissing {
   option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
 }
 

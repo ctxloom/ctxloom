@@ -19,6 +19,9 @@ use runs_application::Facts;
 use crate::daemon::Daemon;
 use crate::Open;
 
+/// What the holder of a station's attachment begins with.
+const STATION_HOLDERS: &str = "station:";
+
 /// The liveness holder of the attachment of `site` at `epoch`.
 pub(crate) fn station_holder(site: &str, epoch: u32) -> String {
     format!("station:{site}:{epoch}")
@@ -63,7 +66,7 @@ impl<E: Edge + 'static> Daemon<E> {
     /// the index folds it is the same keyed fact, a DUPLICATE. Whether it
     /// recorded any.
     pub(crate) async fn watch_stations(&mut self) -> bool {
-        let Some(liveness) = self.station_liveness.as_ref() else {
+        let Some(liveness) = self.liveness.as_ref() else {
             return false;
         };
         let live = self.stations.projector().index().live_sites();
@@ -75,7 +78,7 @@ impl<E: Edge + 'static> Daemon<E> {
                 ttl_seconds: row.ttl_seconds,
             })
             .collect();
-        let lapsed = liveness.lapsed(&open);
+        let lapsed = liveness.lapsed_within(STATION_HOLDERS, &open);
         let facts = Facts::new(Arc::clone(&self.edge));
         for (site, holder) in &lapsed {
             let Some(row) = live.iter().find(|row| row.site == *site) else {

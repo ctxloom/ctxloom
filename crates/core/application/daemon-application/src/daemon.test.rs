@@ -1793,7 +1793,7 @@ async fn a_station_attached(edge: &TestEdge) {
             kind: station::StationCredentialKind::Bootstrap,
             digest: digest.clone(),
         },
-        "station:host-1:1:bootstrap",
+        &station::bootstrap_key(SITE, 1, &[7u8; station::DIGEST_LEN]),
     ))
     .await
     .unwrap();
@@ -1853,7 +1853,7 @@ async fn watching_a_station(
     })
     .clocked(Arc::new(clock.clone()))
     .dated(Arc::new(StoreClock(Arc::clone(edge))))
-    .keeping_station_liveness(Arc::clone(&liveness));
+    .keeping_liveness(Arc::clone(&liveness));
     // The first sight of the attachment: its time starts here.
     daemon.tick(&edge.store, edge.catalog(), false).await;
     (daemon, clock, liveness)

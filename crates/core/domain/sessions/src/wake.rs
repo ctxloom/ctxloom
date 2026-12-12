@@ -135,10 +135,13 @@ pub(crate) fn apply(state: &mut SessionState, event: &SessionEvent) {
     }
 }
 
-/// Whether a watch of the session is recorded open: what a wake is offered
-/// on.
+/// Whether a wake is offered the session: a watch of it is recorded open (the
+/// terminal wake), or its engine is one a runner hosts, whose run's feed holds
+/// a message's turn until a client attaches and resumes, so acceptance does not
+/// depend on a client being attached. An engine the mint named none is not
+/// taken for the default one.
 pub fn wakeable(held: &SessionState) -> bool {
-    !held.watchers.is_empty()
+    !held.watchers.is_empty() || (!held.engine.is_empty() && crate::runner_hosts(&held.engine))
 }
 
 /// What a watch's opening records: once per watcher, on a live session.

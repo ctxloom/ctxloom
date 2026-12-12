@@ -133,8 +133,8 @@ pub(crate) fn message_sent(
     if send.delivery != Delivery::Wake {
         owner_may(held, send.requester.as_ref())?;
     }
-    // No watch of a primary is open: nothing starts a turn on it, so no
-    // delivery reaches it. A daemon's notice is recorded all the same, as
+    // A primary that is not wakeable (no watch of it open, its engine none a
+    // runner hosts): nothing starts a turn on it, so no delivery reaches it. A daemon's notice is recorded all the same, as
     // pending with no wake and no run owed: the primary's prompt hook
     // delivers it at its next turn.
     let unwatched_primary = held.owner.is_none() && !wakeable(held);

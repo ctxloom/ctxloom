@@ -589,3 +589,280 @@ fn test_a_refusal_for_a_path_that_is_not_plain_says_never() {
 fn test_a_command_inside_the_footprint_has_no_refusal() {
     assert!(refusal_of(footprint(), OWN, "content/a.md", "b").is_none());
 }
+
+/// Every command URL any domain the daemon serves handles, and every fact URL: the universe a list's closure is read against.
+fn universe() -> Vec<(BodyKind, String)> {
+    use angzarr_embedded::Domain;
+    let commands = <sessions::SessionAggregate as Domain>::Command::type_urls()
+        .into_iter()
+        .chain(<runs::RunAggregate as Domain>::Command::type_urls())
+        .chain(<library_tree::LibraryAggregate as Domain>::Command::type_urls())
+        .chain(<trust::TrustAggregate as Domain>::Command::type_urls())
+        .map(|url| (BodyKind::Command, url));
+    let facts = <sessions::SessionAggregate as Domain>::Fact::type_urls()
+        .into_iter()
+        .chain(<runs::RunAggregate as Domain>::Fact::type_urls())
+        .chain(<library_tree::LibraryAggregate as Domain>::Fact::type_urls())
+        .map(|url| (BodyKind::Fact, url));
+    commands.chain(facts).collect()
+}
+
+fn permitted(list: &angzarr_coordinator::Allowlist) -> Vec<(BodyKind, String)> {
+    universe()
+        .into_iter()
+        .filter(|(kind, url)| list.permits_body(*kind, url).is_ok())
+        .collect()
+}
+
+/// A run holder is exactly what the run gate admits on the same record: the same identity and, over every command and fact any domain handles, the same allowlist.
+#[test]
+fn test_a_run_holder_equals_the_run_gate_on_the_same_record() {
+    use crate::{MemoryRunRecords, RunRecord, RunRecords};
+    let (_, gate) = world();
+    let admitted = identify(&gate, &credential(&run(), &key())).expect("admitted");
+    let HolderPrincipalView(facts, limit, footprint) = view(&run_principal(fronted(2), true));
+    let store = Arc::new(MemoryRunRecords::default());
+    store.launched(
+        RUN,
+        RunRecord {
+            facts,
+            delegation_limit: limit,
+            fact_urls: vec![url::<runs::RecordRunnerStarted>()],
+            bootstrap: bootstrap().digest(),
+            attach: Some(key().digest()),
+            footprint,
+        },
+    );
+    let run_gate = crate::RunGate::new(
+        Arc::clone(&store) as Arc<dyn RunRecords>,
+        Arc::new(NoPlans),
+        Arc::new(Fixed),
+    );
+    let by_run = block(run_gate.identify(Arrival::Loopback, Some(&credential(&run(), &key()))))
+        .expect("admitted");
+    let Holder::Run(runner) = admitted.identity() else {
+        panic!("a run")
+    };
+    assert_eq!(runner, by_run.identity());
+    assert_eq!(admitted.allowlist(), by_run.allowlist());
+    assert_eq!(
+        permitted(admitted.allowlist()),
+        permitted(by_run.allowlist())
+    );
+}
+
+struct HolderPrincipalView(RunFacts, u32, Option<Footprint>);
+
+fn view(principal: &RunPrincipal) -> HolderPrincipalView {
+    HolderPrincipalView(
+        principal.facts.clone(),
+        principal.delegation_limit,
+        principal.footprint.clone(),
+    )
+}
+
+/// The site list's commands are exactly the enqueue of a run, and its facts are exactly the library, capture and start facts plus the record's own: nothing else any domain handles.
+#[test]
+fn test_the_site_list_is_closed_as_an_exact_set() {
+    let (_, gate) = world();
+    let principal = identify(&gate, &credential(&site(), &key())).expect("admitted");
+    let commands: Vec<String> = permitted(principal.allowlist())
+        .into_iter()
+        .filter(|(kind, _)| *kind == BodyKind::Command)
+        .map(|(_, url)| url)
+        .collect();
+    assert_eq!(commands, vec![url::<runs::EnqueueRun>()]);
+    let mut facts: Vec<String> = permitted(principal.allowlist())
+        .into_iter()
+        .filter(|(kind, _)| *kind == BodyKind::Fact)
+        .map(|(_, url)| url)
+        .collect();
+    let mut expected: Vec<String> =
+        <library_tree::LibraryAggregate as angzarr_embedded::Domain>::Fact::type_urls()
+            .into_iter()
+            .chain(crate::capture_fact_urls())
+            .chain([url::<runs::RecordRunnerStarted>()])
+            .collect();
+    facts.sort();
+    expected.sort();
+    expected.dedup();
+    assert_eq!(facts, expected);
+}
+
+/// Acting for a run gives that run's own view and nothing more: a tree the station may write but the run holds no grant on is not owned while acting, and the view equals the run's own runner.
+#[test]
+fn test_acting_for_never_unions_the_stations_trees_into_the_run() {
+    const STATION_TREE: &str = "projects/calm-otter/checkouts/station-only/library";
+    let (records, gate) = world();
+    records.edit(&site(), |record| {
+        if let HolderPrincipal::Site(site) = &mut record.principal {
+            site.trees = vec![OWN.to_string(), STATION_TREE.to_string()];
+        }
+    });
+    let station = station(&identify(&gate, &credential(&site(), &key())).unwrap());
+    let runner = block(gate.acting_for(&station, RUN)).expect("acting");
+    let HolderPrincipalView(facts, limit, footprint) = view(&run_principal(fronted(2), true));
+    assert_eq!(runner, crate::Runner::of(facts, limit, footprint));
+    let holder = Holder::Run(runner);
+    let stamped = gate.stamp(&holder, replace_book(STATION_TREE, "content/a.md"));
+    assert!(!gate.owns(&holder, &stamped.cover.expect("addressed")));
+    assert!(gate
+        .refusal(&holder, &replace_book(STATION_TREE, "content/a.md"))
+        .is_some());
+}
+
+/// Each of the station's three conditions fences it alone: the record's epoch moving, the site's epoch moving, and the attach key revoked at an unchanged epoch.
+#[test]
+fn test_each_condition_of_a_current_station_fences_it_alone() {
+    let moved = |change: &dyn Fn(&mut HolderRecord)| {
+        let (records, gate) = world();
+        let admitted = identify(&gate, &credential(&site(), &key())).expect("current");
+        assert!(block(gate.still_valid(admitted.identity())));
+        records.edit(&site(), change);
+        block(gate.still_valid(admitted.identity()))
+    };
+    assert!(
+        !moved(&|record| record.epoch = 3),
+        "the record's epoch alone"
+    );
+    assert!(
+        !moved(&|record| {
+            if let HolderPrincipal::Site(site) = &mut record.principal {
+                site.epoch = 3;
+            }
+        }),
+        "the site's epoch alone"
+    );
+    assert!(
+        !moved(&|record| record.attach = None),
+        "the key revoked alone"
+    );
+}
+
+/// A bootstrap presented under the wrong kind is refused by the exchange itself: a run's record under a site's bearer, and a site's under a run's.
+#[test]
+fn test_an_exchange_under_the_wrong_kind_is_unauthenticated() {
+    let records = Arc::new(Records::default());
+    let mut unissued = run_record(run_principal(None, true));
+    unissued.attach = None;
+    records.set(run(), unissued);
+    records.set(site(), site_record(1, None));
+    // A record filed under one kind whose principal is the other's.
+    let mut misfiled = run_record(run_principal(None, true));
+    misfiled.attach = None;
+    records.set(HolderId::site(RUN), misfiled);
+    let mut misfiled = site_record(1, None);
+    misfiled.attach = None;
+    records.set(HolderId::run(SITE), misfiled);
+    let gate = gate_over(&records);
+    assert!(block(gate.exchange(&credential(&HolderId::site(RUN), &bootstrap()))).is_err());
+    assert!(block(gate.bootstrap(&credential(&HolderId::site(RUN), &bootstrap()))).is_err());
+    assert!(block(gate.exchange(&credential(&HolderId::run(SITE), &bootstrap()))).is_err());
+    assert!(block(gate.exchange(&credential(&run(), &bootstrap()))).is_ok());
+}
+
+/// A station is never judged by `refusal` as if it were a run: a library command put to it is refused as one it must act for a run to send, never answered "no refusal".
+#[test]
+fn test_a_station_asked_directly_for_a_library_command_is_refused() {
+    use coded_diagnostic::Diagnostic;
+    let (_, gate) = world();
+    let admitted = identify(&gate, &credential(&site(), &key())).expect("admitted");
+    let denied = gate
+        .refusal(admitted.identity(), &replace_book(OWN, "content/a.md"))
+        .expect("refused");
+    assert_eq!(denied.class(), crate::DenialClass::Never);
+    assert_eq!(denied.code(), "runs-application-footprint-acting-required");
+}
+
+/// A station never supplies a run's footprint: its enqueue goes through the stamp with the footprint it carried cleared, so the run's footprint is the daemon's to stamp.
+#[test]
+fn test_a_stations_enqueue_loses_the_footprint_it_carried() {
+    use angzarr_embedded::Payload;
+    let (_, gate) = world();
+    let admitted = identify(&gate, &credential(&site(), &key())).expect("admitted");
+    let widened = runs::EnqueueRun {
+        face: None,
+        session: "projects/calm-otter/sessions/owl".to_string(),
+        incarnation: 1,
+        mode: runs::RunMode::Structured,
+        prompt_given: true,
+        engine: "claude-code".to_string(),
+        drivable_engines: Vec::new(),
+        credential: runs::CredentialEvidence::default(),
+        fatal_findings: 0,
+        fatal: Vec::new(),
+        untrusted_settings: Vec::new(),
+        grant: Some(runs::Grant {
+            footprint: Some(footprint()),
+            ..runs::Grant::default()
+        }),
+        spec: None,
+        session_runtime: String::new(),
+        owner: None,
+        harp: "owl".to_string(),
+        open_incarnation: Some(1),
+    };
+    let book = CommandBook {
+        cover: Some(Cover {
+            domain: runs::RUN_DOMAIN.to_string(),
+            root: Some(Uuid::from_bytes([1; 16])),
+            edition: None,
+        }),
+        page: Some(CommandPage {
+            body: Some(command_page::Body::Command(Command {
+                payload: Some(runs::RunCommand::from(widened).to_any()),
+                handling: None,
+            })),
+            ..CommandPage::default()
+        }),
+    };
+    let stamped = gate.stamp(admitted.identity(), book);
+    let Some(command_page::Body::Command(command)) = stamped.page.and_then(|page| page.body) else {
+        panic!("a command")
+    };
+    let Some(Ok(runs::RunCommand::EnqueueRun(enqueue))) =
+        command.payload.as_ref().map(runs::RunCommand::from_any)
+    else {
+        panic!("an enqueue")
+    };
+    assert_eq!(enqueue.grant.expect("the grant stays").footprint, None);
+}
+
+/// Every refusal sorts into exactly one class a runner acts on: ask, plan again, or never send it.
+#[test]
+fn test_every_denial_has_its_class() {
+    use crate::{DenialClass::*, Denied};
+    let tree = || "t".to_string();
+    let path = || "p".to_string();
+    let table = [
+        (Denied::NoGrant { tree: tree() }, Ask),
+        (
+            Denied::PathOutside {
+                tree: tree(),
+                path: path(),
+            },
+            Ask,
+        ),
+        (
+            Denied::OpNotGranted {
+                tree: tree(),
+                op: GrantOp::TrashPath,
+            },
+            Ask,
+        ),
+        (
+            Denied::BaseOidRequired {
+                tree: tree(),
+                path: path(),
+            },
+            Replan,
+        ),
+        (Denied::PathNotNormal { path: path() }, Never),
+        (Denied::NotARunsCommand, Never),
+        (Denied::WrongStream { tree: tree() }, Never),
+        (Denied::ActingRequired, Never),
+    ];
+    for (denied, class) in table {
+        assert_eq!(denied.class(), class, "{denied:?}");
+    }
+}

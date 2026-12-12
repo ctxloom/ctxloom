@@ -17,7 +17,7 @@ use angzarr_coordinator::angzarr_ports::BoxFuture;
 use angzarr_coordinator::{
     Allowlist, Arrival, BodyKind, Credential, Gate, Principal, Scheme, Unauthenticated,
 };
-use angzarr_embedded::v1::{CommandBook, Cover};
+use angzarr_embedded::v1::{command_page, CommandBook, Cover};
 use angzarr_embedded::Payload;
 use run_ports::{Bearer, HolderId, HolderKind, Token, TokenDigest, TokenSource};
 
@@ -322,7 +322,9 @@ impl HolderGate {
     pub fn refusal(&self, holder: &Holder, book: &CommandBook) -> Option<Denied> {
         match holder {
             Holder::Run(runner) => self.runs.denial(runner, book),
-            Holder::Site(_) => None,
+            // A station fails closed: asked as itself, a library command is
+            // refused, never answered "no refusal".
+            Holder::Site(_) => library_command_of(book).then_some(Denied::ActingRequired),
         }
     }
 }
@@ -403,7 +405,7 @@ impl Gate for HolderGate {
     fn stamp(&self, holder: &Holder, book: CommandBook) -> CommandBook {
         match holder {
             Holder::Run(runner) => self.runs.stamp(runner, book),
-            Holder::Site(_) => book,
+            Holder::Site(_) => without_footprint(book),
         }
     }
 
@@ -415,6 +417,39 @@ impl Gate for HolderGate {
             }
         })
     }
+}
+
+/// Whether `book` carries a library command.
+fn library_command_of(book: &CommandBook) -> bool {
+    let Some(command_page::Body::Command(command)) =
+        book.page.as_ref().and_then(|page| page.body.as_ref())
+    else {
+        return false;
+    };
+    command
+        .payload
+        .as_ref()
+        .is_some_and(|payload| library_tree::LibraryCommand::from_any(payload).is_ok())
+}
+
+/// `book` with the footprint of an enqueue it carries cleared: the footprint
+/// of a run is the daemon's to stamp, never a station's.
+fn without_footprint(mut book: CommandBook) -> CommandBook {
+    let Some(command_page::Body::Command(command)) =
+        book.page.as_mut().and_then(|page| page.body.as_mut())
+    else {
+        return book;
+    };
+    let Some(Ok(runs::RunCommand::EnqueueRun(mut enqueue))) =
+        command.payload.as_ref().map(runs::RunCommand::from_any)
+    else {
+        return book;
+    };
+    if let Some(grant) = enqueue.grant.as_mut() {
+        grant.footprint = None;
+    }
+    command.payload = Some(runs::RunCommand::from(enqueue).to_any());
+    book
 }
 
 fn uuid_text(bytes: &[u8]) -> String {

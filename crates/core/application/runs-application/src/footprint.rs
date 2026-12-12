@@ -38,6 +38,9 @@ pub enum Denied {
     /// The command was sent to the stream of a tree other than the one it
     /// names.
     WrongStream { tree: String },
+    /// A station sent a library command as itself: a station reaches a run's
+    /// trees only by acting for that run.
+    ActingRequired,
 }
 
 /// What a runner does next after a refusal.
@@ -59,9 +62,10 @@ impl Denied {
                 DenialClass::Ask
             }
             Denied::BaseOidRequired { .. } => DenialClass::Replan,
-            Denied::PathNotNormal { .. } | Denied::NotARunsCommand | Denied::WrongStream { .. } => {
-                DenialClass::Never
-            }
+            Denied::PathNotNormal { .. }
+            | Denied::NotARunsCommand
+            | Denied::WrongStream { .. }
+            | Denied::ActingRequired => DenialClass::Never,
         }
     }
 }
@@ -99,6 +103,7 @@ impl Diagnostic for Denied {
             Denied::BaseOidRequired { .. } => code!("footprint-base-oid-required"),
             Denied::NotARunsCommand => code!("footprint-not-a-runs-command"),
             Denied::WrongStream { .. } => code!("footprint-wrong-stream"),
+            Denied::ActingRequired => code!("footprint-acting-required"),
         }
     }
 
@@ -115,7 +120,7 @@ impl Diagnostic for Denied {
             Denied::OpNotGranted { tree, op } => {
                 vec![("tree", tree.as_str().into()), ("op", op_word(*op).into())]
             }
-            Denied::NotARunsCommand => Vec::new(),
+            Denied::NotARunsCommand | Denied::ActingRequired => Vec::new(),
         }
     }
 }
@@ -144,6 +149,7 @@ pub(crate) fn denied_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(Denied::NotARunsCommand),
         Box::new(Denied::WrongStream { tree: tree() }),
+        Box::new(Denied::ActingRequired),
     ]
 }
 

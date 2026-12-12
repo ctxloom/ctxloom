@@ -240,3 +240,10 @@ Noted, no action tonight: MintChild is a quiet no-op without an admission, so un
   - Follow-ups queued to unlucky: F3 refusal loop (original position, gated retell, after N refusals a new delivery), F4 handed-back messages keep delivery and requester, F7, F8.
 - WHAT I GOT WRONG: I sent S22's HOLD and the location ruling as `wake`, which waits until the child's turn ends. squishy kept working and committed the overruled field drops (628e92530, 5d0a39920, bd0289a59). Sent a `steer` to revert them with git revert. Lesson: a course correction to a BUSY child goes as `steer`, not `wake`.
 - Gate w21 (b1cdcec69: atomic_writes + S1 fix + S3): build ok (116 s), lint ok (282 s), test RED at load 26–28: 4 FAIL and 3 TIMEOUT, all deck_* plus j002900. One cause, from S3: the gherkin "her assistant" helper holds the OS session lock and waits for STATE_LIVE, which since S3 comes only from the run record. Sent to revivable as item 0 of s3-fix. Nothing pushed; origin stays at fb02956c0.
+- 2026-12-12: S22 FINAL fbc771a27 (squishy), additive only, per D-locations-session.
+  - The overruled drops are undone with git revert.
+  - RunLocation{project_dir, output_dir} comes from the session at every enqueue. last_location folds workspace_dir and falls back field by field to the mint.
+  - Its merge into straw-man hit a PROTO FIELD-NUMBER COLLISION: S3's EnqueueRun.open_incarnation = 22 against S22's EnqueueRun.location = 22. I aborted; squishy merges straw-man and renumbers S22, with no upcaster because neither number is in any real store. willed was warned to check S2's runs.proto numbers.
+  - Lesson for parallel slices on one proto: the second to land takes the next free number. Check before reporting.
+  - Corrected aggregate-measure.md §1.3: ProjectDirs::dir_of is not a checkout resolver.
+  - The polling pass moves to squishy, after the S22 merge. unsocial keeps the S4 fixes and purge-plain.

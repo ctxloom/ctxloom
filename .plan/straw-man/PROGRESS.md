@@ -91,10 +91,11 @@ SLICES.md by the planner child unrevised-baffling-savor (a5c48a2d9, ac2b43565). 
 
 | W8c-1 project-k4 | DONE 8d66c4668: projects crate split (codes projects-*), root UUIDv5(projects/{harp}), committed .ctxloom/project, removal on the session aggregate (purge last and unrecorded; the tombstone records it), `ctxloom project remint`. Legacy markers still read via taskloom's registry |
 | W8a-3 library-announces | squishy-woozy-powwow |
-| W8a-2 loadout-by-content-id (Q1: on the run) | anemic-unmanned-caviar |
+| W8a-2 loadout-by-content-id (Q1: on the run) | ADDITIVE d5cf09746: run RecordLoadout{epoch} keyed loadout:<run>:<epoch>; sessions RecordContentChanged with the run loadout as evidence → ContentOwed; pure owed_by_content. The old TreePosition path stays until W8b switches callers. Now continuing as W8b on the same branch (anemic-unmanned-caviar) |
 | W9-1..4 titler/distill as runs (Q2 runner client writes; Q4 derived names) | unlucky-oblivious-atom |
 
 ## Decisions waiting on the Captain (from tonight)
+0. **Client-boundary: contract → projects.** W8c-1 split ProjectRejection into the new projects crate, and the shrink-only transitive ledger (D20) refuses the new edge. Coordinator call: cut the edge rather than weaken the check (squishy-woozy-powwow is on it). No decision needed unless the cut proves large.
 1. **Sandbox can rewrite the project marker.** W8c-1 made `.ctxloom/project` an ordinary committed file, per K4. It used to be a read-only private-state mount in the container sandbox, so a sandboxed child can now rewrite it and change the project's identity. Recommendation: mount that one file read-only in the sandbox. It is a small change, and the marker should change only through `ctxloom project remint`.
 2. **"Behind purge" in the session domain.** Session removal's decide and fold in sessions are ungated. The generated command enum names `RemoveSession` regardless of features, so gating needs angzarr-build support. The destructive purge stays gated in sessions-application and daemon-api. Recommendation: accept for now, and ask angzarr for feature-gated commands in the generator.
 3. **Legacy project markers.** taskloom's ProjectRegistry still reads `.project-id` and `.ctxloom/project-id`. Dropping them needs a taskloom option.

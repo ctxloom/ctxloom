@@ -388,7 +388,7 @@ impl<E: Edge + 'static> Api<E> {
                 HOOK_TRUST_SECONDS,
             )
             .await
-            .map_err(|library_api::ReadError::Failed(failure)| {
+            .map_err(|library_station::ReadError::Failed(failure)| {
                 ApiError::diagnosed(failure.as_ref())
             })
     }

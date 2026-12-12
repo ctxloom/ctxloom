@@ -27,10 +27,10 @@ use daemon_proto::v1;
 use daemon_proto::Carries as _;
 use init_application::needs::{self, Given};
 use library::write::scaffold::Answered;
-use library_api::writes::{self, Shape};
-use library_api::Site;
 use library_application::ProjectInitialized;
 use library_checkout::End;
+use library_station::writes::{self, Shape};
+use library_station::Site;
 use library_tree::{Evidence, TreeName};
 use run_ports::Edge;
 use sessions::ProjectName;
@@ -133,7 +133,8 @@ pub(crate) fn with_checkout(shape: Shape, harp: &str) -> Shape {
 }
 
 /// What a plan shaped for the scaffold: its one create, if it made one.
-type PlannedShape = Result<Option<library_api::writes::Shaped>, library_tree::LibraryTreeRejection>;
+type PlannedShape =
+    Result<Option<library_station::writes::Shaped>, library_tree::LibraryTreeRejection>;
 
 /// An init's plan: its notices, what the scaffold came to, and what it shaped.
 type InitPlan = (
@@ -235,7 +236,7 @@ pub(crate) fn error_notice(error: &ApiError) -> v1::Notice {
 /// The scaffold's one create as the plan shaped it: an empty one where the
 /// plan made none; the plan's own refusal where it was refused.
 fn scaffold_shape(
-    shaped: Result<Option<library_api::writes::Shaped>, library_tree::LibraryTreeRejection>,
+    shaped: Result<Option<library_station::writes::Shaped>, library_tree::LibraryTreeRejection>,
 ) -> Result<Shape, ApiError> {
     match shaped.map_err(|rejection| ApiError::Refused(crate::library_refusal(&rejection)))? {
         Some(shaped) => Ok(shaped.shape),
@@ -686,7 +687,7 @@ impl<E: Edge + 'static> Api<E> {
     /// checkout's harp minted; the tree it is recorded on, and the id.
     async fn name_new(
         &self,
-        observations: &library_api::Observations<E>,
+        observations: &library_station::Observations<E>,
         site: &crate::library_reads::ReadSite<'_>,
         request: &v1::InitProjectRequest,
     ) -> Result<(TreeName, String), ApiError> {
@@ -768,14 +769,13 @@ impl<E: Edge + 'static> Api<E> {
         };
         let (start, steps) = match pending {
             Some(pending) => {
-                self.resume_intent(observations, tree, &request_id).await?;
+                self.resume_intent(tree, &request_id, &pending.1).await?;
                 pending
             }
             None => {
                 let intended =
                     writes::intent_of(&tree.to_string(), verb, shape, evidence, &request_id);
-                self.send_intent(observations, tree, &intended, id.into_bytes())
-                    .await?;
+                self.send_intent(tree, &intended, id.into_bytes()).await?;
                 (0, intended.steps(&request_id))
             }
         };
@@ -787,14 +787,8 @@ impl<E: Edge + 'static> Api<E> {
         };
         for (at, step) in steps.iter().enumerate().skip(start as usize) {
             let at = u32::try_from(at).unwrap_or(u32::MAX);
-            self.make_step(
-                &made,
-                scanner.as_ref(),
-                operations.as_ref(),
-                (at, step),
-                shape,
-            )
-            .await?;
+            self.make_step(&made, operations.as_ref(), (at, step), shape)
+                .await?;
         }
         let project = match tree {
             TreeName::Checkout { project, .. } => project.clone(),
@@ -803,7 +797,7 @@ impl<E: Edge + 'static> Api<E> {
         let observed = observations
             .observe(scanner.as_ref(), &Site::checkout(project, root))
             .await
-            .map_err(|library_api::ReadError::Failed(failure)| {
+            .map_err(|library_station::ReadError::Failed(failure)| {
                 ApiError::diagnosed(failure.as_ref())
             })?;
         self.dies_at("done");

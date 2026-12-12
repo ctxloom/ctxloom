@@ -12,3 +12,5 @@ worktree-git-tree-locked = { $tree } is being recorded into by another step ({ $
 worktree-git-tree-locked-fix = wait for it to finish, then run the command again
 worktree-git-step-changed = { $path } no longer holds what this change wrote (another change replaced it), so it was not recorded as this change's revision
 worktree-git-step-changed-fix = nothing is lost: the other change records the file as it holds it
+worktree-git-head-moved = another change was recorded in { $tree } while this one was being made, so this one was not recorded as a revision
+worktree-git-head-moved-fix = nothing is lost: the files are in the tree; run the command again to record them

@@ -17,6 +17,9 @@ layout = "crates"
 dev_checked = ["adapters/driven", "adapters/driving", "adapters/serving"]
 
 [classes]
+# The application crates the library station layer may use, by name (never
+# runner-core: the station layer is shared by processes that host no engine).
+station_uses = ["library-application"]
 # The driving adapters' shared presentation crates: domain-free, and what the
 # CLI and the server both write through.
 presentation = ["presentation", "*-presentation"]
@@ -82,8 +85,27 @@ allow = []
 rule = "the feed port depends on no workspace crate; only the crates listed under RULE 6 depend on it"
 
 [roles."core/application"]
-allow = ["core/wire", "core/domain", "core/read-model", "core/ports", "core/application"]
+allow = ["core/wire", "core/domain", "core/read-model", "core/ports", "core/application", "core/station"]
 rule = "the core depends on the core only"
+
+# The shared layer of a library station (runner-io design, section 1): the write
+# pipeline and tree observation, called in process by the daemon and, later, by
+# the CLI and the runner in their own processes. A role of its own, and NOT
+# `core/application`, so that it cannot depend on `runner-core` (the engine, the
+# link, the Turn stream) or on the site station's janitor duties: it lists the
+# application crates it uses by name (@station_uses), and a crate it does not
+# list is refused. A new entry is a decision, not a convenience.
+[roles."core/station"]
+allow = ["core/wire", "core/domain", "core/read-model", "core/ports", "@station_uses"]
+rule = "the library station layer depends on the core's ports, domains and wire only, and on the listed application crates; never on runner-core or the janitor"
+
+# The janitor's owed file work (trash and staging sweeps, slot purges, lost
+# checkouts) is one duty of the site station alone. A role of its own that only
+# the site station's role lists, so that no other crate takes it up; the site
+# station's crate arrives with it.
+[roles."core/janitor"]
+allow = ["core/wire", "core/domain", "core/ports", "core/station"]
+rule = "janitor duties are held by the site station only: no other role lists core/janitor"
 
 [roles."adapters/driven"]
 allow = ["core/ports", "core/wire", "@support"]
@@ -154,7 +176,7 @@ allow = ["*"]
 # the store; that is clippy's `disallowed-methods` (clippy.toml, "ONE WRITER")
 # and `just lint-one-writer`.
 [roles."root/daemon"]
-allow = ["core/wire", "core/domain", "core/read-model", "core/ports", "core/application", "adapters/store", "adapters/kernel", "adapters/driven", "adapters/serving", "adapters/support", "root/compose", "@presentation"]
+allow = ["core/wire", "core/domain", "core/read-model", "core/ports", "core/application", "core/station", "adapters/store", "adapters/kernel", "adapters/driven", "adapters/serving", "adapters/support", "root/compose", "@presentation"]
 rule = "the daemon's composition: with the binary, the only crate that depends on the store adapter and the kernel host; a backend never depends on a frontend, so neither a driving adapter (adapters/driving) nor the CLI's wiring (root/lib) is listed"
 
 # What both halves compose from (plan backend-below-frontend, step 6, owner
@@ -163,7 +185,7 @@ rule = "the daemon's composition: with the binary, the only crate that depends o
 # shared fixtures. Below both `root/lib` and `root/daemon`, so it names no
 # driving adapter (no CLI crate) and no store or kernel.
 [roles."root/compose"]
-allow = ["core/wire", "core/domain", "core/read-model", "core/ports", "core/application", "adapters/driven", "adapters/serving", "adapters/support", "@presentation"]
+allow = ["core/wire", "core/domain", "core/read-model", "core/ports", "core/application", "core/station", "adapters/driven", "adapters/serving", "adapters/support", "@presentation"]
 rule = "the shared composition sits below both halves: no frontend (adapters/driving), no store adapter, no kernel host, and neither half's composition"
 
 [roles."root/lib"]

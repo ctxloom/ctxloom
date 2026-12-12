@@ -243,7 +243,7 @@ impl LibraryScanner for Tree {
 
 struct Seeing(Files);
 
-impl library_api::Observers for Seeing {
+impl library_station::Observers for Seeing {
     fn scanner(&self) -> Arc<dyn LibraryScanner> {
         Arc::new(Tree(Arc::clone(&self.0)))
     }
@@ -541,7 +541,6 @@ async fn api_of(f: &Fixture, wiring: &Wiring<'_>) -> Api<crate::server::tests::W
         operations: Arc::clone(wiring.operations) as Arc<dyn Operations>,
         clock: Arc::new(move || now),
         caches: Arc::clone(wiring.caches),
-        sealing: None,
     };
     f.restarted()
         .await

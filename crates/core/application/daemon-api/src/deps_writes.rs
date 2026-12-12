@@ -24,8 +24,8 @@
 //! step done.
 
 use daemon_proto::v1;
-use library_api::writes::{step_book, Intended, Lands, Shape, Shaped};
 use library_checkout::End;
+use library_station::writes::{step_book, Intended, Lands, Shape, Shaped};
 use library_tree::{
     CreateDirectory, DirtyPath, Evidence, ForeignFile, RecordTreeInstalled, ReplaceFile,
     RunSequence, Step,
@@ -533,26 +533,24 @@ impl<E: Edge + 'static> Api<E> {
         planned: &DepsPlanned,
         pending: Option<(u32, Vec<Step>)>,
     ) -> Result<(), ApiError> {
-        let (observations, observers) =
-            self.observing.as_ref().ok_or_else(|| ApiError::Failed {
-                detail: "this daemon observes no library".to_string(),
-            })?;
+        let (observations, _) = self.observing.as_ref().ok_or_else(|| ApiError::Failed {
+            detail: "this daemon observes no library".to_string(),
+        })?;
         let operations = observations.operations().ok_or_else(|| ApiError::Failed {
             detail: "this daemon makes no library write".to_string(),
         })?;
         let tree = &landing.observed.tree;
         let dir = landing.site.tree();
         let root = match landing.site {
-            library_api::Site::Checkout { root, .. } => root.clone(),
-            library_api::Site::Home { .. } => String::new(),
+            library_station::Site::Checkout { root, .. } => root.clone(),
+            library_station::Site::Home { .. } => String::new(),
         };
-        let scanner = observers.scanner();
         let foreign = files_of(&root, &planned.foreign);
         let id = sessions::request_id(request_id).map_err(ApiError::request_id_invalid)?;
         let request_id = id.to_string();
         let (start, steps) = match pending {
             Some(pending) => {
-                self.resume_intent(observations, tree, &request_id).await?;
+                self.resume_intent(tree, &request_id, &pending.1).await?;
                 pending
             }
             None => {
@@ -605,14 +603,8 @@ impl<E: Edge + 'static> Api<E> {
                 )
                 .await?;
             } else {
-                self.make_step(
-                    &made,
-                    scanner.as_ref(),
-                    operations.as_ref(),
-                    (at_step, step),
-                    &shape,
-                )
-                .await?;
+                self.make_step(&made, operations.as_ref(), (at_step, step), &shape)
+                    .await?;
             }
         }
         self.dies_at("done");
@@ -631,9 +623,6 @@ impl<E: Edge + 'static> Api<E> {
         planned: &DepsPlanned,
         foreign: &[(String, String, &ForeignPut)],
     ) -> Result<Vec<Step>, ApiError> {
-        let (observations, _) = self.observing.as_ref().ok_or_else(|| ApiError::Failed {
-            detail: "this daemon observes no library".to_string(),
-        })?;
         let request_id = id.to_string();
         let lock = planned
             .lock
@@ -670,13 +659,8 @@ impl<E: Edge + 'static> Api<E> {
             }
         }
         let steps = sequence.steps.clone();
-        self.send_intent(
-            observations,
-            tree,
-            &Intended::Sequence(sequence),
-            id.into_bytes(),
-        )
-        .await?;
+        self.send_intent(tree, &Intended::Sequence(sequence), id.into_bytes())
+            .await?;
         Ok(steps)
     }
 
@@ -749,7 +733,7 @@ fn lock_etag(planned: &DepsPlanned) -> String {
 }
 
 /// `answer`, the trees' notices said before its own.
-fn saying(answer: DepsAnswer, trees: &library_api::Trees) -> DepsAnswer {
+fn saying(answer: DepsAnswer, trees: &library_station::Trees) -> DepsAnswer {
     let said: Vec<v1::Notice> = trees.notices.iter().map(notice_of).collect();
     let with =
         |own: &[v1::Notice]| -> Vec<v1::Notice> { said.iter().chain(own).cloned().collect() };

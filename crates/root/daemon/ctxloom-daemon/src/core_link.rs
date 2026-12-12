@@ -512,14 +512,6 @@ where
                 tree_viewers::TreeViewersAggregate::default,
             )
             .expect("the tree-viewers aggregate registers");
-        // The once-markers of the store's migrations (owner ruling
-        // 2026-12-05): one stream per migration name, written by the daemon's
-        // own edge alone, so it is exposed to nobody.
-        registry
-            .aggregate::<store_migrations::StoreMigrationAggregate>(
-                store_migrations::StoreMigrationAggregate::default,
-            )
-            .expect("the store-migration aggregate registers");
         // The permission asks are held by their run; what is the core's own
         // here is the claim of an ask's name (step 8 U4, Q7).
         registry

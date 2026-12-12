@@ -12,7 +12,7 @@ syntax = "proto3";
 // every call a station makes carries its epoch, so a lapsed or taken-over
 // station is refused at the gate. It LAPSES like a run's lease: renewals are
 // the daemon's in-memory liveness and never an event (so the stream stays
-// bounded); the daemon's watch records `RecordStationLapsed` for a holder
+// bounded); the daemon's watch records `RecordLapse` for a holder
 // silent past its ttl, measured from the later of the expiry and the
 // recording daemon's start plus the ttl (as `RecordLeaseLapsed` is). It
 // carries its CREDENTIAL, in the shape of a run's (`RecordRunCredential`):
@@ -155,7 +155,7 @@ message RecordStationCredential {
 // for an attachment already lapsed, released or revoked, or for a lapse
 // recorded before the attachment's expiry or before the recording daemon's
 // start plus the ttl.
-message RecordStationLapsed {
+message RecordLapse {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.station.v1.StationState"
     emits: [
@@ -171,9 +171,9 @@ message RecordStationLapsed {
   optional google.protobuf.Timestamp daemon_started = 3;
 }
 
-// The station's clean exit. Keyed `station:<site>:<epoch>:released`. Records
+// The station REPORTS its clean exit. Keyed `station:<site>:<epoch>:released`. Records
 // nothing for an epoch that is not the current attachment's.
-message RecordStationReleased {
+message ReportRelease {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.station.v1.StationState"
     emits: [

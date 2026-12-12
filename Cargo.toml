@@ -119,6 +119,7 @@ held-projection = { path = "crates/core/read-model/held-projection" }
 daemon-board = { path = "crates/core/read-model/daemon-board" }
 station-proto = { path = "crates/core/wire/station-proto" }
 trust-proto = { path = "crates/core/wire/trust-proto" }
+station = { path = "crates/core/domain/station" }
 trust = { path = "crates/core/domain/trust" }
 ctxloom-policies = { path = "crates/core/domain/ctxloom-policies" }
 tree-viewers = { path = "crates/core/domain/tree-viewers" }

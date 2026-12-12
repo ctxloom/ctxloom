@@ -1,0 +1,11 @@
+# Messages for the crate's errors. Each id is an error's code, which begins with
+# the crate's name; the variables are its args.
+
+station-held = another station holds this site's attachment (epoch { $epoch }), so this one did not attach
+station-held-fix = Wait for it to lapse or exit, or take the attachment over deliberately with `ctxloom station takeover`.
+station-stale-epoch = this attach was decided on epoch { $seen }, and the site is at epoch { $current }, so nothing attached
+station-stale-epoch-fix = Read the site's attachment again and retry.
+station-bootstrap-invalid = the bootstrap this station presented is not one this site issued, or it was spent already, so nothing attached
+station-bootstrap-invalid-fix = Launch the station again, so that a fresh bootstrap is issued.
+station-ttl-invalid = an attachment needs a time to live above zero, so nothing attached
+station-site-retired = the site { $site } is retired, so nothing attaches to it again

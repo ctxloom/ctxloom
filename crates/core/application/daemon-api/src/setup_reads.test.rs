@@ -209,6 +209,7 @@ fn a_gitignore_install_answers_whether_it_wrote() {
     use library_api::served_writes::Wrote;
     use library_application::GitignoreInstalled;
     let wrote = |answer: Option<GitignoreInstalled>, applied: bool| Wrote {
+        tree: String::new(),
         answer,
         applied,
         etag: "7".to_string(),

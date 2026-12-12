@@ -333,7 +333,7 @@ fn launches(scene: &Scene<'_>, steps: &mut Vec<Step>) {
                 .any(|c| c.session.as_ref() == Some(child));
             // The child's launch is recorded before its owner admits it; one
             // not yet folded waits for the next round.
-            let Some(launched) = scene.board.launch_from(owner_id, &child.session) else {
+            let Some(launched) = scene.board.launch_of(&child.session) else {
                 continue;
             };
             match scene.board.session(&child.session) {

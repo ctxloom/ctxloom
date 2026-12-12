@@ -7,11 +7,11 @@ use crate::aggregate::tests::{mint, Session, HARP};
 use crate::Face;
 use crate::{
     AdmitInternalChild, AgentLaunch, AgentLaunched, Child, ChildAdmitted, ChildEnded,
-    ChildForgotten, ChildLaunchFailed, ChildLaunched, ClearChild, ClearRequested, CloseSession,
-    Delivery, EndChild, ForgetChild, IncarnationOwed, LaunchChild, MessageSent, MintChild,
-    MintSession, RecordAgentLaunch, RecordChildAdmission, RecordChildLaunchFailed,
-    RecordIncarnationEnded, RecordTurnRefused, SendMessage, SessionClosed, SessionEvent,
-    SessionRef, TargetTrust, TurnRefused,
+    ChildForgotten, ChildLaunchFailed, ClearChild, ClearRequested, CloseSession, Delivery,
+    EndChild, ForgetChild, IncarnationOwed, LaunchChild, MessageSent, MintChild, MintSession,
+    RecordAgentLaunch, RecordChildAdmission, RecordChildLaunchFailed, RecordIncarnationEnded,
+    RecordTurnRefused, SendMessage, SessionClosed, SessionEvent, SessionRef, TargetTrust,
+    TurnRefused,
 };
 
 /// The stream the harness addresses: root `[7; 16]`, as text.
@@ -948,117 +948,7 @@ fn an_agent_launch_records_the_requested_agent_the_program_the_places_and_the_se
     assert!(launch.env.iter().all(|e| e.plain.is_empty()));
 }
 
-/// A ChildLaunched recorded before P3 names no client program: it still reads
-/// (none, the daemon's own), so a store holding one folds and the daemon's
-/// start-up catch-up does not fail on it.
-#[test]
-fn a_child_launched_recorded_before_p3_without_a_program_still_reads() {
-    let wire = sessions_proto::v1::ChildLaunched {
-        child: Some(sessions_proto::v1::SessionRef {
-            project_id: "calm-otter".to_string(),
-            session: CHILD.to_string(),
-        }),
-        harp: "old-child".to_string(),
-        ..Default::default()
-    };
-    let launched = ChildLaunched::try_from(wire).expect("an old ChildLaunched reads");
-    assert_eq!(launched.client_program, None);
-    assert_eq!(launched.harp, "old-child");
-}
-
 // ------------------------------------------------- the launch on its own stream
-
-/// A store recorded the old way: the owner's stream holds a `ChildLaunched`
-/// carrying every input.
-fn legacy_launch() -> ChildLaunched {
-    ChildLaunched {
-        child: Some(at(CHILD)),
-        child_root: format!("/work/proj/wt-{CHILD}"),
-        harp: "child-harp".to_string(),
-        engine: "claude-code".to_string(),
-        depth: 1,
-        prompt: "port the parser".to_string(),
-        agent: "reviewer".to_string(),
-        client_program: Some(crate::ChildProgram {
-            name: "ctxloom".to_string(),
-            directory: "/opt/ctxloom".to_string(),
-        }),
-        settings_places: vec![crate::ChildEnvEntry {
-            name: "CLAUDE_CONFIG_DIR".to_string(),
-            plain: "/home/alice/.claude".to_string(),
-            sealed: Vec::new(),
-        }],
-        env: vec![crate::ChildEnvEntry {
-            name: "ANTHROPIC_API_KEY".to_string(),
-            sealed: b"sealed".to_vec(),
-            plain: String::new(),
-        }],
-        title: Some("port the parser".to_string()),
-        runtime: "host".to_string(),
-        workspace: "none".to_string(),
-    }
-}
-
-/// R9: old bytes still fold. The owner of a legacy `ChildLaunched` holds the
-/// same children as one that admitted the child now.
-#[test]
-fn a_legacy_child_launched_folds_to_the_children_an_admission_folds_to() {
-    let at_now = timestamp();
-    let mut old = crate::SessionState::default();
-    crate::apply(
-        &mut old,
-        &SessionEvent::ChildLaunched(legacy_launch()),
-        at_now,
-    );
-    let mut new = crate::SessionState::default();
-    crate::apply(
-        &mut new,
-        &SessionEvent::ChildAdmitted(ChildAdmitted {
-            child: Some(at(CHILD)),
-            child_root: format!("/work/proj/wt-{CHILD}"),
-            depth: 1,
-            ..Default::default()
-        }),
-        at_now,
-    );
-    assert_eq!(old.children, new.children);
-    assert_eq!(old.children.len(), 1);
-}
-
-/// R9: and the launch inputs of the old bytes are the launch a child's own
-/// `AgentLaunched` records now: nothing the starts are made from is lost.
-#[test]
-fn a_legacy_child_launched_lifts_to_the_launch_its_child_records_now() {
-    let legacy = legacy_launch();
-    let lifted = AgentLaunch::lift(&legacy, at(OWNER));
-    assert_eq!(lifted.owner, Some(at(OWNER)));
-    assert_eq!(
-        (lifted.harp.as_str(), lifted.engine.as_str()),
-        ("child-harp", "claude-code")
-    );
-    assert_eq!(lifted.agent, "reviewer");
-    assert_eq!(lifted.prompt, "port the parser");
-    assert_eq!(lifted.client_program, legacy.client_program);
-    assert_eq!(lifted.settings_places, legacy.settings_places);
-    assert_eq!(lifted.env, legacy.env);
-    assert_eq!(lifted.title, legacy.title);
-    assert_eq!(
-        (lifted.runtime.as_str(), lifted.workspace.as_str()),
-        ("host", "none")
-    );
-    assert_eq!(
-        lifted.grant,
-        Some(crate::owned_child_grant()),
-        "an owned child was always denied its engine's subagents"
-    );
-}
-
-fn timestamp() -> angzarr_embedded::Timestamp {
-    angzarr_embedded::Timestamp {
-        seconds: 100,
-        nanos: 0,
-    }
-}
 
 /// R9: a session no owner launched but whose own launch is recorded is driven:
 /// it is given what its engine takes, not the nothing of an unwatched primary.

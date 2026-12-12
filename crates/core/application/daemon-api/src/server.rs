@@ -404,7 +404,7 @@ pub trait Calls: Send + Sync {
     }
     /// The write a distill run's recorded answer is due (the policy, owner
     /// 2026-11-28): the daemon's loop sends each run the board lists.
-    fn write_distilled(&self, due: daemon_board::DistillDue) -> Answer<'_, ()> {
+    fn write_distilled(&self, due: run_control::DistillDue) -> Answer<'_, ()> {
         let _ = due;
         Box::pin(async { Err(not_served("write_distilled")) })
     }
@@ -815,7 +815,7 @@ impl<E: Edge + 'static> Calls for Api<E> {
         Box::pin(Api::prune_container_images(self, request))
     }
 
-    fn write_distilled(&self, due: daemon_board::DistillDue) -> Answer<'_, ()> {
+    fn write_distilled(&self, due: run_control::DistillDue) -> Answer<'_, ()> {
         Box::pin(async move { Api::write_distilled(self, &due).await })
     }
 

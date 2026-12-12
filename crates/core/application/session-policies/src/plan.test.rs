@@ -12,9 +12,9 @@ use runs::{
     TurnFailedRecorded, TurnFailureClass, TurnQueued, RUN_DOMAIN,
 };
 use sessions::{
-    AgentLaunch, AgentLaunched, ChildAdmitted, ChildLaunched, ClearRequested, CloseSession,
-    Delivery, EndChild, IncarnationOwed, MessageSent, Origin, SendMessage, SessionClosed,
-    SessionEvent, SessionMinted, SessionRef, StopOrdered, SESSION_DOMAIN,
+    AgentLaunch, AgentLaunched, ChildAdmitted, ClearRequested, CloseSession, Delivery, EndChild,
+    IncarnationOwed, MessageSent, Origin, SendMessage, SessionClosed, SessionEvent, SessionMinted,
+    SessionRef, StopOrdered, SESSION_DOMAIN,
 };
 
 use pending_messages::{PendingMessage, Unfed};
@@ -96,24 +96,6 @@ fn minted(harp: &str, owner: Option<&str>) -> Vec<SessionEvent> {
     ]
 }
 
-fn launched(prompt: &str) -> SessionEvent {
-    SessionEvent::ChildLaunched(ChildLaunched {
-        child: Some(at(CHILD)),
-        child_root: "/work".to_string(),
-        harp: "kid".to_string(),
-        engine: LOOP_ENGINE.to_string(),
-        depth: 1,
-        prompt: prompt.to_string(),
-        agent: String::new(),
-        client_program: Default::default(),
-        settings_places: Vec::new(),
-        env: Vec::new(),
-        title: None,
-        runtime: String::new(),
-        workspace: String::new(),
-    })
-}
-
 fn sent(id: &str, delivery: Delivery, text: &str) -> SessionEvent {
     SessionEvent::MessageSent(MessageSent {
         run: 0,
@@ -181,18 +163,10 @@ struct World {
 }
 
 impl World {
+    /// A child its owner ADMITTED, whose own stream holds its launch (and no
+    /// mint yet): what the daemon records at the hand-off, the owner's
+    /// admission following.
     fn launched(prompt: &str) -> World {
-        let mut owner = minted("boss", None);
-        owner.push(launched(prompt));
-        World {
-            owner,
-            ..World::default()
-        }
-    }
-
-    /// A child its owner ADMITTED, whose own stream holds its launch: what
-    /// the daemon records at the hand-off and the owner's admission follows.
-    fn admitted(prompt: &str) -> World {
         let mut owner = minted("boss", None);
         owner.push(SessionEvent::ChildAdmitted(ChildAdmitted {
             child: Some(at(CHILD)),
@@ -208,7 +182,6 @@ impl World {
                     harp: "kid".to_string(),
                     engine: LOOP_ENGINE.to_string(),
                     prompt: prompt.to_string(),
-                    title: Some("a title".to_string()),
                     ..AgentLaunch::default()
                 }),
             })],
@@ -216,12 +189,24 @@ impl World {
         }
     }
 
+    /// [`World::launched`], the child's launch titled.
+    fn admitted(prompt: &str) -> World {
+        let mut world = World::launched(prompt);
+        if let Some(SessionEvent::AgentLaunched(AgentLaunched {
+            launch: Some(launch),
+        })) = world.child.first_mut()
+        {
+            launch.title = Some("a title".to_string());
+        }
+        world
+    }
+
     /// The owner holding the child, the child minted for it.
     /// A child of a primary owner whose ctxloom MCP server watches it: the
     /// owner takes a wake, so its child's reports reach it.
     fn with_child() -> World {
         let mut world = World::launched("");
-        world.child = minted("kid", Some(OWNER));
+        world.child.extend(minted("kid", Some(OWNER)));
         world.owner.push(watched());
         world
     }
@@ -231,7 +216,6 @@ impl World {
         for event in self.owner.iter_mut().chain(self.child.iter_mut()) {
             match event {
                 SessionEvent::SessionMinted(minted) => minted.engine = CHILD_ENGINE.to_string(),
-                SessionEvent::ChildLaunched(launched) => launched.engine = CHILD_ENGINE.to_string(),
                 SessionEvent::AgentLaunched(AgentLaunched {
                     launch: Some(launch),
                 }) => launch.engine = CHILD_ENGINE.to_string(),
@@ -255,12 +239,15 @@ impl World {
     /// the child's mint name that project (step 8 Q1).
     fn across(mut self) -> World {
         for event in self.owner.iter_mut() {
-            if let SessionEvent::ChildLaunched(launched) = event {
-                launched.child = Some(far(CHILD));
-                launched.child_root = "/far".to_string();
+            if let SessionEvent::ChildAdmitted(admitted) = event {
+                admitted.child = Some(far(CHILD));
+                admitted.child_root = "/far".to_string();
             }
         }
-        if let Some(SessionEvent::SessionMinted(minted)) = self.child.first_mut() {
+        if let Some(minted) = self.child.iter_mut().find_map(|event| match event {
+            SessionEvent::SessionMinted(minted) => Some(minted),
+            _ => None,
+        }) {
             minted.project_id = FAR.to_string();
             minted.project_dir = "/far".to_string();
         }
@@ -412,23 +399,14 @@ fn a_child_the_owner_no_longer_holds_is_not_launched() {
 #[test]
 fn a_child_in_another_project_is_minted_there_by_its_owners_plan() {
     let mut world = World::launched("port it");
-    world.owner[2] = SessionEvent::ChildLaunched(ChildLaunched {
+    world.owner[2] = SessionEvent::ChildAdmitted(ChildAdmitted {
         child: Some(SessionRef {
             project_id: "far-heron".to_string(),
             session: CHILD.to_string(),
         }),
         child_root: "/far".to_string(),
-        harp: "kid".to_string(),
-        engine: LOOP_ENGINE.to_string(),
         depth: 1,
-        prompt: "x".to_string(),
-        agent: String::new(),
-        client_program: Default::default(),
-        settings_places: Vec::new(),
-        env: Vec::new(),
-        title: None,
-        runtime: String::new(),
-        workspace: String::new(),
+        ..Default::default()
     });
     let steps = world.plan();
     assert_eq!(keys(&steps), [format!("mint:{OWNER}:{CHILD}")]);
@@ -449,7 +427,7 @@ fn a_child_in_another_project_is_minted_there_by_its_owners_plan() {
 #[test]
 fn a_minted_child_is_sent_its_launch_prompt_as_a_wake() {
     let mut world = World::launched("port the parser");
-    world.child = minted("kid", Some(OWNER));
+    world.child.extend(minted("kid", Some(OWNER)));
     let steps = world.plan();
     let key = format!("launch:{CHILD}");
     assert_eq!(keys(&steps)[0], key);
@@ -1128,8 +1106,10 @@ fn a_rehosted_opencode_owner_is_woken_by_its_childs_notice() {
 fn another_projects_sessions_on_the_one_board_are_not_planned_here() {
     let mut world = World::with_child();
     for events in [&mut world.owner, &mut world.child] {
-        if let SessionEvent::SessionMinted(minted) = &mut events[0] {
-            minted.project_id = "far-heron".to_string();
+        for event in events.iter_mut() {
+            if let SessionEvent::SessionMinted(minted) = event {
+                minted.project_id = "far-heron".to_string();
+            }
         }
     }
     world.owner.push(closed());
@@ -1651,7 +1631,7 @@ fn only_a_turn_for_a_pending_message_delivers() {
     assert!(steps[0].delivers(), "send:m2");
 
     let mut launched = World::launched("port the parser");
-    launched.child = minted("kid", Some(OWNER));
+    launched.child.extend(minted("kid", Some(OWNER)));
     let steps = launched.plan();
     assert_eq!(keys(&steps)[0], format!("launch:{CHILD}"));
     assert!(!steps[0].delivers(), "the launch prompt is not a delivery");

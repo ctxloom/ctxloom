@@ -14,10 +14,10 @@ use isolation_axes::{no_less_contained, Runtime, Workspace};
 use crate::wake::wakeable;
 use crate::{
     live, takes, AdmitInternalChild, AgentLaunch, Child, ChildAdmissionRecorded, ChildAdmitted,
-    ChildEnded, ChildForgotten, ChildLaunchFailed, ChildLaunched, ClearChild, ClearRequested,
-    CloseSession, Delivery, EndChild, Face, ForgetChild, IncarnationOwed, LaunchChild, MessageSent,
-    MintSession, Origin, RecordChildLaunchFailed, SendMessage, SessionClosed, SessionEvent,
-    SessionRef, SessionRejection, SessionState,
+    ChildEnded, ChildForgotten, ChildLaunchFailed, ClearChild, ClearRequested, CloseSession,
+    Delivery, EndChild, Face, ForgetChild, IncarnationOwed, LaunchChild, MessageSent, MintSession,
+    Origin, RecordChildLaunchFailed, SendMessage, SessionClosed, SessionEvent, SessionRef,
+    SessionRejection, SessionState,
 };
 
 /// The namespace every keyed command id is derived in:
@@ -461,17 +461,6 @@ pub(crate) fn apply(state: &mut SessionState, event: &SessionEvent) {
                     session: child.clone(),
                     root: child_root.clone(),
                     internal: *internal,
-                });
-            }
-        }
-        SessionEvent::ChildLaunched(ChildLaunched {
-            child, child_root, ..
-        }) => {
-            if !holds(state, child.as_ref()) {
-                state.children.push(Child {
-                    session: child.clone(),
-                    root: child_root.clone(),
-                    internal: false,
                 });
             }
         }

@@ -675,8 +675,6 @@ pub(crate) struct World {
     said: Arc<Mutex<Vec<String>>>,
     /// What each child launched through [`World::mint`] is launched with.
     inputs: Inputs,
-    /// The distill writes the loop made, in order.
-    distilled: Arc<Mutex<Vec<daemon_board::DistillDue>>>,
 }
 
 /// A clock a test moves by hand: never the time of day.
@@ -723,7 +721,6 @@ impl World {
         let clock = Moving::default();
         let said = Arc::new(Mutex::new(Vec::new()));
         let log = Arc::clone(&said);
-        let distilled = Arc::new(Mutex::new(Vec::new()));
         let daemon = Daemon::new(Ports {
             edge: Arc::clone(&edge),
             engines: vec![HostedEngine {
@@ -750,11 +747,7 @@ impl World {
             },
             say: Box::new(move |line: &str| log.lock().unwrap().push(line.to_string())),
         })
-        .clocked(Arc::new(clock.clone()))
-        .distilling(Arc::new(Distilled {
-            edge: Arc::clone(&edge),
-            asked: Arc::clone(&distilled),
-        }));
+        .clocked(Arc::new(clock.clone()));
         let daemon = crate::hosted_runner::hosting_of(daemon, &edge);
         let daemon = match period {
             Some(period) => daemon.handing_over_within(period),
@@ -768,7 +761,6 @@ impl World {
             clock,
             said,
             inputs,
-            distilled,
         }
     }
 
@@ -2062,8 +2054,6 @@ async fn an_ended_runs_unfed_messages_are_delivered_to_the_next_run() {
         .handle(CHILD, message_to_child("m1", Delivery::Wake))
         .await;
     queued_and_never_fed(&world, "m1", &["m1"]).await;
-    // Recorded after the upgrade: the migration of earlier history has run.
-    mark_migrated(&world).await;
     world
         .daemon
         .start_up(&world.edge.store, world.edge.catalog())
@@ -2089,152 +2079,12 @@ async fn an_ended_runs_unfed_messages_are_delivered_to_the_next_run() {
     assert_eq!(second, [ids(&["m1"])]);
 }
 
-/// How many times the feed-buffer migration was recorded applied.
-async fn migrations_applied(world: &World) -> usize {
-    let cover = Cover {
-        domain: store_migrations::STORE_MIGRATION_DOMAIN.to_string(),
-        root: Some(store_migrations::store_migration_root(
-            store_migrations::FEED_BUFFER_MIGRATION,
-        )),
-        edition: None,
-    };
-    events(&world.edge, &cover).await.len()
-}
-
-/// A store with pre-upgrade history: the child's first run queued the turn of
-/// `m1` and its daemon died before feeding it, and no daemon since has
-/// started (so no migration ran).
-async fn pre_upgrade_history() -> World {
-    let world = killed_with_a_bound_child().await;
-    world
-        .handle(CHILD, message_to_child("m1", Delivery::Wake))
-        .await;
-    queued_and_never_fed(&world, "m1", &["m1"]).await;
-    world
-}
-
-/// The feed-buffer migration recorded applied, as an earlier start left it:
-/// what is recorded after it is no history.
-async fn mark_migrated(world: &World) {
-    let name = store_migrations::FEED_BUFFER_MIGRATION;
-    let cover = Cover {
-        domain: store_migrations::STORE_MIGRATION_DOMAIN.to_string(),
-        root: Some(store_migrations::store_migration_root(name)),
-        edition: None,
-    };
-    let applied = store_migrations::RecordMigrationApplied {
-        name: name.to_string(),
-    };
-    world
-        .edge
-        .handle(sessions::fact_book(
-            cover,
-            &applied,
-            &store_migrations::store_migration_key(name),
-        ))
-        .await
-        .unwrap();
-}
-
 async fn start_up(world: &mut World) {
     world
         .daemon
         .start_up(&world.edge.store, world.edge.catalog())
         .await
         .unwrap();
-}
-
-/// One-time migration (owner 2026-12-05): a turn recorded before the buffer
-/// existed was fed, or lost, by the daemon that recorded it: the first start
-/// records it fed, so the buffer does not hand it to the child, and records the
-/// marker.
-#[tokio::test]
-async fn the_migration_records_a_historical_turn_fed_and_nothing_historical_is_fed() {
-    let mut world = pre_upgrade_history().await;
-    let queued = queued_turns(&world).await;
-    start_up(&mut world).await;
-    assert_eq!(fed_records(&world).await, [(queued[0], ids(&["m1"]))]);
-    assert_eq!(migrations_applied(&world).await, 1, "the marker");
-    for _ in 0..5 {
-        world.tick().await;
-    }
-    assert!(
-        world.engine.asked.lock().unwrap().sent.is_empty(),
-        "nothing historical is fed"
-    );
-    let second: Vec<RunEvent> = world.events_of_run(2).await;
-    assert!(
-        !second.iter().any(|e| matches!(e, RunEvent::TurnQueued(_))),
-        "nothing historical is delivered to the next run"
-    );
-}
-
-/// A turn recorded on a run that had already ended is as historical as any: its
-/// fed record is accepted on the ended run, so its messages are not given back
-/// to the next one.
-#[tokio::test]
-async fn the_migration_records_the_turn_of_an_ended_run_fed_too() {
-    let mut world = pre_upgrade_history().await;
-    let queued = queued_turns(&world).await;
-    world
-        .edge
-        .handle(sessions::fact_book(
-            session_policies::run_cover(CHILD, 1),
-            &runs::RecordRunExited {
-                code: 0,
-                signal: 0,
-                diagnosis: Default::default(),
-            },
-            "exit:history",
-        ))
-        .await
-        .unwrap();
-    start_up(&mut world).await;
-    assert_eq!(fed_records(&world).await, [(queued[0], ids(&["m1"]))]);
-    assert_eq!(migrations_applied(&world).await, 1);
-}
-
-/// The migration runs once: a start after it does nothing, and a turn recorded
-/// after the marker and never fed (a crash) is fed, to the next incarnation,
-/// as the buffer does.
-#[test]
-fn a_second_start_migrates_nothing_and_a_crash_recovery_turn_after_the_marker_is_fed() {
-    on_a_big_stack(
-        a_second_start_migrates_nothing_and_a_crash_recovery_turn_after_the_marker_is_fed_body,
-    );
-}
-
-async fn a_second_start_migrates_nothing_and_a_crash_recovery_turn_after_the_marker_is_fed_body() {
-    let mut world = pre_upgrade_history().await;
-    start_up(&mut world).await;
-    for _ in 0..3 {
-        world.tick().await;
-    }
-    assert_eq!(
-        world.daemon.hosting(),
-        1,
-        "the second incarnation is hosted"
-    );
-    assert!(world.engine.asked.lock().unwrap().sent.is_empty());
-    world
-        .handle(CHILD, message_to_child("m2", Delivery::Wake))
-        .await;
-    queued_and_never_fed_on(&world, 2, "m2", &["m2"]).await;
-    world.daemon = restarted(&world);
-    start_up(&mut world).await;
-    assert_eq!(migrations_applied(&world).await, 1, "recorded once");
-    assert!(
-        fed_records_of(&world, 2).await.is_empty(),
-        "the second start recorded nothing fed"
-    );
-    for _ in 0..5 {
-        world.tick().await;
-    }
-    assert_eq!(
-        world.engine.asked.lock().unwrap().sent,
-        [("m2".to_string(), ChildDelivery::Wake)],
-        "the recovery turn is fed, once, and nothing historical"
-    );
 }
 
 /// A message's delivery as the child takes it: one to one.
@@ -4757,14 +4607,15 @@ async fn a_rehost_after_a_config_edit_records_its_own_plan_and_leaves_the_first(
 }
 
 /// The distill write as the root makes it, in its record alone: what it was
-/// asked is kept, and its outcome (a written one) recorded on the run.
+/// asked is kept, and its outcome (a written one) recorded on the run under the
+/// run's own key.
 struct Distilled {
     edge: Arc<TestEdge>,
-    asked: Arc<Mutex<Vec<daemon_board::DistillDue>>>,
+    asked: Arc<Mutex<Vec<run_control::DistillDue>>>,
 }
 
 impl crate::Distilling for Distilled {
-    fn write(&self, due: daemon_board::DistillDue) -> run_ports::BoxFuture<'_, Result<(), String>> {
+    fn write(&self, due: run_control::DistillDue) -> run_ports::BoxFuture<'_, Result<(), String>> {
         Box::pin(async move {
             let root = uuid::Uuid::parse_str(&due.run).map_err(|e| e.to_string())?;
             let cover = Cover {
@@ -4803,8 +4654,8 @@ async fn distill_run(world: &World, answer: Option<&str>) -> Cover {
         incarnation: 1,
         mode: runs::RunMode::Structured,
         prompt_given: true,
-        engine: engine().to_string(),
-        drivable_engines: vec![engine().to_string()],
+        engine: "claude-code".to_string(),
+        drivable_engines: vec!["claude-code".to_string()],
         credential: runs::CredentialEvidence::default(),
         fatal_findings: 0,
         fatal: Vec::new(),
@@ -4862,52 +4713,60 @@ async fn distill_run(world: &World, answer: Option<&str>) -> Cover {
     cover
 }
 
-/// Owner 2026-11-28: the loop writes a distill run once its answer is
-/// recorded, and what it came to is recorded on the run's stream; a run with
-/// no answer yet is not due, and one written is never written again.
+/// A distill's write owed across a restart (its host died between the answer and the write) is
+/// made at the next start, once: a later start finds it written and makes none.
 #[tokio::test]
-async fn a_distill_runs_recorded_answer_is_written_once_and_its_outcome_recorded() {
-    let mut world = World::new(Box::new(Plans));
-    let unanswered = distill_run(&world, None).await;
-    world.tick().await;
-    assert!(world.distilled.lock().unwrap().is_empty(), "no answer yet");
-    let completed = runs::RecordTurnCompleted {
-        turn: 1,
-        answer: "SHORT".to_string(),
-        ..Default::default()
+async fn a_distill_write_owed_across_a_restart_is_made_exactly_once() {
+    let world = World::new(Box::new(Plans));
+    let run = distill_run(&world, Some("SHORT")).await;
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let distilling = || {
+        Arc::new(Distilled {
+            edge: Arc::clone(&world.edge),
+            asked: Arc::clone(&asked),
+        })
     };
-    world
-        .edge
-        .handle(sessions::fact_book(
-            unanswered.clone(),
-            &completed,
-            "turn:d:1:completed",
-        ))
+    let written = |events: &[angzarr_embedded::Any]| {
+        events
+            .iter()
+            .filter(|any| matches!(RunEvent::from_any(any), Ok(RunEvent::DistillWritten(_))))
+            .count()
+    };
+    assert_eq!(
+        written(&events(&world.edge, &run).await),
+        0,
+        "owed: nothing was written"
+    );
+    restarted(&world)
+        .distilling(distilling())
+        .start_up(&world.edge.store, world.edge.catalog())
         .await
         .unwrap();
-    world.tick().await;
     {
-        let asked = world.distilled.lock().unwrap();
+        let asked = asked.lock().unwrap();
         let [due] = asked.as_slice() else {
             panic!("one write asked: {asked:?}");
         };
         assert_eq!(due.answer, "SHORT");
         assert_eq!(due.purpose.digest, "d1");
-        assert_eq!(due.purpose.etag, "3");
+        assert_eq!(due.session, DISTILLER);
     }
-    let recorded: Vec<RunEvent> = events(&world.edge, &unanswered)
-        .await
-        .iter()
-        .map(|any| RunEvent::from_any(any).unwrap())
-        .collect();
-    assert!(
-        recorded
-            .iter()
-            .any(|event| matches!(event, RunEvent::DistillWritten(_))),
-        "its outcome is on the run's stream: {recorded:?}"
+    assert_eq!(
+        written(&events(&world.edge, &run).await),
+        1,
+        "its outcome is recorded"
     );
-    world.tick().await;
-    assert_eq!(world.distilled.lock().unwrap().len(), 1, "written once");
+    restarted(&world)
+        .distilling(distilling())
+        .start_up(&world.edge.store, world.edge.catalog())
+        .await
+        .unwrap();
+    assert_eq!(asked.lock().unwrap().len(), 1, "a second start writes none");
+    assert_eq!(
+        written(&events(&world.edge, &run).await),
+        1,
+        "and records none"
+    );
 }
 
 // ------------------------------------------------------------ generated titles
@@ -5846,183 +5705,6 @@ async fn a_message_held_by_an_engine_that_exits_is_queued_again_to_the_next_run(
         })
         .collect();
     assert_eq!(queued, vec![ids(&["m1"])]);
-}
-
-// ---------------------------------------------------- the agent-launch migration
-
-/// A legacy `ChildLaunched` for `CHILD` named `kid`, as the old daemon wrote it
-/// on its owner's stream.
-fn legacy_child_launched() -> sessions::ChildLaunched {
-    sessions::ChildLaunched {
-        child: Some(here(CHILD)),
-        child_root: "/work".to_string(),
-        harp: "kid".to_string(),
-        engine: engine().to_string(),
-        depth: 1,
-        prompt: "port the parser".to_string(),
-        agent: "reviewer".to_string(),
-        env: vec![sessions::ChildEnvEntry {
-            name: "SECRET".to_string(),
-            sealed: b"sealed".to_vec(),
-            plain: String::new(),
-        }],
-        runtime: "host".to_string(),
-        workspace: "none".to_string(),
-        ..Default::default()
-    }
-}
-
-/// Plant `launched` on `OWNER`'s stream as the bytes an old daemon wrote.
-async fn plant_legacy_launch(world: &World, launched: &sessions::ChildLaunched) {
-    use angzarr_embedded::markup::DomainMessage as _;
-    use angzarr_embedded::{EventStore, StreamRef, Write};
-    let cover = session_cover(OWNER);
-    let head = events(&world.edge, &cover).await.len() as u64;
-    let page = angzarr_embedded::v1::EventPage {
-        sequence: head,
-        body: Some(angzarr_embedded::v1::event_page::Body::Event(
-            angzarr_embedded::Any::from_msg(&launched.to_wire()).unwrap(),
-        )),
-        meta: None,
-    };
-    world
-        .edge
-        .store
-        .write(Write::append(
-            &cover.domain,
-            StreamRef::try_from(&cover).unwrap(),
-            head,
-            &[page],
-        ))
-        .await
-        .unwrap();
-}
-
-/// A store recorded the old way: the owner holds `CHILD` by a legacy
-/// `ChildLaunched`, and `CHILD` is minted for it with no launch of its own.
-async fn legacy_store() -> World {
-    let mut world = World::new(Box::new(Plans));
-    world.mint(OWNER, "boss", None).await;
-    plant_legacy_launch(&world, &legacy_child_launched()).await;
-    world
-        .handle(
-            CHILD,
-            sessions::MintSession {
-                harp: "kid".to_string(),
-                project_id: "calm-otter".to_string(),
-                project_dir: "/work".to_string(),
-                output_dir: "/work/out".to_string(),
-                engine: engine().to_string(),
-                origin: sessions::Origin::Agent,
-                started_at: None,
-                depth: 1,
-                owner: Some(here(OWNER)),
-                workspace: String::new(),
-                title: None,
-                runtime: String::new(),
-            },
-        )
-        .await;
-    world
-}
-
-async fn own_launches(world: &World, child: &str) -> Vec<sessions::AgentLaunch> {
-    world
-        .session_events(child)
-        .await
-        .into_iter()
-        .filter_map(|event| match event {
-            SessionEvent::AgentLaunched(launched) => launched.launch,
-            _ => None,
-        })
-        .collect()
-}
-
-async fn launch_migrations_applied(world: &World) -> usize {
-    let cover = Cover {
-        domain: store_migrations::STORE_MIGRATION_DOMAIN.to_string(),
-        root: Some(store_migrations::store_migration_root(
-            store_migrations::AGENT_LAUNCH_MIGRATION,
-        )),
-        edition: None,
-    };
-    events(&world.edge, &cover).await.len()
-}
-
-/// R9: the first start of a daemon over a store recorded the old way records
-/// each child's launch on its OWN stream, from the legacy record its owner
-/// holds: the same inputs, launched by its owner.
-#[tokio::test]
-async fn the_migration_records_a_legacy_childs_launch_on_its_own_stream() {
-    let mut world = legacy_store().await;
-    assert!(own_launches(&world, CHILD).await.is_empty());
-    start_up(&mut world).await;
-    let [launch] = own_launches(&world, CHILD)
-        .await
-        .try_into()
-        .unwrap_or_else(|got: Vec<_>| panic!("one launch, got {got:?}"));
-    assert_eq!(launch.owner, Some(here(OWNER)));
-    assert_eq!(launch.harp, "kid");
-    assert_eq!(launch.agent, "reviewer");
-    assert_eq!(launch.prompt, "port the parser");
-    assert_eq!(launch.env.len(), 1);
-    assert_eq!(launch_migrations_applied(&world).await, 1, "the marker");
-}
-
-/// R9: the migration run twice records once: a second start finds the marker,
-/// and the keyed fact answers a resend DUPLICATE besides.
-#[tokio::test]
-async fn the_migration_run_twice_records_once() {
-    let mut world = legacy_store().await;
-    start_up(&mut world).await;
-    world.daemon = restarted(&world);
-    start_up(&mut world).await;
-    assert_eq!(own_launches(&world, CHILD).await.len(), 1);
-    assert_eq!(launch_migrations_applied(&world).await, 1);
-}
-
-/// R9: a child that already holds its own launch is left alone, so a store
-/// that is part new, part old migrates only the old part.
-#[tokio::test]
-async fn the_migration_leaves_a_child_with_its_own_launch_alone() {
-    let mut world = legacy_store().await;
-    world
-        .record_launch(
-            CHILD,
-            sessions::AgentLaunch {
-                harp: "kid".to_string(),
-                agent: "recorded-by-the-hand-off".to_string(),
-                ..sessions::AgentLaunch::default()
-            },
-        )
-        .await;
-    start_up(&mut world).await;
-    let launches = own_launches(&world, CHILD).await;
-    assert_eq!(launches.len(), 1);
-    assert_eq!(launches[0].agent, "recorded-by-the-hand-off");
-}
-
-/// R9: a launch whose child was never minted and is held no more (the launch
-/// failed) leaves no record on a stream that never was a session.
-#[tokio::test]
-async fn the_migration_records_nothing_for_a_launch_that_failed() {
-    let mut world = World::new(Box::new(Plans));
-    world.mint(OWNER, "boss", None).await;
-    plant_legacy_launch(&world, &legacy_child_launched()).await;
-    world
-        .edge
-        .handle(sessions::fact_book(
-            session_cover(OWNER),
-            &sessions::RecordChildLaunchFailed {
-                child: Some(here(CHILD)),
-                reason: "sessions-launch-refused".to_string(),
-            },
-            "launch-failed:test",
-        ))
-        .await
-        .unwrap();
-    start_up(&mut world).await;
-    assert!(own_launches(&world, CHILD).await.is_empty());
 }
 
 /// R9: two concurrent launches at the limit admit exactly one: the owner's

@@ -90,13 +90,6 @@ impl TestEdge {
                 tree_viewers::TreeViewersAggregate::default,
             )
             .unwrap();
-        // The once-markers of the store's migrations, which the daemon's
-        // start-up reads and records.
-        registry
-            .aggregate::<store_migrations::StoreMigrationAggregate>(
-                store_migrations::StoreMigrationAggregate::default,
-            )
-            .unwrap();
         // The cross-domain policies the daemon registers: a run's end told to
         // its session is one.
         ctxloom_policies::register(&mut registry);

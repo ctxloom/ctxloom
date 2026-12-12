@@ -203,7 +203,6 @@ pub fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at: Timest
         SessionEvent::SessionClosed(_)
         | SessionEvent::SessionReopened(_)
         | SessionEvent::ChildAdmitted(_)
-        | SessionEvent::ChildLaunched(_)
         | SessionEvent::ChildLaunchFailed(_)
         | SessionEvent::ChildEnded(_)
         | SessionEvent::ChildForgotten(_) => daemon::apply(state, event),

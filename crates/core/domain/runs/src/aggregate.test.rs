@@ -1788,6 +1788,7 @@ fn full_run() -> RunState {
                 delivery: crate::TurnDelivery::Steer,
                 interrupt_requested: true,
                 interrupted_by: Some(requester()),
+                started: true,
             },
             crate::OpenTurn {
                 turn: 12,
@@ -1796,6 +1797,7 @@ fn full_run() -> RunState {
                 delivery: crate::TurnDelivery::Wake,
                 interrupt_requested: false,
                 interrupted_by: None,
+                started: false,
             },
         ],
         stop_requested: true,
@@ -1870,4 +1872,34 @@ fn a_run_restored_from_its_snapshot_is_the_run_the_fold_made() {
     let mut restored = RunAggregate::default();
     restored.restore(anchor).unwrap();
     assert_eq!(restored.state(), folded.state());
+}
+
+/// A run's end owes again the messages of a turn recorded and not started (handed, not taken),
+/// and the steers joined to a started turn, but not the own messages of a turn the engine started.
+#[test]
+fn test_unfinished_leaves_out_the_own_messages_of_a_started_turn() {
+    let mut run = Run::enqueued();
+    let turn = |id: &str| QueueTurn {
+        message_ids: vec![id.to_string()],
+        ..queue_turn()
+    };
+    run.command(turn("taken")).unwrap();
+    run.fact(
+        RecordTurnStarted {
+            turn: 0,
+            message_ids: vec!["taken".to_string()],
+        },
+        "turn:r:taken:started",
+    );
+    run.command(QueueTurn {
+        delivery: crate::TurnDelivery::Steer,
+        ..turn("steer")
+    })
+    .unwrap();
+    run.command(QueueTurn {
+        delivery: crate::TurnDelivery::Interrupt,
+        ..turn("handed")
+    })
+    .unwrap();
+    assert_eq!(run.state().unfinished(), ["steer", "handed"]);
 }

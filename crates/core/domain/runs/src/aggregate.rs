@@ -456,6 +456,7 @@ pub(crate) fn anchor_of(run: &RunState) -> crate::generated::RunState {
                 delivery: open.delivery,
                 interrupt_requested: open.interrupt_requested,
                 interrupted_by: open.interrupted_by.clone(),
+                started: open.started,
             })
             .collect(),
         stop_requested: run.stop_requested,
@@ -514,6 +515,7 @@ pub(crate) fn state_of(anchor: crate::generated::RunState) -> RunState {
                 delivery: open.delivery,
                 interrupt_requested: open.interrupt_requested,
                 interrupted_by: open.interrupted_by,
+                started: open.started,
             })
             .collect(),
         stop_requested: anchor.stop_requested,

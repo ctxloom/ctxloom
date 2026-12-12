@@ -104,6 +104,9 @@ message OpenTurnState {
   ctxloom.type.v1.Delivery delivery = 4;
   bool interrupt_requested = 5;
   optional ctxloom.type.v1.SessionRef interrupted_by = 6;
+  // Whether the engine started the turn (`TurnStartedRecorded`): its own
+  // messages are then taken, not owed again by a run's end.
+  bool started = 7;
 }
 
 // The lease a run is held by, as `RunState` holds it.

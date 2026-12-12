@@ -89,15 +89,16 @@ pub struct RunState {
 }
 
 impl RunState {
-    /// The ids of the messages in the turns queued and not ended, oldest
-    /// first, each turn's own then the steers taken into it, once each.
+    /// The ids of the messages the run's end owes a run again: those of the
+    /// turns queued and not ended, oldest first, each turn's own then the
+    /// steers taken into it, once each. The own messages of a turn the engine
+    /// started are taken, so they are not owed.
     pub fn unfinished(&self) -> Vec<String> {
         let mut ids: Vec<String> = Vec::new();
-        for id in self
-            .turns
-            .iter()
-            .flat_map(|open| open.message_ids.iter().chain(open.joined.iter()))
-        {
+        for id in self.turns.iter().flat_map(|open| {
+            let own: &[String] = if open.started { &[] } else { &open.message_ids };
+            own.iter().chain(open.joined.iter())
+        }) {
             if !ids.contains(id) {
                 ids.push(id.clone());
             }
@@ -121,6 +122,8 @@ pub struct OpenTurn {
     pub interrupt_requested: bool,
     /// Whose message asked it (absent, the user).
     pub interrupted_by: Option<crate::Requester>,
+    /// Whether the engine started it: its own messages are taken.
+    pub started: bool,
 }
 
 /// Fold `event`, the page at `sequence` of the run's stream, into `state`:
@@ -172,6 +175,7 @@ fn fold(
             delivery: queued.delivery,
             interrupt_requested: false,
             interrupted_by: None,
+            started: false,
         }),
         RunEvent::InterruptRequested(interrupt) => {
             if let Some(open) = state.turns.iter_mut().find(|t| t.turn == interrupt.turn) {
@@ -186,7 +190,20 @@ fn fold(
             }
         }
         // The buffer of unfed turns folds it; the run's own state does not.
-        RunEvent::TurnStartedRecorded(_) | RunEvent::TurnFed(_) | RunEvent::FeedRefused(_) => {}
+        // The engine took the turn's own messages (named by its number, else
+        // by them).
+        RunEvent::TurnStartedRecorded(started) => {
+            for open in state.turns.iter_mut().filter(|open| {
+                (started.turn != 0 && open.turn == started.turn)
+                    || open
+                        .message_ids
+                        .iter()
+                        .any(|id| started.message_ids.contains(id))
+            }) {
+                open.started = true;
+            }
+        }
+        RunEvent::TurnFed(_) | RunEvent::FeedRefused(_) => {}
         // A later epoch replaces the loadout; an earlier one (a recording
         // that arrived late) leaves it.
         RunEvent::LoadoutRecorded(recorded) => {

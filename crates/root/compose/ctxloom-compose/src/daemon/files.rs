@@ -511,6 +511,20 @@ impl DaemonFiles {
         String::from_utf8_lossy(&bytes).trim().parse().ok()
     }
 
+    /// The seconds the daemon's monotonic clock stands ahead by under
+    /// test-support (`test-clock-skew`, its one line whole seconds), read
+    /// at each reading of the clock: a test that stands for "a lease's time
+    /// passes" writes it, so the lease lapses when the test says, never when
+    /// a loaded machine is slow (the race rule). Absent or no number, none.
+    #[cfg(feature = "test-support")]
+    pub fn clock_skew(&self) -> std::time::Duration {
+        self.fs
+            .read(&self.path(CLOCK_SKEW))
+            .ok()
+            .and_then(|bytes| String::from_utf8_lossy(&bytes).trim().parse().ok())
+            .map_or(std::time::Duration::ZERO, std::time::Duration::from_secs)
+    }
+
     /// The test-support switch that makes the daemon deaf to a stop and a
     /// drain (`test-deaf-to-stop`): while it is there, each is taken and
     /// ignored, so a test sees a daemon that will not exit.
@@ -592,6 +606,10 @@ const HOLD_AT: &str = "test-hold-at";
 /// The test-support switch that holds the scheduler's alarms.
 #[cfg(feature = "test-support")]
 const HOLD_ALARMS: &str = "test-hold-alarms";
+
+/// The test-support switch that moves the daemon's monotonic clock on.
+#[cfg(feature = "test-support")]
+const CLOCK_SKEW: &str = "test-clock-skew";
 
 /// The longest a write is held at a point.
 #[cfg(feature = "test-support")]

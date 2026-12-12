@@ -161,6 +161,32 @@ fn frontend_frozen(w: &mut World) {
     signal(super::daemon_spec::frontend_pid(w), "STOP");
 }
 
+/// How far each move of the daemon's clock goes: past any lease the scenarios take.
+const SKEW_STEP: u64 = 7200;
+
+/// The daemon's clock, moved on past the lease's time until its liveness has judged the frozen
+/// frontend, which renews no more, lapsed: it ends the run. The liveness stamps a lease at the
+/// clock's reading the first time it sees it, so one moved on before that sight is stamped late;
+/// each move is therefore another whole step on, and the first after the sight lapses it. The
+/// moves are driven by the run's own end, not by time (test-support reads the file at each reading
+/// of the clock).
+#[when("the daemon's clock passes the lease's time")]
+fn clock_passes_the_lease(w: &mut World) {
+    let skew = w
+        .common
+        .project
+        .home()
+        .join(".ctxloom/daemon/test-clock-skew");
+    let mut moved = 0;
+    eventually("the run's end after the clock moved on", WAIT, || {
+        moved += SKEW_STEP;
+        crate::tests::files::put(&skew, moved.to_string());
+        let record = record(w);
+        let harp = harp_of(&record);
+        position(&run_events(&record, &harp), "RunEnded")
+    });
+}
+
 #[when("the daemon is killed and the next command starts another")]
 fn daemon_restarted(w: &mut World) {
     super::daemon_spec::kill_daemon(w);

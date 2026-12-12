@@ -21,7 +21,10 @@ Feature: leases — a runner holds its run by recorded facts, its stop and notic
   The scenarios read the record (`ctxloom test record`, every stream of the
   one store). `CTXLOOM_TEST_LEASE_SECONDS` (test-support) is the lease's time
   in seconds, passed on to the daemon a command starts, so a scenario waits
-  seconds, bounded, never the sixty a lease lasts (renewed every twenty, owner ruling 2026-11-27). What a lock probe could do
+  seconds, bounded, never the sixty a lease lasts (renewed every twenty, owner ruling 2026-11-27). The one scenario that
+  stands for a lease's time passing moves the daemon's clock on instead of waiting for it
+  (`test-clock-skew` in the daemon's directory, test-support), so the lapse is the daemon's next round
+  and never a race against a loaded machine. What a lock probe could do
   that a lease cannot (see `.plan/messages-only.design.md`, "P5") is the cost
   the design states: a holder that died is noticed within the lease's time,
   not at once.
@@ -36,11 +39,12 @@ Feature: leases — a runner holds its run by recorded facts, its stop and notic
 
     Scenario: A frontend that stopped renewing ends its run for runner loss though its session's lock is still held
       # new: P5 (replaces the sweep's probe of the session's lock: `RunLocks::session`, `Sweeper`).
-      Given the lease of a run lasts 3 seconds
+      Given the lease of a run lasts 3600 seconds
       And an interactive session "amber-swift-owl" whose assistant is running on its terminal
       And the session's run records a lease taken by its frontend
       And the session's run records its runner started
       When the session's frontend is frozen, its file locks still held
+      And the daemon's clock passes the lease's time
       Then within 30 seconds the session's run is ended for runner loss, its detail saying the lease expired
       And the run's stream records no lease released
 

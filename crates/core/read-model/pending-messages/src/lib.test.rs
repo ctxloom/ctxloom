@@ -678,26 +678,50 @@ fn a_turn_the_engine_started_or_ended_is_no_longer_unfed() {
     }
 }
 
-/// If a run ends with a turn unfed (a crash between its record and its feed), its messages are pending again for the session's next run, and what was fed stays consumed.
+/// A message recorded fed (the record precedes the feed, rule 6) and not taken by the engine (no turn start or end names it) when its run ends is pending again for the session's next run, as is one never fed; what the engine took stays consumed.
 #[test]
-fn an_ended_runs_unfed_messages_are_pending_again() {
-    let (m1, m2) = (message("m1", Delivery::Wake), message("m2", Delivery::Wake));
+fn an_ended_run_gives_back_what_was_recorded_fed_and_never_taken() {
+    let (m1, m2, m3) = (
+        message("m1", Delivery::Wake),
+        message("m2", Delivery::Wake),
+        message("m3", Delivery::Wake),
+    );
+    let started = RunEvent::TurnStartedRecorded(runs::TurnStartedRecorded {
+        turn: 1,
+        message_ids: ids(&["m1"]),
+    });
     let mut pending = buffered(
-        &[&m1, &m2],
-        vec![queued(&["m1"]), fed(1, &["m1"]), queued(&["m2"])],
+        &[&m1, &m2, &m3],
+        vec![
+            queued(&["m1"]),
+            fed(1, &["m1"]),
+            started,
+            queued(&["m2"]),
+            fed(4, &["m2"]),
+            queued(&["m3"]),
+        ],
     );
     assert!(pending.pending(&session(1).1).is_empty());
     pending
-        .project(&on_run_events(1, 1, 4, vec![ended()]))
+        .project(&on_run_events(1, 1, 7, vec![ended()]))
         .unwrap();
-    assert_eq!(pending.pending(&session(1).1), vec![m2]);
+    assert_eq!(pending.pending(&session(1).1), vec![m2, m3]);
     assert!(pending.unfed(&run_text(1, 1)).is_empty());
     assert!(pending.unfed_runs().is_empty());
 }
 
-/// A turn failed because its host was lost is the run's loss, not a feed, so messages never fed are still given back when the run ends.
+/// A message recorded fed is not fed again while the run lives: the fed record drops it from the buffer the feed reads, though the run still owes it back if it ends before the engine takes it.
 #[test]
-fn a_turn_failed_by_the_loss_of_its_host_does_not_count_as_fed() {
+fn a_message_recorded_fed_is_no_longer_unfed_while_its_run_lives() {
+    let m1 = message("m1", Delivery::Wake);
+    let pending = buffered(&[&m1], vec![queued(&["m1"]), fed(1, &["m1"])]);
+    assert!(pending.unfed(&run_text(1, 1)).is_empty());
+    assert!(pending.pending(&session(1).1).is_empty());
+}
+
+/// A turn failed because its host was lost is the run's loss, not a feed or a take, so messages never taken are still given back when the run ends, those recorded fed too.
+#[test]
+fn a_turn_failed_by_the_loss_of_its_host_does_not_count_as_taken() {
     let (m1, m2) = (message("m1", Delivery::Wake), message("m2", Delivery::Wake));
     let lost = |of: &[&str]| {
         RunEvent::TurnFailedRecorded(runs::TurnFailedRecorded {
@@ -728,7 +752,7 @@ fn a_turn_failed_by_the_loss_of_its_host_does_not_count_as_fed() {
     pending
         .project(&on_run_events(1, 1, 6, vec![ended()]))
         .unwrap();
-    assert_eq!(pending.pending(&session(1).1), vec![m2], "m1 was fed");
+    assert_eq!(pending.pending(&session(1).1), vec![m1, m2]);
 }
 
 /// A fed record that follows the run's end (the run ended between feed and record) consumes its messages again, so the next run is not handed them.
@@ -873,7 +897,17 @@ fn with_history(settled: u8, extra_runs: u32) -> Pending {
         pending
             .project(&on_session(n, 0, vec![sent(&message(&id, Delivery::Wake))]))
             .unwrap();
-        let events = vec![enqueued(n, 1), queued(&[&id]), fed(1, &[&id]), ended()];
+        let taken = RunEvent::TurnStartedRecorded(runs::TurnStartedRecorded {
+            turn: 1,
+            message_ids: ids(&[&id]),
+        });
+        let events = vec![
+            enqueued(n, 1),
+            queued(&[&id]),
+            fed(1, &[&id]),
+            taken,
+            ended(),
+        ];
         pending.project(&on_run_events(n, 1, 0, events)).unwrap();
         for incarnation in 2..2 + extra_runs {
             let events = vec![enqueued(n, incarnation), ended()];

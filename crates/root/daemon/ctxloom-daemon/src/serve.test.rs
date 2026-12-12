@@ -1201,10 +1201,30 @@ fn the_shared_round_keeps_what_the_loop_told_it() {
 #[test]
 fn the_clocks_move_on_from_their_start_and_the_epoch() {
     use daemon_application::Monotonic as _;
-    let clock = super::ProcessClock(Instant::now());
+    let root = fixtures::root();
+    let files = DaemonFiles::new(fixtures::fs(), &root.root().join("home").join(".ctxloom"));
+    let clock = super::ProcessClock::new(&files);
     std::thread::sleep(Duration::from_millis(20));
     assert!(clock.now() >= Duration::from_millis(20));
     assert!(super::seconds_now() > 1_700_000_000);
+}
+
+/// Under test-support the daemon's monotonic clock stands ahead by the seconds the
+/// `test-clock-skew` file holds, read at each reading, so a test makes a lease's time pass with no
+/// waiting (the shipped build has no such file's reader).
+#[cfg(feature = "test-support")]
+#[test]
+fn the_monotonic_clock_is_ahead_by_the_skew_file_each_time_it_is_read() {
+    use daemon_application::Monotonic as _;
+    let root = fixtures::root();
+    let home = root.root().join("home").join(".ctxloom");
+    let files = DaemonFiles::new(fixtures::fs(), &home);
+    let clock = super::ProcessClock::new(&files);
+    assert!(clock.now() < Duration::from_secs(60));
+    let skew = home.join(run_ports::DAEMON_DIR).join("test-clock-skew");
+    fixtures::mkdirs(skew.parent().unwrap());
+    fixtures::put_mode(skew, "3600", 0o644);
+    assert!(clock.now() >= Duration::from_secs(3600));
 }
 
 /// `either` ends as soon as one of its two futures is ready, whichever it is, and stays pending

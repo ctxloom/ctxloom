@@ -49,10 +49,32 @@ fn system_now() -> Timestamp {
     let since = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default();
+    #[cfg(feature = "test-support")]
+    let since = since + skewed_by();
     Timestamp {
         seconds: since.as_secs() as i64,
         nanos: since.subsec_nanos() as i32,
     }
+}
+
+/// The daemon's files, whose `test-clock-skew` the kernel's instant is moved on by
+/// (test-support): set once, by the daemon's start. The shipped build has neither this nor a
+/// reader of the file.
+#[cfg(feature = "test-support")]
+static CLOCK_SKEW: std::sync::OnceLock<crate::files::DaemonFiles> = std::sync::OnceLock::new();
+
+/// Move the instant every call is recorded at, and every alarm armed by, on by what `files`
+/// hold in `test-clock-skew`, read at each reading (test-support).
+#[cfg(feature = "test-support")]
+pub(crate) fn skew_clock_by(files: &crate::files::DaemonFiles) {
+    let _ = CLOCK_SKEW.set(files.clone());
+}
+
+#[cfg(feature = "test-support")]
+fn skewed_by() -> Duration {
+    CLOCK_SKEW
+        .get()
+        .map_or(Duration::ZERO, |files| files.clock_skew())
 }
 
 /// The instant and the fresh command id each call is handled at: this is the

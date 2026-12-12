@@ -171,6 +171,9 @@ impl RunAggregate {
             refusals: diagnosis.refusals,
             notices: diagnosis.notices,
             exit_status: diagnosis.exit_status,
+            session: self.run.session.clone(),
+            stop_cause: self.run.stop_cause.clone(),
+            native_bound: self.run.native_bound,
         })
     }
 }
@@ -447,6 +450,7 @@ pub(crate) fn anchor_of(run: &RunState) -> crate::generated::RunState {
         noticed: run.noticed,
         bootstrap_digest: run.bootstrap_digest.clone(),
         attach_digest: run.attach_digest.clone(),
+        native_bound: run.native_bound,
     }
 }
 
@@ -494,6 +498,7 @@ pub(crate) fn state_of(anchor: crate::generated::RunState) -> RunState {
         noticed: anchor.noticed,
         bootstrap_digest: anchor.bootstrap_digest,
         attach_digest: anchor.attach_digest,
+        native_bound: anchor.native_bound,
     }
 }
 
@@ -748,7 +753,7 @@ impl RunAggregate {
     fn turn_started(&self, fact: RecordTurnStarted, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
         let _ = ctx;
         let turn = self.resolved_turn(fact.turn, &fact.message_ids);
-        recorded(self.live().then_some(TurnStartedRecorded {
+        recorded(self.enqueued().then_some(TurnStartedRecorded {
             turn,
             message_ids: fact.message_ids,
         }))
@@ -775,7 +780,7 @@ impl RunAggregate {
     ) -> Result<FactEmit<Self>, Bug> {
         let _ = ctx;
         let turn = self.resolved_turn(fact.turn, &fact.message_ids);
-        recorded(self.live().then_some(TurnCompletedRecorded {
+        recorded(self.enqueued().then_some(TurnCompletedRecorded {
             turn,
             native_key: fact.native_key,
             exit_code: fact.exit_code,
@@ -789,7 +794,7 @@ impl RunAggregate {
     fn turn_failed(&self, fact: RecordTurnFailed, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
         let _ = ctx;
         let turn = self.resolved_turn(fact.turn, &fact.message_ids);
-        recorded(self.live().then_some(TurnFailedRecorded {
+        recorded(self.enqueued().then_some(TurnFailedRecorded {
             turn,
             class: fact.class,
             detail: fact.detail,
@@ -803,7 +808,7 @@ impl RunAggregate {
     #[handles_fact(RecordTurnCut)]
     fn turn_cut(&self, fact: RecordTurnCut, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
         let _ = ctx;
-        if !self.live() {
+        if !self.enqueued() {
             return recorded::<TurnFailedRecorded>(None);
         }
         let turn = self.resolved_turn(fact.turn, &fact.message_ids);
@@ -966,8 +971,17 @@ impl RunAggregate {
     /// one's start (which holds `daemon.lock`).
     #[handles_fact(RecordLeaseLapsed)]
     fn lease_lapsed(&self, fact: RecordLeaseLapsed, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
-        let _ = ctx;
-        if self.held_by(&fact.holder).is_none() || fact.holder.starts_with(DAEMON_HOLDERS) {
+        let Some(lease) = self.held_by(&fact.holder) else {
+            return Ok(FactEmit::of(None));
+        };
+        if fact.holder.starts_with(DAEMON_HOLDERS) {
+            return Ok(FactEmit::of(None));
+        }
+        let at = ctx.recorded_at();
+        let early = lease
+            .lapse_due(fact.daemon_started)
+            .is_some_and(|due| (at.seconds, at.nanos) < (due.seconds, due.nanos));
+        if early {
             return Ok(FactEmit::of(None));
         }
         let cause = match self.run.runner_started {

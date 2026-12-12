@@ -55,6 +55,9 @@ message RunState {
   optional bytes attach_digest = 25;
   // How the run is faced, as its `RunEnqueued` recorded it.
   optional Face face = 26;
+  // A completed turn named a native session: the run's engine session was
+  // bound.
+  bool native_bound = 27;
 }
 
 // A turn queued and not yet ended, as `RunState` holds it.
@@ -795,6 +798,12 @@ message RecordLeaseLapsed {
   };
 
   string holder = 1;
+  // When the daemon that records this lapse started (evidence): the lapse is
+  // measured from the later of the lease's expiry and this instant plus the
+  // lease's time, so a lapse any earlier is recorded as nothing. A restarted
+  // daemon has not heard a holder's renewals, and gives it a full time.
+  // Absent, only the expiry measures it.
+  optional google.protobuf.Timestamp daemon_started = 2;
 }
 
 // endregion facts
@@ -1078,6 +1087,15 @@ message RunEnded {
   // The exit status the run's command ends with (additive); zero for a run
   // that answered.
   int32 exit_status = 8;
+  // The run's session, so the end is addressed without reading the run's
+  // state: what a policy turns it into the session's own record by.
+  string session = 9;
+  // Why a stop was asked of the run (`closed`, `stopped`, `drained`), as the
+  // run recorded it; empty when none was.
+  string stop_cause = 10;
+  // Whether a native session was bound before the run ended: a child that
+  // ends unbound starts fresh, a bound one resumes.
+  bool native_bound = 11;
 }
 
 // One argument of a diagnostic, its value as text.

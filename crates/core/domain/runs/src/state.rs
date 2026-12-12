@@ -67,6 +67,9 @@ pub struct RunState {
     /// The digest of the attach key the bootstrap exchange issued, once
     /// recorded: what the runner's gate admits the runner by.
     pub attach_digest: Option<Vec<u8>>,
+    /// A completed turn named a native session: the engine's session was
+    /// bound.
+    pub native_bound: bool,
 }
 
 /// A turn queued and not yet ended (S-b).
@@ -149,6 +152,7 @@ fn fold(
         RunEvent::TurnStartedRecorded(_) | RunEvent::TurnFed(_) => {}
         RunEvent::TurnCompletedRecorded(completed) => {
             state.answer = Some(completed.answer.clone());
+            state.native_bound |= !completed.native_key.is_empty();
             free_the_gate(state, completed.turn, &completed.message_ids);
         }
         RunEvent::DistillWritten(_) => state.distill_written = true,

@@ -146,6 +146,9 @@ fn a_release_and_a_runs_end_close_it() {
             refusals: Vec::new(),
             notices: Vec::new(),
             exit_status: 0,
+            session: String::new(),
+            stop_cause: String::new(),
+            native_bound: false,
         }),
     ];
     assert_eq!(open(ended), vec![]);

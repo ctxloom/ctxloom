@@ -1772,3 +1772,56 @@ fn the_excerpt_never_splits_a_character_at_the_bound() {
     assert_eq!(cut.len(), crate::TITLE_EXCERPT_BYTES - 1);
     assert!(cut.starts_with("a\u{e9}"));
 }
+
+/// A session has a run open from the incarnation it owes until its run ends: owed and not yet
+/// enqueued, enqueued, and (the lapse and the exit both end it) no longer once the run ended;
+/// a session the board does not hold is none. The record decides it, with no lock file read.
+#[test]
+fn a_session_has_a_run_open_from_the_incarnation_owed_until_its_run_ends() {
+    let mut board = Board::new();
+    assert_eq!(board.run_open("calm-otter", "kid-harp"), None, "unknown");
+    board
+        .project(&book(SESSION_DOMAIN, root(), 0, minted(None)))
+        .unwrap();
+    assert_eq!(
+        board.run_open("calm-otter", "kid-harp"),
+        Some(true),
+        "owed, its run not enqueued"
+    );
+    assert_eq!(board.run_open("another-project", "kid-harp"), None);
+    let run = run_root(ID, 1);
+    let events = run_events();
+    board
+        .project(&book(RUN_DOMAIN, run.clone(), 0, events[..1].to_vec()))
+        .unwrap();
+    assert_eq!(
+        board.run_open("calm-otter", "kid-harp"),
+        Some(true),
+        "enqueued"
+    );
+    let ended = RunEvent::RunEnded(runs::RunEnded {
+        cause: runs::EndCause::RunnerExit,
+        exit_code: Some(0),
+        detail: String::new(),
+        code: String::new(),
+        args: Vec::new(),
+        refusals: Vec::new(),
+        notices: Vec::new(),
+        exit_status: 0,
+        session: ID.to_string(),
+        stop_cause: String::new(),
+        native_bound: false,
+        incarnation: 1,
+        unfinished: Vec::new(),
+        viewed_trees: Vec::new(),
+    })
+    .to_any();
+    board
+        .project(&book(RUN_DOMAIN, run, 1, vec![ended]))
+        .unwrap();
+    assert_eq!(
+        board.run_open("calm-otter", "kid-harp"),
+        Some(false),
+        "its run ended: the run record says so before the session has recorded the end"
+    );
+}

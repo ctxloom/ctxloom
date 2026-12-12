@@ -397,6 +397,20 @@ impl Board {
             .filter(|(_, state)| !state.harp.is_empty())
     }
 
+    /// Whether the session `harp` of the project `project_id` has a run open,
+    /// as its records say (the one-open-run rule's reading: no lock file is
+    /// asked): an incarnation open, whose run, once its stream holds one, has
+    /// not ended (a lapsed lease ends it). None: no such session on the board.
+    pub fn run_open(&self, project_id: &str, harp: &str) -> Option<bool> {
+        let (id, state) = self
+            .sessions()
+            .find(|(_, state)| state.project_id == project_id && state.harp == harp)?;
+        Some(state.open_incarnation.is_some_and(|incarnation| {
+            self.run(id, incarnation)
+                .is_none_or(|run| run.state.ended.is_none())
+        }))
+    }
+
     /// The session whose stable id is `id`.
     pub fn session(&self, id: &str) -> Option<&SessionState> {
         self.sessions

@@ -280,3 +280,26 @@ fn a_viewer_carries_the_loadout_evidence_a_fan_out_needs() {
     };
     assert_eq!(announced.viewers, vec![with("new", &["y", "z"])]);
 }
+
+/// A file new to a bundle the viewer's loadout names reaches the viewer
+/// though it loaded no such path; a file of another bundle does not.
+#[test]
+fn a_new_file_in_a_loaded_bundle_reaches_the_viewer() {
+    let mut harness = tree();
+    let mut bundled = viewer("s1", "r1", &["content/bundles/v2/demo/a.md"]);
+    bundled.bundles = vec!["demo".to_string()];
+    run(&mut harness, open(bundled));
+    let other = run(
+        &mut harness,
+        announce(1, &["content/bundles/v2/other/new.md"]),
+    );
+    assert_eq!(other, vec![], "another bundle's file reaches no one");
+    let fresh = run(
+        &mut harness,
+        announce(2, &["content/bundles/v2/demo/new.md"]),
+    );
+    let [TreeViewersEvent::Announced(announced)] = fresh.as_slice() else {
+        panic!("one Announced: {fresh:?}");
+    };
+    assert_eq!(announced.viewers.len(), 1);
+}

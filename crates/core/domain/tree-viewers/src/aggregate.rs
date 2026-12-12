@@ -43,6 +43,20 @@ fn normalized(mut viewer: Viewer) -> Viewer {
     viewer
 }
 
+/// Whether a change of `touched` paths reaches `viewer`: a path it loaded, or,
+/// when its loadout names bundles, any path in one of them (a file new to a
+/// bundle it draws on is the context's too).
+fn views(viewer: &Viewer, touched: &BTreeSet<&str>) -> bool {
+    viewer
+        .paths
+        .iter()
+        .any(|path| touched.contains(path.as_str()))
+        || (!viewer.bundles.is_empty()
+            && touched
+                .iter()
+                .any(|path| !sessions::touched(&viewer.bundles, &[(*path).to_string()]).is_empty()))
+}
+
 fn key_of(viewer: &Viewer) -> (String, String) {
     (viewer.session.clone(), viewer.run.clone())
 }
@@ -141,7 +155,7 @@ impl TreeViewersAggregate {
             .viewers
             .viewers
             .values()
-            .filter(|viewer| viewer.paths.iter().any(|p| touched.contains(p.as_str())))
+            .filter(|viewer| views(viewer, &touched))
             .cloned()
             .collect();
         if viewers.is_empty() {

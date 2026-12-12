@@ -538,7 +538,7 @@ impl Fixture {
             root: Some(root),
             edition: None,
         };
-        let prompt = sessions::RecordPromptSubmitted {
+        let prompt = runs::RecordPromptSubmitted {
             prompt_id: "p1".to_string(),
             prompt: "fix the build".to_string(),
             ..Default::default()
@@ -2043,7 +2043,7 @@ async fn prompted(f: &Fixture, harp: &str, prompt_id: &str, prompt: &str) {
         root: Some(root),
         edition: None,
     };
-    let fact = sessions::RecordPromptSubmitted {
+    let fact = runs::RecordPromptSubmitted {
         prompt_id: prompt_id.to_string(),
         prompt: prompt.to_string(),
         ..Default::default()

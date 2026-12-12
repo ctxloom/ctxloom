@@ -16,7 +16,7 @@ fn at(seconds: i64) -> Timestamp {
 }
 
 fn prompt(text: &str) -> SessionEvent {
-    SessionEvent::PromptSubmitted(sessions::PromptSubmitted {
+    SessionEvent::PromptSubmitted(runs::PromptSubmitted {
         prompt_id: "p1".to_string(),
         prompt: text.to_string(),
         ..Default::default()
@@ -24,7 +24,7 @@ fn prompt(text: &str) -> SessionEvent {
 }
 
 fn delta(message: &str, index: u32, is_final: bool, text: &str) -> SessionEvent {
-    SessionEvent::AssistantTextShown(sessions::AssistantTextShown {
+    SessionEvent::AssistantTextShown(runs::AssistantTextShown {
         prompt_id: "p1".to_string(),
         turn_id: "t1".to_string(),
         message_id: message.to_string(),
@@ -35,8 +35,8 @@ fn delta(message: &str, index: u32, is_final: bool, text: &str) -> SessionEvent 
     })
 }
 
-fn tool() -> sessions::ToolCalled {
-    sessions::ToolCalled {
+fn tool() -> runs::ToolCalled {
+    runs::ToolCalled {
         prompt_id: "p1".to_string(),
         tool_use_id: "toolu_1".to_string(),
         tool: "Bash".to_string(),
@@ -49,7 +49,7 @@ fn tool() -> sessions::ToolCalled {
 }
 
 fn turn_ended() -> SessionEvent {
-    SessionEvent::TurnEnded(sessions::TurnEnded {
+    SessionEvent::TurnEnded(runs::TurnEnded {
         prompt_id: "p1".to_string(),
         ..Default::default()
     })
@@ -109,11 +109,8 @@ fn every_delta_is_a_words_entry() {
 #[test]
 fn a_tool_entry_carries_the_calls_status_when_it_is_known() {
     for (status, said) in [
-        (
-            sessions::ToolCallStatus::Completed,
-            log_tool::Status::Completed,
-        ),
-        (sessions::ToolCallStatus::Error, log_tool::Status::Error),
+        (runs::ToolCallStatus::Completed, log_tool::Status::Completed),
+        (runs::ToolCallStatus::Error, log_tool::Status::Error),
     ] {
         let mut called = tool();
         called.status = Some(status);
@@ -187,7 +184,7 @@ fn a_turn_end_a_compaction_and_a_clear_have_their_own_arms() {
     let compaction = arm(p.fold(
         3,
         at(0),
-        &SessionEvent::Compacted(sessions::Compacted {
+        &SessionEvent::Compacted(runs::Compacted {
             prompt_id: "p1".to_string(),
             phase: CompactionPhase::After,
             trigger: "auto".to_string(),
@@ -210,7 +207,7 @@ fn a_turn_end_a_compaction_and_a_clear_have_their_own_arms() {
     let before = arm(p.fold(
         4,
         at(0),
-        &SessionEvent::Compacted(sessions::Compacted {
+        &SessionEvent::Compacted(runs::Compacted {
             prompt_id: "p1".to_string(),
             phase: CompactionPhase::Before,
             trigger: String::new(),
@@ -227,7 +224,7 @@ fn a_turn_end_a_compaction_and_a_clear_have_their_own_arms() {
         arm(p.fold(
             5,
             at(0),
-            &SessionEvent::ConversationCleared(sessions::ConversationCleared {
+            &SessionEvent::ConversationCleared(runs::ConversationCleared {
                 native_session: "n2".to_string(),
                 trigger: "clear".to_string(),
                 ..Default::default()
@@ -249,7 +246,7 @@ fn a_capture_gap_is_a_gap_entry_in_its_place() {
         .fold(
             2,
             at(1_700_000_100),
-            &SessionEvent::CaptureGapped(sessions::CaptureGapped {
+            &SessionEvent::CaptureGapped(runs::CaptureGapped {
                 dropped: "hook:turn-end:s:p1".to_string(),
                 why: "bound".to_string(),
                 dropped_at: Timestamp {
@@ -369,7 +366,7 @@ fn an_observations_engine_data_is_the_entrys_extra_and_nothing_else() {
 /// A tool's start is a log entry of its own naming the tool, with no input, not even its size, and the engine's data as `extra`.
 #[test]
 fn a_tool_start_is_an_entry_of_its_own_with_no_input() {
-    let started = sessions::ToolStarted {
+    let started = runs::ToolStarted {
         prompt_id: "p1".to_string(),
         tool_use_id: "toolu_1".to_string(),
         tool: "Bash".to_string(),
@@ -397,7 +394,7 @@ fn a_tool_start_is_an_entry_of_its_own_with_no_input() {
 /// A failed tool becomes a log entry with the call's names and the error's size and digest, not its text.
 #[test]
 fn tool_failed_is_a_log_entry_with_the_calls_names_and_the_errors_size_and_digest() {
-    let failed = sessions::ToolFailed {
+    let failed = runs::ToolFailed {
         prompt_id: "p1".to_string(),
         tool_use_id: "t1".to_string(),
         tool: "Bash".to_string(),
@@ -433,7 +430,7 @@ fn tool_failed_is_a_log_entry_with_the_calls_names_and_the_errors_size_and_diges
 /// A failed turn becomes a log entry with its error class, carrying the engine's data as `extra`.
 #[test]
 fn turn_failed_is_a_log_entry() {
-    let failed = sessions::TurnFailed {
+    let failed = runs::TurnFailed {
         prompt_id: "p1".to_string(),
         error: "rate_limit".to_string(),
         details_bytes: 3,
@@ -461,7 +458,7 @@ fn turn_failed_is_a_log_entry() {
 /// A subagent start becomes a subagent entry in the started state.
 #[test]
 fn subagent_started_is_a_log_entry() {
-    let started = sessions::SubagentStarted {
+    let started = runs::SubagentStarted {
         prompt_id: "p1".to_string(),
         agent_id: "a1".to_string(),
         agent_type: "Explore".to_string(),
@@ -484,7 +481,7 @@ fn subagent_started_is_a_log_entry() {
 /// A subagent stop becomes a subagent entry in the stopped state.
 #[test]
 fn subagent_stopped_is_a_log_entry() {
-    let stopped = sessions::SubagentStopped {
+    let stopped = runs::SubagentStopped {
         agent_id: "a1".to_string(),
         agent_type: "Explore".to_string(),
         ..Default::default()
@@ -501,7 +498,7 @@ fn subagent_stopped_is_a_log_entry() {
 /// A notification becomes a log entry with its type and title.
 #[test]
 fn notified_is_a_log_entry() {
-    let note = sessions::Notified {
+    let note = runs::Notified {
         prompt_id: "p1".to_string(),
         notification_type: "permission_prompt".to_string(),
         title: "Permission".to_string(),
@@ -523,7 +520,7 @@ fn notified_is_a_log_entry() {
 /// A denied tool becomes a log entry naming the tool and the reason.
 #[test]
 fn tool_denied_is_a_log_entry() {
-    let denied = sessions::ToolDenied {
+    let denied = runs::ToolDenied {
         prompt_id: "p1".to_string(),
         tool_use_id: "t1".to_string(),
         tool: "Bash".to_string(),
@@ -547,7 +544,7 @@ fn tool_denied_is_a_log_entry() {
 /// The end of an engine session becomes a log entry with its native session and reason.
 #[test]
 fn engine_session_ended_is_a_log_entry() {
-    let ended = sessions::EngineSessionEnded {
+    let ended = runs::EngineSessionEnded {
         native_session: "n1".to_string(),
         reason: "clear".to_string(),
         ..Default::default()
@@ -567,7 +564,7 @@ fn engine_session_ended_is_a_log_entry() {
 /// An MCP elicitation being asked becomes an elicitation entry in the asked state.
 #[test]
 fn elicitation_asked_is_a_log_entry() {
-    let asked = sessions::ElicitationAsked {
+    let asked = runs::ElicitationAsked {
         mcp_server: "github".to_string(),
         mode: "form".to_string(),
         elicitation_id: "e1".to_string(),
@@ -591,7 +588,7 @@ fn elicitation_asked_is_a_log_entry() {
 /// An answered elicitation becomes an elicitation entry in the answered state carrying the action.
 #[test]
 fn elicitation_answered_is_a_log_entry() {
-    let answered = sessions::ElicitationAnswered {
+    let answered = runs::ElicitationAnswered {
         mcp_server: "github".to_string(),
         action: "decline".to_string(),
         ..Default::default()
@@ -609,7 +606,7 @@ fn elicitation_answered_is_a_log_entry() {
 /// A prompt expansion becomes a log entry with its type, command and the sizes and digest of the expansion.
 #[test]
 fn prompt_expanded_is_a_log_entry() {
-    let expanded = sessions::PromptExpanded {
+    let expanded = runs::PromptExpanded {
         prompt_id: "p1".to_string(),
         expansion_type: "slash_command".to_string(),
         command_name: "review".to_string(),
@@ -637,7 +634,7 @@ fn prompt_expanded_is_a_log_entry() {
 /// A loaded instructions file becomes a log entry with its path, memory type and load reason.
 #[test]
 fn instructions_loaded_is_a_log_entry() {
-    let loaded = sessions::InstructionsLoaded {
+    let loaded = runs::InstructionsLoaded {
         file_path: "/p/CLAUDE.md".to_string(),
         memory_type: "Project".to_string(),
         load_reason: "session_start".to_string(),
@@ -661,7 +658,7 @@ fn instructions_loaded_is_a_log_entry() {
 /// A created task becomes a task entry in the created state.
 #[test]
 fn task_created_is_a_log_entry() {
-    let task = sessions::TaskCreated {
+    let task = runs::TaskCreated {
         task_id: "t1".to_string(),
         subject: "Write the tests".to_string(),
         ..Default::default()
@@ -678,7 +675,7 @@ fn task_created_is_a_log_entry() {
 /// A completed task becomes a task entry in the completed state.
 #[test]
 fn task_completed_is_a_log_entry() {
-    let task = sessions::TaskCompleted {
+    let task = runs::TaskCompleted {
         task_id: "t1".to_string(),
         subject: "Write the tests".to_string(),
         ..Default::default()

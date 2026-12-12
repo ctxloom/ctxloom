@@ -10,8 +10,10 @@
 //!   [`Report`] entry, and the hook's answer to its engine is not this
 //!   module's to change.
 //!
-//! Every observation is a RUNNER-authored fact on the SESSION stream (the
-//! hook is launched by the runner and holds its credential).
+//! Every observation is a RUNNER-authored fact (the hook is launched by the
+//! runner and holds its credential): what the engine did is on the RUN's
+//! stream (ruling "Capture": the transcript stays on the run, bounded by its
+//! snapshots); the bind and the outbox signals are on the SESSION's.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -27,30 +29,30 @@ use surface_ports::{tool_view, HookEvent, ToolStatus};
 /// One thing a hook observed, as the fact that records it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Observation {
-    PromptSubmitted(sessions::RecordPromptSubmitted),
-    AssistantText(sessions::RecordAssistantText),
-    ToolCall(sessions::RecordToolCall),
+    PromptSubmitted(runs::RecordPromptSubmitted),
+    AssistantText(runs::RecordAssistantText),
+    ToolCall(runs::RecordToolCall),
     /// A tool call began (the engine's pre-tool event); closed by the
     /// [`Observation::ToolCall`] of the same call id.
-    ToolStarted(sessions::RecordToolStarted),
-    TaskCompleted(sessions::RecordTaskCompleted),
-    TaskCreated(sessions::RecordTaskCreated),
-    InstructionsLoaded(sessions::RecordInstructionsLoaded),
-    PromptExpanded(sessions::RecordPromptExpanded),
-    ElicitationAnswered(sessions::RecordElicitationAnswered),
-    ElicitationAsked(sessions::RecordElicitationAsked),
-    EngineSessionEnded(sessions::RecordEngineSessionEnded),
-    ToolDenied(sessions::RecordToolDenied),
-    Notified(sessions::RecordNotified),
-    SubagentStopped(sessions::RecordSubagentStopped),
-    SubagentStarted(sessions::RecordSubagentStarted),
-    TurnFailed(sessions::RecordTurnFailed),
-    ToolFailed(sessions::RecordToolFailed),
-    TurnEnded(sessions::RecordTurnEnded),
-    Compaction(sessions::RecordCompaction),
+    ToolStarted(runs::RecordToolStarted),
+    TaskCompleted(runs::RecordTaskCompleted),
+    TaskCreated(runs::RecordTaskCreated),
+    InstructionsLoaded(runs::RecordInstructionsLoaded),
+    PromptExpanded(runs::RecordPromptExpanded),
+    ElicitationAnswered(runs::RecordElicitationAnswered),
+    ElicitationAsked(runs::RecordElicitationAsked),
+    EngineSessionEnded(runs::RecordEngineSessionEnded),
+    ToolDenied(runs::RecordToolDenied),
+    Notified(runs::RecordNotified),
+    SubagentStopped(runs::RecordSubagentStopped),
+    SubagentStarted(runs::RecordSubagentStarted),
+    TurnFailed(runs::RecordEngineTurnFailed),
+    ToolFailed(runs::RecordToolFailed),
+    TurnEnded(runs::RecordTurnEnded),
+    Compaction(runs::RecordCompaction),
     /// The engine started a new conversation in the session (claude's
     /// `/clear`: SessionStart `source: clear`).
-    Cleared(sessions::RecordConversationCleared),
+    Cleared(runs::RecordConversationCleared),
     /// The engine's own conversation, as SessionStart names it: what a
     /// resume resumes (owner 2026-11-15, H-Q9: delivered and held like every
     /// capture fact, never written in process).
@@ -58,7 +60,7 @@ pub enum Observation {
     /// A fact a hook dropped (its hold could not keep it), recorded in its
     /// place (s4-Q14, H3). [`observe`] never makes one: a flush makes it
     /// from the hold's gap record ([`Observation::gap`]).
-    CaptureGap(sessions::RecordCaptureGap),
+    CaptureGap(runs::RecordCaptureGap),
     /// A flush took a held batch and is about to deliver it: the outbox
     /// signal's "draining". Sent live by a flush, never held.
     OutboxDraining(sessions::RecordOutboxDraining),
@@ -75,7 +77,7 @@ impl Observation {
             .held_at
             .as_ref()
             .map_or_else(angzarr_embedded::Timestamp::default, embedded_instant);
-        Observation::CaptureGap(sessions::RecordCaptureGap {
+        Observation::CaptureGap(runs::RecordCaptureGap {
             dropped: gap.external_id.clone(),
             why: gap.why.clone(),
             dropped_at,
@@ -107,18 +109,16 @@ pub(crate) fn embedded_instant(
 /// none.
 pub fn observe(event: &HookEvent) -> Vec<Observation> {
     match event.event.as_str() {
-        "turn_start" => vec![Observation::PromptSubmitted(
-            sessions::RecordPromptSubmitted {
-                prompt_id: event.prompt_id.clone(),
-                prompt: event.prompt.clone(),
-                extra: event.extra.clone(),
-            },
-        )],
+        "turn_start" => vec![Observation::PromptSubmitted(runs::RecordPromptSubmitted {
+            prompt_id: event.prompt_id.clone(),
+            prompt: event.prompt.clone(),
+            extra: event.extra.clone(),
+        })],
         "message_display" => event
             .message
             .iter()
             .map(|piece| {
-                Observation::AssistantText(sessions::RecordAssistantText {
+                Observation::AssistantText(runs::RecordAssistantText {
                     prompt_id: event.prompt_id.clone(),
                     turn_id: piece.turn_id.clone(),
                     message_id: piece.message_id.clone(),
@@ -133,7 +133,7 @@ pub fn observe(event: &HookEvent) -> Vec<Observation> {
             .tool_calls
             .iter()
             .map(|call| {
-                Observation::ToolCall(sessions::RecordToolCall {
+                Observation::ToolCall(runs::RecordToolCall {
                     prompt_id: event.prompt_id.clone(),
                     tool_use_id: call.tool_use_id.clone(),
                     tool: call.tool.clone(),
@@ -152,7 +152,7 @@ pub fn observe(event: &HookEvent) -> Vec<Observation> {
         // A sub-agent's inner calls are not the session's wait (the outer
         // Task call is); a start with no id could never be closed.
         "pre_tool" if event.agent_id.is_empty() && !event.tool_use_id.is_empty() => {
-            vec![Observation::ToolStarted(sessions::RecordToolStarted {
+            vec![Observation::ToolStarted(runs::RecordToolStarted {
                 prompt_id: event.prompt_id.clone(),
                 tool_use_id: event.tool_use_id.clone(),
                 tool: event.tool.clone(),
@@ -161,14 +161,14 @@ pub fn observe(event: &HookEvent) -> Vec<Observation> {
         }
         // A sub-agent's own stop is SubagentStop, never this: an inner one is not the turn's end.
         "turn_end" if event.agent_id.is_empty() => {
-            vec![Observation::TurnEnded(sessions::RecordTurnEnded {
+            vec![Observation::TurnEnded(runs::RecordTurnEnded {
                 prompt_id: event.prompt_id.clone(),
                 extra: event.extra.clone(),
             })]
         }
         "session_start" => session_start(event),
-        "compaction_before" => vec![compaction(event, sessions::CompactionPhase::Before)],
-        "compaction_after" => vec![compaction(event, sessions::CompactionPhase::After)],
+        "compaction_before" => vec![compaction(event, runs::CompactionPhase::Before)],
+        "compaction_after" => vec![compaction(event, runs::CompactionPhase::After)],
         _ => observe_recorded(event),
     }
 }
@@ -179,7 +179,7 @@ fn observe_recorded(event: &HookEvent) -> Vec<Observation> {
     match event.event.as_str() {
         "post_tool_failure" if !event.tool_use_id.is_empty() => {
             let error = detail(event, "error");
-            vec![Observation::ToolFailed(sessions::RecordToolFailed {
+            vec![Observation::ToolFailed(runs::RecordToolFailed {
                 prompt_id: event.prompt_id.clone(),
                 tool_use_id: event.tool_use_id.clone(),
                 tool: event.tool.clone(),
@@ -192,7 +192,7 @@ fn observe_recorded(event: &HookEvent) -> Vec<Observation> {
         }
         "turn_failure" => {
             let details = detail(event, "error_details");
-            vec![Observation::TurnFailed(sessions::RecordTurnFailed {
+            vec![Observation::TurnFailed(runs::RecordEngineTurnFailed {
                 prompt_id: event.prompt_id.clone(),
                 error: detail(event, "error").to_string(),
                 details_bytes: details.len() as u64,
@@ -201,31 +201,27 @@ fn observe_recorded(event: &HookEvent) -> Vec<Observation> {
             })]
         }
         "subagent_start" if !event.agent_id.is_empty() => {
-            vec![Observation::SubagentStarted(
-                sessions::RecordSubagentStarted {
-                    prompt_id: event.prompt_id.clone(),
-                    agent_id: event.agent_id.clone(),
-                    agent_type: detail(event, "agent_type").to_string(),
-                    extra: event.extra.clone(),
-                },
-            )]
+            vec![Observation::SubagentStarted(runs::RecordSubagentStarted {
+                prompt_id: event.prompt_id.clone(),
+                agent_id: event.agent_id.clone(),
+                agent_type: detail(event, "agent_type").to_string(),
+                extra: event.extra.clone(),
+            })]
         }
         "subagent_stop" if !event.agent_id.is_empty() => {
             let said = &event.last_assistant_message;
-            vec![Observation::SubagentStopped(
-                sessions::RecordSubagentStopped {
-                    prompt_id: event.prompt_id.clone(),
-                    agent_id: event.agent_id.clone(),
-                    agent_type: detail(event, "agent_type").to_string(),
-                    message_bytes: said.len() as u64,
-                    message_sha256: digest(said),
-                    extra: event.extra.clone(),
-                },
-            )]
+            vec![Observation::SubagentStopped(runs::RecordSubagentStopped {
+                prompt_id: event.prompt_id.clone(),
+                agent_id: event.agent_id.clone(),
+                agent_type: detail(event, "agent_type").to_string(),
+                message_bytes: said.len() as u64,
+                message_sha256: digest(said),
+                extra: event.extra.clone(),
+            })]
         }
         "notification" => {
             let message = detail(event, "message");
-            vec![Observation::Notified(sessions::RecordNotified {
+            vec![Observation::Notified(runs::RecordNotified {
                 prompt_id: event.prompt_id.clone(),
                 notification_type: detail(event, "notification_type").to_string(),
                 title: tool_view::masked_summary_line(detail(event, "title")),
@@ -235,7 +231,7 @@ fn observe_recorded(event: &HookEvent) -> Vec<Observation> {
             })]
         }
         "permission_denied" if !event.tool_use_id.is_empty() => {
-            vec![Observation::ToolDenied(sessions::RecordToolDenied {
+            vec![Observation::ToolDenied(runs::RecordToolDenied {
                 prompt_id: event.prompt_id.clone(),
                 tool_use_id: event.tool_use_id.clone(),
                 tool: event.tool.clone(),
@@ -244,7 +240,7 @@ fn observe_recorded(event: &HookEvent) -> Vec<Observation> {
             })]
         }
         "session_end" => vec![Observation::EngineSessionEnded(
-            sessions::RecordEngineSessionEnded {
+            runs::RecordEngineSessionEnded {
                 native_session: event.native_session.clone(),
                 reason: event.reason.clone(),
                 extra: event.extra.clone(),
@@ -261,7 +257,7 @@ fn observe_more(event: &HookEvent) -> Vec<Observation> {
         "elicitation" => {
             let message = detail(event, "message");
             vec![Observation::ElicitationAsked(
-                sessions::RecordElicitationAsked {
+                runs::RecordElicitationAsked {
                     prompt_id: event.prompt_id.clone(),
                     mcp_server: detail(event, "mcp_server_name").to_string(),
                     mode: detail(event, "mode").to_string(),
@@ -275,7 +271,7 @@ fn observe_more(event: &HookEvent) -> Vec<Observation> {
         "elicitation_result" => {
             let content = detail(event, "content");
             vec![Observation::ElicitationAnswered(
-                sessions::RecordElicitationAnswered {
+                runs::RecordElicitationAnswered {
                     prompt_id: event.prompt_id.clone(),
                     mcp_server: detail(event, "mcp_server_name").to_string(),
                     mode: detail(event, "mode").to_string(),
@@ -289,22 +285,20 @@ fn observe_more(event: &HookEvent) -> Vec<Observation> {
         }
         "prompt_expansion" => {
             let args = detail(event, "command_args");
-            vec![Observation::PromptExpanded(
-                sessions::RecordPromptExpanded {
-                    prompt_id: event.prompt_id.clone(),
-                    expansion_type: detail(event, "expansion_type").to_string(),
-                    command_name: detail(event, "command_name").to_string(),
-                    command_source: detail(event, "command_source").to_string(),
-                    args_bytes: args.len() as u64,
-                    args_sha256: digest(args),
-                    expansion_bytes: event.prompt.len() as u64,
-                    expansion_sha256: digest(&event.prompt),
-                    extra: event.extra.clone(),
-                },
-            )]
+            vec![Observation::PromptExpanded(runs::RecordPromptExpanded {
+                prompt_id: event.prompt_id.clone(),
+                expansion_type: detail(event, "expansion_type").to_string(),
+                command_name: detail(event, "command_name").to_string(),
+                command_source: detail(event, "command_source").to_string(),
+                args_bytes: args.len() as u64,
+                args_sha256: digest(args),
+                expansion_bytes: event.prompt.len() as u64,
+                expansion_sha256: digest(&event.prompt),
+                extra: event.extra.clone(),
+            })]
         }
         "instructions_loaded" => vec![Observation::InstructionsLoaded(
-            sessions::RecordInstructionsLoaded {
+            runs::RecordInstructionsLoaded {
                 prompt_id: event.prompt_id.clone(),
                 file_path: detail(event, "file_path").to_string(),
                 memory_type: detail(event, "memory_type").to_string(),
@@ -316,7 +310,7 @@ fn observe_more(event: &HookEvent) -> Vec<Observation> {
             },
         )],
         "task_created" if !detail(event, "task_id").is_empty() => {
-            vec![Observation::TaskCreated(sessions::RecordTaskCreated {
+            vec![Observation::TaskCreated(runs::RecordTaskCreated {
                 prompt_id: event.prompt_id.clone(),
                 task_id: detail(event, "task_id").to_string(),
                 subject: tool_view::masked_summary_line(detail(event, "task_subject")),
@@ -325,7 +319,7 @@ fn observe_more(event: &HookEvent) -> Vec<Observation> {
             })]
         }
         "task_completed" if !detail(event, "task_id").is_empty() => {
-            vec![Observation::TaskCompleted(sessions::RecordTaskCompleted {
+            vec![Observation::TaskCompleted(runs::RecordTaskCompleted {
                 prompt_id: event.prompt_id.clone(),
                 task_id: detail(event, "task_id").to_string(),
                 subject: tool_view::masked_summary_line(detail(event, "task_subject")),
@@ -348,11 +342,11 @@ fn laid_over(
 }
 
 /// How a call ended, as its fact says it: nothing when the engine said nothing.
-fn tool_status(status: ToolStatus) -> Option<sessions::ToolCallStatus> {
+fn tool_status(status: ToolStatus) -> Option<runs::ToolCallStatus> {
     match status {
         ToolStatus::Unspecified => None,
-        ToolStatus::Completed => Some(sessions::ToolCallStatus::Completed),
-        ToolStatus::Error => Some(sessions::ToolCallStatus::Error),
+        ToolStatus::Completed => Some(runs::ToolCallStatus::Completed),
+        ToolStatus::Error => Some(runs::ToolCallStatus::Error),
     }
 }
 
@@ -362,7 +356,7 @@ fn tool_status(status: ToolStatus) -> Option<sessions::ToolCallStatus> {
 fn session_start(event: &HookEvent) -> Vec<Observation> {
     let mut held = Vec::new();
     if event.source == CLEAR && !event.native_session.is_empty() {
-        held.push(Observation::Cleared(sessions::RecordConversationCleared {
+        held.push(Observation::Cleared(runs::RecordConversationCleared {
             native_session: event.native_session.clone(),
             trigger: CLEAR.to_string(),
             extra: event.extra.clone(),
@@ -403,8 +397,8 @@ fn digest(text: &str) -> String {
 /// The SessionStart source of a clear (claude's `/clear`).
 const CLEAR: &str = "clear";
 
-fn compaction(event: &HookEvent, phase: sessions::CompactionPhase) -> Observation {
-    Observation::Compaction(sessions::RecordCompaction {
+fn compaction(event: &HookEvent, phase: runs::CompactionPhase) -> Observation {
+    Observation::Compaction(runs::RecordCompaction {
         prompt_id: event.prompt_id.clone(),
         phase,
         trigger: event.trigger.clone(),
@@ -478,7 +472,7 @@ impl Observation {
             Observation::Bound(f) => format!("bind:{session}:{}", f.native_id),
             Observation::Compaction(f) => {
                 let phase = match f.phase {
-                    sessions::CompactionPhase::After => "after",
+                    runs::CompactionPhase::After => "after",
                     _ => "before",
                 };
                 let trigger = if f.trigger.is_empty() {
@@ -531,13 +525,34 @@ impl Observation {
         }
     }
 
-    /// The fact as the `CommandBook` the edge (or a gRPC `Handle`) takes: on
-    /// `session`'s stream, a Fact body with its origin.
-    pub fn book(&self, session: &Uuid) -> CommandBook {
+    /// Whether the fact is the session's own (the bind, the outbox signals),
+    /// not something the engine did in the run: those are the session's
+    /// stream's, every other observation is the run's (ruling "Capture").
+    pub(crate) fn is_the_sessions(&self) -> bool {
+        matches!(
+            self,
+            Observation::Bound(_) | Observation::OutboxDraining(_) | Observation::OutboxFlushed(_)
+        )
+    }
+
+    /// The session's own fact (the bind, an outbox signal) as the book on
+    /// `session`'s stream.
+    pub fn session_book(&self, session: &Uuid) -> CommandBook {
+        self.book(session, session)
+    }
+
+    /// The fact as the `CommandBook` the edge (or a gRPC `Handle`) takes: a
+    /// Fact body with its origin, on `session`'s stream for the session's own
+    /// facts and on `run`'s for what the engine did.
+    pub fn book(&self, session: &Uuid, run: &Uuid) -> CommandBook {
+        let (domain, root) = match self.is_the_sessions() {
+            true => (sessions::SESSION_DOMAIN, session),
+            false => (runs::RUN_DOMAIN, run),
+        };
         CommandBook {
             cover: Some(Cover {
-                domain: sessions::SESSION_DOMAIN.to_string(),
-                root: Some(session.clone()),
+                domain: domain.to_string(),
+                root: Some(root.clone()),
                 edition: None,
             }),
             page: Some(CommandPage {
@@ -554,11 +569,11 @@ impl Observation {
     }
 }
 
-/// Whether `answered` to `book` says the daemon has no record of the session
+/// Whether `answered` to `book` says the daemon has no record of the run
 /// it is addressed to (s4-Q14, H3 follow-up): `book` is a capture fact of
-/// the session domain, and the kernel answered it applied with no event (a
-/// capture fact records its event on any live session, so none recorded
-/// means the stream holds no session). Its distinct answer is
+/// the run domain, and the kernel answered it applied with no event (a
+/// capture fact records its event on any enqueued run, so none recorded
+/// means the stream holds no run). Its distinct answer is
 /// [`run_ports::NO_SUCH_SESSION`] ([`run_ports::Delivery::NoSuchSession`]).
 ///
 /// INVARIANT (owner's condition on the answer): this is safe only because
@@ -579,19 +594,16 @@ pub fn no_such_session(book: &CommandBook, answered: &angzarr_embedded::Answered
         && is_capture_fact(book)
 }
 
-/// Whether `book` is a capture fact of the session domain: one of the facts
-/// an [`Observation`] is that records its event on every live session. Not
+/// Whether `book` is a capture fact of the run domain: one of the facts
+/// an [`Observation`] is that records its event on every enqueued run. Not
 /// the bind: it records nothing on a live session already bound to its
 /// conversation (or one it may not displace), so its silence says nothing
 /// of whether the session exists.
 fn is_capture_fact(book: &CommandBook) -> bool {
-    fn url<M: DomainMessage>() -> String {
-        <M::Wire as prost::Name>::type_url()
-    }
-    let on_sessions = book
+    let on_runs = book
         .cover
         .as_ref()
-        .is_some_and(|cover| cover.domain == sessions::SESSION_DOMAIN);
+        .is_some_and(|cover| cover.domain == runs::RUN_DOMAIN);
     let Some(command_page::Body::Fact(fact)) = book.page.as_ref().and_then(|p| p.body.as_ref())
     else {
         return false;
@@ -599,31 +611,38 @@ fn is_capture_fact(book: &CommandBook) -> bool {
     let Some(payload) = fact.payload.as_ref() else {
         return false;
     };
-    on_sessions
-        && [
-            url::<sessions::RecordPromptSubmitted>(),
-            url::<sessions::RecordAssistantText>(),
-            url::<sessions::RecordToolCall>(),
-            url::<sessions::RecordToolStarted>(),
-            url::<sessions::RecordTaskCompleted>(),
-            url::<sessions::RecordTaskCreated>(),
-            url::<sessions::RecordInstructionsLoaded>(),
-            url::<sessions::RecordPromptExpanded>(),
-            url::<sessions::RecordElicitationAnswered>(),
-            url::<sessions::RecordElicitationAsked>(),
-            url::<sessions::RecordEngineSessionEnded>(),
-            url::<sessions::RecordToolDenied>(),
-            url::<sessions::RecordNotified>(),
-            url::<sessions::RecordSubagentStopped>(),
-            url::<sessions::RecordSubagentStarted>(),
-            url::<sessions::RecordTurnFailed>(),
-            url::<sessions::RecordToolFailed>(),
-            url::<sessions::RecordTurnEnded>(),
-            url::<sessions::RecordCompaction>(),
-            url::<sessions::RecordConversationCleared>(),
-            url::<sessions::RecordCaptureGap>(),
-        ]
-        .contains(&payload.type_url)
+    on_runs && capture_fact_urls().contains(&payload.type_url)
+}
+
+/// The type URLs of the capture facts: what the engine's hooks observed of a
+/// run, each a fact of the run domain.
+pub fn capture_fact_urls() -> Vec<String> {
+    fn url<M: DomainMessage>() -> String {
+        <M::Wire as prost::Name>::type_url()
+    }
+    vec![
+        url::<runs::RecordPromptSubmitted>(),
+        url::<runs::RecordAssistantText>(),
+        url::<runs::RecordToolCall>(),
+        url::<runs::RecordToolStarted>(),
+        url::<runs::RecordTaskCompleted>(),
+        url::<runs::RecordTaskCreated>(),
+        url::<runs::RecordInstructionsLoaded>(),
+        url::<runs::RecordPromptExpanded>(),
+        url::<runs::RecordElicitationAnswered>(),
+        url::<runs::RecordElicitationAsked>(),
+        url::<runs::RecordEngineSessionEnded>(),
+        url::<runs::RecordToolDenied>(),
+        url::<runs::RecordNotified>(),
+        url::<runs::RecordSubagentStopped>(),
+        url::<runs::RecordSubagentStarted>(),
+        url::<runs::RecordEngineTurnFailed>(),
+        url::<runs::RecordToolFailed>(),
+        url::<runs::RecordTurnEnded>(),
+        url::<runs::RecordCompaction>(),
+        url::<runs::RecordConversationCleared>(),
+        url::<runs::RecordCaptureGap>(),
+    ]
 }
 
 /// How long a hook may spend delivering, by the engine's native hook name:
@@ -673,10 +692,15 @@ impl<S: FactSink> Capture<S> {
         Capture { sink }
     }
 
-    /// Deliver `event`'s observations to `session`'s stream, within `budget`
-    /// in all. Infallible by type: no panic, no error, no wait past the
-    /// budget.
-    pub fn record(&self, session: &Uuid, event: &HookEvent, budget: Duration) -> Report {
+    /// Deliver `event`'s observations to `run`'s stream (the bind and the
+    /// outbox signals to `session`'s), within `budget` in all. Infallible by
+    /// type: no panic, no error, no wait past the budget.
+    pub fn record(
+        &self,
+        (session, run): (&Uuid, &Uuid),
+        event: &HookEvent,
+        budget: Duration,
+    ) -> Report {
         let observed = observe(event);
         // The core reads no clock, so the budget is shared by division: each
         // delivery waits for its share, and the whole cannot pass the budget.
@@ -686,7 +710,9 @@ impl<S: FactSink> Capture<S> {
         for observation in &observed {
             let external_id = observation.external_id(session);
             let delivery = if reachable {
-                let delivery = self.sink.deliver(observation.book(session), None, share);
+                let delivery = self
+                    .sink
+                    .deliver(observation.book(session, run), None, share);
                 reachable = !matches!(delivery, Delivery::Unavailable { .. } | Delivery::TimedOut);
                 Some(delivery)
             } else {

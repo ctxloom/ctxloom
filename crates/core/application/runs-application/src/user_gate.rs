@@ -130,6 +130,7 @@ pub fn user_allowlist() -> Allowlist {
     let stop = (BodyKind::Command, url::<runs::RequestStop>());
     // U5: a frontend's reports of the terminal session it started, keyed
     // by their run (a stray one is a DUPLICATE, or names no run).
+    let capture = crate::capture_fact_urls();
     let reports = [
         url::<runs::RecordRunnerStarted>(),
         url::<runs::RecordRunExited>(),
@@ -138,6 +139,7 @@ pub fn user_allowlist() -> Allowlist {
         url::<runs::RecordLeaseReleased>(),
     ]
     .into_iter()
+    .chain(capture)
     .map(|url| (BodyKind::Fact, url));
     // Step 8 U1: the user's trust in a project, given and taken back.
     let trust = [url::<trust::GrantTrust>(), url::<trust::RevokeTrust>()]

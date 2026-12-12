@@ -263,7 +263,7 @@ impl World {
     }
 
     fn turn_ended(&self, id: &str) -> CommandBook {
-        Observation::TurnEnded(sessions::RecordTurnEnded {
+        Observation::TurnEnded(runs::RecordTurnEnded {
             prompt_id: id.to_string(),
             ..Default::default()
         })
@@ -471,7 +471,7 @@ async fn what_the_gate_forbids_is_answered_as_an_unknown_domain_and_writes_nothi
         .handle(request(
             fact(
                 nowhere,
-                &sessions::RecordTurnEnded {
+                &runs::RecordTurnEnded {
                     prompt_id: "p".to_string(),
                     ..Default::default()
                 },
@@ -495,7 +495,7 @@ async fn what_the_gate_forbids_is_answered_as_an_unknown_domain_and_writes_nothi
             "a command body of a capture type",
             command_of_type(
                 mine.clone(),
-                &sessions::RecordTurnEnded {
+                &runs::RecordTurnEnded {
                     prompt_id: "p".to_string(),
                     ..Default::default()
                 },
@@ -515,7 +515,7 @@ async fn what_the_gate_forbids_is_answered_as_an_unknown_domain_and_writes_nothi
 }
 
 fn world_fact(session: &Uuid, id: &str) -> CommandBook {
-    Observation::TurnEnded(sessions::RecordTurnEnded {
+    Observation::TurnEnded(runs::RecordTurnEnded {
         prompt_id: id.to_string(),
         ..Default::default()
     })
@@ -620,7 +620,7 @@ async fn a_request_over_the_size_limit_is_refused_and_writes_nothing() {
     let held = world.watched().await;
     let huge = fact(
         cover(sessions::SESSION_DOMAIN, &world.session),
-        &sessions::RecordAssistantText {
+        &runs::RecordAssistantText {
             prompt_id: "p".to_string(),
             turn_id: "t".to_string(),
             message_id: "m".to_string(),
@@ -685,7 +685,7 @@ fn fact_of_encoded_size(world: &World, size: usize) -> CommandBook {
     let build = |text: usize, id: usize| {
         fact(
             cover(sessions::SESSION_DOMAIN, &world.session),
-            &sessions::RecordAssistantText {
+            &runs::RecordAssistantText {
                 prompt_id: "p".to_string(),
                 turn_id: "t".to_string(),
                 message_id: "m".repeat(id.max(1)),

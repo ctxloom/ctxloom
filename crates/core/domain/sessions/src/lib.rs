@@ -143,38 +143,11 @@ pub fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at: Timest
         SessionEvent::RetitleRequested(requested) => state.retitle = requested.id.clone(),
         SessionEvent::SessionAdopted(adopted) => adopted_applied(state, adopted, recorded_at),
         SessionEvent::EndRecorded(ended) => state.ended_at = Some(ended.at),
-        // The transcript's observations are the read side's: no state of the session.
-        SessionEvent::PromptSubmitted(_)
-        | SessionEvent::AssistantTextShown(_)
-        | SessionEvent::ToolCalled(_)
-        | SessionEvent::ToolStarted(_)
-        | SessionEvent::TaskCompleted(_)
-        | SessionEvent::TaskCreated(_)
-        | SessionEvent::InstructionsLoaded(_)
-        | SessionEvent::PromptExpanded(_)
-        | SessionEvent::ElicitationAnswered(_)
-        | SessionEvent::ElicitationAsked(_)
-        | SessionEvent::EngineSessionEnded(_)
-        | SessionEvent::ToolDenied(_)
-        | SessionEvent::Notified(_)
-        | SessionEvent::SubagentStopped(_)
-        | SessionEvent::SubagentStarted(_)
-        | SessionEvent::TurnFailed(_)
-        | SessionEvent::ToolFailed(_)
-        | SessionEvent::TurnEnded(_)
-        | SessionEvent::SessionEnded(_)
-        | SessionEvent::CaptureGapped(_)
+        // A retired observation (the transcript is the run's now) and the owed
+        // context's records: no state of the session of their own.
+        SessionEvent::SessionEnded(_)
         | SessionEvent::ContextOwed(_)
         | SessionEvent::ContentOwed(_) => {}
-        // A new context: a clear, and a compaction once finished (its
-        // BEFORE leaves the context as it was). What a hook's delivery of
-        // messages is keyed by (`hook_delivery_key`).
-        SessionEvent::ConversationCleared(_) => state.context_epoch += 1,
-        SessionEvent::Compacted(compacted) => {
-            if compacted.phase == CompactionPhase::After {
-                state.context_epoch += 1;
-            }
-        }
         // What the session's context covers: its loadout, and each
         // re-assembly's positions (the session decides what a library change
         // owes it on these).

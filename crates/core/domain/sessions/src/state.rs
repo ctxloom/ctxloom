@@ -119,10 +119,6 @@ pub struct SessionState {
     pub launch: Option<crate::AgentLaunch>,
     /// The owner's admission, recorded before the mint.
     pub admission: Option<crate::ChildAdmissionRecorded>,
-    /// How many times the engine's conversation was reset (a clear, a
-    /// compaction's AFTER): the context epoch a hook's delivery of messages
-    /// is keyed by.
-    pub context_epoch: u32,
     /// The removal intended and not yet done (`removal.rs`); none when none is.
     pub removal: Option<crate::OpenRemoval>,
 }
@@ -190,7 +186,6 @@ impl From<SessionState> for sessions_proto::v1::SessionState {
             admission: value
                 .admission
                 .map(sessions_proto::v1::ChildAdmissionRecorded::from),
-            context_epoch: value.context_epoch,
             removal: value.removal.map(Into::into),
         }
     }
@@ -279,7 +274,6 @@ impl TryFrom<sessions_proto::v1::SessionState> for SessionState {
                 .admission
                 .map(crate::ChildAdmissionRecorded::try_from)
                 .transpose()?,
-            context_epoch: value.context_epoch,
             removal: value
                 .removal
                 .map(crate::OpenRemoval::try_from)

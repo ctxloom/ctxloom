@@ -17,7 +17,7 @@ use runs_application::Identity;
 pub fn record_of(written: &Written, who: &Identity) -> RecordRequest {
     let book = match written {
         Written::Runner(fact) => fact.book(who),
-        Written::Observed(observation) => observation.book(&who.session),
+        Written::Observed(observation) => observation.book(&who.session, &who.run),
         Written::Fed(fed) => runs_application::turn_fed_book(&who.run, fed.turn, &fed.message_ids),
     };
     request_of(&book)

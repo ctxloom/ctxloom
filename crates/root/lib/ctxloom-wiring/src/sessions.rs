@@ -424,7 +424,10 @@ impl Commands {
                 .utf8(run_ports::ENDPOINT_VARIABLE)
                 .filter(|e| !e.is_empty());
             // The run names its session, by id, in the engine's environment.
-            let ids = RunIds::from_environment(self.env.utf8(run_ports::SESSION_VARIABLE));
+            let ids = RunIds::from_environment(
+                self.env.utf8(run_ports::SESSION_VARIABLE),
+                self.env.utf8(run_ports::RUN_VARIABLE),
+            );
             let recording: Box<dyn hook_relay::Recording> = match endpoint {
                 Some(endpoint) => Box::new(HookRecording::new(
                     HookSink::from_environment(

@@ -475,7 +475,7 @@ fn an_entry_carries_the_log_and_nothing_that_names_the_session() {
 }
 
 fn turn_end() -> SessionEvent {
-    SessionEvent::TurnEnded(sessions::TurnEnded::default())
+    SessionEvent::TurnEnded(runs::TurnEnded::default())
 }
 
 /// A session's last activity is the time of its newest entry of any kind.
@@ -571,7 +571,7 @@ fn test_the_exit_of_a_run_ends_the_turn_in_flight() {
 }
 
 fn started(id: &str, tool: &str) -> SessionEvent {
-    SessionEvent::ToolStarted(sessions::ToolStarted {
+    SessionEvent::ToolStarted(runs::ToolStarted {
         prompt_id: "p1".to_string(),
         tool_use_id: id.to_string(),
         tool: tool.to_string(),
@@ -580,7 +580,7 @@ fn started(id: &str, tool: &str) -> SessionEvent {
 }
 
 fn called(id: &str, tool: &str) -> SessionEvent {
-    SessionEvent::ToolCalled(sessions::ToolCalled {
+    SessionEvent::ToolCalled(runs::ToolCalled {
         prompt_id: "p1".to_string(),
         tool_use_id: id.to_string(),
         tool: tool.to_string(),
@@ -708,7 +708,7 @@ fn test_a_tool_start_is_an_entry_of_the_timeline() {
 /// A failed tool ends its wait by its call id just as a recorded call does.
 #[test]
 fn test_a_failed_tool_ends_its_wait() {
-    let failed = SessionEvent::ToolFailed(sessions::ToolFailed {
+    let failed = SessionEvent::ToolFailed(runs::ToolFailed {
         tool_use_id: "t1".to_string(),
         tool: "Bash".to_string(),
         ..Default::default()
@@ -726,7 +726,7 @@ fn test_a_failed_tool_ends_its_wait() {
 /// A failed turn ends the turn in the fold, so the session is no longer working and waits on nothing.
 #[test]
 fn test_a_failed_turn_ends_the_turn_in_flight_and_its_wait() {
-    let failed = SessionEvent::TurnFailed(sessions::TurnFailed {
+    let failed = SessionEvent::TurnFailed(runs::TurnFailed {
         prompt_id: "p1".to_string(),
         error: "rate_limit".to_string(),
         ..Default::default()

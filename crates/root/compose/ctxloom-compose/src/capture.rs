@@ -283,6 +283,10 @@ impl CommandSink for HookSink {
 pub trait SessionIds {
     /// The id of the session the hook's `harp` names, if it can be told.
     fn session_of(&self, harp: &str) -> Option<Uuid>;
+
+    /// The incarnation of the session whose run the hook's environment names
+    /// (`CTXLOOM_RUN`): what the engine did is recorded on that run.
+    fn incarnation(&self) -> Option<u32>;
 }
 
 /// The run's session, as the hook environment names it (`CTXLOOM_SESSION`,
@@ -290,19 +294,30 @@ pub trait SessionIds {
 /// whatever its harp says; its stable id is the UUIDv5 of the resource name
 /// the variable carries (s3-Q3); none where the variable is unset or names
 /// no session.
-pub struct RunIds(Option<String>);
+pub struct RunIds {
+    session: Option<String>,
+    run: Option<String>,
+}
 
 impl RunIds {
-    /// The ids the environment's `CTXLOOM_SESSION` names.
-    pub fn from_environment(session: Option<&str>) -> RunIds {
-        RunIds(session.map(str::to_string))
+    /// The ids the environment's `CTXLOOM_SESSION` and `CTXLOOM_RUN` name.
+    pub fn from_environment(session: Option<&str>, run: Option<&str>) -> RunIds {
+        RunIds {
+            session: session.map(str::to_string),
+            run: run.map(str::to_string),
+        }
     }
 }
 
 impl SessionIds for RunIds {
     fn session_of(&self, _: &str) -> Option<Uuid> {
-        let name = sessions::SessionName::parse(self.0.as_deref()?).ok()?;
+        let name = sessions::SessionName::parse(self.session.as_deref()?).ok()?;
         Some(Uuid::from_bytes(*name.id().as_bytes()))
+    }
+
+    fn incarnation(&self) -> Option<u32> {
+        let name = sessions::SessionName::parse(self.session.as_deref()?).ok()?;
+        runs::incarnation_of(&name.uid(), self.run.as_deref()?)
     }
 }
 
@@ -337,11 +352,12 @@ impl<S: FactSink, I: SessionIds> Recording for HookRecording<S, I> {
         let Some(event) = &answer.event else {
             return Vec::new();
         };
-        let Some(session) = session_or_said(&self.ids, harp, event) else {
+        let Some((session, incarnation)) = session_or_said(&self.ids, harp, event) else {
             return no_session(harp, event);
         };
+        let run = run_of(&session, incarnation);
         self.capture
-            .record(&session, event, delivery_budget(native))
+            .record((&session, &run), event, delivery_budget(native))
             .unrecorded()
             .into_iter()
             .map(|attempt| {
@@ -363,11 +379,19 @@ fn session_or_said<I: SessionIds>(
     ids: &I,
     harp: &str,
     event: &surface_ports::HookEvent,
-) -> Option<Uuid> {
+) -> Option<(Uuid, u32)> {
     if runs_application::observe(event).is_empty() {
         return None;
     }
-    ids.session_of(harp)
+    Some((ids.session_of(harp)?, ids.incarnation()?))
+}
+
+/// The run stream of `session`'s `incarnation`.
+fn run_of(session: &Uuid, incarnation: u32) -> Uuid {
+    let text = uuid::Uuid::from_slice(&session.value)
+        .map(|id| id.to_string())
+        .unwrap_or_default();
+    runs::run_root(&text, incarnation)
 }
 
 /// What a hook says of `event`'s observations when it has no session to
@@ -379,8 +403,9 @@ fn no_session(harp: &str, event: &surface_ports::HookEvent) -> Vec<Unrecorded> {
             Unrecorded::from(NotRecorded {
                 what: observation.type_url(),
                 why: format!(
-                    "no session for {harp}: {} names none",
-                    run_ports::SESSION_VARIABLE
+                    "no session for {harp}: {} and {} name none",
+                    run_ports::SESSION_VARIABLE,
+                    run_ports::RUN_VARIABLE
                 ),
             })
         })
@@ -505,7 +530,7 @@ impl<R: HookReach, H: HeldFacts, I: SessionIds> Recording for HoldingRecording<R
         let Some(event) = &answer.event else {
             return Vec::new();
         };
-        let Some(session) = session_or_said(&self.ids, harp, event) else {
+        let Some((session, incarnation)) = session_or_said(&self.ids, harp, event) else {
             return no_session(harp, event);
         };
         let clock = Deadline(self.started + hook_bound(native));
@@ -514,7 +539,7 @@ impl<R: HookReach, H: HeldFacts, I: SessionIds> Recording for HoldingRecording<R
             Holding::new(&self.held, &clock, &self.own, &self.session).offering(self.offer.clone());
         let report = match &reached {
             Some((stamp, sink)) => holding.record(
-                &session,
+                (&session, incarnation),
                 event,
                 Serving::Daemon {
                     stamp: stamp.as_str(),
@@ -522,7 +547,7 @@ impl<R: HookReach, H: HeldFacts, I: SessionIds> Recording for HoldingRecording<R
                 },
             ),
             None => holding.record::<R::Sink>(
-                &session,
+                (&session, incarnation),
                 event,
                 Serving::Unreached {
                     why: format!(

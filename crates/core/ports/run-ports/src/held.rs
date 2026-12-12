@@ -283,6 +283,9 @@ pub struct HeldGap {
     pub held_at: Option<Timestamp>,
     /// Why, as the record says it (`bound`, `disk`, or a later word).
     pub why: String,
+    /// The incarnation whose run the dropped fact was for, where the gap is
+    /// recorded in its place; 0, a fact of the session's own stream.
+    pub incarnation: u32,
 }
 
 /// One record of a hold, in the order held.

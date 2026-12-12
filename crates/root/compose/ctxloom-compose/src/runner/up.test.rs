@@ -60,7 +60,7 @@ fn fed() -> Written {
 }
 
 fn cleared() -> Written {
-    Written::Observed(Observation::Cleared(sessions::RecordConversationCleared {
+    Written::Observed(Observation::Cleared(runs::RecordConversationCleared {
         native_session: "S2".to_string(),
         trigger: "clear".to_string(),
         ..Default::default()

@@ -41,10 +41,20 @@ fn session_cover(session: &Uuid) -> Cover {
     }
 }
 
+/// The run stream of `session`'s first incarnation: where a hook's facts go.
+fn run_cover_of(session: &Uuid) -> Cover {
+    let text = uuid::Uuid::from_slice(&session.value).unwrap().to_string();
+    Cover {
+        domain: runs::RUN_DOMAIN.to_string(),
+        root: Some(runs::run_root(&text, 1)),
+        edition: None,
+    }
+}
+
 fn turn_ended(cover: Cover, external_id: &str) -> angzarr_embedded::v1::CommandBook {
     fact_book(
         cover,
-        sessions::RecordTurnEnded {
+        runs::RecordTurnEnded {
             prompt_id: "p1".to_string(),
             ..Default::default()
         },
@@ -62,7 +72,7 @@ async fn pages(world: &World, cover: &Cover) -> usize {
 async fn a_capture_fact_on_the_callers_session_is_applied_to_the_stream() {
     let world = World::new().await;
     let coordinator = coordinator(&world);
-    let cover = session_cover(&world.me.identity.session);
+    let cover = world.me.identity.run_cover();
     let before = pages(&world, &cover).await;
     let credential = mine(&world);
     let session = coordinator
@@ -83,7 +93,7 @@ async fn a_capture_fact_on_the_callers_session_is_applied_to_the_stream() {
 async fn the_same_origin_is_a_duplicate_and_writes_no_page() {
     let world = World::new().await;
     let coordinator = coordinator(&world);
-    let cover = session_cover(&world.me.identity.session);
+    let cover = world.me.identity.run_cover();
     let credential = mine(&world);
     let session = coordinator
         .open(angzarr_coordinator::Arrival::Loopback, Some(&credential))
@@ -121,7 +131,7 @@ async fn what_the_users_allowlist_forbids_is_answered_as_an_unknown_domain_and_w
     let command = session
         .handle(command_book(
             mine_cover.clone(),
-            sessions::RecordTurnEnded {
+            runs::RecordTurnEnded {
                 prompt_id: "p".to_string(),
                 ..Default::default()
             },
@@ -168,7 +178,7 @@ async fn a_bearer_that_is_not_the_users_is_unauthenticated() {
 async fn a_fact_the_kernel_parks_is_answered_with_its_spec_key() {
     let world = World::new().await;
     let coordinator = coordinator(&world);
-    let cover = session_cover(&world.me.identity.session);
+    let cover = world.me.identity.run_cover();
     let credential = mine(&world);
     let session = coordinator
         .open(angzarr_coordinator::Arrival::Loopback, Some(&credential))
@@ -396,7 +406,7 @@ async fn a_capture_fact_to_a_session_with_no_record_is_answered_no_such_session(
         .unwrap();
     let nobody = crate::fakes::uuid("5f0c7a52-3333-5333-8333-000000000003");
     let refused = session
-        .handle(turn_ended(session_cover(&nobody), "hook:turn-end:n:p1"))
+        .handle(turn_ended(run_cover_of(&nobody), "hook:turn-end:n:p1"))
         .await
         .unwrap_err();
     let coded = refused.coded();
@@ -407,8 +417,8 @@ async fn a_capture_fact_to_a_session_with_no_record_is_answered_no_such_session(
         Some(Infrastructure::SessionUnknown),
         "answered through the infrastructure root"
     );
-    assert_eq!(pages(&world, &session_cover(&nobody)).await, 0);
-    let mine = session_cover(&world.me.identity.session);
+    assert_eq!(pages(&world, &run_cover_of(&nobody)).await, 0);
+    let mine = world.me.identity.run_cover();
     let answered = session
         .handle(turn_ended(mine, "hook:turn-end:s:p1"))
         .await

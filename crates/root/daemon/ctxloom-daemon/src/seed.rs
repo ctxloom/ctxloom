@@ -419,8 +419,41 @@ impl Harness<'_> {
             .await?;
         }
         if seed.transcript {
-            let book = first_prompt(&session_cover, id, &seed.harp)?;
-            run_book(before(seed.started_ago.saturating_sub(1)), book).await?;
+            // The transcript is the run's (ruling "Capture"): the session's
+            // first run enqueued, then the prompt its hooks would deliver.
+            let at = before(seed.started_ago.saturating_sub(1));
+            let session = uuid::Uuid::from_bytes(id).to_string();
+            let mut runs = angzarr_embedded::Registry::new();
+            runs.aggregate::<runs::RunAggregate>(runs::RunAggregate::default)
+                .map_err(seed_error)?;
+            let sampled = Sampled {
+                now: at,
+                command_id: System.command_id(),
+            };
+            let run_cover = Cover {
+                domain: runs::RUN_DOMAIN.to_string(),
+                root: Some(runs::run_root(&session, 1)),
+                edition: None,
+            };
+            let enqueue = runs::RunCommand::from(first_run(&session));
+            let enqueue = CommandBook {
+                cover: Some(run_cover.clone()),
+                page: Some(CommandPage {
+                    body: Some(command_page::Body::Command(Command {
+                        payload: Some(enqueue.to_any()),
+                        handling: None,
+                    })),
+                    ..CommandPage::default()
+                }),
+            };
+            let prompt = first_prompt(&run_cover, &session, &seed.harp)?;
+            for book in [enqueue, prompt] {
+                Kernel::new(&runs)
+                    .handle::<runs::RunAggregate, _>(store, book, &sampled)
+                    .await
+                    .map(drop)
+                    .map_err(|failure| seed_error(format!("{failure:?}")))?;
+            }
         }
         if seed.keep {
             run(now, SetKept { kept: true }.into()).await?;
@@ -535,12 +568,40 @@ fn incarnation_ended(cover: &Cover) -> CommandBook {
     }
 }
 
+/// The session's first run, enqueued as an interactive one the engine drives
+/// (no grant, no spec: what a transcript needs of a run is that there is one).
+fn first_run(session: &str) -> runs::EnqueueRun {
+    runs::EnqueueRun {
+        session: session.to_string(),
+        incarnation: 1,
+        mode: runs::RunMode::Interactive,
+        prompt_given: true,
+        engine: "claude-code".to_string(),
+        drivable_engines: vec!["claude-code".to_string()],
+        credential: runs::CredentialEvidence {
+            file_only: false,
+            builtin_variables: Vec::new(),
+            accepted_variables: Vec::new(),
+            accepted_set: false,
+        },
+        fatal_findings: 0,
+        fatal: Vec::new(),
+        untrusted_settings: Vec::new(),
+        grant: None,
+        spec: None,
+        session_runtime: String::new(),
+        face: None,
+        owner: None,
+        harp: String::new(),
+    }
+}
+
 /// The fact its hooks would deliver for the session's first prompt, Go's
 /// fixture's: keyed as a hook keys it.
-fn first_prompt(cover: &Cover, id: [u8; 16], harp: &str) -> Result<CommandBook, TestError> {
+fn first_prompt(cover: &Cover, session: &str, harp: &str) -> Result<CommandBook, TestError> {
     use angzarr_embedded::markup::DomainMessage;
     use angzarr_embedded::v1::{Fact, FactOrigin};
-    let prompt = sessions::RecordPromptSubmitted {
+    let prompt = runs::RecordPromptSubmitted {
         prompt_id: "seed".to_string(),
         prompt: format!("Seeded prompt for {harp}."),
         ..Default::default()
@@ -553,7 +614,7 @@ fn first_prompt(cover: &Cover, id: [u8; 16], harp: &str) -> Result<CommandBook, 
                     angzarr_embedded::Any::from_msg(&prompt.to_wire()).map_err(seed_error)?,
                 ),
                 origin: Some(FactOrigin {
-                    external_id: format!("hook:prompt:{}:seed", uuid::Uuid::from_bytes(id)),
+                    external_id: format!("hook:prompt:{session}:seed"),
                     description: String::new(),
                 }),
             })),

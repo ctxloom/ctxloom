@@ -1155,7 +1155,7 @@ fn prompted(origin: Origin, launch: Option<&str>, prompts: &[&str]) -> Board {
     }
     for (n, prompt) in prompts.iter().enumerate() {
         events.push(
-            SessionEvent::PromptSubmitted(sessions::PromptSubmitted {
+            SessionEvent::PromptSubmitted(runs::PromptSubmitted {
                 prompt_id: format!("p{n}"),
                 prompt: (*prompt).to_string(),
                 extra: Default::default(),

@@ -340,6 +340,7 @@ fn gap_entry() -> HeldEntry {
         external_id: "f".to_string(),
         held_at: None,
         why: "bound".to_string(),
+        incarnation: 0,
     })
 }
 

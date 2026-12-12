@@ -591,6 +591,7 @@ impl HeldFacts for Spool {
             external_id: fact.external_id,
             held_at: fact.held_at,
             why: GapWhy::Bound.word().to_string(),
+            incarnation: fact.incarnation,
         }));
         let room = held.max(MAGIC.len()) as u64 + gap.len() as u64 <= self.longest();
         if room {

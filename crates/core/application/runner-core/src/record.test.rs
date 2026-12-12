@@ -41,7 +41,7 @@ fn a_clear_is_recorded_then_the_bind_of_the_conversation_after_it() {
     assert_eq!(
         written(&cleared, Some("/t")),
         [
-            Written::Observed(Observation::Cleared(sessions::RecordConversationCleared {
+            Written::Observed(Observation::Cleared(runs::RecordConversationCleared {
                 native_session: "n2".to_string(),
                 trigger: "clear".to_string(),
                 ..Default::default()
@@ -274,7 +274,7 @@ fn url_of(record: &Written) -> String {
         Written::Runner(fact) => fact.type_url(),
         Written::Fed(_) => runs_application::message_url::<runs::RecordTurnFed>(),
         Written::Observed(Observation::Cleared(_)) => {
-            runs_application::message_url::<sessions::RecordConversationCleared>()
+            runs_application::message_url::<runs::RecordConversationCleared>()
         }
         Written::Observed(other) => panic!("an observation this test does not name: {other:?}"),
     }

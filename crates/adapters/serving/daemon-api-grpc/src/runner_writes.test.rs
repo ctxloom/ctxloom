@@ -86,7 +86,7 @@ fn records(attach: Option<run_ports::TokenDigest>) -> Arc<MemoryRunRecords> {
             delegation_limit: 3,
             fact_urls: vec![
                 message_url::<runs::RecordRunnerStarted>(),
-                message_url::<sessions::RecordTurnEnded>(),
+                message_url::<runs::RecordTurnEnded>(),
                 message_url::<runs::RecordTurnFed>(),
             ],
             bootstrap: bootstrap().digest(),
@@ -233,7 +233,7 @@ async fn a_fact_on_its_own_run_is_applied_then_a_duplicate() {
 async fn a_fact_on_its_own_session_lands_on_the_session_stream() {
     let world = World::new().await;
     let (runs_before, before) = (world.run_pages().await, world.session_pages().await);
-    let ended = sessions::RecordTurnEnded {
+    let ended = runs::RecordTurnEnded {
         prompt_id: "p".to_string(),
         ..Default::default()
     };

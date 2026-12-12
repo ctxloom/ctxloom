@@ -5045,7 +5045,7 @@ async fn titling_as(reply: Reply) -> Titles {
 }
 
 async fn prompt_the_person(world: &World, prompt: &str) {
-    let fact = sessions::RecordPromptSubmitted {
+    let fact = runs::RecordPromptSubmitted {
         prompt_id: "p1".to_string(),
         prompt: prompt.to_string(),
         extra: Default::default(),

@@ -1654,7 +1654,7 @@ fn a_drain_of_an_earlier_incarnation_does_not_rehost_the_child() {
 
 fn prompted_owner() -> World {
     let mut owner = minted("boss", None);
-    owner.push(SessionEvent::PromptSubmitted(sessions::PromptSubmitted {
+    owner.push(SessionEvent::PromptSubmitted(runs::PromptSubmitted {
         prompt_id: "p1".to_string(),
         prompt: "fix the build".to_string(),
         extra: Default::default(),

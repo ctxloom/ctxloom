@@ -1208,7 +1208,7 @@ async fn prompt_again(f: &Fixture, harp: &str) {
         root: Some(root),
         edition: None,
     };
-    let prompt = sessions::RecordPromptSubmitted {
+    let prompt = runs::RecordPromptSubmitted {
         prompt_id: "p2".to_string(),
         prompt: "and the tests".to_string(),
         ..Default::default()

@@ -40,7 +40,7 @@ pub fn written(fact: &Fact, transcripts: Option<&str>) -> Vec<Written> {
         Fact::ConversationCleared {
             native_id: Some(native_id),
         } => vec![
-            Written::Observed(Observation::Cleared(sessions::RecordConversationCleared {
+            Written::Observed(Observation::Cleared(runs::RecordConversationCleared {
                 native_session: native_id.clone(),
                 trigger: "clear".to_string(),
                 ..Default::default()

@@ -452,7 +452,7 @@ fn wire<M: angzarr_embedded::markup::DomainMessage>(message: &M) -> Any {
 }
 
 fn prompt(id: u8, prompt_id: &str, text: &str) -> CommandBook {
-    let payload = wire(&sessions::RecordPromptSubmitted {
+    let payload = wire(&runs::RecordPromptSubmitted {
         prompt_id: prompt_id.to_string(),
         prompt: text.to_string(),
         ..Default::default()
@@ -461,7 +461,7 @@ fn prompt(id: u8, prompt_id: &str, text: &str) -> CommandBook {
 }
 
 fn words(id: u8, prompt_id: &str, index: u32, text: &str) -> CommandBook {
-    let payload = wire(&sessions::RecordAssistantText {
+    let payload = wire(&runs::RecordAssistantText {
         prompt_id: prompt_id.to_string(),
         turn_id: String::new(),
         message_id: "m1".to_string(),
@@ -474,7 +474,7 @@ fn words(id: u8, prompt_id: &str, index: u32, text: &str) -> CommandBook {
 }
 
 fn turn_end(id: u8, prompt_id: &str) -> CommandBook {
-    let payload = wire(&sessions::RecordTurnEnded {
+    let payload = wire(&runs::RecordTurnEnded {
         prompt_id: prompt_id.to_string(),
         ..Default::default()
     });

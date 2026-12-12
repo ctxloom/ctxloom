@@ -474,23 +474,17 @@ async fn an_observation_lands_on_the_sessions_stream_once_and_only_for_the_runne
         ..surface_ports::HookEvent::default()
     })
     .remove(0);
-    let before = world.edge.pages(&who.session_cover()).await.len();
+    let before = world.edge.pages(&who.run_cover()).await.len();
     assert_eq!(
         facts.observe(who, &observation).await,
         Ok(Recorded::Applied)
     );
-    assert_eq!(
-        world.edge.pages(&who.session_cover()).await.len(),
-        before + 1
-    );
+    assert_eq!(world.edge.pages(&who.run_cover()).await.len(), before + 1);
     assert_eq!(
         facts.observe(who, &observation).await,
         Ok(Recorded::Duplicate)
     );
-    assert_eq!(
-        world.edge.pages(&who.session_cover()).await.len(),
-        before + 1
-    );
+    assert_eq!(world.edge.pages(&who.run_cover()).await.len(), before + 1);
 }
 
 /// The record that a turn was fed is a fact on the run's stream keyed by the turn and the range of

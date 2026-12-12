@@ -68,13 +68,13 @@ impl Projection {
 
 /// The size of the tool call's input: as recorded, else (a call recorded
 /// before the size was) the text's.
-fn input_size(called: &sessions::ToolCalled) -> u64 {
+fn input_size(called: &runs::ToolCalled) -> u64 {
     called.input_bytes.unwrap_or(called.input.len() as u64)
 }
 
 /// The SHA-256 (lowercase hex) of the tool call's input, as recorded, else
 /// of the text an older call kept.
-fn input_digest(called: &sessions::ToolCalled) -> String {
+fn input_digest(called: &runs::ToolCalled) -> String {
     called
         .input_sha256
         .clone()

@@ -141,6 +141,7 @@ fn gap(n: usize) -> HeldEntry {
         external_id: format!("x{n}"),
         held_at: None,
         why: "bound".to_string(),
+        incarnation: 0,
     })
 }
 

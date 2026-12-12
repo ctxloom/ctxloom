@@ -46,6 +46,7 @@ fn reported(notices: &[&str], end: Option<v1::RunEnd>) -> runs::RunEnded {
         native_bound: false,
         incarnation: 1,
         unfinished: Vec::new(),
+        viewed_trees: Vec::new(),
     }
 }
 

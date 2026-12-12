@@ -353,6 +353,7 @@ fn what_the_daemon_hosts_is_the_children_of_the_round_and_the_live_one_shots_of_
             native_bound: false,
             incarnation: 1,
             unfinished: Vec::new(),
+            viewed_trees: Vec::new(),
         }),
     )]);
     assert_eq!(

@@ -71,6 +71,9 @@ pub(super) fn engine_ended() -> Any {
         refusals: Vec::new(),
         notices: Vec::new(),
         exit_status: 0,
+        session: String::new(),
+        stop_cause: String::new(),
+        native_bound: false,
     }))
 }
 

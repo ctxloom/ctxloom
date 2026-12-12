@@ -3,9 +3,9 @@
 
 use crate::aggregate::tests::Run;
 use crate::{
-    EnqueueRun, Face, InterruptRequested, MessagesJoined, QueueTurn, RecordTurnCompleted,
-    RecordTurnCut, RecordTurnFailed, RecordTurnStarted, RequestStop, Requester, RunEvent,
-    TurnDelivery, TurnFailureClass, TurnInterrupted, TurnQueued,
+    EnqueueRun, Face, InterruptRequested, MessagesJoined, QueueTurn, RecordRunExited,
+    RecordTurnCompleted, RecordTurnCut, RecordTurnFailed, RecordTurnStarted, RequestStop,
+    Requester, RunEvent, TurnDelivery, TurnFailureClass, TurnInterrupted, TurnQueued,
 };
 
 fn queue(ids: &[&str], delivery: TurnDelivery) -> QueueTurn {
@@ -617,4 +617,123 @@ fn a_turn_after_the_end_is_still_refused() {
     );
     let (code, _) = run.command(queue(&["m1"], TurnDelivery::Wake)).unwrap_err();
     assert_eq!(code, "runs-ended");
+}
+
+// ------------------------------------------------- the end, addressed
+
+fn exit() -> RecordRunExited {
+    RecordRunExited {
+        code: 0,
+        signal: 0,
+        diagnosis: Default::default(),
+    }
+}
+
+fn the_end(events: Vec<RunEvent>) -> crate::RunEnded {
+    events
+        .into_iter()
+        .find_map(|event| match event {
+            RunEvent::RunEnded(ended) => Some(ended),
+            _ => None,
+        })
+        .expect("the run ended")
+}
+
+/// The end names the run's session, so a policy addresses the session's own
+/// record without reading the run.
+#[test]
+fn the_end_names_its_session() {
+    let mut run = Run::enqueued();
+    let ended = the_end(run.fact(exit(), "exit:r"));
+    assert_eq!(ended.session, crate::aggregate::tests::SESSION);
+}
+
+/// The end carries the cause the run recorded for its stop; a run no stop was
+/// asked of carries none.
+#[test]
+fn the_end_carries_the_stop_cause_the_run_recorded() {
+    let mut stopped = Run::enqueued();
+    stopped
+        .command(RequestStop {
+            reason: String::new(),
+            requester: None,
+            cause: "drained".to_string(),
+        })
+        .unwrap();
+    assert_eq!(
+        the_end(stopped.fact(exit(), "exit:r")).stop_cause,
+        "drained"
+    );
+
+    let mut unasked = Run::enqueued();
+    assert_eq!(the_end(unasked.fact(exit(), "exit:r")).stop_cause, "");
+}
+
+/// The end says whether a native session was bound: a completed turn that
+/// named one binds it, one that named none does not.
+#[test]
+fn the_end_says_whether_a_native_session_was_bound() {
+    let mut bound = Run::enqueued();
+    bound.command(queue(&["m1"], TurnDelivery::Wake)).unwrap();
+    bound.fact(
+        RecordTurnCompleted {
+            native_key: "native-1".to_string(),
+            ..completed(1, &["m1"])
+        },
+        "turn:r:1:completed",
+    );
+    assert!(the_end(bound.fact(exit(), "exit:r")).native_bound);
+
+    let mut unbound = Run::enqueued();
+    unbound.command(queue(&["m1"], TurnDelivery::Wake)).unwrap();
+    unbound.fact(completed(1, &["m1"]), "turn:r:1:completed");
+    assert!(!the_end(unbound.fact(exit(), "exit:r")).native_bound);
+}
+
+/// A turn's start, completion, failure and cut are observations: each is
+/// recorded on a run that has already ended, not gated on its liveness.
+#[test]
+fn a_turn_fact_after_the_end_is_recorded() {
+    let mut run = Run::enqueued();
+    run.fact(exit(), "exit:r");
+    let started = run.fact(
+        RecordTurnStarted {
+            turn: 1,
+            message_ids: ids(&["m1"]),
+        },
+        "turn:r:1:started",
+    );
+    assert!(matches!(
+        started.as_slice(),
+        [RunEvent::TurnStartedRecorded(_)]
+    ));
+    let done = run.fact(completed(2, &["m2"]), "turn:r:2:completed");
+    assert!(matches!(
+        done.as_slice(),
+        [RunEvent::TurnCompletedRecorded(_)]
+    ));
+    let failed = run.fact(
+        RecordTurnFailed {
+            turn: 3,
+            class: TurnFailureClass::EngineError,
+            detail: String::new(),
+            message_ids: ids(&["m3"]),
+        },
+        "turn:r:3:failed",
+    );
+    assert!(matches!(
+        failed.as_slice(),
+        [RunEvent::TurnFailedRecorded(_)]
+    ));
+    let cut = run.fact(
+        RecordTurnCut {
+            turn: 4,
+            message_ids: ids(&["m4"]),
+            output: String::new(),
+            engine_exited: false,
+        },
+        "turn:r:4:cut",
+    );
+    assert_eq!(cut.len(), 1);
+    assert_eq!(run.state().ended, Some(crate::EndCause::RunnerExit));
 }

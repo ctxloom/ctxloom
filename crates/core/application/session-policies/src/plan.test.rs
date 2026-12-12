@@ -732,6 +732,9 @@ fn a_closed_hosted_child_is_ended() {
             refusals: Vec::new(),
             notices: Vec::new(),
             exit_status: 0,
+            session: String::new(),
+            stop_cause: String::new(),
+            native_bound: false,
         }),
     ]);
     ended.child.push(closed());
@@ -1123,6 +1126,9 @@ fn ended_child(cause: &str) -> World {
             refusals: Vec::new(),
             notices: Vec::new(),
             exit_status: 0,
+            session: String::new(),
+            stop_cause: String::new(),
+            native_bound: false,
         }),
     ];
     world

@@ -17,7 +17,7 @@ use crate::{
     RunEnded, RunEvent, RunMode, RunRejection, RunState, TurnFailureClass, RUN_DOMAIN,
 };
 
-const SESSION: &str = "5f0c7a52-1111-5111-8111-000000000001";
+pub(crate) const SESSION: &str = "5f0c7a52-1111-5111-8111-000000000001";
 
 pub(crate) type Said = (String, BTreeMap<String, String>);
 
@@ -543,6 +543,9 @@ fn runner_lost_ends_a_started_run_for_runner_loss_once() {
             refusals: Vec::new(),
             notices: Vec::new(),
             exit_status: 0,
+            session: SESSION.to_string(),
+            stop_cause: String::new(),
+            native_bound: false,
         })]
     );
     assert_eq!(run.state().ended, Some(EndCause::RunnerLoss));
@@ -572,6 +575,9 @@ fn launch_orphaned_ends_a_waiting_run_orphaned_and_claims_no_launch_failure() {
             refusals: Vec::new(),
             notices: Vec::new(),
             exit_status: 0,
+            session: SESSION.to_string(),
+            stop_cause: String::new(),
+            native_bound: false,
         })]
     );
     assert_eq!(run.state().ended, Some(EndCause::LaunchOrphaned));
@@ -1737,6 +1743,7 @@ fn full_run() -> RunState {
             inputs: "in".to_string(),
         }),
         title_written: true,
+        native_bound: true,
         noticed: true,
     }
 }

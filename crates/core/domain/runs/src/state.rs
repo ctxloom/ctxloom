@@ -228,14 +228,25 @@ fn mark_fed(state: &mut RunState, fed: &crate::TurnFed) {
 /// The engine took the turn's own messages: the turn named by its number,
 /// else by them, is started.
 fn mark_started(state: &mut RunState, started: &crate::TurnStartedRecorded) {
-    for open in state.turns.iter_mut().filter(|open| {
-        (started.turn != 0 && open.turn == started.turn)
+    for open in &mut state.turns {
+        if (started.turn != 0 && open.turn == started.turn)
             || open
                 .message_ids
                 .iter()
                 .any(|id| started.message_ids.contains(id))
-    }) {
-        open.started = true;
+        {
+            open.started = true;
+        }
+        // Whatever message the start names, own or a steer once held, is
+        // taken: consumed, never owed again.
+        let taken: Vec<String> = started
+            .message_ids
+            .iter()
+            .filter(|id| open.message_ids.contains(id) || open.joined.contains(id))
+            .filter(|id| !open.fed.contains(id))
+            .cloned()
+            .collect();
+        open.fed.extend(taken);
     }
 }
 

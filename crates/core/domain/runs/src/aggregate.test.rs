@@ -2227,3 +2227,43 @@ fn test_a_message_refused_too_many_times_in_a_row_is_given_up() {
     assert_eq!(gave.session, SESSION);
     assert_eq!(gave.messages[0].delivery, crate::TurnDelivery::Steer);
 }
+
+/// A steer joined to a turn, handed over and then held by the engine (recorded unhanded), is consumed
+/// once the engine takes it (its turn start names it): the run's end never owes it again, so it is
+/// never re-sent into the conversation that already holds it.
+#[test]
+fn test_a_held_steer_the_engine_later_takes_is_not_owed_again_when_the_run_ends() {
+    let mut run = Run::enqueued();
+    let turn = |id: &str, delivery| QueueTurn {
+        message_ids: vec![id.to_string()],
+        delivery,
+        ..queue_turn()
+    };
+    run.command(turn("head", crate::TurnDelivery::Wake))
+        .unwrap();
+    run.command(turn("steer", crate::TurnDelivery::Steer))
+        .unwrap();
+    run.fact(fed(1, &["steer"]), "fed:steer");
+    run.fact(
+        crate::RecordFeedRefused {
+            turn: 2,
+            message_ids: vec!["steer".to_string()],
+        },
+        "refused:steer",
+    );
+    assert!(
+        run.state().unfinished().contains(&"steer".to_string()),
+        "held: owed"
+    );
+    run.fact(
+        RecordTurnStarted {
+            turn: 0,
+            message_ids: vec!["steer".to_string()],
+        },
+        "started:steer",
+    );
+    assert!(
+        !run.state().unfinished().contains(&"steer".to_string()),
+        "taken: consumed"
+    );
+}

@@ -42,6 +42,10 @@ pub enum RunnerFact {
     /// The engine cut the turn: the run decides whether anyone asked.
     TurnCut(runs::RecordTurnCut),
     RunExited(runs::RecordRunExited),
+    /// The engine could not be started at all: the run's end as a failed
+    /// launch, `launch-failed:<run>` (the key the daemon's own record of one
+    /// has, so the two are one fact).
+    LaunchFailed(runs::RecordLaunchFailed),
     /// The SessionStart hook's bind, a fact since the owner ruling of
     /// 2026-11-04 (S5 review item 8): `bind:<session>:<native_id>`. The hook
     /// holds the RUNNER's credential (it is launched by the runner; owner
@@ -221,6 +225,7 @@ impl RunnerFact {
             RunnerFact::TurnFailed(m) => any_of(m),
             RunnerFact::TurnCut(m) => any_of(m),
             RunnerFact::RunExited(m) => any_of(m),
+            RunnerFact::LaunchFailed(m) => any_of(m),
             RunnerFact::EngineSessionBound(m) => any_of(m),
         }
     }
@@ -250,6 +255,7 @@ impl RunnerFact {
                 format!("turn:{run}:{}:cut", turn_key(m.turn, &m.message_ids))
             }
             RunnerFact::RunExited(_) => format!("exit:{run}"),
+            RunnerFact::LaunchFailed(_) => format!("launch-failed:{run}"),
             RunnerFact::EngineSessionBound(m) => format!("bind:{session}:{}", m.native_id),
         }
     }
@@ -264,7 +270,8 @@ impl RunnerFact {
                 | RunnerFact::TurnCompleted(_)
                 | RunnerFact::TurnFailed(_)
                 | RunnerFact::TurnCut(_)
-                | RunnerFact::RunExited(_) => Stream::Run,
+                | RunnerFact::RunExited(_)
+                | RunnerFact::LaunchFailed(_) => Stream::Run,
                 RunnerFact::EngineSessionBound(_) => Stream::Session,
             },
             who,
@@ -316,6 +323,11 @@ impl RunnerFact {
             RunnerFact::RunExited(runs::RecordRunExited {
                 code: 0,
                 signal: 0,
+                diagnosis: Default::default(),
+            }),
+            RunnerFact::LaunchFailed(runs::RecordLaunchFailed {
+                deterministic: false,
+                detail: String::new(),
                 diagnosis: Default::default(),
             }),
             RunnerFact::EngineSessionBound(sessions::BindEngineSession {
@@ -390,6 +402,7 @@ pub fn runner_fact_urls() -> Vec<String> {
         url::<runs::RecordTurnFailed>(),
         url::<runs::RecordTurnCut>(),
         url::<runs::RecordRunExited>(),
+        url::<runs::RecordLaunchFailed>(),
         url::<sessions::BindEngineSession>(),
         url::<runs::RecordTurnFed>(),
         url::<runs::RecordConversationCleared>(),

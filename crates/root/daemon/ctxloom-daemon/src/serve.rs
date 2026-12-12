@@ -164,7 +164,9 @@ pub(crate) fn serve(
     let _watch = lifeline.watching(&say);
     let runtime = super::runtime::build(super::runtime::workers()).map_err(|e| e.to_string())?;
     let phases = Phases::begin();
-    let served = runtime.block_on(async move {
+    // Boxed: the daemon's whole start and loop is this one future, and a
+    // caller's thread (a test's) keeps it on its stack otherwise.
+    let served = runtime.block_on(Box::pin(async move {
         let (core, kept) = opened_core(&fs, home, (&files, &stamp), (&say, &phases)).await?;
         // Under test-support, the kill switch at a step (U6), on every book
         // the core applies: the launcher's, its one-shots', its clients'.
@@ -266,7 +268,7 @@ pub(crate) fn serve(
         // Closed, not dropped (ruling 131).
         store_closed(core.close().await, (&fs, home), &say).await;
         result
-    });
+    }));
     // Its runtime let go within a bound, never waited on for good: a live
     // frontend's session keeps a blocking task (its `WatchRun`, waiting on
     // the session's thread, which waits on the frontend) that a plain drop
@@ -932,7 +934,7 @@ impl HostedDistilling {
             calls: Arc::clone(calls),
             say: Arc::clone(say),
         });
-        self.set(Arc::clone(&writes));
+        self.set(&writes);
         writes
     }
 }

@@ -195,11 +195,18 @@ mod distilling {
         }
     }
 
-    fn bound() -> (HostedDistilling, Arc<Kept>) {
+    /// The slot, what its write kept, and the write's owner (the launcher's
+    /// part): the slot holds it weakly.
+    fn bound() -> (
+        HostedDistilling,
+        Arc<Kept>,
+        Arc<dyn daemon_application::Distilling>,
+    ) {
         let kept = Arc::new(Kept::default());
         let slot = HostedDistilling::default();
-        slot.set(Arc::new(Binding(Arc::clone(&kept))));
-        (slot, kept)
+        let owner: Arc<dyn daemon_application::Distilling> = Arc::new(Binding(Arc::clone(&kept)));
+        slot.set(&owner);
+        (slot, kept, owner)
     }
 
     fn asked(distill: bool) -> OneShot {
@@ -228,7 +235,7 @@ mod distilling {
     /// its session, its purpose and its answer.
     #[tokio::test]
     async fn a_distill_runs_answer_is_written_as_the_run_it_was() {
-        let (slot, kept) = bound();
+        let (slot, kept, _owner) = bound();
         write_distillation(
             &slot,
             &asked(true),
@@ -250,7 +257,7 @@ mod distilling {
     /// nothing.
     #[tokio::test]
     async fn a_run_that_is_no_distill_or_has_no_answer_writes_nothing() {
-        let (slot, kept) = bound();
+        let (slot, kept, _owner) = bound();
         write_distillation(&slot, &asked(false), Some("r".to_string()), &answered("A")).await;
         write_distillation(&slot, &asked(true), None, &answered("A")).await;
         let failed = Done {
@@ -260,6 +267,17 @@ mod distilling {
             notices: Vec::new(),
         };
         write_distillation(&slot, &asked(true), Some("r".to_string()), &failed).await;
+        assert!(kept.0.lock().unwrap().is_empty());
+    }
+
+    /// The slot holds the write weakly: once its owner is gone nothing is bound, so the write the
+    /// daemon's API makes is not kept alive by the one-shots the API holds (a cycle that left the
+    /// store held at the daemon's exit).
+    #[tokio::test]
+    async fn a_write_whose_owner_is_gone_writes_nothing() {
+        let (slot, kept, owner) = bound();
+        drop(owner);
+        write_distillation(&slot, &asked(true), Some("r".to_string()), &answered("A")).await;
         assert!(kept.0.lock().unwrap().is_empty());
     }
 

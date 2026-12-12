@@ -338,3 +338,26 @@ fn every_record_a_runners_fact_is_written_as_is_on_the_runners_list() {
         }
     }
 }
+
+/// An engine that could not be started ends the run as a failed launch: the fact keeps the
+/// diagnostic of why (the program it could not start), so the run's end says it.
+#[test]
+fn an_engine_that_could_not_start_is_the_runs_failed_launch() {
+    let error = run_ports::ChildError::NotStarted {
+        program: "claude".to_string(),
+        deterministic: true,
+        ext_err_txt: "not found".to_string(),
+    };
+    let detail = error.to_string();
+    let writes = written(&Fact::LaunchFailed { error }, None);
+    let [Written::Runner(RunnerFact::LaunchFailed(failed))] = writes.as_slice() else {
+        panic!("one launch failure");
+    };
+    assert_eq!(failed.detail, detail);
+    assert!(
+        failed.deterministic,
+        "a missing program fails alike each time"
+    );
+    assert!(failed.detail.contains("claude"), "{}", failed.detail);
+    assert_eq!(failed.diagnosis.code, "run-ports-child-not-started");
+}

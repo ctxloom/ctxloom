@@ -94,15 +94,25 @@ pub(crate) struct HostedOneShots {
 /// makes it is built after the one-shots it hosts. INTERIM (owner ruling Q2): the
 /// distilled file is written HOST-SIDE by the effect that hosts the distill
 /// run, through the daemon's own API; the runner client does not write it yet.
+///
+/// Bound WEAKLY: the write holds the daemon's API, which holds the one-shots
+/// that hold this, so a strong binding is a reference cycle that keeps every
+/// holder of the store alive past the daemon's exit, and its store unclosed.
+/// The launcher owns the write; once it is dropped nothing is bound.
 #[derive(Clone, Default)]
 pub(crate) struct HostedDistilling(
-    Arc<std::sync::OnceLock<Arc<dyn daemon_application::Distilling>>>,
+    Arc<std::sync::OnceLock<std::sync::Weak<dyn daemon_application::Distilling>>>,
 );
 
 impl HostedDistilling {
     /// Bind the write; a second binding changes nothing.
-    pub(crate) fn set(&self, distilling: Arc<dyn daemon_application::Distilling>) {
-        let _ = self.0.set(distilling);
+    pub(crate) fn set(&self, distilling: &Arc<dyn daemon_application::Distilling>) {
+        let _ = self.0.set(Arc::downgrade(distilling));
+    }
+
+    /// The write, while its owner still holds it.
+    fn bound(&self) -> Option<Arc<dyn daemon_application::Distilling>> {
+        self.0.get().and_then(std::sync::Weak::upgrade)
     }
 }
 
@@ -383,7 +393,7 @@ async fn write_distillation(
 ) {
     let (Some(purpose), Some(write), Some(run), Ok(answer)) = (
         request.distill.clone(),
-        distilling.0.get(),
+        distilling.bound(),
         run,
         &done.result,
     ) else {

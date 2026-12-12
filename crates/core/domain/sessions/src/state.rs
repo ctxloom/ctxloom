@@ -98,10 +98,6 @@ pub struct SessionState {
     /// The restart owed for its open incarnation (step 10e Stage 2a), until
     /// the next incarnation is owed; none when none is.
     pub restart_owed: Option<crate::RestartOwed>,
-    /// The context its loadout was handed, and where that stands: what the
-    /// session decides a library change owes it on; none until a loadout is
-    /// recorded.
-    pub context: Option<crate::ContextHanded>,
     /// When each re-host was recorded, oldest first.
     pub rehosted_at: Vec<Timestamp>,
     /// When the last incarnation ended; none until one has.
@@ -180,7 +176,6 @@ impl From<SessionState> for sessions_proto::v1::SessionState {
             restart_owed: value
                 .restart_owed
                 .map(sessions_proto::v1::RestartOwed::from),
-            context: value.context.map(sessions_proto::v1::ContextHanded::from),
             rehosted_at: value.rehosted_at,
             incarnation_lost_at: value.incarnation_lost_at,
             outbox: value.outbox.map(sessions_proto::v1::OutboxState::from),
@@ -264,10 +259,6 @@ impl TryFrom<sessions_proto::v1::SessionState> for SessionState {
             restart_owed: value
                 .restart_owed
                 .map(crate::RestartOwed::try_from)
-                .transpose()?,
-            context: value
-                .context
-                .map(crate::ContextHanded::try_from)
                 .transpose()?,
             rehosted_at: value.rehosted_at,
             incarnation_lost_at: value.incarnation_lost_at,

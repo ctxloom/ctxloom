@@ -71,4 +71,9 @@ message Loadout {
   repeated string trees = 1;
   repeated string bundles = 2;
   repeated LoadedFile files = 3;
+  // The agent the run was planned for (empty: the default agent) and the
+  // profiles it composed: what the context is re-assembled from when a
+  // change to a file of `bundles` is owed.
+  string agent = 4;
+  repeated string profiles = 5;
 }

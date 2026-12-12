@@ -80,3 +80,13 @@ Straw man being built with the owner, 2026-12-11 (decisions so far):
 - **D-home-repo: the home library's repo is rooted at ~/.ctxloom or lower (probably lower).** It never covers the whole ctxloom home. The layout recommendation is to be built in the design.
 - **D-cli-port: the CLI is effectively a thin I/O port at the runner's layer, but it is NOT a runner.** It needs a definition of its own (a trait or role) that never hosts an agent. Don't overload "runner"; design the shared layer properly. CLI writes are done by the CLI process, not the daemon.
 - **D-home-footprint: a run may read the home library. A small predefined, carefully controlled set of home paths is writable without an ask; any other home write is an ask (RequestGrant).** The predefined set is to be designed and its entries ruled one by one.
+- **D-layout: the home library's git root is `~/.ctxloom/library/`.** It holds config.yaml, remotes.yaml, lock.yaml and content/. The store, state, sessions, held facts, worktrees and keys stay outside it. Project libraries are the project repo's `.ctxloom/`.
+- **D-secrets: secret values live in an untracked overlay (`library/secrets/`, 0600).** Committed MCP files carry only references, which the station resolves when it materialises them.
+- **D-janitor: owed file work is done by a janitor.** It may share its setup and configuration with the sessionless (maintenance/CLI) runner. It is not the daemon, and not done lazily.
+- **D-launch-plan: the child's own runner plans its launch from its own files.** It records the plan as evidence judged by content ids. The trust verdict stays the daemon's.
+- **D-home-set: the predefined home write set is C1 only:** the one file a distill run's recorded request names (replace only, etag required, one change per run). C2 and C3 are refused.
+- **Open (the Captain's idea): a project-scoped maintenance/CLI runner handles all hooks in the project.** Hooks become thin clients of a long-lived station, instead of each hook exchanging a credential per run. Being designed.
+- **D-station-lost: when the station goes away, the hooks run's lease lapses and the run ends `station-lost`.** That end doesn't count against the rehost budget, and the session's next hook gets a fresh run.
+- **D-container-grant: a home write outside a container runner's launch footprint is refused `needs-relaunch`.**
+- **D-transport: station endpoints use loopback TCP on every platform.** This needs a per-user token. The Captain chose it over unix sockets now and named pipes later.
+- **Open: how the station's scope works for containerised and future remote sessions or runs.** Explained to the Captain; awaiting a ruling.

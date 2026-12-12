@@ -130,6 +130,31 @@ async fn another_stamp_stops_an_idle_daemon() {
     assert!(!stopped.even_if_live);
 }
 
+/// An ask the daemon does not answer in the call's bound (a machine loaded past its cores) is
+/// the client's `SkewError::Call` and stops nothing: no stop is sent on a daemon that could not
+/// be asked. The next command, the daemon answering at once, asks again and stops it.
+#[tokio::test]
+async fn an_ask_unanswered_in_time_stops_nothing_and_the_next_command_stops_the_daemon() {
+    let slow = Daemon {
+        get: Some(Called::Unanswered {
+            detail: "no answer within the call's bound".to_string(),
+        }),
+        ..Daemon::default()
+    };
+    let first = reconcile(&slow, "0.2.0+b", "0.1.0+a").await;
+    assert!(matches!(
+        first,
+        Err(SkewError::Call(Called::Unanswered { .. }))
+    ));
+    assert_eq!(*slow.asked.lock().unwrap(), ["get"], "nothing was stopped");
+    let prompt = Daemon::default();
+    assert_eq!(
+        reconcile(&prompt, "0.2.0+b", "0.1.0+a").await,
+        Ok(Reconciled::Stopped)
+    );
+    assert_eq!(*prompt.asked.lock().unwrap(), ["get", "stop"]);
+}
+
 /// Another stamp, hosting live runs: refused (exit 48), naming them, and the
 /// daemon is not stopped.
 #[tokio::test]

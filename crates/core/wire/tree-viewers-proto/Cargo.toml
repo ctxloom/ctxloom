@@ -1,0 +1,13 @@
+[package]
+name = "tree-viewers-proto"
+version = "0.1.0"
+description = "Wire types of the tree-viewers domain"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

@@ -1,0 +1,13 @@
+[package]
+name = "tree-viewers"
+version = "0.1.0"
+description = "The tree-viewers domain"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

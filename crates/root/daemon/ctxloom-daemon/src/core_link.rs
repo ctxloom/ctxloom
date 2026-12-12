@@ -525,6 +525,8 @@ where
         registry
             .aggregate::<SchedulerAggregate>(SchedulerAggregate::default)
             .expect("the scheduler aggregate registers");
+        // The cross-domain policies, registered in one place.
+        ctxloom_policies::register(&mut registry);
         for consumer in consumers {
             consumer(&mut registry);
         }

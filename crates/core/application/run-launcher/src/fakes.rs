@@ -338,6 +338,7 @@ pub async fn enqueued_by(edge: &TestEdge, session: &str, harp: &str, holder: &st
         owner: None,
         harp: String::new(),
         open_incarnation: None,
+        location: None,
     }
     .into();
     edge.handle(command_book(run_cover(session), enqueue.to_any()))

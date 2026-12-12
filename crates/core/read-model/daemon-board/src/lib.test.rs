@@ -103,6 +103,7 @@ fn run_events() -> Vec<Any> {
             harp: String::new(),
             owner: None,
             engine: String::new(),
+            location: None,
         })
         .to_any(),
         RunEvent::TurnQueued(TurnQueued {
@@ -764,6 +765,7 @@ fn distilling(answer: Option<&str>, written: bool) -> Board {
         }),
         harp: String::new(),
         owner: None,
+        location: None,
     })
     .to_any()];
     if let Some(answer) = answer {
@@ -846,6 +848,7 @@ fn the_live_runs_of_a_mode_are_those_enqueued_and_not_ended() {
             harp: String::new(),
             owner: None,
             engine: String::new(),
+            location: None,
         })
         .to_any()
     };
@@ -1103,6 +1106,7 @@ fn prompted(origin: Origin, launch: Option<&str>, prompts: &[&str]) -> Board {
         harp: String::new(),
         owner: None,
         engine: String::new(),
+        location: None,
     })
     .to_any()];
     for (n, prompt) in prompts.iter().enumerate() {
@@ -1395,6 +1399,7 @@ fn titling(answer: Option<&str>, written: bool) -> Vec<Any> {
         }),
         harp: String::new(),
         owner: None,
+        location: None,
     })
     .to_any()];
     if let Some(answer) = answer {

@@ -1351,6 +1351,32 @@ async fn a_hosted_childs_run_journals_what_it_was_given() {
     );
 }
 
+/// A hosted child's run journals where it is (ruling D-locations-session): its project as its cwd and its
+/// session's readable outputs folder, in its RunEnqueued.
+#[tokio::test]
+async fn a_hosted_childs_run_journals_where_it_is() {
+    let mut world = World::new(Box::new(Permitted));
+    world.mint(OWNER, "boss", None).await;
+    world.mint(CHILD, "kid", Some(OWNER)).await;
+    world.tick().await;
+    let location = world
+        .run_events()
+        .await
+        .into_iter()
+        .find_map(|event| match event {
+            RunEvent::RunEnqueued(enqueued) => Some(enqueued.location),
+            _ => None,
+        })
+        .expect("the child's run is enqueued");
+    assert_eq!(
+        location,
+        Some(runs::RunLocation {
+            project_dir: "/work".to_string(),
+            output_dir: "/work/the-outputs/kid".to_string(),
+        })
+    );
+}
+
 /// A plan of the child whose run agent denies a tool.
 struct Surfaced;
 
@@ -3723,6 +3749,7 @@ async fn a_start_planned_before_another_opener_enqueued_the_run_stands_down() {
             evidence: runs_application::Evidence::passing(engine()),
             grant: None,
             spec: None,
+            location: None,
         })
         .await
         .unwrap();
@@ -3805,6 +3832,7 @@ async fn a_hosted_one_shot(world: &mut World) -> String {
             evidence: runs_application::Evidence::passing(engine()),
             grant: None,
             spec: None,
+            location: None,
         })
         .await
         .unwrap();
@@ -4558,6 +4586,7 @@ async fn a_restart_owed_to_an_engine_this_daemon_does_not_host_ends_no_other() {
             evidence: runs_application::Evidence::passing(engine()),
             grant: None,
             spec: None,
+            location: None,
         })
         .await
         .unwrap();
@@ -4767,6 +4796,7 @@ async fn distill_run(world: &World, answer: Option<&str>) -> Cover {
         harp: String::new(),
         owner: None,
         open_incarnation: None,
+        location: None,
     };
     let queue = runs::QueueTurn {
         session: String::new(),
@@ -5065,6 +5095,7 @@ async fn prompt_the_person(world: &World, prompt: &str) {
             evidence: runs_application::Evidence::passing(ENGINE),
             grant: None,
             spec: None,
+            location: None,
         })
         .await;
     world
@@ -5234,6 +5265,7 @@ async fn lost_titler_run(world: &World, attempt: u32) {
         harp: String::new(),
         owner: None,
         open_incarnation: None,
+        location: None,
     };
     let queue = runs::QueueTurn {
         session: String::new(),
@@ -5444,6 +5476,7 @@ async fn titler_run(world: &World, answer: &str) -> Cover {
         harp: String::new(),
         owner: None,
         open_incarnation: None,
+        location: None,
     };
     let queue = runs::QueueTurn {
         session: String::new(),

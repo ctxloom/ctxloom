@@ -563,6 +563,7 @@ impl Fixture {
             owner: None,
             harp: String::new(),
             open_incarnation: None,
+            location: None,
         };
         // A second call finds it enqueued, and refused: no matter.
         use angzarr_embedded::CommandBookExt as _;
@@ -663,6 +664,7 @@ impl Fixture {
             owner: None,
             harp: String::new(),
             open_incarnation: None,
+            location: None,
         };
         let run_cover = Cover {
             domain: runs::RUN_DOMAIN.to_string(),
@@ -759,6 +761,7 @@ impl Fixture {
             owner: None,
             harp: String::new(),
             open_incarnation: None,
+            location: None,
         };
         let queue = runs::QueueTurn {
             session: String::new(),
@@ -1717,6 +1720,7 @@ async fn get_session_says_what_its_latest_run_was_given_and_how_its_last_turn_fa
                 harp: String::new(),
                 owner: None,
                 engine: String::new(),
+                location: None,
             }),
             runs::RunEvent::TurnQueued(runs::TurnQueued {
                 session: String::new(),

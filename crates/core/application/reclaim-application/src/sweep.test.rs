@@ -68,6 +68,7 @@ fn view(harp: &str, state: State, ended_days_ago: i64, kept: bool) -> View {
             context: None,
             outbox: None,
             context_epoch: 0,
+            last_location: None,
         },
         state,
         title: None,

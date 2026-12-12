@@ -240,6 +240,7 @@ fn decide_enqueue(
         owner: cmd.owner,
         harp: cmd.harp,
         engine: cmd.engine,
+        location: cmd.location,
     })
 }
 

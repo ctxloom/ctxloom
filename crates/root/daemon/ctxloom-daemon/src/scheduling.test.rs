@@ -677,6 +677,7 @@ mod leases {
             owner: None,
             harp: String::new(),
             open_incarnation: None,
+            location: None,
         }
         .into();
         core.edge()

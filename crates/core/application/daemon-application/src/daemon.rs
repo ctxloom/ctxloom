@@ -1802,6 +1802,53 @@ impl<E: Edge + 'static> Daemon<E> {
         Taken::Done
     }
 
+    /// The enqueue of the run of the child `at` names, judged on the child's
+    /// evidence and recorded with what it was given (step 9, the grant), what
+    /// its plan decided (the spec) and where it is. Boxed: a test runs
+    /// `start`'s large future on 2 MiB.
+    async fn enqueue_child(
+        &self,
+        at: &RunAt,
+        (harp, project_dir): (&str, &str),
+        child: &Planned,
+        spec: runs::LaunchSpec,
+        (owner, open_incarnation): (Option<runs::Requester>, u32),
+    ) -> Result<runs_application::Enqueued, runs_application::EnqueueError> {
+        Box::pin(
+            Enqueuer::new(Arc::clone(&self.edge)).enqueue(EnqueueRequest {
+                session: at.session.clone(),
+                incarnation: at.incarnation,
+                mode: RunMode::Structured,
+                evidence: child.evidence.clone(),
+                grant: Some(child.grant()),
+                spec: Some(spec),
+                owner,
+                harp: harp.to_string(),
+                // The incarnation it has open, stated (0: none, refused).
+                open_incarnation: Some(open_incarnation),
+                location: Some(self.child_location(at, project_dir)),
+            }),
+        )
+        .await
+    }
+
+    /// Where the run of the child `at` names is (ruling D-locations-session): its
+    /// project and its readable outputs, as its session holds them now,
+    /// journaled on the run. The transcript is the engine's, told when it
+    /// binds.
+    fn child_location(&self, at: &RunAt, project_dir: &str) -> runs::RunLocation {
+        runs::RunLocation {
+            project_dir: project_dir.to_string(),
+            output_dir: self
+                .board
+                .projector()
+                .board()
+                .session(&at.session)
+                .map(|session| session.output_dir.clone())
+                .unwrap_or_default(),
+        }
+    }
+
     /// Host a run for the child `at` names: plan it by its project (D18),
     /// enqueue it judged on its launcher's environment (rulings 53, 73e), prepare its session home, start its engine
     /// and record the runner started. A child on an engine the daemon hosts
@@ -1859,20 +1906,9 @@ impl<E: Edge + 'static> Daemon<E> {
         };
         // Who its turns' ends are told to, and the incarnation the session has
         // open, as its fold holds them.
-        let (owner, open_incarnation) = self.owner_and_open(&at.session);
-        let enqueued = Enqueuer::new(Arc::clone(&self.edge))
-            .enqueue(EnqueueRequest {
-                session: at.session.clone(),
-                incarnation: at.incarnation,
-                mode: RunMode::Structured,
-                evidence: child.evidence.clone(),
-                // What it is given, journaled (step 9).
-                grant: Some(child.grant()),
-                spec: Some(spec),
-                owner,
-                harp: harp.to_string(),
-                open_incarnation: Some(open_incarnation),
-            })
+        let told = self.owner_and_open(&at.session);
+        let enqueued = self
+            .enqueue_child(&at, (harp, project_dir), &child, spec, told)
             .await;
         match enqueued {
             Ok(_) => {

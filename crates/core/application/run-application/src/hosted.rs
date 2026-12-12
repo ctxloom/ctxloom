@@ -261,6 +261,7 @@ where
                 owner: owed.owner.clone(),
                 harp: owed.harp.clone(),
                 open_incarnation: Some(owed.open_incarnation),
+                location: None,
             })
             .await;
         let run = match enqueued {

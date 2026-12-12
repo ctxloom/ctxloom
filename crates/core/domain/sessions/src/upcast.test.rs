@@ -149,6 +149,30 @@ fn a_wake_and_other_events_are_read_as_stored() {
     assert_eq!(sent_in(&stream), [wake]);
 }
 
+/// A message recorded in the current shape keeps its run, face and engine
+/// when read: no payload carries a version stamp, so every `MessageSent` is
+/// read through the step of version 0, which must carry what version 0 never
+/// had.
+#[test]
+fn a_message_in_the_current_shape_keeps_its_run_face_and_engine() {
+    let current = MessageSent {
+        message_id: "m3".to_string(),
+        delivery: Delivery::Steer,
+        text: "now".to_string(),
+        sender: None,
+        in_reply_to: None,
+        run: 2,
+        face: Face::Terminal,
+        engine: "claude-code".to_string(),
+    };
+    let pages = [page(
+        0,
+        &sessions_proto::v1::MessageSent::from(current.clone()),
+    )];
+    let stream = Stream::<SessionAggregate>::replay(cover(), &pages, &registry()).unwrap();
+    assert_eq!(sent_in(&stream), [current]);
+}
+
 const RETITLE: &str = "r1";
 const REASON: &str = "titler ended without an answer";
 

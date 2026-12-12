@@ -56,6 +56,16 @@ impl Core for crate::SharedCore<SqliteStore> {
     }
 }
 
+/// What a hosted one-shot is run with besides its core: where its placement
+/// is told, the key its record's secrets are sealed with, the run log its
+/// stop is read from and where its loadout reads the files it names.
+type Hosting = (
+    daemon_application::Told,
+    Arc<dyn run_ports::Sealing>,
+    Arc<dyn daemon_application::RunLog>,
+    Arc<dyn run_application::LoadoutSource>,
+);
+
 /// What hosts the daemon's one-shots (U4, T7; owner s4-Q8): each on a
 /// thread of its own, the run use case's one-shot over the daemon's ONE
 /// store (its core shared), in the environment and working directory its
@@ -250,12 +260,7 @@ async fn host_one_shot(
     places: (&Path, &Path),
     request: daemon_application::HostRequest,
     stop: host_launcher::Stop,
-    (told, sealing, log, loadouts): (
-        daemon_application::Told,
-        Arc<dyn run_ports::Sealing>,
-        Arc<dyn daemon_application::RunLog>,
-        Arc<dyn run_application::LoadoutSource>,
-    ),
+    (told, sealing, log, loadouts): Hosting,
 ) -> Done<Answer> {
     let edge = core.edge();
     let hosted = match hosted_setup(places, &request, &edge).await {

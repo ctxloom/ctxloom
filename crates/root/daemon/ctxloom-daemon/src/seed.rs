@@ -166,6 +166,42 @@ fn seed_error(detail: impl ToString) -> TestError {
     }
 }
 
+/// The loadout `loadout` planted on the first run of the session `session` in
+/// `store`: the run and the views its loadout opens, with the policies that
+/// open them, as the daemon would write them.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the daemon crate's test-support seed plants before any daemon serves: it writes the store as the daemon's composition does"
+)]
+async fn plant_loadout<S: Store>(
+    store: &S,
+    (session, loadout): (&str, &runs::Loadout),
+    now: Timestamp,
+) -> Result<(), TestError> {
+    let mut registry = angzarr_embedded::Registry::new();
+    registry
+        .aggregate::<runs::RunAggregate>(runs::RunAggregate::default)
+        .and_then(|registry| {
+            registry.aggregate::<tree_viewers::TreeViewersAggregate>(
+                tree_viewers::TreeViewersAggregate::default,
+            )
+        })
+        .map_err(seed_error)?;
+    ctxloom_policies::register(&mut registry);
+    for book in loadout_books(session, loadout) {
+        let sampled = Sampled {
+            now,
+            command_id: System.command_id(),
+        };
+        Kernel::new(&registry)
+            .handle::<runs::RunAggregate, _>(store, book, &sampled)
+            .await
+            .map(drop)
+            .map_err(|failure| seed_error(format!("{failure:?}")))?;
+    }
+    Ok(())
+}
+
 /// The books that record `loadout` on the first run of the session `session`:
 /// the run's enqueue, which only a live run takes a loadout after, and the
 /// loadout (step 10c U13).
@@ -266,15 +302,14 @@ impl Harness<'_> {
                 }
                 // What a re-assembly handed the engine, by size and digest
                 // (step 10c U13), and what a loadout names.
-                match <sessions::SessionEvent as Payload>::from_any(&event) {
-                    Ok(sessions::SessionEvent::ContextRedelivered(handed)) => {
-                        row["bundles"] = handed.bundles.into();
-                        row["cause"] = handed.cause.into();
-                        row["size"] = handed.size.into();
-                        row["sha256"] = handed.sha256.into();
-                        row["carried_by"] = handed.carried_by.into();
-                    }
-                    _ => {}
+                if let Ok(sessions::SessionEvent::ContextRedelivered(handed)) =
+                    <sessions::SessionEvent as Payload>::from_any(&event)
+                {
+                    row["bundles"] = handed.bundles.into();
+                    row["cause"] = handed.cause.into();
+                    row["size"] = handed.size.into();
+                    row["sha256"] = handed.sha256.into();
+                    row["carried_by"] = handed.carried_by.into();
                 }
                 if let Ok(runs::RunEvent::LoadoutRecorded(recorded)) =
                     <runs::RunEvent as Payload>::from_any(&event)
@@ -454,31 +489,13 @@ impl Harness<'_> {
             run_book(now, incarnation_ended(&session_cover)).await?;
         }
         if let Some(loadout) = &seed.loadout {
-            let loadout = &self.seeded_trees(loadout, &cwd, project_harp);
-            let session = uuid::Uuid::from_bytes(id).to_string();
-            // The run and the views its loadout opens, with the policies that
-            // open them: the seed writes the store as the daemon would.
-            let mut run_registry = angzarr_embedded::Registry::new();
-            run_registry
-                .aggregate::<runs::RunAggregate>(runs::RunAggregate::default)
-                .and_then(|registry| {
-                    registry.aggregate::<tree_viewers::TreeViewersAggregate>(
-                        tree_viewers::TreeViewersAggregate::default,
-                    )
-                })
-                .map_err(seed_error)?;
-            ctxloom_policies::register(&mut run_registry);
-            for book in loadout_books(&session, loadout) {
-                let sampled = Sampled {
-                    now,
-                    command_id: System.command_id(),
-                };
-                Kernel::new(&run_registry)
-                    .handle::<runs::RunAggregate, _>(store, book, &sampled)
-                    .await
-                    .map(drop)
-                    .map_err(|failure| seed_error(format!("{failure:?}")))?;
-            }
+            let loadout = self.seeded_trees(loadout, &cwd, project_harp);
+            plant_loadout(
+                store,
+                (&uuid::Uuid::from_bytes(id).to_string(), &loadout),
+                now,
+            )
+            .await?;
         }
         self.plant_files(seed, &project.id)?;
         Ok(uuid::Uuid::from_bytes(id).to_string())

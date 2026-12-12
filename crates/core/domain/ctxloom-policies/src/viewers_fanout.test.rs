@@ -4,14 +4,9 @@
 //! loadout the viewer carries.
 
 use angzarr_embedded::angzarr_ports::memory::MemoryStore;
-use angzarr_embedded::markup::DomainMessage;
 use angzarr_embedded::testing::{block_on_ready as ready, Samples};
-use angzarr_embedded::v1::{
-    command_page, event_page, CommandBook, CommandPage, Cover, Fact, FactOrigin, Uuid,
-};
-use angzarr_embedded::{
-    Any, CommandBookExt as _, Kernel, OnRetryable, Payload, Registry, StreamRef,
-};
+use angzarr_embedded::v1::{event_page, CommandBook, Cover, Uuid};
+use angzarr_embedded::{CommandBookExt as _, Kernel, OnRetryable, Payload, Registry, StreamRef};
 use sessions::{
     MintSession, Origin, SessionAggregate, SessionCommand, SessionEvent, SESSION_DOMAIN,
 };

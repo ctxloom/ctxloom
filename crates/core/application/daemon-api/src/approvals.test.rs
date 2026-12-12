@@ -95,24 +95,11 @@ async fn asking_with(
 /// recorded when `timeout` is none) and its loadout naming `agent`: what an
 /// ask reads.
 pub(crate) async fn record_run(f: &Fixture, timeout: Option<u64>, agent: &str) {
-    record_run_of(
-        f,
-        &uid(CHILD_NAME),
-        SessionName::parse(CHILD_NAME).unwrap().root(),
-        timeout,
-        agent,
-    )
-    .await;
+    record_run_of(f, &uid(CHILD_NAME), timeout, agent).await;
 }
 
-/// As [`record_run`], of the session `session` (its stream `root`).
-async fn record_run_of(
-    f: &Fixture,
-    session: &str,
-    root: angzarr_embedded::v1::Uuid,
-    timeout: Option<u64>,
-    agent: &str,
-) {
+/// As [`record_run`], of the session `session`.
+async fn record_run_of(f: &Fixture, session: &str, timeout: Option<u64>, agent: &str) {
     let session = session.to_string();
     let spec = runs::LaunchSpec {
         approval_timeout_seconds: timeout.map(|t| u32::try_from(t).unwrap()),

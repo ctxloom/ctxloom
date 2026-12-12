@@ -3858,6 +3858,7 @@ dependencies = [
  "library-checkout",
  "library-tree",
  "mutants",
+ "prost",
  "run-ports",
  "sessions",
  "tokio",

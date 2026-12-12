@@ -3763,12 +3763,15 @@ fn unauthenticated(w: &mut World) {
     );
 }
 
-#[then("the new discovery file holds another certificate and another bearer")]
+#[then("the new discovery file holds the same certificate and another bearer")]
 fn rotated(w: &mut World) {
     let old = w.daemon_spec.old.as_ref().expect("a daemon was stopped");
     let new = w.daemon_spec.new.as_ref().expect("another daemon started");
     assert_ne!(new.pid, old.pid, "another daemon");
-    assert_ne!(new.cert, old.cert, "another certificate");
+    assert_eq!(
+        new.cert, old.cert,
+        "the daemon's identity is kept across starts"
+    );
     assert_ne!(new.bearer, old.bearer, "another bearer");
 }
 

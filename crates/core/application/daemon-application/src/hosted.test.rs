@@ -1379,6 +1379,33 @@ async fn a_hosted_childs_run_journals_what_it_was_given() {
     );
 }
 
+/// A hosted child's run journals where it is (ruling D-locations, L2): its project as its cwd and its
+/// session's readable outputs folder, in its RunEnqueued.
+#[tokio::test]
+async fn a_hosted_childs_run_journals_where_it_is() {
+    let mut world = World::new(Box::new(Permitted));
+    world.mint(OWNER, "boss", None).await;
+    world.mint(CHILD, "kid", Some(OWNER)).await;
+    world.tick().await;
+    let location = world
+        .run_events()
+        .await
+        .into_iter()
+        .find_map(|event| match event {
+            RunEvent::RunEnqueued(enqueued) => Some(enqueued.location),
+            _ => None,
+        })
+        .expect("the child's run is enqueued");
+    assert_eq!(
+        location,
+        Some(runs::RunLocation {
+            cwd: "/work".to_string(),
+            transcript_path: String::new(),
+            output_dir: "/work/the-outputs/kid".to_string(),
+        })
+    );
+}
+
 /// A plan of the child whose run agent denies a tool.
 struct Surfaced;
 
@@ -4737,6 +4764,7 @@ async fn distill_run(world: &World, answer: Option<&str>) -> Cover {
         session_runtime: String::new(),
         harp: String::new(),
         owner: None,
+        location: None,
     };
     let queue = runs::QueueTurn {
         session: String::new(),
@@ -5203,6 +5231,7 @@ async fn lost_titler_run(world: &World, attempt: u32) {
         session_runtime: String::new(),
         harp: String::new(),
         owner: None,
+        location: None,
     };
     let queue = runs::QueueTurn {
         session: String::new(),
@@ -5412,6 +5441,7 @@ async fn titler_run(world: &World, answer: &str) -> Cover {
         session_runtime: String::new(),
         harp: String::new(),
         owner: None,
+        location: None,
     };
     let queue = runs::QueueTurn {
         session: String::new(),

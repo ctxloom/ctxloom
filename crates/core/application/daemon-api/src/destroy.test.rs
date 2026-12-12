@@ -323,6 +323,7 @@ async fn a_run_of(world: &World, session: &str, root: uuid::Uuid) {
         harp: String::new(),
         owner: None,
         engine: String::new(),
+        location: None,
     });
     let page = angzarr_embedded::v1::EventPage {
         sequence: 0,

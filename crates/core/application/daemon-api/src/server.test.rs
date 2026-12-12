@@ -1683,6 +1683,7 @@ async fn get_session_says_what_its_latest_run_was_given_and_how_its_last_turn_fa
                 harp: String::new(),
                 owner: None,
                 engine: String::new(),
+                location: None,
             }),
             runs::RunEvent::TurnQueued(runs::TurnQueued {
                 session: String::new(),

@@ -1885,8 +1885,24 @@ impl<E: Edge + 'static> Daemon<E> {
                 project_id: owner.project_id,
                 session: owner.session,
             });
-        let enqueued = Enqueuer::new(Arc::clone(&self.edge))
-            .enqueue(EnqueueRequest {
+        // Where the run is: the child's project and its readable outputs, as
+        // its session holds them now, journaled on the run (ruling
+        // D-locations, L2). The transcript is the engine's, told when it binds.
+        let location = runs::RunLocation {
+            cwd: project_dir.to_string(),
+            transcript_path: String::new(),
+            output_dir: self
+                .board
+                .projector()
+                .board()
+                .session(&at.session)
+                .map(|session| session.output_dir.clone())
+                .unwrap_or_default(),
+        };
+        // Boxed: `start`'s future is the largest of the daemon's, and a test runs it
+        // on a thread of 2 MiB.
+        let enqueued = Box::pin(
+            Enqueuer::new(Arc::clone(&self.edge)).enqueue(EnqueueRequest {
                 session: at.session.clone(),
                 incarnation: at.incarnation,
                 mode: RunMode::Structured,
@@ -1896,9 +1912,10 @@ impl<E: Edge + 'static> Daemon<E> {
                 spec: Some(spec),
                 owner,
                 harp: harp.to_string(),
-                location: None,
-            })
-            .await;
+                location: Some(location),
+            }),
+        )
+        .await;
         match enqueued {
             Ok(_) => {
                 // The daemon holds the run: its lease, renewed each round

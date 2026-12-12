@@ -111,6 +111,7 @@ async fn answered_run(f: &crate::server::tests::Fixture, session: &str) {
         session_runtime: String::new(),
         harp: String::new(),
         owner: None,
+        location: None,
     };
     let queue = runs::QueueTurn {
         session: String::new(),

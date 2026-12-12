@@ -14,6 +14,11 @@
 #   - under a local pin (Cargo.lock holds project-registry by path), build
 #     the program from the pinned checkout as it stands, edits included, and
 #     stage nothing when it equals the installed one;
+#   - an installed taskloom NEWER than the pin (the pin is its ancestor in
+#     the checkout) is kept, never downgraded, when the project-registry
+#     crate is unchanged between the pin and it; refused LOUDLY (exit 1)
+#     when that crate changed, or when its commit is not in the checkout;
+#     an OLDER one (or an unreadable stamp) is replaced by the pin as ever;
 #   - `place`: rename the staged binary over the installed one, or do
 #     nothing when nothing was staged.
 set -euo pipefail
@@ -43,6 +48,11 @@ install:
     cp {{justfile_directory()}}/crates/a.rs {{install_root}}/bin/source
 J
 echo one > "$checkout/crates/a.rs"
+# The registry crate at its real path: the install's compatibility test reads it.
+registry=crates/adapters/driven/project-registry
+mkdir -p "$checkout/$registry/src"
+printf '[package]\nname = "project-registry"\nversion = "0.1.0"\nedition = "2021"\n' > "$checkout/$registry/Cargo.toml"
+: > "$checkout/$registry/src/lib.rs"
 for crate in project-registry zz-unused; do
     mkdir -p "$checkout/crates/$crate/src"
     printf '[package]\nname = "%s"\nversion = "0.1.0"\nedition = "2021"\n' "$crate" > "$checkout/crates/$crate/Cargo.toml"
@@ -161,6 +171,56 @@ out=$("$install" place "$stage" "$dest") || fail "placing nothing failed: $out"
 printf '#!/bin/sh\necho "taskloom version v0.1.0-%s-20261209T000000"\n' "${second:0:7}" > "$dest/bin/taskloom"
 out=$("$install" stage "$top" "$tmp/absent" "$stage" "$dest") || fail "a dirty-stamped taskloom at the rev failed: $out"
 case "$out" in "ok   unchanged taskloom ${second:0:7}"*) ;; *) fail "a dirty-stamped taskloom at the rev: $out" ;; esac
+
+# An installed taskloom NEWER than the pin (its rev descends from the pin).
+# The pin is the first commit, `newer` a later one, `regchanged` one that
+# touches the registry crate.
+g checkout -q "$second"
+echo four > "$checkout/crates/a.rs"
+g commit -q -am four
+newer=$(g rev-parse HEAD)
+echo changed > "$checkout/$registry/src/lib.rs"
+g commit -q -am registry
+regchanged=$(g rev-parse HEAD)
+g checkout -q "$second"
+stamp() { printf '#!/bin/sh\necho "taskloom version v0.1.0-%s"\n' "${1:0:7}" > "$dest/bin/taskloom"; chmod +x "$dest/bin/taskloom"; }
+mkdir -p "$dest/bin"; rm -rf "$stage"
+
+# Newer, registry unchanged: kept, nothing staged (a stale staged binary
+# removed so `place` cannot put it over the newer one).
+stamp "$newer"
+mkdir -p "$stage/bin"; echo stale > "$stage/bin/taskloom"
+out=$("$install" stage "$top" "$checkout" "$stage" "$dest") || fail "a newer installed taskloom failed: $out"
+case "$out" in "ok   kept taskloom ${newer:0:7}"*) ;; *) fail "a newer installed taskloom: $out" ;; esac
+[ ! -e "$stage/bin/taskloom" ] || fail "a newer installed taskloom left a staged one"
+"$install" place "$stage" "$dest" > /dev/null
+"$dest/bin/taskloom" --version | grep -q "${newer:0:7}" || fail "a newer installed taskloom was replaced"
+
+# Newer, registry changed since the pin: refused loudly, left in place.
+stamp "$regchanged"
+rc=0; out=$("$install" stage "$top" "$checkout" "$stage" "$dest" 2>&1) || rc=$?
+[ "$rc" = 1 ] || fail "a newer taskloom with a changed registry exited $rc: $out"
+case "$out" in *"FAIL taskloom install:"*"${regchanged:0:7}"*"project-registry"*) ;; *) fail "a newer taskloom with a changed registry: $out" ;; esac
+[ ! -e "$stage/bin/taskloom" ] || fail "a refused install staged a taskloom"
+"$dest/bin/taskloom" --version | grep -q "${regchanged:0:7}" || fail "a refused install touched the installed taskloom"
+
+# Installed commit unknown to the checkout: newer-ness cannot be told, refused.
+stamp deadbee0123456789
+rc=0; out=$("$install" stage "$top" "$checkout" "$stage" "$dest" 2>&1) || rc=$?
+[ "$rc" = 1 ] || fail "an installed taskloom unknown to the checkout exited $rc: $out"
+case "$out" in *"FAIL taskloom install:"*deadbee*) ;; *) fail "an unknown installed commit: $out" ;; esac
+
+# Older than the pin: replaced by the pin, as ever.
+stamp "$first"
+out=$("$install" stage "$top" "$checkout" "$stage" "$dest") || fail "an older installed taskloom failed: $out"
+case "$out" in "ok   built taskloom ${second:0:7}"*) ;; *) fail "an older installed taskloom: $out" ;; esac
+"$stage/bin/taskloom" --version | grep -q "${second:0:7}" || fail "an older installed taskloom was not restaged at the pin"
+
+# A stamp that names no commit: the pin is installed, as ever.
+printf '#!/bin/sh\necho "taskloom version weird"\n' > "$dest/bin/taskloom"
+out=$("$install" stage "$top" "$checkout" "$stage" "$dest") || fail "an unstamped installed taskloom failed: $out"
+case "$out" in "ok   built taskloom ${second:0:7}"*) ;; *) fail "an unstamped installed taskloom: $out" ;; esac
+stamp "$second"
 
 # A git pin whose lock also holds an unused patch of project-registry (a
 # [[patch.unused]] block, no source): not a local pin.

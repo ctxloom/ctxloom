@@ -26,6 +26,26 @@
 #       In the stop window, before the new daemon starts: STAGE's taskloom
 #       renamed over DEST's (`ok   installed`); nothing when none was staged.
 #
+# A taskloom already installed that is NEWER than the pin is kept (owner
+# ruling 2026-12-11, amending the above: a store moved to a newer format
+# fails every command of an older taskloom, so an install must not
+# downgrade). The refusal above of a CLI older than the registry ctxloom
+# links is unchanged: an OLDER installed taskloom is replaced by the pin.
+#   - Its rev is the 7-hex commit in `taskloom --version`. "Newer" means the
+#     pin is a proper ancestor of that commit in the CHECKOUT
+#     (`git merge-base --is-ancestor`); a diverged or older commit is not
+#     newer, and the pin is installed over it as before.
+#   - Kept only when the project registry is compatible: no change between
+#     the pin and the installed rev under REGISTRY_CRATE (`git diff --quiet`,
+#     the registry crate ctxloom links and the program reads). If it changed,
+#     the install is REFUSED loudly (exit 1) and nothing is replaced: neither
+#     a silent downgrade nor a silent keep of a program the linked library
+#     may not agree with; repin ctxloom to a newer taskloom.
+#   - A version stamp naming no commit (nothing installed, or an unreadable
+#     one): not judged newer, the pin is installed. A commit the checkout
+#     does not hold: newer-ness cannot be told, so REFUSED loudly (fetch it
+#     there) rather than risk a downgrade.
+#
 # DEST is the install root taskloom's own `just install` uses
 # (TASKLOOM_RS_ROOT, ~/.local/share/taskloom-rs by default); its bin/ leads
 # PATH.
@@ -36,6 +56,9 @@ fail() { echo "FAIL taskloom install: $*" >&2; exit 1; }
 # Whether the taskloom at $1 says the commit $2 in its version stamp
 # (`v0.1.0-<commit>`, a dirty tree's with `-<date>` after it).
 says() { [ -x "$1" ] && "$1" --version 2>/dev/null | grep -Eq -- "-${2:0:7}(-|$)"; }
+
+# The crate of taskloom's project registry, relative to the checkout root.
+REGISTRY_CRATE=crates/adapters/driven/project-registry
 
 # Whether Cargo.lock holds taskloom's project-registry with no source: a
 # local pin patched it to a path.
@@ -60,6 +83,25 @@ pin_root() {
     [ -n "$manifest" ] || fail "$top/Cargo.lock holds taskloom's project-registry by path, and cargo metadata does not say where"
     git -C "$(dirname "$manifest")" rev-parse --show-toplevel 2> /dev/null ||
         fail "the local pin's project-registry ($manifest) is in no git checkout"
+}
+
+kept=
+# Whether the taskloom installed at $3 is newer than the pin $2 in checkout
+# $1, and fit to keep. Returns 0 (its commit in $kept) to keep it, 1 to go on
+# and install the pin; fails the install when it is newer but its registry
+# changed, or when its commit is not in the checkout.
+keep_newer() {
+    local checkout=$1 rev=$2 bin=$3 short full
+    [ -x "$bin" ] || return 1
+    short=$("$bin" --version 2> /dev/null | sed -En 's/.*-([0-9a-f]{7})(-.*)?$/\1/p' | head -1)
+    [ -n "$short" ] || return 1
+    full=$(git -C "$checkout" rev-parse --verify -q "$short^{commit}" 2> /dev/null) ||
+        fail "the installed taskloom ($bin) says $short, which the taskloom checkout $checkout does not hold, so whether it is newer than the pin $rev cannot be told: fetch it there"
+    git -C "$checkout" merge-base --is-ancestor "$rev" "$full" || return 1
+    [ "$full" != "$rev" ] || return 1
+    git -C "$checkout" diff --quiet "$rev" "$full" -- "$REGISTRY_CRATE" ||
+        fail "the installed taskloom $short is newer than the pin ${rev:0:7} and its project registry ($REGISTRY_CRATE) changed since: not downgrading it, and not keeping it: repin ctxloom to a taskloom at or past $short"
+    kept=$short
 }
 
 stage() {
@@ -92,6 +134,12 @@ stage() {
         git -C "$checkout" fetch -q origin "$rev" 2> /dev/null || true
     git -C "$checkout" cat-file -e "$rev^{commit}" 2> /dev/null ||
         fail "the taskloom checkout $checkout has no commit $rev, the rev ctxloom pins, and its origin did not give it: fetch it there"
+    if keep_newer "$checkout" "$rev" "$dest/bin/taskloom"; then
+        # Nothing staged, a stale staged binary included: `place` would put it.
+        rm -f "$stage/bin/taskloom"
+        echo "ok   kept taskloom $kept, newer than the pin ${rev:0:7} with its registry unchanged ($dest/bin/taskloom)"
+        return 0
+    fi
     # The build's own worktree, kept between installs so a repin's build is
     # incremental; hooks off, so the checkout's hooks never run on it.
     src=$stage-src

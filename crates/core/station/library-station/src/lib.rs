@@ -14,6 +14,7 @@
 
 mod answered;
 mod error;
+mod foreign;
 mod notice;
 mod observe;
 mod pipeline;
@@ -24,6 +25,9 @@ pub mod writes;
 
 pub use answered::{answered_before, done_before, export_source, Wrote};
 pub use error::StationError;
+pub use foreign::{
+    after_step, files_of, removal, sequence_of, step_path as foreign_step_path, ForeignPut,
+};
 #[cfg(any(test, feature = "test-support"))]
 pub use notice::diagnostic_samples;
 pub use notice::{StationNotice, EN_US};

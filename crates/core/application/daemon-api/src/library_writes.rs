@@ -139,6 +139,8 @@ macro_rules! station_pipeline {
     };
 }
 
+pub(crate) use station_pipeline;
+
 impl<E: Edge + 'static> Api<E> {
     /// Serve the write `request`, its use case `plan` (given whether it is
     /// to apply: false for a preview), recorded as `verb` (step 10b U3).
@@ -223,7 +225,7 @@ impl<E: Edge + 'static> Api<E> {
 
     /// What the station's pipeline is built over: this daemon's observations
     /// (the recording port) and the files it reads back with.
-    fn station_parts(
+    pub(crate) fn station_parts(
         &self,
     ) -> Result<
         (
@@ -240,7 +242,7 @@ impl<E: Edge + 'static> Api<E> {
     }
 
     /// One line of the daemon's log, when it keeps one.
-    fn say(&self, line: &str) {
+    pub(crate) fn say(&self, line: &str) {
         if let Some(log) = &self.log {
             log.say(line);
         }

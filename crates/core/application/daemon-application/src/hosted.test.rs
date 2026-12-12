@@ -3648,8 +3648,12 @@ fn the_hand_over_period_is_five_minutes() {
 /// the daemon's clock is handed over automatically: ended once, its turn in
 /// flight cut, its incarnation ended `drained`, its hand-off kept; the next
 /// daemon re-hosts it on its own conversation.
-#[tokio::test]
-async fn a_child_still_busy_after_the_period_is_handed_over_its_turn_cut() {
+#[test]
+fn a_child_still_busy_after_the_period_is_handed_over_its_turn_cut() {
+    on_a_big_stack(a_child_still_busy_after_the_period_is_handed_over_its_turn_cut_body);
+}
+
+async fn a_child_still_busy_after_the_period_is_handed_over_its_turn_cut_body() {
     let mut world = hosting_from(&ForAgent::default()).await;
     busy_child(&mut world).await;
     world.daemon.hand_over();

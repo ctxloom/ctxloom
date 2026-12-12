@@ -72,11 +72,11 @@ fn flatten(d: &dyn Diagnostic, prefix: &str, flat: &mut Vec<(String, String)>) {
     }
 }
 
-/// What `cause` is, by the name of its kind alone (its Debug text up to its
-/// fields): a message arg holds no braces.
-fn named(cause: &impl fmt::Debug) -> String {
-    format!("{cause:?}")
-        .split([' ', '{', '('])
+/// The name of the refusal a kernel rejection carries: its type's last
+/// segment (`PathPending`), which holds no brace for a message to trip on.
+fn refusal_name(type_url: &str) -> String {
+    type_url
+        .rsplit(['.', '/'])
         .next()
         .unwrap_or_default()
         .to_string()
@@ -106,8 +106,11 @@ impl Diagnostic for StationError {
                 .iter()
                 .map(|(name, value)| (name.as_str(), value.as_str().into()))
                 .collect(),
-            StationError::Refused(rejection) => vec![("why", named(rejection).into())],
-            StationError::Rejected(rejected) => vec![("why", named(rejected).into())],
+            StationError::Refused(rejection) => vec![("why", rejection.to_string().into())],
+            StationError::Rejected(rejected) => vec![(
+                "why",
+                refusal_name(&rejected.refusal_object().type_url).into(),
+            )],
             StationError::RequestIdInvalid(invalid) => vec![("id", invalid.id.as_str().into())],
         }
     }
@@ -131,3 +134,7 @@ pub fn samples() -> Vec<Box<dyn Diagnostic>> {
         })),
     ]
 }
+
+#[cfg(test)]
+#[path = "error.test.rs"]
+mod tests;

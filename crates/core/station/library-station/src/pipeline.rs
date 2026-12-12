@@ -136,6 +136,43 @@ fn commit_of(request_id: &str, step: &Step) -> ctxloom_ports::Commit {
     }
 }
 
+/// The etag of what a recorded step was planned on.
+pub fn planned_on(step: &library_tree::Step) -> String {
+    if let Some(replace) = &step.replace {
+        return library_tree::etag_of(&[library_tree::DirtyPath {
+            path: replace.path.clone(),
+            oid: replace.base_oid.clone(),
+        }]);
+    }
+    if let Some(trash) = &step.trash {
+        return library_tree::etag_of(&trash.bases);
+    }
+    step.r#move
+        .as_ref()
+        .map(|moved| library_tree::etag_of(&moved.bases))
+        .unwrap_or_default()
+}
+
+/// The path a recorded step changes.
+pub fn step_path(step: &library_tree::Step) -> String {
+    if let Some(replace) = &step.replace {
+        return replace.path.clone();
+    }
+    if let Some(create) = &step.create {
+        return create.path.clone();
+    }
+    if let Some(trash) = &step.trash {
+        return trash.path.clone();
+    }
+    if let Some(purged) = &step.purge {
+        return format!("{}/{}", ctxloom_ports::TRASH_DIR, purged.request_id);
+    }
+    step.r#move
+        .as_ref()
+        .map(|moved| moved.from.clone())
+        .unwrap_or_default()
+}
+
 /// The observed tree a write landing `lands` changes: the content's is the
 /// project's checkout (else the home's), a layer's its scope's.
 pub fn landing_of(seen: &[(Site, Observed)], lands: Lands) -> Option<Landing<'_>> {
@@ -207,10 +244,8 @@ impl<R: Recording> Pipeline<'_, R> {
         );
         let (start, steps) = match pending {
             Some((done, steps)) => {
-                self.recording
-                    .resume(&landing.observed.tree, &request_id)
-                    .await
-                    .map_err(read_failed)?;
+                self.resume(&landing.observed.tree, &request_id, &steps)
+                    .await?;
                 (done, steps)
             }
             None => {
@@ -248,6 +283,41 @@ impl<R: Recording> Pipeline<'_, R> {
         let notices = trashed_notice(landing.site.tree(), &shaped.shape, &request_id);
         (self.dies_at)("done");
         Ok((self.recording.held(tree).etag_at(&path), notices))
+    }
+
+    /// The pending intent `request_id` of `tree` (its recorded `steps`)
+    /// taken up by this writer's generation before its retry goes on. A
+    /// resume that lost the race to an abandon is no resume: the intent was
+    /// superseded, the retry is refused stale and replans.
+    pub async fn resume(
+        &self,
+        tree: &TreeName,
+        request_id: &str,
+        steps: &[Step],
+    ) -> Result<(), StationError> {
+        let held = self
+            .recording
+            .resume(tree, request_id)
+            .await
+            .map_err(read_failed)?;
+        if held {
+            Ok(())
+        } else {
+            Err(self.superseded(tree, steps))
+        }
+    }
+
+    /// The refusal of a retry whose intent was superseded: `PlanStale` of its
+    /// first step's path, `expected` what the intent was planned on and
+    /// `found` what the tree holds there now.
+    fn superseded(&self, tree: &TreeName, steps: &[Step]) -> StationError {
+        let step = steps.first();
+        let path = step.map(step_path).unwrap_or_default();
+        StationError::Refused(LibraryTreeRejection::PlanStale {
+            expected: step.map(planned_on).unwrap_or_default(),
+            found: self.recording.held(tree).etag_at(&path),
+            path,
+        })
     }
 
     /// `intended` sent to `tree`. A path another request's intent still

@@ -36,6 +36,7 @@ use library_api::served_writes::Wrote;
 use library_application::{Library, Outcome};
 use library_checkout::End;
 use library_station::writes;
+use library_station::{planned_on, step_path};
 use library_station::{Observed, Site};
 use library_tree::TreeName;
 use run_ports::Edge;
@@ -358,11 +359,20 @@ impl<E: Edge + 'static> Api<E> {
         &self,
         tree: &TreeName,
         request_id: &str,
+        steps: &[library_tree::Step],
     ) -> Result<(), ApiError> {
-        let (recording, _) = self.station_parts()?;
-        recording.resume(tree, request_id).await.map_err(
-            |library_station::ReadError::Failed(failure)| ApiError::diagnosed(failure.as_ref()),
-        )
+        let (recording, scanner) = self.station_parts()?;
+        let (dies_at, say) = (|p: &str| self.dies_at(p), |l: &str| self.say(l));
+        let pipeline = library_station::Pipeline {
+            recording,
+            scanner,
+            dies_at: &dies_at,
+            say: &say,
+        };
+        pipeline
+            .resume(tree, request_id, steps)
+            .await
+            .map_err(api_error)
     }
 
     /// The step `step` (number `at`) of the write `made` makes (the
@@ -618,23 +628,6 @@ fn superseded(
     })
 }
 
-/// The etag of what a recorded step was planned on.
-fn planned_on(step: &library_tree::Step) -> String {
-    if let Some(replace) = &step.replace {
-        return library_tree::etag_of(&[library_tree::DirtyPath {
-            path: replace.path.clone(),
-            oid: replace.base_oid.clone(),
-        }]);
-    }
-    if let Some(trash) = &step.trash {
-        return library_tree::etag_of(&trash.bases);
-    }
-    step.r#move
-        .as_ref()
-        .map(|moved| library_tree::etag_of(&moved.bases))
-        .unwrap_or_default()
-}
-
 /// The token and the place of the path a write already done changed (its
 /// retry's answer): from its tree as observed now.
 fn done_before(
@@ -655,26 +648,6 @@ fn done_before(
         let etag = observations.held(&observed.tree).etag_at(&path);
         (etag, format!("{}/{path}", site.tree()))
     })
-}
-
-/// The path a recorded step changes.
-fn step_path(step: &library_tree::Step) -> String {
-    if let Some(replace) = &step.replace {
-        return replace.path.clone();
-    }
-    if let Some(create) = &step.create {
-        return create.path.clone();
-    }
-    if let Some(trash) = &step.trash {
-        return trash.path.clone();
-    }
-    if let Some(purged) = &step.purge {
-        return format!("{}/{}", ctxloom_ports::TRASH_DIR, purged.request_id);
-    }
-    step.r#move
-        .as_ref()
-        .map(|moved| moved.from.clone())
-        .unwrap_or_default()
 }
 
 #[cfg(test)]

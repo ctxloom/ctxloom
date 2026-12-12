@@ -965,7 +965,7 @@ impl LibraryAggregate {
         Ok(Some(self.intent(
             "trash purge".to_string(),
             vec![step],
-            (ctx, ""),
+            (ctx, &cmd.writer),
         )))
     }
 

@@ -5,7 +5,7 @@ use library_station::{Observed, Site};
 use library_tree::TreeName;
 use sessions::ProjectName;
 
-use super::{answered_before, export_source, step_path};
+use super::{answered_before, export_source};
 
 fn observed(tree: TreeName) -> Observed {
     Observed {
@@ -30,39 +30,6 @@ fn seen(with_project: bool) -> Vec<(Site, Observed)> {
         observed(TreeName::home("calm-otter-run").unwrap()),
     ));
     seen
-}
-
-/// A step's path is the path its kind names: a trash step its path, a purge step its slot under `state/trash`.
-#[test]
-fn test_a_steps_path_is_its_kinds_own() {
-    let step = library_tree::Step {
-        replace: None,
-        create: None,
-        trash: Some(library_tree::TrashPath {
-            name: String::new(),
-            verb: String::new(),
-            path: "content/bundles/v2/demo".to_string(),
-            bases: Vec::new(),
-            evidence: library_tree::Evidence {
-                tree_reads: true,
-                plan_rejection: None,
-                builtin: false,
-                writer: String::new(),
-            },
-            keep: true,
-        }),
-        r#move: None,
-        purge: None,
-    };
-    assert_eq!(step_path(&step), "content/bundles/v2/demo");
-    let purge = library_tree::Step {
-        trash: None,
-        purge: Some(library_tree::PurgeSlot {
-            request_id: "r-0".to_string(),
-        }),
-        ..step
-    };
-    assert_eq!(step_path(&purge), "state/trash/r-0");
 }
 
 /// E1, extended to the writes: a write's directory is the one its caller

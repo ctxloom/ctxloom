@@ -43,12 +43,14 @@ pub trait Recording: Send + Sync {
     ) -> impl Future<Output = Result<bool, ReadError>> + Send;
 
     /// The pending intent `request_id` of `tree`, which a gone writer left,
-    /// taken up by this writer's generation before its retry goes on.
+    /// taken up by this writer's generation before its retry goes on:
+    /// whether this generation holds it afterwards (`false`: it was
+    /// superseded first, and nothing of it may go on).
     fn resume(
         &self,
         tree: &TreeName,
         request_id: &str,
-    ) -> impl Future<Output = Result<(), ReadError>> + Send;
+    ) -> impl Future<Output = Result<bool, ReadError>> + Send;
 
     /// This writer's generation: what its intents are stamped with.
     fn generation(&self) -> &str;
@@ -96,7 +98,7 @@ impl<E: Edge + 'static> Recording for Observations<E> {
         &self,
         tree: &TreeName,
         request_id: &str,
-    ) -> impl Future<Output = Result<(), ReadError>> + Send {
+    ) -> impl Future<Output = Result<bool, ReadError>> + Send {
         Observations::resume(self, tree, request_id)
     }
 

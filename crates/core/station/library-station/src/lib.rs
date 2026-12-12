@@ -26,7 +26,10 @@ pub use notice::{StationNotice, EN_US};
 pub use observe::{
     listed_as_held, CheckoutHarps, Clock, Observations, Observed, Observers, ReadError, Site, Trees,
 };
-pub use pipeline::{landing_of, not_made, request_bytes, trashed_notice, Landing, Made, Pipeline};
+pub use pipeline::{
+    landing_of, not_made, planned_on, request_bytes, step_path, trashed_notice, Landing, Made,
+    Pipeline,
+};
 pub use recording::Recording;
 
 #[cfg(test)]

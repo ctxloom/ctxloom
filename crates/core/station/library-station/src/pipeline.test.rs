@@ -9,7 +9,8 @@ use sessions::ProjectName;
 use crate::writes::{Lands, Scope};
 use crate::{Observed, Site, StationError};
 
-use super::{landing_of, request_bytes};
+use super::{landing_of, request_bytes, step_path, Pipeline};
+use crate::Recording;
 
 fn observed(tree: TreeName) -> Observed {
     Observed {
@@ -180,4 +181,213 @@ fn test_a_sequence_says_where_each_kept_path_is_and_a_purging_one_nothing() {
     );
     let import = Shape::Sequence(vec![trash("content/bundles/v2/demo"), Shape::Purge]);
     assert!(super::trashed_notice("/work/demo/.ctxloom", &import, "r-1").is_empty());
+}
+
+/// A step's path is the path its kind names: a trash step its path, a purge step its slot under `state/trash`.
+#[test]
+fn test_a_steps_path_is_its_kinds_own() {
+    let step = library_tree::Step {
+        replace: None,
+        create: None,
+        trash: Some(library_tree::TrashPath {
+            name: String::new(),
+            verb: String::new(),
+            path: "content/bundles/v2/demo".to_string(),
+            bases: Vec::new(),
+            evidence: library_tree::Evidence {
+                tree_reads: true,
+                plan_rejection: None,
+                builtin: false,
+                writer: String::new(),
+            },
+            keep: true,
+        }),
+        r#move: None,
+        purge: None,
+    };
+    assert_eq!(step_path(&step), "content/bundles/v2/demo");
+    let purge = library_tree::Step {
+        trash: None,
+        purge: Some(library_tree::PurgeSlot {
+            request_id: "r-0".to_string(),
+        }),
+        ..step
+    };
+    assert_eq!(step_path(&purge), "state/trash/r-0");
+}
+
+// ------------------------------------------------------ a writer's generation
+
+use std::sync::{Arc, Mutex};
+
+use angzarr_embedded::v1::CommandBook;
+use angzarr_embedded::{Answered, Failure, Rejected};
+use ctxloom_ports::{LibraryVcs, Operations};
+
+use crate::writes::Intended;
+use crate::ReadError;
+
+/// A record that holds what it is told, and keeps each book it is sent.
+struct Record {
+    generation: String,
+    pending: usize,
+    resume_holds: bool,
+    sent: Mutex<Vec<CommandBook>>,
+}
+
+impl Record {
+    fn new(resume_holds: bool) -> Record {
+        Record {
+            generation: "gen-2".to_string(),
+            pending: 0,
+            resume_holds,
+            sent: Mutex::default(),
+        }
+    }
+}
+
+impl Recording for Record {
+    async fn send(&self, book: CommandBook) -> Result<Answered, Failure<Rejected>> {
+        self.sent.lock().unwrap().push(book);
+        Ok(Answered::default())
+    }
+
+    fn known(&self, _: &str) -> Option<library_checkout::Known> {
+        None
+    }
+
+    fn held(&self, _: &TreeName) -> library_tree::Library {
+        library_tree::Library::default()
+    }
+
+    fn abandoned(&self, _: &TreeName, _: &str) -> bool {
+        false
+    }
+
+    async fn abandon(&self, _: &TreeName, _: &str, _: &str) -> Result<bool, ReadError> {
+        Ok(true)
+    }
+
+    async fn resume(&self, _: &TreeName, _: &str) -> Result<bool, ReadError> {
+        Ok(self.resume_holds)
+    }
+
+    fn generation(&self) -> &str {
+        &self.generation
+    }
+
+    fn pending(&self, _: &TreeName) -> usize {
+        self.pending
+    }
+
+    fn vcs(&self) -> Option<&Arc<dyn LibraryVcs>> {
+        None
+    }
+
+    fn operations(&self) -> Option<&Arc<dyn Operations>> {
+        None
+    }
+}
+
+fn pipeline(record: &Record) -> Pipeline<'_, Record> {
+    Pipeline {
+        recording: record,
+        scanner: Arc::new(crate::fakes::Tree::default()),
+        dies_at: &|_: &str| {},
+        say: &|_: &str| {},
+    }
+}
+
+fn project_tree() -> TreeName {
+    let project = ProjectName::parse("projects/amber-quiet-heron").unwrap();
+    TreeName::checkout(project, "brisk-copper-moth").unwrap()
+}
+
+fn replace_step() -> library_tree::Step {
+    library_tree::Step {
+        replace: Some(library_tree::ReplaceFile {
+            foreign: false,
+            name: String::new(),
+            verb: "config set".to_string(),
+            path: "config.yaml".to_string(),
+            base_oid: "read".to_string(),
+            new_oid: String::new(),
+            evidence: library_tree::Evidence {
+                tree_reads: true,
+                plan_rejection: None,
+                builtin: false,
+                writer: String::new(),
+            },
+        }),
+        create: None,
+        trash: None,
+        r#move: None,
+        purge: None,
+    }
+}
+
+/// A resume that lost the race to an abandon is no resume: the retry is refused `PlanStale` of its first step's path, naming what it was planned on, and nothing is sent.
+#[tokio::test]
+async fn test_a_resume_that_lost_the_race_to_an_abandon_is_refused_stale() {
+    let record = Record::new(false);
+    let refused = pipeline(&record)
+        .resume(&project_tree(), "req-1", &[replace_step()])
+        .await
+        .unwrap_err();
+    let StationError::Refused(library_tree::LibraryTreeRejection::PlanStale {
+        path, expected, ..
+    }) = refused
+    else {
+        panic!("not stale: {refused:?}")
+    };
+    assert_eq!(path, "config.yaml");
+    assert_eq!(
+        expected,
+        library_tree::etag_of(&[library_tree::DirtyPath {
+            path: "config.yaml".to_string(),
+            oid: "read".to_string(),
+        }])
+    );
+    assert!(record.sent.lock().unwrap().is_empty());
+}
+
+/// A resume that this generation holds goes on, with nothing refused.
+#[tokio::test]
+async fn test_a_resume_this_generation_holds_goes_on() {
+    let record = Record::new(true);
+    pipeline(&record)
+        .resume(&project_tree(), "req-1", &[replace_step()])
+        .await
+        .unwrap();
+}
+
+/// An intent is sent stamped with the generation of the writer that sends it, whatever evidence the plan carried.
+#[tokio::test]
+async fn test_an_intent_is_sent_stamped_with_the_writers_generation() {
+    let record = Record::new(true);
+    let tree = project_tree();
+    let command = library_tree::ReplaceFile {
+        foreign: false,
+        name: tree.to_string(),
+        verb: "config set".to_string(),
+        path: "config.yaml".to_string(),
+        base_oid: String::new(),
+        new_oid: "n".to_string(),
+        evidence: library_tree::Evidence {
+            tree_reads: true,
+            plan_rejection: None,
+            builtin: false,
+            writer: String::new(),
+        },
+    };
+    let id = [7u8; 16];
+    pipeline(&record)
+        .send_intent(&tree, &Intended::Replace(command.clone()), id)
+        .await
+        .unwrap();
+    let stamped = Intended::Replace(command).by_writer("gen-2");
+    assert_eq!(
+        *record.sent.lock().unwrap(),
+        vec![crate::writes::command_book(&tree, &stamped, id)]
+    );
 }

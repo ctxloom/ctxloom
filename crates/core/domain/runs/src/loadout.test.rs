@@ -112,3 +112,43 @@ fn test_loadout_survives_the_snapshot_anchor() {
     assert_eq!(back.loadout, state.loadout);
     assert_eq!(back.loadout_epoch, 3);
 }
+
+/// A run's end names every tree any loadout it recorded drew on, so a policy
+/// can close the run's views without reading the run; a re-record that
+/// dropped a tree does not forget it.
+#[test]
+fn test_run_end_names_every_tree_a_recorded_loadout_drew_on() {
+    let mut run = Run::enqueued();
+    let two = |trees: &[&str]| RecordLoadout {
+        epoch: 0,
+        loadout: Loadout {
+            trees: trees.iter().map(|t| t.to_string()).collect(),
+            bundles: Vec::new(),
+            files: Vec::new(),
+        },
+    };
+    run.fact(two(&["t-b", "t-a"]), "loadout:r:0");
+    run.fact(
+        RecordLoadout {
+            epoch: 1,
+            ..two(&["t-c"])
+        },
+        "loadout:r:1",
+    );
+    let events = run.fact(
+        crate::RecordRunExited {
+            code: 0,
+            signal: 0,
+            diagnosis: Default::default(),
+        },
+        "exit:r",
+    );
+    let ended = events
+        .iter()
+        .find_map(|event| match event {
+            RunEvent::RunEnded(ended) => Some(ended),
+            _ => None,
+        })
+        .expect("a RunEnded");
+    assert_eq!(ended.viewed_trees, ["t-a", "t-b", "t-c"]);
+}

@@ -550,6 +550,7 @@ fn runner_lost_ends_a_started_run_for_runner_loss_once() {
             native_bound: false,
             incarnation: 1,
             unfinished: Vec::new(),
+            viewed_trees: Vec::new(),
         })]
     );
     assert_eq!(run.state().ended, Some(EndCause::RunnerLoss));
@@ -584,6 +585,7 @@ fn launch_orphaned_ends_a_waiting_run_orphaned_and_claims_no_launch_failure() {
             native_bound: false,
             incarnation: 1,
             unfinished: Vec::new(),
+            viewed_trees: Vec::new(),
         })]
     );
     assert_eq!(run.state().ended, Some(EndCause::LaunchOrphaned));
@@ -1814,6 +1816,7 @@ fn full_run() -> RunState {
                 expires: None,
             },
         ],
+        viewed_trees: Vec::new(),
     }
 }
 

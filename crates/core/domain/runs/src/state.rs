@@ -18,6 +18,9 @@ pub struct RunState {
     /// context is replaced.
     pub loadout: Option<crate::Loadout>,
     pub loadout_epoch: u32,
+    /// Every tree a recorded loadout drew on, sorted: the run's views, which
+    /// its end closes.
+    pub viewed_trees: Vec<String>,
     pub incarnation: u32,
     pub mode: Option<RunMode>,
     /// How the run is faced, as its enqueue recorded it; none reads as
@@ -184,6 +187,11 @@ fn fold(
         // A later epoch replaces the loadout; an earlier one (a recording
         // that arrived late) leaves it.
         RunEvent::LoadoutRecorded(recorded) => {
+            state
+                .viewed_trees
+                .extend(recorded.loadout.trees.iter().cloned());
+            state.viewed_trees.sort();
+            state.viewed_trees.dedup();
             if state.loadout.is_none() || recorded.epoch >= state.loadout_epoch {
                 state.loadout = Some(recorded.loadout.clone());
                 state.loadout_epoch = recorded.epoch;

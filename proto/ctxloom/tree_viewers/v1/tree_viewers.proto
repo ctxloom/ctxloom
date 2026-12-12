@@ -28,6 +28,14 @@ message Viewer {
   string run = 2;
   // The tree's paths the run has loaded, sorted and unique.
   repeated string paths = 3;
+  // What the run's context holds of the tree, as the run recorded its
+  // loadout: each loaded path with the content id its context was assembled
+  // from, sorted by path. It is the EVIDENCE a session decides what a change
+  // owes it on (`sessions.RecordContentChanged.loaded`), carried here because
+  // a policy that fans an announcement out reads no other stream.
+  repeated Change files = 4;
+  // The bundles the run's loadout names whole.
+  repeated string bundles = 5;
 }
 
 // A viewer's key.

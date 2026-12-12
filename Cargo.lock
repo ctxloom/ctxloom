@@ -1478,6 +1478,7 @@ dependencies = [
  "runs",
  "scheduler",
  "sessions",
+ "tree-viewers",
  "uuid",
 ]
 

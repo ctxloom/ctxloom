@@ -32,6 +32,14 @@ fn normalized(mut viewer: Viewer) -> Viewer {
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
+    viewer.bundles = viewer
+        .bundles
+        .into_iter()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    viewer.files.sort_by(|a, b| a.path.cmp(&b.path));
+    viewer.files.dedup();
     viewer
 }
 
@@ -54,16 +62,7 @@ impl Snapshots for TreeViewersAggregate {
     fn snapshot(&self) -> Option<Self::Anchor> {
         Some(TreeViewersState {
             tree: self.viewers.tree.clone(),
-            viewers: self
-                .viewers
-                .viewers
-                .iter()
-                .map(|((session, run), paths)| Viewer {
-                    session: session.clone(),
-                    run: run.clone(),
-                    paths: paths.clone(),
-                })
-                .collect(),
+            viewers: self.viewers.viewers.values().cloned().collect(),
             closed: self.viewers.closed.iter().map(key_message).collect(),
         })
     }
@@ -74,7 +73,7 @@ impl Snapshots for TreeViewersAggregate {
             viewers: anchor
                 .viewers
                 .into_iter()
-                .map(|viewer| ((viewer.session, viewer.run), viewer.paths))
+                .map(|viewer| ((viewer.session.clone(), viewer.run.clone()), viewer))
                 .collect(),
             closed: anchor
                 .closed
@@ -99,7 +98,7 @@ impl TreeViewersAggregate {
         let _ = ctx;
         let viewer = normalized(cmd.viewer);
         let key = key_of(&viewer);
-        let unchanged = self.viewers.viewers.get(&key) == Some(&viewer.paths);
+        let unchanged = self.viewers.viewers.get(&key) == Some(&viewer);
         if unchanged || self.viewers.closed.contains(&key) {
             return Ok(None);
         }
@@ -141,13 +140,9 @@ impl TreeViewersAggregate {
         let viewers: Vec<Viewer> = self
             .viewers
             .viewers
-            .iter()
-            .filter(|(_, paths)| paths.iter().any(|p| touched.contains(p.as_str())))
-            .map(|((session, run), paths)| Viewer {
-                session: session.clone(),
-                run: run.clone(),
-                paths: paths.clone(),
-            })
+            .values()
+            .filter(|viewer| viewer.paths.iter().any(|p| touched.contains(p.as_str())))
+            .cloned()
             .collect();
         if viewers.is_empty() {
             return Ok(None);
@@ -166,7 +161,7 @@ impl TreeViewersAggregate {
         self.viewers.tree = event.tree;
         self.viewers
             .viewers
-            .insert(key_of(&event.viewer), event.viewer.paths);
+            .insert(key_of(&event.viewer), event.viewer);
     }
 
     #[applies(ViewClosed)]

@@ -189,10 +189,30 @@ pub(crate) fn restart_requested(
 /// leaves the session resumable and notices nobody.
 const CAUSE_IDLE_REAPED: &str = "idle-reaped";
 
+/// The cause a sweep ends a run with when its host was lost: the one loss an
+/// unbound child is started fresh after.
+const CAUSE_ORPHANED: &str = "orphaned";
+
+/// Why an incarnation owed to an unbound child, after its host was lost, is
+/// owed: it starts fresh (no native session to resume), and counts against
+/// [`REHOST_BUDGET`] as a re-host does.
+pub const FRESH: &str = "fresh";
+
+/// Whether an incarnation owed for `reason` counts against the re-host budget.
+fn counts_against_budget(reason: &str) -> bool {
+    [REHOSTED, FRESH].contains(&reason)
+}
+
 /// What a run's end records: the end of the open incarnation, the parent to
 /// be noticed of it (except for an idle reap, which is no death). An end for
 /// an incarnation that is not the open one (already ended, or stale), or on a
 /// stream holding no session, records nothing.
+///
+/// A LOST (`orphaned`) open child that never bound a native session has no
+/// conversation to re-host, so it is started fresh: its next incarnation is
+/// owed with its end, counted against the re-host budget, and its owner is
+/// not noticed. Once the budget is spent the end alone is recorded and the
+/// owner is noticed, once (the notice is keyed by the incarnation).
 pub(crate) fn ended(
     held: &SessionState,
     end: &RecordIncarnationEnded,
@@ -200,11 +220,31 @@ pub(crate) fn ended(
     if live(held).is_err() || held.open_incarnation != Some(end.incarnation) {
         return Ok(FactEmit::none());
     }
-    Ok(FactEmit::of([pack_message(&IncarnationEnded {
+    let fresh = end.cause == CAUSE_ORPHANED
+        && held.native_id.is_empty()
+        && held.owner.is_some()
+        && !held.closed;
+    // Every re-host the session holds counts: a loss prunes the ones older
+    // than its hour when it is folded, so what is held was in the hour of the
+    // previous loss. That is at least the count in this loss's hour.
+    let spent = u32::try_from(held.rehosted_at.len()).unwrap_or(u32::MAX) >= REHOST_BUDGET;
+    let starts_fresh = fresh && !spent;
+    let ended = IncarnationEnded {
         incarnation: end.incarnation,
         cause: end.cause.clone(),
-        notice_parent: end.cause != CAUSE_IDLE_REAPED,
-    })]))
+        notice_parent: end.cause != CAUSE_IDLE_REAPED && !starts_fresh,
+        harp: held.harp.clone(),
+        owner: held.owner.clone(),
+    };
+    let mut events = vec![pack_message(&ended)];
+    if starts_fresh {
+        events.push(pack_message(&IncarnationOwed {
+            incarnation: end.incarnation + 1,
+            reason: FRESH.to_string(),
+            runtime: held.runtime.clone(),
+        }));
+    }
+    Ok(FactEmit::of(events))
 }
 
 /// Fold a lifeline event: the incarnation owed, and its end.
@@ -215,7 +255,7 @@ pub(crate) fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at:
             state.incarnation = owed.incarnation;
             state.open_incarnation = Some(owed.incarnation);
             state.restart_owed = None;
-            if owed.reason == REHOSTED {
+            if counts_against_budget(&owed.reason) {
                 state.rehosted_at.push(recorded_at);
             }
         }

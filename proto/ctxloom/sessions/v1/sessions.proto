@@ -656,6 +656,11 @@ message IncarnationEnded {
   // Whether the parent is to be noticed of this end (every end but an idle
   // reap's).
   bool notice_parent = 3;
+  // The session's own name and its owner (absent for a top-level session),
+  // so a policy on this event can address the owner without reading the
+  // session.
+  string harp = 4;
+  optional ctxloom.type.v1.SessionRef owner = 5;
 }
 
 // RETIRED (owner 2026-11-15: the stop latch is removed): never emitted;

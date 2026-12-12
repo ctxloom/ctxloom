@@ -567,6 +567,7 @@ fn a_session_keeps_its_last_incarnations_end() {
             incarnation,
             cause: cause.to_string(),
             notice_parent: true,
+            ..Default::default()
         })
         .to_any()
     };
@@ -968,6 +969,7 @@ fn lapsed_of(events: Vec<Any>, ended_incarnation: Option<u32>) -> Vec<crate::Lap
                     incarnation,
                     cause: "orphaned".to_string(),
                     notice_parent: false,
+                    ..Default::default()
                 })
                 .to_any()],
             ))
@@ -1044,6 +1046,7 @@ fn a_session_lists_the_incarnations_that_ended() {
                 incarnation: 1,
                 cause: "runner-exit".to_string(),
                 notice_parent: false,
+                ..Default::default()
             })
             .to_any()],
         ))

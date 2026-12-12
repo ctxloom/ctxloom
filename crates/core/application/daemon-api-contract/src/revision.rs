@@ -36,7 +36,7 @@ struct Family {
 
 /// Every family under `proto/ctxloom/`: the daemon API and the domains'.
 /// `floor == current` until a family has a second package.
-const FAMILIES: [Family; 9] = [
+const FAMILIES: [Family; 10] = [
     Family {
         name: "ctxloom",
         floor: 1,
@@ -49,6 +49,11 @@ const FAMILIES: [Family; 9] = [
     },
     Family {
         name: "ctxloom.library",
+        floor: 1,
+        current: 1,
+    },
+    Family {
+        name: "ctxloom.projects",
         floor: 1,
         current: 1,
     },

@@ -454,7 +454,14 @@ impl Harness<'_> {
             if seed.transcript {
                 books.push(first_prompt(&run_cover, &session, &seed.harp)?);
             }
-            books.push(exit_book(&run_cover, &session)?);
+            // A session that ended has its run over: left open, the daemon's
+            // start would end it launch-orphaned and make the session's lock. A
+            // live one's is held as a live frontend holds a run, which the
+            // start adopts and leaves open: no daemon is told of its end.
+            books.push(match seed.ended_ago {
+                Some(_) => exit_book(&run_cover, &session)?,
+                None => lease_book(&run_cover, &session)?,
+            });
             for book in books {
                 Kernel::new(&runs)
                     .handle::<runs::RunAggregate, _>(store, book, &sampled)
@@ -580,6 +587,31 @@ fn incarnation_ended(cover: &Cover) -> CommandBook {
             ..CommandPage::default()
         }),
     }
+}
+
+/// A frontend's lease on the run, a day long.
+fn lease_book(cover: &Cover, session: &str) -> Result<CommandBook, TestError> {
+    use angzarr_embedded::markup::DomainMessage;
+    use angzarr_embedded::v1::{Fact, FactOrigin};
+    let taken = runs::RecordLeaseTaken {
+        holder: "frontend:seed".to_string(),
+        ttl_seconds: 86_400,
+    };
+    Ok(CommandBook {
+        cover: Some(cover.clone()),
+        page: Some(CommandPage {
+            body: Some(command_page::Body::Fact(Fact {
+                payload: Some(
+                    angzarr_embedded::Any::from_msg(&taken.to_wire()).map_err(seed_error)?,
+                ),
+                origin: Some(FactOrigin {
+                    external_id: format!("lease:{session}:1:frontend:seed"),
+                    description: String::new(),
+                }),
+            })),
+            ..CommandPage::default()
+        }),
+    })
 }
 
 /// The run's exit, as its runner would report it.

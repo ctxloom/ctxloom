@@ -315,15 +315,19 @@ fn test_resend_of_the_same_message_queues_nothing_more() {
     assert_eq!(world.turns(1).len(), 1);
 }
 
-/// A message to a driven child is not routed in this phase: it stays on the
-/// daemon loop's delivery, so the run stream gets no turn.
+/// A message to a driven child whose run is open queues one turn on that
+/// run, as a terminal session's does: the driven face is routed by the same
+/// policy.
 #[test]
-fn test_driven_message_queues_nothing() {
+fn test_driven_message_queues_one_turn_on_its_run() {
     let mut world = World::new();
     world.mint(Some(OWNER));
     world.enqueue_run();
     world.send("m1");
-    assert!(world.turns(1).is_empty());
+    let turns = world.turns(1);
+    assert_eq!(turns.len(), 1, "{turns:?}");
+    assert_eq!(turns[0].message_ids, ["m1"]);
+    assert_eq!(turns[0].session, session_text());
 }
 
 /// A message to a session with no open run owes the next run and queues

@@ -1636,18 +1636,27 @@ async fn what_a_child_says_is_recorded_and_its_exit_ends_it() {
         native_id: "n1".to_string(),
     });
     assert!(world.tick().await, "heard");
-    let bound: Vec<(String, String)> = world
+    let bound: Vec<String> = world
         .session_events(CHILD)
         .await
         .into_iter()
         .filter_map(|event| match event {
-            SessionEvent::EngineSessionBound(bound) => {
-                Some((bound.native_id, bound.transcript_path))
-            }
+            SessionEvent::EngineSessionBound(bound) => Some(bound.native_id),
             _ => None,
         })
         .collect();
-    assert_eq!(bound, [("n1".to_string(), "/t/n1.jsonl".to_string())]);
+    assert_eq!(bound, ["n1".to_string()]);
+    // Where the engine keeps that conversation's transcript is the run's.
+    let located: Vec<String> = world
+        .run_events()
+        .await
+        .into_iter()
+        .filter_map(|event| match event {
+            RunEvent::TranscriptLocated(located) => Some(located.path),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(located, ["/t/n1.jsonl".to_string()]);
     world.say(ChildObservation::Exited {
         exit: Exit {
             code: None,
@@ -4538,7 +4547,6 @@ async fn a_restart_owed_to_an_engine_this_daemon_does_not_host_ends_no_other() {
             session_cover(PRIMARY),
             &sessions::BindEngineSession {
                 native_id: "p1".to_string(),
-                transcript_path: String::new(),
                 engine_version: None,
             },
         ))

@@ -638,7 +638,6 @@ fn a_launchable_run_carries_what_the_sessions_events_say_of_the_launch() {
     let (root, session) = session_root(1);
     let bound = SessionEvent::EngineSessionBound(sessions::EngineSessionBound {
         native_id: "native-1".to_string(),
-        transcript_path: String::new(),
         engine_version: String::new(),
         displaced: None,
     });

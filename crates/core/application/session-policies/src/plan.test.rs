@@ -1152,7 +1152,6 @@ fn another_projects_sessions_on_the_one_board_are_not_planned_here() {
 fn bound() -> SessionEvent {
     SessionEvent::EngineSessionBound(sessions::EngineSessionBound {
         native_id: "native-1".to_string(),
-        transcript_path: String::new(),
         engine_version: String::new(),
         displaced: None,
     })

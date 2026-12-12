@@ -1096,6 +1096,13 @@ message RunEnded {
   // Whether a native session was bound before the run ended: a child that
   // ends unbound starts fresh, a bound one resumes.
   bool native_bound = 11;
+  // The run's incarnation of its session, so the end names the incarnation
+  // the session is to record as ended without reading the run.
+  uint32 incarnation = 12;
+  // The ids of the session's messages in turns queued or started on the run
+  // and never completed, oldest first: what a fresh start of the session
+  // owes again.
+  repeated string unfinished = 13;
 }
 
 // One argument of a diagnostic, its value as text.

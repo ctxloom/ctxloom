@@ -84,6 +84,8 @@ fn ended(cause: EndCause) -> Vec<RunEvent> {
         session: crate::aggregate::tests::SESSION.to_string(),
         stop_cause: String::new(),
         native_bound: false,
+        incarnation: 1,
+        unfinished: Vec::new(),
     })]
 }
 

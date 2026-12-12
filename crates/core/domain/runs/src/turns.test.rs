@@ -690,6 +690,35 @@ fn the_end_says_whether_a_native_session_was_bound() {
     assert!(!the_end(unbound.fact(exit(), "exit:r")).native_bound);
 }
 
+/// The end names the run's incarnation, so the session is told which of its
+/// incarnations ended without a read of the run.
+#[test]
+fn the_end_names_its_incarnation() {
+    let mut run = Run::enqueued();
+    let ended = the_end(run.fact(exit(), "exit:r"));
+    assert_eq!(ended.incarnation, run.state().incarnation);
+    assert_ne!(ended.incarnation, 0);
+}
+
+/// The end lists the messages of the turns queued and never completed,
+/// oldest first, with the steers taken into them; a completed turn's are not
+/// listed.
+#[test]
+fn the_end_lists_the_messages_of_turns_never_completed() {
+    let mut run = Run::enqueued();
+    run.command(queue(&["m1"], TurnDelivery::Wake)).unwrap();
+    run.fact(completed(1, &["m1"]), "turn:r:1:completed");
+    run.command(queue(&["m2", "m3"], TurnDelivery::Wake))
+        .unwrap();
+    assert_eq!(
+        the_end(run.fact(exit(), "exit:r")).unfinished,
+        ids(&["m2", "m3"])
+    );
+
+    let mut clean = Run::enqueued();
+    assert!(the_end(clean.fact(exit(), "exit:r")).unfinished.is_empty());
+}
+
 /// A turn's start, completion, failure and cut are observations: each is
 /// recorded on a run that has already ended, not gated on its liveness.
 #[test]

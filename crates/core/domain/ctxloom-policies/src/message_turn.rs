@@ -95,4 +95,4 @@ pub(crate) fn register(registry: &mut Registry) {
 
 #[cfg(test)]
 #[path = "message_turn.test.rs"]
-mod tests;
+pub(crate) mod tests;

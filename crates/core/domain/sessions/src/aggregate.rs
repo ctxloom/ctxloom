@@ -25,10 +25,10 @@ use crate::{
     adopted, end_recorded, engine_bound, kept_changed, lifeline, live, record, retitle_requested,
     session_minted, title_failed, title_set, title_suggested, AdoptRotations, BindEngineSession,
     EndRecorded, EngineMismatch, EngineSessionBound, HarpInvalid, IncarnationEnded,
-    IncarnationOwed, KeptChanged, MintSession, NoNativeSession, NoRunToRestart, NoSession,
-    RecordEnd, RecordIncarnationEnded, RecordTitleFailed, RehostBudgetSpent, RehostSession,
-    RequestRestart, RequestRetitle, RestartOwed, ResumeSession, RetitleRequested, SessionAdopted,
-    SessionCommand, SessionEvent, SessionExists, SessionIsDestroyed, SessionMinted,
+    IncarnationOwed, KeptChanged, MessagesRequeued, MintSession, NoNativeSession, NoRunToRestart,
+    NoSession, RecordEnd, RecordIncarnationEnded, RecordTitleFailed, RehostBudgetSpent,
+    RehostSession, RequestRestart, RequestRetitle, RestartOwed, ResumeSession, RetitleRequested,
+    SessionAdopted, SessionCommand, SessionEvent, SessionExists, SessionIsDestroyed, SessionMinted,
     SessionRejection, SessionRunning, SessionState, SessionUnknown, SetKept, SetSessionTitle,
     StopOrdered, SuggestTitle, TitleFailed, TitleSet, WorkspaceMismatch,
 };
@@ -1346,6 +1346,11 @@ impl SessionAggregate {
 
     #[applies(IncarnationOwed)]
     fn incarnation_owed(&mut self, event: IncarnationOwed, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
+    }
+
+    #[applies(MessagesRequeued)]
+    fn messages_requeued(&mut self, event: MessagesRequeued, page: &PageContext) {
         fold(&mut self.session, event.into(), page);
     }
 

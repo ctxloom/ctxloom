@@ -599,6 +599,12 @@ pub const INTERRUPTED: &str = "interrupted";
 /// incarnation, cause `restart`.
 pub const ENDED_RESTARTED: &str = "restarted";
 
+/// Whether the run was asked to end for good (`stopped`, `closed`): the daemon's own hand-over and
+/// restart record a stop too, and those children are continued.
+fn asks_to_end(run: &runs::RunState) -> bool {
+    run.stop_requested && ![ENDED_DRAINED, ENDED_RESTARTED].contains(&run.stop_cause.as_str())
+}
+
 /// Each child of this project whose last incarnation was lost (cause
 /// `rehost`) or handed over by a draining daemon (cause `drain`, s4-Q5), and
 /// is neither closed nor owed another: its re-host. A child with
@@ -626,7 +632,7 @@ fn rehosts(scene: &Scene<'_>, steps: &mut Vec<Step>) {
         let stopped = scene
             .board
             .run(id, session.incarnation)
-            .is_some_and(|run| run.state.stop_requested);
+            .is_some_and(|run| asks_to_end(&run.state));
         if stopped {
             continue;
         }
@@ -687,7 +693,7 @@ fn runs(scene: &Scene<'_>, steps: &mut Vec<Step>) {
             continue;
         }
         // Its run asked to stop (S19): stopped, the child left open.
-        if run.state.stop_requested {
+        if asks_to_end(&run.state) {
             steps.push(Step::Stop {
                 key: format!("stop:{}", at.run()),
                 at,

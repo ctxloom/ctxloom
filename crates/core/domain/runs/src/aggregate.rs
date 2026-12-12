@@ -174,6 +174,8 @@ impl RunAggregate {
             session: self.run.session.clone(),
             stop_cause: self.run.stop_cause.clone(),
             native_bound: self.run.native_bound,
+            incarnation: self.run.incarnation,
+            unfinished: self.run.unfinished(),
         })
     }
 }

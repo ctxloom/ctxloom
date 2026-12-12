@@ -735,6 +735,8 @@ fn a_closed_hosted_child_is_ended() {
             session: String::new(),
             stop_cause: String::new(),
             native_bound: false,
+            incarnation: 1,
+            unfinished: Vec::new(),
         }),
     ]);
     ended.child.push(closed());
@@ -1130,6 +1132,8 @@ fn ended_child(cause: &str) -> World {
             session: String::new(),
             stop_cause: String::new(),
             native_bound: false,
+            incarnation: 1,
+            unfinished: Vec::new(),
         }),
     ];
     world
@@ -1318,6 +1322,28 @@ fn a_child_whose_run_was_asked_to_stop_is_not_rehosted_when_its_host_is_lost() {
         !keys(&steps).iter().any(|k| k.starts_with("start:")),
         "{steps:?}"
     );
+}
+
+/// A stop the daemon recorded to hand a run over or to restart it is no wish for the child to stay
+/// ended: its host lost after one, the child is still re-hosted.
+#[test]
+fn a_run_stopped_to_be_handed_over_or_restarted_is_still_rehosted() {
+    for cause in ["drained", "restarted"] {
+        let mut handed = ended_child("orphaned");
+        handed.run.insert(
+            1,
+            RunEvent::StopRequested(runs::StopRequested {
+                reason: "handed over".to_string(),
+                requester: None,
+                cause: cause.to_string(),
+            }),
+        );
+        let steps = handed.plan();
+        assert!(
+            keys(&steps).iter().any(|k| k.starts_with("rehost:")),
+            "{cause}: {steps:?}"
+        );
+    }
 }
 
 /// A re-hosted later incarnation starts resuming its own native conversation, while a first start

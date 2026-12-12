@@ -2150,8 +2150,14 @@ async fn the_migration_records_the_turn_of_an_ended_run_fed_too() {
 /// The migration runs once: a start after it does nothing, and a turn recorded
 /// after the marker and never fed (a crash) is fed, to the next incarnation,
 /// as the buffer does.
-#[tokio::test]
-async fn a_second_start_migrates_nothing_and_a_crash_recovery_turn_after_the_marker_is_fed() {
+#[test]
+fn a_second_start_migrates_nothing_and_a_crash_recovery_turn_after_the_marker_is_fed() {
+    on_a_big_stack(
+        a_second_start_migrates_nothing_and_a_crash_recovery_turn_after_the_marker_is_fed_body,
+    );
+}
+
+async fn a_second_start_migrates_nothing_and_a_crash_recovery_turn_after_the_marker_is_fed_body() {
     let mut world = pre_upgrade_history().await;
     start_up(&mut world).await;
     for _ in 0..3 {
@@ -4439,10 +4445,32 @@ async fn a_restart_owed_survives_the_daemon_and_is_honoured_once() {
     assert_eq!(world.engine.started.lock().unwrap().len(), 2, "not again");
 }
 
+/// Runs the future `body` makes on a thread and runtime of their own with a stack the size of the daemon's: a run's
+/// end is told to its session through the kernel's chain of policy steps, whose futures outgrow a
+/// test thread's.
+fn on_a_big_stack<F: std::future::Future<Output = ()> + 'static>(body: fn() -> F) {
+    std::thread::Builder::new()
+        .stack_size(64 * 1024 * 1024)
+        .spawn(move || {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("a runtime")
+                .block_on(body());
+        })
+        .expect("a thread")
+        .join()
+        .expect("the test body passed");
+}
+
 /// The projector is the daemon's: it outlives the engine's exit, and a second
 /// restart of the new incarnation is a second restart.
-#[tokio::test]
-async fn a_restarted_child_can_be_restarted_again() {
+#[test]
+fn a_restarted_child_can_be_restarted_again() {
+    on_a_big_stack(a_restarted_child_can_be_restarted_again_body);
+}
+
+async fn a_restarted_child_can_be_restarted_again_body() {
     let mut world = idle_bound_child().await;
     world.handle(CHILD, restart_request()).await;
     settle(&mut world).await;

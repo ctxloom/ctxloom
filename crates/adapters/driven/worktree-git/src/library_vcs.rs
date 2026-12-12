@@ -23,7 +23,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ctxloom_ports::{
-    Base, Checkout, Commit, Failure, Integrated, LibraryVcs, Recorded, Revision, Step,
+    Base, Checkout, Commit, Failure, Integrated, Left, LibraryVcs, Recorded, Revision, Step,
     LIBRARY_PATHS, LOCK_DIR,
 };
 use file_system::Fs;
@@ -251,13 +251,13 @@ impl GitLibraryVcs {
         &self,
         dir: &Path,
         change: &Commit,
-        left: &[Base],
+        left: &[Left],
     ) -> Result<Option<Revision>, Failure> {
         if !self.owned(dir) || left.is_empty() {
             return Ok(None);
         }
         let _locked = self.locked(dir)?;
-        let mut wrote: Vec<(&Base, Option<Vec<u8>>)> = Vec::new();
+        let mut wrote: Vec<(&Left, Option<Vec<u8>>)> = Vec::new();
         for entry in left {
             let bytes = self.file_bytes(dir, &entry.path);
             let id = bytes
@@ -300,7 +300,7 @@ impl GitLibraryVcs {
         &self,
         dir: &Path,
         change: &Commit,
-        wrote: &[(&Base, Option<Vec<u8>>)],
+        wrote: &[(&Left, Option<Vec<u8>>)],
         old: Option<&Revision>,
         index: &Path,
     ) -> Result<Option<Revision>, Failure> {
@@ -326,11 +326,9 @@ impl GitLibraryVcs {
                         &["hash-object", "-w", "--stdin"],
                         Some(bytes.as_slice()),
                     )?;
-                    let cacheinfo = format!(
-                        "{},{blob},{}",
-                        self.mode_of(dir, &env, &entry.path),
-                        entry.path
-                    );
+                    // The mode is the plan's, never the file's or HEAD's.
+                    let mode = if entry.executable { "100755" } else { "100644" };
+                    let cacheinfo = format!("{mode},{blob},{}", entry.path);
                     on(
                         "commit",
                         &["update-index", "--add", "--cacheinfo", &cacheinfo],
@@ -360,7 +358,7 @@ impl GitLibraryVcs {
         }
         let message = message_of(change);
         let identity = self.identity(dir);
-        let mut commit = vec!["commit-tree", tree.as_str()];
+        let mut commit = vec!["commit-tree", "--no-gpg-sign", tree.as_str()];
         if let Some(old) = old {
             commit.extend(["-p", old.as_str()]);
         }
@@ -380,28 +378,17 @@ impl GitLibraryVcs {
             made.as_str(),
             old.map_or("", Revision::as_str),
         ];
-        self.mutating("commit", dir, &[], &update)?;
+        if let Err(failure) = self.mutating("commit", dir, &[], &update) {
+            // A lost compare-and-swap (HEAD is not where this began) is its own
+            // refusal; the made commit is unreferenced and harmless.
+            if self.head(dir).as_ref() != old {
+                return Err(Box::new(WorktreeError::HeadMoved {
+                    tree: dir.display().to_string(),
+                }));
+            }
+            return Err(failure);
+        }
         Ok(Some(Revision::new(made)))
-    }
-
-    /// The git mode the file at `path` has in the private index (an executable stays one), else a
-    /// plain file's.
-    fn mode_of(
-        &self,
-        dir: &Path,
-        env: &[(std::ffi::OsString, std::ffi::OsString)],
-        path: &str,
-    ) -> String {
-        self.git
-            .run_with(dir, &["ls-files", "--stage", "--", path], None, env)
-            .ok()
-            .and_then(|out| {
-                String::from_utf8_lossy(&out)
-                    .split_whitespace()
-                    .next()
-                    .map(str::to_string)
-            })
-            .unwrap_or_else(|| "100644".to_string())
     }
 
     /// The bytes of the regular file `path` of `tree` as they are now; none where there is no such

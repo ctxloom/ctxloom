@@ -222,7 +222,6 @@ fn fold(
         | RunEvent::SubagentStarted(_)
         | RunEvent::SubagentStopped(_)
         | RunEvent::Notified(_)
-        | RunEvent::TranscriptLocated(_)
         | RunEvent::ToolDenied(_)
         | RunEvent::EngineSessionEnded(_)
         | RunEvent::ElicitationAsked(_)

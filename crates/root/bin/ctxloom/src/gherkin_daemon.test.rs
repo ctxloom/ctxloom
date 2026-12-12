@@ -1717,9 +1717,14 @@ fn tui_session(w: &mut World, step: &cucumber::gherkin::Step, kill: bool) {
         w.daemon_spec.killed_pid = Some(pid);
         files::put(&release, "go");
     }
+    let finishing = Instant::now();
     w.common.ran = Some(crate::tests::Ran::of(
         child.wait_with_output().expect("ctxloom finishes"),
     ));
+    profile_wait(
+        "the frontend's finish after its daemon was killed",
+        finishing,
+    );
 }
 
 /// Whether the process `pid` is there, and not a zombie (a daemon the

@@ -78,6 +78,8 @@ fn every_guarded_command_is_stamped_with_the_credentials_requester() {
         .into(),
         LaunchChild {
             child_project_id: String::new(),
+            harp: String::new(),
+            output_dir: String::new(),
             child_session: String::new(),
             child_root: String::new(),
             trust: TargetTrust {

@@ -1311,6 +1311,8 @@ async fn admitted_with_a_task(edge: &Arc<TestEdge>, child: &str, harp: &str, eng
             requester: None,
             runtime: "host".to_string(),
             workspace: "none".to_string(),
+            harp: String::new(),
+            output_dir: String::new(),
         }),
     )
     .await;

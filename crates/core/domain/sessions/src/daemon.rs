@@ -13,10 +13,11 @@ use isolation_axes::{no_less_contained, Runtime, Workspace};
 
 use crate::wake::wakeable;
 use crate::{
-    live, takes, Child, ChildAdmitted, ChildEnded, ChildForgotten, ChildLaunchFailed,
-    ChildLaunched, ClearChild, ClearRequested, CloseSession, Delivery, EndChild, Face, ForgetChild,
-    IncarnationOwed, LaunchChild, MessageSent, RecordChildLaunchFailed, SendMessage, SessionClosed,
-    SessionEvent, SessionRef, SessionRejection, SessionState,
+    live, takes, AdmitInternalChild, Child, ChildAdmitted, ChildEnded, ChildForgotten,
+    ChildLaunchFailed, ChildLaunched, ClearChild, ClearRequested, CloseSession, Delivery, EndChild,
+    Face, ForgetChild, IncarnationOwed, LaunchChild, MessageSent, MintChild, MintSession, Origin,
+    RecordChildLaunchFailed, SendMessage, SessionClosed, SessionEvent, SessionRef,
+    SessionRejection, SessionState,
 };
 
 /// The namespace every keyed command id is derived in:
@@ -98,6 +99,14 @@ pub(crate) fn closed(
     Ok((!held.closed).then(|| SessionClosed {
         cause: close.cause.clone(),
         requester: close.requester.clone(),
+        children: held
+            .children
+            .iter()
+            .filter_map(|child| child.session.clone())
+            .collect(),
+        open_incarnation: held.open_incarnation,
+        harp: held.harp.clone(),
+        owner: held.owner.clone(),
     }))
 }
 
@@ -254,7 +263,7 @@ pub(crate) fn child_launched(
             child: child_runtime.word().to_string(),
         });
     }
-    let open = held.children.len() as u64;
+    let open = held.children.iter().filter(|c| !c.internal).count() as u64;
     if open >= u64::from(launch.delegation_limit) {
         return Err(SessionRejection::DelegationLimit {
             limit: u64::from(launch.delegation_limit),
@@ -273,6 +282,93 @@ pub(crate) fn child_launched(
         }),
         child_root: launch.child_root.clone(),
         depth: held.depth + 1,
+        harp: launch.harp.clone(),
+        output_dir: launch.output_dir.clone(),
+        owner: Some(SessionRef {
+            project_id: held.project_id.clone(),
+            session: me.to_string(),
+        }),
+        internal: false,
+    })
+}
+
+/// What an owner `held`, whose own stream root is `me`, admits of an
+/// INTERNAL child (a titler, a distiller): refused from any session but the
+/// owner itself, on a closed owner, and for a target left empty. It asks no
+/// open run and counts toward no limit, and takes no project-wide name.
+pub(crate) fn internal_admitted(
+    held: &SessionState,
+    me: &str,
+    admit: &AdmitInternalChild,
+) -> Result<ChildAdmitted, SessionRejection> {
+    let held = live(held)?;
+    if let Some(requester) = &admit.requester {
+        if requester.session != me || requester.project_id != held.project_id {
+            return Err(SessionRejection::NotOwner {
+                requester: requester.session.clone(),
+            });
+        }
+    }
+    for (field, value) in [
+        ("child_project_id", &admit.child_project_id),
+        ("child_root", &admit.child_root),
+        ("child_session", &admit.child_session),
+        ("harp", &admit.harp),
+    ] {
+        if value.is_empty() {
+            return Err(SessionRejection::ChildTargetMissing {
+                field: field.to_string(),
+            });
+        }
+    }
+    if held.closed {
+        return Err(SessionRejection::OwnerClosed {
+            harp: held.harp.clone(),
+        });
+    }
+    Ok(ChildAdmitted {
+        child: Some(SessionRef {
+            project_id: admit.child_project_id.clone(),
+            session: admit.child_session.clone(),
+        }),
+        child_root: admit.child_root.clone(),
+        depth: held.depth + 1,
+        harp: admit.harp.clone(),
+        output_dir: admit.output_dir.clone(),
+        owner: Some(SessionRef {
+            project_id: held.project_id.clone(),
+            session: me.to_string(),
+        }),
+        internal: true,
+    })
+}
+
+/// The mint of the child whose stream `held` is: made from the launch the
+/// stream recorded before it (`AgentLaunched`) and what its owner's admission
+/// carried. Refused when the stream holds no launch (`ChildTargetMissing`
+/// naming `agent_launch`) and when it holds a session already.
+pub(crate) fn child_minted(
+    held: &SessionState,
+    mint: &MintChild,
+) -> Result<MintSession, SessionRejection> {
+    let Some(launch) = &held.launch else {
+        return Err(SessionRejection::ChildTargetMissing {
+            field: "agent_launch".to_string(),
+        });
+    };
+    Ok(MintSession {
+        harp: launch.harp.clone(),
+        project_id: mint.project_id.clone(),
+        project_dir: mint.project_dir.clone(),
+        output_dir: mint.output_dir.clone(),
+        engine: launch.engine.clone(),
+        origin: Origin::Agent,
+        started_at: None,
+        depth: mint.depth,
+        owner: launch.owner.clone(),
+        workspace: launch.workspace.clone(),
+        title: launch.title.clone(),
+        runtime: launch.runtime.clone(),
     })
 }
 
@@ -352,15 +448,27 @@ pub(crate) fn apply(state: &mut SessionState, event: &SessionEvent) {
         // The owner's admission, and the legacy record of a launch that
         // carried every input (still folded: it holds the child as well).
         SessionEvent::ChildAdmitted(ChildAdmitted {
-            child, child_root, ..
-        })
-        | SessionEvent::ChildLaunched(ChildLaunched {
+            child,
+            child_root,
+            internal,
+            ..
+        }) => {
+            if !holds(state, child.as_ref()) {
+                state.children.push(Child {
+                    session: child.clone(),
+                    root: child_root.clone(),
+                    internal: *internal,
+                });
+            }
+        }
+        SessionEvent::ChildLaunched(ChildLaunched {
             child, child_root, ..
         }) => {
             if !holds(state, child.as_ref()) {
                 state.children.push(Child {
                     session: child.clone(),
                     root: child_root.clone(),
+                    internal: false,
                 });
             }
         }

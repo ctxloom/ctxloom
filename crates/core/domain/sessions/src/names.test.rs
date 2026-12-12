@@ -248,3 +248,15 @@ fn a_claim_restored_from_its_snapshot_is_the_claim_the_fold_made() {
     restored.restore(anchor).unwrap();
     assert_eq!(restored.state(), folded.state());
 }
+
+/// The holder a `Claimed` records is the session's stream root in its
+/// hyphenated form, so a policy reacting to the claim addresses the holder's
+/// stream from the event alone.
+#[test]
+fn the_claimed_holder_is_the_sessions_stream_root() {
+    let name = crate::SessionName::new("calm-otter", HARP).unwrap();
+    let mut names = Claim::new();
+    names.run(claim(&name.uid())).unwrap();
+    let holder = uuid::Uuid::parse_str(&names.state().session).unwrap();
+    assert_eq!(holder.as_bytes(), &name.root().value[..]);
+}

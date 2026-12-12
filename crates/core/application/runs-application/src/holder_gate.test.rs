@@ -17,9 +17,9 @@ use sessions::LaunchChild;
 
 use crate::gate::url;
 use crate::holder_gate::{
-    site_allowlist, user_allowlist_recut, ActingRefused, Fronting, Holder, HolderGate,
-    HolderPrincipal, HolderRecord, HolderRecords, RunPrincipal, SiteKind, SitePrincipal,
-    STATION_ATTACH_URL,
+    site_allowlist, station_attach_url, user_allowlist_recut, ActingRefused, Fronting, Holder,
+    HolderGate, HolderPrincipal, HolderRecord, HolderRecords, RunPrincipal, SiteKind,
+    SitePrincipal,
 };
 use crate::run_gate::{run_allowlist, ChildEvidence, ChildPlans, Issued, RunFacts};
 use crate::{user_allowlist, Identity};
@@ -309,7 +309,7 @@ fn test_a_stations_allowlist_is_closed_and_separate_from_a_runs() {
         url::<sessions::SendMessage>(),
         url::<runs::RequestGrant>(),
         url::<library_tree::ReplaceFile>(),
-        STATION_ATTACH_URL.to_string(),
+        station_attach_url(),
     ] {
         assert!(
             !allows(&principal, BodyKind::Command, &command),
@@ -326,10 +326,14 @@ fn test_a_stations_allowlist_is_closed_and_separate_from_a_runs() {
 fn test_a_record_adds_facts_never_commands() {
     let (records, gate) = world();
     records.edit(&site(), |record| {
-        record.urls.push(STATION_ATTACH_URL.to_string());
+        record.urls.push(station_attach_url());
     });
     let principal = identify(&gate, &credential(&site(), &key())).expect("admitted");
-    assert!(!allows(&principal, BodyKind::Command, STATION_ATTACH_URL));
+    assert!(!allows(
+        &principal,
+        BodyKind::Command,
+        &station_attach_url()
+    ));
 }
 
 /// Taking over a held site is the human's: no run and no station holds the attach command, and the re-cut user list is the one that does.
@@ -339,11 +343,11 @@ fn test_take_over_is_the_users_alone() {
     let run_principal = identify(&gate, &credential(&run(), &key())).expect("a run");
     let site_principal = identify(&gate, &credential(&site(), &key())).expect("a site");
     for principal in [&run_principal, &site_principal] {
-        assert!(!allows(principal, BodyKind::Command, STATION_ATTACH_URL));
+        assert!(!allows(principal, BodyKind::Command, &station_attach_url()));
     }
-    let user = user_allowlist_recut(&[STATION_ATTACH_URL.to_string()]);
+    let user = user_allowlist_recut(&[station_attach_url()]);
     assert!(user
-        .permits_body(BodyKind::Command, STATION_ATTACH_URL)
+        .permits_body(BodyKind::Command, &station_attach_url())
         .is_ok());
 }
 
@@ -431,7 +435,7 @@ fn test_a_station_owns_its_own_streams_only() {
     let station = identify(&gate, &credential(&site(), &key())).expect("admitted");
     let owned = |cover: &Cover| gate.owns(station.identity(), cover);
     let site_cover = |site: &str| Cover {
-        domain: "station".to_string(),
+        domain: station::STATION_DOMAIN.to_string(),
         root: Some(Uuid {
             value: uuid::Uuid::parse_str(site)
                 .unwrap()
@@ -447,6 +451,11 @@ fn test_a_station_owns_its_own_streams_only() {
         edition: None,
     };
     assert!(owned(&site_cover(SITE)));
+    let elsewhere = Cover {
+        domain: sessions::SESSION_DOMAIN.to_string(),
+        ..site_cover(SITE)
+    };
+    assert!(!owned(&elsewhere), "the site's root in another domain");
     assert!(!owned(&site_cover(OTHER_SITE)));
     assert!(owned(&tree_cover(OWN)));
     assert!(!owned(&tree_cover(OUTSIDE)));
@@ -598,6 +607,7 @@ fn universe() -> Vec<(BodyKind, String)> {
         .chain(<runs::RunAggregate as Domain>::Command::type_urls())
         .chain(<library_tree::LibraryAggregate as Domain>::Command::type_urls())
         .chain(<trust::TrustAggregate as Domain>::Command::type_urls())
+        .chain(<station::StationAggregate as Domain>::Command::type_urls())
         .map(|url| (BodyKind::Command, url));
     let facts = <sessions::SessionAggregate as Domain>::Fact::type_urls()
         .into_iter()
@@ -866,4 +876,14 @@ fn test_every_denial_has_its_class() {
     for (denied, class) in table {
         assert_eq!(denied.class(), class, "{denied:?}");
     }
+}
+
+/// The take-over command is the url every list is built with, and a real command of the station domain: no list can hold a spelling no book carries.
+#[test]
+fn test_the_attach_url_is_the_one_a_station_command_carries() {
+    use angzarr_embedded::Domain;
+    assert_eq!(station_attach_url(), url::<station::AttachStation>());
+    assert!(
+        <station::StationAggregate as Domain>::Command::type_urls().contains(&station_attach_url())
+    );
 }

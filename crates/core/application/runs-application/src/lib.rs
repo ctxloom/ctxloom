@@ -66,9 +66,9 @@ pub use hold::{
     Outcome, RunReport, Serving, SessionFlush, Why, TAKE_ROUNDS,
 };
 pub use holder_gate::{
-    site_allowlist, user_allowlist_recut, ActingRefused, Fronting, Holder, HolderGate,
-    HolderPrincipal, HolderRecord, HolderRecords, RunPrincipal, SiteKind, SitePrincipal, Station,
-    STATION_ATTACH_URL,
+    site_allowlist, station_attach_url, user_allowlist_recut, ActingRefused, Fronting, Holder,
+    HolderGate, HolderPrincipal, HolderRecord, HolderRecords, RunPrincipal, SiteKind,
+    SitePrincipal, Station,
 };
 pub use hook_commands::{EdgeCommands, EdgeFailure};
 pub use identity::{Identity, Role};

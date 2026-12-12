@@ -9,7 +9,7 @@
 //!
 //! Commands are a closed list per kind; a holder's record can add FACTS to
 //! its list and never a command, so the command that takes a held site over
-//! ([`STATION_ATTACH_URL`], the human's) is on no holder's list.
+//! ([`station_attach_url()`], the human's) is on no holder's list.
 
 use std::sync::Arc;
 
@@ -29,7 +29,9 @@ use crate::user_gate::user_entries;
 /// The type URL of the command that attaches a station to its site, whose
 /// `take_over` ends a held attachment. Only the human sends it: it is on no
 /// run's list and no site's, and a record cannot add a command.
-pub const STATION_ATTACH_URL: &str = "type.googleapis.com/ctxloom.station.v1.AttachStation";
+pub fn station_attach_url() -> String {
+    url::<station::AttachStation>()
+}
 
 /// What kind of site a station serves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -385,11 +387,11 @@ impl Gate for HolderGate {
         match holder {
             Holder::Run(runner) => self.runs.owns(runner, cover),
             Holder::Site(station) => {
-                let named = cover
-                    .root
-                    .as_ref()
-                    .map(|root| uuid_text(&root.value) == station.site)
-                    .unwrap_or(false);
+                let named = cover.domain == station::STATION_DOMAIN
+                    && cover
+                        .root
+                        .as_ref()
+                        .is_some_and(|root| uuid_text(&root.value) == station.site);
                 named
                     || (cover.domain == library_tree::LIBRARY_DOMAIN
                         && cover.root.as_ref().is_some_and(|root| {

@@ -26,6 +26,8 @@ library-tree.workspace = true
 # The entries of the predefined home write set the user disabled, read from
 # the settings stream at each enqueue.
 user-settings.workspace = true
+# The station's attach command, the one only the human sends (design 7.2).
+station.workspace = true
 sha2.workspace = true
 surface-ports.workspace = true
 uuid.workspace = true

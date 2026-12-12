@@ -358,8 +358,6 @@ pub struct Daemon<E: Edge> {
     /// grace, by session: said when that run's lease lapses and it ends
     /// without it.
     pub(crate) unflushed: BTreeMap<String, String>,
-    /// Where a distill run's recorded answer is written (owner 2026-11-28).
-    distilling: Option<Arc<dyn crate::Distilling>>,
     /// What hosts a session's titler; none, none is titled.
     titling: Option<Arc<dyn crate::TitleHosting>>,
     /// Where a child works (s4-Q11); none, every child in its project.
@@ -546,7 +544,6 @@ impl<E: Edge + 'static> Daemon<E> {
             adopted: BTreeMap::new(),
             start_holds: None,
             runners: None,
-            distilling: None,
             titling: None,
         }
     }
@@ -561,13 +558,6 @@ impl<E: Edge + 'static> Daemon<E> {
         tokens: Arc<dyn run_ports::TokenSource>,
     ) -> Daemon<E> {
         self.runners = Some(RunnerHosting { hosts, tokens });
-        self
-    }
-
-    /// The daemon, writing each distill run's recorded answer through
-    /// `distilling` (a policy on the record: the board lists the runs due).
-    pub fn distilling(mut self, distilling: Arc<dyn crate::Distilling>) -> Daemon<E> {
-        self.distilling = Some(distilling);
         self
     }
 
@@ -740,27 +730,6 @@ impl<E: Edge + 'static> Daemon<E> {
                 }
             }
             self.send(&Sent::from(written)).await;
-        }
-        busy
-    }
-
-    /// The distill runs the board lists as answered and not yet written:
-    /// each written, its outcome recorded by the write itself, so a run
-    /// stays due until it is. Whether any was.
-    async fn write_distills(&mut self) -> bool {
-        let Some(distilling) = self.distilling.clone() else {
-            return false;
-        };
-        let due = self.board.projector().board().distills_due();
-        let mut busy = false;
-        for run in due {
-            let name = run.run.clone();
-            busy = true;
-            if let Err(why) = distilling.write(run).await {
-                if self.complained.insert(format!("distill:{name}")) {
-                    (self.say)(&format!("a distill's write not made: {why}"));
-                }
-            }
         }
         busy
     }
@@ -1461,7 +1430,6 @@ impl<E: Edge + 'static> Daemon<E> {
         // 2a): its engine is ended, and its next incarnation resumed by the
         // plan's re-host once it has exited.
         busy |= self.restart_the_due(board.is_ok()).await;
-        busy |= self.write_distills().await;
         busy |= self.write_titles().await;
         if self.handing_over {
             busy |= self.guide_the_busy().await;

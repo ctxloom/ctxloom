@@ -12,22 +12,24 @@
 //!    as `CreateRun` hosts one, in the caller's directory and environment,
 //!    carrying the distill's purpose. The call answers with the run's name,
 //!    which the client follows with `WatchRun`.
-//! 3. The policy on the recorded answer: a run whose spec carries a distill
-//!    PURPOSE, once its turn's answer is recorded and its outcome is not
-//!    (`daemon_board::Board::distills_due`), has its answer written, served
-//!    as every library write is (observed, planned, intended, one atomic
-//!    Replace, recorded), under a request id KEYED by the run
-//!    (`distill:<run>`), so a redelivery is the same write, a DUPLICATE; against
-//!    the etag of step 1, so a form changed by hand meanwhile is refused stale
-//!    (`PlanStale`). Its plan reads the item again: a source whose digest moved
-//!    since the ask is refused (`library-application-distill-source-moved`),
-//!    as is an implausibly short answer. What it came to is recorded on the
-//!    run's stream (`RecordDistillWritten`: the end its watchers are told and
-//!    the notices the write said), and `WatchRun` of the run waits past the
-//!    run's own end for it.
+//! 3. The write, once the run has ended with its answer: made by the effect
+//!    that hosts the run (`hosted_oneshots`), through [`Api::write_distilled`].
+//!    INTERIM (owner ruling Q2: the runner client writes the file): the file is
+//!    still written host-side. The write is served as every library write is
+//!    (observed, planned, intended, one atomic Replace, recorded), under a
+//!    request id KEYED by the run (`distill:<run>`), so a redelivery is the same
+//!    write, a DUPLICATE; against the etag of step 1, so a form changed by hand
+//!    meanwhile is refused stale (`PlanStale`). Its plan reads the item again:
+//!    a source whose digest moved since the ask is refused
+//!    (`library-application-distill-source-moved`), as is an implausibly short
+//!    answer. What it came to is recorded on the run's stream
+//!    (`RecordDistillWritten`: the end its watchers are told and the notices
+//!    the write said), and `WatchRun` of the run waits past the run's own end
+//!    for it.
 //!
-//! Nothing is held in memory: a daemon that restarts mid-write finds the run
-//! due again from the record and writes it, once.
+//! Nothing is held in memory but the host's own thread: a daemon that dies
+//! between a run's end and its write leaves the run unwritten (the board no
+//! longer lists it), and a repeat of the same distill is a new run.
 
 use std::sync::Arc;
 
@@ -423,12 +425,12 @@ impl<E: Edge + 'static> Api<E> {
 }
 
 impl<E: Edge + 'static> Api<E> {
-    /// The write a distill run's recorded answer is due (the policy,
-    /// owner 2026-11-28): the answer written as the item's distilled form,
+    /// The write a distill run's recorded answer is due (INTERIM, owner ruling
+    /// Q2: made host-side by the effect that hosts the run): the answer written as the item's distilled form,
     /// under the request id keyed by the run, and what it came to recorded
     /// on the run's stream (`RecordDistillWritten`: the end its watchers are
     /// told, empty when it was written, and the notices the write said).
-    pub async fn write_distilled(&self, due: &daemon_board::DistillDue) -> Result<(), ApiError> {
+    pub async fn write_distilled(&self, due: &run_control::DistillDue) -> Result<(), ApiError> {
         let purpose = &due.purpose;
         let kind = kind_of(&purpose.kind).ok_or_else(|| ApiError::Failed {
             detail: format!("a distill of the kind {}", purpose.kind),

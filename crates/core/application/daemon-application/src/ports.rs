@@ -368,7 +368,9 @@ pub trait WallClock: Send + Sync {
 
 /// Where a distill run's recorded answer is written as the item's distilled
 /// form, and what it came to recorded on the run (the root's, through the
-/// daemon API). An error is why it was not recorded: the run is due again.
+/// daemon API). INTERIM (owner ruling Q2: the runner client writes the file):
+/// the effect that hosts the run asks for it once the run has ended. An error
+/// is why the outcome was not recorded.
 pub trait Distilling: Send + Sync {
-    fn write(&self, due: daemon_board::DistillDue) -> run_ports::BoxFuture<'_, Result<(), String>>;
+    fn write(&self, due: run_control::DistillDue) -> run_ports::BoxFuture<'_, Result<(), String>>;
 }

@@ -74,6 +74,24 @@ pub(crate) struct HostedOneShots {
     pub(crate) sealing: Arc<dyn run_ports::Sealing>,
     /// The run streams a hosted one-shot follows for the stop asked of it.
     pub(crate) log: Arc<dyn daemon_application::RunLog>,
+    /// Where a distill run's answer is written once its run has ended.
+    pub(crate) distilling: HostedDistilling,
+}
+
+/// The write of a distill run's answer, bound late: the daemon's API that
+/// makes it is built after the one-shots it hosts. INTERIM (owner ruling Q2): the
+/// distilled file is written HOST-SIDE by the effect that hosts the distill
+/// run, through the daemon's own API; the runner client does not write it yet.
+#[derive(Clone, Default)]
+pub(crate) struct HostedDistilling(
+    Arc<std::sync::OnceLock<Arc<dyn daemon_application::Distilling>>>,
+);
+
+impl HostedDistilling {
+    /// Bind the write; a second binding changes nothing.
+    pub(crate) fn set(&self, distilling: Arc<dyn daemon_application::Distilling>) {
+        let _ = self.0.set(distilling);
+    }
 }
 
 impl daemon_application::OneShotHost for HostedOneShots {
@@ -91,6 +109,7 @@ impl daemon_application::OneShotHost for HostedOneShots {
         let (home, temp) = (self.home.clone(), self.temp.clone());
         let sealing = Arc::clone(&self.sealing);
         let log = Arc::clone(&self.log);
+        let distilling = self.distilling.clone();
         let spawned = std::thread::Builder::new()
             .name("ctxloom-one-shot".to_string())
             // The whole run is driven on it (the plan, the enqueue with its
@@ -107,6 +126,7 @@ impl daemon_application::OneShotHost for HostedOneShots {
                             request,
                             stop,
                             (told.clone(), sealing, log),
+                            distilling,
                         ))
                     }));
                     let panicked = || Done {
@@ -252,6 +272,7 @@ async fn host_one_shot(
         Arc<dyn run_ports::Sealing>,
         Arc<dyn daemon_application::RunLog>,
     ),
+    distilling: HostedDistilling,
 ) -> Done<Answer> {
     let edge = core.edge();
     let hosted = match hosted_setup(places, &request, &edge).await {
@@ -276,6 +297,8 @@ async fn host_one_shot(
     let stop_handle = stop.clone();
     let stop_edge = Arc::clone(&edge);
     let follower: Arc<std::sync::Mutex<Option<tokio::task::JoinHandle<()>>>> = Arc::default();
+    // The run it was placed as, for the write that follows its answer.
+    let placed_run: Arc<std::sync::Mutex<Option<String>>> = Arc::default();
     let mut runs = runs_over(
         &wiring,
         library,
@@ -288,8 +311,12 @@ async fn host_one_shot(
     .beside(synced)
     .telling(Box::new({
         let follower = Arc::clone(&follower);
+        let placed_run = Arc::clone(&placed_run);
         move |placed| {
             told.placed(placed);
+            *placed_run
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(placed.run.clone());
             // Its stop is `RequestStop` on its run's stream: followed here,
             // and answered by stopping its engine, its end the stop's. A
             // read that failed every try leaves a stop no way to arrive, so
@@ -326,7 +353,40 @@ async fn host_one_shot(
     // Every part of the run let go (its edges) before it is told over: the daemon closes its store once its one-shots have ended.
     drop(runs);
     record_title_failure(&edge, &request.request, &done).await;
+    let run = placed_run
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take();
+    write_distillation(&distilling, &request.request, run, &done).await;
     done
+}
+
+/// The distilled form of a distill run's recorded answer, written once its run
+/// has ended with an answer, and what it came to recorded on the run
+/// (`RecordDistillWritten`, keyed `distill:<run>`, so a resend writes once). A
+/// run that is no distill's, or ended without an answer, writes nothing.
+async fn write_distillation(
+    distilling: &HostedDistilling,
+    request: &run_control::OneShot,
+    run: Option<String>,
+    done: &Done<Answer>,
+) {
+    let (Some(purpose), Some(write), Some(run), Ok(answer)) = (
+        request.distill.clone(),
+        distilling.0.get(),
+        run,
+        &done.result,
+    ) else {
+        return;
+    };
+    let _ = write
+        .write(run_control::DistillDue {
+            run,
+            session: answer.session.clone(),
+            purpose,
+            answer: answer.answer.clone(),
+        })
+        .await;
 }
 
 /// How a stop follower treats a failing read: SQLite's busy and locked errors

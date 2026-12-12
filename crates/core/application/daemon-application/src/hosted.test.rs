@@ -664,8 +664,6 @@ pub(crate) struct World {
     said: Arc<Mutex<Vec<String>>>,
     /// What each child launched through [`World::mint`] is launched with.
     inputs: Inputs,
-    /// The distill writes the loop made, in order.
-    distilled: Arc<Mutex<Vec<daemon_board::DistillDue>>>,
 }
 
 /// A clock a test moves by hand: never the time of day.
@@ -712,7 +710,6 @@ impl World {
         let clock = Moving::default();
         let said = Arc::new(Mutex::new(Vec::new()));
         let log = Arc::clone(&said);
-        let distilled = Arc::new(Mutex::new(Vec::new()));
         let daemon = Daemon::new(Ports {
             edge: Arc::clone(&edge),
             engines: vec![HostedEngine {
@@ -739,11 +736,7 @@ impl World {
             },
             say: Box::new(move |line: &str| log.lock().unwrap().push(line.to_string())),
         })
-        .clocked(Arc::new(clock.clone()))
-        .distilling(Arc::new(Distilled {
-            edge: Arc::clone(&edge),
-            asked: Arc::clone(&distilled),
-        }));
+        .clocked(Arc::new(clock.clone()));
         let daemon = crate::hosted_runner::hosting_of(daemon, &edge);
         let daemon = match period {
             Some(period) => daemon.handing_over_within(period),
@@ -757,7 +750,6 @@ impl World {
             clock,
             said,
             inputs,
-            distilled,
         }
     }
 
@@ -4703,160 +4695,6 @@ async fn a_rehost_after_a_config_edit_records_its_own_plan_and_leaves_the_first(
         "what it launched with"
     );
     assert_eq!(spec_of(&world, 2).await.model, "sonnet", "the new plan's");
-}
-
-/// The distill write as the root makes it, in its record alone: what it was
-/// asked is kept, and its outcome (a written one) recorded on the run.
-struct Distilled {
-    edge: Arc<TestEdge>,
-    asked: Arc<Mutex<Vec<daemon_board::DistillDue>>>,
-}
-
-impl crate::Distilling for Distilled {
-    fn write(&self, due: daemon_board::DistillDue) -> run_ports::BoxFuture<'_, Result<(), String>> {
-        Box::pin(async move {
-            let root = uuid::Uuid::parse_str(&due.run).map_err(|e| e.to_string())?;
-            let cover = Cover {
-                domain: runs::RUN_DOMAIN.to_string(),
-                root: Some(angzarr_embedded::v1::Uuid::from_bytes(*root.as_bytes())),
-                edition: None,
-            };
-            let key = format!("distill:{}", due.run);
-            self.asked.lock().unwrap().push(due);
-            let fact = runs::RecordDistillWritten {
-                end: Vec::new(),
-                notices: Vec::new(),
-            };
-            self.edge
-                .handle(sessions::fact_book(cover, &fact, &key))
-                .await
-                .map(|_| ())
-                .map_err(|e| format!("{e:?}"))
-        })
-    }
-}
-
-const DISTILLER: &str = "5f0c7a52-4444-5444-8444-000000000004";
-
-/// A distill run's stream: enqueued with its purpose, one turn queued, and
-/// (when `answer` is given) completed with that answer.
-async fn distill_run(world: &World, answer: Option<&str>) -> Cover {
-    let cover = Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
-        root: Some(runs::run_root(DISTILLER, 1)),
-        edition: None,
-    };
-    let enqueue = runs::EnqueueRun {
-        face: None,
-        session: DISTILLER.to_string(),
-        incarnation: 1,
-        mode: runs::RunMode::Structured,
-        prompt_given: true,
-        engine: "claude-code".to_string(),
-        drivable_engines: vec!["claude-code".to_string()],
-        credential: runs::CredentialEvidence::default(),
-        fatal_findings: 0,
-        fatal: Vec::new(),
-        untrusted_settings: Vec::new(),
-        grant: None,
-        spec: Some(runs::LaunchSpec {
-            distill: Some(runs::DistillPurpose {
-                reference: "projects/calm-quiet-heron/bundles/demo/fragments/x".to_string(),
-                kind: "fragment".to_string(),
-                digest: "d1".to_string(),
-                etag: "3".to_string(),
-                cwd: "/work".to_string(),
-                ..Default::default()
-            }),
-            ..Default::default()
-        }),
-        session_runtime: String::new(),
-        harp: String::new(),
-        owner: None,
-    };
-    let queue = runs::QueueTurn {
-        session: String::new(),
-        prompt_ref: String::new(),
-        resume: false,
-        message_ids: Vec::new(),
-        delivery: TurnDelivery::Wake,
-        requester: None,
-    };
-    for command in [
-        runs::RunCommand::from(enqueue),
-        runs::RunCommand::from(queue),
-    ] {
-        world
-            .edge
-            .handle(CommandBook::command_of(cover.clone(), &command))
-            .await
-            .unwrap();
-    }
-    if let Some(answer) = answer {
-        let completed = runs::RecordTurnCompleted {
-            turn: 1,
-            answer: answer.to_string(),
-            ..Default::default()
-        };
-        world
-            .edge
-            .handle(sessions::fact_book(
-                cover.clone(),
-                &completed,
-                "turn:d:1:completed",
-            ))
-            .await
-            .unwrap();
-    }
-    cover
-}
-
-/// Owner 2026-11-28: the loop writes a distill run once its answer is
-/// recorded, and what it came to is recorded on the run's stream; a run with
-/// no answer yet is not due, and one written is never written again.
-#[tokio::test]
-async fn a_distill_runs_recorded_answer_is_written_once_and_its_outcome_recorded() {
-    let mut world = World::new(Box::new(Plans));
-    let unanswered = distill_run(&world, None).await;
-    world.tick().await;
-    assert!(world.distilled.lock().unwrap().is_empty(), "no answer yet");
-    let completed = runs::RecordTurnCompleted {
-        turn: 1,
-        answer: "SHORT".to_string(),
-        ..Default::default()
-    };
-    world
-        .edge
-        .handle(sessions::fact_book(
-            unanswered.clone(),
-            &completed,
-            "turn:d:1:completed",
-        ))
-        .await
-        .unwrap();
-    world.tick().await;
-    {
-        let asked = world.distilled.lock().unwrap();
-        let [due] = asked.as_slice() else {
-            panic!("one write asked: {asked:?}");
-        };
-        assert_eq!(due.answer, "SHORT");
-        assert_eq!(due.purpose.digest, "d1");
-        assert_eq!(due.purpose.etag, "3");
-    }
-    let recorded: Vec<RunEvent> = events(&world.edge, &unanswered)
-        .await
-        .iter()
-        .map(|any| RunEvent::from_any(any).unwrap())
-        .collect();
-    assert!(
-        recorded
-            .iter()
-            .any(|event| matches!(event, RunEvent::DistillWritten(_))),
-        "its outcome is on the run's stream: {recorded:?}"
-    );
-    world.tick().await;
-    assert_eq!(world.distilled.lock().unwrap().len(), 1, "written once");
 }
 
 // ------------------------------------------------------------ generated titles

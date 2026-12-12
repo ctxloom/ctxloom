@@ -104,17 +104,6 @@ pub struct Lapsed {
     pub started: bool,
 }
 
-/// A distill run whose answer waits to be written as the item's form.
-#[derive(Clone, Debug, PartialEq)]
-pub struct DistillDue {
-    /// The run's stream root, as text.
-    pub run: String,
-    /// The session's id.
-    pub session: String,
-    pub purpose: runs::DistillPurpose,
-    pub answer: String,
-}
-
 /// The most of a session's first prompt a titler is shown, in bytes.
 pub const TITLE_EXCERPT_BYTES: usize = 2048;
 
@@ -521,27 +510,6 @@ impl Board {
     /// The session whose harp is `harp`.
     pub fn find(&self, harp: &str) -> Option<(&str, &SessionState)> {
         self.sessions().find(|(_, state)| state.harp == harp)
-    }
-
-    /// The distill runs whose answer is recorded and whose outcome is not: a
-    /// policy writes each (owner 2026-11-28), and a daemon that restarts
-    /// mid-write finds it here again.
-    pub fn distills_due(&self) -> Vec<DistillDue> {
-        self.runs
-            .iter()
-            .filter_map(|(run, fold)| {
-                let state = &fold.state;
-                match (&state.distill, &state.answer, state.distill_written) {
-                    (Some(purpose), Some(answer), false) => Some(DistillDue {
-                        run: run.clone(),
-                        session: state.session.clone(),
-                        purpose: purpose.clone(),
-                        answer: answer.clone(),
-                    }),
-                    _ => None,
-                }
-            })
-            .collect()
     }
 
     /// The sessions owed a generated title at `now`: live, of a person's or a

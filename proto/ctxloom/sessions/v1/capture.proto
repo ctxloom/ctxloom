@@ -14,7 +14,6 @@ syntax = "proto3";
 //    is a sequence, and the hook process assigns none.
 package ctxloom.sessions.v1;
 
-import "google/protobuf/timestamp.proto";
 import "ctxloom/type/v1/type.proto";
 import "io/angzarr/v1/options.proto";
 

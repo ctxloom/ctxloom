@@ -175,9 +175,13 @@ pub(crate) fn serve(
         // one key set per project.
         sweeps_seal_key_temps(&fs, home, &say);
         let sealing = project_sealing(&fs, (&kept, &core.edge()), home);
-        let one_shots = one_shots_over(&core, (home, &temp), &sealing);
+        let loadouts: Arc<dyn run_application::LoadoutSource> =
+            Arc::new(crate::loadouts::CheckoutLoadouts {
+                checkouts: kept.checkouts.clone().unwrap_or_default(),
+            });
+        let one_shots = one_shots_over(&core, (home, &temp), &sealing, &loadouts);
         let shared = shared_over(&kept, (&fs, home), pace);
-        let terminals = terminals_over(&core, home, &temp, &sealing);
+        let terminals = terminals_over(&core, home, &temp, &sealing, &loadouts);
         // Everything detached that holds the store: the exit ends it and waits.
         let holders = daemon_api::Holders::default();
         // Listening for SIGTERM BEFORE it advertises: a signal sent as the
@@ -898,6 +902,7 @@ fn one_shots_over(
     core: &InProcessCore<SqliteStore>,
     (home, temp): (&Path, &Path),
     sealing: &Arc<dyn run_ports::Sealing>,
+    loadouts: &Arc<dyn run_application::LoadoutSource>,
 ) -> Arc<daemon_application::OneShots> {
     let runtime = tokio::runtime::Handle::current();
     let log = Arc::new(daemon_api::StreamRunLog::new(
@@ -912,6 +917,7 @@ fn one_shots_over(
             temp: temp.to_path_buf(),
             sealing: Arc::clone(sealing),
             log,
+            loadouts: Arc::clone(loadouts),
         },
     )))
 }
@@ -933,6 +939,7 @@ fn terminals_over(
     home: &Path,
     temp: &Path,
     sealing: &Arc<dyn run_ports::Sealing>,
+    loadouts: &Arc<dyn run_application::LoadoutSource>,
 ) -> Arc<daemon_application::Terminals> {
     let runtime = tokio::runtime::Handle::current();
     Arc::new(
@@ -943,6 +950,7 @@ fn terminals_over(
                 home: home.to_path_buf(),
                 temp: temp.to_path_buf(),
                 sealing: Arc::clone(sealing),
+                loadouts: Arc::clone(loadouts),
             }),
             Arc::new(crate::run_record::EdgeRunRecord {
                 edge: core.edge(),

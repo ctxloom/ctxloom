@@ -3442,6 +3442,59 @@ async fn a_run_records_its_plans_loadout() {
     assert_eq!(loadouts[0].loadout.bundles, ["demo"]);
 }
 
+/// A source of the trees' files turns the loadout the plan names into the one
+/// the run records: its trees, and the files a bundle of it draws on at the
+/// ids read before the plan.
+struct Trees;
+
+impl crate::LoadoutSource for Trees {
+    fn snapshot(&self, _project_harp: &str) -> crate::Snapshot {
+        Box::new(|named| runs::Loadout {
+            trees: vec!["projects/p/checkouts/c/library".to_string()],
+            files: vec![
+                runs::LoadedFile {
+                    tree: "projects/p/checkouts/c/library".to_string(),
+                    path: "content/bundles/v2/demo/fragments/a.md".to_string(),
+                    content_id: "v0".to_string(),
+                },
+                runs::LoadedFile {
+                    tree: "projects/p/checkouts/c/library".to_string(),
+                    path: "content/bundles/v2/other/fragments/b.md".to_string(),
+                    content_id: "v9".to_string(),
+                },
+            ],
+            ..named
+        })
+    }
+}
+
+/// With a source of the trees' files, a run's loadout holds the trees and the
+/// files the source gave, beside the plan's names.
+#[tokio::test]
+async fn a_runs_loadout_holds_the_trees_its_source_read() {
+    let mut rig = rig(Script::answering());
+    rig.runs = rig.runs.sourcing(Arc::new(Trees));
+    let answer = rig
+        .runs
+        .one_shot(&Flags::default(), &ask())
+        .await
+        .result
+        .unwrap();
+    let events = incarnation_events(&rig.edge, &answer.session, 1).await;
+    let loadouts: Vec<&runs::LoadoutRecorded> = events
+        .iter()
+        .filter_map(|e| match e {
+            runs::RunEvent::LoadoutRecorded(recorded) => Some(recorded),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(loadouts.len(), 1, "{events:?}");
+    let held = &loadouts[0].loadout;
+    assert_eq!(held.trees, ["projects/p/checkouts/c/library"]);
+    assert_eq!(held.bundles, ["demo"], "the plan's names are kept");
+    assert_eq!(held.files.len(), 2);
+}
+
 /// A reply is wrapped as a message from its session, trimmed, with markup in the text escaped
 /// so it cannot close the wrapper.
 #[test]

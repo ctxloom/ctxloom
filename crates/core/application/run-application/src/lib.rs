@@ -28,6 +28,6 @@ pub use hosted::{
     hosted_child, Gather, Gathered, HostedChild, LaunchRunner, Launched, Owed, RecordRefusal,
     Spawn, LAUNCH_FAILED,
 };
-pub use loadout::loadout_of_plan;
+pub use loadout::{loadout_of_plan, LoadoutSource, Snapshot};
 pub use one_shot::{launch_notices, Core, Done, Parts, Place, Placement, Planner, Runs, Telling};
 pub use wire::diagnosis_of;

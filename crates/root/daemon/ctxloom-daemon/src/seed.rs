@@ -454,11 +454,20 @@ impl Harness<'_> {
             run_book(now, incarnation_ended(&session_cover)).await?;
         }
         if let Some(loadout) = &seed.loadout {
+            let loadout = &self.seeded_trees(loadout, &cwd, project_harp);
             let session = uuid::Uuid::from_bytes(id).to_string();
+            // The run and the views its loadout opens, with the policies that
+            // open them: the seed writes the store as the daemon would.
             let mut run_registry = angzarr_embedded::Registry::new();
             run_registry
                 .aggregate::<runs::RunAggregate>(runs::RunAggregate::default)
+                .and_then(|registry| {
+                    registry.aggregate::<tree_viewers::TreeViewersAggregate>(
+                        tree_viewers::TreeViewersAggregate::default,
+                    )
+                })
                 .map_err(seed_error)?;
+            ctxloom_policies::register(&mut run_registry);
             for book in loadout_books(&session, loadout) {
                 let sampled = Sampled {
                     now,
@@ -473,6 +482,32 @@ impl Harness<'_> {
         }
         self.plant_files(seed, &project.id)?;
         Ok(uuid::Uuid::from_bytes(id).to_string())
+    }
+
+    /// `loadout` drawing on the trees a seeded session's would: its project's
+    /// checkout (named by the harp its library was given, none yet and the
+    /// home's alone) and the home's, with no file named, so every change to
+    /// a bundle it draws on is owed (what the daemon's own source gives a run
+    /// it has read no trees for).
+    fn seeded_trees(
+        &self,
+        loadout: &runs::Loadout,
+        cwd: &Path,
+        project_harp: &str,
+    ) -> runs::Loadout {
+        let mut trees = Vec::new();
+        if let Ok(Some(checkout)) =
+            ctxloom_compose::checkout::checkout_harp(self.fs().as_ref(), &cwd.join(".ctxloom"))
+        {
+            trees.push(format!(
+                "projects/{project_harp}/checkouts/{checkout}/library"
+            ));
+        }
+        trees.push(library_tree::HOME_TREE.to_string());
+        runs::Loadout {
+            trees,
+            ..loadout.clone()
+        }
     }
 
     /// Where a seeded session's output goes: where a run's would

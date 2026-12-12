@@ -44,6 +44,22 @@ pub fn loadout_of_plan(agent: &str, profiles: &[String], fragments: &[String]) -
     }
 }
 
+/// The library trees' files as they stood when a run began to be planned,
+/// which turns the loadout the plan names (agent, profiles, bundles) into the
+/// one the run records: its trees, and each file a bundle of it draws on with
+/// the content id read then. Read BEFORE the plan, so a file changed while
+/// the context is assembled is past the id the loadout holds, and is owed.
+pub type Snapshot = Box<dyn FnOnce(runs::Loadout) -> runs::Loadout + Send>;
+
+/// Where the files a run's loadout names are read: the daemon's record of the
+/// library trees. A run with none records the names alone, and no change to a
+/// library is told it.
+pub trait LoadoutSource: Send + Sync {
+    /// The trees of the project named `project_harp` (each checkout's, and
+    /// the home's), as they stand now.
+    fn snapshot(&self, project_harp: &str) -> Snapshot;
+}
+
 #[cfg(test)]
 #[path = "loadout.test.rs"]
 mod tests;

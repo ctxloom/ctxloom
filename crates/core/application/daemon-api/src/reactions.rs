@@ -430,6 +430,13 @@ impl<E: Edge + 'static> Api<E> {
     /// The loadout of `record`'s run recorded again at the session's context
     /// epoch with `delivered`'s ids (a file delivered gone, with no id, leaves
     /// it): what its context holds now.
+    ///
+    /// A redelivery is the only place the loadout is recorded again. A clear
+    /// or a compaction assembles the context afresh at the engine's
+    /// SessionStart, and the loadout keeps the ids it held. The invariant is
+    /// that the loadout is never NEWER than the context: a stale one can owe
+    /// a file the context already holds (one repeat delivery, which records
+    /// its ids), and can never miss a change.
     pub(crate) async fn rerecord_loadout(
         &self,
         record: &SessionRecord,

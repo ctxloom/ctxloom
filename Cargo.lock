@@ -5377,6 +5377,7 @@ dependencies = [
  "surface-ports",
  "tokio",
  "trust",
+ "user-settings",
  "uuid",
 ]
 

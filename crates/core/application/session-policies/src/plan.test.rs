@@ -148,6 +148,8 @@ fn queued(ids: &[&str], delivery: TurnDelivery) -> RunEvent {
         resume: true,
         message_ids: ids.iter().map(|id| id.to_string()).collect(),
         delivery,
+
+        requester: None,
     })
 }
 
@@ -502,6 +504,18 @@ fn a_run_enqueued_elsewhere_is_not_started_again() {
     assert!(world.plan().is_empty());
 }
 
+/// A runner-hosted child's turns are the run feed's: with a wake pending and a turn recorded and
+/// never fed, the plan feeds and delivers nothing to it.
+#[test]
+fn a_runner_hosted_child_is_planned_no_feed_and_no_delivery() {
+    let mut world = World::with_child()
+        .on_runner()
+        .hosting(vec![enqueued(), queued(&["m1"], TurnDelivery::Wake)]);
+    world.child.push(sent("m1", Delivery::Wake, "one"));
+    world.child.push(sent("m2", Delivery::Wake, "two"));
+    assert!(world.plan().is_empty(), "{:?}", world.plan());
+}
+
 /// A hosted child with a wake pending is given a turn keyed by that message on its own run,
 /// carrying the message and its text, and nothing is planned while nothing is pending.
 #[test]
@@ -533,12 +547,12 @@ fn a_hosted_child_with_a_wake_pending_is_given_its_turn() {
     assert_eq!(messages, &[pending_message("m1", Delivery::Wake, "go")]);
 }
 
-/// A message sent to a runner-hosted child while NO run of it is open (`MessageSent.run == 0`: the
-/// message-to-turn policy skips it) is not lost: it stays pending, nothing is planned while the
-/// run is only owed, and the plan of the child's next run, once it is hosted, gives it as that
-/// run's turn.
+/// A message sent to a runner-hosted child while NO run of it is open (`MessageSent.run == 0`) is
+/// not the plan's to deliver, before its next run is hosted or after: the session hands it to that
+/// run when it is owed (`PendingHanded`, pinned in the sessions domain and the hand-over policy),
+/// and the run feed serves it.
 #[test]
-fn a_message_sent_while_no_run_is_open_is_delivered_when_the_runner_hosted_child_is_next_run() {
+fn a_message_sent_while_no_run_is_open_is_left_to_the_session_for_a_runner_hosted_child() {
     let mut world = World::with_child().on_runner();
     let mut waiting = sent("m1", Delivery::Wake, "while nothing ran");
     if let SessionEvent::MessageSent(held) = &mut waiting {
@@ -553,11 +567,7 @@ fn a_message_sent_while_no_run_is_open_is_delivered_when_the_runner_hosted_child
 
     let world = world.hosting(vec![enqueued()]);
     let steps = world.plan();
-    let delivered: Vec<&Step> = steps.iter().filter(|step| step.delivers()).collect();
-    assert_eq!(delivered.len(), 1, "{steps:?}");
-    let turn: QueueTurn = command(delivered[0]);
-    assert_eq!(turn.message_ids, ["m1"]);
-    assert_eq!(turn.delivery, TurnDelivery::Wake);
+    assert!(steps.iter().all(|step| !step.delivers()), "{steps:?}");
 }
 
 fn pending_message(id: &str, delivery: Delivery, text: &str) -> PendingMessage {
@@ -618,6 +628,8 @@ fn an_entry_fed_in_this_process_is_left_out_and_the_next_is_planned() {
         RunEvent::MessagesJoined(runs::MessagesJoined {
             turn: 1,
             message_ids: vec!["m2".to_string()],
+
+            requester: None,
         }),
     ]);
     world.child.push(sent("m1", Delivery::Wake, "one"));
@@ -704,6 +716,44 @@ fn a_clear_is_planned_before_the_message_sent_after_it() {
     );
 }
 
+/// A message sent to a child no runner hosts while a clear is owed is recorded with no run
+/// (`run == 0`: the session holds it behind the clear), and the daemon loop still delivers it, after
+/// the clear: the loop keys on what is pending, never on the run a message names.
+#[test]
+fn test_a_message_held_behind_a_clear_is_still_delivered_by_the_loop_after_it() {
+    let mut world = World::with_child().hosting(vec![enqueued()]);
+    world
+        .child
+        .push(SessionEvent::ClearRequested(ClearRequested {
+            clear_id: "c1".to_string(),
+        }));
+    let mut held = sent("m1", Delivery::Wake, "behind the clear");
+    if let SessionEvent::MessageSent(message) = &mut held {
+        message.run = 0;
+    }
+    world.child.push(held);
+    let steps = world.plan();
+    assert_eq!(
+        keys(&steps),
+        [
+            &format!("clear-child:{CHILD}:c1")[..],
+            deliver_key(1, "m1").as_str()
+        ]
+    );
+}
+
+/// A clear asked of a runner-hosted child is not the plan's to hand: its run feed carries it.
+#[test]
+fn test_a_clear_asked_of_a_runner_hosted_child_is_planned_no_step() {
+    let mut world = World::with_child().on_runner().hosting(vec![enqueued()]);
+    world
+        .child
+        .push(SessionEvent::ClearRequested(ClearRequested {
+            clear_id: "c1".to_string(),
+        }));
+    assert!(world.plan().is_empty(), "{:?}", world.plan());
+}
+
 /// A clear is planned before any queued turn is fed, so the engine's one ordered queue holds the
 /// clear ahead of the task.
 #[test]
@@ -779,6 +829,8 @@ fn a_closed_hosted_child_is_ended() {
             incarnation: 1,
             unfinished: Vec::new(),
             viewed_trees: Vec::new(),
+
+            unfinished_messages: Vec::new(),
         }),
     ]);
     ended.child.push(closed());
@@ -1191,6 +1243,8 @@ fn ended_child(cause: &str) -> World {
             incarnation: 1,
             unfinished: Vec::new(),
             viewed_trees: Vec::new(),
+
+            unfinished_messages: Vec::new(),
         }),
     ];
     world

@@ -1496,7 +1496,6 @@ impl<E: Edge + 'static> Daemon<E> {
         // is given none of them until the buffer is, so the child's one queue
         // keeps the order things were recorded in.
         let mut behind: BTreeSet<String> = BTreeSet::new();
-        self.unhold_the_refused();
         behind.extend(self.feed_owed().await);
         for (project_id, step) in self.plan() {
             // Draining, it starts no child and gives none a turn but the
@@ -2621,23 +2620,6 @@ impl<E: Edge + 'static> Daemon<E> {
             )
         })
         .await
-    }
-
-    /// What each hosted child's runner refused since last asked is no
-    /// longer held, and the turn it was held in is owed again: the daemon,
-    /// whose plan it is, sends it again.
-    fn unhold_the_refused(&mut self) {
-        let Some(runners) = &self.runners else {
-            return;
-        };
-        let streams = runners.hosts.streams();
-        for (run, hosted) in &mut self.hosted {
-            for id in streams.refused(run) {
-                if let Some(key) = hosted.held.remove(&id) {
-                    self.done.remove(&key);
-                }
-            }
-        }
     }
 
     /// The runner `launch` is for, spawned by `runners`.

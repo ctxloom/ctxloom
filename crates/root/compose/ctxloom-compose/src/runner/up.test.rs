@@ -59,6 +59,13 @@ fn fed() -> Written {
     })
 }
 
+fn held_lost() -> Written {
+    Written::Unhanded(runs::RecordFeedRefused {
+        turn: 9,
+        message_ids: vec!["m-1".to_string()],
+    })
+}
+
 fn cleared() -> Written {
     Written::Observed(Observation::Cleared(runs::RecordConversationCleared {
         native_session: "S2".to_string(),
@@ -86,6 +93,12 @@ fn daemon_book(written: &Written) -> CommandBook {
         Written::Fed(fed) => {
             runs_application::turn_fed_book(&who().run, fed.turn, &fed.message_ids)
         }
+        Written::Unhanded(lost) => runs_application::feed_refused_book(
+            &who().run,
+            lost.turn,
+            &lost.message_ids,
+            runs::HELD_LOST_ATTEMPT,
+        ),
     }
 }
 
@@ -136,7 +149,7 @@ fn a_clear_observed_is_recorded_on_the_run() {
 /// Every record a runner sends up is the fact and key the daemon's own recorder writes for it, so moving a child under a runner records nothing twice and nothing new.
 #[test]
 fn every_record_goes_up_as_the_daemons_recorder_writes_it() {
-    for written in [completed(), bound(), fed(), cleared()] {
+    for written in [completed(), bound(), fed(), held_lost(), cleared()] {
         let request = record_of(&written, &who());
         assert_eq!(
             sent(&request),

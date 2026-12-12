@@ -76,6 +76,8 @@ fn ended_on(runtime: &str) -> Session {
             incarnation: 1,
             cause: "runner-exit".to_string(),
             unfinished: Vec::new(),
+
+            unfinished_messages: Vec::new(),
         },
         "end:s:1",
     );

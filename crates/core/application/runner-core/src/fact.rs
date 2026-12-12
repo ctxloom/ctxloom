@@ -58,6 +58,13 @@ pub enum Fact {
         cause: Cause,
         message_ids: Vec<String>,
     },
+    /// Messages of `cause` the engine only held, still held when it exited
+    /// (a restart keeps its conversation, not its queue): never handed over, so
+    /// the run owes them again as a new delivery.
+    HeldLost {
+        cause: Cause,
+        message_ids: Vec<String>,
+    },
     TurnStarted {
         message_ids: Vec<String>,
     },

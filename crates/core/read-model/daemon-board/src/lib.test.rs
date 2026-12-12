@@ -112,6 +112,8 @@ fn run_events() -> Vec<Any> {
             resume: true,
             message_ids: vec!["m1".to_string()],
             delivery: TurnDelivery::Wake,
+
+            requester: None,
         })
         .to_any(),
         RunEvent::TurnCompletedRecorded(TurnCompletedRecorded {
@@ -128,6 +130,8 @@ fn run_events() -> Vec<Any> {
             resume: true,
             message_ids: vec!["m2".to_string()],
             delivery: TurnDelivery::Wake,
+
+            requester: None,
         })
         .to_any(),
         RunEvent::TurnInterrupted(runs::TurnInterrupted {
@@ -634,6 +638,8 @@ fn a_run_keeps_how_its_last_turn_failed_until_one_completes_and_its_ends_words()
             resume: true,
             message_ids: vec!["m3".to_string()],
             delivery: TurnDelivery::Wake,
+
+            requester: None,
         })
         .to_any(),
         RunEvent::TurnCompletedRecorded(TurnCompletedRecorded {
@@ -659,6 +665,8 @@ fn a_run_keeps_how_its_last_turn_failed_until_one_completes_and_its_ends_words()
             incarnation: 1,
             unfinished: Vec::new(),
             viewed_trees: Vec::new(),
+
+            unfinished_messages: Vec::new(),
         })
         .to_any(),
     ];
@@ -776,6 +784,8 @@ fn distilling(answer: Option<&str>, written: bool) -> Board {
                 resume: false,
                 message_ids: Vec::new(),
                 delivery: TurnDelivery::Wake,
+
+                requester: None,
             })
             .to_any(),
         );
@@ -884,6 +894,8 @@ fn the_live_runs_of_a_mode_are_those_enqueued_and_not_ended() {
                 incarnation: 1,
                 unfinished: Vec::new(),
                 viewed_trees: Vec::new(),
+
+                unfinished_messages: Vec::new(),
             })
             .to_any(),
         ],
@@ -914,6 +926,8 @@ fn lapse(cause: runs::EndCause, detail: &str) -> Vec<Any> {
             incarnation: 1,
             unfinished: Vec::new(),
             viewed_trees: Vec::new(),
+
+            unfinished_messages: Vec::new(),
         })
         .to_any(),
     ]
@@ -1410,6 +1424,8 @@ fn titling(answer: Option<&str>, written: bool) -> Vec<Any> {
                 resume: false,
                 message_ids: Vec::new(),
                 delivery: TurnDelivery::Wake,
+
+                requester: None,
             })
             .to_any(),
         );
@@ -1520,6 +1536,8 @@ fn attempt_run(attempt: u32, end: Option<runs::EndCause>, answered: bool) -> Vec
                 incarnation: 1,
                 unfinished: Vec::new(),
                 viewed_trees: Vec::new(),
+
+                unfinished_messages: Vec::new(),
             })
             .to_any(),
         );

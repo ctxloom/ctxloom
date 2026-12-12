@@ -263,8 +263,8 @@ async fn two_issues_in_flight_record_one_key() {
     assert_eq!(recorded, 1);
 }
 
-/// The fact types a granted runner may write are every runner fact plus the fed record and the
-/// engine's clear, so a new runner fact cannot be missed.
+/// The fact types a granted runner may write are every runner fact plus the fed and refused
+/// records, the clear's records and the engine's clear, so a new runner fact cannot be missed.
 #[test]
 fn the_runners_facts_are_every_runner_fact_its_fed_record_and_its_clear() {
     let mut expected: Vec<String> = crate::RunnerFact::samples()
@@ -272,6 +272,9 @@ fn the_runners_facts_are_every_runner_fact_its_fed_record_and_its_clear() {
         .map(crate::RunnerFact::type_url)
         .collect();
     expected.push(crate::message_url::<runs::RecordTurnFed>());
+    expected.push(crate::message_url::<runs::RecordFeedRefused>());
+    expected.push(crate::message_url::<runs::RecordClearFed>());
+    expected.push(crate::message_url::<sessions::RecordClearHanded>());
     expected.push(crate::message_url::<runs::RecordConversationCleared>());
     let mut urls = crate::runner_fact_urls();
     expected.sort();
@@ -279,14 +282,17 @@ fn the_runners_facts_are_every_runner_fact_its_fed_record_and_its_clear() {
     assert_eq!(urls, expected);
 }
 
-/// A terminal run with no grant (a primary's) may still record that it fed a turn, and nothing else; a driven run with none records nothing.
+/// A terminal run with no grant (a primary's) may still record that it fed a turn or that its engine refused one, and nothing else; a driven run with none records nothing.
 #[tokio::test]
 async fn a_terminal_run_with_no_grant_may_record_only_its_fed_turns() {
     let terminal = StoreRunRecords::new(bootstrapped_faced(Some(runs::Face::Terminal)).await);
     let record = terminal.record(&run_text()).await.expect("a record");
     assert_eq!(
         record.fact_urls,
-        vec![crate::message_url::<runs::RecordTurnFed>()]
+        vec![
+            crate::message_url::<runs::RecordTurnFed>(),
+            crate::message_url::<runs::RecordFeedRefused>()
+        ]
     );
     let driven = StoreRunRecords::new(bootstrapped_faced(Some(runs::Face::Driven)).await);
     let record = driven.record(&run_text()).await.expect("a record");

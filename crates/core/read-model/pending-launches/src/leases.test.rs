@@ -156,6 +156,8 @@ fn a_release_and_a_runs_end_close_it() {
             incarnation: 1,
             unfinished: Vec::new(),
             viewed_trees: Vec::new(),
+
+            unfinished_messages: Vec::new(),
         }),
     ];
     assert_eq!(open(ended), vec![]);

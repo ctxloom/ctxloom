@@ -297,3 +297,45 @@ fn an_ask_refusal_reads_back_as_its_rejection() {
     };
     assert_eq!(coded_diagnostic::Diagnostic::code(&rejection), code);
 }
+
+/// An ask's uid is its run and its request id, and reads back as both; text with no run
+/// before its first colon names none.
+#[test]
+fn an_ask_uid_reads_back_as_its_run_and_its_request_id() {
+    let run = "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b";
+    let uid = super::ask_uid(run, "toolu:1");
+    let (root, request) = super::parse_ask_uid(&uid).expect("a uid");
+    assert_eq!(root.to_string(), run);
+    assert_eq!(request, "toolu:1");
+    assert!(super::parse_ask_uid("not-a-uuid:x").is_none());
+    assert!(super::parse_ask_uid(&format!("{run}:")).is_none());
+}
+
+/// A fact book carries the fact payload and its external id, which is what makes a
+/// resend a duplicate.
+#[test]
+fn a_fact_book_carries_its_fact_and_its_external_id() {
+    use angzarr_embedded::v1::command_page;
+    let cover = angzarr_embedded::v1::Cover {
+        domain: "runs".to_string(),
+        root: None,
+        edition: None,
+    };
+    let fact = RecordRunAskWithdrawn {
+        request_id: "toolu_1".to_string(),
+        reason: "r".to_string(),
+    };
+    let book = super::fact_book(cover.clone(), &fact, "ask-withdrawn:r:toolu_1");
+    assert_eq!(book.cover, Some(cover));
+    match book.page.unwrap().body.unwrap() {
+        command_page::Body::Fact(f) => {
+            assert_eq!(f.origin.unwrap().external_id, "ask-withdrawn:r:toolu_1");
+            assert!(f
+                .payload
+                .unwrap()
+                .type_url
+                .ends_with("RecordRunAskWithdrawn"));
+        }
+        other => panic!("not a fact: {other:?}"),
+    }
+}

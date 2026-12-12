@@ -72,7 +72,7 @@ fn cancelled(
 }
 
 /// Registers this module's policies on `registry`.
-pub(crate) fn register(registry: &mut Registry) {
+pub fn register(registry: &mut Registry) {
     registry
         .policy(AskExpiry)
         .expect("the ask-expiry policy registers once");

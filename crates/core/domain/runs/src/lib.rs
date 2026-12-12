@@ -26,6 +26,7 @@ mod approval_types {
 mod aggregate;
 mod asks;
 mod lease;
+mod options;
 mod refusal;
 mod rejection;
 mod state;
@@ -39,10 +40,15 @@ pub type RunEvent = RunStateEvent;
 pub use aggregate::{pre_launch_refusal, RunAggregate};
 pub use approval_types::{ApprovalOption, ApprovalStatus, OptionKind};
 pub use asks::{
-    ask_expiry_alarm, ask_expiry_at, ask_key, AskStatus, RunAsk, ASK_EXPIRY_ALARM_PREFIX,
+    ask_expiry_alarm, ask_expiry_at, ask_key, ask_uid, fact_book, parse_ask_uid, AskStatus, RunAsk,
+    ASK_EXPIRY_ALARM_PREFIX,
 };
 pub use generated::*;
 pub use lease::{lease_expires, DeliverToRuns, Lease, DAEMON_HOLDERS, LEASE_EXPIRED, LOST_TURN};
+pub use options::{
+    bounded, claude_options, kind_word, Bounded, ALLOW_ALWAYS, ALLOW_ONCE, ALLOW_SESSION, DENY,
+    DENY_ALWAYS, EXCERPT_BYTES,
+};
 pub use refusal::NotOurs;
 #[cfg(any(test, feature = "test-support"))]
 pub use rejection::diagnostic_samples;

@@ -27,6 +27,8 @@ mod probes;
 mod project_dirs;
 mod project_move;
 mod project_secrets;
+#[cfg(test)]
+mod run_asks_support;
 mod run_record;
 mod runner_hosting;
 mod scheduling;

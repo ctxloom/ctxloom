@@ -545,7 +545,7 @@ fn a_run_may_send_the_coordinator_commands_of_the_table_and_no_other() {
         url::<runs::RequestStop>(),
         url::<trust::GrantTrust>(),
         url::<trust::RevokeTrust>(),
-        url::<approvals::AnswerApproval>(),
+        url::<runs::AnswerRunAsk>(),
     ];
     for type_url in &refused {
         assert!(

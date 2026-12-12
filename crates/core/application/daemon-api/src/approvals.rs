@@ -1,6 +1,6 @@
-//! The permission asks (step 8 U4, ruling 142): `CreateApproval` (D10: the
-//! claude ask, which `ctxloom mcp serve` sends and the daemon records with
-//! what only it knows), `GetApproval`, `ListApprovals` and `WaitApproval`
+//! The permission asks (step 8 U4, ruling 142), held by their run:
+//! `CreateApproval` (D10: the claude ask, which `ctxloom mcp serve` sends and
+//! the daemon records on the run with what only it knows), `GetApproval`, `ListApprovals` and `WaitApproval`
 //! (the approval tool's wait), each read from the daemon's warm pending
 //! approvals; and the client's half: the user's listing and answer
 //! (`AnswerApproval` through the coordinator's `HandleSync` on projector
@@ -21,13 +21,14 @@ use std::sync::Arc;
 
 use angzarr_embedded::v1::Cover;
 use angzarr_embedded::{Failure, Payload};
-use approvals::{
-    ask_key, ask_name, ask_root, bounded, claude_options, fact_book, name_root, ApprovalName,
-    ClaimApprovalName, RecordApprovalAsked, SessionRef, APPROVALS_DOMAIN, APPROVAL_NAMES_DOMAIN,
-};
+use approvals::{ask_name, name_root, ApprovalName, ClaimApprovalName, APPROVAL_NAMES_DOMAIN};
 use daemon_proto::v1;
 use pending_approvals::PendingApprovals;
 use run_ports::Edge;
+use runs::{
+    ask_key, ask_uid, bounded, claude_options, fact_book, RecordRunAsked, Requester as SessionRef,
+    RUN_DOMAIN,
+};
 
 use crate::server::Api;
 use daemon_api_contract::{ApiError, ApiRefusal};
@@ -66,23 +67,16 @@ fn book_of(
     }
 }
 
-/// The approvals domain's refusal `refusal`, made here before any command
-/// is sent, under the status its message declares.
-fn refused<T>(refusal: &T) -> ApiError
-where
-    T: approvals::Refusal + angzarr_embedded::markup::DomainMessage,
-{
+/// The refusal of an answer to an ask the daemon holds none of, made here
+/// before any command is sent, under the status its message declares.
+pub(crate) fn unknown(ask: &str) -> ApiError {
     ApiRefusal::typed(
-        &angzarr_embedded::markup::TypedRefusal::of(refusal),
-        <T as approvals::Refusal>::REFUSAL_STATUS,
+        &angzarr_embedded::markup::TypedRefusal::of(&runs::AskUnknown {
+            request_id: ask.to_string(),
+        }),
+        <runs::AskUnknown as runs::Refusal>::REFUSAL_STATUS,
     )
     .into()
-}
-
-fn unknown(ask: &str) -> ApiError {
-    refused(&approvals::ApprovalUnknown {
-        ask_id: ask.to_string(),
-    })
 }
 
 /// What an ask is recorded with: the session's run, its engine and how long
@@ -158,19 +152,18 @@ impl<E: Edge + 'static> Api<E> {
         let project = project.ok_or_else(|| ApiError::Failed {
             detail: format!("the project {} has no harp", root.project_id),
         })?;
-        let stream = ask_root(&request.session, &asker.run, &request.engine_request_id)
-            .map_err(ApiError::stream_id_invalid)?;
+        let uid = ask_uid(&asker.run, &request.engine_request_id);
         let ask = self
-            .claim(&approving, &project, &root.project_id, stream)
+            .claim(&approving, &project, &root.project_id, &uid)
             .await?;
         let input = bounded(&request.tool_name, &request.input_json);
-        let fact = RecordApprovalAsked {
+        let fact = RecordRunAsked {
+            request_id: request.engine_request_id.clone(),
             ask_id: ask.ask.clone(),
             child: SessionRef {
                 project_id: record.project_id.clone(),
                 session: record.id.clone(),
             },
-            run: asker.run.clone(),
             engine: asker.engine.clone(),
             root: SessionRef {
                 project_id: root.project_id.clone(),
@@ -181,15 +174,14 @@ impl<E: Edge + 'static> Api<E> {
             input_bytes: input.bytes,
             input_sha256: input.sha256,
             timeout_seconds: u32::try_from(asker.approval_timeout.as_secs()).unwrap_or(u32::MAX),
-            engine_request_id: request.engine_request_id.clone(),
             options: claude_options(&request.tool_name, &request.input_json),
             name: ask.to_string(),
             child_name,
             root_name,
         };
         let cover = Cover {
-            domain: APPROVALS_DOMAIN.to_string(),
-            root: Some(angzarr_embedded::v1::Uuid::from_bytes(*stream.as_bytes())),
+            domain: RUN_DOMAIN.to_string(),
+            root: Some(runs::run_root(&record.id, record.incarnation)),
             edition: None,
         };
         let key = ask_key(&asker.run, &request.engine_request_id);
@@ -203,7 +195,7 @@ impl<E: Edge + 'static> Api<E> {
             Err(Failure::Rejected(rejected)) => return Err(ApiRefusal::rejected(&rejected).into()),
             Err(other) => return Err(ApiError::failed(other)),
         }
-        self.recorded(&cover).await
+        self.recorded(&cover, &uid).await
     }
 
     /// What an ask of `record`'s current run is recorded with, from what the streams record: the
@@ -253,10 +245,10 @@ impl<E: Edge + 'static> Api<E> {
         }))
     }
 
-    /// The ask the stream `cover` names, as its own pages say it now (the
-    /// pending approvals' fold of them: one renderer), whatever the warm
-    /// index has caught up with yet.
-    async fn recorded(&self, cover: &Cover) -> Result<v1::Approval, ApiError> {
+    /// The ask `uid` of the run stream `cover` names, as its own pages say
+    /// it now (the pending approvals' fold of them: one renderer), whatever
+    /// the warm index has caught up with yet.
+    async fn recorded(&self, cover: &Cover, uid: &str) -> Result<v1::Approval, ApiError> {
         let pages = self
             .parts
             .edge
@@ -266,18 +258,11 @@ impl<E: Edge + 'static> Api<E> {
         let book = book_of(cover, pages);
         let mut folded = pending_approvals::ApprovalIndex::new();
         folded.project(&book).map_err(ApiError::failed)?;
-        let uid = cover
-            .root
-            .as_ref()
-            .and_then(|root| uuid::Uuid::from_slice(&root.value).ok())
-            .unwrap_or_default()
-            .hyphenated()
-            .to_string();
         folded
             .by_uid(&uid)
             .map(|row| row.resource())
             .ok_or_else(|| ApiError::Failed {
-                detail: format!("the ask stream {uid} holds no ask"),
+                detail: format!("the run holds no ask {uid} (it may have ended)"),
             })
     }
 
@@ -289,9 +274,9 @@ impl<E: Edge + 'static> Api<E> {
         approving: &Approving,
         project: &str,
         project_id: &str,
-        stream: uuid::Uuid,
+        uid: &str,
     ) -> Result<ApprovalName, ApiError> {
-        let approval = stream.hyphenated().to_string();
+        let approval = uid.to_string();
         for words in approving.names.fresh() {
             let name = ApprovalName {
                 project: project.to_string(),

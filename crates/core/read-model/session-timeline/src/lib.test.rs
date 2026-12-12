@@ -4,9 +4,9 @@
 use angzarr_embedded::angzarr_proto::v1::EventMeta;
 use angzarr_embedded::v1::{event_page, Cover, EventBook, EventPage, Uuid};
 use angzarr_embedded::{Payload, Timestamp};
-use approvals::{
-    claude_options, ApprovalAnswered, ApprovalAsked, ApprovalEvent, ApprovalExpired,
-    ApprovalWithdrawn, OptionKind, SessionRef, APPROVALS_DOMAIN,
+use runs::{
+    claude_options, OptionKind, Requester as SessionRef, RunAskAnswered, RunAskExpired,
+    RunAskWithdrawn, RunAsked, RunEvent, RUN_DOMAIN as APPROVALS_DOMAIN,
 };
 use sessions::{
     IncarnationEnded, IncarnationOwed, Origin, PromptSubmitted, SessionClosed, SessionEvent,
@@ -126,14 +126,14 @@ fn ask_of(entry: &Entry) -> &daemon_proto::v1::LogAsk {
     }
 }
 
-fn ask(child: u8) -> ApprovalEvent {
-    ApprovalEvent::ApprovalAsked(ApprovalAsked {
+fn ask(child: u8) -> RunEvent {
+    RunEvent::RunAsked(RunAsked {
+        request_id: "toolu-a".to_string(),
         ask_id: "ask-a".to_string(),
         child: SessionRef {
             project_id: "p".to_string(),
             session: session_id(child),
         },
-        run: "r-1".to_string(),
         engine: "claude-code".to_string(),
         root: SessionRef {
             project_id: "p".to_string(),
@@ -144,7 +144,6 @@ fn ask(child: u8) -> ApprovalEvent {
         input_bytes: 13,
         input_sha256: "abc".to_string(),
         timeout_seconds: 300,
-        engine_request_id: "toolu-a".to_string(),
         options: claude_options("Bash", "{}"),
         name: "projects/amber/approvals/ask-a".to_string(),
         child_name: "projects/amber/sessions/brisk".to_string(),
@@ -237,7 +236,8 @@ fn an_ask_and_its_settling_are_entries_of_the_asking_session() {
             1,
             vec![(
                 130,
-                ApprovalEvent::ApprovalAnswered(ApprovalAnswered {
+                RunEvent::RunAskAnswered(RunAskAnswered {
+                    request_id: "toolu-a".to_string(),
                     option: "allow-once".to_string(),
                     kind: OptionKind::AllowOnce,
                     message: String::new(),
@@ -262,11 +262,14 @@ fn an_ask_and_its_settling_are_entries_of_the_asking_session() {
 fn an_ask_that_expires_or_is_withdrawn_says_how() {
     for (settle, word) in [
         (
-            ApprovalEvent::ApprovalExpired(ApprovalExpired {}),
+            RunEvent::RunAskExpired(RunAskExpired {
+                request_id: "toolu-a".to_string(),
+            }),
             "expired",
         ),
         (
-            ApprovalEvent::ApprovalWithdrawn(ApprovalWithdrawn {
+            RunEvent::RunAskWithdrawn(RunAskWithdrawn {
+                request_id: "toolu-a".to_string(),
                 reason: "remote-cancel".to_string(),
             }),
             "withdrawn",
@@ -508,7 +511,9 @@ fn test_last_activity_at_follows_an_ask_asked_and_settled() {
             1,
             vec![(
                 130,
-                ApprovalEvent::ApprovalExpired(approvals::ApprovalExpired::default()),
+                RunEvent::RunAskExpired(RunAskExpired {
+                    request_id: "toolu-a".to_string(),
+                }),
             )],
         ))
         .unwrap();

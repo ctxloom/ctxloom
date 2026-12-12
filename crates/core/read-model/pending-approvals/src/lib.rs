@@ -1,10 +1,13 @@
 //! The pending approvals (step 8 U4): a read model a projector folds from
-//! the approvals streams, one row per ask: what it asks to run, the options
-//! it offers, where it stands (`waiting`, `answered`, `expired`,
-//! `withdrawn`) and when it was asked. `session asks` lists the asks
-//! of a project (under the ROOT's project, Q-A), the approval tool's wait
-//! reads an ask until it is settled, and a `HandleSync` naming
-//! `pending-approvals` is answered the stream's ask as a `ctxloom.v1.Approval`.
+//! the run streams, one row per ask the run holds: what it asks to run, the
+//! options it offers, where it stands (`waiting`, `answered`, `expired`,
+//! `withdrawn`) and when it was asked. An ask is identified by its run and
+//! the engine's request id (`runs::ask_uid`), and found by its name
+//! (`projects/{project}/approvals/{ask}`, Q7), which maps to both.
+//! `session asks` lists the asks of a project (under the ROOT's project,
+//! Q-A), the approval tool's wait reads an ask until it is settled, and a
+//! `HandleSync` naming `pending-approvals` is answered the ask its stream
+//! last changed, as a `ctxloom.v1.Approval`.
 //!
 //! It is HELD in memory, like `pending-messages`: registered in the
 //! daemon's kernel ([`PendingApprovals`] on the projector port, S32) and
@@ -19,8 +22,8 @@ use angzarr_embedded::angzarr_router::error::CodedError;
 use angzarr_embedded::angzarr_router::hpb::{ProjectRequest, ProjectResponse};
 use angzarr_embedded::v1::{event_page, Cover, EventBook};
 use angzarr_embedded::{Any, CatchUp, Payload, PayloadError, ProjectorHandler, Timestamp};
-use approvals::{kind_word, ApprovalEvent, ApprovalOption, SessionRef, APPROVALS_DOMAIN};
 use held_projection::{Fill, Held, Lock, Model};
+use runs::{ask_uid, kind_word, ApprovalOption, Requester as SessionRef, RunEvent, RUN_DOMAIN};
 
 /// The projector's name, as a `HandleSync` names it.
 pub const PENDING_APPROVALS: &str = "pending-approvals";
@@ -50,7 +53,7 @@ impl State {
 /// An ask, as its stream says it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ApprovalRow {
-    /// Its stream's root, as a UUID's text.
+    /// Its run's root and its request id (`runs::ask_uid`).
     pub uid: String,
     /// `projects/{project}/approvals/{ask}`.
     pub name: String,
@@ -119,8 +122,11 @@ impl ApprovalRow {
 /// The pending approvals.
 #[derive(Default)]
 pub struct ApprovalIndex {
-    /// Each ask stream's row, by its root.
-    rows: BTreeMap<Vec<u8>, ApprovalRow>,
+    /// Each ask's row, by its run's root and its request id.
+    rows: BTreeMap<(Vec<u8>, String), ApprovalRow>,
+    /// The request id of the ask each run's stream last changed: what a
+    /// `HandleSync` on the stream is answered.
+    last: BTreeMap<Vec<u8>, String>,
 }
 
 fn root_of(cover: Option<&Cover>) -> Vec<u8> {
@@ -152,39 +158,50 @@ impl ApprovalIndex {
     }
 
     /// Fold `book`, one stream's events after the last projected of it. A
-    /// tombstone (a purge's `StreamClosed`) closes the stream: it leaves the
-    /// index. Another domain's book is none of its.
+    /// tombstone (a purge's `StreamClosed`) closes the stream: its asks leave
+    /// the index. Another domain's book is none of its.
     pub fn project(&mut self, book: &EventBook) -> Result<(), PayloadError> {
-        if book.cover.as_ref().map(|c| c.domain.as_str()) != Some(APPROVALS_DOMAIN) {
+        if book.cover.as_ref().map(|c| c.domain.as_str()) != Some(RUN_DOMAIN) {
             return Ok(());
         }
         let root = root_of(book.cover.as_ref());
         for page in &book.pages {
             if tombstone::is(page) {
-                self.rows.remove(&root);
+                self.rows.retain(|(run, _), _| *run != root);
+                self.last.remove(&root);
                 continue;
             }
             let Some(event_page::Body::Event(event)) = &page.body else {
                 continue;
             };
             let recorded = page.meta.as_ref().and_then(|meta| meta.recorded_at);
-            match ApprovalEvent::from_any(event)? {
-                ApprovalEvent::ApprovalAsked(asked) => {
+            let settle = |index: &mut ApprovalIndex,
+                          request_id: String,
+                          apply: &dyn Fn(&mut ApprovalRow)| {
+                if let Some(row) = index.rows.get_mut(&(root.clone(), request_id.clone())) {
+                    apply(row);
+                    index.last.insert(root.clone(), request_id);
+                }
+            };
+            match RunEvent::from_any(event)? {
+                RunEvent::RunAsked(asked) => {
+                    let uid = ask_uid(&uid_of(&root), &asked.request_id);
+                    self.last.insert(root.clone(), asked.request_id.clone());
                     self.rows.insert(
-                        root.clone(),
+                        (root.clone(), asked.request_id.clone()),
                         ApprovalRow {
-                            uid: uid_of(&root),
+                            uid,
                             name: asked.name,
                             ask_id: asked.ask_id,
                             child: Some(asked.child),
                             child_name: asked.child_name,
                             root: Some(asked.root),
                             root_name: asked.root_name,
-                            run: asked.run,
+                            run: uid_of(&root),
                             engine: asked.engine,
                             tool_name: asked.tool_name,
                             input_excerpt: asked.input_excerpt,
-                            engine_request_id: asked.engine_request_id,
+                            engine_request_id: asked.request_id,
                             options: asked.options,
                             timeout_seconds: asked.timeout_seconds,
                             ask_time: recorded,
@@ -192,30 +209,29 @@ impl ApprovalIndex {
                         },
                     );
                 }
-                ApprovalEvent::ApprovalAnswered(answered) => {
-                    if let Some(row) = self.rows.get_mut(&root) {
+                RunEvent::RunAskAnswered(answered) => {
+                    settle(self, answered.request_id, &|row| {
                         row.state = State::Answered;
-                        row.option = answered.option;
+                        row.option = answered.option.clone();
                         row.option_kind = kind_word(answered.kind).to_string();
-                        row.message = answered.message;
-                    }
+                        row.message = answered.message.clone();
+                    });
                 }
-                ApprovalEvent::ApprovalExpired(_) => {
-                    if let Some(row) = self.rows.get_mut(&root) {
-                        row.state = State::Expired;
-                    }
+                RunEvent::RunAskExpired(expired) => {
+                    settle(self, expired.request_id, &|row| row.state = State::Expired);
                 }
-                ApprovalEvent::ApprovalWithdrawn(_) => {
-                    if let Some(row) = self.rows.get_mut(&root) {
+                RunEvent::RunAskWithdrawn(withdrawn) => {
+                    settle(self, withdrawn.request_id, &|row| {
                         row.state = State::Withdrawn;
-                    }
+                    });
                 }
+                _ => {}
             }
         }
         Ok(())
     }
 
-    /// The ask whose stream's root is `uid`.
+    /// The ask `uid` names (`runs::ask_uid`).
     pub fn by_uid(&self, uid: &str) -> Option<ApprovalRow> {
         self.rows.values().find(|row| row.uid == uid).cloned()
     }
@@ -261,9 +277,11 @@ impl Model for ApprovalIndex {
         ApprovalIndex::project(self, book)
     }
 
-    /// The stream's ask, as the resource message.
+    /// The ask the run's stream last changed, as the resource message.
     fn view(&self, cover: &Cover) -> Option<Any> {
-        let row = self.rows.get(&root_of(Some(cover)))?;
+        let root = root_of(Some(cover));
+        let request_id = self.last.get(&root)?;
+        let row = self.rows.get(&(root, request_id.clone()))?;
         Any::from_msg(&row.resource()).ok()
     }
 }
@@ -330,11 +348,11 @@ impl ProjectorHandler for PendingApprovals {
 
 /// `model` caught up from a store: its catch-up, sharing its fold (S32).
 pub fn caught_up(model: PendingApprovals) -> CatchUp<PendingApprovals> {
-    CatchUp::new(&SOURCES, model).expect("the pending approvals read the approvals domain")
+    CatchUp::new(&SOURCES, model).expect("the pending approvals read the runs domain")
 }
 
 /// The domains the index folds.
-pub const SOURCES: [&str; 1] = [APPROVALS_DOMAIN];
+pub const SOURCES: [&str; 1] = [RUN_DOMAIN];
 
 #[cfg(test)]
 #[path = "lib.test.rs"]

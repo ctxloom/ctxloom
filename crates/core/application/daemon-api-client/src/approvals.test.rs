@@ -181,7 +181,7 @@ fn waiting(ask: &str, child: &str) -> v1::Approval {
         child: child.to_string(),
         engine: "claude-code".to_string(),
         state: "waiting".to_string(),
-        uid: "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b".to_string(),
+        uid: "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b:toolu_1".to_string(),
         options: ["allow-once", "deny"]
             .iter()
             .map(|id| v1::ApprovalOption {
@@ -200,10 +200,10 @@ fn api_refusal(error: CallError) -> ApiRejection {
     }
 }
 
-fn approvals_refusal(error: CallError) -> ApprovalsRejection {
+fn run_refusal(error: CallError) -> RunRejection {
     match error {
-        CallError::Refused(Rejection::Approvals(refused)) => refused,
-        other => panic!("not an approvals refusal: {other:?}"),
+        CallError::Refused(Rejection::Runs(refused)) => refused,
+        other => panic!("not a run's refusal: {other:?}"),
     }
 }
 
@@ -340,16 +340,15 @@ async fn an_answer_to_another_projects_ask_names_it_in_full() {
     );
 }
 
-/// The daemon's refusals of an answer are the approvals domain's, typed with
+/// The daemon's refusals of an answer are the runs domain's, typed with
 /// what they say, read back as they came.
 #[tokio::test]
-async fn a_refused_answer_is_the_approvals_domains_typed_refusal_read_back() {
+async fn a_refused_answer_is_the_runs_domains_typed_refusal_read_back() {
     let (caller, seen) = user();
     seen.lock().unwrap().refuse = Some(
-        prost_types::Any::from_msg(&approvals_proto::v1::ApprovalIsSettled {
-            ask_id: "ask-a-b".to_string(),
+        prost_types::Any::from_msg(&runs_proto::v1::AskIsSettled {
+            request_id: "toolu_1".to_string(),
             how: "answered (allow-once)".to_string(),
-            option: String::new(),
         })
         .unwrap(),
     );
@@ -358,9 +357,9 @@ async fn a_refused_answer_is_the_approvals_domains_typed_refusal_read_back() {
         .await
         .unwrap_err();
     assert_eq!(
-        approvals_refusal(refused),
-        ApprovalsRejection::ApprovalSettled {
-            ask_id: "ask-a-b".to_string(),
+        run_refusal(refused),
+        RunRejection::AskSettled {
+            request_id: "toolu_1".to_string(),
             how: "answered (allow-once)".to_string()
         }
     );
@@ -445,9 +444,9 @@ async fn a_sessions_ask_wait_and_withdrawal_reach_the_daemon_as_its_own() {
         Some(angzarr_embedded::v1::command_page::Body::Fact(fact)) => {
             assert_eq!(
                 fact.origin.as_ref().unwrap().external_id,
-                "approval-withdrawn:ask-a-b"
+                "ask-withdrawn:0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b:toolu_1"
             );
-            let withdrawn = approvals_proto::v1::RecordApprovalWithdrawn::decode(
+            let withdrawn = runs_proto::v1::RecordRunAskWithdrawn::decode(
                 fact.payload.as_ref().unwrap().value.as_slice(),
             )
             .unwrap();
@@ -466,20 +465,16 @@ async fn the_user_has_no_session_to_ask_as() {
     assert!(seen.lock().unwrap().asked.is_empty());
 }
 
-/// A settled ask's refusal is read back as the ask and how it was settled;
-/// any other error is none.
+/// A settled ask's refusal is read back as how it was settled; any other error is none.
 #[test]
-fn a_settled_refusal_is_read_back_as_its_ask_and_how() {
-    let refused = CallError::Refused(Rejection::Approvals(ApprovalsRejection::ApprovalSettled {
-        ask_id: "ask-a-b".to_string(),
+fn a_settled_refusal_is_read_back_as_how_it_was_settled() {
+    let refused = CallError::Refused(Rejection::Runs(RunRejection::AskSettled {
+        request_id: "toolu_1".to_string(),
         how: "expired".to_string(),
     }));
-    assert_eq!(
-        settled_of(&refused),
-        Some(("ask-a-b".to_string(), "expired".to_string()))
-    );
-    let other = CallError::Refused(Rejection::Approvals(ApprovalsRejection::ApprovalUnknown {
-        ask_id: "ask-a-b".to_string(),
+    assert_eq!(settled_of(&refused), Some("expired".to_string()));
+    let other = CallError::Refused(Rejection::Runs(RunRejection::AskUnknown {
+        request_id: "toolu_1".to_string(),
     }));
     assert_eq!(settled_of(&other), None);
 }

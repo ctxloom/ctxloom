@@ -10,7 +10,8 @@
 //! and the ask's recording ([`ask_expiry_alarm`], [`ask_expiry_at`]), which
 //! the arming policy (`ctxloom-policies`) computes the same way.
 
-use angzarr_embedded::markup::{pack_message, Bug, FactEmit, Failed, Refuses};
+use angzarr_embedded::markup::{pack_message, Bug, DomainMessage, FactEmit, Failed, Refuses};
+use angzarr_embedded::v1::{command_page, CommandBook, CommandPage, Cover, Fact, FactOrigin};
 use angzarr_embedded::{Any, Timestamp};
 use scheduler::RecordAlarmReached;
 
@@ -74,6 +75,39 @@ pub struct RunAsk {
 /// (its root as text): a redelivery is a DUPLICATE.
 pub fn ask_key(run: &str, request_id: &str) -> String {
     format!("ask:{run}:{request_id}")
+}
+
+/// The book that records `fact` on the stream `cover` names, keyed
+/// `external_id`: a redelivery is a DUPLICATE.
+pub fn fact_book<M: DomainMessage>(cover: Cover, fact: &M, external_id: &str) -> CommandBook {
+    CommandBook {
+        cover: Some(cover),
+        page: Some(CommandPage {
+            body: Some(command_page::Body::Fact(Fact {
+                payload: Some(Any::from_msg(&fact.to_wire()).expect("a fact encodes")),
+                origin: Some(FactOrigin {
+                    external_id: external_id.to_string(),
+                    description: String::new(),
+                }),
+            })),
+            ..CommandPage::default()
+        }),
+    }
+}
+
+/// The identity of an ask across runs: its run's root (a UUID's text) and the
+/// engine's request id, `<run>:<request id>`. A request id may hold any
+/// character but is read after the first colon, which a UUID never holds.
+pub fn ask_uid(run: &str, request_id: &str) -> String {
+    format!("{run}:{request_id}")
+}
+
+/// The run and the request id an [`ask_uid`] names; none for text that is
+/// neither a UUID nor a request id after it.
+pub fn parse_ask_uid(uid: &str) -> Option<(uuid::Uuid, &str)> {
+    let (run, request_id) = uid.split_once(':')?;
+    let run = uuid::Uuid::parse_str(run).ok()?;
+    (!request_id.is_empty()).then_some((run, request_id))
 }
 
 /// The expiry alarm of the ask `request_id` of the run whose stream's root is

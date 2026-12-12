@@ -820,6 +820,26 @@ fn facts() -> Vec<(CommandBook, &'static str)> {
         (fact_book(summary(1, 0), "summary"), "summary"),
         (fact_book(final_claim(1), "final"), "final"),
         (fact_book(fed(1, &["m-1"]), "fed"), "fed"),
+        (
+            fact_book(
+                crate::RecordRunAsked {
+                    request_id: "toolu_1".to_string(),
+                    ..Default::default()
+                },
+                "ask",
+            ),
+            "ask",
+        ),
+        (
+            fact_book(
+                crate::RecordRunAskWithdrawn {
+                    request_id: "toolu_1".to_string(),
+                    reason: String::new(),
+                },
+                "ask-withdrawn",
+            ),
+            "ask-withdrawn",
+        ),
     ]
 }
 
@@ -829,7 +849,7 @@ fn facts() -> Vec<(CommandBook, &'static str)> {
 fn every_fact_applies_in_every_state() {
     // The domain's facts are not an enum the compiler can match on; the count
     // is the guard: a new fact in runs.proto fails here until it is added above.
-    assert_eq!(facts().len(), 10, "one case per fact of the runs proto");
+    assert_eq!(facts().len(), 12, "one case per fact of the runs proto");
     let states: [State; 5] = [
         ("never enqueued", Run::new),
         ("enqueued", Run::enqueued),

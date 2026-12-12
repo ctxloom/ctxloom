@@ -11,13 +11,18 @@ fn test_register_adds_the_message_to_turn_policy() {
         .any(|name| name == "ctxloom-policies::message_to_turn"));
 }
 
-/// `register` puts the ask-expiry policy on the registry.
+/// The ask-expiry policy is the daemon's alone: `register` leaves it out and `register_ask_expiry` adds it.
 #[test]
-fn test_register_adds_the_ask_expiry_policy() {
+fn test_the_ask_expiry_policy_is_registered_apart_from_the_rest() {
     let mut registry = Registry::new();
     super::register(&mut registry);
-    assert!(registry
-        .catalog()
-        .policy_names()
-        .any(|name| name == "ctxloom-policies::approval_expiry"));
+    let named = |registry: &Registry| {
+        registry
+            .catalog()
+            .policy_names()
+            .any(|name| name == "ctxloom-policies::approval_expiry")
+    };
+    assert!(!named(&registry));
+    super::register_ask_expiry(&mut registry);
+    assert!(named(&registry));
 }

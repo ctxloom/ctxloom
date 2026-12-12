@@ -44,6 +44,15 @@ async fn launched_faced(face: Option<runs::Face>) -> Arc<KernelEdge> {
 
 /// [`launched_faced`], its run enqueued with `grant`.
 async fn launched_with(face: Option<runs::Face>, grant: Option<runs::Grant>) -> Arc<KernelEdge> {
+    launched_for(face, grant, None).await
+}
+
+/// [`launched_with`], the run enqueued for `distill`.
+async fn launched_for(
+    face: Option<runs::Face>,
+    grant: Option<runs::Grant>,
+    distill: Option<runs::DistillPurpose>,
+) -> Arc<KernelEdge> {
     let edge = Arc::new(KernelEdge::new());
     let session_cover = Cover {
         domain: sessions::SESSION_DOMAIN.to_string(),
@@ -94,6 +103,7 @@ async fn launched_with(face: Option<runs::Face>, grant: Option<runs::Grant>) -> 
                     name: "ctxloom".to_string(),
                     directory: "/opt/ctx".to_string(),
                 },
+                distill,
                 ..Default::default()
             }),
             session_runtime: String::new(),
@@ -364,4 +374,89 @@ async fn an_answered_grant_ask_widens_the_record_and_a_denied_one_does_not() {
     let trees = record.footprint.expect("extended").trees;
     assert_eq!(trees.len(), 1, "only the allowed ask extends");
     assert_eq!(trees[0].origin, "ask:g1");
+}
+
+fn bootstrapped_grant(grant: runs::Grant) -> impl std::future::Future<Output = Arc<KernelEdge>> {
+    bootstrapped_for(Some(grant), None)
+}
+
+async fn bootstrapped_for(
+    grant: Option<runs::Grant>,
+    distill: Option<runs::DistillPurpose>,
+) -> Arc<KernelEdge> {
+    let edge = launched_for(None, grant, distill).await;
+    edge.handle(credential_book(
+        &runs::run_root(SESSION, 1),
+        runs::CredentialKind::Bootstrap,
+        digest(7).as_bytes(),
+    ))
+    .await
+    .unwrap();
+    edge
+}
+
+fn footprinted(footprint: runs::Footprint) -> runs::Grant {
+    runs::Grant {
+        mcp_servers: Vec::new(),
+        permissions: String::new(),
+        footprint: Some(footprint),
+    }
+}
+
+/// A run enqueued with a footprint that writes a tree may record the library facts of its steps, on top of what its session's grant gives; one whose footprint only reads, and one with none, may not.
+#[tokio::test]
+async fn a_run_with_a_write_grant_may_record_library_facts_and_others_may_not() {
+    use crate::library_fact_urls;
+    let writes = StoreRunRecords::new(bootstrapped_grant(footprinted(footprint())).await);
+    let urls = writes.record(&run_text()).await.unwrap().fact_urls;
+    // The run's session holds no grant, so these are its facts beyond none.
+    assert_eq!(urls, library_fact_urls());
+    let mut reads = footprint();
+    reads.trees[0].access = runs::GrantAccess::Read;
+    let reading = StoreRunRecords::new(bootstrapped_grant(footprinted(reads)).await);
+    assert!(reading
+        .record(&run_text())
+        .await
+        .unwrap()
+        .fact_urls
+        .is_empty());
+    let none = StoreRunRecords::new(bootstrapped().await);
+    assert!(none
+        .record(&run_text())
+        .await
+        .unwrap()
+        .fact_urls
+        .iter()
+        .all(|url| !library_fact_urls().contains(url)));
+}
+
+/// A distill run may record what its write came to, whatever else its grant says; no other run may.
+#[tokio::test]
+async fn a_distill_run_may_record_its_distill_written_and_no_other_run_may() {
+    let written = crate::message_url::<runs::RecordDistillWritten>();
+    let purpose = runs::DistillPurpose {
+        reference: "frag".to_string(),
+        kind: "fragment".to_string(),
+        digest: "d".to_string(),
+        etag: "e".to_string(),
+        cwd: "/work".to_string(),
+        tree: "users/me/library".to_string(),
+        path: "content/a.md".to_string(),
+        base_oid: "b".to_string(),
+        source_chars: 0,
+    };
+    let distilling = StoreRunRecords::new(bootstrapped_for(None, Some(purpose)).await);
+    assert!(distilling
+        .record(&run_text())
+        .await
+        .unwrap()
+        .fact_urls
+        .contains(&written));
+    let plain = StoreRunRecords::new(bootstrapped_grant(footprinted(footprint())).await);
+    assert!(!plain
+        .record(&run_text())
+        .await
+        .unwrap()
+        .fact_urls
+        .contains(&written));
 }

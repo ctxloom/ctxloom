@@ -13,7 +13,7 @@ use run_ports::{Edge, TokenDigest};
 use runs::RunEvent;
 use sessions::SessionEvent;
 
-use crate::facts::{credential_book, runner_fact_urls};
+use crate::facts::{credential_book, library_fact_urls, runner_fact_urls};
 use crate::identity::Identity;
 use crate::run_gate::{Issued, RunFacts, RunRecord, RunRecords};
 
@@ -51,6 +51,8 @@ impl<E: Edge> StoreRunRecords<E> {
         let session_root = uuid_of(&run.session)?;
         let session = folded_session(&self.pages(sessions::SESSION_DOMAIN, &session_root).await);
         let grant = session.grant.clone();
+        // What the enqueue recorded, and every answered grant ask added.
+        let footprint = run.grant.as_ref().and_then(|grant| grant.footprint.clone());
         Some(RunRecord {
             facts: RunFacts {
                 identity: Identity {
@@ -67,19 +69,15 @@ impl<E: Edge> StoreRunRecords<E> {
             // beyond what every run may send, and the fed record of a
             // terminal run.
             delegation_limit: grant.as_ref().map_or(0, |grant| grant.delegation_limit),
-            fact_urls: match (grant, run.face) {
-                (Some(_), _) => runner_fact_urls(),
-                // A terminal primary has no grant, yet its client records the
-                // turns it fed: that fact alone.
-                (None, Some(runs::Face::Terminal)) => {
-                    vec![crate::gate::url::<runs::RecordTurnFed>()]
-                }
-                (None, _) => Vec::new(),
-            },
+            fact_urls: fact_urls_of(
+                grant.is_some(),
+                run.face,
+                footprint.as_ref(),
+                run.distill.is_some(),
+            ),
             bootstrap,
             attach,
-            // What the enqueue recorded, and every answered grant ask added.
-            footprint: run.grant.as_ref().and_then(|grant| grant.footprint.clone()),
+            footprint,
         })
     }
 
@@ -167,6 +165,36 @@ fn folded_session(pages: &[EventPage]) -> sessions::SessionState {
         sessions::apply(&mut state, &event, recorded);
     }
     state
+}
+
+/// The facts the run's runner may record: what the session's grant gives it
+/// (every runner fact), or a terminal primary's fed turns alone; the library
+/// facts of its steps when its footprint writes a tree; and its distill's
+/// outcome when it is a distill's.
+fn fact_urls_of(
+    granted: bool,
+    face: Option<runs::Face>,
+    footprint: Option<&runs::Footprint>,
+    distilling: bool,
+) -> Vec<String> {
+    let mut urls = match (granted, face) {
+        (true, _) => runner_fact_urls(),
+        // A terminal primary has no grant, yet its client records the
+        // turns it fed: that fact alone.
+        (false, Some(runs::Face::Terminal)) => vec![crate::gate::url::<runs::RecordTurnFed>()],
+        (false, _) => Vec::new(),
+    };
+    let writes = footprint
+        .iter()
+        .flat_map(|footprint| &footprint.trees)
+        .any(|grant| grant.access == runs::GrantAccess::Write);
+    if writes {
+        urls.extend(library_fact_urls());
+    }
+    if distilling {
+        urls.push(crate::gate::url::<runs::RecordDistillWritten>());
+    }
+    urls
 }
 
 #[cfg(test)]

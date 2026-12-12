@@ -594,6 +594,11 @@ impl Fixture {
 
     /// `harp` minted as `origin`'s.
     pub(crate) async fn mint_as(&self, harp: &str, origin: Origin) {
+        self.mint_on(harp, origin, "claude-code").await;
+    }
+
+    /// `harp` minted as `origin`'s, on `engine`.
+    pub(crate) async fn mint_on(&self, harp: &str, origin: Origin, engine: &str) {
         let name = format!("projects/calm-quiet-heron/sessions/{harp}");
         let root = sessions::SessionName::parse(&name).unwrap().root();
         let cover = Cover {
@@ -606,7 +611,7 @@ impl Fixture {
             project_id: PROJECT.to_string(),
             project_dir: ROOT.to_string(),
             output_dir: format!("{ROOT}/ctxloom/{harp}"),
-            engine: "claude-code".to_string(),
+            engine: engine.to_string(),
             origin,
             started_at: None,
             depth: 0,

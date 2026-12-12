@@ -36,6 +36,7 @@ fn asked(ask: &str, root: &str, timeout: u32) -> RunEvent {
         name: format!("projects/amber/approvals/{ask}"),
         child_name: "projects/amber/sessions/brisk".to_string(),
         root_name: format!("projects/amber/sessions/{root}"),
+        grant: None,
     })
 }
 

@@ -222,6 +222,7 @@ fn ask(child: u8) -> RunEvent {
         name: "projects/amber/approvals/ask-a".to_string(),
         child_name: "projects/amber/sessions/brisk".to_string(),
         root_name: "projects/amber/sessions/root".to_string(),
+        grant: None,
     })
 }
 

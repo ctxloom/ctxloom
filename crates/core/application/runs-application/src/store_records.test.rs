@@ -298,7 +298,6 @@ fn footprint() -> runs::Footprint {
             max_changes: 0,
             origin: "default".to_string(),
         }],
-        ..runs::Footprint::default()
     }
 }
 

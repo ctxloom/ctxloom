@@ -48,7 +48,6 @@ fn footprint() -> Footprint {
             ),
             read_grant(HOME),
         ],
-        ..Footprint::default()
     }
 }
 
@@ -208,7 +207,6 @@ fn test_a_tree_not_granted_or_read_only_takes_no_write() {
 fn test_an_operation_off_the_grants_list_is_refused() {
     let fp = Footprint {
         trees: vec![write_grant(OWN, &["content/"], &[GrantOp::ReplaceFile])],
-        ..Footprint::default()
     };
     let f = Some(&fp);
     assert_eq!(judge(f, &replace(OWN, "content/a", "b")), Ok(()));
@@ -233,10 +231,7 @@ fn test_an_operation_off_the_grants_list_is_refused() {
 fn test_a_replace_without_its_base_oid_is_refused_where_required() {
     let mut grant = write_grant(HOME, &["content/bundles/v2/d.md"], &[GrantOp::ReplaceFile]);
     grant.etag_required = true;
-    let fp = Footprint {
-        trees: vec![grant],
-        ..Footprint::default()
-    };
+    let fp = Footprint { trees: vec![grant] };
     let f = Some(&fp);
     assert!(matches!(
         judge(f, &replace(HOME, "content/bundles/v2/d.md", "")),
@@ -513,7 +508,6 @@ mod mounts {
                     ..write_grant(HOME_TREE, &["content/"], &[])
                 },
             ],
-            ..Footprint::default()
         };
         assert_eq!(home_mount(Some(&fp)), HomeMount::ReadOnly);
     }

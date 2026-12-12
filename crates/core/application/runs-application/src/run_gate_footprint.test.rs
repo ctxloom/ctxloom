@@ -65,7 +65,6 @@ fn footprint() -> Footprint {
             ),
             grant(HOME, &["content/"], GrantAccess::Read, &[]),
         ],
-        ..Footprint::default()
     }
 }
 

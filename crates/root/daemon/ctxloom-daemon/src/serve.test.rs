@@ -2009,7 +2009,12 @@ fn a_moved_projects_session_paths_are_under_its_harp() {
     let home = fs.canonicalize(root.root()).unwrap().join(".ctxloom");
     fixtures::mkdirs(home.join("projects/high-tight-gulf/locks"));
     let lock = |locks: &super::Locks| locks.lock("high-tight-gulf", "kid");
-    assert!(lock(&super::Locks::new(&fs, &home)).contains("/projects/high-tight-gulf/locks/"));
+    assert!(lock(&super::Locks::new(
+        &fs,
+        &home,
+        Arc::new(daemon_board::Boards::default())
+    ))
+    .contains("/projects/high-tight-gulf/locks/"));
     let environment = project_registry::Environment {
         home: None,
         data_dir: Some(home.clone()),
@@ -2019,7 +2024,11 @@ fn a_moved_projects_session_paths_are_under_its_harp() {
     ctxloom_compose::registry(Arc::clone(&fs), environment, harp_names::HarpNames)
         .rename_project("high-tight-gulf", "crushing-unhappy-switch", true)
         .unwrap();
-    let after = lock(&super::Locks::new(&fs, &home));
+    let after = lock(&super::Locks::new(
+        &fs,
+        &home,
+        Arc::new(daemon_board::Boards::default()),
+    ));
     assert!(
         after.contains("/projects/crushing-unhappy-switch/locks/kid.lock"),
         "{after}"
@@ -2093,6 +2102,7 @@ fn a_daemon_start_moves_a_project_the_store_already_names_apart_from_its_id() {
     let seed = crate::seed::Seed {
         harp: "jolly-mute-magma".to_string(),
         lock_free: true,
+        ended_ago: Some(60),
         ..crate::seed::Seed::default()
     };
     // Split by hand: a project is born named by its own id, so the one this

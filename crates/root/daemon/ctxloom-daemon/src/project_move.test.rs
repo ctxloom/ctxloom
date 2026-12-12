@@ -63,9 +63,37 @@ struct World {
     home: PathBuf,
     project: PathBuf,
     uid: &'static str,
+    /// The sessions the run record holds open, by project id.
+    open: Arc<RunRecord>,
+}
+
+/// The run record's open runs, as a test sets them.
+#[derive(Default)]
+struct RunRecord(std::sync::Mutex<Vec<(String, String)>>);
+
+impl crate::board_liveness::RunRecord for RunRecord {
+    fn run_open(&self, project_id: &str, harp: &str) -> Option<bool> {
+        Some(self.open_runs(project_id).iter().any(|s| s == harp))
+    }
+
+    fn open_runs(&self, project_id: &str) -> Vec<String> {
+        let held = self.0.lock().unwrap();
+        held.iter()
+            .filter(|(project, _)| project == project_id)
+            .map(|(_, session)| session.clone())
+            .collect()
+    }
 }
 
 impl World {
+    fn run_open(&self, project: &str, session: &str) {
+        self.open
+            .0
+            .lock()
+            .unwrap()
+            .push((project.to_string(), session.to_string()));
+    }
+
     fn new(uid: &'static str) -> World {
         let root = file_system::Rooted::temp().unwrap();
         let fs = fs();
@@ -77,6 +105,7 @@ impl World {
             home,
             project,
             uid,
+            open: Arc::default(),
         };
         world.dir(&world.project);
         git(&world.project, &["init", "-q"]);
@@ -149,7 +178,13 @@ impl World {
     }
 
     fn mover(&self) -> Mover {
-        Mover::new(Arc::clone(&self.fs), &self.home, env()).unwrap()
+        Mover::new(
+            Arc::clone(&self.fs),
+            &self.home,
+            env(),
+            Arc::clone(&self.open) as Arc<dyn crate::board_liveness::RunRecord>,
+        )
+        .unwrap()
     }
 
     fn moved(&self, harp: &str) -> Result<Moved, MoveError> {
@@ -215,21 +250,20 @@ fn a_split_project_moves_whole_to_its_harp_by_renames_alone() {
     assert_eq!(w.read(&w.marker()).trim(), HARP);
 }
 
-/// A live session of the project (its lock held) refuses the move before anything is touched,
+/// A live session of the project (its run open) refuses the move before anything is touched,
 /// naming the lock, and the move is tried again at the next start.
 #[test]
 fn a_live_session_refuses_the_move_and_nothing_is_touched() {
     let w = World::new(UID);
-    let mut locks = liveness::LockFiles::new(Arc::clone(&w.fs), &w.home, UID);
-    let _held = locks.hold(SESSION).unwrap();
+    w.run_open(UID, SESSION);
 
     let refused = w.moved(HARP).unwrap_err();
 
     assert_eq!(
         refused,
-        MoveError::Live {
+        MoveError::Running {
             project: UID.to_string(),
-            lock: w.lock(UID).display().to_string(),
+            session: SESSION.to_string(),
         }
     );
     assert!(w.exists(&w.legacy_checkout()));
@@ -282,7 +316,9 @@ fn a_marker_naming_another_id_is_left_alone() {
 fn a_test_build_refuses_the_accounts_own_home() {
     let snapshot = env();
     let own = Path::new(snapshot.home().expect("a home")).join(".ctxloom");
-    let refused = Mover::new(fs(), &own, env()).err().expect("refused");
+    let refused = Mover::new(fs(), &own, env(), Arc::new(RunRecord::default()))
+        .err()
+        .expect("refused");
     assert_eq!(
         refused,
         MoveError::OwnHome {
@@ -333,6 +369,7 @@ fn the_samples_are_one_of_every_move_error() {
             "ctxloom-daemon-project-move-own-home",
             "ctxloom-daemon-project-move-rename",
             "ctxloom-daemon-project-move-repair",
+            "ctxloom-daemon-project-move-running",
         ]
     );
 }
@@ -377,42 +414,19 @@ fn a_split_project_with_its_checkouts_in_its_entry_moves_them_with_it() {
 #[test]
 fn a_live_session_refuses_even_a_move_of_legacy_checkouts_alone() {
     let w = World::new(HARP);
-    let mut locks = liveness::LockFiles::new(Arc::clone(&w.fs), &w.home, HARP);
-    let _held = locks.hold(SESSION).unwrap();
+    w.run_open(HARP, SESSION);
 
     let refused = w.moved(HARP).unwrap_err();
 
     assert_eq!(
         refused,
-        MoveError::Live {
+        MoveError::Running {
             project: HARP.to_string(),
-            lock: w.lock(HARP).display().to_string(),
+            session: SESSION.to_string(),
         }
     );
     assert!(w.exists(&w.legacy_checkout().join("README.md")));
     assert!(!w.exists(&w.checkout(HARP)));
-}
-
-/// A project with no locks directory has nothing live and moves, but one whose locks cannot be
-/// listed is no proof that none is live, so the move is refused naming the place and nothing moves.
-#[test]
-fn a_project_without_locks_moves_and_one_whose_locks_cannot_be_read_does_not() {
-    let w = World::new(UID);
-    let locks = w.lock(UID).parent().unwrap().to_path_buf();
-    w.fs.remove_dir_all(&locks).unwrap();
-    assert!(w.moved(HARP).unwrap().renamed);
-
-    let w = World::new(UID);
-    let locks = w.lock(UID).parent().unwrap().to_path_buf();
-    w.fs.remove_dir_all(&locks).unwrap();
-    w.put(&locks, "not a directory\n");
-    let refused = w.moved(HARP).unwrap_err();
-    assert!(
-        matches!(&refused, MoveError::Io { path, .. } if *path == locks.display().to_string()),
-        "{refused:?}"
-    );
-    assert!(w.exists(&w.legacy_checkout()));
-    assert!(!w.exists(&w.home.join("projects").join(HARP)));
 }
 
 /// The marker follows the directory and never leads it: a project with no entry under either id

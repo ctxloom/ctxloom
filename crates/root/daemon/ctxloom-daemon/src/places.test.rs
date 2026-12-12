@@ -6,11 +6,25 @@ use daemon_api::Places;
 use super::{ProjectPlaces, ProjectScratches};
 use crate::fixtures;
 
+/// A run record in which every session has no run open.
+struct Idle;
+
+impl crate::board_liveness::RunRecord for Idle {
+    fn run_open(&self, _: &str, _: &str) -> Option<bool> {
+        Some(false)
+    }
+
+    fn open_runs(&self, _: &str) -> Vec<String> {
+        Vec::new()
+    }
+}
+
 fn places(root: &file_system::Rooted) -> ProjectPlaces {
     ProjectPlaces::at(
         &fixtures::fs(),
         &root.root().join("home"),
         &root.root().join("tmp"),
+        std::sync::Arc::new(Idle),
     )
 }
 
@@ -62,6 +76,7 @@ fn scratches(root: &file_system::Rooted) -> ProjectScratches {
         &fixtures::fs(),
         &root.root().join("home"),
         &root.root().join("tmp"),
+        std::sync::Arc::new(Idle),
     )
 }
 

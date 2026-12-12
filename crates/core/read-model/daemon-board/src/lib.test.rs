@@ -1799,6 +1799,8 @@ fn a_session_has_a_run_open_from_the_incarnation_owed_until_its_run_ends() {
         Some(true),
         "enqueued"
     );
+    assert_eq!(board.open_runs("calm-otter"), vec!["kid-harp".to_string()]);
+    assert!(board.open_runs("other").is_empty());
     let ended = RunEvent::RunEnded(runs::RunEnded {
         cause: runs::EndCause::RunnerExit,
         exit_code: Some(0),
@@ -1824,4 +1826,5 @@ fn a_session_has_a_run_open_from_the_incarnation_owed_until_its_run_ends() {
         Some(false),
         "its run ended: the run record says so before the session has recorded the end"
     );
+    assert!(board.open_runs("calm-otter").is_empty());
 }

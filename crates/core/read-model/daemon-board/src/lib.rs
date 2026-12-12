@@ -411,6 +411,18 @@ impl Board {
         }))
     }
 
+    /// The harps of `project_id`'s sessions with a run open (see `run_open`).
+    pub fn open_runs(&self, project_id: &str) -> Vec<String> {
+        let mut harps: Vec<String> = self
+            .sessions()
+            .filter(|(_, state)| state.project_id == project_id)
+            .filter(|(_, state)| self.run_open(project_id, &state.harp) == Some(true))
+            .map(|(_, state)| state.harp.clone())
+            .collect();
+        harps.sort();
+        harps
+    }
+
     /// The session whose stable id is `id`.
     pub fn session(&self, id: &str) -> Option<&SessionState> {
         self.sessions

@@ -3225,7 +3225,7 @@ async fn a_child_past_its_rehost_budget_tells_an_owner_nobody_watches() {
     past_the_rehost_budget(false).await;
 }
 
-async fn past_the_rehost_budget(owner_watched: bool) {
+pub(crate) async fn past_the_rehost_budget(owner_watched: bool) {
     let mut world = killed_with_a_bound_child().await;
     let facts = runs_application::Facts::new(Arc::clone(&world.edge));
     for n in 1..=60 {
@@ -4320,6 +4320,10 @@ async fn a_hosted_child_whose_run_was_ended_under_it_has_its_engine_ended() {
 /// Asked twice, or replayed after it was carried out, it restarts once.
 #[tokio::test]
 async fn a_request_asked_twice_or_replayed_restarts_once() {
+    a_request_asked_twice().await;
+}
+
+pub(crate) async fn a_request_asked_twice() {
     let mut world = idle_bound_child().await;
     let key = format!("restart:{CHILD}:1:operator");
     let keyed = || sessions::keyed_book(session_cover(CHILD), &restart_request(), &key);
@@ -4532,6 +4536,10 @@ async fn a_restarted_child_can_be_restarted_again_body() {
 /// re-hosts it, which resumes it for the cause `restart`.
 #[tokio::test]
 async fn a_draining_daemon_hands_a_child_owed_a_restart_over_and_restarts_none() {
+    a_draining_daemon_hands_over().await;
+}
+
+pub(crate) async fn a_draining_daemon_hands_over() {
     let mut world = idle_bound_child().await;
     world.handle(CHILD, restart_request()).await;
     world.daemon.hand_over();
@@ -5970,3 +5978,6 @@ async fn an_unminted_childs_inputs_are_opened_for_the_project_its_own_admission_
     let none = world.daemon.child_inputs(CHILD_TWO, None).unwrap();
     assert_eq!(none.project, "", "no owner named, none minted: no project");
 }
+
+#[path = "hosted_stack.test.rs"]
+mod stack;

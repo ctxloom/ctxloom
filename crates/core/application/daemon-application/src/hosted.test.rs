@@ -3759,6 +3759,51 @@ async fn a_child_ended_by_an_escalation_is_not_handed_over() {
     assert_eq!(ended(&world, CHILD).await, [(1, "runner-exit".to_string())]);
 }
 
+/// The incarnation another opener opened a run for is not the daemon's to start: a child
+/// resumed by a frontend has its run enqueued by that frontend, and the daemon's start of the
+/// same incarnation, the OS lock that once kept the two apart gone, finds the run enqueued. It
+/// stands down: nothing is hosted, the incarnation is not ended as a failed launch, and the run
+/// stays the one that was enqueued.
+#[tokio::test]
+async fn a_start_of_a_run_another_opener_enqueued_stands_down() {
+    let mut world = World::new(Box::new(Plans));
+    world.name_project().await;
+    world.mint(OWNER, "boss", None).await;
+    // The child is minted and owes its first incarnation, with no run yet.
+    world.launch(OWNER, CHILD, "kid").await;
+    world.tick().await;
+    runs_application::Enqueuer::new(Arc::clone(&world.edge))
+        .enqueue(runs_application::EnqueueRequest {
+            session: CHILD.to_string(),
+            owner: None,
+            harp: String::new(),
+            open_incarnation: Some(1),
+            incarnation: 1,
+            mode: runs::RunMode::Interactive,
+            evidence: runs_application::Evidence::passing(engine()),
+            grant: None,
+            spec: None,
+        })
+        .await
+        .unwrap();
+    for _ in 0..3 {
+        world.tick().await;
+    }
+    assert_eq!(world.daemon.hosting(), 0, "the daemon started nothing");
+    assert_eq!(
+        ended(&world, CHILD).await,
+        Vec::<(u32, String)>::new(),
+        "the incarnation the other opener opened was not ended as a failed launch"
+    );
+    let enqueued = world
+        .run_events()
+        .await
+        .into_iter()
+        .filter(|event| matches!(event, RunEvent::RunEnqueued(_)))
+        .count();
+    assert_eq!(enqueued, 1, "one run, the other opener's");
+}
+
 /// The one-shot's session and its run root, as text.
 const ONE_SHOT_SESSION: &str = "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b";
 

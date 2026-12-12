@@ -141,10 +141,10 @@ pub enum Taken {
 /// The child a start hosts: its name, its engine, its project and the
 /// engine's own session it resumes (none: a new conversation).
 pub(crate) struct Child<'a> {
-    harp: &'a str,
-    engine: &'a str,
-    project_dir: &'a str,
-    resume: Option<String>,
+    pub(crate) harp: &'a str,
+    pub(crate) engine: &'a str,
+    pub(crate) project_dir: &'a str,
+    pub(crate) resume: Option<String>,
 }
 
 /// What a child's spawn is told beside its plan.
@@ -1812,7 +1812,7 @@ impl<E: Edge + 'static> Daemon<E> {
     /// none of, or that cannot be planned or is refused, ends its
     /// incarnation and is released by its owner (D-N47); one that cannot
     /// start ends its run and its incarnation, so nothing is left owed.
-    async fn start(&mut self, project_id: &str, at: RunAt, start: &Child<'_>) -> Taken {
+    pub(crate) async fn start(&mut self, project_id: &str, at: RunAt, start: &Child<'_>) -> Taken {
         let (harp, engine, project_dir) = (start.harp, start.engine, start.project_dir);
         let facts = Facts::new(Arc::clone(&self.edge));
         let run = at.run();
@@ -1874,17 +1874,22 @@ impl<E: Edge + 'static> Daemon<E> {
                 return Taken::Done;
             }
         };
-        // Who its turns' ends are told to, as its fold holds it.
-        let owner = self
-            .board
-            .projector()
-            .board()
-            .session(&at.session)
-            .and_then(|session| session.owner.clone())
-            .map(|owner| runs::Requester {
-                project_id: owner.project_id,
-                session: owner.session,
-            });
+        // Who its turns' ends are told to, and the incarnation the session has
+        // open, as its fold holds them.
+        let (owner, open_incarnation) = {
+            let projected = self.board.projector();
+            let board = projected.board();
+            let session = board.session(&at.session);
+            (
+                session
+                    .and_then(|session| session.owner.clone())
+                    .map(|owner| runs::Requester {
+                        project_id: owner.project_id,
+                        session: owner.session,
+                    }),
+                session.and_then(|session| session.open_incarnation),
+            )
+        };
         let enqueued = Enqueuer::new(Arc::clone(&self.edge))
             .enqueue(EnqueueRequest {
                 session: at.session.clone(),
@@ -1896,7 +1901,7 @@ impl<E: Edge + 'static> Daemon<E> {
                 spec: Some(spec),
                 owner,
                 harp: harp.to_string(),
-                open_incarnation: None,
+                open_incarnation,
             })
             .await;
         match enqueued {
@@ -1906,6 +1911,19 @@ impl<E: Edge + 'static> Daemon<E> {
                 self.take_lease(&run).await;
                 self.record_loadout(&at, seen.loaded(child.loadout.clone()))
                     .await
+            }
+            // Another opener opened this run first (a frontend that resumed the
+            // child, say): it is that opener's, and nothing here ended or
+            // failed. The run record is the one-open-run rule's, not an OS lock.
+            Err(EnqueueError::Refused(
+                runs::RunRejection::AlreadyEnqueued
+                | runs::RunRejection::NotTheOpenIncarnation { .. },
+            )) => {
+                (self.say)(&format!(
+                    "{harp}: its run was opened by another: left to it"
+                ));
+                drop(session_lock);
+                return Taken::Done;
             }
             // Judged as any child is (rulings 53, 73e): refused for good.
             Err(EnqueueError::Refused(rejection)) => {

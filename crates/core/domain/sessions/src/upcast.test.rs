@@ -402,3 +402,69 @@ fn a_minted_with_a_workspace_keeps_it() {
         Some("worktree".to_string())
     );
 }
+
+/// The field numbers a protobuf message type has, found by probing: a payload holding field `n`
+/// (as a varint and as a length-delimited string) is either refused (the field's wire type is
+/// another) or read and kept when `n` is a field, and skipped (unknown) when it is not.
+fn field_numbers<M: Message + Default>() -> std::collections::BTreeSet<u32> {
+    (1u32..=96)
+        .filter(|tag| {
+            let mut bytes = Vec::new();
+            prost::encoding::encode_varint(u64::from(tag << 3 | 2), &mut bytes);
+            bytes.extend([1, b'a']);
+            let mut tag_varint = Vec::new();
+            prost::encoding::encode_varint(u64::from(tag << 3), &mut tag_varint);
+            tag_varint.push(1);
+            [tag_varint, bytes]
+                .iter()
+                .any(|payload| match M::decode(&payload[..]) {
+                    Err(_) => true,
+                    Ok(read) => !read.encode_to_vec().is_empty(),
+                })
+        })
+        .collect()
+}
+
+/// Every payload is read through version 0 (none is stamped), so the frozen type of version 0 must
+/// know every field the current message has, or a field added later is silently dropped on read:
+/// one guard per registry.
+#[test]
+fn test_each_registrys_version_0_covers_the_current_messages_fields() {
+    let covers = |current: std::collections::BTreeSet<u32>, v0: std::collections::BTreeSet<u32>| {
+        current.difference(&v0).copied().collect::<Vec<u32>>()
+    };
+    assert_eq!(
+        covers(
+            field_numbers::<sessions_proto::v1::MessageSent>(),
+            field_numbers::<super::MessageSentV0>()
+        ),
+        Vec::<u32>::new(),
+        "MessageSent fields version 0 does not carry"
+    );
+    assert_eq!(
+        covers(
+            field_numbers::<sessions_proto::v1::TitleFailed>(),
+            field_numbers::<super::TitleFailedV0>()
+        ),
+        Vec::<u32>::new(),
+        "TitleFailed fields version 0 does not carry"
+    );
+    assert_eq!(
+        covers(
+            field_numbers::<sessions_proto::v1::SessionMinted>(),
+            field_numbers::<super::SessionMintedV0>()
+        ),
+        Vec::<u32>::new(),
+        "SessionMinted fields version 0 does not carry"
+    );
+}
+
+/// The probe itself finds a field: a type with fewer fields than another is shown not to cover it.
+#[test]
+fn test_the_field_probe_tells_a_missing_field() {
+    let current = field_numbers::<sessions_proto::v1::MessageSent>();
+    assert!(current.contains(&8), "engine is field 8: {current:?}");
+    let v0 = field_numbers::<super::MessageSentV0>();
+    assert!(v0.contains(&8));
+    assert!(!v0.contains(&9), "no field 9: {v0:?}");
+}

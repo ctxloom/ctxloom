@@ -1,0 +1,48 @@
+---
+name: architecture-straw-man-2026-12
+description: "Owner's straw-man domain model for ctxloom (2026-12-11): project, session, library, run aggregates and their decided relationships"
+metadata:
+  node_type: memory
+  type: project
+  originSessionId: 5536fe66-1fe5-4018-b3d8-c4dbe96d83d7
+  modified: 2026-12-12T03:27:00.906Z
+---
+
+Straw man being built with the owner, 2026-12-11 (decisions so far):
+
+- **Project**: holds projects; a project has any number of checkouts and worktrees.
+- **Session**: belongs to a project; has a session root (a directory). Several sessions may share one directory. Assembles the surface area; has children; holds the rules for talking to other sessions; one run at a time. Agent and profiles chosen at creation, resolved against the library per run. Owns its library VIEW: loadout and owed-context decision stay on the session.
+- **Library**: its own aggregate, one per tree (a checkout/worktree directory, plus the account's user tree). Needed because sessions share directories, so writes need one authority (per-path stale-write check). Each session gets a view of it: the session's library is the set {its directory's tree, user tree}.
+- **Run**: belongs to a session; two parts (see [[run-target-two-part]]). The run gives the agent the ctxloom surface, engine-agnostic; the runner bridges it through an engine port to whatever the engine offers (MCP, JSONL, hooks, socket, ACP).
+- One daemon per account, single writer; runs talk to each other through it under the session's rules.
+
+- **Library change → sessions**: a stateless policy. The library aggregate records views (a session opens a view when a run loads the tree, closes it when the session closes) and on a change emits one 'view owed' event per open view; the policy maps each 1:1 to a session command; the session decides what it is owed. Replaces OwedContexts. Loadouts recorded by content id (SHA-256 of file bytes, `library_tree::content_id`), not tree position.
+- **Approvals**: on the run (map keyed by engine request id); expiry alarm targets the run; run end/stop withdraws waiting asks. `approvals` aggregate goes away (old domain kept readable for history).
+- **Titler and distill**: ordinary runs under titler and distill sessions: one titler session per titled session, an internal child (no delegation count, no notices); one distill session per request. Very light by default: no project surface area, but configurable with arbitrary surfaces (the project's included). Answers reach targets via policies (titler answer → target set-title; distill answer → library write). No `distill-run` aggregate, no purpose-specific gates beyond the run.
+- **Scheduler**: pushed into angzarr; not a ctxloom aggregate.
+- **Consistency**: eventually consistent; races between aggregates (message vs concurrent close, launch vs owner close, etc.) are accepted.
+- **Daemon holds no material state in memory**: a dying daemon loses nothing material; a new one, when addressed, loads snapshot + events and processes the commands/facts.
+- **Fan-out**: angzarr's bus cannot route to a dynamic set of streams (subscribers are components filtered by domain). The library's recorded views are the locator (possibly a separate `tree-viewers` domain keyed by tree); close cascade and owner notices carry addressees in the event. angzarr PMs can be keyed by any root, not only correlation_id.
+- **Runners**: interactive runners (primaries/TUI) and background runners (hosted children, one-shots) are all runners (clients) that talk to the daemon. The runner BACKEND is in angzarr-embedded as part of the daemon: a stateful consumer with its own position (the "run projector") that folds run state and acts on what is owed now. It handles cutover/replay: history is folded, not re-acted. It also does enqueue (needs environment evidence, so not a stateless policy).
+- **Bus**: NATS; separate processes may bind to it, or everything may stay in process.
+- **Views**: a view lives as long as its run (closed by a policy on RunEnded), opened only on trees the run loaded; a change is announced only to views whose loaded paths it touches; clear/compaction re-records the loadout within the run.
+- **Stress-test fixes adopted (2026-12-11)**: lease fencing (holder recorded on the run, client self-stops, lapse measured from daemon start, OS session lock on re-host); stable daemon TLS identity + per-run credential (RecordRunCredential); child mint = name claim then mint (two steps); run stream accepts stop/queued turns before enqueue.
+- **Event readers (owner, 2026-12-11)**: every event reader should have position recording and at-least-once delivery, with gRPC acceleration for sync: key angzarr functionality. angzarr today (2c1f8d9, per its orchestrator): inline projectors have no position; new consumers start at 0 with no start-at-head; "runner" is not a component kind; no bidi/client-stream RPC; bus consumers cannot consume a remote aggregate (Misconfigured::RemoteSource); no stream re-rooting.
+- **Consumers own their state**: event consumers/projections have their own use-specific state (not aggregate state).
+- **Unbound child loss**: session starts it fresh (first task re-queued, counted against the budget), then tells the owner if the budget is spent.
+- **Tree observation**: on hooks and reads, plus a rescan MCP and CLI can trigger; the runners do the scanning since they live next to the checkout.
+- **Client/daemon versions**: gRPC negotiation by integer version per proto family; matching versions talk regardless of semver. Exists today: daemon_api_contract revision.rs (`ctxloom-api` header, per-family floor..current, RUNNER_FAMILY).
+- **Defects in today's code** filed 2026-12-11 as Deferred, not to be acted on: kindly-crusader, roundish-starlet, atypical-guru, slashing-vessel, unscented-epidural, cyclic-serve, shaky-refund, unstylish-cargo.
+- **Policies track position**: stateless in data, but positions are bookkeeping they must keep (owner 2026-12-11). angzarr ruling (b): no start-at-head; a consumer with no position starts at 0 per aggregate id. Moot for cutover: existing data is likely wiped at go-live (owner 2026-12-11).
+- **Runner backend home**: ctxloom builds it on a projector (tracked positions) with its own bidi gRPC service; not an angzarr component.
+- **Process layout**: keep every consumer in the daemon process for now; separate bus-bound consumer processes are a future option (angzarr's RemoteSource refusal blocks them today).
+- **Internal sessions**: a distill session closes once its answer is written; a titler session closes with its target (close cascade) and idles between attempts; internal sessions are never titled and never count toward delegation.
+- **Clear**: at most once (rule 6 as is); the runner client reports Cleared.
+- **Capture**: stays on the run stream, bounded by snapshots (owner chose this over a separate transcript stream).
+- **angzarr rulings relayed 2026-12-11** (owner, in the angzarr session): inline projectors get positions (angzarr task); runners ARE projectors (host-side runner = a projector in the daemon projecting into a local DB, forwarding a subset of run events to its remote runner over gRPC, 1:1; remote runner resumes from the last sequence it handled; its commands carry ids derived from the answered event); all consumers live in the daemon; no stream re-rooting; data wiped at go-live.
+- **Keys (owner, 2026-12-11)**: K1 a fresh clone of the same repo is the SAME project (how 'same repo' is decided is open); K2 home library keyed per data directory; K3 no process managers yet, so no correlation scheme; a tree close is a policy fan-out. K4 decided: a project has ONE id, its harp, held in a COMMITTED marker (.ctxloom/project); root = UUIDv5(projects/{harp}); clones, shallow clones and worktrees agree; a fork shares the project until re-minted. Run key: one stream per run, UUIDv5(session root, n), n from the session's recorded incarnation counter. Views: own `tree-viewers` domain keyed by tree (opened/closed by policies on run events; TreeChanged → policy → tree-viewers records the announcement → policy → one command per viewing session); not on the library stream. tree-viewers is snapshotted (current viewer set) and idempotent: viewers keyed by (session, run), a close with no open is ignored, since policy-driven opens/closes are at-least-once and may arrive out of order. Library views are provisional: going with them now, to be evaluated; they may go away (owner 2026-12-11).
+- **Terminal primaries**: when the engine reports idle, the runner client injects a turn carrying the wake via the engine port; an engine without that falls back to the next human prompt. Home library root_of(users/me/library) is safe because each data directory is its own store. Re-minting a fork starts the new project empty; old history stays under the old harp.
+- **Homes (owner 2026-12-11)**: session removal on the Session aggregate behind `purge`; containers belong to the runner client's environment; the outbox hold goes to angzarr's outbox; the user-settings log is its own small domain keyed per data directory.
+
+**Why:** Part 1 of the review (artifact "ctxloom structure: today and proposed", notes in `.plan/architecture-review-2026-12-11/`) found sessions holds ten concerns and cross-aggregate flows run outside policies.
+**How to apply:** treat these as decided when extending the straw man; open items: slimming the library aggregate (saga → PM, trash → alarm).

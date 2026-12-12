@@ -291,8 +291,7 @@ fn enqueue_journals_what_the_run_was_given() {
 #[test]
 fn enqueue_journals_where_the_run_is() {
     let location = crate::RunLocation {
-        cwd: "/work/proj".to_string(),
-        transcript_path: "/h/.claude/projects/p/n1.jsonl".to_string(),
+        project_dir: "/work/proj".to_string(),
         output_dir: "/work/proj/ctxloom/amber-swift-owl".to_string(),
     };
     let mut run = Run::new();

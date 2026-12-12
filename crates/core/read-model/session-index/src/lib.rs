@@ -113,16 +113,43 @@ pub struct SessionRecord {
     /// Where it last was (ruling D-locations, L2): the location its latest
     /// run's enqueue recorded, else what its mint says while a session holds
     /// it; none for a session of neither.
-    pub last_location: Option<runs::RunLocation>,
+    pub last_location: Option<Location>,
+}
+
+/// Where a session last was (ruling D-locations, L2), as its latest run's
+/// records and its mint's say: ids resolved to places by the machine the
+/// enqueue ran on.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Location {
+    /// The project's directory, as the enqueue resolved it.
+    pub project_dir: String,
+    /// The directory the run works in (its checkout, for a worktree child),
+    /// as its runner started there; empty until it did.
+    pub workspace_dir: String,
+    /// The folder its readable outputs go to.
+    pub output_dir: String,
+    /// The engine's transcript of the conversation it last located.
+    pub transcript_path: String,
+}
+
+impl Location {
+    /// Where the run works: its workspace where its runner said one, else
+    /// the project.
+    pub fn works_in(&self) -> &str {
+        match self.workspace_dir.is_empty() {
+            true => &self.project_dir,
+            false => &self.workspace_dir,
+        }
+    }
 }
 
 /// What the mint of a session says of where it is, while the session holds
 /// it: the readers' location before any run has said.
-fn location_of_mint(state: &sessions::SessionState) -> Option<runs::RunLocation> {
-    (!state.project_dir.is_empty() || !state.output_dir.is_empty()).then(|| runs::RunLocation {
-        cwd: state.project_dir.clone(),
-        transcript_path: String::new(),
+fn location_of_mint(state: &sessions::SessionState) -> Option<Location> {
+    (!state.project_dir.is_empty() || !state.output_dir.is_empty()).then(|| Location {
+        project_dir: state.project_dir.clone(),
         output_dir: state.output_dir.clone(),
+        ..Location::default()
     })
 }
 
@@ -364,10 +391,14 @@ pub struct SessionIndex {
     /// Each project's harp (S54), by its project stream's root: its id and
     /// the harp it was named with.
     projects: BTreeMap<Vec<u8>, ProjectRow>,
-    /// Where each session's latest run is (ruling D-locations, L2), by root:
-    /// its incarnation and the location its enqueue recorded, so a stream
-    /// folded late does not replace a later one.
-    locations: BTreeMap<Vec<u8>, (u32, runs::RunLocation)>,
+    /// Where each session's runs are (ruling D-locations, L2), by root and
+    /// incarnation: what each run's records say, so a stream folded late does
+    /// not replace a later run's, and the latest incarnation's is the
+    /// session's `last_location`.
+    places: BTreeMap<Vec<u8>, BTreeMap<u32, Location>>,
+    /// The incarnation each run stream is, by the run's root (its enqueue
+    /// names it).
+    run_incarnations: BTreeMap<Vec<u8>, u32>,
     /// Each session's last recorded loadout (step 10c U13), by root, and
     /// what its context covers and is owed.
     loadouts: BTreeMap<Vec<u8>, sessions::Loadout>,
@@ -660,21 +691,40 @@ impl SessionIndex {
         }
     }
 
-    /// The location the run's `enqueued` records, where it is the session's
-    /// latest run's: whether it replaced what the session held.
-    fn place(&mut self, session: &[u8], enqueued: &runs::RunEnqueued) -> bool {
-        let Some(location) = &enqueued.location else {
-            return false;
+    /// What the run stream `run`'s event says of where its session is: the
+    /// location its enqueue resolved, the directory its runner started in.
+    /// The session whose record it changed, if it did.
+    fn locate(&mut self, run: &[u8], event: &RunEvent) -> Option<Vec<u8>> {
+        let (session, incarnation) = match event {
+            RunEvent::RunEnqueued(enqueued) => {
+                let session = uuid::Uuid::parse_str(&enqueued.session).ok()?;
+                self.run_incarnations
+                    .insert(run.to_vec(), enqueued.incarnation);
+                (session.as_bytes().to_vec(), enqueued.incarnation)
+            }
+            _ => (
+                self.run_sessions.get(run)?.clone(),
+                *self.run_incarnations.get(run)?,
+            ),
         };
-        let later = self
-            .locations
-            .get(session)
-            .is_none_or(|(held, _)| enqueued.incarnation >= *held);
-        if later {
-            self.locations
-                .insert(session.to_vec(), (enqueued.incarnation, location.clone()));
+        let place = self
+            .places
+            .entry(session.clone())
+            .or_default()
+            .entry(incarnation)
+            .or_default();
+        match event {
+            RunEvent::RunEnqueued(enqueued) => {
+                let location = enqueued.location.as_ref()?;
+                place.project_dir.clone_from(&location.project_dir);
+                place.output_dir.clone_from(&location.output_dir);
+            }
+            RunEvent::RunnerStartedRecorded(started) => {
+                place.workspace_dir.clone_from(&started.workspace);
+            }
+            _ => return None,
         }
-        later
+        Some(session)
     }
 
     /// Fold `book`, one run stream's events. The loadout a run records is the
@@ -690,6 +740,7 @@ impl SessionIndex {
         for page in &book.pages {
             if tombstone::is(page) {
                 self.run_sessions.remove(&run);
+                self.run_incarnations.remove(&run);
                 continue;
             }
             let Some(event_page::Body::Event(event)) = &page.body else {
@@ -700,11 +751,12 @@ impl SessionIndex {
                 RunEvent::RunEnqueued(enqueued) => {
                     if let Ok(session) = uuid::Uuid::parse_str(&enqueued.session) {
                         let root = session.as_bytes().to_vec();
-                        self.run_sessions.insert(run.clone(), root.clone());
-                        if self.place(&root, enqueued) {
-                            touched.push(root);
-                        }
+                        self.run_sessions.insert(run.clone(), root);
                     }
+                    touched.extend(self.locate(&run, &event));
+                }
+                RunEvent::RunnerStartedRecorded(_) => {
+                    touched.extend(self.locate(&run, &event));
                 }
                 RunEvent::LoadoutRecorded(recorded) => {
                     let Ok(session) = sessions::parse_id(&recorded.session) else {
@@ -753,8 +805,9 @@ impl SessionIndex {
             last_captured: self.transcripts.get(root).and_then(|t| t.last),
             context_epoch: self.transcripts.get(root).map_or(0, |t| t.epoch),
             last_location: self
-                .locations
+                .places
                 .get(root)
+                .and_then(|runs| runs.last_key_value())
                 .map(|(_, location)| location.clone())
                 .or(record.last_location.clone()),
             name: self.name_of(&record),

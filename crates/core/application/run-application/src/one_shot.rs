@@ -890,8 +890,7 @@ where
             // Where the run is (ruling D-locations, L2): the project it works
             // in and the readable outputs folder its session's mint names.
             location: Some(runs::RunLocation {
-                cwd: self.place.project_dir.clone(),
-                transcript_path: String::new(),
+                project_dir: self.place.project_dir.clone(),
                 output_dir: format!("{}/{}", self.place.output_root, placed.harp),
             }),
         };

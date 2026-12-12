@@ -1399,8 +1399,7 @@ async fn a_hosted_childs_run_journals_where_it_is() {
     assert_eq!(
         location,
         Some(runs::RunLocation {
-            cwd: "/work".to_string(),
-            transcript_path: String::new(),
+            project_dir: "/work".to_string(),
             output_dir: "/work/the-outputs/kid".to_string(),
         })
     );

@@ -258,18 +258,18 @@ message EnqueueRun {
   optional RunLocation location = 22;
 }
 
-// Where a run is, as its start records it (ruling D-locations, L2): the places
-// the session no longer holds. The `site` they are on is not recorded yet; its
+// Where a run is, as its enqueue records it (ruling D-locations, L2): the
+// places the session no longer holds, resolved by the enqueuing machine from
+// ids. The directory the run works in is the runner's (`RunnerStartedRecorded
+// .workspace`), the engine's transcript the run's own `TranscriptLocated`;
+// neither is recorded twice. The `site` they are on is not recorded yet; its
 // number and name are held for it.
 message RunLocation {
-  // The working directory the run's engine starts in.
-  string cwd = 1;
-  // Where the engine writes its transcript for this run's conversation; empty
-  // until the engine's own location is known.
-  string transcript_path = 2;
+  // The project's directory on the run's site, as resolved at the enqueue.
+  string project_dir = 1;
   // The folder the run's readable outputs go to.
-  string output_dir = 3;
-  reserved 4;
+  string output_dir = 2;
+  reserved 3;
   reserved "site";
 }
 

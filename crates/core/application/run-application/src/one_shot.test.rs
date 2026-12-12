@@ -777,16 +777,12 @@ async fn a_runs_enqueue_journals_its_cwd_and_outputs_folder() {
         .unwrap();
         let enqueued = rig.runs.core.0.enqueued.lock().unwrap().clone().unwrap();
         let location = enqueued.location.expect("the run carries its location");
-        assert_eq!(location.cwd, "/work/proj", "terminal: {terminal}");
+        assert_eq!(location.project_dir, "/work/proj", "terminal: {terminal}");
         assert!(
             location
                 .output_dir
                 .starts_with("/home/u/Documents/ctxloom/proj/"),
             "{location:?}"
-        );
-        assert_eq!(
-            location.transcript_path, "",
-            "the engine tells it when it binds"
         );
     }
 }

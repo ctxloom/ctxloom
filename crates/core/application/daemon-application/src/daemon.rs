@@ -1840,8 +1840,7 @@ impl<E: Edge + 'static> Daemon<E> {
     /// binds.
     fn child_location(&self, at: &RunAt, project_dir: &str) -> runs::RunLocation {
         runs::RunLocation {
-            cwd: project_dir.to_string(),
-            transcript_path: String::new(),
+            project_dir: project_dir.to_string(),
             output_dir: self
                 .board
                 .projector()

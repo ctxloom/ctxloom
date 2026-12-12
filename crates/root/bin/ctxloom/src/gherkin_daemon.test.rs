@@ -2500,6 +2500,11 @@ const DIE_AFTER_APPLY: &str = "test-die-after-apply";
 #[given("the daemon is run by its supervisor")]
 fn daemon_supervised(w: &mut World) {
     w.daemon_spec.supervised = true;
+    // A session's client waits for the supervisor's restart up to its total
+    // (`await_restart`, forced on a clock in the compose tests); the suite's
+    // ten seconds bound scenarios where no daemon ever comes, and a restart on
+    // a loaded machine takes longer, so the scenario's wait is the long one.
+    w.common.set_env("CTXLOOM_DAEMON_WAIT", "120".to_string());
 }
 
 #[given(expr = "a child {string} that is open and idle")]

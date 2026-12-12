@@ -139,6 +139,15 @@ Noted, no action tonight: MintChild is a quiet no-op without an admission, so un
 | conformance-fixes (anemic) | ABA redelivery, record-before-tell, distill write logging, small cleanups |
 
 ## Log
+- angzarr origin/main is at 01bf5e8 (the positions work plus breaking API changes the owner approved), not yet adopted by ctxloom:
+  - The socket dir is passed by the host, through run, run_with_languages, run_with, Host::launcher, Host::start and probe. DEFAULT_SOCKET_DIR is gone; the helper runtime_socket_dir replaces it.
+  - AppBuilder::start now returns Result<App, Misconfigured>, and bus_refused() is gone.
+  - angzarr-build's Protoc{includes, scratch} replaces &Includes.
+  - Contention is logged at WARN, HandleSync records the projector's mark, and clashing reader names are refused.
+  - Bumping ctxloom to it also aligns ctxloom with taskloom main's angzarr. It is a slice of its own, after straw-man settles.
+- S1, the VCS port, is MERGED at fcc2d213f (anemic). It commits only where the tree is its own repo root, so project `.ctxloom/` trees get no commit. Its commits pass --no-verify and gpgsign=false; raised with the Captain, relevant from S6.
+- S4, ids only, is dispatched (unsocial). The atomic_writes regressions from path-pending (an abandoned or failed write leaves its intent pending) are with anemic.
+- Load: steve is set to 12 jobs with a load cap of 16; agents run with NEXTEST_TEST_THREADS=4, the gate with 8. The Captain says watch it occasionally and lower it further with stevie if needed.
 - Runner-I/O slices started ("keep driving"; independent of in-flight work):
   - S1, the VCS port (anemic);
   - S3, the one-open-run rule (revivable);
@@ -172,3 +181,4 @@ Noted, no action tonight: MintChild is a quiet no-op without an admission, so un
 ## Environment
 - worktree ctxloom--straw-man (mine)
 - worktree ctxloom--taskloom-install-keep-newer (mine; merged to local main; to reap)
+- 2026-12-12: S1 review (unrevised, .plan/gate-logs/straw-man/review-s1.md) found blocking issues, to be fixed forward. F1: owned() is too loose; a repo the human made would get commits. F2: a git failure fails the write. Both go to anemic after atomic_writes, on branch straw-man--s1-fix. F5 (lock and owner-check open/advance/integrate) goes to S5. F3 (a per-path lock held across the commit) is held for S23. F4 is recorded in runner-io §4: --no-verify, gpgsign=false and an empty hooksPath, in ctxloom-owned (marked) repos only. That is a coordinator decision the Captain may overrule.

@@ -3,7 +3,7 @@ use coded_diagnostic::Diagnostic;
 use crate::hook::{
     endpoint_url, hook_environment, name_the_run, parse_endpoint, Bearer, BearerError, Dial,
     EndpointError, RedactedEnv, BEARER_VARIABLE, ENDPOINT_VARIABLE, HOOK_VARIABLES,
-    LISTENER_VARIABLES, RUN_VARIABLE, SESSION_VARIABLE, TLS_CERT_VARIABLE,
+    INCARNATION_VARIABLE, LISTENER_VARIABLES, RUN_VARIABLE, SESSION_VARIABLE, TLS_CERT_VARIABLE,
 };
 use crate::{cert_to_env_value, PublicCert, Token};
 
@@ -248,6 +248,7 @@ fn the_hook_environment_is_the_endpoint_the_bearer_the_run_and_the_certificate()
             "CTXLOOM_ENDPOINT",
             "CTXLOOM_BEARER",
             "CTXLOOM_RUN",
+            "CTXLOOM_INCARNATION",
             "CTXLOOM_TLS_CERT",
             "CTXLOOM_SESSION"
         ]
@@ -349,12 +350,13 @@ fn a_host_run_names_its_session_and_run_and_passes_on_no_inherited_hook_variable
         .map(|name| (name.to_string(), "inherited".to_string()))
         .chain([("LANG".to_string(), "C".to_string())])
         .collect();
-    name_the_run(&mut env, "the-run", SESSION_TEXT, None);
+    name_the_run(&mut env, "the-run", 3, SESSION_TEXT, None);
     assert_eq!(
         env,
         std::collections::BTreeMap::from([
             ("LANG".to_string(), "C".to_string()),
             (RUN_VARIABLE.to_string(), "the-run".to_string()),
+            (INCARNATION_VARIABLE.to_string(), "3".to_string()),
             (SESSION_VARIABLE.to_string(), SESSION_TEXT.to_string()),
         ])
     );
@@ -385,10 +387,10 @@ fn a_host_run_is_told_its_delegation_limit_and_inherits_none() {
         )])
     };
     let mut told = inherited();
-    name_the_run(&mut told, "the-run", SESSION_TEXT, Some(0));
+    name_the_run(&mut told, "the-run", 1, SESSION_TEXT, Some(0));
     assert_eq!(told[crate::DELEGATION_LIMIT_VARIABLE], "0");
     let mut none = inherited();
-    name_the_run(&mut none, "the-run", SESSION_TEXT, None);
+    name_the_run(&mut none, "the-run", 1, SESSION_TEXT, None);
     assert!(!none.contains_key(crate::DELEGATION_LIMIT_VARIABLE));
     assert_eq!(crate::DELEGATION_LIMIT_VARIABLE, "CTXLOOM_DELEGATION_LIMIT");
 }

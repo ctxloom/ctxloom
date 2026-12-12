@@ -1566,6 +1566,8 @@ async fn enqueue_first_run(edge: &Arc<TestEdge>, session: &str) {
     runs_application::Enqueuer::new(Arc::clone(edge))
         .enqueue(runs_application::EnqueueRequest {
             session: session.to_string(),
+            owner: None,
+            harp: String::new(),
             incarnation: 1,
             mode: runs::RunMode::Structured,
             evidence: runs_application::Evidence::passing("claude-code"),

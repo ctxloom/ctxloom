@@ -323,6 +323,7 @@ fn test_a_hook_that_cannot_record_still_answers_and_says_so_on_stderr() {
     let uid = sessions::SessionName::parse(NAMED).unwrap().uid();
     let run = uuid::Uuid::from_slice(&runs::run_root(&uid, 1).value).unwrap();
     world.set("CTXLOOM_RUN", run.to_string());
+    world.set("CTXLOOM_INCARNATION", "1");
     let payload = r#"{"session_id":"s1","prompt_id":"p1","prompt":"echo hi"}"#;
     let (code, out, err) = run_with(
         &mut world.commands(),

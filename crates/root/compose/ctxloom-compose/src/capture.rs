@@ -285,7 +285,8 @@ pub trait SessionIds {
     fn session_of(&self, harp: &str) -> Option<Uuid>;
 
     /// The incarnation of the session whose run the hook's environment names
-    /// (`CTXLOOM_RUN`): what the engine did is recorded on that run.
+    /// (`CTXLOOM_RUN`, `CTXLOOM_INCARNATION`): what the engine did is
+    /// recorded on that run. None when no run is named.
     fn incarnation(&self) -> Option<u32>;
 }
 
@@ -297,14 +298,21 @@ pub trait SessionIds {
 pub struct RunIds {
     session: Option<String>,
     run: Option<String>,
+    incarnation: Option<u32>,
 }
 
 impl RunIds {
-    /// The ids the environment's `CTXLOOM_SESSION` and `CTXLOOM_RUN` name.
-    pub fn from_environment(session: Option<&str>, run: Option<&str>) -> RunIds {
+    /// The ids the environment's `CTXLOOM_SESSION`, `CTXLOOM_RUN` and
+    /// `CTXLOOM_INCARNATION` name.
+    pub fn from_environment(
+        session: Option<&str>,
+        run: Option<&str>,
+        incarnation: Option<&str>,
+    ) -> RunIds {
         RunIds {
             session: session.map(str::to_string),
-            run: run.map(str::to_string),
+            run: run.filter(|run| !run.is_empty()).map(str::to_string),
+            incarnation: incarnation.and_then(|text| text.parse().ok()),
         }
     }
 }
@@ -316,8 +324,8 @@ impl SessionIds for RunIds {
     }
 
     fn incarnation(&self) -> Option<u32> {
-        let name = sessions::SessionName::parse(self.session.as_deref()?).ok()?;
-        runs::incarnation_of(&name.uid(), self.run.as_deref()?)
+        self.run.as_ref()?;
+        self.incarnation
     }
 }
 
@@ -403,9 +411,10 @@ fn no_session(harp: &str, event: &surface_ports::HookEvent) -> Vec<Unrecorded> {
             Unrecorded::from(NotRecorded {
                 what: observation.type_url(),
                 why: format!(
-                    "no session for {harp}: {} and {} name none",
+                    "no session for {harp}: {}, {} and {} name none",
                     run_ports::SESSION_VARIABLE,
-                    run_ports::RUN_VARIABLE
+                    run_ports::RUN_VARIABLE,
+                    run_ports::INCARNATION_VARIABLE
                 ),
             })
         })

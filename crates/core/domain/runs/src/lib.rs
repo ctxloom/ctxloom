@@ -90,19 +90,6 @@ pub fn run_text(session: &str, incarnation: u32) -> String {
         .unwrap_or_default()
 }
 
-/// How many incarnations of a session [`incarnation_of`] looks through.
-const INCARNATION_REACH: u32 = 1024;
-
-/// The incarnation of `session` whose run's root is `run` (UUID text): what a
-/// hook knows only as the run its environment names. The root is a hash of
-/// the incarnation, so it is found by trying the incarnations a session has
-/// had (up to [`INCARNATION_REACH`]); none for a run that is not one of them.
-pub fn incarnation_of(session: &str, run: &str) -> Option<u32> {
-    let run = uuid::Uuid::parse_str(run).ok()?;
-    (1..=INCARNATION_REACH)
-        .find(|incarnation| run_root(session, *incarnation).value.as_ref() == run.as_bytes())
-}
-
 /// The external id of the fact that `message_ids` of `run` (its root as text)
 /// were fed to the child's LLM, from the page (`turn`: the sequence of the
 /// `TurnQueued` or `MessagesJoined`) they were queued by: `fed:<run>:<turn>:

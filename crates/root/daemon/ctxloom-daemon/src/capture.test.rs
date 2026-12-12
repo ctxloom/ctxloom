@@ -314,7 +314,7 @@ async fn a_hook_records_its_observations_on_the_session_its_harp_names() {
     let (_, edge) = world().await;
     let recording = HookRecording::new(
         EdgeSink::new(Arc::clone(&edge)),
-        RunIds::from_environment(Some(SESSION), Some(&run_uid())),
+        RunIds::from_environment(Some(SESSION), Some(&run_uid()), Some("1")),
     );
     let before = pages(&edge).await.len();
     assert!(recording
@@ -334,7 +334,7 @@ async fn a_hook_records_its_observations_on_the_session_its_harp_names() {
 fn a_hook_with_no_listener_names_each_observation_it_could_not_record() {
     let recording = HookRecording::new(
         Unreachable,
-        RunIds::from_environment(Some(SESSION), Some(&run_uid())),
+        RunIds::from_environment(Some(SESSION), Some(&run_uid()), Some("1")),
     );
     let missed = recording.record("PostToolBatch", HARP, &answer(batch()));
     let what: Vec<&str> = missed.iter().map(|m| dropped(m).what.as_str()).collect();
@@ -355,7 +355,7 @@ fn a_hook_with_no_listener_names_each_observation_it_could_not_record() {
 /// A hook whose run names no session records nothing and says so, naming the harp.
 #[test]
 fn a_hook_whose_run_names_no_session_records_nothing_and_says_so() {
-    let recording = HookRecording::new(Unreachable, RunIds::from_environment(None, None));
+    let recording = HookRecording::new(Unreachable, RunIds::from_environment(None, None, None));
     let missed = recording.record("UserPromptSubmit", HARP, &answer(prompt("p1")));
     assert_eq!(missed.len(), 1);
     assert!(dropped(&missed[0]).why.contains(HARP), "{missed:?}");
@@ -367,7 +367,7 @@ fn a_hook_whose_run_names_no_session_records_nothing_and_says_so() {
 fn an_answer_without_an_event_or_an_observable_one_records_nothing() {
     let recording = HookRecording::new(
         Unreachable,
-        RunIds::from_environment(Some(SESSION), Some(&run_uid())),
+        RunIds::from_environment(Some(SESSION), Some(&run_uid()), Some("1")),
     );
     assert!(recording
         .record("Stop", HARP, &HookAnswer::default())
@@ -494,7 +494,7 @@ fn a_hook_recording_over_a_dead_listener_says_unavailable_once_and_stops_trying(
         HookSink::from_environment(Some(&closed_url()), Some(A_BEARER), Some(A_CERT), offer());
     let recording = HookRecording::new(
         sink,
-        RunIds::from_environment(Some(SESSION), Some(&run_uid())),
+        RunIds::from_environment(Some(SESSION), Some(&run_uid()), Some("1")),
     );
     let missed = recording.record("PostToolBatch", HARP, &answer(batch()));
     assert_eq!(missed.len(), 2);
@@ -520,7 +520,7 @@ fn closed_url() -> String {
 /// lose it (ruling 87).
 #[test]
 fn a_hooks_session_is_the_one_its_environment_names_whatever_the_harp() {
-    let ids = RunIds::from_environment(Some(SESSION), Some(&run_uid()));
+    let ids = RunIds::from_environment(Some(SESSION), Some(&run_uid()), Some("1"));
     assert_eq!(ids.session_of(HARP), Some(session_id()));
     assert_eq!(ids.session_of("renamed-since"), Some(session_id()));
 }
@@ -532,7 +532,7 @@ fn a_hooks_session_is_the_uuidv5_of_the_resource_name_its_environment_names() {
     let name = "projects/amber-quiet-heron/sessions/amber-swift-owl";
     let id = sessions::SessionName::parse(name).unwrap().id();
     assert_eq!(
-        RunIds::from_environment(Some(name), None).session_of(HARP),
+        RunIds::from_environment(Some(name), None, None).session_of(HARP),
         Some(Uuid::from_bytes(*id.as_bytes()))
     );
 }
@@ -548,7 +548,7 @@ fn an_environment_that_names_no_usable_session_is_none() {
         Some("projects/x/sessions/"),
     ] {
         assert_eq!(
-            RunIds::from_environment(held, None).session_of(HARP),
+            RunIds::from_environment(held, None, None).session_of(HARP),
             None,
             "{held:?}"
         );
@@ -742,7 +742,7 @@ fn holding(
     HoldingRecording::new(
         reach,
         held.clone(),
-        RunIds::from_environment(Some(SESSION), Some(&run_uid())),
+        RunIds::from_environment(Some(SESSION), Some(&run_uid()), Some("1")),
         OWN,
         SESSION,
         offer(),

@@ -2930,6 +2930,7 @@ pub(super) fn hook_run(
         // run's own environment names it.
         if let Ok(name) = sessions::SessionName::parse(session) {
             env.push(("CTXLOOM_RUN".to_string(), runs::run_text(&name.uid(), 1)));
+            env.push(("CTXLOOM_INCARNATION".to_string(), "1".to_string()));
         }
     }
     let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();

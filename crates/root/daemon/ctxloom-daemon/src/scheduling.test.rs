@@ -674,6 +674,8 @@ mod leases {
             grant: None,
             spec: None,
             session_runtime: String::new(),
+            owner: None,
+            harp: String::new(),
         }
         .into();
         core.edge()

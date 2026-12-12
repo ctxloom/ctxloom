@@ -1433,6 +1433,7 @@ dependencies = [
  "reclaim-application",
  "run-application",
  "run-control",
+ "run-feed",
  "run-launcher",
  "run-ports",
  "runs",
@@ -1475,6 +1476,7 @@ dependencies = [
  "runs",
  "scheduler",
  "sessions",
+ "uuid",
 ]
 
 [[package]]

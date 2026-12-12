@@ -40,6 +40,15 @@ pub trait DelegationLimits: Send + Sync {
     fn limit_of(&self, session: &Uuid) -> Option<u32>;
 }
 
+/// Where the daemon's projects keep their sessions' outputs, as each
+/// project's config says: where the gate reads the outputs folder a
+/// `LaunchChild` is minted with, so no client names one.
+pub trait ChildOutputs: Send + Sync {
+    /// The outputs folder of the child `launch` names, launched by the
+    /// session whose stream root is `owner`; none: it cannot be read.
+    fn output_dir(&self, owner: &Uuid, launch: &LaunchChild) -> Option<String>;
+}
+
 /// The gate over the user bearer's digest. Its `Debug` shows no secret: it
 /// holds none.
 #[derive(Clone)]
@@ -51,6 +60,9 @@ pub struct UserGate {
     delegation_limit: u32,
     /// The grants recorded, which the owner's own limit is read from.
     limits: Option<std::sync::Arc<dyn DelegationLimits>>,
+    /// Where the outputs folder of a launch is read from; none: it is left
+    /// as the launch said.
+    outputs: Option<std::sync::Arc<dyn ChildOutputs>>,
 }
 
 impl std::fmt::Debug for UserGate {
@@ -67,6 +79,7 @@ impl UserGate {
             digest: bearer.digest(),
             delegation_limit: sessions::DEFAULT_DELEGATION_LIMIT,
             limits: None,
+            outputs: None,
         }
     }
 
@@ -74,6 +87,16 @@ impl UserGate {
     pub fn with_limits(self, limits: std::sync::Arc<dyn DelegationLimits>) -> UserGate {
         UserGate {
             limits: Some(limits),
+            ..self
+        }
+    }
+
+    /// This gate stamping the outputs folder of every `LaunchChild` it
+    /// admits from `outputs`: a launch it cannot read one for leaves with
+    /// none.
+    pub fn with_outputs(self, outputs: std::sync::Arc<dyn ChildOutputs>) -> UserGate {
+        UserGate {
+            outputs: Some(outputs),
             ..self
         }
     }
@@ -201,9 +224,17 @@ impl Gate for UserGate {
                 .as_ref()
                 .zip(self.limits.as_ref())
                 .and_then(|(owner, limits)| limits.limit_of(owner));
+            let output_dir = match (&self.outputs, owner.as_ref()) {
+                (Some(outputs), Some(owner)) => {
+                    outputs.output_dir(owner, &asked).unwrap_or_default()
+                }
+                (Some(_), None) => String::new(),
+                (None, _) => asked.output_dir.clone(),
+            };
             command.payload = Some(
                 SessionCommand::from(LaunchChild {
                     delegation_limit: granted.unwrap_or(self.delegation_limit),
+                    output_dir,
                     ..asked
                 })
                 .to_any(),

@@ -4770,6 +4770,8 @@ async fn distill_run(world: &World, answer: Option<&str>) -> Cover {
             ..Default::default()
         }),
         session_runtime: String::new(),
+        harp: String::new(),
+        owner: None,
     };
     let queue = runs::QueueTurn {
         session: String::new(),
@@ -5207,6 +5209,8 @@ async fn lost_titler_run(world: &World, attempt: u32) {
             ..Default::default()
         }),
         session_runtime: String::new(),
+        harp: String::new(),
+        owner: None,
     };
     let queue = runs::QueueTurn {
         session: String::new(),
@@ -5414,6 +5418,8 @@ async fn titler_run(world: &World, answer: &str) -> Cover {
             ..Default::default()
         }),
         session_runtime: String::new(),
+        harp: String::new(),
+        owner: None,
     };
     let queue = runs::QueueTurn {
         session: String::new(),

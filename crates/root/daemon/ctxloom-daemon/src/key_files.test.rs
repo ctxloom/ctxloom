@@ -299,7 +299,9 @@ fn first_start_mints_and_keeps_an_identity_without_a_diagnostic() {
     let home = fixtures::root();
     let kept = kept_in(home.root(), at(0));
     assert_eq!(kept.reminted, None);
-    assert!(super::identity_path(home.root()).exists());
+    assert!(fixtures::fs()
+        .exists(&super::identity_path(home.root()))
+        .unwrap());
 }
 
 /// Two starts on one data directory publish the same certificate and key.

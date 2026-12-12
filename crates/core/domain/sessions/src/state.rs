@@ -123,6 +123,8 @@ pub struct SessionState {
     pub grant: Option<crate::Grant>,
     /// The launch recorded before its mint, which `MintChild` mints from.
     pub launch: Option<crate::AgentLaunch>,
+    /// The owner's admission, recorded before the mint.
+    pub admission: Option<crate::ChildAdmissionRecorded>,
     /// How many times the engine's conversation was reset (a clear, a
     /// compaction's AFTER): the context epoch a hook's delivery of messages
     /// is keyed by.
@@ -189,6 +191,9 @@ impl From<SessionState> for sessions_proto::v1::SessionState {
             driven: value.driven,
             grant: value.grant.map(sessions_proto::v1::Grant::from),
             launch: value.launch.map(sessions_proto::v1::AgentLaunch::from),
+            admission: value
+                .admission
+                .map(sessions_proto::v1::ChildAdmissionRecorded::from),
             context_epoch: value.context_epoch,
         }
     }
@@ -273,6 +278,10 @@ impl TryFrom<sessions_proto::v1::SessionState> for SessionState {
             driven: value.driven,
             grant: value.grant.map(crate::Grant::try_from).transpose()?,
             launch: value.launch.map(crate::AgentLaunch::try_from).transpose()?,
+            admission: value
+                .admission
+                .map(crate::ChildAdmissionRecorded::try_from)
+                .transpose()?,
             context_epoch: value.context_epoch,
         })
     }

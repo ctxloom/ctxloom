@@ -140,7 +140,7 @@ pub fn client_terminal(
 
 /// Why a frontend stopped its TUI by itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum StopCause {
+pub(crate) enum StopCause {
     /// A stop was recorded for its run (`ctxloom daemon stop`, or a drain's
     /// end).
     Asked,
@@ -210,7 +210,7 @@ async fn terminal(
         });
         return refused(error, notices);
     }
-    let Some(launch) = run
+    let Some(mut launch) = run
         .launch
         .as_ref()
         .and_then(daemon_api_client::launch::from_wire)
@@ -222,6 +222,9 @@ async fn terminal(
             notices,
         );
     };
+    // A terminal run on claude is fed by this client: told where claude
+    // listens for the messages it posts.
+    let feeding = crate::frontend_feeds::Feeding::of(wiring, &run, &mut launch);
     #[cfg(feature = "test-support")]
     record_launch(wiring, &launch);
     #[cfg(feature = "test-support")]
@@ -262,10 +265,13 @@ async fn terminal(
     };
     let watched = both(
         both(
-            follow(&reach, &run.name, (stop, stopped), &over, &followed),
-            tell_of_asks(&reach, &run.session, &over, wiring),
+            both(
+                follow(&reach, &run.name, (stop, stopped), &over, &followed),
+                tell_of_asks(&reach, &run.session, &over, wiring),
+            ),
+            renew(&reach, &prepared.launch, (&holder, lease_seconds), &over),
         ),
-        renew(&reach, &prepared.launch, (&holder, lease_seconds), &over),
+        crate::frontend_feeds::follow_run(&reach, wiring, feeding.as_ref(), (stop, stopped), &over),
     );
     let (mut done, _) = both(session, watched).await;
     // H3: once the exit is reported, what the session's hooks held is
@@ -579,7 +585,7 @@ fn report_book(launch: &Launch, report: &Report) -> Result<CommandBook, sessions
 
 /// Whether the TUI is over, once it is.
 #[derive(Default)]
-struct Over(std::sync::atomic::AtomicBool, tokio::sync::Notify);
+pub(crate) struct Over(std::sync::atomic::AtomicBool, tokio::sync::Notify);
 
 impl Over {
     fn set(&self) {
@@ -587,12 +593,12 @@ impl Over {
         self.1.notify_waiters();
     }
 
-    fn is_set(&self) -> bool {
+    pub(crate) fn is_set(&self) -> bool {
         self.0.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// Once the TUI is over.
-    async fn ended(&self) {
+    pub(crate) async fn ended(&self) {
         while !self.is_set() {
             let notified = self.1.notified();
             if self.is_set() {

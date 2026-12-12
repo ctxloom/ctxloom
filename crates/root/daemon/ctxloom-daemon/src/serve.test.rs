@@ -317,6 +317,8 @@ fn what_the_daemon_hosts_is_the_children_of_the_round_and_the_live_one_shots_of_
             mode: runs::RunMode::OneShot,
             grant: None,
             spec: None,
+            harp: String::new(),
+            owner: None,
         }),
     )]);
     // The round, as the loop tells it: its children.
@@ -1086,7 +1088,7 @@ fn every_registered_read_model_is_asked_where_it_is_behind() {
         crate::core_link::Projectors::filled(&store)
             .behindness()
             .len(),
-        9
+        10
     );
     assert!(crate::core_link::Projectors::default()
         .behindness()

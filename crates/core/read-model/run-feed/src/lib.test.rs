@@ -47,6 +47,8 @@ fn enqueued(face: Option<Face>) -> RunEvent {
         mode: RunMode::Interactive,
         grant: None,
         spec: None,
+        owner: None,
+        harp: String::new(),
     })
 }
 
@@ -85,7 +87,7 @@ fn ended() -> RunEvent {
         refusals: Vec::new(),
         notices: Vec::new(),
         exit_status: 0,
-        session: String::new(),
+        session: SESSION.to_string(),
         stop_cause: String::new(),
         native_bound: false,
         incarnation: 0,

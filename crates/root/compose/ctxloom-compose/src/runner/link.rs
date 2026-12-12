@@ -292,9 +292,20 @@ pub(crate) async fn upward(
 /// stream of [`Inbound`], and each feed's answer routed up the Turn stream
 /// it came down.
 pub(crate) struct GrpcRunLink {
+    /// The bearer to present on the next attach: the attach key this one was
+    /// answered (the first attach is made with the run's bootstrap bearer,
+    /// which is spent), else the one it was made with.
+    attach_key: String,
     inbound: mpsc::Receiver<Inbound>,
     /// The Turn stream each unanswered feed (by sequence) came down.
     routes: Arc<Mutex<HashMap<u64, mpsc::Sender<TurnRequest>>>>,
+}
+
+impl GrpcRunLink {
+    /// The bearer a later attach of this run presents.
+    pub(crate) fn attach_key(&self) -> &str {
+        &self.attach_key
+    }
 }
 
 impl RunLink for GrpcRunLink {
@@ -326,16 +337,26 @@ pub(crate) async fn attach_run(
     resume_after: u64,
 ) -> Result<GrpcRunLink, Unlinked> {
     let attached = attach_as(channel.clone(), credential, hello_of(session, resume_after)).await?;
+    // A first attach is answered the attach key; a later one, made with it,
+    // is answered none: the key in hand is the one to keep presenting.
+    let attach_key = match attached.attach_key.is_empty() {
+        true => credential.to_string(),
+        false => attached.attach_key,
+    };
     let (to_client, inbound) = mpsc::channel(CONTROL_UP);
     let routes = Arc::default();
     tokio::spawn(run_orders(
         channel,
-        attached.attach_key,
+        attach_key.clone(),
         attached.down,
         to_client,
         Arc::clone(&routes),
     ));
-    Ok(GrpcRunLink { inbound, routes })
+    Ok(GrpcRunLink {
+        attach_key,
+        inbound,
+        routes,
+    })
 }
 
 /// The control stream of a run client: each `TurnReady` opens its Turn

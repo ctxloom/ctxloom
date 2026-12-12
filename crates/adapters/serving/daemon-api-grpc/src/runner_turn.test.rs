@@ -33,7 +33,6 @@ fn feed(id: &str) -> Feed {
             stream: format!("runs/{RUN}"),
             sequence: 4,
         }),
-        sequence: 4,
     }
 }
 

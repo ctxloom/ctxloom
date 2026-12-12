@@ -25,6 +25,12 @@ pub fn wake_of(
     engines.iter().find_map(|engine| engine.bind(exported))
 }
 
+/// Set in the environment of a terminal session whose run has a client
+/// attached to the daemon, which feeds it what its messages owe it: its MCP
+/// server posts no wake of its own then, or each message would start two
+/// turns. Not a secret.
+pub const RUN_CLIENT_VARIABLE: &str = "CTXLOOM_RUN_CLIENT";
+
 /// What a wake line starts with.
 const PREFIX: &str = "ctxloom: wake ";
 

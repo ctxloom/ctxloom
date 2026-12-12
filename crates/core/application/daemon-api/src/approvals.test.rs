@@ -133,6 +133,8 @@ async fn record_run_of(
         grant: None,
         spec: Some(spec),
         session_runtime: String::new(),
+        owner: None,
+        harp: String::new(),
     };
     let run_cover = Cover {
         domain: runs::RUN_DOMAIN.to_string(),

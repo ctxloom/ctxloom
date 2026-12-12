@@ -217,6 +217,11 @@ impl Model for Feed {
 pub struct RunFeed(Held<Feed>);
 
 impl RunFeed {
+    /// An empty feed whose gaps are read through `fill`.
+    pub fn filled(fill: std::sync::Arc<dyn held_projection::Fill>) -> RunFeed {
+        RunFeed(Held::new(Some(fill)))
+    }
+
     /// The feed, locked.
     pub fn feed(&self) -> Lock<'_, Feed> {
         self.0.lock()
@@ -242,6 +247,16 @@ impl RunFeed {
     /// `since`: a future, so a watch is a task and parks no thread.
     pub fn changed(&self, since: u64) -> held_projection::Changed<'_, Feed> {
         self.0.changed(since)
+    }
+}
+
+impl held_projection::Behindness for RunFeed {
+    fn behind(&self) -> Vec<held_projection::Behind> {
+        self.0.behind()
+    }
+
+    fn try_behind(&self) -> Option<Vec<held_projection::Behind>> {
+        self.0.try_behind()
     }
 }
 

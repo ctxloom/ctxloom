@@ -35,6 +35,7 @@ pub(super) fn started() -> Vec<Any> {
             harp: String::new(),
             owner: None,
             engine: String::new(),
+            location: None,
         })),
         run_event(RunEvent::RunnerStartedRecorded(RunnerStartedRecorded {
             runtime: "host".to_string(),

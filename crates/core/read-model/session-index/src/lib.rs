@@ -660,6 +660,23 @@ impl SessionIndex {
         }
     }
 
+    /// The location the run's `enqueued` records, where it is the session's
+    /// latest run's: whether it replaced what the session held.
+    fn place(&mut self, session: &[u8], enqueued: &runs::RunEnqueued) -> bool {
+        let Some(location) = &enqueued.location else {
+            return false;
+        };
+        let later = self
+            .locations
+            .get(session)
+            .is_none_or(|(held, _)| enqueued.incarnation >= *held);
+        if later {
+            self.locations
+                .insert(session.to_vec(), (enqueued.incarnation, location.clone()));
+        }
+        later
+    }
+
     /// Fold `book`, one run stream's events. The loadout a run records is the
     /// session's (`loadouts`), which a re-record replaces; what the session
     /// is owed is read against it ([`Owing::owed`]), so which stream a
@@ -684,16 +701,8 @@ impl SessionIndex {
                     if let Ok(session) = uuid::Uuid::parse_str(&enqueued.session) {
                         let root = session.as_bytes().to_vec();
                         self.run_sessions.insert(run.clone(), root.clone());
-                        if let Some(location) = &enqueued.location {
-                            let later = self
-                                .locations
-                                .get(&root)
-                                .is_none_or(|(held, _)| enqueued.incarnation >= *held);
-                            if later {
-                                self.locations
-                                    .insert(root.clone(), (enqueued.incarnation, location.clone()));
-                                touched.push(root);
-                            }
+                        if self.place(&root, enqueued) {
+                            touched.push(root);
                         }
                     }
                 }

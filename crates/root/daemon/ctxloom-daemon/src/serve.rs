@@ -163,7 +163,9 @@ pub(crate) fn serve(
     let _watch = lifeline.watching(&say);
     let runtime = super::runtime::build(super::runtime::workers()).map_err(|e| e.to_string())?;
     let phases = Phases::begin();
-    let served = runtime.block_on(async move {
+    // Boxed: the daemon's whole start and loop is this one future, and a
+    // caller's thread (a test's) keeps it on its stack otherwise.
+    let served = runtime.block_on(Box::pin(async move {
         let (core, kept) = opened_core(&fs, home, (&files, &stamp), (&say, &phases)).await?;
         // Under test-support, the kill switch at a step (U6), on every book
         // the core applies: the launcher's, its one-shots', its clients'.
@@ -204,7 +206,7 @@ pub(crate) fn serve(
                 // every exit does (ruling 131): what holds it is let go first.
                 cut(terminated).await;
                 holders_ended(&holders, &say).await;
-                drop((shared, kept, one_shots, terminals, sealing));
+                drop((shared, kept, one_shots, terminals, sealing, loadouts));
                 said(&say, &format!("the start failed: {detail}"));
                 match core.close().await {
                     Ok(()) => said(&say, "the store is closed"),
@@ -268,11 +270,14 @@ pub(crate) fn serve(
         drop(terminals);
         // The seal keys read the read models, which hold the store.
         drop(sealing);
+        // The runs' loadout source reads the checkouts record, which holds the
+        // store through its gap fill as every read model does.
+        drop(loadouts);
         said(&say, "exited");
         // Closed, not dropped (ruling 131).
         store_closed(core.close().await, (&fs, home), &say).await;
         result
-    });
+    }));
     // Its runtime let go within a bound, never waited on for good: a live
     // frontend's session keeps a blocking task (its `WatchRun`, waiting on
     // the session's thread, which waits on the frontend) that a plain drop

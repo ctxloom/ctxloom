@@ -160,11 +160,12 @@ fn a_project_harp_is_held_by_one_project_for_the_user() {
 }
 
 /// The roots (owner, 2026-11-12, slice 2 re-root): a project's stream is
-/// keyed by its id, a project harp's claim by the project's resource name,
-/// one per harp whichever project asks; neither is a session's.
+/// keyed by the root of its resource name (ruling K4), a project harp's claim
+/// by the same name in its own domain, one per harp whichever project asks;
+/// neither is a session's.
 #[test]
 fn the_roots_are_the_project_id_and_the_projects_name() {
-    let id = uuid::Uuid::new_v5(&crate::NAMESPACE, PROJECT.as_bytes());
+    let id = uuid::Uuid::new_v5(&crate::NAMESPACE, format!("projects/{PROJECT}").as_bytes());
     assert_eq!(project_id_root(PROJECT).value, id.as_bytes().to_vec());
     assert_ne!(project_id_root(PROJECT), project_id_root("far-heron"));
     let claim = ProjectName::new(HARP).unwrap().root();

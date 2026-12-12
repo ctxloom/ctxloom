@@ -161,17 +161,17 @@ fn a_root_differs_by_project_and_by_session() {
     assert_ne!(owl.id(), owl.project().id());
 }
 
-/// A project id's root is the UUIDv5 of the id, and never equals a resource
-/// name's root since an id holds no slash.
+/// A project's stream root is the UUIDv5 of its resource name,
+/// `projects/{harp}` (ruling K4): the root a clone, a shallow clone and a
+/// worktree all derive from the one committed marker.
 #[test]
-fn the_project_id_root_is_the_uuid_v5_of_the_id_in_the_namespace() {
-    // A project id holds no `/`, so its root is never a resource name's.
-    let expected = uuid::Uuid::new_v5(&NAMESPACE, b"high-tight-gulf");
+fn test_project_root_is_the_uuid_v5_of_its_resource_name() {
+    let expected = uuid::Uuid::new_v5(&NAMESPACE, b"projects/high-tight-gulf");
     assert_eq!(
         project_id_root("high-tight-gulf").value,
         expected.as_bytes().to_vec()
     );
-    assert_ne!(
+    assert_eq!(
         project_id_root("calm-otter").value,
         ProjectName::new("calm-otter").unwrap().root().value
     );

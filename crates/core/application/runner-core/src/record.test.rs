@@ -1,7 +1,7 @@
 //! What a hosted child's facts are written as: one mapping, whether the
 //! daemon hosts the child or a runner does.
 
-use run_ports::{ChildObservation, Exit, FailureClass, TurnOutcome};
+use run_ports::{ChildError, ChildObservation, Exit, FailureClass, TurnOutcome};
 use runs_application::{Observation, RunnerFact};
 
 use crate::{fact_of, written, Cause, Fact, Written};
@@ -336,5 +336,34 @@ fn every_record_a_runners_fact_is_written_as_is_on_the_runners_list() {
             let url = url_of(&record);
             assert!(listed.contains(&url), "{url}, written for {fact:?}");
         }
+    }
+}
+
+/// An engine the runner cannot start is the run's launch that failed, with whether trying again
+/// would fail the same way: without it the run would stay started forever, its runner gone.
+#[test]
+fn an_engine_that_cannot_start_is_the_runs_failed_launch() {
+    for deterministic in [true, false] {
+        let error = ChildError::NotStarted {
+            program: "claude".to_string(),
+            deterministic,
+            ext_err_txt: "no such file".to_string(),
+        };
+        let wrote = written(
+            &Fact::LaunchFailed {
+                error: error.clone(),
+            },
+            None,
+        );
+        assert_eq!(
+            wrote,
+            vec![Written::Runner(RunnerFact::LaunchFailed(
+                runs::RecordLaunchFailed {
+                    deterministic,
+                    detail: error.to_string(),
+                    diagnosis: Default::default(),
+                }
+            ))]
+        );
     }
 }

@@ -1609,11 +1609,19 @@ fn a_client_of_another_version_stops_an_idle_daemon_and_starts_its_own() {
         &["daemon", "resolve"],
     );
     assert_eq!(ran.code, 0, "{}\n{}", ran.said(), world.log());
+    let began = Instant::now();
     assert_eq!(
-        exited_within(&mut daemon, Duration::from_secs(20)),
+        exited_within(&mut daemon, Duration::from_secs(120)),
         Some(0),
-        "the old daemon was stopped; its log:\n{}",
+        "the old daemon was stopped (after {:?}); the client said:\n{}\nits log:\n{}",
+        began.elapsed(),
+        ran.said(),
         world.log()
+    );
+    assert!(
+        began.elapsed() < Duration::from_secs(20),
+        "the old daemon exited only {:?} after the client returned",
+        began.elapsed()
     );
     let path = world
         .project

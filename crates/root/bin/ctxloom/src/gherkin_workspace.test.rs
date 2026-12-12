@@ -114,7 +114,13 @@ fn two_workdirs(w: &mut World) {
 fn project_clean(w: &mut World) {
     w.ran().succeeds();
     let status = w.git(w.common.project.dir(), &["status", "--porcelain"]);
-    assert_eq!(status.trim(), "", "{status}");
+    // The project's own marker (K4: its one id, to be committed) is written
+    // when the project is first registered, whatever the run does.
+    let changes: Vec<&str> = status
+        .lines()
+        .filter(|line| line.trim() != "?? .ctxloom/project")
+        .collect();
+    assert!(changes.is_empty(), "{status}");
 }
 
 // ------------------------------------------------- the session-home outlines

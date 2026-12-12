@@ -2,7 +2,7 @@
 //! of what its engine said, whether the daemon hosts the child or a runner
 //! does, so both write the same records under the same keys.
 
-use run_ports::{ChildObservation, FailureClass, TurnOutcome};
+use run_ports::{ChildError, ChildObservation, FailureClass, TurnOutcome};
 use runs_application::{Observation, RunnerFact};
 
 use crate::fact::Fact;
@@ -66,6 +66,21 @@ pub fn written(fact: &Fact, transcripts: Option<&str>) -> Vec<Written> {
                 diagnosis: Default::default(),
             },
         ))],
+        // An engine that cannot be started ends the run as a launch that
+        // failed, as the daemon's own launch of one does.
+        Fact::LaunchFailed { error } => vec![Written::Runner(RunnerFact::LaunchFailed(
+            runs::RecordLaunchFailed {
+                deterministic: matches!(
+                    error,
+                    ChildError::NotStarted {
+                        deterministic: true,
+                        ..
+                    }
+                ),
+                detail: error.to_string(),
+                diagnosis: Default::default(),
+            },
+        ))],
         Fact::TurnFed { cause, message_ids } => vec![Written::Fed(runs::RecordTurnFed {
             turn: cause.sequence,
             message_ids: message_ids.clone(),
@@ -75,7 +90,6 @@ pub fn written(fact: &Fact, transcripts: Option<&str>) -> Vec<Written> {
         Fact::ConversationCleared { native_id: None }
         | Fact::ClearHanded { .. }
         | Fact::RunnerStarted { .. }
-        | Fact::LaunchFailed { .. }
         | Fact::AgentRestarted { .. }
         | Fact::AgentCrashLoop { .. }
         | Fact::GraceWarned

@@ -5,11 +5,10 @@
 
 use std::sync::Arc;
 
-use daemon_proto::ctxloom::r#type::v1::Delivery;
 use daemon_proto::runner::service::runner_service_client::RunnerServiceClient;
 use daemon_proto::runner::{
-    attach_response, turn_request, turn_response, Cause, Feed, Open, Refused, Took, TurnRef,
-    TurnRequest, TurnResponse,
+    attach_response, turn_request, turn_response, Open, Refused, Took, TurnRef, TurnRequest,
+    TurnResponse,
 };
 use run_ports::{Bearer, Token};
 use tokio::sync::mpsc;
@@ -19,22 +18,8 @@ use tonic::Code;
 use crate::runner::tests::{
     attach_key, bootstrap, daemon_over, dial, hello, store, with_key, Daemon, Stream, RUN, SESSION,
 };
-use crate::runner::{Registry, Unsent};
 
 const TURN: &str = "4";
-
-fn feed(id: &str) -> Feed {
-    Feed {
-        sequence: 4,
-        message_id: id.to_string(),
-        text: format!("text of {id}"),
-        delivery: Delivery::Wake.into(),
-        cause: Some(Cause {
-            stream: format!("runs/{RUN}"),
-            sequence: 4,
-        }),
-    }
-}
 
 fn turn_of(run: &str) -> TurnRef {
     TurnRef {
@@ -88,115 +73,6 @@ async fn next_fed(turn: &mut Turn) -> String {
     }
 }
 
-/// What `registry` gave back for `RUN`, once it holds `count` ids.
-async fn given_back(registry: &Registry, count: usize) -> Vec<String> {
-    let mut back = Vec::new();
-    loop {
-        let changed = registry.given_back.notified();
-        tokio::pin!(changed);
-        changed.as_mut().enable();
-        back.extend(registry.refused(RUN));
-        if back.len() >= count {
-            return back;
-        }
-        changed.await;
-    }
-}
-
-/// A turn's first feed is announced down the control stream; the runner dials the turn and is
-/// served it, and a later feed of the same turn goes straight down the open Turn stream, announced
-/// no second time.
-#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
-async fn a_turns_feeds_are_announced_once_and_served_when_the_runner_opens_it() {
-    let daemon = daemon_over(&store()).await;
-    let mut runner = attached(&daemon).await;
-    assert_eq!(daemon.registry.feed(RUN, TURN, feed("m1")), Ok(()));
-    let ready = runner.down.message().await.unwrap().unwrap();
-    assert!(matches!(
-        ready.kind,
-        Some(attach_response::Kind::TurnReady(ref ready)) if ready.turn == Some(turn_of(RUN))
-    ));
-    let mut turn = dial_turn(&daemon, &attach_key(), open(RUN)).await.unwrap();
-    assert_eq!(next_fed(&mut turn).await, "m1");
-    assert_eq!(daemon.registry.feed(RUN, TURN, feed("m2")), Ok(()));
-    assert_eq!(next_fed(&mut turn).await, "m2");
-    let leaving = attach_response::Kind::Leaving(daemon_proto::runner::Leaving::default());
-    assert_eq!(
-        daemon.registry.send(RUN, leaving),
-        Ok(3),
-        "one TurnReady (2) before it"
-    );
-}
-
-/// What the engine would not take is given back for the daemon to send again, and so is a feed the
-/// stream ended without an answer for (a resend the engine already took answers Already); what it
-/// took is not.
-#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
-async fn a_refused_feed_and_one_unanswered_when_the_stream_ends_are_given_back() {
-    let daemon = daemon_over(&store()).await;
-    let _runner = attached(&daemon).await;
-    for id in ["m1", "m2", "m3"] {
-        daemon.registry.feed(RUN, TURN, feed(id)).unwrap();
-    }
-    let mut turn = dial_turn(&daemon, &attach_key(), open(RUN)).await.unwrap();
-    for _ in 0..3 {
-        next_fed(&mut turn).await;
-    }
-    let answer = |kind| TurnRequest { kind: Some(kind) };
-    turn.up
-        .send(answer(turn_request::Kind::Took(Took {
-            message_id: "m1".to_string(),
-            ..Took::default()
-        })))
-        .await
-        .unwrap();
-    turn.up
-        .send(answer(turn_request::Kind::Refused(Refused {
-            message_id: "m2".to_string(),
-            why: "closed".to_string(),
-        })))
-        .await
-        .unwrap();
-    assert_eq!(given_back(&daemon.registry, 1).await, ["m2"]);
-    drop(turn);
-    assert_eq!(given_back(&daemon.registry, 1).await, ["m3"]);
-}
-
-/// A feed waiting for its runner to open the turn is given back, once, when the runner detaches
-/// first, so nothing the daemon handed is lost.
-#[test]
-fn a_waiting_feed_whose_runner_detaches_is_given_back() {
-    let registry = Arc::new(Registry::default());
-    let (attachment, _down) = registry.attach(RUN);
-    registry.feed(RUN, TURN, feed("m1")).unwrap();
-    assert!(registry.refused(RUN).is_empty());
-    drop(attachment);
-    assert_eq!(registry.refused(RUN), ["m1"]);
-    assert!(registry.refused(RUN).is_empty(), "given back once");
-}
-
-/// A feed for a run with no runner attached is refused as not attached and nothing is held for it.
-#[test]
-fn a_feed_for_a_run_with_no_runner_attached_is_refused_by_code() {
-    let registry = Registry::default();
-    let refused = registry.feed(RUN, TURN, feed("m1")).unwrap_err();
-    assert!(matches!(refused, Unsent::NotAttached(_)));
-    assert!(registry.refused(RUN).is_empty());
-}
-
-/// The daemon never waits on a runner that does not open its turn: past the backlog a feed is
-/// refused and the daemon keeps it.
-#[test]
-fn a_turn_its_runner_does_not_open_is_refused_past_its_backlog() {
-    let registry = Arc::new(Registry::default());
-    let (_attachment, _down) = registry.attach(RUN);
-    for at in 0..crate::runner::TURN_BACKLOG {
-        registry.feed(RUN, TURN, feed(&format!("m{at}"))).unwrap();
-    }
-    let refused = registry.feed(RUN, TURN, feed("over")).unwrap_err();
-    assert!(matches!(refused, Unsent::Backlogged(_)));
-}
-
 /// A Turn stream whose first message is not Open is refused as an invalid argument under its own
 /// open-missing code.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
@@ -240,78 +116,6 @@ async fn a_turn_is_opened_with_its_own_runs_attach_key_only() {
         );
     }
 }
-
-/// The turns `registry` holds, by run and turn.
-fn held(registry: &Registry) -> Vec<(String, String)> {
-    let table = registry.table.lock().unwrap();
-    table.turns.open.keys().cloned().collect()
-}
-
-fn key(run: &str, turn: &str) -> (String, String) {
-    (run.to_string(), turn.to_string())
-}
-
-/// A turn with nothing waiting, nothing unanswered and no open stream is not held, whether its
-/// stream ended, its runner detached or its announcement could not be sent, so the registry holds
-/// only what still has a use.
-#[test]
-fn a_turn_left_with_nothing_is_not_held() {
-    let registry = Arc::new(Registry::default());
-    let (attachment, _down) = registry.attach(RUN);
-    let (epoch, _turn) = registry.opened(RUN, TURN);
-    super::ended(
-        &mut registry.table.lock().unwrap(),
-        RUN,
-        &key(RUN, TURN),
-        epoch,
-    );
-    assert!(held(&registry).is_empty(), "its stream ended");
-    registry.feed(RUN, TURN, feed("m1")).unwrap();
-    drop(attachment);
-    assert!(held(&registry).is_empty(), "its runner detached");
-    let (_attachment, down) = registry.attach(RUN);
-    drop(down);
-    let refused = registry.feed(RUN, TURN, feed("m2")).unwrap_err();
-    assert!(matches!(refused, Unsent::NotAttached(_)));
-    assert!(held(&registry).is_empty(), "its announcement was not sent");
-    assert_eq!(
-        registry.refused(RUN),
-        ["m1"],
-        "the unsent one the daemon kept"
-    );
-}
-
-/// A turn's stream ending, or another run's runner detaching, leaves every other turn that still
-/// has a use as it was: one with feeds waiting for its runner to open it, and one open whose next
-/// feed goes straight down.
-#[test]
-fn a_turn_ending_or_another_runner_detaching_leaves_the_other_turns_held() {
-    let other = "5f0c7a52-1111-5111-8111-000000000009";
-    let registry = Arc::new(Registry::default());
-    let (_attachment, _down) = registry.attach(RUN);
-    let (detaching, _other_down) = registry.attach(other);
-    let (_, mut open) = registry.opened(RUN, TURN);
-    registry.feed(RUN, "5", feed("waiting")).unwrap();
-    let (ending, _ended) = registry.opened(RUN, "6");
-    registry.feed(other, TURN, feed("theirs")).unwrap();
-    super::ended(
-        &mut registry.table.lock().unwrap(),
-        RUN,
-        &key(RUN, "6"),
-        ending,
-    );
-    drop(detaching);
-    assert_eq!(held(&registry), [key(RUN, TURN), key(RUN, "5")]);
-    registry.feed(RUN, TURN, feed("m1")).unwrap();
-    match open.try_recv().map(|response| response.kind) {
-        Ok(Some(turn_response::Kind::Feed(fed))) => assert_eq!(fed.message_id, "m1"),
-        other => panic!("m1 down the open turn, not {other:?}"),
-    }
-}
-
-// The run feed's service: a terminal run's client is told what its run owes
-// it after its resume point, fed the turns it opens, and what it took is
-// recorded fed.
 
 mod feeding {
     use std::sync::Mutex;
@@ -639,6 +443,97 @@ mod feeding {
             .unwrap()
             .type_url
             .ends_with("RecordFeedRefused"));
+    }
+
+    /// Every message fed cites what the run's record of it answers to: a turn's, the page that
+    /// queued it.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn a_feed_cites_the_page_that_queued_its_turn() {
+        let world = world(vec![turn_due(5, &["m1"])]).await;
+        let mut turn = dial_turn(&world.daemon, &attach_key(), open_turn("5"))
+            .await
+            .unwrap();
+        match turn.down.message().await.unwrap().unwrap().kind {
+            Some(turn_response::Kind::Feed(feed)) => {
+                assert_eq!(feed.cause.unwrap().stream, format!("runs/{RUN}"));
+                assert_eq!(feed.sequence, 5);
+            }
+            other => panic!("a feed, not {other:?}"),
+        }
+    }
+
+    /// A steer the run joined to the turn in flight is fed as a steer, in the round its joining
+    /// is recorded, citing the `MessagesJoined` page that recorded it, never a turn of its own.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn a_steer_joined_to_the_turn_in_flight_goes_down_that_turn() {
+        let world = world(vec![Due::Join {
+            sequence: 7,
+            turn: 5,
+            session: crate::runner::tests::SESSION.to_string(),
+            message_ids: vec!["m2".to_string()],
+        }])
+        .await;
+        let mut turn = dial_turn(&world.daemon, &attach_key(), open_turn("7"))
+            .await
+            .unwrap();
+        match turn.down.message().await.unwrap().unwrap().kind {
+            Some(turn_response::Kind::Feed(feed)) => {
+                assert_eq!(feed.message_id, "m2");
+                assert_eq!(feed.cause.unwrap().sequence, 7);
+                assert_eq!(
+                    feed.delivery,
+                    daemon_proto::ctxloom::r#type::v1::Delivery::Steer as i32
+                );
+            }
+            other => panic!("a feed, not {other:?}"),
+        }
+    }
+
+    /// A message the engine refuses, and so every later one of its turn (none overtakes it), is
+    /// recorded refused, and the feed owes them again in order; what was fed before the refusal
+    /// is recorded fed and not sent again.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn a_message_its_runner_refuses_is_sent_again_on_a_later_round() {
+        let world = world(vec![turn_due(3, &["m1", "m2", "m3"])]).await;
+        let mut turn = dial_turn(&world.daemon, &attach_key(), open_turn("3"))
+            .await
+            .unwrap();
+        assert_eq!(next_fed(&mut turn).await, "m1");
+        turn.up.send(took("m1")).await.unwrap();
+        for id in ["m2", "m3"] {
+            assert_eq!(next_fed(&mut turn).await, id);
+            turn.up
+                .send(TurnRequest {
+                    kind: Some(turn_request::Kind::Refused(Refused {
+                        message_id: id.to_string(),
+                        ..Refused::default()
+                    })),
+                })
+                .await
+                .unwrap();
+        }
+        let facts = world.recorded.until(2).await;
+        assert_eq!(
+            facts[0].fact_id,
+            runs::turn_fed_key(RUN, 3, &["m1".to_string()])
+        );
+        assert_eq!(
+            facts[1].fact_id,
+            runs::feed_refused_key(RUN, 3, &["m2".to_string(), "m3".to_string()])
+        );
+    }
+
+    /// A turn owed a child whose runner is not attached is not lost and holds nothing: once the
+    /// runner attaches, it is told the turn.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn a_turn_for_a_detached_runner_stays_owed_and_the_rounds_go_on() {
+        let world = world(vec![turn_due(3, &["m1"])]).await;
+        world
+            .owes
+            .set(RUN, vec![turn_due(3, &["m1"]), turn_due(6, &["m2"])]);
+        let mut runner = attach_after(&world, 0).await;
+        assert_eq!(next_ready(&mut runner).await, "3");
+        assert_eq!(next_ready(&mut runner).await, "6");
     }
 
     /// The gate refuses a client without the run's credential on the feed's Turn stream, and on

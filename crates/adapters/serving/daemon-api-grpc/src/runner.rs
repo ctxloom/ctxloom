@@ -34,9 +34,6 @@ use tonic::{Request, Response, Status, Streaming};
 /// How many control messages may wait unread by a runner before the daemon
 /// refuses to queue another: it never blocks on a runner.
 const CONTROL_BACKLOG: usize = 64;
-/// How many feeds of one turn may wait for its runner to open or read the
-/// turn before the daemon refuses to queue another.
-const TURN_BACKLOG: usize = 64;
 
 #[path = "runner_turn.rs"]
 mod turn;
@@ -107,7 +104,6 @@ struct Entry {
 struct Table {
     next_epoch: u64,
     runs: BTreeMap<String, Entry>,
-    turns: turn::Turns,
     /// The launch context offered for each run: sent to its runner on every
     /// attach whose `Hello` holds another incarnation's, or none.
     contexts: BTreeMap<String, LaunchContext>,
@@ -146,9 +142,6 @@ impl Table {
 #[derive(Default)]
 pub struct Registry {
     table: Mutex<Table>,
-    /// Woken when something is given back: the tests wait on it.
-    #[cfg(test)]
-    given_back: tokio::sync::Notify,
 }
 
 /// One runner's place in the registry: while it is held the runner is
@@ -172,9 +165,6 @@ impl Drop for Attachment {
             .is_some_and(|e| e.epoch == self.epoch)
         {
             table.runs.remove(&self.run);
-            table.turns.detached(&self.run);
-            drop(table);
-            self.registry.told_given_back();
         }
     }
 }
@@ -553,13 +543,9 @@ impl RunnerService for RunnerServer {
                 )));
             }
         }
-        let (epoch, receiver) = self.registry.opened(&run, &turn.turn);
-        let registry = Arc::clone(&self.registry);
-        tokio::spawn(async move {
-            registry.answered(&run, &turn.turn, epoch, incoming).await;
-        });
+        // A run the feed does not know owes no turn.
         Ok(Response::new(Box::pin(
-            ReceiverStream::new(receiver).map(Ok),
+            ReceiverStream::new(mpsc::channel(1).1).map(Ok),
         )))
     }
 

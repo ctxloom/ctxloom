@@ -12,7 +12,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
-use agent_feed_port::{Cause, Clearing, FeedError, Gate, Queued, Recorded};
+use agent_feed_port::{Cause, Clearing, FeedError, Gate, Recorded};
 use angzarr_embedded::v1::{event_page, CommandBook, Cover, Uuid};
 use angzarr_embedded::{CommandBookExt, Payload};
 use run_launcher::fakes::{session_cover, TestEdge};
@@ -20,13 +20,10 @@ use run_ports::{ChildControl, ChildError, Edge, Token, TokenSource};
 use runner_core::Written;
 use runs::RunEvent;
 use runs_application::Facts;
-use sessions::Delivery;
 
 use crate::{Daemon, Down, Ears, RunnerHosts, RunnerLaunch, RunnerStreams};
 
-use crate::hosted::{
-    ask_clear, message_to_child, owner_notices, queued_turns, Listening, World, CHILD,
-};
+use crate::hosted::{ask_clear, owner_notices, Listening, World, CHILD};
 
 /// What the hosted suite's daemon hosts its children with: `runner`, under
 /// runners in this process; unset or anything else, the daemon itself.
@@ -52,13 +49,6 @@ struct Runners {
     /// What the runners recorded and have not yet written, by run: their
     /// outboxes.
     outbox: Mutex<Vec<(String, runner_core::Fact)>>,
-    /// What the runners sent up as `Refused` and the daemon has not asked
-    /// for: each refused id, by run.
-    refused: Mutex<Vec<(String, String)>>,
-    /// Each turn whose engine refused a message, by run and turn page: the
-    /// message refused, which every later one of the turn waits behind
-    /// until the engine takes it.
-    refusing: Mutex<BTreeMap<(String, u64), String>>,
     /// Each thing the runners were told, by run, in order.
     told: Mutex<Vec<(String, Down)>>,
 }
@@ -66,14 +56,6 @@ struct Runners {
 impl Runners {
     fn of_this_test() -> Arc<Runners> {
         RUNNERS.with(|runners| runners.borrow().clone().expect("runners"))
-    }
-
-    fn detach(&self, run: &str) {
-        self.detached.lock().unwrap().insert(run.to_string());
-    }
-
-    fn attach(&self, run: &str) {
-        self.detached.lock().unwrap().remove(run);
     }
 
     fn spawned(&self) -> Vec<(String, Token)> {
@@ -114,51 +96,6 @@ impl RunnerStreams for Runners {
         // What came of it is the runner's to answer up its streams and to
         // record: the daemon waits for none of it.
         match down {
-            Down::Feed {
-                cause,
-                turn: into_turn,
-                message,
-                delivery,
-            } => {
-                let id = message.id.clone();
-                // A message the engine took, or that its conversation already
-                // holds, is fed: the runner records it, each on its own. One
-                // the engine only holds its own turn start records.
-                // One the engine refuses goes back up, and so does each
-                // later one of its turn until it is taken, so none overtakes
-                // it.
-                let turn = (run.to_string(), cause.sequence);
-                let mut refusing = self.refusing.lock().unwrap();
-                let behind = refusing.get(&turn).is_some_and(|first| first != &id);
-                if behind {
-                    self.refused.lock().unwrap().push((run.to_string(), id));
-                    return Ok(());
-                }
-                let queueing = agent_feed_port::Queueing {
-                    cause: cause.clone(),
-                    turn: into_turn,
-                };
-                match control.send(cited(Gate::TurnQueued), &queueing, message, delivery) {
-                    Ok(Queued::Written | Queued::Interrupting | Queued::Already) => {
-                        refusing.remove(&turn);
-                        let fed = runner_core::Fact::TurnFed {
-                            cause: runner_core::Cause {
-                                stream: cause.stream.clone(),
-                                sequence: cause.sequence,
-                            },
-                            message_ids: vec![id],
-                        };
-                        self.outbox.lock().unwrap().push((run.to_string(), fed));
-                    }
-                    Ok(Queued::Held) => {
-                        refusing.remove(&turn);
-                    }
-                    Err(_) => {
-                        refusing.insert(turn, id.clone());
-                        self.refused.lock().unwrap().push((run.to_string(), id));
-                    }
-                }
-            }
             Down::Clear { clearing } => {
                 let _ = control.clear(cited(Gate::ClearHanded), &clearing);
             }
@@ -170,18 +107,6 @@ impl RunnerStreams for Runners {
             }
         }
         Ok(())
-    }
-
-    fn refused(&self, run: &str) -> Vec<String> {
-        let mut refused = self.refused.lock().unwrap();
-        let (theirs, rest) = std::mem::take(&mut *refused)
-            .into_iter()
-            .partition(|(of, _)| of == run);
-        *refused = rest;
-        theirs
-            .into_iter()
-            .map(|(_, id): (String, String)| id)
-            .collect()
     }
 }
 
@@ -283,8 +208,6 @@ pub(crate) fn hosting_of(daemon: Daemon<TestEdge>, edge: &Arc<TestEdge>) -> Daem
         detached: Mutex::new(BTreeSet::new()),
         spawned: Mutex::new(Vec::new()),
         outbox: Mutex::new(Vec::new()),
-        refused: Mutex::new(Vec::new()),
-        refusing: Mutex::new(BTreeMap::new()),
         told: Mutex::new(Vec::new()),
     });
     RUNNERS.with(|kept| *kept.borrow_mut() = Some(Arc::clone(&runners)));
@@ -337,80 +260,6 @@ fn told(runners: &Runners) -> Vec<Down> {
         .iter()
         .filter(|(of, _)| of == &run)
         .map(|(_, down)| down.clone())
-        .collect()
-}
-
-/// The risk of a synchronous feed over an asynchronous link: a turn owed a
-/// child whose runner is not attached is not lost and does not hold the
-/// daemon. Each round returns with the turn still owed; once the runner is
-/// attached, the next round feeds it.
-#[tokio::test]
-async fn a_turn_for_a_detached_runner_stays_owed_and_the_rounds_go_on() {
-    UNDER_RUNNER.with(|under| under.set(true));
-    let mut world = World::hosting().await;
-    let runners = Runners::of_this_test();
-    runners.detach(&child_run());
-    world
-        .handle(CHILD, message_to_child("m1", Delivery::Wake))
-        .await;
-    for _ in 0..3 {
-        world.tick().await;
-    }
-    assert!(world.engine.asked.lock().unwrap().sent.is_empty());
-    runners.attach(&child_run());
-    for _ in 0..2 {
-        world.tick().await;
-    }
-    let sent: Vec<String> = world
-        .engine
-        .asked
-        .lock()
-        .unwrap()
-        .sent
-        .iter()
-        .map(|(id, _)| id.clone())
-        .collect();
-    assert_eq!(sent, ["m1"]);
-}
-
-/// A message the engine refuses goes back up as the runner's `Refused`, and
-/// so does every later message of its turn, so none overtakes it. The daemon,
-/// whose plan it is, un-holds them and sends them again on a later round; the
-/// runner retries nothing of its own. The message fed before the refusal is
-/// not sent again.
-#[tokio::test]
-async fn a_message_its_runner_refuses_is_sent_again_on_a_later_round() {
-    UNDER_RUNNER.with(|under| under.set(true));
-    let mut world = World::hosting().await;
-    world.engine.asked.lock().unwrap().send_refused = Some("m2".to_string());
-    for (id, delivery) in [
-        ("m1", Delivery::Wake),
-        ("m2", Delivery::Steer),
-        ("m3", Delivery::Steer),
-    ] {
-        world.handle(CHILD, message_to_child(id, delivery)).await;
-    }
-    for _ in 0..3 {
-        world.tick().await;
-    }
-    assert_eq!(sent(&world), ["m1"], "nothing overtakes the refused m2");
-    world.engine.asked.lock().unwrap().send_refused = None;
-    for _ in 0..3 {
-        world.tick().await;
-    }
-    assert_eq!(sent(&world), ["m1", "m2", "m3"]);
-}
-
-/// The ids the engine took, in order.
-fn sent(world: &World) -> Vec<String> {
-    world
-        .engine
-        .asked
-        .lock()
-        .unwrap()
-        .sent
-        .iter()
-        .map(|(id, _)| id.clone())
         .collect()
 }
 
@@ -617,76 +466,5 @@ async fn a_claude_code_childs_turn_end_tells_its_owner_once() {
     assert_eq!(
         owner_notices(&world).await,
         ["child kid finished its turn for m1"]
-    );
-}
-
-/// Every message down cites what the runner's record of it answers to: a
-/// feed, the page that queued its turn.
-#[tokio::test]
-async fn a_feed_cites_the_page_that_queued_its_turn() {
-    UNDER_RUNNER.with(|under| under.set(true));
-    let mut world = World::hosting().await;
-    world
-        .handle(CHILD, message_to_child("m1", Delivery::Wake))
-        .await;
-    world.tick().await;
-    let queued = queued_turns(&world).await;
-    let feeds: Vec<Cause> = told(&Runners::of_this_test())
-        .into_iter()
-        .filter_map(|down| match down {
-            Down::Feed { cause, .. } => Some(cause),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(
-        feeds,
-        [Cause::on(runs::RUN_DOMAIN, &child_run(), queued[0])]
-    );
-}
-
-/// One Turn stream per turn (design 3.3): a steer the run joined to the turn
-/// in flight goes down that turn, in the round its joining is recorded,
-/// citing the `MessagesJoined` page that recorded it, never a turn of its
-/// own.
-#[tokio::test]
-async fn a_steer_joined_to_the_turn_in_flight_goes_down_that_turn() {
-    UNDER_RUNNER.with(|under| under.set(true));
-    let mut world = World::hosting().await;
-    world
-        .handle(CHILD, message_to_child("m1", Delivery::Wake))
-        .await;
-    world.tick().await;
-    world.say(run_ports::ChildObservation::TurnStarted {
-        message_ids: vec!["m1".to_string()],
-    });
-    world.tick().await;
-    world
-        .handle(CHILD, message_to_child("m2", Delivery::Steer))
-        .await;
-    world.tick().await;
-    let queued = queued_turns(&world).await;
-    let joined = last_page(&world, run_cover(), |any| {
-        matches!(RunEvent::from_any(any), Ok(RunEvent::MessagesJoined(_)))
-    })
-    .await;
-    let feeds: Vec<(String, u64, Cause)> = told(&Runners::of_this_test())
-        .into_iter()
-        .filter_map(|down| match down {
-            Down::Feed {
-                cause,
-                turn,
-                message,
-                ..
-            } => Some((message.id, turn, cause)),
-            _ => None,
-        })
-        .collect();
-    let first = Cause::on(runs::RUN_DOMAIN, &child_run(), queued[0]);
-    assert_eq!(
-        feeds,
-        [
-            ("m1".to_string(), queued[0], first),
-            ("m2".to_string(), queued[0], joined),
-        ]
     );
 }

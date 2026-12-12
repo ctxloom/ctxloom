@@ -126,6 +126,33 @@ pub struct OpenTurn {
     pub started: bool,
 }
 
+/// The turn `queued` opens, queued at `sequence`.
+fn opened(sequence: u64, queued: &crate::TurnQueued) -> OpenTurn {
+    OpenTurn {
+        turn: sequence,
+        message_ids: queued.message_ids.clone(),
+        joined: Vec::new(),
+        delivery: queued.delivery,
+        interrupt_requested: false,
+        interrupted_by: None,
+        started: false,
+    }
+}
+
+/// The engine took the turn's own messages: the turn named by its number,
+/// else by them, is started.
+fn mark_started(state: &mut RunState, started: &crate::TurnStartedRecorded) {
+    for open in state.turns.iter_mut().filter(|open| {
+        (started.turn != 0 && open.turn == started.turn)
+            || open
+                .message_ids
+                .iter()
+                .any(|id| started.message_ids.contains(id))
+    }) {
+        open.started = true;
+    }
+}
+
 /// Fold `event`, the page at `sequence` of the run's stream, into `state`:
 /// what the aggregate's appliers do, one place, so a reader of the stream
 /// (a launcher's, the daemon's) folds as the aggregate does. Pure.
@@ -168,15 +195,7 @@ fn fold(
         RunEvent::LaunchPrepared(_) => state.launch_prepared = true,
         RunEvent::RunnerStartedRecorded(started) => state.runner_started = Some(started.clone()),
         // The turn in flight is the sequence of its `TurnQueued` event (plan 4.3).
-        RunEvent::TurnQueued(queued) => state.turns.push(OpenTurn {
-            turn: sequence,
-            message_ids: queued.message_ids.clone(),
-            joined: Vec::new(),
-            delivery: queued.delivery,
-            interrupt_requested: false,
-            interrupted_by: None,
-            started: false,
-        }),
+        RunEvent::TurnQueued(queued) => state.turns.push(opened(sequence, queued)),
         RunEvent::InterruptRequested(interrupt) => {
             if let Some(open) = state.turns.iter_mut().find(|t| t.turn == interrupt.turn) {
                 open.interrupt_requested = true;
@@ -190,19 +209,7 @@ fn fold(
             }
         }
         // The buffer of unfed turns folds it; the run's own state does not.
-        // The engine took the turn's own messages (named by its number, else
-        // by them).
-        RunEvent::TurnStartedRecorded(started) => {
-            for open in state.turns.iter_mut().filter(|open| {
-                (started.turn != 0 && open.turn == started.turn)
-                    || open
-                        .message_ids
-                        .iter()
-                        .any(|id| started.message_ids.contains(id))
-            }) {
-                open.started = true;
-            }
-        }
+        RunEvent::TurnStartedRecorded(started) => mark_started(state, started),
         RunEvent::TurnFed(_) | RunEvent::FeedRefused(_) => {}
         // A later epoch replaces the loadout; an earlier one (a recording
         // that arrived late) leaves it.

@@ -44,10 +44,6 @@ impl RunnerStreams for Streams {
         self.told.lock().unwrap().push((run.to_string(), down));
         Ok(())
     }
-
-    fn refused(&self, _run: &str) -> Vec<String> {
-        Vec::new()
-    }
 }
 
 fn token() -> Recorded {
@@ -77,11 +73,10 @@ fn detached() -> FeedError {
     }
 }
 
-/// A message sent is a Feed down the runner's streams. The runner, not the
-/// daemon, records it fed once it told the engine (one push down, one fact
-/// up): to the daemon it is held, neither fed nor to be sent again.
+/// A message sent to a runner-hosted child is refused with its token handed back and nothing
+/// told the runner: its turns are the run feed's, never a push.
 #[test]
-fn a_message_is_fed_down_the_runners_streams_and_held() {
+fn a_message_sent_is_refused_for_the_run_feed_and_nothing_is_told() {
     let streams = Arc::new(Streams::default());
     let sent = child(&streams).send(
         token(),
@@ -89,68 +84,16 @@ fn a_message_is_fed_down_the_runners_streams_and_held() {
         ChildMessage::new("m-1", "look at the build"),
         MessageDelivery::Steer,
     );
-    assert_eq!(sent, Ok(Queued::Held));
     assert_eq!(
-        streams.told(),
-        [(
-            RUN.to_string(),
-            Down::Feed {
-                cause: page(4),
-                turn: 4,
-                message: ChildMessage::new("m-1", "look at the build"),
-                delivery: MessageDelivery::Steer,
-            }
-        )]
+        sent,
+        Err(Unsent {
+            error: FeedError::Io {
+                ext_err_txt: super::FED_BY_THE_FEED.to_string(),
+            },
+            recorded: token(),
+        })
     );
-}
-
-/// A steer joined to the turn in flight cites the page that joined it and
-/// goes into the turn it joined.
-#[test]
-fn a_joined_steer_is_fed_into_the_turn_it_joined() {
-    let streams = Arc::new(Streams::default());
-    let joined = Queueing {
-        cause: page(6),
-        turn: 4,
-    };
-    let _ = child(&streams).send(
-        token(),
-        &joined,
-        ChildMessage::new("m-2", "also this"),
-        MessageDelivery::Steer,
-    );
-    assert!(matches!(
-        &streams.told()[0].1,
-        Down::Feed { cause, turn: 4, .. } if *cause == page(6)
-    ));
-}
-
-/// The risk of a synchronous feed over an asynchronous link: a runner that is
-/// not attached, or has not read what it was sent, takes nothing. The send
-/// answers at once with why, and hands the token back so a later round's
-/// feed still holds the right.
-#[test]
-fn a_runner_that_cannot_take_it_hands_the_token_back() {
-    let backlogged = FeedError::RunnerBacklogged {
-        run: RUN.to_string(),
-    };
-    for error in [detached(), backlogged] {
-        let streams = Streams::refusing(error.clone());
-        let sent = child(&streams).send(
-            token(),
-            &queued(4),
-            ChildMessage::new("m-1", "t"),
-            MessageDelivery::Wake,
-        );
-        assert_eq!(
-            sent,
-            Err(Unsent {
-                error: error.clone(),
-                recorded: token(),
-            })
-        );
-        assert!(streams.told().is_empty(), "{error:?}");
-    }
+    assert!(streams.told().is_empty());
 }
 
 /// A clear is a Clear down the streams, naming its id and the page that

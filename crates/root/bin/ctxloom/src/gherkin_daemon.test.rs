@@ -2500,6 +2500,11 @@ const DIE_AFTER_APPLY: &str = "test-die-after-apply";
 #[given("the daemon is run by its supervisor")]
 fn daemon_supervised(w: &mut World) {
     w.daemon_spec.supervised = true;
+    // A session's client waits for the supervisor's restart up to its total
+    // (`await_restart`, forced on a clock in the compose tests); the suite's
+    // ten seconds bound scenarios where no daemon ever comes, and a restart on
+    // a loaded machine takes longer, so the scenario's wait is the long one.
+    w.common.set_env("CTXLOOM_DAEMON_WAIT", "120".to_string());
 }
 
 #[given(expr = "a child {string} that is open and idle")]
@@ -3135,6 +3140,11 @@ fn ten_hooks_at_once(w: &mut World) {
     let name = named.stdout.trim().to_string();
     let events_before = session_events(w, &harp).len();
     let mut env = env_of(w);
+    // What the engine did is the session's first run's, as its environment names it.
+    if let Ok(parsed) = sessions::SessionName::parse(&name) {
+        env.push(("CTXLOOM_RUN".to_string(), runs::run_text(&parsed.uid(), 1)));
+        env.push(("CTXLOOM_INCARNATION".to_string(), "1".to_string()));
+    }
     env.push(("CTXLOOM_SESSION".to_string(), name));
     let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
     let started = Instant::now();
@@ -3473,7 +3483,10 @@ fn redelivered(w: &mut World, harp: String) {
     for ran in &w.daemon_spec.hooks {
         assert_eq!(ran.code, 0, "{}", ran.said());
     }
-    let events = session_events(w, &harp);
+    // What the engine did is recorded on its run (capture is the run's).
+    let run = run_now(w, &["test", "session-events", &harp, "--run", "1"]);
+    assert_eq!(run.code, 0, "{}", run.said());
+    let events = run.json()["events"].as_array().cloned().unwrap_or_default();
     assert_eq!(count_of(&events, "PromptSubmitted"), 1, "{events:?}");
     assert_eq!(count_of(&events, "TurnEnded"), 1, "{events:?}");
 }
@@ -3769,12 +3782,15 @@ fn unauthenticated(w: &mut World) {
     );
 }
 
-#[then("the new discovery file holds another certificate and another bearer")]
+#[then("the new discovery file holds the same certificate and another bearer")]
 fn rotated(w: &mut World) {
     let old = w.daemon_spec.old.as_ref().expect("a daemon was stopped");
     let new = w.daemon_spec.new.as_ref().expect("another daemon started");
     assert_ne!(new.pid, old.pid, "another daemon");
-    assert_ne!(new.cert, old.cert, "another certificate");
+    assert_eq!(
+        new.cert, old.cert,
+        "the daemon's identity is kept across starts"
+    );
     assert_ne!(new.bearer, old.bearer, "another bearer");
 }
 

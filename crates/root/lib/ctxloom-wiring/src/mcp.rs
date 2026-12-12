@@ -103,14 +103,14 @@ pub fn serve(
             .map(|value| value.to_string_lossy().into_owned())
     };
     // Only a server constructed with the poster (a terminal session's) has
-    // one; a hosted child's deliveries are the daemon's.
-    let poster = run_ports::wake_of(
-        &[&engine_claude::TerminalWake, &engine_opencode::TerminalWake],
-        &exported,
-    )
-    // A run whose client is fed by the daemon posts its own turns: this
-    // server posts none beside it.
-    .filter(|_| wakes && env.non_empty(run_ports::RUN_CLIENT_VARIABLE).is_none());
+    // one; a hosted child's deliveries are the daemon's. claude's terminal is
+    // fed by its run client alone, so only the engines a runner has not taken
+    // over are asked.
+    let poster = run_ports::wake_of(&[&engine_opencode::TerminalWake], &exported)
+        // A run whose client is fed by the daemon posts its own turns: this
+        // server posts none beside it. Only claude's client sets this variable
+        // today; opencode's run client will, when it lands.
+        .filter(|_| wakes && env.non_empty(run_ports::RUN_CLIENT_VARIABLE).is_none());
     let server = match poster {
         Some(post) => server.waking(mcp_server::wake::Wakes {
             post,

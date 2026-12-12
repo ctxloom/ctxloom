@@ -96,6 +96,7 @@ fn on_run(n: u8, incarnation: u32, first: u64, turns: &[&[&str]]) -> EventBook {
             spec: None,
             harp: String::new(),
             owner: None,
+            engine: String::new(),
         }));
     }
     for ids in turns {
@@ -500,6 +501,7 @@ fn enqueued(n: u8, incarnation: u32) -> RunEvent {
         spec: None,
         harp: String::new(),
         owner: None,
+        engine: String::new(),
     })
 }
 
@@ -658,6 +660,7 @@ fn a_turn_the_engine_started_or_ended_is_no_longer_unfed() {
         harp: String::new(),
         owner: None,
         session: String::new(),
+        engine: String::new(),
     });
     let cut = RunEvent::TurnInterrupted(runs::TurnInterrupted {
         turn: 1,
@@ -705,6 +708,7 @@ fn a_turn_failed_by_the_loss_of_its_host_does_not_count_as_fed() {
             harp: String::new(),
             owner: None,
             session: String::new(),
+            engine: String::new(),
         })
     };
     let mut pending = buffered(

@@ -101,10 +101,20 @@ fn test_a_session_starts_hook_has_the_daemon_bind_its_session() {
         "transcript_path": transcript,
     })
     .to_string();
+    let run = runs::run_text(
+        &sessions::SessionName::parse(&named)
+            .expect("a session name")
+            .uid(),
+        1,
+    );
     let ran = env.run_hook(
         &["hook", "claude-code", "execute", "SessionStart"],
         &payload,
-        &[("CTXLOOM_SESSION", named.as_str())],
+        &[
+            ("CTXLOOM_SESSION", named.as_str()),
+            ("CTXLOOM_RUN", run.as_str()),
+            ("CTXLOOM_INCARNATION", "1"),
+        ],
     );
     ok(&ran, "SessionStart");
     let shown = env.run(&["session", "show", HARP, "--format", "json"]);

@@ -41,7 +41,9 @@ async fn watched() -> (Fixture, Arc<daemon_application::WatchPace>) {
         ..f
     };
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
-    f.mint("amber-swift-owl").await;
+    // An engine no runner hosts: only a watch makes its session wakeable.
+    f.mint_on("amber-swift-owl", sessions::Origin::Session, "opencode")
+        .await;
     f.catch_up().await;
     (f, watches)
 }

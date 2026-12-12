@@ -594,6 +594,11 @@ impl Fixture {
 
     /// `harp` minted as `origin`'s.
     pub(crate) async fn mint_as(&self, harp: &str, origin: Origin) {
+        self.mint_on(harp, origin, "claude-code").await;
+    }
+
+    /// `harp` minted as `origin`'s, on `engine`.
+    pub(crate) async fn mint_on(&self, harp: &str, origin: Origin, engine: &str) {
         let name = format!("projects/calm-quiet-heron/sessions/{harp}");
         let root = sessions::SessionName::parse(&name).unwrap().root();
         let cover = Cover {
@@ -606,7 +611,7 @@ impl Fixture {
             project_id: PROJECT.to_string(),
             project_dir: ROOT.to_string(),
             output_dir: format!("{ROOT}/ctxloom/{harp}"),
-            engine: "claude-code".to_string(),
+            engine: engine.to_string(),
             origin,
             started_at: None,
             depth: 0,
@@ -1674,6 +1679,7 @@ async fn get_session_says_what_its_latest_run_was_given_and_how_its_last_turn_fa
                 spec: None,
                 harp: String::new(),
                 owner: None,
+                engine: String::new(),
             }),
             runs::RunEvent::TurnQueued(runs::TurnQueued {
                 session: String::new(),
@@ -1690,6 +1696,7 @@ async fn get_session_says_what_its_latest_run_was_given_and_how_its_last_turn_fa
                 harp: String::new(),
                 owner: None,
                 session: String::new(),
+                engine: String::new(),
             }),
         ],
     )

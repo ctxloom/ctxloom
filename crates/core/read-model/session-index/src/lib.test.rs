@@ -221,6 +221,11 @@ fn enqueue_book(id: u8) -> CommandBook {
 
 /// The command that enqueues session `id`'s run of `incarnation`.
 fn enqueue_run(id: u8, incarnation: u32) -> CommandBook {
+    enqueue_run_at(id, incarnation, None)
+}
+
+/// The command that enqueues session `id`'s run of `incarnation`, at `location`.
+fn enqueue_run_at(id: u8, incarnation: u32, location: Option<runs::RunLocation>) -> CommandBook {
     let enqueue = runs::RunCommand::from(runs::EnqueueRun {
         face: None,
         session: id_text_of(id),
@@ -243,7 +248,7 @@ fn enqueue_run(id: u8, incarnation: u32) -> CommandBook {
         session_runtime: String::new(),
         owner: None,
         harp: String::new(),
-        location: None,
+        location,
     });
     CommandBook {
         cover: Some(Cover {
@@ -785,6 +790,61 @@ fn a_transcript_is_ordered_by_time_across_runs_whatever_order_they_are_folded_in
         [0, 1, 2]
     );
     assert_eq!(texts(&project.rebuilt()), live);
+}
+
+/// Where a run is (ruling D-locations, L2).
+fn at(cwd: &str) -> runs::RunLocation {
+    runs::RunLocation {
+        cwd: cwd.to_string(),
+        transcript_path: format!("{cwd}/t.jsonl"),
+        output_dir: format!("{cwd}/out"),
+    }
+}
+
+/// A session's `last_location` is the location of its latest run's enqueue, whichever stream a
+/// catch-up folds first, and an index rebuilt from the store agrees; a session whose runs recorded
+/// none still says where its mint put it.
+#[test]
+fn a_sessions_last_location_is_its_latest_runs_whatever_order_they_are_folded_in() {
+    let mut project = Project::new();
+    let mut index = SessionIndex::catch_up();
+    project.run(&mut index, FIRST, mint("amber-swift-owl"));
+    project.run(&mut index, SECOND, mint("brisk-copper-moth"));
+    let mint_place = |harp: &str| runs::RunLocation {
+        cwd: "/work/proj".to_string(),
+        transcript_path: String::new(),
+        output_dir: format!("/home/Documents/ctxloom/proj/{harp}"),
+    };
+    assert_eq!(
+        index
+            .projector()
+            .index()
+            .find_by_id(&id_text_of(FIRST))
+            .and_then(|record| record.last_location),
+        Some(mint_place("amber-swift-owl")),
+        "no run has said: the mint's"
+    );
+    // The second incarnation is folded before the first.
+    project.run_on_run(&mut index, enqueue_run_at(FIRST, 2, Some(at("/second"))));
+    project.run_on_run(&mut index, enqueue_run_at(FIRST, 1, Some(at("/first"))));
+    let first = |index: &Index| {
+        index
+            .projector()
+            .index()
+            .find_by_id(&id_text_of(FIRST))
+            .map(|record| record.last_location)
+    };
+    assert_eq!(first(&index), Some(Some(at("/second"))));
+    assert_eq!(first(&project.rebuilt()), Some(Some(at("/second"))));
+    assert_eq!(
+        project
+            .rebuilt()
+            .projector()
+            .index()
+            .find_by_id(&id_text_of(SECOND))
+            .and_then(|record| record.last_location),
+        Some(mint_place("brisk-copper-moth"))
+    );
 }
 
 /// A session no hook has delivered for holds no transcript (it was never captured), and another session's lines are not its.

@@ -315,3 +315,217 @@ fn the_childs_fatal_findings_carry_their_typed_cause() {
     );
     assert_eq!(found.text, "t");
 }
+
+mod launch_runner {
+    //! The launch runner: an owed incarnation enqueued once, keyed by its run's root,
+    //! and its runner spawned once.
+
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
+
+    use run_launcher::fakes::{names, run_events, TestEdge};
+    use run_ports::ChildError;
+    use runs_application::Evidence;
+
+    use crate::{Gather, Gathered, LaunchRunner, Launched, Owed, RecordRefusal, Spawn};
+
+    const SESSION: &str = "7b1f3a52-0c9e-4d0a-9a55-3f1d2c4e6a10";
+
+    fn owed(engine: &str) -> Owed {
+        Owed {
+            session: SESSION.to_string(),
+            incarnation: 1,
+            engine: engine.to_string(),
+        }
+    }
+
+    /// What the environment says of each owed run: its evidence, and how many times it was asked.
+    struct Environment {
+        evidence: Result<Evidence, String>,
+        asked: AtomicUsize,
+    }
+
+    impl Environment {
+        fn passing() -> Environment {
+            Environment {
+                evidence: Ok(Evidence::passing("claude-code")),
+                asked: AtomicUsize::new(0),
+            }
+        }
+    }
+
+    impl Gather for Environment {
+        type Handoff = ();
+
+        fn gather(&self, _: &Owed) -> Result<Gathered<()>, String> {
+            self.asked.fetch_add(1, Ordering::SeqCst);
+            self.evidence.clone().map(|evidence| Gathered {
+                evidence,
+                grant: runs::Grant::default(),
+                spec: runs::LaunchSpec::default(),
+                handoff: (),
+            })
+        }
+    }
+
+    /// A spawner that counts its spawns, and fails when told to.
+    #[derive(Default)]
+    struct Spawns {
+        spawned: Mutex<Vec<String>>,
+        fails: bool,
+    }
+
+    impl Spawn<()> for Spawns {
+        async fn spawn(&self, run: &str, _: &Owed, (): ()) -> Result<u32, ChildError> {
+            if self.fails {
+                return Err(ChildError::NotStarted {
+                    program: "ctxloom".to_string(),
+                    deterministic: true,
+                    ext_err_txt: "no such file".to_string(),
+                });
+            }
+            self.spawned.lock().unwrap().push(run.to_string());
+            Ok(4242)
+        }
+    }
+
+    /// The refusals the session was told.
+    #[derive(Default)]
+    struct Told(Mutex<Vec<String>>);
+
+    impl RecordRefusal for Told {
+        async fn refused(&self, _: &Owed, code: &str) {
+            self.0.lock().unwrap().push(code.to_string());
+        }
+    }
+
+    struct Rig {
+        edge: Arc<TestEdge>,
+        runner: LaunchRunner<TestEdge, Environment, Spawns, Told>,
+    }
+
+    fn rig(environment: Environment, spawns: Spawns) -> Rig {
+        let edge = Arc::new(TestEdge::new());
+        let runner = LaunchRunner::new(
+            Arc::clone(&edge),
+            environment,
+            spawns,
+            Told::default(),
+            vec!["claude-code".to_string()],
+        );
+        Rig { edge, runner }
+    }
+
+    /// An owed claude-code run is enqueued once and its runner spawned once, under its run's root.
+    #[tokio::test]
+    async fn test_owed_claude_code_run_is_enqueued_and_spawned_once() {
+        let rig = rig(Environment::passing(), Spawns::default());
+        let launched = rig.runner.owed(&owed("claude-code")).await;
+        let run = uuid::Uuid::from_slice(&runs::run_root(SESSION, 1).value)
+            .unwrap()
+            .hyphenated()
+            .to_string();
+        assert_eq!(
+            launched,
+            Launched::Spawned {
+                run: run.clone(),
+                pid: 4242
+            }
+        );
+        assert_eq!(
+            names(&run_events(&rig.edge, SESSION).await),
+            ["RunEnqueued"]
+        );
+        assert_eq!(*rig.runner.spawner().spawned.lock().unwrap(), [run]);
+    }
+
+    /// A restart delivers the same owed incarnation again: the run's own already-enqueued
+    /// refusal makes it a duplicate, so nothing is enqueued or spawned a second time.
+    #[tokio::test]
+    async fn test_redelivered_owed_run_is_a_duplicate_and_spawns_nothing() {
+        let rig = rig(Environment::passing(), Spawns::default());
+        rig.runner.owed(&owed("claude-code")).await;
+        let again = rig.runner.owed(&owed("claude-code")).await;
+        assert_eq!(again, Launched::Duplicate);
+        assert_eq!(
+            names(&run_events(&rig.edge, SESSION).await),
+            ["RunEnqueued"]
+        );
+        assert_eq!(rig.runner.spawner().spawned.lock().unwrap().len(), 1);
+    }
+
+    /// An opencode child is the daemon loop's: the effect gathers nothing, enqueues nothing,
+    /// spawns nothing.
+    #[tokio::test]
+    async fn test_opencode_child_is_left_to_the_daemon_loop() {
+        let rig = rig(Environment::passing(), Spawns::default());
+        let launched = rig.runner.owed(&owed("opencode")).await;
+        assert_eq!(launched, Launched::Left);
+        assert_eq!(rig.runner.environment().asked.load(Ordering::SeqCst), 0);
+        assert!(run_events(&rig.edge, SESSION).await.is_empty());
+        assert!(rig.runner.spawner().spawned.lock().unwrap().is_empty());
+    }
+
+    /// A run the pre-launch checks refuse is recorded on its session as launch-refused, with
+    /// the refusal's code; nothing is enqueued and no runner spawned.
+    #[tokio::test]
+    async fn test_refused_enqueue_is_recorded_on_the_session_and_spawns_nothing() {
+        let mut evidence = Evidence::passing("claude-code");
+        evidence.untrusted_settings = vec!["engines.claude-code.command".to_string()];
+        let rig = rig(
+            Environment {
+                evidence: Ok(evidence),
+                asked: AtomicUsize::new(0),
+            },
+            Spawns::default(),
+        );
+        let launched = rig.runner.owed(&owed("claude-code")).await;
+        let Launched::Refused { code } = launched else {
+            panic!("expected a refusal, got {launched:?}");
+        };
+        assert!(!code.is_empty());
+        assert_eq!(*rig.runner.refusals().0.lock().unwrap(), [code]);
+        assert!(run_events(&rig.edge, SESSION).await.is_empty());
+        assert!(rig.runner.spawner().spawned.lock().unwrap().is_empty());
+    }
+
+    /// An environment that cannot be gathered refuses the launch under its own code, before any enqueue.
+    #[tokio::test]
+    async fn test_unreadable_environment_refuses_before_any_enqueue() {
+        let rig = rig(
+            Environment {
+                evidence: Err("launch-inputs-unreadable".to_string()),
+                asked: AtomicUsize::new(0),
+            },
+            Spawns::default(),
+        );
+        let launched = rig.runner.owed(&owed("claude-code")).await;
+        assert_eq!(
+            launched,
+            Launched::Refused {
+                code: "launch-inputs-unreadable".to_string()
+            }
+        );
+        assert_eq!(
+            *rig.runner.refusals().0.lock().unwrap(),
+            ["launch-inputs-unreadable"]
+        );
+        assert!(run_events(&rig.edge, SESSION).await.is_empty());
+    }
+
+    /// A runner that cannot be spawned after its run was enqueued is recorded on the session as
+    /// launch-failed, so the incarnation is not left owed.
+    #[tokio::test]
+    async fn test_runner_that_cannot_spawn_is_recorded_as_launch_failed() {
+        let rig = rig(
+            Environment::passing(),
+            Spawns {
+                fails: true,
+                ..Spawns::default()
+            },
+        );
+        let launched = rig.runner.owed(&owed("claude-code")).await;
+        assert_eq!(launched, Launched::Unstarted);
+        assert_eq!(*rig.runner.refusals().0.lock().unwrap(), ["launch-failed"]);
+    }
+}

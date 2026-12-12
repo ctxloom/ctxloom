@@ -74,6 +74,8 @@ pub(super) fn engine_ended() -> Any {
         session: String::new(),
         stop_cause: String::new(),
         native_bound: false,
+        incarnation: 1,
+        unfinished: Vec::new(),
     }))
 }
 

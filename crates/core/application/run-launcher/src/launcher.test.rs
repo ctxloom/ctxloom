@@ -1406,9 +1406,10 @@ async fn a_bad_session_id_lost_run_does_not_abort_the_sweep_and_its_run_is_ended
         [orphaned()],
         "the run after the bad one was reaped"
     );
-    assert!(
-        closed(&edge).await.is_empty(),
-        "no incarnation end recorded for the bad id"
+    assert_eq!(
+        closed(&edge).await,
+        [(1, "orphaned".to_string())],
+        "the sweep records no end for the bad id; the run's own end told its real session's"
     );
     assert_eq!(
         reaped

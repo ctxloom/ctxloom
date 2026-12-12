@@ -22,21 +22,13 @@
 //! children and leaves its TUIs untouched; the daemon after it adopts them
 //! at its start, so the two never act on one run.
 
-use std::sync::Arc;
-
 use angzarr_embedded::v1::{event_page, EventPage, Uuid};
 use angzarr_embedded::Payload;
 use pending_launches::{PendingLaunch, StartedRun};
 use run_ports::Edge;
-use runs_application::Facts;
 
 use crate::daemon::Daemon;
 use run_launcher::{Released, Swept};
-
-/// Why an adopted run's incarnation ended: its engine ran and exited, or it
-/// never started.
-const RUNNER_EXIT: &str = "runner-exit";
-const LAUNCH_FAILED: &str = "launch-failed";
 
 /// A run this daemon adopted: where its owner's locks are, as the store
 /// said them at its start (its session's place is its mint's, for a run owed
@@ -183,7 +175,7 @@ impl<E: Edge + 'static> Daemon<E> {
         }
     }
 
-    /// The adopted run `run` ended (`cause`): its incarnation ended, its
+    /// The adopted run `run` ended (`cause`): its
     /// checkout let go WIP-safe, and it is no longer adopted.
     async fn ended(&mut self, run: &str, adopted: &Adopted, read: &Read, cause: runs::EndCause) {
         let lapsed = matches!(
@@ -191,24 +183,7 @@ impl<E: Edge + 'static> Daemon<E> {
             runs::EndCause::LaunchOrphaned | runs::EndCause::RunnerLoss
         );
         if !lapsed {
-            let why = match read.started {
-                Some(_) => RUNNER_EXIT,
-                None => LAUNCH_FAILED,
-            };
-            let facts = Facts::new(Arc::clone(&self.edge));
-            match facts
-                .incarnation_ended(&adopted.session, adopted.incarnation, why)
-                .await
-            {
-                Ok(_) => (self.say)(&format!(
-                    "{}: its adopted run ended; its incarnation {} ended {why}",
-                    adopted.session, adopted.incarnation
-                )),
-                Err(e) => (self.say)(&format!(
-                    "{}: its incarnation's end not recorded: {e}",
-                    adopted.session
-                )),
-            }
+            // The run's end is the session's: the run-end policy records it.
             let workspace = read.started.clone().unwrap_or_default();
             self.let_go_of_checkout(adopted, workspace);
         }

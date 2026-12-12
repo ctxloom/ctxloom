@@ -137,7 +137,7 @@ message SessionState {
   // was recorded. Every incarnation owed records it.
   string runtime = 43;
   // When each re-host of the session was recorded (`IncarnationOwed` with
-  // reason `rehost`), oldest first: what the re-host budget counts.
+  // reason `rehost` or `fresh`), oldest first: what the re-host budget counts.
   repeated google.protobuf.Timestamp rehosted_at = 45;
   // When the last incarnation ended (the loss a re-host answers); absent
   // until one has. The budget's hour ends here.
@@ -511,11 +511,14 @@ message EndRecorded {
 message RecordIncarnationEnded {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.sessions.v1.SessionState"
-    emits: ["ctxloom.sessions.v1.IncarnationEnded"]
+    emits: ["ctxloom.sessions.v1.IncarnationEnded", "ctxloom.sessions.v1.IncarnationOwed", "ctxloom.sessions.v1.MessagesRequeued"]
   };
 
   uint32 incarnation = 1;
   string cause = 2;
+  // The ids of the session's messages in turns the ended run never
+  // completed, as the run recorded them: what a fresh start owes again.
+  repeated string unfinished = 3;
 }
 
 // Resume the session (owner ruling 115, `run --session <harp>`): owe it its
@@ -646,6 +649,16 @@ message IncarnationOwed {
   // The runtime the incarnation is owed on: the session's own, as its mint
   // recorded it (empty for a session minted without one).
   string runtime = 3;
+}
+
+// The messages the ended incarnation never answered are pending again, for
+// the fresh incarnation that follows it: they stay among the messages the
+// session has taken, so a resend of one is still ignored.
+message MessagesRequeued {
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+
+  uint32 incarnation = 1;
+  repeated string message_ids = 2;
 }
 
 message IncarnationEnded {

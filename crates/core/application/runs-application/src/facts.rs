@@ -595,6 +595,7 @@ impl<E: Edge> Facts<E> {
         let fact = sessions::RecordIncarnationEnded {
             incarnation,
             cause: cause.to_string(),
+            unfinished: Vec::new(),
         };
         let book = book_of(
             cover,

@@ -72,6 +72,24 @@ pub struct RunState {
     pub native_bound: bool,
 }
 
+impl RunState {
+    /// The ids of the messages in the turns queued and not ended, oldest
+    /// first, each turn's own then the steers taken into it, once each.
+    pub fn unfinished(&self) -> Vec<String> {
+        let mut ids: Vec<String> = Vec::new();
+        for id in self
+            .turns
+            .iter()
+            .flat_map(|open| open.message_ids.iter().chain(open.joined.iter()))
+        {
+            if !ids.contains(id) {
+                ids.push(id.clone());
+            }
+        }
+        ids
+    }
+}
+
 /// A turn queued and not yet ended (S-b).
 #[derive(Clone, Debug, PartialEq)]
 pub struct OpenTurn {

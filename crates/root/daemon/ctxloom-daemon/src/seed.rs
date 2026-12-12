@@ -516,6 +516,7 @@ fn incarnation_ended(cover: &Cover) -> CommandBook {
     let fact = sessions::RecordIncarnationEnded {
         incarnation: 1,
         cause: "runner-exit".to_string(),
+        unfinished: Vec::new(),
     };
     CommandBook {
         cover: Some(cover.clone()),

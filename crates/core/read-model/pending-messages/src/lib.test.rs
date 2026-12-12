@@ -533,6 +533,8 @@ fn ended() -> RunEvent {
         session: String::new(),
         stop_cause: String::new(),
         native_bound: false,
+        incarnation: 1,
+        unfinished: Vec::new(),
     })
 }
 

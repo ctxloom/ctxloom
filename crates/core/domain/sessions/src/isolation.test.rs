@@ -73,6 +73,7 @@ fn ended_on(runtime: &str) -> Session {
         RecordIncarnationEnded {
             incarnation: 1,
             cause: "runner-exit".to_string(),
+            unfinished: Vec::new(),
         },
         "end:s:1",
     );

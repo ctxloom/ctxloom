@@ -1479,6 +1479,7 @@ dependencies = [
  "angzarr-embedded",
  "runs",
  "sessions",
+ "uuid",
 ]
 
 [[package]]

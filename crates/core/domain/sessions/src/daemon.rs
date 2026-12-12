@@ -13,11 +13,11 @@ use isolation_axes::{no_less_contained, Runtime, Workspace};
 
 use crate::wake::wakeable;
 use crate::{
-    live, takes, AdmitInternalChild, Child, ChildAdmitted, ChildEnded, ChildForgotten,
-    ChildLaunchFailed, ChildLaunched, ClearChild, ClearRequested, CloseSession, Delivery, EndChild,
-    Face, ForgetChild, IncarnationOwed, LaunchChild, MessageSent, MintSession, Origin,
-    RecordChildLaunchFailed, SendMessage, SessionClosed, SessionEvent, SessionRef,
-    SessionRejection, SessionState,
+    live, takes, AdmitInternalChild, AgentLaunch, Child, ChildAdmissionRecorded, ChildAdmitted,
+    ChildEnded, ChildForgotten, ChildLaunchFailed, ChildLaunched, ClearChild, ClearRequested,
+    CloseSession, Delivery, EndChild, Face, ForgetChild, IncarnationOwed, LaunchChild, MessageSent,
+    MintSession, Origin, RecordChildLaunchFailed, SendMessage, SessionClosed, SessionEvent,
+    SessionRef, SessionRejection, SessionState,
 };
 
 /// The namespace every keyed command id is derived in:
@@ -350,7 +350,13 @@ pub(crate) fn internal_admitted(
 /// primary's own mint follows its claim) mints nothing.
 pub(crate) fn child_minted(held: &SessionState) -> Option<MintSession> {
     let (launch, admission) = held.launch.as_ref().zip(held.admission.as_ref())?;
-    Some(MintSession {
+    Some(mint_of(launch, admission))
+}
+
+/// The mint of the child `launch` describes, at the place and depth
+/// `admission` records.
+pub(crate) fn mint_of(launch: &AgentLaunch, admission: &ChildAdmissionRecorded) -> MintSession {
+    MintSession {
         harp: launch.harp.clone(),
         project_id: admission.project_id.clone(),
         project_dir: admission.project_dir.clone(),
@@ -363,7 +369,7 @@ pub(crate) fn child_minted(held: &SessionState) -> Option<MintSession> {
         workspace: launch.workspace.clone(),
         title: launch.title.clone(),
         runtime: launch.runtime.clone(),
-    })
+    }
 }
 
 /// `parsed`, an axis word read, or the refusal naming the axis and the word.

@@ -1361,3 +1361,39 @@ fn minting_a_child_with_no_recorded_admission_records_nothing() {
     let mut child = launched_child();
     assert!(child.run(mint_child()).unwrap().is_empty());
 }
+
+/// An INTERNAL child's admission mints it in the same decision, from the
+/// launch recorded before: no claim, no `MintChild` needed.
+#[test]
+fn an_internal_childs_admission_mints_it_at_once() {
+    let mut child = launched_child();
+    let events = child.fact(
+        RecordChildAdmission {
+            internal: true,
+            ..admission()
+        },
+        "admission:child",
+    );
+    let names: Vec<&str> = events
+        .iter()
+        .map(|event| match event {
+            SessionEvent::ChildAdmissionRecorded(_) => "ChildAdmissionRecorded",
+            SessionEvent::SessionMinted(_) => "SessionMinted",
+            SessionEvent::IncarnationOwed(_) => "IncarnationOwed",
+            _ => "other",
+        })
+        .collect();
+    assert_eq!(
+        names,
+        ["ChildAdmissionRecorded", "SessionMinted", "IncarnationOwed"]
+    );
+}
+
+/// An admission already recorded is not recorded again, whatever key it
+/// comes under: the owner's first stands.
+#[test]
+fn a_second_admission_under_another_key_records_nothing() {
+    let mut child = Session::new();
+    child.fact(admission(), "admission:one");
+    assert!(child.fact(admission(), "admission:two").is_empty());
+}

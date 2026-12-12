@@ -15,7 +15,8 @@
 //!   so a long stream loads from its last snapshot.
 
 use angzarr_embedded::markup::{
-    Bug, Context, DomainMessage, Emit, FactEmit, Failed, PageContext, Refuses, Report, Snapshots,
+    pack_message, Bug, Context, DomainMessage, Emit, FactEmit, Failed, PageContext, Refuses,
+    Report, Snapshots,
 };
 use angzarr_embedded_macros::{aggregate, applies, handles_cmd, handles_fact};
 use scheduler::RecordAlarmReached;
@@ -1532,7 +1533,10 @@ impl SessionAggregate {
     }
 
     /// RecordChildAdmission: a FACT (the owner's decision already happened),
-    /// recorded on the child's own stream before its mint; never refused.
+    /// recorded on the child's own stream before its mint, once (the first
+    /// is the owner's); never refused. An INTERNAL child takes no name claim,
+    /// so its mint, from the launch recorded before, follows in the same
+    /// decision.
     #[handles_fact(RecordChildAdmission)]
     fn child_admission(
         &self,
@@ -1540,13 +1544,33 @@ impl SessionAggregate {
         ctx: &Context,
     ) -> Result<FactEmit<Self>, Bug> {
         let _ = ctx;
-        record(Some(ChildAdmissionRecorded {
+        if self.session.admission.is_some() {
+            return Ok(FactEmit::none());
+        }
+        let recorded = ChildAdmissionRecorded {
             project_id: fact.project_id,
             project_dir: fact.project_dir,
             output_dir: fact.output_dir,
             depth: fact.depth,
             internal: fact.internal,
-        }))
+        };
+        let mint = self
+            .session
+            .launch
+            .as_ref()
+            .filter(|_| recorded.internal && self.session.harp.is_empty())
+            .map(|launch| daemon::mint_of(launch, &recorded))
+            .and_then(|mint| {
+                session_minted(&self.session, false, &mint)
+                    .ok()
+                    .map(|m| (m, mint))
+            });
+        let mut events = vec![pack_message(&recorded)];
+        if let Some((minted, mint)) = mint {
+            events.push(pack_message(&minted));
+            events.push(pack_message(&lifeline::first_owed(&mint.runtime)));
+        }
+        Ok(FactEmit::of(events))
     }
 
     #[applies(ChildAdmissionRecorded)]

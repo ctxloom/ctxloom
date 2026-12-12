@@ -124,8 +124,13 @@ fn test_keys_are_a_function_of_the_content_ids() {
         crate::owed_content_key("s", TREE, &[file(TREE, "a", "9")])
     );
     assert_eq!(
-        crate::content_redelivery_key("s", &[a.clone(), b.clone()]),
-        crate::content_redelivery_key("s", &[b, a])
+        crate::content_redelivery_key("s", 0, &[a.clone(), b.clone()]),
+        crate::content_redelivery_key("s", 0, &[b.clone(), a.clone()])
+    );
+    assert_ne!(
+        crate::content_redelivery_key("s", 0, &[a.clone()]),
+        crate::content_redelivery_key("s", 1, &[a]),
+        "the same files after another delivery are a delivery of their own"
     );
 }
 

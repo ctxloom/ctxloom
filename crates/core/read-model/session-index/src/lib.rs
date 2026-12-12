@@ -120,6 +120,10 @@ pub struct SessionRecord {
 pub struct Handed {
     /// The changes owed, in the order recorded.
     pub owed: Vec<OwedChange>,
+    /// How many deliveries the session has had: what the next one's key
+    /// advances on, so the same files delivered again after another
+    /// delivery (a file changed and changed back) are a delivery of their own.
+    pub deliveries: u32,
 }
 
 /// One library change a session is owed (`ContentOwed`): the files of a
@@ -187,19 +191,57 @@ impl Handed {
 #[derive(Clone, Debug, Default)]
 struct Owing {
     told: Vec<OwedChange>,
-    delivered: Vec<sessions::LoadedFile>,
+    /// The id each file was last delivered at, by tree and path: a file that
+    /// changes back to an id it held before is a change, since only the LAST
+    /// delivery says what the context holds.
+    delivered: BTreeMap<(String, String), String>,
+    /// How many deliveries the session has had.
+    deliveries: u32,
 }
 
 impl Owing {
-    /// A delivery of `files`: each told file at the id given is no longer
-    /// owed, and a change with no file left is gone.
+    /// The index of the last told change that names `file` at its id.
+    fn told_at(&self, file: &sessions::LoadedFile) -> Option<usize> {
+        self.told
+            .iter()
+            .rposition(|told| holds(&told.changed, file))
+    }
+
+    /// A delivery of `files`: each file's told changes up to the one that
+    /// named it at the id given are given (an earlier told id is superseded,
+    /// a later one, told while the delivery was made, stays owed), and a change
+    /// with no file left is gone. The last id a file was delivered at is kept.
     fn deliver(&mut self, files: &[sessions::LoadedFile]) {
-        self.delivered.extend(files.iter().cloned());
-        let delivered = &self.delivered;
-        self.told.iter_mut().for_each(|told| {
-            told.changed.retain(|file| !holds(delivered, file));
-        });
+        self.deliveries += 1;
+        let mut named: Vec<(Option<usize>, &sessions::LoadedFile)> = files
+            .iter()
+            .map(|file| (self.told_at(file), file))
+            .collect();
+        // The latest told last, so it is the id kept for a path named twice.
+        named.sort_by_key(|(at, _)| *at);
+        let named: Vec<(Option<usize>, sessions::LoadedFile)> = named
+            .into_iter()
+            .map(|(at, file)| (at, file.clone()))
+            .collect();
+        for (at, file) in named {
+            self.delivered.insert(
+                (file.tree.clone(), file.path.clone()),
+                file.content_id.clone(),
+            );
+            let Some(at) = at else { continue };
+            for told in self.told.iter_mut().take(at + 1) {
+                told.changed
+                    .retain(|held| !(held.tree == file.tree && held.path == file.path));
+            }
+        }
         self.told.retain(|told| !told.changed.is_empty());
+    }
+
+    /// Whether `file` was last delivered at its id.
+    fn given(&self, file: &sessions::LoadedFile) -> bool {
+        self.delivered
+            .get(&(file.tree.clone(), file.path.clone()))
+            .is_some_and(|id| id == &file.content_id)
     }
 
     /// What is owed against `loadout`: the told changes, less each file the
@@ -222,7 +264,10 @@ impl Owing {
                 })
             })
             .collect();
-        Handed { owed }
+        Handed {
+            owed,
+            deliveries: self.deliveries,
+        }
     }
 }
 
@@ -517,10 +562,8 @@ impl SessionIndex {
                 let mut changed = owed.changed.clone();
                 changed.sort_by(|a, b| a.path.cmp(&b.path));
                 let owing = self.owing.entry(root.to_vec()).or_default();
-                if owing.delivered.iter().any(|file| holds(&changed, file)) {
-                    // Files this session was delivered at these ids are given.
-                    changed.retain(|file| !holds(&owing.delivered, file));
-                }
+                // Files this session was last delivered at these ids are given.
+                changed.retain(|file| !owing.given(file));
                 if changed.is_empty() {
                     return;
                 }

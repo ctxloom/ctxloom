@@ -501,7 +501,11 @@ impl<E: Edge + 'static> Api<E> {
             root: Some(Uuid::from_bytes(*root.as_bytes())),
             edition: None,
         };
-        let key = sessions::content_redelivery_key(&record.id, &fact.files);
+        let deliveries = record
+            .context
+            .as_ref()
+            .map_or(0, |handed| handed.deliveries);
+        let key = sessions::content_redelivery_key(&record.id, deliveries, &fact.files);
         let answered = self
             .parts
             .edge

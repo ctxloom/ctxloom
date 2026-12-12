@@ -18,6 +18,7 @@
 //! Content ids are ctxloom's (the SHA-256 of the bytes), never git's object
 //! ids, so what is listed here is comparable with what the aggregate folded.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -252,12 +253,15 @@ impl GitLibraryVcs {
         dir: &Path,
         change: &Commit,
         left: &[Left],
+        inherited: Option<&BTreeMap<String, bool>>,
     ) -> Result<Option<Revision>, Failure> {
         if !self.owned(dir) || left.is_empty() {
             return Ok(None);
         }
         let _locked = self.locked(dir)?;
-        let mut wrote: Vec<(&Left, Option<Vec<u8>>)> = Vec::new();
+        let old = self.head(dir);
+        let modes = self.modes_kept(dir, old.as_ref(), left, inherited);
+        let mut wrote: Vec<(&Left, Option<Vec<u8>>, bool)> = Vec::new();
         for entry in left {
             let bytes = self.file_bytes(dir, &entry.path);
             let id = bytes
@@ -267,9 +271,8 @@ impl GitLibraryVcs {
             if id != entry.oid {
                 return Err(changed(&entry.path));
             }
-            wrote.push((entry, bytes));
+            wrote.push((entry, bytes, modes[wrote.len()]));
         }
-        let old = self.head(dir);
         let index = self.private_index(dir)?;
         let made = self.revision_from(dir, change, &wrote, old.as_ref(), &index);
         let _ = self.fs.remove_file(&index);
@@ -283,6 +286,67 @@ impl GitLibraryVcs {
         reset.extend(specs.iter().map(String::as_str));
         let _ = self.mutating("commit", dir, &[], &reset);
         Ok(Some(revision))
+    }
+
+    /// Whether each of `left` is recorded executable: the plan's say where it has one, else the
+    /// mode `like` (the path itself by default) held in the revision being replaced, `old`, and a
+    /// plain file where that held none. `inherited` are the modes of another tree's replaced
+    /// revision, which a destination's `like` paths name; with it, `like` is looked up there alone.
+    fn modes_kept(
+        &self,
+        dir: &Path,
+        old: Option<&Revision>,
+        left: &[Left],
+        inherited: Option<&BTreeMap<String, bool>>,
+    ) -> Vec<bool> {
+        let key = |entry: &Left| entry.like.clone().unwrap_or_else(|| entry.path.clone());
+        let asked: Vec<String> = left
+            .iter()
+            .filter(|entry| entry.executable.is_none())
+            .map(key)
+            .collect();
+        let own = match inherited {
+            Some(_) => BTreeMap::new(),
+            None => self.modes_at(dir, old, &asked),
+        };
+        let held = inherited.unwrap_or(&own);
+        left.iter()
+            .map(|entry| {
+                entry
+                    .executable
+                    .unwrap_or_else(|| held.get(&key(entry)).copied().unwrap_or(false))
+            })
+            .collect()
+    }
+
+    /// The mode of each of `paths` in `rev` of the repository at `dir`: whether it is executable;
+    /// a path `rev` does not hold is not in the answer.
+    fn modes_at(
+        &self,
+        dir: &Path,
+        rev: Option<&Revision>,
+        paths: &[String],
+    ) -> BTreeMap<String, bool> {
+        let Some(rev) = rev.filter(|_| !paths.is_empty()) else {
+            return BTreeMap::new();
+        };
+        let mut args = vec!["ls-tree", "-z", rev.as_str(), "--"];
+        args.extend(paths.iter().map(String::as_str));
+        let Ok(listed) = self.git.run_bytes(dir, &args) else {
+            return BTreeMap::new();
+        };
+        listed
+            .split(|byte| *byte == 0)
+            .filter(|entry| !entry.is_empty())
+            .filter_map(|entry| {
+                let text = String::from_utf8_lossy(entry);
+                let (meta, path) = text.split_once('\t')?;
+                Some((
+                    path.to_string(),
+                    meta.split_whitespace().next()? == "100755",
+                ))
+            })
+            .collect()
     }
 
     /// The private index file of a revision being made, below the repository's own git
@@ -300,7 +364,7 @@ impl GitLibraryVcs {
         &self,
         dir: &Path,
         change: &Commit,
-        wrote: &[(&Left, Option<Vec<u8>>)],
+        wrote: &[(&Left, Option<Vec<u8>>, bool)],
         old: Option<&Revision>,
         index: &Path,
     ) -> Result<Option<Revision>, Failure> {
@@ -318,7 +382,7 @@ impl GitLibraryVcs {
         if let Some(old) = old {
             on("commit", &["read-tree", old.as_str()], None)?;
         }
-        for (entry, bytes) in wrote {
+        for (entry, bytes, executable) in wrote {
             match bytes {
                 Some(bytes) => {
                     let blob = on(
@@ -326,8 +390,9 @@ impl GitLibraryVcs {
                         &["hash-object", "-w", "--stdin"],
                         Some(bytes.as_slice()),
                     )?;
-                    // The mode is the plan's, never the file's or HEAD's.
-                    let mode = if entry.executable { "100755" } else { "100644" };
+                    // The mode is the plan's, else the replaced revision's, never
+                    // the live file's.
+                    let mode = if *executable { "100755" } else { "100644" };
                     let cacheinfo = format!("{mode},{blob},{}", entry.path);
                     on(
                         "commit",
@@ -508,12 +573,28 @@ impl LibraryVcs for GitLibraryVcs {
     }
 
     fn record(&self, tree: &str, step: &Step) -> Result<Recorded, Failure> {
-        let revision = self.commit_checked(Path::new(tree), &step.change, &step.left)?;
+        // A destination's `like` paths are the source's, in the revision the source's own record
+        // is about to replace: their modes are read before it removes them.
+        let source = Path::new(tree);
+        let inherited = step.destination.as_ref().map(|destination| {
+            let likes: Vec<String> = destination
+                .left
+                .iter()
+                .filter_map(|entry| entry.like.clone())
+                .collect();
+            if self.owned(source) {
+                self.modes_at(source, self.head(source).as_ref(), &likes)
+            } else {
+                BTreeMap::new()
+            }
+        });
+        let revision = self.commit_checked(source, &step.change, &step.left, None)?;
         let destination = match &step.destination {
             Some(destination) => self.commit_checked(
                 Path::new(&destination.tree),
                 &destination.change,
                 &destination.left,
+                inherited.as_ref(),
             ),
             None => Ok(None),
         };

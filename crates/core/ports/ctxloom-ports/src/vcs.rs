@@ -52,13 +52,23 @@ pub struct Commit {
 }
 
 /// What a step left at one path: the file's path below the tree, the content id of the bytes it
-/// wrote there (empty: it took the file away) and whether the file is executable, as the step's
-/// plan says (never a stat of the live file, which another writer may have changed).
+/// wrote there (empty: it took the file away) and its executable bit.
+///
+/// The bytes and the bit are the PLAN's, never a read of the live file (which another writer may
+/// have changed). A plan that says nothing about the bit (a move: it carries ids, not modes) leaves
+/// `executable` None: the file then keeps the mode the revision being replaced held, for `like`
+/// (default: this very path), read from that revision and from no live file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Left {
     pub path: String,
     pub oid: String,
-    pub executable: bool,
+    /// `Some`: the plan's say, which wins. None: the mode of `like` in the revision being replaced
+    /// (a plain file where it held none).
+    pub executable: Option<bool>,
+    /// The path whose mode a None `executable` keeps, when it is not `path` itself: where a move
+    /// came from. For a step's destination it names a path of the SOURCE tree's revision being
+    /// replaced.
+    pub like: Option<String>,
 }
 
 /// One step to record, with what it left: [`LibraryVcs::record`]'s argument.

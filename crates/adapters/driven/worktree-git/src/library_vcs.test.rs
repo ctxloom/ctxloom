@@ -733,7 +733,8 @@ fn step(request: &str, left: &[(&str, &str)]) -> Step {
             .map(|(path, oid)| Left {
                 path: path.to_string(),
                 oid: oid.to_string(),
-                executable: false,
+                executable: Some(false),
+                like: None,
             })
             .collect(),
         destination: None,
@@ -825,7 +826,8 @@ fn test_a_move_into_another_tree_is_recorded_in_both() {
         left: vec![Left {
             path: moved.to_string(),
             oid: id(b"moved\n"),
-            executable: false,
+            executable: Some(false),
+            like: None,
         }],
     });
     let revision = vcs()
@@ -1143,7 +1145,8 @@ fn test_a_destination_failure_leaves_the_sources_revision_in_the_answer() {
         left: vec![Left {
             path: moved.to_string(),
             oid: id(b"not what it holds\n"),
-            executable: false,
+            executable: Some(false),
+            like: None,
         }],
     });
     let recorded = vcs().record(&dir(&source), &moving).unwrap();
@@ -1181,7 +1184,8 @@ fn test_a_files_mode_is_the_plans_and_leaves_nothing_behind() {
         left: vec![Left {
             path: OTHER.to_string(),
             oid: oid.to_string(),
-            executable,
+            executable: Some(executable),
+            like: None,
         }],
         destination: None,
     };
@@ -1281,4 +1285,182 @@ fn test_a_revision_is_unsigned_whatever_git_is_configured_to_do() {
         .unwrap()
         .is_some());
     assert!(!git(&tree, &["cat-file", "-p", "HEAD"]).contains("gpgsig"));
+}
+
+// ------------------------------------------------ a file's mode kept from the revision replaced
+
+const SCRIPT: &str = "content/bundles/v2/demo/skills/s/run.sh";
+const MOVED: &str = "content/bundles/v2/demo/skills/s/moved.sh";
+
+/// Commits `path` holding `text` in `tree`, executable or plain.
+fn commit_file(tree: &Path, path: &str, text: &str, executable: bool) {
+    mkdirs(tree.join(path).parent().unwrap());
+    put(tree.join(path), text);
+    if executable {
+        std::process::Command::new("chmod")
+            .args(["+x", &tree.join(path).display().to_string()])
+            .status()
+            .unwrap();
+    }
+    git(tree, &["add", "-A"]);
+    git(tree, &["commit", "-q", "-m", "a file"]);
+}
+
+/// The mode `path` has in `tree`'s HEAD, as git spells it; empty where it is not there.
+fn mode_in_head(tree: &Path, path: &str) -> String {
+    git(tree, &["ls-tree", "HEAD", "--", path])
+        .split_whitespace()
+        .next()
+        .unwrap_or_default()
+        .to_string()
+}
+
+fn left(path: &str, oid: &str, executable: Option<bool>, like: Option<&str>) -> Left {
+    Left {
+        path: path.to_string(),
+        oid: oid.to_string(),
+        executable,
+        like: like.map(str::to_string),
+    }
+}
+
+/// A step that moved `SCRIPT` to `MOVED` inside one tree, the plan saying nothing of the mode.
+fn moved_within(executable: Option<bool>) -> Step {
+    Step {
+        change: change("req-mv", &[SCRIPT, MOVED]),
+        left: vec![
+            left(SCRIPT, "", None, None),
+            left(MOVED, &id(b"echo\n"), executable, Some(SCRIPT)),
+        ],
+        destination: None,
+    }
+}
+
+/// An executable skill script moved within a tree stays executable, though the file the move left in the tree is plain: the mode is the replaced revision's at where it came from.
+#[test]
+fn test_an_executable_moved_within_a_tree_stays_executable() {
+    if !crate::fixtures::runs_scripts() {
+        return;
+    }
+    let root = root();
+    let tree = library(root.root());
+    commit_file(&tree, SCRIPT, "echo\n", true);
+    fs().remove_file(&tree.join(SCRIPT)).unwrap();
+    put(tree.join(MOVED), "echo\n");
+    vcs()
+        .record_revision(&dir(&tree), &moved_within(None))
+        .unwrap()
+        .expect("a revision");
+    assert_eq!(mode_in_head(&tree, MOVED), "100755");
+    assert_eq!(mode_in_head(&tree, SCRIPT), "", "gone from where it was");
+}
+
+/// A script moved across trees stays executable at the destination: the mode is read from the SOURCE tree's replaced revision, taken before the source's own record removes the path.
+#[test]
+fn test_an_executable_moved_across_trees_stays_executable_at_the_destination() {
+    if !crate::fixtures::runs_scripts() {
+        return;
+    }
+    let root = root();
+    let source = library(root.root());
+    let other = root.root().join("other");
+    mkdirs(&other);
+    let target = library(&other);
+    commit_file(&source, SCRIPT, "echo\n", true);
+    fs().remove_file(&source.join(SCRIPT)).unwrap();
+    mkdirs(target.join(MOVED).parent().unwrap());
+    put(target.join(MOVED), "echo\n");
+    let mut moving = Step {
+        change: change("req-x", &[SCRIPT]),
+        left: vec![left(SCRIPT, "", None, None)],
+        destination: None,
+    };
+    moving.destination = Some(Destination {
+        tree: dir(&target),
+        change: change("req-x", &[MOVED]),
+        left: vec![left(MOVED, &id(b"echo\n"), None, Some(SCRIPT))],
+    });
+    let recorded = vcs().record(&dir(&source), &moving).unwrap();
+    assert!(recorded.revision.is_some());
+    assert!(recorded.destination.unwrap().is_some());
+    assert_eq!(mode_in_head(&target, MOVED), "100755");
+}
+
+/// A plain file moved stays plain, and a file the replaced revision never held is plain.
+#[test]
+fn test_a_plain_file_moved_stays_plain() {
+    let root = root();
+    let tree = library(root.root());
+    commit_file(&tree, SCRIPT, "echo\n", false);
+    fs().remove_file(&tree.join(SCRIPT)).unwrap();
+    put(tree.join(MOVED), "echo\n");
+    vcs()
+        .record_revision(&dir(&tree), &moved_within(None))
+        .unwrap()
+        .expect("a revision");
+    assert_eq!(mode_in_head(&tree, MOVED), "100644");
+    let new = "content/bundles/v2/demo/fragments/new.md";
+    put(tree.join(new), "new\n");
+    let step = Step {
+        change: change("req-n", &[new]),
+        left: vec![left(new, &id(b"new\n"), None, None)],
+        destination: None,
+    };
+    vcs().record_revision(&dir(&tree), &step).unwrap().unwrap();
+    assert_eq!(mode_in_head(&tree, new), "100644");
+}
+
+/// A mode the plan states wins over the replaced revision's, either way.
+#[test]
+fn test_a_mode_the_plan_states_wins_over_the_replaced_revisions() {
+    if !crate::fixtures::runs_scripts() {
+        return;
+    }
+    let root = root();
+    let tree = library(root.root());
+    commit_file(&tree, SCRIPT, "echo\n", true);
+    fs().remove_file(&tree.join(SCRIPT)).unwrap();
+    put(tree.join(MOVED), "echo\n");
+    vcs()
+        .record_revision(&dir(&tree), &moved_within(Some(false)))
+        .unwrap()
+        .expect("a revision");
+    assert_eq!(mode_in_head(&tree, MOVED), "100644", "the plan says plain");
+    let flipped = Step {
+        change: change("req-up", &[MOVED]),
+        left: vec![left(MOVED, &id(b"echo\n"), Some(true), None)],
+        destination: None,
+    };
+    assert!(vcs()
+        .record_revision(&dir(&tree), &flipped)
+        .unwrap()
+        .is_some());
+    assert_eq!(
+        mode_in_head(&tree, MOVED),
+        "100755",
+        "the plan says executable"
+    );
+}
+
+/// A file replaced in place keeps the executable bit the replaced revision gave it when the plan says nothing, whatever mode the live file has.
+#[test]
+fn test_a_file_replaced_in_place_keeps_its_replaced_mode() {
+    if !crate::fixtures::runs_scripts() {
+        return;
+    }
+    let root = root();
+    let tree = library(root.root());
+    commit_file(&tree, SCRIPT, "echo\n", true);
+    std::process::Command::new("chmod")
+        .args(["-x", &tree.join(SCRIPT).display().to_string()])
+        .status()
+        .unwrap();
+    put(tree.join(SCRIPT), "echo two\n");
+    let step = Step {
+        change: change("req-r", &[SCRIPT]),
+        left: vec![left(SCRIPT, &id(b"echo two\n"), None, None)],
+        destination: None,
+    };
+    vcs().record_revision(&dir(&tree), &step).unwrap().unwrap();
+    assert_eq!(mode_in_head(&tree, SCRIPT), "100755");
 }

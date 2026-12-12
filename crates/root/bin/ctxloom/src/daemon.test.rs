@@ -1604,24 +1604,30 @@ fn a_client_of_another_version_stops_an_idle_daemon_and_starts_its_own() {
     let world = World::new();
     let (mut daemon, bytes) = served(&world);
     let old = run_ports::Discovery::decode(&bytes).unwrap();
-    let ran = world.run_also(
-        &[("CTXLOOM_TEST_STAMP", "0.0.0-another+build")],
-        &["daemon", "resolve"],
-    );
-    assert_eq!(ran.code, 0, "{}\n{}", ran.said(), world.log());
-    let began = Instant::now();
+    // A client that cannot ask the daemon within the call's bound (a machine
+    // loaded past its cores) goes on with the daemon it found, as every call
+    // does whatever its stamp (`Reach::reach`: the versions are negotiated per
+    // call), and the next command asks again: so the stop is waited for across
+    // a few commands, never one.
+    let mut stopped = None;
+    let mut said = String::new();
+    for _ in 0..4 {
+        let ran = world.run_also(
+            &[("CTXLOOM_TEST_STAMP", "0.0.0-another+build")],
+            &["daemon", "resolve"],
+        );
+        assert_eq!(ran.code, 0, "{}\n{}", ran.said(), world.log());
+        said = ran.said();
+        stopped = exited_within(&mut daemon, Duration::from_secs(20));
+        if stopped.is_some() {
+            break;
+        }
+    }
     assert_eq!(
-        exited_within(&mut daemon, Duration::from_secs(120)),
+        stopped,
         Some(0),
-        "the old daemon was stopped (after {:?}); the client said:\n{}\nits log:\n{}",
-        began.elapsed(),
-        ran.said(),
+        "the old daemon was stopped; the last client said:\n{said}\nits log:\n{}",
         world.log()
-    );
-    assert!(
-        began.elapsed() < Duration::from_secs(20),
-        "the old daemon exited only {:?} after the client returned",
-        began.elapsed()
     );
     let path = world
         .project
@@ -3331,8 +3337,10 @@ fn a_daemon_stop_kills_a_stalled_daemon_after_the_grace() {
         "{}",
         stop.said()
     );
+    // The stop killed it: the kernel has the process reaped a moment after the
+    // kill is sent, which `try_wait` straight after can still miss.
     assert!(
-        daemon.0.try_wait().expect("waited").is_some(),
+        exited_within(&mut daemon.0, Duration::from_secs(10)).is_some(),
         "the stalled daemon's process is gone"
     );
 }

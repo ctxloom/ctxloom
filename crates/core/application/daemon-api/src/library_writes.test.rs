@@ -1150,10 +1150,16 @@ fn test_every_error_a_library_read_gives_round_trips_through_the_station() {
         },
         ApiError::Diagnosed {
             code: "library-application-config-unreadable".to_string(),
-            args: vec![daemon_proto::v1::NeedArg {
-                name: "path".to_string(),
-                value: "/w/config.yaml".to_string(),
-            }],
+            args: vec![
+                daemon_proto::v1::NeedArg {
+                    name: "path".to_string(),
+                    value: "/w/config.yaml".to_string(),
+                },
+                daemon_proto::v1::NeedArg {
+                    name: "cause".to_string(),
+                    value: "disk-full".to_string(),
+                },
+            ],
         },
         ApiError::Unimplemented {
             method: "CreateRun".to_string(),
@@ -1163,4 +1169,30 @@ fn test_every_error_a_library_read_gives_round_trips_through_the_station() {
         let through = super::api_error(super::station_error(shape.clone()));
         assert_eq!(through, shape);
     }
+}
+
+/// A diagnostic crosses into the station with its args in the order it gave them, each as its name and value, so a reordering or a dropped arg changes what a client reads.
+#[test]
+fn test_a_diagnosed_error_enters_the_station_with_its_args_in_order() {
+    use daemon_api_contract::ApiError;
+    use library_station::StationError;
+    let arg = |name: &str, value: &str| daemon_proto::v1::NeedArg {
+        name: name.to_string(),
+        value: value.to_string(),
+    };
+    let entered = super::station_error(ApiError::Diagnosed {
+        code: "x-code".to_string(),
+        args: vec![arg("first", "1"), arg("second", "2")],
+    });
+    let StationError::Diagnosed { code, args } = entered else {
+        panic!("not diagnosed: {entered:?}")
+    };
+    assert_eq!(code, "x-code");
+    assert_eq!(
+        args,
+        vec![
+            ("first".to_string(), "1".to_string()),
+            ("second".to_string(), "2".to_string())
+        ]
+    );
 }

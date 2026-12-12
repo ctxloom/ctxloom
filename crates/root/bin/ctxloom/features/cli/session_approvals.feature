@@ -229,7 +229,7 @@ Feature: session asks — a child's permission ask, answered by the user
       And a child "brisk-copper-moth" of "amber-quiet-heron" whose engine has asked to run "Bash" with "rm -rf build/"
       When I run "ctxloom session answer --session brisk-copper-moth deny-always"
       Then the command exits with code 48
-      And the refusal is "approvals-option-not-offered"
+      And the refusal is "runs-ask-option-not-offered"
       And the output contains "allow-once, allow-session, allow-always, deny"
       And an ask is still waiting under "amber-quiet-heron"
 
@@ -242,7 +242,7 @@ Feature: session asks — a child's permission ask, answered by the user
       And I run "ctxloom session answer {the ask} allow-once"
       When I run "ctxloom session answer {the ask} deny"
       Then the command exits with code 48
-      And the refusal is "approvals-approval-settled"
+      And the refusal is "runs-ask-settled"
       And the output contains "answered"
 
   Rule: An ask nobody answers in time is denied, and one whose turn is interrupted is withdrawn
@@ -258,7 +258,7 @@ Feature: session asks — a child's permission ask, answered by the user
       And no ask is waiting under "amber-quiet-heron"
       When I run "ctxloom session answer {the ask} allow-once"
       Then the command exits with code 48
-      And the refusal is "approvals-approval-settled"
+      And the refusal is "runs-ask-settled"
       And the output contains "expired"
 
     Scenario: An ask waits 300 seconds when its engine sets no approval_timeout
@@ -289,7 +289,7 @@ Feature: session asks — a child's permission ask, answered by the user
       And no ask is waiting under "amber-quiet-heron"
       When I run "ctxloom session answer {the ask} allow-once"
       Then the command exits with code 48
-      And the refusal is "approvals-approval-settled"
+      And the refusal is "runs-ask-settled"
       And the output contains "withdrawn"
 
     Scenario: An ask whose session ends without withdrawing it is denied when its time runs out
@@ -304,7 +304,7 @@ Feature: session asks — a child's permission ask, answered by the user
       Then no ask is waiting under "amber-quiet-heron"
       When I run "ctxloom session answer {the ask} allow-once"
       Then the command exits with code 48
-      And the refusal is "approvals-approval-settled"
+      And the refusal is "runs-ask-settled"
       And the output contains "expired"
 
   Rule: allow-always is stored by claude, not by ctxloom

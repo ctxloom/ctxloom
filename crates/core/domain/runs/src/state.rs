@@ -197,6 +197,28 @@ fn fold(
         RunEvent::DistillWritten(_) => state.distill_written = true,
         // Addressed to the answer's target: no state of the run's own.
         RunEvent::TitleAnswered(_) | RunEvent::DistillAnswered(_) => {}
+        // What the engine's hooks observed: transcript, no state of the run.
+        RunEvent::PromptSubmitted(_)
+        | RunEvent::AssistantTextShown(_)
+        | RunEvent::ToolCalled(_)
+        | RunEvent::ToolStarted(_)
+        | RunEvent::TurnEnded(_)
+        | RunEvent::Compacted(_)
+        | RunEvent::CaptureGapped(_)
+        | RunEvent::ConversationCleared(_)
+        | RunEvent::ToolFailed(_)
+        | RunEvent::TurnFailed(_)
+        | RunEvent::SubagentStarted(_)
+        | RunEvent::SubagentStopped(_)
+        | RunEvent::Notified(_)
+        | RunEvent::ToolDenied(_)
+        | RunEvent::EngineSessionEnded(_)
+        | RunEvent::ElicitationAsked(_)
+        | RunEvent::ElicitationAnswered(_)
+        | RunEvent::PromptExpanded(_)
+        | RunEvent::InstructionsLoaded(_)
+        | RunEvent::TaskCreated(_)
+        | RunEvent::TaskCompleted(_) => {}
         RunEvent::TitleWritten(_) => state.title_written = true,
         RunEvent::TurnFailedRecorded(failed) => {
             free_the_gate(state, failed.turn, &failed.message_ids);

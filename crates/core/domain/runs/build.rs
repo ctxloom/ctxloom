@@ -8,6 +8,7 @@ fn main() -> Result<(), angzarr_build::BuildError> {
             "ctxloom/type/v1/type.proto",
             "ctxloom/approvals/v1/approvals.proto",
             "ctxloom/runs/v1/runs.proto",
+            "ctxloom/runs/v1/capture.proto",
         ],
         &angzarr_build::Includes::vendored(&["../../../../proto"], "../../../../proto/third_party"),
         &[

@@ -86,5 +86,9 @@ pub fn turn_fed_key(run: &str, turn: u64, message_ids: &[String]) -> String {
 }
 
 #[cfg(test)]
+#[path = "capture.test.rs"]
+mod capture_tests;
+
+#[cfg(test)]
 #[path = "lib.test.rs"]
 mod tests;

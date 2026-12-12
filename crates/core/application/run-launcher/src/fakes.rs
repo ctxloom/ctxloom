@@ -188,7 +188,9 @@ impl Edge for TestEdge {
             ..OnRetryable::default()
         });
         let cover = book.cover.clone();
-        let handled: Handled = kernel.handle_any(&self.store, book, &sampled).await?;
+        // Boxed: the kernel's future is large, and every caller that awaits
+        // this method holds it in its own, so the test threads' 2 MiB.
+        let handled: Handled = Box::pin(kernel.handle_any(&self.store, book, &sampled)).await?;
         let events = handled
             .books()
             .into_iter()

@@ -162,9 +162,7 @@ impl<E: Edge + 'static> Daemon<E> {
         };
         self.ended(run, adopted, &read, cause).await;
         if read.terminal {
-            // Boxed: this is inside every round's future, which a test runs
-            // on a thread of 2 MiB.
-            Box::pin(self.speak_after_the_exit(adopted)).await;
+            self.speak_after_the_exit(adopted).await;
         }
         true
     }

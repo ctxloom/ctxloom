@@ -1818,8 +1818,7 @@ impl<E: Edge + 'static> Daemon<E> {
 
     /// The enqueue of the run of the child `at` names, judged on the child's
     /// evidence and recorded with what it was given (step 9, the grant), what
-    /// its plan decided (the spec) and where it is. Boxed: a test runs
-    /// `start`'s large future on 2 MiB.
+    /// its plan decided (the spec) and where it is.
     async fn enqueue_child(
         &self,
         at: &RunAt,
@@ -1828,8 +1827,8 @@ impl<E: Edge + 'static> Daemon<E> {
         spec: runs::LaunchSpec,
         (owner, open_incarnation): (Option<runs::Requester>, u32),
     ) -> Result<runs_application::Enqueued, runs_application::EnqueueError> {
-        Box::pin(
-            Enqueuer::new(Arc::clone(&self.edge)).enqueue(EnqueueRequest {
+        Enqueuer::new(Arc::clone(&self.edge))
+            .enqueue(EnqueueRequest {
                 session: at.session.clone(),
                 incarnation: at.incarnation,
                 mode: RunMode::Structured,
@@ -1844,9 +1843,8 @@ impl<E: Edge + 'static> Daemon<E> {
                 footprint: Box::default(),
                 open_incarnation: Some(open_incarnation),
                 location: Some(self.child_location(at, project_dir)),
-            }),
-        )
-        .await
+            })
+            .await
     }
 
     /// Where the run of the child `at` names is (ruling D-locations-session): its
@@ -2798,3 +2796,7 @@ impl<E: Edge + 'static> Daemon<E> {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "daemon_frames.test.rs"]
+pub(crate) mod frames;

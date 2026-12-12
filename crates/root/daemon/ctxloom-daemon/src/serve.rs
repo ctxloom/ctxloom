@@ -170,21 +170,21 @@ pub(crate) fn serve(
         // the core applies: the launcher's, its one-shots', its clients'.
         #[cfg(feature = "test-support")]
         dies_at_steps(&core.edge(), &files, &say);
-        // What the loop shares with the API's use cases (slice 2 step 5).
-        // A project's seal key is its own (owner ruling 2026-11-27): the one
-        // ctxloom generated for it, or its trusted `.env`'s; the daemon holds
-        // one key set per project.
+        // What the loop shares with the API's use cases (slice 2 step 5). A
+        // project's seal key is its own (owner ruling 2026-11-27): the one
+        // ctxloom generated for it, or its trusted `.env`'s; one set each.
         sweeps_seal_key_temps(&fs, home, &say);
         let sealing = project_sealing(&fs, (&kept, &core.edge()), home);
-        let (one_shots, distilling) = one_shots_over(&core, (home, &temp), &sealing);
+        let (one_shots, distilling) =
+            one_shots_over(&core, (home, &temp), &sealing, &checkout_loadouts(&kept));
         let shared = shared_over(&kept, (&fs, home), pace);
-        let terminals = terminals_over(&core, home, &temp, &sealing);
+        let terminals = terminals_over(&core, home, &temp, &sealing, &checkout_loadouts(&kept));
         // Everything detached that holds the store: the exit ends it and waits.
         let holders = daemon_api::Holders::default();
         // Listening for SIGTERM BEFORE it advertises: a signal sent as the
         // advertisement is seen must not meet the default disposition.
         let terminated = hear_terminate(&fs, &shared, &say);
-        let started = start(
+        let started = Box::pin(start(
             &fs,
             (home, &temp),
             &core,
@@ -198,22 +198,13 @@ pub(crate) fn serve(
                 (&holders, &distilling),
             ),
             (&say, &env, &sealing, &phases),
-        )
+        ))
         .await;
         let (listener, mut launcher, own) = match started {
             Ok(started) => started,
             Err(detail) => {
-                // A start that fails before it serves closes its store as
-                // every exit does (ruling 131): what holds it is let go first.
-                cut(terminated).await;
-                holders_ended(&holders, &say).await;
-                drop((shared, kept, one_shots, terminals, sealing));
-                said(&say, &format!("the start failed: {detail}"));
-                match core.close().await {
-                    Ok(()) => said(&say, "the store is closed"),
-                    Err(unclosed) => said(&say, &format!("the store did not close: {unclosed}")),
-                }
-                return Err(detail);
+                let held = (shared, kept, one_shots, terminals, sealing);
+                return start_failed(detail, (terminated, &holders, held), (core, &say)).await;
             }
         };
         let endpoint = own.endpoint.clone();
@@ -905,6 +896,7 @@ fn one_shots_over(
     core: &InProcessCore<SqliteStore>,
     (home, temp): (&Path, &Path),
     sealing: &Arc<dyn run_ports::Sealing>,
+    loadouts: &Arc<dyn run_application::LoadoutSource>,
 ) -> (Arc<daemon_application::OneShots>, HostedDistilling) {
     let distilling = HostedDistilling::default();
     let runtime = tokio::runtime::Handle::current();
@@ -920,6 +912,7 @@ fn one_shots_over(
             temp: temp.to_path_buf(),
             sealing: Arc::clone(sealing),
             log,
+            loadouts: Arc::clone(loadouts),
             distilling: distilling.clone(),
         },
     )));
@@ -961,6 +954,7 @@ fn terminals_over(
     home: &Path,
     temp: &Path,
     sealing: &Arc<dyn run_ports::Sealing>,
+    loadouts: &Arc<dyn run_application::LoadoutSource>,
 ) -> Arc<daemon_application::Terminals> {
     let runtime = tokio::runtime::Handle::current();
     Arc::new(
@@ -971,6 +965,7 @@ fn terminals_over(
                 home: home.to_path_buf(),
                 temp: temp.to_path_buf(),
                 sealing: Arc::clone(sealing),
+                loadouts: Arc::clone(loadouts),
             }),
             Arc::new(crate::run_record::EdgeRunRecord {
                 edge: core.edge(),
@@ -1129,24 +1124,25 @@ async fn start(
         // OD-59 (2), the ONE named exception to "the daemon never reads a
         // hold": its start delivers a judged run's session's hold first.
         .flushing_at_start(start_flush(fs, home, &edge, &stamp));
-    let own = discovery_of(stamp, endpoint, (&identity, bearer), home);
-    let swept = advertised_and_swept(
+    let own = discovery(stamp, endpoint, &identity, bearer, home);
+    advertised_or_stopped(
+        listener,
         launcher,
         core,
         (files, shared.as_ref()),
-        (&own, &readiness),
+        (own, &readiness),
         (say, phases),
     )
-    .await;
-    stopped_unless_swept(listener, swept, own).await
+    .await
 }
 
-/// What a start advertises in the discovery file: its stamp, its endpoint, its
-/// certificate, the user bearer and the home it serves.
-fn discovery_of(
+/// What the daemon advertises in its discovery file: its build, process,
+/// endpoint, certificate, bearer and data directory.
+fn discovery(
     stamp: String,
     endpoint: String,
-    (identity, bearer): (&local_record::TlsIdentity, run_ports::Token),
+    identity: &local_record::TlsIdentity,
+    bearer: run_ports::Token,
     home: &Path,
 ) -> Discovery {
     Discovery {
@@ -1159,28 +1155,67 @@ fn discovery_of(
     }
 }
 
-/// Where each child's outputs are kept, from the daemon's home and temp.
-fn child_outputs(home: &Path, temp: &Path) -> Arc<ChildOutputRoots> {
-    Arc::new(ChildOutputRoots {
-        home: home.to_path_buf(),
-        temp: temp.to_path_buf(),
-    })
-}
-
-/// The listener, the swept launcher and the discovery a start serves with; a
-/// start whose sweep failed stops its listener before it says why.
-async fn stopped_unless_swept(
+/// The daemon advertised and swept, with its listener; on a failure the
+/// listener is stopped before the failure is answered.
+async fn advertised_or_stopped(
     listener: HookListener,
-    swept: Result<Daemon<CoreEdge>, String>,
-    own: Discovery,
+    launcher: Daemon<CoreEdge>,
+    core: &InProcessCore<SqliteStore>,
+    (files, shared): (&DaemonFiles, &Shared),
+    (own, readiness): (Discovery, &Readiness),
+    (say, phases): (&Say, &Phases),
 ) -> Result<(HookListener, Daemon<CoreEdge>, Discovery), String> {
-    match swept {
+    match advertised_and_swept(
+        launcher,
+        core,
+        (files, shared),
+        (&own, readiness),
+        (say, phases),
+    )
+    .await
+    {
         Ok(launcher) => Ok((listener, launcher, own)),
         Err(detail) => {
             let _ = listener.stop().await;
             Err(detail)
         }
     }
+}
+
+/// A start that fails before it serves closes its store as every exit does
+/// (ruling 131): what holds it (`held`, the listener's signal task and the
+/// holders) is let go first, then the store is closed, and the start's failure
+/// is answered.
+async fn start_failed<H, R>(
+    detail: String,
+    (terminated, holders, held): (Option<tokio::task::JoinHandle<()>>, &daemon_api::Holders, H),
+    (core, say): (InProcessCore<SqliteStore>, &Say),
+) -> Result<R, String> {
+    cut(terminated).await;
+    holders_ended(holders, say).await;
+    drop(held);
+    said(say, &format!("the start failed: {detail}"));
+    match core.close().await {
+        Ok(()) => said(say, "the store is closed"),
+        Err(unclosed) => said(say, &format!("the store did not close: {unclosed}")),
+    }
+    Err(detail)
+}
+
+/// What each run's loadout reads its files from: the library checkouts the
+/// daemon keeps.
+fn checkout_loadouts(kept: &Projectors) -> Arc<dyn run_application::LoadoutSource> {
+    Arc::new(crate::loadouts::CheckoutLoadouts {
+        checkouts: kept.checkouts.clone().unwrap_or_default(),
+    })
+}
+
+/// Where each child's outputs are kept, from the daemon's home and temp.
+fn child_outputs(home: &Path, temp: &Path) -> Arc<ChildOutputRoots> {
+    Arc::new(ChildOutputRoots {
+        home: home.to_path_buf(),
+        temp: temp.to_path_buf(),
+    })
 }
 
 /// The move of each split project's directories to its one id (owner
@@ -2018,9 +2053,6 @@ fn launcher(
         },
         say: Box::new(move |line: &str| said(&say, line)),
     })
-    // What each live session is owed, recorded as each round catches up
-    // (step 10c U13 rework).
-    .owing(Arc::new(super::places::LibraryTrees::at(fs, home)))
     // A child's program found on its own PATH, as every launch's (T10).
     .finding(Arc::new(
         host_launcher::HostLauncher::default().searching(Arc::clone(fs)),

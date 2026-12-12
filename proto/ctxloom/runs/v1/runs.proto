@@ -69,6 +69,8 @@ message RunState {
   // was recorded at.
   optional ctxloom.type.v1.Loadout loadout = 32;
   uint32 loadout_epoch = 33;
+  // Every tree any recorded loadout drew on, sorted (`RunEnded.viewed_trees`).
+  repeated string viewed_trees = 34;
 }
 
 // An ask the run holds, as `RunState` holds it, keyed by the engine's request
@@ -1208,6 +1210,9 @@ message LoadoutRecorded {
 
   uint32 epoch = 1;
   ctxloom.type.v1.Loadout loadout = 2;
+  // The run's session, so a policy opens the run's views keyed by
+  // `(session, run)` without reading the run.
+  string session = 3;
 }
 
 message TurnFailedRecorded {
@@ -1300,6 +1305,9 @@ message RunEnded {
   // and never completed, oldest first: what a fresh start of the session
   // owes again.
   repeated string unfinished = 13;
+  // Every library tree a loadout the run recorded drew on, sorted: what a
+  // policy closes the run's views of the trees by, without reading the run.
+  repeated string viewed_trees = 14;
 }
 
 // One argument of a diagnostic, its value as text.

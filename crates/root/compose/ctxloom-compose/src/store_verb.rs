@@ -20,7 +20,7 @@ pub enum StoreVerb {
     },
     SeedSession {
         args: Box<SeedArgs>,
-        loadout: Option<sessions::SessionLoadout>,
+        loadout: Option<runs::Loadout>,
     },
     SessionName {
         harp: String,

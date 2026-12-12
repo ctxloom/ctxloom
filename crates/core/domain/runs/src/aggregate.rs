@@ -183,6 +183,7 @@ impl RunAggregate {
             native_bound: self.run.native_bound,
             incarnation: self.run.incarnation,
             unfinished: self.run.unfinished(),
+            viewed_trees: self.run.viewed_trees.clone(),
         })
     }
 }
@@ -425,6 +426,7 @@ pub(crate) fn anchor_of(run: &RunState) -> crate::generated::RunState {
         harp: run.harp.clone(),
         loadout: run.loadout.clone(),
         loadout_epoch: run.loadout_epoch,
+        viewed_trees: run.viewed_trees.clone(),
         runner_attached: run.runner_attached,
         runner_started: run.runner_started.clone(),
         launch_prepared: run.launch_prepared,
@@ -481,6 +483,7 @@ pub(crate) fn state_of(anchor: crate::generated::RunState) -> RunState {
         harp: anchor.harp,
         loadout: anchor.loadout,
         loadout_epoch: anchor.loadout_epoch,
+        viewed_trees: anchor.viewed_trees,
         runner_attached: anchor.runner_attached,
         runner_started: anchor.runner_started,
         launch_prepared: anchor.launch_prepared,
@@ -822,6 +825,7 @@ impl RunAggregate {
         recorded(self.live().then_some(LoadoutRecorded {
             epoch: fact.epoch,
             loadout: fact.loadout,
+            session: self.run.session.clone(),
         }))
     }
 

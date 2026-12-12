@@ -153,6 +153,7 @@ fn a_release_and_a_runs_end_close_it() {
             native_bound: false,
             incarnation: 1,
             unfinished: Vec::new(),
+            viewed_trees: Vec::new(),
         }),
     ];
     assert_eq!(open(ended), vec![]);

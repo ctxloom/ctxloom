@@ -56,6 +56,16 @@ impl Core for crate::SharedCore<SqliteStore> {
     }
 }
 
+/// What a hosted one-shot is run with besides its core: where its placement
+/// is told, the key its record's secrets are sealed with, the run log its
+/// stop is read from and where its loadout reads the files it names.
+type Hosting = (
+    daemon_application::Told,
+    Arc<dyn run_ports::Sealing>,
+    Arc<dyn daemon_application::RunLog>,
+    Arc<dyn run_application::LoadoutSource>,
+);
+
 /// What hosts the daemon's one-shots (U4, T7; owner s4-Q8): each on a
 /// thread of its own, the run use case's one-shot over the daemon's ONE
 /// store (its core shared), in the environment and working directory its
@@ -74,6 +84,8 @@ pub(crate) struct HostedOneShots {
     pub(crate) sealing: Arc<dyn run_ports::Sealing>,
     /// The run streams a hosted one-shot follows for the stop asked of it.
     pub(crate) log: Arc<dyn daemon_application::RunLog>,
+    /// Where each run's loadout reads the files it names.
+    pub(crate) loadouts: Arc<dyn run_application::LoadoutSource>,
     /// Where a distill run's answer is written once its run has ended.
     pub(crate) distilling: HostedDistilling,
 }
@@ -109,6 +121,7 @@ impl daemon_application::OneShotHost for HostedOneShots {
         let (home, temp) = (self.home.clone(), self.temp.clone());
         let sealing = Arc::clone(&self.sealing);
         let log = Arc::clone(&self.log);
+        let loadouts = Arc::clone(&self.loadouts);
         let distilling = self.distilling.clone();
         let spawned = std::thread::Builder::new()
             .name("ctxloom-one-shot".to_string())
@@ -125,7 +138,7 @@ impl daemon_application::OneShotHost for HostedOneShots {
                             (&home, &temp),
                             request,
                             stop,
-                            (told.clone(), sealing, log),
+                            (told.clone(), sealing, log, loadouts),
                             distilling,
                         ))
                     }));
@@ -267,11 +280,7 @@ async fn host_one_shot(
     places: (&Path, &Path),
     request: daemon_application::HostRequest,
     stop: host_launcher::Stop,
-    (told, sealing, log): (
-        daemon_application::Told,
-        Arc<dyn run_ports::Sealing>,
-        Arc<dyn daemon_application::RunLog>,
-    ),
+    (told, sealing, log, loadouts): Hosting,
     distilling: HostedDistilling,
 ) -> Done<Answer> {
     let edge = core.edge();
@@ -308,6 +317,7 @@ async fn host_one_shot(
         project,
         &program,
     )
+    .sourcing(loadouts)
     .beside(synced)
     .telling(Box::new({
         let follower = Arc::clone(&follower);

@@ -21,6 +21,7 @@ mod hosted_oneshots;
 mod hosted_terminals;
 mod key_files;
 mod launch_plans;
+mod loadouts;
 mod phases;
 mod places;
 mod probes;

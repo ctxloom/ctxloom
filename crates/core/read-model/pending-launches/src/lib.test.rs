@@ -104,6 +104,7 @@ fn ended_by(cause: EndCause) -> RunEvent {
         native_bound: false,
         incarnation: 1,
         unfinished: Vec::new(),
+        viewed_trees: Vec::new(),
     })
 }
 
@@ -499,18 +500,20 @@ mod bus;
 // interleaving of the run's stream and the session's is forced here, never
 // waited for.
 
-/// The loadout of session `n`'s `incarnation`, as the daemon records it.
+/// The loadout the run of session `n`'s `incarnation` records, as the daemon
+/// does once it enqueued the run.
 fn loadout(n: u8, incarnation: u32, sequence: u64) -> EventBook {
-    let (root, _) = session_root(n);
-    let event = SessionEvent::LoadoutRecorded(sessions::LoadoutRecorded {
-        loadout: sessions::SessionLoadout {
+    let (_, session) = session_root(n);
+    let root = run_root(&session, incarnation);
+    let event = RunEvent::LoadoutRecorded(runs::LoadoutRecorded {
+        epoch: 0,
+        loadout: runs::Loadout {
             agent: "reviewer".to_string(),
             ..Default::default()
         },
-        incarnation,
-        covered: Vec::new(),
+        session,
     });
-    book(SESSION_DOMAIN, root, vec![page(sequence, event.to_any())])
+    book(RUN_DOMAIN, root, vec![page(sequence, event.to_any())])
 }
 
 fn mint_page_after(n: u8) -> EventBook {

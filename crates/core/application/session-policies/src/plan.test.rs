@@ -761,6 +761,7 @@ fn a_closed_hosted_child_is_ended() {
             native_bound: false,
             incarnation: 1,
             unfinished: Vec::new(),
+            viewed_trees: Vec::new(),
         }),
     ]);
     ended.child.push(closed());
@@ -1167,6 +1168,7 @@ fn ended_child(cause: &str) -> World {
             native_bound: false,
             incarnation: 1,
             unfinished: Vec::new(),
+            viewed_trees: Vec::new(),
         }),
     ];
     world

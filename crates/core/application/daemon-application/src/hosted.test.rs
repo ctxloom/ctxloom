@@ -4098,26 +4098,24 @@ async fn a_hosted_child_records_the_agent_its_launch_names() {
 /// The agent the child's recorded loadout names.
 async fn recorded_agent(world: &World) -> String {
     world
-        .session_events(CHILD)
+        .run_events()
         .await
         .into_iter()
         .find_map(|event| match event {
-            SessionEvent::LoadoutRecorded(recorded) => Some(recorded.loadout.agent),
+            RunEvent::LoadoutRecorded(recorded) => Some(recorded.loadout.agent),
             _ => None,
         })
         .expect("a recorded loadout")
 }
 
-/// The trees a hosted child's loadout was recorded covering.
+/// The trees a hosted child's loadout was recorded drawing on.
 async fn covered_trees(world: &World) -> Vec<String> {
     world
-        .session_events(CHILD)
+        .run_events()
         .await
         .into_iter()
         .find_map(|event| match event {
-            SessionEvent::LoadoutRecorded(recorded) => {
-                Some(recorded.covered.into_iter().map(|p| p.tree).collect())
-            }
+            RunEvent::LoadoutRecorded(recorded) => Some(recorded.loadout.trees),
             _ => None,
         })
         .expect("a recorded loadout")

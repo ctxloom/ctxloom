@@ -1463,6 +1463,7 @@ dependencies = [
  "system",
  "thread-cpu",
  "tokio",
+ "tree-viewers",
  "trust",
  "trust-index",
  "user-settings",
@@ -1475,9 +1476,11 @@ name = "ctxloom-policies"
 version = "0.1.0"
 dependencies = [
  "angzarr-embedded",
+ "library-tree",
  "runs",
  "scheduler",
  "sessions",
+ "tree-viewers",
  "uuid",
 ]
 
@@ -5285,6 +5288,7 @@ dependencies = [
  "store-migrations",
  "surface-ports",
  "tokio",
+ "tree-viewers",
  "trust",
  "uuid",
 ]
@@ -5905,6 +5909,7 @@ dependencies = [
  "pending-messages",
  "projects",
  "prost",
+ "runs",
  "serde_json",
  "sessions",
  "sha2 0.10.9",

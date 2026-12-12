@@ -147,6 +147,7 @@ fn an_intent_and_its_steps_print_their_request() {
             path: "content/bundles/v2/b/bundle.yaml".to_string(),
             oid: "o".to_string(),
         }],
+        ..Default::default()
     });
     let failed = LibraryEvent::ChangeFailed(ChangeFailed {
         request_id: "r-2".to_string(),

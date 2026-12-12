@@ -217,6 +217,7 @@ fn test_a_lapsed_runs_end_is_left_to_the_lapse_follow_up() {
         native_bound: false,
         incarnation: 1,
         unfinished: Vec::new(),
+        viewed_trees: Vec::new(),
     };
     assert!(super::told(&ended(runs::LEASE_EXPIRED)).is_none());
     assert!(super::told(&ended("")).is_some());

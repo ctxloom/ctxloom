@@ -103,8 +103,11 @@ impl Timeline {
 pub struct TimelineIndex {
     /// By the session's stable id (its stream root as UUID text).
     sessions: BTreeMap<String, Timeline>,
-    /// Each session stream's transcript fold, by its root.
+    /// Each run stream's transcript fold, by its root.
     transcripts: BTreeMap<Vec<u8>, Projection>,
+    /// The session each run belongs to (its `RunEnqueued` names it, as the
+    /// session's stable id), by the run's root.
+    run_sessions: BTreeMap<Vec<u8>, String>,
     /// Each ask's session and name, by its run's root and its request id.
     asks: BTreeMap<(Vec<u8>, String), (String, String)>,
 }
@@ -208,7 +211,7 @@ impl TimelineIndex {
         for page in &book.pages {
             if tombstone::is(page) {
                 self.sessions.remove(&id);
-                self.transcripts.remove(&root);
+                self.run_sessions.retain(|_, session| *session != id);
                 continue;
             }
             let Some(event_page::Body::Event(event)) = &page.body else {
@@ -216,34 +219,48 @@ impl TimelineIndex {
             };
             let recorded = recorded_of(page);
             let event = SessionEvent::from_any(event)?;
-            if let SessionEvent::SessionMinted(_) = &event {
-                self.transcripts.insert(root.clone(), Projection::new());
-            }
             let timeline = self.sessions.entry(id.clone()).or_default();
             if let Some(entry) = lifecycle(&event) {
                 timeline.push(recorded, entry);
-            }
-            if let Some(transcript) = self.transcripts.get_mut(&root) {
-                if let Some(entry) = transcript.fold(page.sequence, recorded, &event) {
-                    timeline.push(recorded, entry);
-                }
             }
         }
         Ok(())
     }
 
+    /// Fold a run stream's `book`: the asks it records, and the transcript of
+    /// the engine's hooks (ruling "Capture"), told to the session the run's
+    /// `RunEnqueued` names.
     fn project_ask(&mut self, book: &EventBook) -> Result<(), PayloadError> {
         let root = root_of(book);
         for page in &book.pages {
             if tombstone::is(page) {
                 self.asks.retain(|(run, _), _| *run != root);
+                self.run_sessions.remove(&root);
+                self.transcripts.remove(&root);
                 continue;
             }
             let Some(event_page::Body::Event(event)) = &page.body else {
                 continue;
             };
             let recorded = recorded_of(page);
-            let (request_id, entry) = match RunEvent::from_any(event)? {
+            let event = RunEvent::from_any(event)?;
+            if let RunEvent::RunEnqueued(enqueued) = &event {
+                if let Ok(session) = uuid::Uuid::parse_str(&enqueued.session) {
+                    self.run_sessions
+                        .insert(root.clone(), session.hyphenated().to_string());
+                }
+                continue;
+            }
+            if let Some(session) = self.run_sessions.get(&root) {
+                let transcript = self.transcripts.entry(root.clone()).or_default();
+                if let Some(entry) = transcript.fold(&root, page.sequence, recorded, &event) {
+                    self.sessions
+                        .entry(session.clone())
+                        .or_default()
+                        .push(recorded, entry);
+                }
+            }
+            let (request_id, entry) = match event {
                 RunEvent::RunAsked(asked) => {
                     self.asks.insert(
                         (root.clone(), asked.request_id.clone()),

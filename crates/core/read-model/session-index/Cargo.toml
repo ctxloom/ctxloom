@@ -17,6 +17,8 @@ pending-messages.workspace = true
 daemon-proto.workspace = true
 held-projection.workspace = true
 projects.workspace = true
+runs.workspace = true
+uuid.workspace = true
 sessions.workspace = true
 # Instants formatted for the rows: pure calendar arithmetic, no clock.
 time.workspace = true

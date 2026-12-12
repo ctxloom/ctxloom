@@ -1153,9 +1153,26 @@ fn prompted(origin: Origin, launch: Option<&str>, prompts: &[&str]) -> Board {
         })
         .to_any();
     }
+    let mut board = Board::new();
+    board
+        .project(&book(SESSION_DOMAIN, root(), 0, events))
+        .unwrap();
+    // What the engine's hooks observed is the run's: its first run, enqueued,
+    // then each prompt told.
+    let mut run = vec![RunEvent::RunEnqueued(RunEnqueued {
+        face: None,
+        session: ID.to_string(),
+        incarnation: 1,
+        mode: RunMode::Structured,
+        grant: None,
+        spec: None,
+        harp: String::new(),
+        owner: None,
+    })
+    .to_any()];
     for (n, prompt) in prompts.iter().enumerate() {
-        events.push(
-            SessionEvent::PromptSubmitted(runs::PromptSubmitted {
+        run.push(
+            RunEvent::PromptSubmitted(runs::PromptSubmitted {
                 prompt_id: format!("p{n}"),
                 prompt: (*prompt).to_string(),
                 extra: Default::default(),
@@ -1163,9 +1180,8 @@ fn prompted(origin: Origin, launch: Option<&str>, prompts: &[&str]) -> Board {
             .to_any(),
         );
     }
-    let mut board = Board::new();
     board
-        .project(&book(SESSION_DOMAIN, root(), 0, events))
+        .project(&book(RUN_DOMAIN, run_root(ID, 1), 0, run))
         .unwrap();
     board
 }

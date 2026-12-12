@@ -7,24 +7,27 @@ use std::collections::BTreeMap;
 
 use angzarr_embedded::Timestamp;
 use daemon_proto::v1::{log_compaction, log_entry::Entry as Arm, log_tool};
-use sessions::{CompactionPhase, SessionEvent};
+use runs::{CompactionPhase, RunEvent};
 
 use super::*;
+
+/// The run stream the lines are folded from.
+const RUN: &[u8] = b"run-1";
 
 fn at(seconds: i64) -> Timestamp {
     Timestamp { seconds, nanos: 0 }
 }
 
-fn prompt(text: &str) -> SessionEvent {
-    SessionEvent::PromptSubmitted(runs::PromptSubmitted {
+fn prompt(text: &str) -> RunEvent {
+    RunEvent::PromptSubmitted(runs::PromptSubmitted {
         prompt_id: "p1".to_string(),
         prompt: text.to_string(),
         ..Default::default()
     })
 }
 
-fn delta(message: &str, index: u32, is_final: bool, text: &str) -> SessionEvent {
-    SessionEvent::AssistantTextShown(runs::AssistantTextShown {
+fn delta(message: &str, index: u32, is_final: bool, text: &str) -> RunEvent {
+    RunEvent::AssistantTextShown(runs::AssistantTextShown {
         prompt_id: "p1".to_string(),
         turn_id: "t1".to_string(),
         message_id: message.to_string(),
@@ -48,15 +51,15 @@ fn tool() -> runs::ToolCalled {
     }
 }
 
-fn turn_ended() -> SessionEvent {
-    SessionEvent::TurnEnded(runs::TurnEnded {
+fn turn_ended() -> RunEvent {
+    RunEvent::TurnEnded(runs::TurnEnded {
         prompt_id: "p1".to_string(),
         ..Default::default()
     })
 }
 
-fn not_a_log_event() -> SessionEvent {
-    SessionEvent::KeptChanged(sessions::KeptChanged { kept: true })
+fn not_a_log_event() -> RunEvent {
+    RunEvent::RunNoticed(runs::RunNoticed::default())
 }
 
 fn arm(entry: Option<v1::LogEntry>) -> Arm {
@@ -68,7 +71,7 @@ fn arm(entry: Option<v1::LogEntry>) -> Arm {
 fn a_prompt_is_a_prompt_entry_at_its_events_instant() {
     let mut p = Projection::new();
     let entry = p
-        .fold(3, at(1_700_000_000), &prompt("echo hi\nplease"))
+        .fold(RUN, 3, at(1_700_000_000), &prompt("echo hi\nplease"))
         .expect("an entry");
     assert_eq!(entry.time.as_ref().map(|t| t.seconds), Some(1_700_000_000));
     assert_eq!(entry.seq, 0);
@@ -85,8 +88,8 @@ fn a_prompt_is_a_prompt_entry_at_its_events_instant() {
 #[test]
 fn every_delta_is_a_words_entry() {
     let mut p = Projection::new();
-    let first = arm(p.fold(4, at(10), &delta("m1", 0, false, "The command ")));
-    let last = arm(p.fold(5, at(11), &delta("m1", 2, true, "and printed hi.")));
+    let first = arm(p.fold(RUN, 4, at(10), &delta("m1", 0, false, "The command ")));
+    let last = arm(p.fold(RUN, 5, at(11), &delta("m1", 2, true, "and printed hi.")));
     assert_eq!(
         first,
         Arm::Words(v1::LogWords {
@@ -115,14 +118,14 @@ fn a_tool_entry_carries_the_calls_status_when_it_is_known() {
         let mut called = tool();
         called.status = Some(status);
         let Arm::Tool(entry) =
-            arm(Projection::new().fold(7, at(0), &SessionEvent::ToolCalled(called)))
+            arm(Projection::new().fold(RUN, 7, at(0), &RunEvent::ToolCalled(called)))
         else {
             panic!("tool")
         };
         assert_eq!(entry.status, Some(said as i32));
     }
     let Arm::Tool(unknown) =
-        arm(Projection::new().fold(7, at(0), &SessionEvent::ToolCalled(tool())))
+        arm(Projection::new().fold(RUN, 7, at(0), &RunEvent::ToolCalled(tool())))
     else {
         panic!("tool")
     };
@@ -136,7 +139,8 @@ fn a_tool_recorded_without_its_input_text_reads_as_size_and_digest_only() {
     called.input = String::new();
     called.input_bytes = Some(20);
     called.input_sha256 = Some("1e".repeat(32));
-    let Arm::Tool(entry) = arm(Projection::new().fold(7, at(0), &SessionEvent::ToolCalled(called)))
+    let Arm::Tool(entry) =
+        arm(Projection::new().fold(RUN, 7, at(0), &RunEvent::ToolCalled(called)))
     else {
         panic!("tool")
     };
@@ -159,7 +163,8 @@ fn a_tool_recorded_without_its_input_text_reads_as_size_and_digest_only() {
 /// A call recorded with its input text reads with that text whole in its entry, with the size and digest worked out.
 #[test]
 fn a_tool_entry_carries_the_input_text_with_its_size_and_digest() {
-    let Arm::Tool(entry) = arm(Projection::new().fold(7, at(0), &SessionEvent::ToolCalled(tool())))
+    let Arm::Tool(entry) =
+        arm(Projection::new().fold(RUN, 7, at(0), &RunEvent::ToolCalled(tool())))
     else {
         panic!("tool")
     };
@@ -176,15 +181,16 @@ fn a_tool_entry_carries_the_input_text_with_its_size_and_digest() {
 fn a_turn_end_a_compaction_and_a_clear_have_their_own_arms() {
     let mut p = Projection::new();
     assert_eq!(
-        arm(p.fold(1, at(0), &turn_ended())),
+        arm(p.fold(RUN, 1, at(0), &turn_ended())),
         Arm::TurnEnd(v1::LogTurnEnd {
             prompt_id: "p1".to_string()
         })
     );
     let compaction = arm(p.fold(
+        RUN,
         3,
         at(0),
-        &SessionEvent::Compacted(runs::Compacted {
+        &RunEvent::Compacted(runs::Compacted {
             prompt_id: "p1".to_string(),
             phase: CompactionPhase::After,
             trigger: "auto".to_string(),
@@ -205,9 +211,10 @@ fn a_turn_end_a_compaction_and_a_clear_have_their_own_arms() {
         })
     );
     let before = arm(p.fold(
+        RUN,
         4,
         at(0),
-        &SessionEvent::Compacted(runs::Compacted {
+        &RunEvent::Compacted(runs::Compacted {
             prompt_id: "p1".to_string(),
             phase: CompactionPhase::Before,
             trigger: String::new(),
@@ -222,9 +229,10 @@ fn a_turn_end_a_compaction_and_a_clear_have_their_own_arms() {
     assert_eq!(before.phase, log_compaction::Phase::Before as i32);
     assert_eq!(
         arm(p.fold(
+            RUN,
             5,
             at(0),
-            &SessionEvent::ConversationCleared(runs::ConversationCleared {
+            &RunEvent::ConversationCleared(runs::ConversationCleared {
                 native_session: "n2".to_string(),
                 trigger: "clear".to_string(),
                 ..Default::default()
@@ -241,12 +249,13 @@ fn a_turn_end_a_compaction_and_a_clear_have_their_own_arms() {
 #[test]
 fn a_capture_gap_is_a_gap_entry_in_its_place() {
     let mut p = Projection::new();
-    p.fold(1, at(1_700_000_000), &prompt("hi"));
+    p.fold(RUN, 1, at(1_700_000_000), &prompt("hi"));
     let entry = p
         .fold(
+            RUN,
             2,
             at(1_700_000_100),
-            &SessionEvent::CaptureGapped(runs::CaptureGapped {
+            &RunEvent::CaptureGapped(runs::CaptureGapped {
                 dropped: "hook:turn-end:s:p1".to_string(),
                 why: "bound".to_string(),
                 dropped_at: Timestamp {
@@ -266,24 +275,6 @@ fn a_capture_gap_is_a_gap_entry_in_its_place() {
     assert_eq!(gap.dropped_at.map(|t| t.seconds), Some(1_700_000_050));
 }
 
-/// The retired session-ended event makes no entry and takes no sequence number.
-#[test]
-fn a_retired_session_end_makes_no_entry_and_takes_no_seq() {
-    let mut p = Projection::new();
-    assert_eq!(p.fold(1, at(0), &turn_ended()).map(|e| e.seq), Some(0));
-    let ended = p.fold(
-        2,
-        at(0),
-        &SessionEvent::SessionEnded(sessions::SessionEnded {
-            native_session: "n1".to_string(),
-            reason: "prompt_input_exit".to_string(),
-        }),
-    );
-    assert!(ended.is_none(), "{ended:?}");
-    assert_eq!(p.fold(3, at(0), &prompt("again")).map(|e| e.seq), Some(1));
-    assert_eq!(p.entries(), 2);
-}
-
 /// The sequence number counts entries in stream order, not stream pages, so events that make no entry leave no hole.
 #[test]
 fn seq_counts_entries_in_stream_order_not_pages() {
@@ -293,9 +284,9 @@ fn seq_counts_entries_in_stream_order_not_pages() {
         (2, prompt("a")),
         (3, not_a_log_event()),
         (9, delta("m1", 0, true, "b")),
-        (40, SessionEvent::ToolCalled(tool())),
+        (40, RunEvent::ToolCalled(tool())),
     ] {
-        seqs.extend(p.fold(page, at(0), &event).map(|e| e.seq));
+        seqs.extend(p.fold(RUN, page, at(0), &event).map(|e| e.seq));
     }
     assert_eq!(seqs, [0, 1, 2]);
     assert_eq!(p.entries(), 3);
@@ -305,7 +296,7 @@ fn seq_counts_entries_in_stream_order_not_pages() {
 #[test]
 fn an_event_that_is_not_the_logs_adds_no_entry() {
     let mut p = Projection::new();
-    assert!(p.fold(0, at(0), &not_a_log_event()).is_none());
+    assert!(p.fold(RUN, 0, at(0), &not_a_log_event()).is_none());
     assert_eq!(p.entries(), 0);
 }
 
@@ -313,10 +304,11 @@ fn an_event_that_is_not_the_logs_adds_no_entry() {
 #[test]
 fn a_page_handed_again_adds_no_entry() {
     let mut p = Projection::new();
-    assert!(p.fold(2, at(0), &prompt("a")).is_some());
-    assert!(p.fold(2, at(0), &prompt("a")).is_none());
+    assert!(p.fold(RUN, 2, at(0), &prompt("a")).is_some());
+    assert!(p.fold(RUN, 2, at(0), &prompt("a")).is_none());
     assert_eq!(
-        p.fold(3, at(0), &delta("m1", 0, true, "b")).map(|e| e.seq),
+        p.fold(RUN, 3, at(0), &delta("m1", 0, true, "b"))
+            .map(|e| e.seq),
         Some(1),
         "the repeat took no seq"
     );
@@ -326,7 +318,7 @@ fn a_page_handed_again_adds_no_entry() {
 #[test]
 fn an_entrys_json_names_no_session_harp_or_engine() {
     let entry = Projection::new()
-        .fold(1, at(0), &prompt("hi"))
+        .fold(RUN, 1, at(0), &prompt("hi"))
         .expect("an entry");
     let json = serde_json::to_value(&entry).unwrap();
     for key in ["v", "harp", "session_id", "engine", "kind", "line"] {
@@ -340,27 +332,27 @@ fn an_entrys_json_names_no_session_harp_or_engine() {
 fn an_observations_engine_data_is_the_entrys_extra_and_nothing_else() {
     let extra: BTreeMap<String, String> =
         BTreeMap::from([("opencode.part_id".to_string(), "prt_1".to_string())]);
-    let with = |event: SessionEvent| Projection::new().fold(1, at(0), &event).unwrap();
+    let with = |event: RunEvent| Projection::new().fold(RUN, 1, at(0), &event).unwrap();
     let mut called = tool();
     called.extra = extra.clone();
-    let tool_entry = with(SessionEvent::ToolCalled(called));
+    let tool_entry = with(RunEvent::ToolCalled(called));
     assert_eq!(tool_entry.extra, extra);
-    let plain = with(SessionEvent::ToolCalled(tool()));
+    let plain = with(RunEvent::ToolCalled(tool()));
     assert!(plain.extra.is_empty(), "none attached, none carried");
     assert_eq!(plain.entry, tool_entry.entry, "the arm is the same");
-    let SessionEvent::AssistantTextShown(mut shown) = delta("m1", 0, true, "x") else {
+    let RunEvent::AssistantTextShown(mut shown) = delta("m1", 0, true, "x") else {
         unreachable!()
     };
     shown.extra = extra.clone();
-    assert_eq!(with(SessionEvent::AssistantTextShown(shown)).extra, extra);
-    let SessionEvent::PromptSubmitted(mut asked) = (match prompt("x") {
-        e @ SessionEvent::PromptSubmitted(_) => e,
+    assert_eq!(with(RunEvent::AssistantTextShown(shown)).extra, extra);
+    let RunEvent::PromptSubmitted(mut asked) = (match prompt("x") {
+        e @ RunEvent::PromptSubmitted(_) => e,
         _ => unreachable!(),
     }) else {
         unreachable!()
     };
     asked.extra = extra.clone();
-    assert_eq!(with(SessionEvent::PromptSubmitted(asked)).extra, extra);
+    assert_eq!(with(RunEvent::PromptSubmitted(asked)).extra, extra);
 }
 
 /// A tool's start is a log entry of its own naming the tool, with no input, not even its size, and the engine's data as `extra`.
@@ -375,7 +367,7 @@ fn a_tool_start_is_an_entry_of_its_own_with_no_input() {
             .collect(),
     };
     let entry = Projection::new()
-        .fold(5, at(10), &SessionEvent::ToolStarted(started))
+        .fold(RUN, 5, at(10), &RunEvent::ToolStarted(started))
         .expect("an entry");
     assert_eq!(
         entry.extra.get("claude-code.summary").map(String::as_str),
@@ -407,7 +399,7 @@ fn tool_failed_is_a_log_entry_with_the_calls_names_and_the_errors_size_and_diges
             .collect(),
     };
     let entry = Projection::new()
-        .fold(5, at(10), &SessionEvent::ToolFailed(failed))
+        .fold(RUN, 5, at(10), &RunEvent::ToolFailed(failed))
         .expect("an entry");
     assert_eq!(
         entry.extra.get("claude-code.result").map(String::as_str),
@@ -440,7 +432,7 @@ fn turn_failed_is_a_log_entry() {
             .collect(),
     };
     let entry = Projection::new()
-        .fold(5, at(10), &SessionEvent::TurnFailed(failed))
+        .fold(RUN, 5, at(10), &RunEvent::TurnFailed(failed))
         .expect("an entry");
     assert_eq!(
         entry.extra.get("claude-code.result").map(String::as_str),
@@ -465,7 +457,7 @@ fn subagent_started_is_a_log_entry() {
         ..Default::default()
     };
     let entry = Projection::new()
-        .fold(5, at(10), &SessionEvent::SubagentStarted(started))
+        .fold(RUN, 5, at(10), &RunEvent::SubagentStarted(started))
         .expect("an entry");
     assert_eq!(
         entry.entry,
@@ -487,7 +479,7 @@ fn subagent_stopped_is_a_log_entry() {
         ..Default::default()
     };
     let entry = Projection::new()
-        .fold(5, at(10), &SessionEvent::SubagentStopped(stopped))
+        .fold(RUN, 5, at(10), &RunEvent::SubagentStopped(stopped))
         .expect("an entry");
     assert!(matches!(
         entry.entry,
@@ -505,7 +497,7 @@ fn notified_is_a_log_entry() {
         ..Default::default()
     };
     let entry = Projection::new()
-        .fold(5, at(10), &SessionEvent::Notified(note))
+        .fold(RUN, 5, at(10), &RunEvent::Notified(note))
         .expect("an entry");
     assert_eq!(
         entry.entry,
@@ -528,7 +520,7 @@ fn tool_denied_is_a_log_entry() {
         ..Default::default()
     };
     let entry = Projection::new()
-        .fold(5, at(10), &SessionEvent::ToolDenied(denied))
+        .fold(RUN, 5, at(10), &RunEvent::ToolDenied(denied))
         .expect("an entry");
     assert_eq!(
         entry.entry,
@@ -550,7 +542,7 @@ fn engine_session_ended_is_a_log_entry() {
         ..Default::default()
     };
     let entry = Projection::new()
-        .fold(5, at(10), &SessionEvent::EngineSessionEnded(ended))
+        .fold(RUN, 5, at(10), &RunEvent::EngineSessionEnded(ended))
         .expect("an entry");
     assert_eq!(
         entry.entry,
@@ -571,7 +563,7 @@ fn elicitation_asked_is_a_log_entry() {
         ..Default::default()
     };
     let entry = Projection::new()
-        .fold(5, at(10), &SessionEvent::ElicitationAsked(asked))
+        .fold(RUN, 5, at(10), &RunEvent::ElicitationAsked(asked))
         .expect("an entry");
     assert_eq!(
         entry.entry,
@@ -594,7 +586,7 @@ fn elicitation_answered_is_a_log_entry() {
         ..Default::default()
     };
     let entry = Projection::new()
-        .fold(5, at(10), &SessionEvent::ElicitationAnswered(answered))
+        .fold(RUN, 5, at(10), &RunEvent::ElicitationAnswered(answered))
         .expect("an entry");
     assert!(matches!(
         entry.entry,
@@ -616,7 +608,7 @@ fn prompt_expanded_is_a_log_entry() {
         ..Default::default()
     };
     let entry = Projection::new()
-        .fold(5, at(10), &SessionEvent::PromptExpanded(expanded))
+        .fold(RUN, 5, at(10), &RunEvent::PromptExpanded(expanded))
         .expect("an entry");
     assert_eq!(
         entry.entry,
@@ -641,7 +633,7 @@ fn instructions_loaded_is_a_log_entry() {
         ..Default::default()
     };
     let entry = Projection::new()
-        .fold(5, at(10), &SessionEvent::InstructionsLoaded(loaded))
+        .fold(RUN, 5, at(10), &RunEvent::InstructionsLoaded(loaded))
         .expect("an entry");
     assert_eq!(
         entry.entry,
@@ -664,7 +656,7 @@ fn task_created_is_a_log_entry() {
         ..Default::default()
     };
     let entry = Projection::new()
-        .fold(5, at(10), &SessionEvent::TaskCreated(task))
+        .fold(RUN, 5, at(10), &RunEvent::TaskCreated(task))
         .expect("an entry");
     assert!(matches!(
         entry.entry,
@@ -681,7 +673,7 @@ fn task_completed_is_a_log_entry() {
         ..Default::default()
     };
     let entry = Projection::new()
-        .fold(5, at(10), &SessionEvent::TaskCompleted(task))
+        .fold(RUN, 5, at(10), &RunEvent::TaskCompleted(task))
         .expect("an entry");
     assert!(matches!(
         entry.entry,

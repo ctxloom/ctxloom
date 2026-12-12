@@ -1,5 +1,5 @@
-//! The session's log entries folded from the session stream's capture
-//! events: one engine-neutral [`LogEntry`] per transcript event, typed, with
+//! The session's log entries folded from the capture events of its runs'
+//! streams: one engine-neutral [`LogEntry`] per transcript event, typed, with
 //! nothing that names the session, its harp or its engine (the log is one
 //! session's, already selected).
 //!
@@ -16,15 +16,16 @@ use sha2::{Digest, Sha256};
 
 use angzarr_embedded::Timestamp;
 use daemon_proto::v1::{self, log_compaction, log_entry::Entry as Arm, log_tool};
-use sessions::{CompactionPhase, SessionEvent, ToolCallStatus};
+use runs::{CompactionPhase, RunEvent, ToolCallStatus};
 
 /// A session's log entries, folded page by page.
 #[derive(Default)]
 pub struct Projection {
     /// How many entries the log holds.
     entries: u64,
-    /// The last stream page folded; a page at or before it is a repeat.
-    high_water: Option<u64>,
+    /// The last page folded of each run's stream, by the run's root; a page
+    /// at or before it is a repeat.
+    high_water: BTreeMap<Vec<u8>, u64>,
 }
 
 impl Projection {
@@ -33,22 +34,24 @@ impl Projection {
         Projection::default()
     }
 
-    /// The entry `event`, the stream's page `page_sequence` recorded at
-    /// `recorded_at`, adds to the log; none for an event that is not a log's
-    /// (or a page already folded).
+    /// The entry `event`, page `page_sequence` of the run stream rooted at
+    /// `run` recorded at `recorded_at`, adds to the log; none for an event
+    /// that is not a log's (or a page already folded).
     pub fn fold(
         &mut self,
+        run: &[u8],
         page_sequence: u64,
         recorded_at: Timestamp,
-        event: &SessionEvent,
+        event: &RunEvent,
     ) -> Option<v1::LogEntry> {
         if self
             .high_water
-            .is_some_and(|folded| page_sequence <= folded)
+            .get(run)
+            .is_some_and(|folded| page_sequence <= *folded)
         {
             return None;
         }
-        self.high_water = Some(page_sequence);
+        self.high_water.insert(run.to_vec(), page_sequence);
         let (arm, extra) = arm_of(event)?;
         let entry = v1::LogEntry {
             time: Some(recorded_at.into()),
@@ -83,16 +86,16 @@ fn input_digest(called: &runs::ToolCalled) -> String {
 
 /// The arm an event is, with the engine data its observation carried; none
 /// for an event that is not the log's.
-fn arm_of(event: &SessionEvent) -> Option<(Arm, BTreeMap<String, String>)> {
+fn arm_of(event: &RunEvent) -> Option<(Arm, BTreeMap<String, String>)> {
     Some(match event {
-        SessionEvent::PromptSubmitted(prompt) => (
+        RunEvent::PromptSubmitted(prompt) => (
             Arm::Prompt(v1::LogPrompt {
                 prompt_id: prompt.prompt_id.clone(),
                 text: prompt.prompt.clone(),
             }),
             prompt.extra.clone().into_iter().collect(),
         ),
-        SessionEvent::AssistantTextShown(shown) => (
+        RunEvent::AssistantTextShown(shown) => (
             Arm::Words(v1::LogWords {
                 prompt_id: shown.prompt_id.clone(),
                 turn_id: shown.turn_id.clone(),
@@ -103,7 +106,7 @@ fn arm_of(event: &SessionEvent) -> Option<(Arm, BTreeMap<String, String>)> {
             }),
             shown.extra.clone().into_iter().collect(),
         ),
-        SessionEvent::ToolCalled(called) => (
+        RunEvent::ToolCalled(called) => (
             Arm::Tool(v1::LogTool {
                 prompt_id: called.prompt_id.clone(),
                 tool_use_id: called.tool_use_id.clone(),
@@ -121,20 +124,20 @@ fn arm_of(event: &SessionEvent) -> Option<(Arm, BTreeMap<String, String>)> {
             }),
             called.extra.clone().into_iter().collect(),
         ),
-        SessionEvent::TurnEnded(ended) => (
+        RunEvent::TurnEnded(ended) => (
             Arm::TurnEnd(v1::LogTurnEnd {
                 prompt_id: ended.prompt_id.clone(),
             }),
             ended.extra.clone().into_iter().collect(),
         ),
-        SessionEvent::ConversationCleared(cleared) => (
+        RunEvent::ConversationCleared(cleared) => (
             Arm::Clear(v1::LogClear {
                 native_session: cleared.native_session.clone(),
                 trigger: cleared.trigger.clone(),
             }),
             cleared.extra.clone().into_iter().collect(),
         ),
-        SessionEvent::Compacted(compacted) => (
+        RunEvent::Compacted(compacted) => (
             Arm::Compaction(v1::LogCompaction {
                 prompt_id: compacted.prompt_id.clone(),
                 phase: match compacted.phase {
@@ -149,7 +152,7 @@ fn arm_of(event: &SessionEvent) -> Option<(Arm, BTreeMap<String, String>)> {
         ),
         // A fact a hook dropped: one gap is one fact missing here, dropped at
         // the hook's clock, not this entry's `time`.
-        SessionEvent::CaptureGapped(gap) => (
+        RunEvent::CaptureGapped(gap) => (
             Arm::Gap(v1::LogGap {
                 dropped: gap.dropped.clone(),
                 why: gap.why.clone(),
@@ -164,9 +167,9 @@ fn arm_of(event: &SessionEvent) -> Option<(Arm, BTreeMap<String, String>)> {
 /// The arm of an event of the capture kinds beyond the transcript's own
 /// (a tool's start and failure, a failed turn, a sub-agent, a notification...):
 /// each a plain entry.
-fn recorded_arm_of(event: &SessionEvent) -> Option<(Arm, BTreeMap<String, String>)> {
+fn recorded_arm_of(event: &RunEvent) -> Option<(Arm, BTreeMap<String, String>)> {
     Some(match event {
-        SessionEvent::ToolStarted(started) => (
+        RunEvent::ToolStarted(started) => (
             Arm::ToolStarted(v1::LogToolStarted {
                 prompt_id: started.prompt_id.clone(),
                 tool_use_id: started.tool_use_id.clone(),
@@ -174,7 +177,7 @@ fn recorded_arm_of(event: &SessionEvent) -> Option<(Arm, BTreeMap<String, String
             }),
             started.extra.clone().into_iter().collect(),
         ),
-        SessionEvent::ToolFailed(e) => (
+        RunEvent::ToolFailed(e) => (
             Arm::ToolFailed(v1::LogToolFailed {
                 prompt_id: e.prompt_id.clone(),
                 tool_use_id: e.tool_use_id.clone(),
@@ -186,14 +189,14 @@ fn recorded_arm_of(event: &SessionEvent) -> Option<(Arm, BTreeMap<String, String
             }),
             e.extra.clone().into_iter().collect(),
         ),
-        SessionEvent::TurnFailed(e) => (
+        RunEvent::TurnFailed(e) => (
             Arm::TurnFailed(v1::LogTurnFailed {
                 prompt_id: e.prompt_id.clone(),
                 error: e.error.clone(),
             }),
             e.extra.clone().into_iter().collect(),
         ),
-        SessionEvent::SubagentStarted(e) => (
+        RunEvent::SubagentStarted(e) => (
             Arm::Subagent(v1::LogSubagent {
                 prompt_id: e.prompt_id.clone(),
                 agent_id: e.agent_id.clone(),
@@ -202,7 +205,7 @@ fn recorded_arm_of(event: &SessionEvent) -> Option<(Arm, BTreeMap<String, String
             }),
             e.extra.clone().into_iter().collect(),
         ),
-        SessionEvent::SubagentStopped(e) => (
+        RunEvent::SubagentStopped(e) => (
             Arm::Subagent(v1::LogSubagent {
                 prompt_id: e.prompt_id.clone(),
                 agent_id: e.agent_id.clone(),
@@ -211,7 +214,7 @@ fn recorded_arm_of(event: &SessionEvent) -> Option<(Arm, BTreeMap<String, String
             }),
             e.extra.clone().into_iter().collect(),
         ),
-        SessionEvent::Notified(e) => (
+        RunEvent::Notified(e) => (
             Arm::Notified(v1::LogNotified {
                 prompt_id: e.prompt_id.clone(),
                 notification_type: e.notification_type.clone(),
@@ -219,7 +222,7 @@ fn recorded_arm_of(event: &SessionEvent) -> Option<(Arm, BTreeMap<String, String
             }),
             e.extra.clone().into_iter().collect(),
         ),
-        SessionEvent::ToolDenied(e) => (
+        RunEvent::ToolDenied(e) => (
             Arm::ToolDenied(v1::LogToolDenied {
                 prompt_id: e.prompt_id.clone(),
                 tool_use_id: e.tool_use_id.clone(),
@@ -228,7 +231,7 @@ fn recorded_arm_of(event: &SessionEvent) -> Option<(Arm, BTreeMap<String, String
             }),
             e.extra.clone().into_iter().collect(),
         ),
-        SessionEvent::EngineSessionEnded(e) => (
+        RunEvent::EngineSessionEnded(e) => (
             Arm::EngineSessionEnd(v1::LogEngineSessionEnd {
                 native_session: e.native_session.clone(),
                 reason: e.reason.clone(),
@@ -241,9 +244,9 @@ fn recorded_arm_of(event: &SessionEvent) -> Option<(Arm, BTreeMap<String, String
 
 /// The arm of an event of the interaction kinds (an elicitation, an expansion,
 /// the instructions loaded, a task): each a plain entry.
-fn interaction_arm_of(event: &SessionEvent) -> Option<(Arm, BTreeMap<String, String>)> {
+fn interaction_arm_of(event: &RunEvent) -> Option<(Arm, BTreeMap<String, String>)> {
     Some(match event {
-        SessionEvent::ElicitationAsked(e) => (
+        RunEvent::ElicitationAsked(e) => (
             Arm::Elicitation(v1::LogElicitation {
                 mcp_server: e.mcp_server.clone(),
                 mode: e.mode.clone(),
@@ -253,7 +256,7 @@ fn interaction_arm_of(event: &SessionEvent) -> Option<(Arm, BTreeMap<String, Str
             }),
             e.extra.clone().into_iter().collect(),
         ),
-        SessionEvent::ElicitationAnswered(e) => (
+        RunEvent::ElicitationAnswered(e) => (
             Arm::Elicitation(v1::LogElicitation {
                 mcp_server: e.mcp_server.clone(),
                 mode: e.mode.clone(),
@@ -263,7 +266,7 @@ fn interaction_arm_of(event: &SessionEvent) -> Option<(Arm, BTreeMap<String, Str
             }),
             e.extra.clone().into_iter().collect(),
         ),
-        SessionEvent::PromptExpanded(e) => (
+        RunEvent::PromptExpanded(e) => (
             Arm::PromptExpanded(v1::LogPromptExpanded {
                 prompt_id: e.prompt_id.clone(),
                 expansion_type: e.expansion_type.clone(),
@@ -274,7 +277,7 @@ fn interaction_arm_of(event: &SessionEvent) -> Option<(Arm, BTreeMap<String, Str
             }),
             e.extra.clone().into_iter().collect(),
         ),
-        SessionEvent::InstructionsLoaded(e) => (
+        RunEvent::InstructionsLoaded(e) => (
             Arm::InstructionsLoaded(v1::LogInstructionsLoaded {
                 file_path: e.file_path.clone(),
                 memory_type: e.memory_type.clone(),
@@ -284,7 +287,7 @@ fn interaction_arm_of(event: &SessionEvent) -> Option<(Arm, BTreeMap<String, Str
             }),
             e.extra.clone().into_iter().collect(),
         ),
-        SessionEvent::TaskCreated(e) => (
+        RunEvent::TaskCreated(e) => (
             Arm::Task(v1::LogTask {
                 prompt_id: e.prompt_id.clone(),
                 task_id: e.task_id.clone(),
@@ -294,7 +297,7 @@ fn interaction_arm_of(event: &SessionEvent) -> Option<(Arm, BTreeMap<String, Str
             }),
             e.extra.clone().into_iter().collect(),
         ),
-        SessionEvent::TaskCompleted(e) => (
+        RunEvent::TaskCompleted(e) => (
             Arm::Task(v1::LogTask {
                 prompt_id: e.prompt_id.clone(),
                 task_id: e.task_id.clone(),

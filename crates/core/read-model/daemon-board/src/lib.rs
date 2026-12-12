@@ -84,6 +84,8 @@ pub struct RunFold {
     /// recorded before it) and its args, flattened.
     pub end_code: String,
     pub end_args: Vec<(String, String)>,
+    /// The first prompt submitted in it that says anything, whole.
+    pub first_prompt: Option<String>,
 }
 
 impl RunFold {
@@ -212,8 +214,6 @@ struct SessionFold {
     last_end: Option<(u32, String)>,
     /// Every incarnation's end, in the order ended.
     ends: Vec<IncarnationEnded>,
-    /// The first prompt submitted that says anything, whole.
-    first_prompt: Option<String>,
     /// The titler attempts whose launch the daemon recorded handing, by
     /// retitle id and attempt.
     title_handed: BTreeSet<(String, u32)>,
@@ -237,11 +237,6 @@ impl SessionFold {
             SessionEvent::OneShotHanded(handed) => {
                 self.title_handed
                     .insert((handed.retitle.clone(), handed.attempt));
-            }
-            SessionEvent::PromptSubmitted(submitted) => {
-                if self.first_prompt.is_none() && !submitted.prompt.trim().is_empty() {
-                    self.first_prompt = Some(submitted.prompt.clone());
-                }
             }
             SessionEvent::IncarnationEnded(ended) => {
                 self.last_end = Some((ended.incarnation, ended.cause.clone()));
@@ -377,6 +372,11 @@ impl Board {
                                     output: cut.output.clone(),
                                 }),
                             });
+                        }
+                        RunEvent::PromptSubmitted(submitted) => {
+                            if run.first_prompt.is_none() && !submitted.prompt.trim().is_empty() {
+                                run.first_prompt = Some(submitted.prompt.clone());
+                            }
                         }
                         RunEvent::RunEnded(ended) => {
                             run.end_detail = ended.detail.clone();
@@ -589,7 +589,7 @@ impl Board {
                     project_id: state.project_id.clone(),
                     harp: state.harp.clone(),
                     project_dir: state.project_dir.clone(),
-                    prompt: excerpt(fold.first_prompt.as_deref()?),
+                    prompt: excerpt(self.first_prompt_of(id)?),
                     retitle: state.retitle.clone(),
                     attempt: failures + 1,
                     needs_change_since,
@@ -663,6 +663,18 @@ impl Board {
             })
     }
 
+    /// The first prompt that says anything of the session `session` (its id),
+    /// from the earliest of its runs that has one: the transcript is the
+    /// runs' (ruling "Capture").
+    fn first_prompt_of(&self, session: &str) -> Option<&str> {
+        self.runs
+            .values()
+            .filter(|run| run.state.session == session)
+            .filter_map(|run| Some((run.state.incarnation, run.first_prompt.as_deref()?)))
+            .min_by_key(|(incarnation, _)| *incarnation)
+            .map(|(_, prompt)| prompt)
+    }
+
     /// The ids of the sessions a generated title is wanted for and no titler
     /// has yet failed for: live, a person's or a delegated agent's, untitled,
     /// with a first prompt. Whether the project's config names a titler is
@@ -671,10 +683,10 @@ impl Board {
     pub fn awaiting_titler(&self) -> BTreeSet<String> {
         self.sessions
             .iter()
-            .filter(|(_, fold)| {
+            .filter(|(id, fold)| {
                 let state = fold.aggregate.state();
                 wants_title(state)
-                    && fold.first_prompt.is_some()
+                    && self.first_prompt_of(id).is_some()
                     && sessions::failures_for(state, &state.retitle) == 0
             })
             .map(|(id, _)| id.clone())

@@ -652,6 +652,7 @@ async fn a_live_run(f: &Fixture) {
             grant: None,
             spec: None,
             location: None,
+            footprint: Default::default(),
         })
         .await
         .unwrap();

@@ -428,6 +428,9 @@ impl Board {
                 None => Some(true),
                 Some(cause) => confirmed_end(&cause).then_some(false),
             },
+            // An incarnation owed with no run yet is unproven, whatever an earlier run's end
+            // says: the end stands only when no incarnation is open.
+            None if state.open_incarnation.is_some() => None,
             None => state.ended_at.map(|_| false),
         }
     }

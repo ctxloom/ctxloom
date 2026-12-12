@@ -78,6 +78,8 @@ impl<E: Edge> StoreRunRecords<E> {
             },
             bootstrap,
             attach,
+            // What the enqueue recorded, and every answered grant ask added.
+            footprint: run.grant.as_ref().and_then(|grant| grant.footprint.clone()),
         })
     }
 

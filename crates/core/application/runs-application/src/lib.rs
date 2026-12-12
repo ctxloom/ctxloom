@@ -27,6 +27,7 @@ mod enqueue;
 mod error;
 mod facts;
 mod feeds;
+mod footprint;
 mod gate;
 mod hold;
 mod hook_commands;
@@ -52,6 +53,10 @@ pub use facts::{
     runner_fact_urls, turn_fed_book, Fact, Facts, ModelFact, Recorded, RunnerFact,
 };
 pub use feeds::{Cursor, Feeds, Follow};
+pub use footprint::{
+    footprint_for, home_mount, judge, normalised, Denied, DistillTarget, FootprintEvidence,
+    HomeMount, HomeWrite, DISTILL_TARGET, HOME_WRITE_SET,
+};
 pub use gate::owns;
 /// A domain message's type URL: the form a run's allowed facts are listed in.
 pub use gate::url as message_url;

@@ -896,6 +896,7 @@ where
                 project_dir: self.place.project_dir.clone(),
                 output_dir: format!("{}/{}", self.place.output_root, placed.harp),
             }),
+            footprint: Box::default(),
         };
         // This process enqueues the run, so it launches it: it takes the
         // run's lease, which says so (P5), and renews it while it hosts it.

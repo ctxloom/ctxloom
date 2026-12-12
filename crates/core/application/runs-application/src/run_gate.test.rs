@@ -91,6 +91,7 @@ fn record(attach: Option<&Token>) -> RunRecord {
         fact_urls: vec![url::<runs::RecordRunnerStarted>()],
         bootstrap: bootstrap().digest(),
         attach: attach.map(Token::digest),
+        footprint: None,
     }
 }
 

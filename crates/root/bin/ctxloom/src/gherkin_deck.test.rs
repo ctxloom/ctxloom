@@ -900,9 +900,23 @@ fn child_with_profile_on_engine(
 }
 
 /// Another child must start in a second of its own: the start is told in
-/// seconds, and an order of starts is what the scenario sorts by.
+/// seconds, and an order of starts is what the scenario sorts by. The clock's
+/// next whole second is waited for (what the guarantee needs: every start
+/// before it is in an earlier second), not a second and a tenth on top of
+/// whatever is left of this one. It holds because every child step returns
+/// only once the previous child's first turn has been told to its owner
+/// (`first_turn_told`, `first_turn_ended`), which is after its session was
+/// minted and its run started: the start the scenario sorts by is recorded
+/// before this is called.
 fn a_second_apart() {
-    std::thread::sleep(Duration::from_millis(1100));
+    let second = |at: std::time::SystemTime| {
+        at.duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.as_secs())
+    };
+    let this = second(std::time::SystemTime::now());
+    while second(std::time::SystemTime::now()) == this {
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }
 
 #[given(

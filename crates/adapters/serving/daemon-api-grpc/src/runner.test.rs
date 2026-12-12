@@ -86,6 +86,7 @@ fn launched(attach: Option<run_ports::TokenDigest>) -> Arc<MemoryRunRecords> {
             fact_urls: Vec::new(),
             bootstrap: bootstrap().digest(),
             attach,
+            footprint: None,
         },
     );
     store

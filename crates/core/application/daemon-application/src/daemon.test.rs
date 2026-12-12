@@ -329,6 +329,7 @@ async fn sweep_of_a_lost_child_on(runtime: &str, leg: Arc<AskedOf>) -> Vec<Swept
             grant: None,
             spec: None,
             location: None,
+            footprint: Default::default(),
         })
         .await
         .unwrap();
@@ -374,6 +375,7 @@ async fn a_swept_run_with_a_bad_session_id_is_said_skipped() {
             grant: None,
             spec: None,
             location: None,
+            footprint: Default::default(),
         })
         .await
         .unwrap();
@@ -422,6 +424,7 @@ async fn a_lapsed_run_of_no_session(edge: &Arc<TestEdge>, daemon: &mut Daemon<Te
             grant: None,
             spec: None,
             location: None,
+            footprint: Default::default(),
         })
         .await
         .unwrap();
@@ -468,6 +471,7 @@ async fn a_skipped_runs_checkout_release_is_said() {
             grant: None,
             spec: None,
             location: None,
+            footprint: Default::default(),
         })
         .await
         .unwrap();
@@ -564,6 +568,7 @@ async fn the_start_sweeps_a_killed_daemons_child_and_ends_it_once() {
             grant: None,
             spec: None,
             location: None,
+            footprint: Default::default(),
         })
         .await
         .unwrap();
@@ -648,6 +653,7 @@ async fn a_run_in(edge: &Arc<TestEdge>, started: bool, mode: runs::RunMode) {
             grant: None,
             spec: None,
             location: None,
+            footprint: Default::default(),
         })
         .await
         .unwrap();
@@ -1141,6 +1147,7 @@ async fn test_the_start_ends_a_run_that_holds_no_lease() {
             grant: None,
             spec: None,
             location: None,
+            footprint: Default::default(),
         })
         .await
         .unwrap();
@@ -1549,6 +1556,7 @@ async fn enqueue_first_run(edge: &Arc<TestEdge>, session: &str) {
             grant: None,
             spec: None,
             location: None,
+            footprint: Default::default(),
         })
         .await
         .unwrap();
@@ -1699,6 +1707,7 @@ async fn the_sweep_ends_a_run_enqueued_and_never_started_launch_orphaned() {
             grant: None,
             spec: None,
             location: None,
+            footprint: Default::default(),
         })
         .await
         .unwrap();

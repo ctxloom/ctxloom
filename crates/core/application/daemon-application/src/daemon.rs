@@ -1840,6 +1840,9 @@ impl<E: Edge + 'static> Daemon<E> {
                 owner,
                 harp: harp.to_string(),
                 // The incarnation it has open, stated (0: none, refused).
+                // The footprint is the daemon's to stamp at the enqueue; the child
+                // brings no evidence of its own tree yet.
+                footprint: Box::default(),
                 open_incarnation: Some(open_incarnation),
                 location: Some(self.child_location(at, project_dir)),
             }),

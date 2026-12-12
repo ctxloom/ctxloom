@@ -10,3 +10,5 @@ worktree-git-library-vcs = the library's version control could not { $operation 
 worktree-git-library-vcs-fix = check that the library repository is intact and that no other git process holds it, then run again
 worktree-git-tree-locked = { $tree } is being recorded into by another step ({ $why })
 worktree-git-tree-locked-fix = wait for it to finish, then run the command again
+worktree-git-step-changed = { $path } no longer holds what this change wrote (another change replaced it), so it was not recorded as this change's revision
+worktree-git-step-changed-fix = nothing is lost: the other change records the file as it holds it

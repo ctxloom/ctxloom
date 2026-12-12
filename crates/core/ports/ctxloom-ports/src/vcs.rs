@@ -51,6 +51,33 @@ pub struct Commit {
     pub paths: Vec<String>,
 }
 
+/// One step to record, with what it left: [`LibraryVcs::record`]'s argument.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Step {
+    /// The change in the tree the step wrote in.
+    pub change: Commit,
+    /// What the step left at its paths, each as its path (below the tree)
+    /// and the content id of the bytes it wrote there; empty where it took
+    /// the file away. The VCS records a path only while it still holds
+    /// what the step wrote: another writer's bytes are never recorded under
+    /// this step's request.
+    pub left: Vec<Base>,
+    /// Where the step's change lands in ANOTHER tree (a move out of this
+    /// tree), recorded there too.
+    pub destination: Option<Destination>,
+}
+
+/// The part of a step that landed in another tree.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Destination {
+    /// The other tree's directory.
+    pub tree: String,
+    /// The change as recorded there.
+    pub change: Commit,
+    /// What the step left there, as [`Step::left`].
+    pub left: Vec<Base>,
+}
+
 /// A tree's working checkout, as [`LibraryVcs::open`] found it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Checkout {
@@ -91,6 +118,15 @@ pub trait LibraryVcs: Send + Sync {
     /// hold what the last revision held.
     fn commit(&self, tree: &str, change: &Commit) -> Result<Option<Revision>, Failure>;
 
+    /// `step` recorded: as [`LibraryVcs::commit`], but only while its paths
+    /// still hold what the step left (refused otherwise, nothing recorded),
+    /// and in the destination tree too when the step moved out of this one.
+    /// The default records the change as `commit` does, with no check and no
+    /// destination, for a VCS that has none to make.
+    fn record(&self, tree: &str, step: &Step) -> Result<Option<Revision>, Failure> {
+        self.commit(tree, &step.change)
+    }
+
     /// The canonical branch fast-forwarded to `revision`: for a tree
     /// several runs share (the home library). Never a merge.
     fn integrate(&self, tree: &str, revision: &Revision) -> Result<Integrated, Failure>;
@@ -113,3 +149,7 @@ pub trait LibraryVcs: Send + Sync {
     /// is the tree itself (every one today) is given up by doing nothing.
     fn release(&self, tree: &str) -> Result<(), Failure>;
 }
+
+#[cfg(test)]
+#[path = "vcs.test.rs"]
+mod tests;

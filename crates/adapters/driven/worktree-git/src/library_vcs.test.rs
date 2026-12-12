@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-use ctxloom_ports::{Commit, Integrated, LibraryVcs, Revision};
+use ctxloom_ports::{Base, Commit, Destination, Integrated, LibraryVcs, Revision, Step};
 
 use crate::fixtures::{env, exists, fs, mkdirs, put, root, slurp};
 use crate::{Git, GitLibraryVcs};
@@ -441,4 +441,151 @@ fn test_advance_moves_a_checkout_forward_only() {
         vcs().advance(&dir(&run), &beyond).unwrap_err().code(),
         "worktree-git-library-vcs"
     );
+}
+
+/// The content id of `bytes`, as the library keeps it.
+fn id(bytes: &[u8]) -> String {
+    use sha2::Digest;
+    hex::encode(sha2::Sha256::digest(bytes))
+}
+
+fn step(request: &str, left: &[(&str, &str)]) -> Step {
+    Step {
+        change: change(
+            request,
+            &left.iter().map(|(path, _)| *path).collect::<Vec<_>>(),
+        ),
+        left: left
+            .iter()
+            .map(|(path, oid)| Base {
+                path: path.to_string(),
+                oid: oid.to_string(),
+            })
+            .collect(),
+        destination: None,
+    }
+}
+
+/// FORCED, in the order the race runs: A replaces a file, B replaces it, A records. A's record
+/// finds the file no longer holds what A wrote, so it is refused and records nothing: B's bytes
+/// are not committed under A's request. B's own record then commits them under B's.
+#[test]
+fn test_another_writers_bytes_are_never_recorded_under_this_steps_request() {
+    let root = root();
+    let tree = library(root.root());
+    let before = git(&tree, &["rev-parse", "HEAD"]);
+    put(tree.join(FILE), "from a\n");
+    put(tree.join(FILE), "from b\n");
+    let refused = vcs()
+        .record(&dir(&tree), &step("req-a", &[(FILE, &id(b"from a\n"))]))
+        .unwrap_err();
+    assert_eq!(refused.code(), "worktree-git-step-changed");
+    assert_eq!(
+        git(&tree, &["rev-parse", "HEAD"]),
+        before,
+        "nothing recorded"
+    );
+    assert_eq!(
+        git(&tree, &["status", "--porcelain"]).trim(),
+        format!("M {FILE}")
+    );
+    let revision = vcs()
+        .record(&dir(&tree), &step("req-b", &[(FILE, &id(b"from b\n"))]))
+        .unwrap()
+        .expect("b's revision");
+    assert_eq!(revision.as_str(), git(&tree, &["rev-parse", "HEAD"]).trim());
+    let message = git(&tree, &["log", "-1", "--format=%B"]);
+    assert!(message.contains("Ctxloom-Request: req-b"), "{message}");
+    assert_eq!(
+        git(
+            &tree,
+            &["show", "HEAD:content/bundles/v2/demo/fragments/a.md"]
+        ),
+        "from b\n"
+    );
+}
+
+/// A step whose file holds what it wrote is recorded as a commit is; a removal is recorded while
+/// the file is gone, and refused while another writer has put one back.
+#[test]
+fn test_a_step_is_recorded_while_its_paths_hold_what_it_left() {
+    let root = root();
+    let tree = library(root.root());
+    put(tree.join(FILE), "two\n");
+    assert!(vcs()
+        .record(&dir(&tree), &step("req-1", &[(FILE, &id(b"two\n"))]))
+        .unwrap()
+        .is_some());
+    fs().remove_file(&tree.join(FILE)).unwrap();
+    assert!(vcs()
+        .record(&dir(&tree), &step("req-2", &[(FILE, "")]))
+        .unwrap()
+        .is_some());
+    put(tree.join(FILE), "back\n");
+    assert_eq!(
+        vcs()
+            .record(&dir(&tree), &step("req-3", &[(FILE, "")]))
+            .unwrap_err()
+            .code(),
+        "worktree-git-step-changed"
+    );
+}
+
+/// A move out of one tree lands in another: the step is recorded in the destination tree too,
+/// naming the same request, the source first; a destination that is no repository ctxloom owns
+/// is left alone and is no failure.
+#[test]
+fn test_a_move_into_another_tree_is_recorded_in_both() {
+    let root = root();
+    let source = library(root.root());
+    let target_root = root.root().join("other");
+    mkdirs(&target_root);
+    let target = library(&target_root);
+    let moved = "content/bundles/v2/demo/fragments/moved.md";
+    fs().remove_file(&source.join(FILE)).unwrap();
+    put(target.join(moved), "moved\n");
+    let mut moving = step("req-m", &[(FILE, "")]);
+    moving.destination = Some(Destination {
+        tree: dir(&target),
+        change: change("req-m", &[moved]),
+        left: vec![Base {
+            path: moved.to_string(),
+            oid: id(b"moved\n"),
+        }],
+    });
+    let revision = vcs()
+        .record(&dir(&source), &moving)
+        .unwrap()
+        .expect("the source's");
+    assert_eq!(
+        revision.as_str(),
+        git(&source, &["rev-parse", "HEAD"]).trim()
+    );
+    assert_eq!(
+        git(&source, &["show", "--name-only", "--format=", "HEAD"]).trim(),
+        FILE
+    );
+    assert_eq!(
+        git(&target, &["show", "--name-only", "--format=", "HEAD"]).trim(),
+        moved
+    );
+    assert!(git(&target, &["log", "-1", "--format=%B"]).contains("Ctxloom-Request: req-m"));
+    // A destination the human made is theirs.
+    let human_root = root.root().join("theirs");
+    mkdirs(&human_root);
+    let human = human_library(&human_root);
+    put(source.join(FILE), "again\n");
+    git(&source, &["add", "-A"]);
+    git(&source, &["commit", "-q", "-m", "again"]);
+    fs().remove_file(&source.join(FILE)).unwrap();
+    put(human.join(moved), "moved\n");
+    let before = git(&human, &["rev-parse", "HEAD"]);
+    let mut moving = step("req-n", &[(FILE, "")]);
+    moving.destination = Some(Destination {
+        tree: dir(&human),
+        change: change("req-n", &[moved]),
+        left: Vec::new(),
+    });
+    assert!(vcs().record(&dir(&source), &moving).unwrap().is_some());
+    assert_eq!(git(&human, &["rev-parse", "HEAD"]), before);
 }

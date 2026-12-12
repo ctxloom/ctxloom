@@ -256,6 +256,44 @@ mod feeding {
         assert_eq!(next_ready(&mut runner).await, "5");
     }
 
+    /// A clear owed is recorded handed on the session before it is told (rule 6), told down the
+    /// control stream as a `Clear` citing its page, and recorded fed on the run, in that order; the
+    /// turn behind it is told after it.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn a_clear_owed_is_recorded_handed_then_told_then_recorded_fed() {
+        let clear = Due::Clear {
+            sequence: 3,
+            clear_id: "c1".to_string(),
+            session: crate::runner::tests::SESSION.to_string(),
+        };
+        let world = world(vec![clear.clone(), turn_due(5, &["after"])]).await;
+        let mut runner = attach_after(&world, 0).await;
+        match runner.down.message().await.unwrap().unwrap().kind {
+            Some(attach_response::Kind::Clear(told)) => {
+                assert_eq!(told.clear_id, "c1");
+                assert_eq!(told.cause.unwrap().sequence, 3);
+            }
+            other => panic!("a Clear, not {other:?}"),
+        }
+        let facts = world.recorded.until(2).await;
+        assert_eq!(
+            facts[0].fact_id,
+            sessions::clear_handed_key(crate::runner::tests::SESSION, "c1")
+        );
+        assert_eq!(
+            facts[0].stream,
+            i32::from(daemon_proto::runner::OwnStream::Session)
+        );
+        assert_eq!(facts[1].fact_id, runs::clear_fed_key(RUN, "c1"));
+        assert_eq!(
+            facts[1].stream,
+            i32::from(daemon_proto::runner::OwnStream::Run)
+        );
+        // Fed, the clear is owed no more: the turn behind it is told.
+        world.owes.set(RUN, vec![turn_due(5, &["after"])]);
+        assert_eq!(next_ready(&mut runner).await, "5");
+    }
+
     /// A client attaching at sequence s is told only what comes after s.
     #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
     async fn a_client_attaching_at_a_sequence_is_told_only_what_comes_after() {

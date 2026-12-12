@@ -77,6 +77,8 @@ message RunState {
   // the open turns than the fold needs) is not restored, and the run refolds
   // from its events. See `ANCHOR_SCHEMA`.
   uint32 schema = 36;
+  // The ids of the clears queued on the run (`ClearQueued`), so one is queued once.
+  repeated string clears = 37;
 }
 
 // An ask the run holds, as `RunState` holds it, keyed by the engine's request
@@ -1160,6 +1162,48 @@ message RunnerStartedRecorded {
   string runtime = 1;
   string workspace = 2;
   uint32 pid = 3;
+}
+
+// Hand the run's engine a CLEAR of its conversation (`sessions.ClearRequested`),
+// in the order of the run's other items: the run feed owes it at the sequence
+// this is recorded at, and turns queued after it are told after it. Recorded
+// once per clear id; refused on a run never enqueued or ended.
+message QueueClear {
+  option (io.angzarr.v1.command) = {
+    component: "ctxloom.runs.v1.RunState"
+    emits: ["ctxloom.runs.v1.ClearQueued"]
+    refuses: "ctxloom.runs.v1.RunIsEnded"
+    refuses: "ctxloom.runs.v1.NoRun"
+  };
+
+  string clear_id = 1;
+  // The session whose conversation is cleared.
+  string session = 2;
+}
+
+message ClearQueued {
+  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+
+  string clear_id = 1;
+  string session = 2;
+}
+
+// The daemon recorded the clear handed to the runner (recorded before the
+// hand, rule 6) and told it: the feed owes it no more. Keyed
+// `clear-fed:<run>:<clear id>`.
+message RecordClearFed {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.runs.v1.RunState"
+    emits: ["ctxloom.runs.v1.ClearFed"]
+  };
+
+  string clear_id = 1;
+}
+
+message ClearFed {
+  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+
+  string clear_id = 1;
 }
 
 message TurnQueued {

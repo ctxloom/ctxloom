@@ -250,3 +250,20 @@ fn test_dues_carry_a_joined_steer_and_an_asked_interrupt() {
         ]
     );
 }
+
+/// A clear owed is announced as a due, and gates a driven run's items like a turn: nothing queued
+/// behind it is announced until the clear is recorded fed, so no turn lands in the old conversation.
+#[test]
+fn test_a_clear_gates_the_items_behind_it_on_a_driven_run() {
+    let clear = RunEvent::ClearQueued(::runs::ClearQueued {
+        clear_id: "c1".to_string(),
+        session: SESSION.to_string(),
+    });
+    let feed = folded(vec![enqueued(Face::Driven), clear, queued(&["after"])]);
+    let owed = dues(&feed, &run_text(), 0).unwrap();
+    assert_eq!(owed.len(), 1, "{owed:?}");
+    assert!(
+        matches!(&owed[0], Due::Clear { clear_id, session, .. } if clear_id == "c1" && session == SESSION),
+        "{owed:?}"
+    );
+}

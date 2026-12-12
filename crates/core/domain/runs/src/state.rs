@@ -49,6 +49,8 @@ pub struct RunState {
     /// How many summary claims the model has recorded: advisory evidence, no
     /// transition (owner ruling 2026-11-04, item 16).
     pub summaries: u32,
+    /// The ids of the clears queued on the run, so one is queued once.
+    pub clears: Vec<String>,
     /// The turn of the model's final claim, if it made one. A CLAIM: the run
     /// stays live and its next turn queueable.
     pub final_reported: Option<u64>,
@@ -145,6 +147,14 @@ fn opened(sequence: u64, queued: &crate::TurnQueued) -> OpenTurn {
     }
 }
 
+/// The messages `refused` names were not handed to the engine after all: each
+/// is fed no more, so a run's end owes it again.
+fn mark_refused(state: &mut RunState, refused: &crate::FeedRefused) {
+    for open in &mut state.turns {
+        open.fed.retain(|id| !refused.message_ids.contains(id));
+    }
+}
+
 /// The messages `fed` names were handed to the engine: each is consumed by
 /// the open turn that holds it.
 fn mark_fed(state: &mut RunState, fed: &crate::TurnFed) {
@@ -232,11 +242,9 @@ fn fold(
         // The buffer of unfed turns folds it; the run's own state does not.
         RunEvent::TurnStartedRecorded(started) => mark_started(state, started),
         RunEvent::TurnFed(fed) => mark_fed(state, fed),
-        RunEvent::FeedRefused(refused) => {
-            for open in &mut state.turns {
-                open.fed.retain(|id| !refused.message_ids.contains(id));
-            }
-        }
+        RunEvent::ClearQueued(queued) => state.clears.push(queued.clear_id.clone()),
+        RunEvent::ClearFed(_) => {}
+        RunEvent::FeedRefused(refused) => mark_refused(state, refused),
         // A later epoch replaces the loadout; an earlier one (a recording
         // that arrived late) leaves it.
         RunEvent::LoadoutRecorded(recorded) => {

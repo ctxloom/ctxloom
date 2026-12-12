@@ -210,6 +210,44 @@ pub fn turn_refed_book(run: &Uuid, turn: u64, message_ids: &[String]) -> Command
     )
 }
 
+/// The book of the daemon's fact that the clear `clear_id` was handed to the
+/// runner of `run` and its feed owes it no more (`runs::clear_fed_key`).
+pub fn clear_fed_book(run: &Uuid, clear_id: &str) -> CommandBook {
+    let cover = Cover {
+        domain: runs::RUN_DOMAIN.to_string(),
+        root: Some(run.clone()),
+        edition: None,
+    };
+    let fact = runs::RecordClearFed {
+        clear_id: clear_id.to_string(),
+    };
+    book_of(
+        cover,
+        any_of(&fact),
+        runs::clear_fed_key(&text(run), clear_id),
+    )
+}
+
+/// The book of the fact that the clear `clear_id` is about to be handed to the
+/// engine of `session` (rule 6: recorded before the hand, keyed
+/// `sessions::clear_handed_key`): a DUPLICATE answer means it was handed
+/// already, and nothing is handed.
+pub fn clear_handed_book(session: &Uuid, session_text: &str, clear_id: &str) -> CommandBook {
+    let cover = Cover {
+        domain: sessions::SESSION_DOMAIN.to_string(),
+        root: Some(session.clone()),
+        edition: None,
+    };
+    let fact = sessions::RecordClearHanded {
+        clear_id: clear_id.to_string(),
+    };
+    book_of(
+        cover,
+        any_of(&fact),
+        sessions::clear_handed_key(session_text, clear_id),
+    )
+}
+
 /// The book of the daemon's fact that the engine of `run` refused
 /// `message_ids` of the turn `turn` the feed gave it
 /// (`runs::feed_refused_key`).
@@ -445,6 +483,8 @@ pub fn runner_fact_urls() -> Vec<String> {
         url::<sessions::BindEngineSession>(),
         url::<runs::RecordTurnFed>(),
         url::<runs::RecordFeedRefused>(),
+        url::<runs::RecordClearFed>(),
+        url::<sessions::RecordClearHanded>(),
         url::<runs::RecordConversationCleared>(),
     ]
 }

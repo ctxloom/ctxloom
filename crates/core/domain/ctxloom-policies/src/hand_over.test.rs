@@ -3,7 +3,8 @@
 
 use angzarr_embedded::Payload as _;
 use runs::{
-    QueueTurn, RunCommand, RunEvent, TurnCompletedRecorded, TurnFailedRecorded, TurnInterrupted,
+    QueueClear, QueueTurn, RunCommand, RunEvent, TurnCompletedRecorded, TurnFailedRecorded,
+    TurnInterrupted,
 };
 use sessions::{Delivery, PendingHanded, SessionRef, UnhandedMessage};
 
@@ -160,5 +161,62 @@ fn test_a_message_sent_before_the_run_is_enqueued_is_queued_when_it_is() {
     assert!(
         matches!(events[0], RunEvent::RunEnqueued(_)),
         "the enqueue comes first: {events:?}"
+    );
+}
+
+fn clear_due(engine: &str, ids: &[&str]) -> sessions::ClearsDue {
+    sessions::ClearsDue {
+        run: 1,
+        engine: engine.to_string(),
+        clear_ids: ids.iter().map(ToString::to_string).collect(),
+    }
+}
+
+/// A clear owed a runner-hosted engine owes one `QueueClear` per clear on its run, in order; an
+/// engine no runner hosts owes none.
+#[test]
+fn test_a_clear_due_owes_one_queue_clear_per_clear_for_a_hosted_engine_only() {
+    let commands = super::clears_for(&clear_due("claude-code", &["c1", "c2"]), SESSION)
+        .expect("a hosted engine's clears are queued");
+    let clears: Vec<QueueClear> = commands
+        .orders()
+        .iter()
+        .map(|(_, any)| match RunCommand::from_any(any).unwrap() {
+            RunCommand::QueueClear(clear) => clear,
+            other => panic!("not a clear: {other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        clears
+            .iter()
+            .map(|c| c.clear_id.as_str())
+            .collect::<Vec<_>>(),
+        ["c1", "c2"]
+    );
+    assert!(super::clears_for(&clear_due("opencode", &["c1"]), SESSION).is_none());
+}
+
+/// End to end: a clear asked of a child whose run is not enqueued yet is refused by the run and
+/// recorded refused; once the run is enqueued the session hands it again and the run queues it,
+/// before the message sent behind it, which is handed only once the clear is.
+#[test]
+fn test_a_clear_is_queued_on_the_run_before_the_message_behind_it() {
+    let mut world = World::new();
+    world.mint(Some("owner-session"));
+    world.clear("c1");
+    assert!(world.run_events(1).is_empty(), "no run enqueued yet");
+    world.enqueue_run();
+    let events = world.run_events(1);
+    assert!(
+        matches!(&events[..], [RunEvent::RunEnqueued(_), RunEvent::ClearQueued(c)] if c.clear_id == "c1"),
+        "{events:?}"
+    );
+    world.send("m1");
+    assert!(world.turns(1).is_empty(), "held behind the clear");
+    world.clear_handed("c1");
+    let events = world.run_events(1);
+    assert!(
+        matches!(&events[..], [_, RunEvent::ClearQueued(_), RunEvent::TurnQueued(t)] if t.message_ids == ["m1"]),
+        "the turn after the clear: {events:?}"
     );
 }

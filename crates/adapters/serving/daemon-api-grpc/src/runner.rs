@@ -330,6 +330,13 @@ async fn moved(feeding: &Option<Feeding>, since: Option<u64>) {
     }
 }
 
+/// What the control stream acts with: the runner's own write path and its
+/// attach key, the credential its records are made under.
+struct Acting {
+    writes: Arc<dyn RunnerWrites>,
+    credential: Credential,
+}
+
 /// Tell the runner of `run` what its run owes after `told` (0: nothing
 /// handled), oldest first, and move `told` to the last told: a turn as `TurnReady` naming it by its
 /// sequence, a stop as `Close`, the run's end as `Dismiss`. A run the feed
@@ -338,6 +345,7 @@ async fn moved(feeding: &Option<Feeding>, since: Option<u64>) {
 /// is an error, and ends the task.
 async fn tell_owed(
     feeding: &Feeding,
+    acting: &Acting,
     registry: &Registry,
     run: &str,
     told: &mut u64,
@@ -366,6 +374,36 @@ async fn tell_owed(
             // is fed with the interrupt delivery, and the engine cuts by it.
             // An order of its own would cut twice.
             daemon_api::Due::Interrupt { .. } => {
+                *told = sequence;
+                continue;
+            }
+            // A clear is handed at most once: recorded handed first (a DUPLICATE
+            // answer says it was handed already, and nothing is handed), then
+            // told, then recorded fed so the feed owes it no more and what was
+            // queued behind it is told.
+            daemon_api::Due::Clear {
+                clear_id, session, ..
+            } => {
+                let Some(handed) = turn::clear_handed_record(&session, &clear_id) else {
+                    *told = sequence;
+                    continue;
+                };
+                let Ok(answered) = acting.writes.record(&acting.credential, handed).await else {
+                    return Ok(());
+                };
+                let applied = answered.accepted.is_some_and(|accepted| {
+                    accepted.delivery == i32::from(daemon_proto::runner::WriteDelivery::Applied)
+                });
+                if applied {
+                    let clear = attach_response::Kind::Clear(daemon_proto::runner::Clear {
+                        clear_id: clear_id.clone(),
+                        cause: Some(cause),
+                    });
+                    let _ = registry.send(run, clear);
+                }
+                if let Some(fed) = turn::clear_fed_record(run, &clear_id) {
+                    let _ = acting.writes.record(&acting.credential, fed).await;
+                }
                 *told = sequence;
                 continue;
             }
@@ -441,7 +479,7 @@ impl RunnerService for RunnerServer {
                 &run,
                 attach_response::Kind::Welcome(Welcome {
                     resume_after: 0,
-                    attach_key,
+                    attach_key: attach_key.clone(),
                 }),
             )
             .map_err(|unsent| crate::infrastructure(Infrastructure::Unavailable, unsent.code()))?;
@@ -457,12 +495,21 @@ impl RunnerService for RunnerServer {
         let feeding = self.feeding.clone();
         let registry = Arc::clone(&self.registry);
         let mut told = hello.resume_after;
+        let acting = Acting {
+            writes: Arc::clone(&self.writes),
+            // The bootstrap token is spent by its exchange: what follows acts
+            // under the attach key.
+            credential: match first {
+                true => Credential::bearer(attach_key.as_bytes()),
+                false => credential.clone(),
+            },
+        };
         tokio::spawn(async move {
             loop {
                 // Read before the list: a change between them is not lost.
                 let position = feeding.as_ref().map(|feeding| feeding.owed.position());
                 if let Some(feeding) = &feeding {
-                    if tell_owed(feeding, &registry, &run, &mut told)
+                    if tell_owed(feeding, &acting, &registry, &run, &mut told)
                         .await
                         .is_err()
                     {

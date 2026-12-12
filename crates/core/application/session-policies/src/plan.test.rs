@@ -711,6 +711,44 @@ fn a_clear_is_planned_before_the_message_sent_after_it() {
     );
 }
 
+/// A message sent to a child no runner hosts while a clear is owed is recorded with no run
+/// (`run == 0`: the session holds it behind the clear), and the daemon loop still delivers it, after
+/// the clear: the loop keys on what is pending, never on the run a message names.
+#[test]
+fn test_a_message_held_behind_a_clear_is_still_delivered_by_the_loop_after_it() {
+    let mut world = World::with_child().hosting(vec![enqueued()]);
+    world
+        .child
+        .push(SessionEvent::ClearRequested(ClearRequested {
+            clear_id: "c1".to_string(),
+        }));
+    let mut held = sent("m1", Delivery::Wake, "behind the clear");
+    if let SessionEvent::MessageSent(message) = &mut held {
+        message.run = 0;
+    }
+    world.child.push(held);
+    let steps = world.plan();
+    assert_eq!(
+        keys(&steps),
+        [
+            &format!("clear-child:{CHILD}:c1")[..],
+            deliver_key(1, "m1").as_str()
+        ]
+    );
+}
+
+/// A clear asked of a runner-hosted child is not the plan's to hand: its run feed carries it.
+#[test]
+fn test_a_clear_asked_of_a_runner_hosted_child_is_planned_no_step() {
+    let mut world = World::with_child().on_runner().hosting(vec![enqueued()]);
+    world
+        .child
+        .push(SessionEvent::ClearRequested(ClearRequested {
+            clear_id: "c1".to_string(),
+        }));
+    assert!(world.plan().is_empty(), "{:?}", world.plan());
+}
+
 /// A clear is planned before any queued turn is fed, so the engine's one ordered queue holds the
 /// clear ahead of the task.
 #[test]

@@ -13,13 +13,15 @@
 //! trigger: it tells the session, as a fact, to hand over what it still holds.
 
 use angzarr_embedded::coded_diagnostic::Report;
-use angzarr_embedded::markup::{no_refusal_handler, Commands, Policy, PolicyContext, Refused};
+use angzarr_embedded::markup::{
+    no_refusal_handler, pack_message, Commands, Policy, PolicyContext, Refused,
+};
 use angzarr_embedded::v1::Uuid;
 use angzarr_embedded::{Any, Payload as _, Registry};
-use runs::{run_root, QueueTurn, Requester, RunAggregate, RunEvent};
+use runs::{run_root, QueueClear, QueueTurn, Requester, RunAggregate, RunEvent};
 use sessions::{
-    parse_id, runner_hosts, PendingHanded, RecordRunTurnEnded, SessionAggregate, SessionEvent,
-    UnhandedMessage,
+    parse_id, runner_hosts, ClearsDue, PendingHanded, RecordClearRefused, RecordRunTurnEnded,
+    SessionAggregate, SessionEvent, UnhandedMessage,
 };
 
 use crate::message_turn::{turn_delivery, MessageToTurn};
@@ -81,6 +83,61 @@ fn turn_of(held: &UnhandedMessage, session: &str) -> QueueTurn {
     }
 }
 
+/// `ClearsDue` on a session → one `QueueClear` per clear on its run, where the
+/// run feed orders it with the turns. Each is keyed by the kernel from this
+/// policy's `NAME`, the event and the clear's index, and the run queues one
+/// clear id once, so a clear handed again at the next trigger queues nothing
+/// more. A run that cannot take it yet (not enqueued, ended) refuses, and the
+/// session records the clear refused; its next hand-over hands it again.
+pub(crate) struct ClearsToQueue;
+
+impl Policy for ClearsToQueue {
+    const NAME: &'static str = "ctxloom-policies::clears_to_queue";
+    type Source = SessionAggregate;
+    type Target = RunAggregate;
+
+    fn on_event(
+        &self,
+        event: &Any,
+        ctx: &PolicyContext,
+    ) -> Result<Option<Commands<RunAggregate>>, Report> {
+        let SessionEvent::ClearsDue(due) =
+            SessionEvent::from_any(event).map_err(|e| Report::of(&e))?
+        else {
+            return Ok(None);
+        };
+        let session = ctx.source_root().to_string();
+        Ok(clears_for(&due, &session))
+    }
+
+    fn on_refused(&self, refused: &Refused) -> Result<Any, Report> {
+        let clear = refused
+            .command::<QueueClear>()
+            .ok_or_else(|| no_refusal_handler(refused))?;
+        Ok(pack_message(&RecordClearRefused {
+            clear_id: clear.clear_id.clone(),
+        }))
+    }
+}
+
+/// The clears `due` owes its run: none for an engine no runner hosts or a run
+/// it names none.
+fn clears_for(due: &ClearsDue, session: &str) -> Option<Commands<RunAggregate>> {
+    if !runner_hosts(&due.engine) || due.run == 0 || due.clear_ids.is_empty() {
+        return None;
+    }
+    let root = run_root(session, due.run);
+    Some(due.clear_ids.iter().fold(Commands::none(), |commands, id| {
+        commands.to(
+            root.clone(),
+            QueueClear {
+                clear_id: id.clone(),
+                session: session.to_string(),
+            },
+        )
+    }))
+}
+
 /// A turn's end on a run → `RecordRunTurnEnded` on its session.
 pub(crate) struct TurnEndToHandOver;
 
@@ -122,6 +179,9 @@ pub(crate) fn register(registry: &mut Registry) {
     registry
         .policy(HandedToTurns)
         .expect("the handed-to-turns policy registers once");
+    registry
+        .policy(ClearsToQueue)
+        .expect("the clears-to-queue policy registers once");
     registry
         .policy(TurnEndToHandOver)
         .expect("the turn-end hand-over policy registers once");

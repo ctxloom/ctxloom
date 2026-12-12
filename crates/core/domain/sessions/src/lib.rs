@@ -174,6 +174,9 @@ pub fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at: Timest
         SessionEvent::ClearRequested(_) | SessionEvent::ClearHanded(_) => {
             wake::apply(state, event);
         }
+        // Handed to the run, and refused by it: no state of the session; the
+        // clear stays owed until it is handed.
+        SessionEvent::ClearsDue(_) | SessionEvent::ClearRefused(_) => {}
         // A session's own launch: it is driven, with what its launch granted.
         SessionEvent::AgentLaunched(launched) => {
             state.driven = true;

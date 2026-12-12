@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use agent_feed_port::{
-    AgentFeed, Cause, ChildMessage, Clearing, FeedError, Gate, MessageDelivery, Queued, Queueing,
-    Recorded, Unsent,
+    AgentFeed, Cause, ChildMessage, Clearing, FeedError, Gate, MessageDelivery, Queueing, Recorded,
+    Unsent,
 };
 use run_ports::{ChildControl, ChildError};
 
@@ -96,10 +96,10 @@ fn a_message_sent_is_refused_for_the_run_feed_and_nothing_is_told() {
     assert!(streams.told().is_empty());
 }
 
-/// A clear is a Clear down the streams, naming its id and the page that
-/// handed it, taken now; a runner that is not attached takes none.
+/// A clear sent to a runner-hosted child is refused and nothing is told the runner: its clear is
+/// an item of its run feed, handed to the runner there.
 #[test]
-fn a_clear_is_told_the_runner_with_its_id_and_page() {
+fn a_clear_is_refused_for_the_run_feed_and_nothing_is_told() {
     let clearing = Clearing {
         clear_id: "c-1".to_string(),
         cause: Cause::on("sessions", "s", 9),
@@ -107,22 +107,11 @@ fn a_clear_is_told_the_runner_with_its_id_and_page() {
     let streams = Arc::new(Streams::default());
     assert_eq!(
         child(&streams).clear(token(), &clearing),
-        Ok(Queued::Written)
+        Err(FeedError::Io {
+            ext_err_txt: super::FED_BY_THE_FEED.to_string(),
+        })
     );
-    assert_eq!(
-        streams.told(),
-        [(
-            RUN.to_string(),
-            Down::Clear {
-                clearing: clearing.clone()
-            }
-        )]
-    );
-    let detached_streams = Streams::refusing(detached());
-    assert_eq!(
-        child(&detached_streams).clear(token(), &clearing),
-        Err(detached())
-    );
+    assert!(streams.told().is_empty());
 }
 
 /// An interrupt is told the runner citing the stop that asked it: asked, it

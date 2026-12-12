@@ -41,16 +41,6 @@ fn wire_duration(duration: Duration) -> WireDuration {
 impl RunnerStreams for RegistryStreams {
     fn tell(&self, run: &str, down: Down) -> Result<(), FeedError> {
         let sent = match down {
-            Down::Clear { clearing } => self
-                .registry
-                .send(
-                    run,
-                    attach_response::Kind::Clear(v1::Clear {
-                        clear_id: clearing.clear_id,
-                        cause: Some(wire(&clearing.cause)),
-                    }),
-                )
-                .map(drop),
             // The Turn stream's `Interrupt` cites nothing: the control
             // stream's interrupting stop carries the cause.
             Down::Interrupt { cause } => self

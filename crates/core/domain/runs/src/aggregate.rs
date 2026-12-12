@@ -21,17 +21,17 @@ use crate::asks;
 use crate::refusal::refuse;
 use crate::DistillAnswered;
 use crate::{
-    apply, run_root, CredentialKind, DistillWritten, EndCause, EnqueueRun, FeedRefused,
-    FinalReportedRecorded, LaunchPrepared, LoadoutRecorded, QueueTurn, RecordDistillWritten,
-    RecordFeedRefused, RecordFinalReported, RecordLaunchFailed, RecordLaunchOrphaned,
-    RecordLaunchPrepared, RecordLoadout, RecordRunCredential, RecordRunExited, RecordRunNoticed,
-    RecordRunnerAttached, RecordRunnerLost, RecordRunnerStarted, RecordSummaryReported,
-    RecordTitleWritten, RecordTurnCompleted, RecordTurnCut, RecordTurnFailed, RecordTurnFed,
-    RecordTurnStarted, RequestStop, RunCommand, RunCredentialIssued, RunDiagnosis, RunEnded,
-    RunEnqueued, RunEvent, RunNoticed, RunRejection, RunState, RunnerAttachedRecorded,
-    RunnerStartedRecorded, StopRequested, SummaryReportedRecorded, TitleAnswered, TitleWritten,
-    TurnCompletedRecorded, TurnFailedRecorded, TurnFed, TurnInterrupted, TurnQueued,
-    TurnStartedRecorded,
+    apply, run_root, ClearFed, ClearQueued, CredentialKind, DistillWritten, EndCause, EnqueueRun,
+    FeedRefused, FinalReportedRecorded, LaunchPrepared, LoadoutRecorded, QueueClear, QueueTurn,
+    RecordClearFed, RecordDistillWritten, RecordFeedRefused, RecordFinalReported,
+    RecordLaunchFailed, RecordLaunchOrphaned, RecordLaunchPrepared, RecordLoadout,
+    RecordRunCredential, RecordRunExited, RecordRunNoticed, RecordRunnerAttached, RecordRunnerLost,
+    RecordRunnerStarted, RecordSummaryReported, RecordTitleWritten, RecordTurnCompleted,
+    RecordTurnCut, RecordTurnFailed, RecordTurnFed, RecordTurnStarted, RequestStop, RunCommand,
+    RunCredentialIssued, RunDiagnosis, RunEnded, RunEnqueued, RunEvent, RunNoticed, RunRejection,
+    RunState, RunnerAttachedRecorded, RunnerStartedRecorded, StopRequested,
+    SummaryReportedRecorded, TitleAnswered, TitleWritten, TurnCompletedRecorded,
+    TurnFailedRecorded, TurnFed, TurnInterrupted, TurnQueued, TurnStartedRecorded,
 };
 use crate::{DAEMON_HOLDERS, LEASE_EXPIRED, LOST_TURN};
 // What the engine's hooks observed (`capture.proto`).
@@ -418,10 +418,10 @@ fn launch_refused(
     }
     message
 }
-/// The shape of the anchor this build writes and restores: 2 holds each open
-/// turn's `started` and `fed`. An anchor of a lower one is refused, and the run
+/// The shape of the anchor this build writes and restores: 2 held each open
+/// turn's `started` and `fed`, 3 holds the clears queued. An anchor of a lower one is refused, and the run
 /// refolds from its events.
-const ANCHOR_SCHEMA: u32 = 2;
+const ANCHOR_SCHEMA: u32 = 3;
 
 /// Snapshots the folded run as its anchor, which holds every field of it.
 impl Snapshots for RunAggregate {
@@ -482,6 +482,7 @@ pub(crate) fn anchor_of(run: &RunState) -> crate::generated::RunState {
         stop_cause: run.stop_cause.clone(),
         stop_requester: run.stop_requester.clone(),
         summaries: run.summaries,
+        clears: run.clears.clone(),
         final_reported: run.final_reported,
         ended: run.ended,
         grant: run.grant.clone(),
@@ -542,6 +543,7 @@ pub(crate) fn state_of(anchor: crate::generated::RunState) -> RunState {
         stop_cause: anchor.stop_cause,
         stop_requester: anchor.stop_requester,
         summaries: anchor.summaries,
+        clears: anchor.clears,
         final_reported: anchor.final_reported,
         ended: anchor.ended,
         grant: anchor.grant,
@@ -662,6 +664,47 @@ impl RunAggregate {
         }
         let again = self.run.told.as_deref() == Some(cmd.text.as_str());
         Ok((!again).then_some(HolderNotified { text: cmd.text }))
+    }
+
+    /// Queue a clear of the engine's conversation: once per clear id, on a live
+    /// run.
+    #[handles_cmd(QueueClear, refuses(RunIsEnded, NoRun))]
+    fn queue_clear(
+        &self,
+        cmd: QueueClear,
+        ctx: &Context,
+    ) -> Result<Option<ClearQueued>, Failed<Refuses<Self, QueueClear>>> {
+        let _ = ctx;
+        let refused = if !self.enqueued() {
+            Some(RunRejection::NoRun)
+        } else if self.run.ended.is_some() {
+            Some(RunRejection::Ended)
+        } else {
+            None
+        };
+        if let Some(rejection) = refused {
+            return Err(refuse!(
+                RunRejection,
+                rejection,
+                Refuses<Self, QueueClear>,
+                [NoRun => NoRun, Ended => RunIsEnded]
+            ));
+        }
+        let again = self.run.clears.contains(&cmd.clear_id);
+        Ok((!again).then_some(ClearQueued {
+            clear_id: cmd.clear_id,
+            session: cmd.session,
+        }))
+    }
+
+    /// The clear was handed to the runner: a fact of the run, recorded on an
+    /// enqueued run, ended or not, as the fed record is.
+    #[handles_fact(RecordClearFed)]
+    fn clear_fed(&self, fact: RecordClearFed, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        recorded(self.enqueued().then_some(ClearFed {
+            clear_id: fact.clear_id,
+        }))
     }
 
     #[handles_fact(RecordRunnerAttached)]
@@ -1296,6 +1339,26 @@ impl RunAggregate {
 
     #[applies(LoadoutRecorded)]
     fn loadout_recorded(&mut self, event: LoadoutRecorded, page: &PageContext) {
+        apply(
+            &mut self.run,
+            &event.into(),
+            page.sequence,
+            recorded_of(page),
+        );
+    }
+
+    #[applies(ClearQueued)]
+    fn clear_queued(&mut self, event: ClearQueued, page: &PageContext) {
+        apply(
+            &mut self.run,
+            &event.into(),
+            page.sequence,
+            recorded_of(page),
+        );
+    }
+
+    #[applies(ClearFed)]
+    fn clear_fed_recorded(&mut self, event: ClearFed, page: &PageContext) {
         apply(
             &mut self.run,
             &event.into(),

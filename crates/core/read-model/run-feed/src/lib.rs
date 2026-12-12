@@ -45,6 +45,8 @@ pub enum Owing {
     Join(OwedJoin),
     /// The turn in flight is asked to be cut, and has not ended yet.
     Interrupt(OwedInterrupt),
+    /// A clear of the engine's conversation, not yet handed.
+    Clear(OwedClear),
     /// A stop the run was asked for.
     Stop(OwedStop),
     /// The run's end.
@@ -77,6 +79,14 @@ pub struct OwedJoin {
 #[derive(Clone, Debug, PartialEq)]
 pub struct OwedInterrupt {
     pub turn: u64,
+}
+
+/// A clear as its `ClearQueued` recorded it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OwedClear {
+    pub clear_id: String,
+    /// The session whose conversation is cleared.
+    pub session: String,
 }
 
 /// A stop as its `StopRequested` recorded it.
@@ -236,6 +246,16 @@ impl Run {
                     }),
                 );
             }
+            RunEvent::ClearQueued(queued) => self.owe(
+                sequence,
+                Owing::Clear(OwedClear {
+                    clear_id: queued.clear_id,
+                    session: queued.session,
+                }),
+            ),
+            RunEvent::ClearFed(fed) => self
+                .owed
+                .retain(|_, item| !matches!(item, Owing::Clear(c) if c.clear_id == fed.clear_id)),
             RunEvent::InterruptRequested(interrupt) => {
                 self.owed.insert(
                     sequence,

@@ -474,3 +474,39 @@ fn test_a_refused_steer_is_owed_again_as_a_steer_and_an_unknown_refusal_owes_not
     let unknown = fold(vec![enqueued(None), refused(9, &["z"])]);
     assert!(unknown.owed(&root(), 0).is_empty());
 }
+
+fn clear_queued(id: &str) -> RunEvent {
+    RunEvent::ClearQueued(runs::ClearQueued {
+        clear_id: id.to_string(),
+        session: "s1".to_string(),
+    })
+}
+
+fn clear_fed(id: &str) -> RunEvent {
+    RunEvent::ClearFed(runs::ClearFed {
+        clear_id: id.to_string(),
+    })
+}
+
+/// A clear queued is owed at its sequence, in order among the turns, until the clear is recorded
+/// fed.
+#[test]
+fn test_a_queued_clear_is_owed_in_order_until_it_is_fed() {
+    let feed = fold(vec![
+        enqueued(None),
+        queued(&["a"]),
+        clear_queued("c1"),
+        queued(&["b"]),
+    ]);
+    let owed = feed.owed(&root(), 0);
+    assert_eq!(sequences(&owed), vec![1, 2, 3]);
+    assert!(matches!(&owed[1].item, Owing::Clear(c) if c.clear_id == "c1" && c.session == "s1"));
+    let fed = fold(vec![
+        enqueued(None),
+        queued(&["a"]),
+        clear_queued("c1"),
+        queued(&["b"]),
+        clear_fed("c1"),
+    ]);
+    assert_eq!(sequences(&fed.owed(&root(), 0)), vec![1, 3]);
+}

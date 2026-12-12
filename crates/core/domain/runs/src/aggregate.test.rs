@@ -1831,6 +1831,7 @@ fn full_run() -> RunState {
         stop_cause: "drained".to_string(),
         stop_requester: Some(requester()),
         summaries: 4,
+        clears: vec!["c-1".to_string()],
         final_reported: Some(9),
         ended: Some(crate::EndCause::Drained),
         grant: Some(Grant {
@@ -2057,4 +2058,51 @@ fn test_a_fed_message_the_engine_refused_is_owed_again_until_it_is_fed_again() {
     assert_eq!(run.state().unfinished(), ["m1"]);
     run.fact(fed(1, &["m1"]), "refed:r:1:m1");
     assert!(run.state().unfinished().is_empty());
+}
+
+/// A clear queued on a live run is recorded once per clear id, so a hand-over repeated at
+/// every trigger queues it once; a run never enqueued or ended refuses it.
+#[test]
+fn test_a_clear_is_queued_once_on_a_live_run_and_refused_on_none() {
+    let queue = |id: &str| crate::QueueClear {
+        clear_id: id.to_string(),
+        session: SESSION.to_string(),
+    };
+    let mut never = Run::new();
+    let (code, _) = never.command(queue("c1")).unwrap_err();
+    assert_eq!(code, "runs-no-run");
+
+    let mut run = Run::enqueued();
+    let events = run.command(queue("c1")).unwrap();
+    assert!(
+        matches!(&events[..], [RunEvent::ClearQueued(q)] if q.clear_id == "c1" && q.session == SESSION),
+        "{events:?}"
+    );
+    assert!(run.command(queue("c1")).unwrap().is_empty(), "once per id");
+    assert_eq!(run.command(queue("c2")).unwrap().len(), 1);
+}
+
+/// A clear recorded fed (handed to the engine) is a fact of the run, recorded on an enqueued run.
+#[test]
+fn test_a_clear_recorded_fed_is_a_fact_of_the_run() {
+    let mut run = Run::enqueued();
+    let events = run.fact(
+        crate::RecordClearFed {
+            clear_id: "c1".to_string(),
+        },
+        "clear-fed:r:c1",
+    );
+    assert!(
+        matches!(&events[..], [RunEvent::ClearFed(f)] if f.clear_id == "c1"),
+        "{events:?}"
+    );
+    let mut never = Run::new();
+    assert!(never
+        .fact(
+            crate::RecordClearFed {
+                clear_id: "c1".to_string()
+            },
+            "clear-fed:r:c1"
+        )
+        .is_empty());
 }

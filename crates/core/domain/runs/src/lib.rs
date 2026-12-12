@@ -118,6 +118,12 @@ pub fn feed_refused_key(run: &str, turn: u64, message_ids: &[String]) -> String 
     format!("refused:{run}:{turn}:{first}:{}", message_ids.len())
 }
 
+/// The external id of the fact that the clear `clear_id` was handed to the
+/// runner of `run` (its root as text): `clear-fed:<run>:<clear id>`.
+pub fn clear_fed_key(run: &str, clear_id: &str) -> String {
+    format!("clear-fed:{run}:{clear_id}")
+}
+
 /// The external id of the fact that `run` (its root as text) holds `loadout`
 /// at `epoch`: `loadout:<run>:<epoch>:<H(files)>`, H the UUIDv5 of the sorted
 /// `<tree>:<path>@<content id>` text. A resend of one recording is a

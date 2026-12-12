@@ -109,6 +109,17 @@ pub(crate) fn unhand(
     }
 }
 
+/// The clears the session owes a runner-hosted engine, handed to the run of
+/// incarnation `run` to queue; none when it owes none or its engine is no
+/// runner's (the daemon loop hands those).
+pub(crate) fn clears_due(held: &SessionState, run: u32) -> Option<crate::ClearsDue> {
+    (!held.clears_owed.is_empty() && crate::runner_hosts(&held.engine)).then(|| crate::ClearsDue {
+        run,
+        engine: held.engine.clone(),
+        clear_ids: held.clears_owed.clone(),
+    })
+}
+
 /// What the session hands the run of incarnation `run` now: everything it
 /// holds unhanded, as `PendingHanded`; none when it holds nothing, or a
 /// restart or a clear is owed (the run that will take the messages is the

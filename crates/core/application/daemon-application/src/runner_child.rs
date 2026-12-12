@@ -24,8 +24,6 @@ use runs_application::Identity;
 /// page that asks it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Down {
-    /// Clear the engine's conversation.
-    Clear { clearing: Clearing },
     /// Cut the turn in flight.
     Interrupt { cause: Cause },
     /// End the engine gracefully within `grace`; `cause` is none when
@@ -96,7 +94,8 @@ impl RunnerChild {
 
 /// What a send to a runner-hosted child answers: its turns are the run feed's,
 /// served to its runner, so the daemon pushes none.
-pub(crate) const FED_BY_THE_FEED: &str = "a runner-hosted child is fed from the run feed";
+pub(crate) const FED_BY_THE_FEED: &str =
+    "a runner-hosted child is fed its turns and clears from the run feed";
 
 impl AgentFeed for RunnerChild {
     /// Refused, the token handed back: a runner-hosted child's messages reach
@@ -117,11 +116,13 @@ impl AgentFeed for RunnerChild {
         })
     }
 
+    /// Refused: a runner-hosted child's clear is an item of its run feed (a
+    /// policy queues it), handed to the runner there, never pushed.
     fn clear(&self, recorded: Recorded, clearing: &Clearing) -> Result<Queued, FeedError> {
-        let _ = recorded;
-        let clearing = clearing.clone();
-        self.streams.tell(&self.run, Down::Clear { clearing })?;
-        Ok(Queued::Written)
+        let _ = (recorded, clearing);
+        Err(FeedError::Io {
+            ext_err_txt: FED_BY_THE_FEED.to_string(),
+        })
     }
 }
 

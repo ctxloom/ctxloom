@@ -12,7 +12,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
-use agent_feed_port::{Cause, Clearing, FeedError, Gate, Recorded};
+use agent_feed_port::{Cause, FeedError};
 use angzarr_embedded::v1::{event_page, CommandBook, Cover, Uuid};
 use angzarr_embedded::{CommandBookExt, Payload};
 use run_launcher::fakes::{session_cover, TestEdge};
@@ -23,7 +23,7 @@ use runs_application::Facts;
 
 use crate::{Daemon, Down, Ears, RunnerHosts, RunnerLaunch, RunnerStreams};
 
-use crate::hosted::{ask_clear, owner_notices, Listening, World, CHILD};
+use crate::hosted::{owner_notices, Listening, World, CHILD};
 
 /// What the hosted suite's daemon hosts its children with: `runner`, under
 /// runners in this process; unset or anything else, the daemon itself.
@@ -68,11 +68,6 @@ impl Runners {
     }
 }
 
-/// A runner's right to feed: minted from the cause the daemon cited.
-fn cited(gate: Gate) -> Recorded {
-    Recorded::applied(gate, true).expect("a recorded cause")
-}
-
 /// The run's root, from its UUID text.
 fn root_of(run: &str) -> Uuid {
     let run = uuid::Uuid::parse_str(run).expect("a run's UUID");
@@ -96,9 +91,6 @@ impl RunnerStreams for Runners {
         // What came of it is the runner's to answer up its streams and to
         // record: the daemon waits for none of it.
         match down {
-            Down::Clear { clearing } => {
-                let _ = control.clear(cited(Gate::ClearHanded), &clearing);
-            }
             Down::Interrupt { cause } => {
                 let _ = control.interrupt(&cause);
             }
@@ -291,38 +283,6 @@ fn run_cover() -> Cover {
         root: Some(runs::run_root(CHILD, 1)),
         edition: None,
     }
-}
-
-/// A clear cites its id and the `ClearHanded` page that handed it.
-#[tokio::test]
-async fn a_clear_cites_its_id_and_the_page_that_handed_it() {
-    UNDER_RUNNER.with(|under| under.set(true));
-    let mut world = World::hosting().await;
-    ask_clear(&world, "c1").await;
-    for _ in 0..2 {
-        world.tick().await;
-    }
-    let handed = last_page(&world, session_cover(CHILD), |any| {
-        matches!(
-            sessions::SessionEvent::from_any(any),
-            Ok(sessions::SessionEvent::ClearHanded(handed)) if handed.clear_id == "c1"
-        )
-    })
-    .await;
-    let clears: Vec<Clearing> = told(&Runners::of_this_test())
-        .into_iter()
-        .filter_map(|down| match down {
-            Down::Clear { clearing } => Some(clearing),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(
-        clears,
-        [Clearing {
-            clear_id: "c1".to_string(),
-            cause: handed
-        }]
-    );
 }
 
 /// A stop asked of the run closes its engine citing the `StopRequested` page.

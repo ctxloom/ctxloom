@@ -64,8 +64,8 @@ use crate::{
 };
 
 use crate::{
-    PendingHanded, RecordRunTurnEnded, RecordTurnRefused, RecordWatchClosed, RecordWatchOpened,
-    TurnRefused, WatchClosed, WatchOpened,
+    ClearRefused, ClearsDue, PendingHanded, RecordClearRefused, RecordRunTurnEnded,
+    RecordTurnRefused, RecordWatchClosed, RecordWatchOpened, TurnRefused, WatchClosed, WatchOpened,
 };
 
 /// The session aggregate: one session, folded from its stream.
@@ -75,6 +75,14 @@ pub struct SessionAggregate {
 }
 
 impl SessionAggregate {
+    /// What the open incarnation is handed now, after the decision that owed
+    /// it was applied: what the session holds unhanded ([`wake::handed`]).
+    fn clears_due_now(&self) -> Option<crate::ClearsDue> {
+        self.session
+            .open_incarnation
+            .and_then(|run| wake::clears_due(&self.session, run))
+    }
+
     /// What the open incarnation is handed now, after the decision that owed
     /// it was applied: what the session holds unhanded ([`wake::handed`]).
     fn handed_now(&self) -> Option<crate::PendingHanded> {
@@ -489,16 +497,20 @@ impl SessionAggregate {
         &self,
         cmd: ClearChild,
         ctx: &Context,
-    ) -> Result<ClearRequested, Failed<Refuses<Self, ClearChild>>> {
+    ) -> Result<Emit<Self>, Failed<Refuses<Self, ClearChild>>> {
         let _ = ctx;
-        daemon::clear_requested(&self.session, &cmd).map_err(|rejection| {
+        let requested = daemon::clear_requested(&self.session, &cmd).map_err(|rejection| {
             refuse!(
                 SessionRejection,
                 rejection,
                 Refuses<Self, ClearChild>,
                 [NoSession => NoSession, SessionClosed{harp} => SessionIsClosed, NotOwner{requester} => NotOwner]
             )
-        })
+        })?;
+        // A runner-hosted engine's clear is queued on its run by a policy.
+        Ok(Emit::of(requested).then(|me: &Self, _: &Context| {
+            Ok::<_, Failed<Refuses<Self, ClearChild>>>(me.clears_due_now())
+        }))
     }
 
     /// Launch a child of this session, its owner (K2).
@@ -857,8 +869,38 @@ impl SessionAggregate {
         ctx: &Context,
     ) -> Result<FactEmit<Self>, Bug> {
         let _ = (fact, ctx);
-        let live = live(&self.session).is_ok();
-        record(live.then(|| self.handed_now()).flatten())
+        // A clear owed goes first: nothing is handed past it (`wake::handed`).
+        if live(&self.session).is_err() {
+            return record(None::<crate::PendingHanded>);
+        }
+        match self.clears_due_now() {
+            Some(due) => record(Some(due)),
+            None => record(self.handed_now()),
+        }
+    }
+
+    /// The run refused to queue a clear: recorded, the next hand-over hands it
+    /// again; recorded on a live session only.
+    #[handles_fact(RecordClearRefused)]
+    fn clear_refused(
+        &self,
+        fact: RecordClearRefused,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        record(live(&self.session).ok().map(|_| ClearRefused {
+            clear_id: fact.clear_id,
+        }))
+    }
+
+    #[applies(ClearsDue)]
+    fn applied_clearsdue(&mut self, event: ClearsDue, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
+    }
+
+    #[applies(ClearRefused)]
+    fn applied_clearrefused(&mut self, event: ClearRefused, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
     }
 
     #[applies(PendingHanded)]

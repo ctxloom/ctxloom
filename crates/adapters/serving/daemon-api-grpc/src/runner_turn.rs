@@ -28,6 +28,49 @@ fn wrapped(feed: Feed) -> TurnResponse {
     }
 }
 
+/// A book's fact as the runner's `Record` of it on `stream`.
+fn record_of_book(stream: OwnStream, book: CommandBook) -> Option<RecordRequest> {
+    let Some(command_page::Body::Fact(fact)) = book.page?.body else {
+        return None;
+    };
+    let payload = fact.payload?;
+    Some(RecordRequest {
+        stream: stream.into(),
+        fact_id: fact.origin?.external_id,
+        fact: Some(Any {
+            type_url: payload.type_url,
+            value: payload.value,
+        }),
+    })
+}
+
+/// The `Record` that the clear `clear_id` of `session` is about to be handed
+/// (recorded before the hand, on the session's stream); none for ids that
+/// are no UUIDs.
+pub(super) fn clear_handed_record(session: &str, clear_id: &str) -> Option<RecordRequest> {
+    let root = uuid::Uuid::parse_str(session).ok()?;
+    let root = Uuid {
+        value: root.as_bytes().to_vec().into(),
+    };
+    record_of_book(
+        OwnStream::Session,
+        runs_application::clear_handed_book(&root, session, clear_id),
+    )
+}
+
+/// The `Record` that the clear `clear_id` was handed to `run`'s runner, on the
+/// run's stream: the feed owes it no more.
+pub(super) fn clear_fed_record(run: &str, clear_id: &str) -> Option<RecordRequest> {
+    let root = uuid::Uuid::parse_str(run).ok()?;
+    let root = Uuid {
+        value: root.as_bytes().to_vec().into(),
+    };
+    record_of_book(
+        OwnStream::Run,
+        runs_application::clear_fed_book(&root, clear_id),
+    )
+}
+
 /// The Turn stream of a terminal run's turn `turn` (the sequence of the
 /// `TurnQueued` that owes it), served from the run feed: each message the
 /// turn names, whose text is known, is fed down it with that sequence. What

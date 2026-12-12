@@ -10,9 +10,9 @@
 //! The children of an engine a runner hosts (`sessions::runner_hosts`) are
 //! claimed, minted, closed by cascade and told to their owner at a run's end
 //! by the policies (`ctxloom-policies`): the plan skips those steps for them.
-//! It still starts their runs, hands them their clears, and ends and stops
-//! them; their turns are the run feed's (the runner reads them from it), so
-//! it plans no feed and no delivery for them. Every other engine's children
+//! It still starts their runs, and ends and stops them; their turns and their
+//! clears are the run feed's (the runner reads them from it), so it plans no
+//! clear, feed or delivery for them. Every other engine's children
 //! keep every step.
 //!
 //! The steps, in the order planned:
@@ -32,7 +32,7 @@
 //! - start (D2): a child with an incarnation owed and no run enqueued for it
 //!   is started, a long-lived child the daemon hosts, resuming its engine's
 //!   own conversation from its second incarnation on;
-//! - clear (M1): each clear asked of a hosted child is handed to it once, and
+//! - clear (M1): each clear asked of a hosted child no runner hosts is handed to it once, and
 //!   is planned AHEAD of feed and delivery, so a task sent after it follows it;
 //! - feed (rule 6, owner redesign 2026-12-05): what a hosted run recorded
 //!   (`TurnQueued`, `MessagesJoined`) and no `TurnFed` has dropped, the buffer
@@ -738,6 +738,12 @@ fn runs(scene: &Scene<'_>, steps: &mut Vec<Step>) {
             });
             continue;
         }
+        // A runner-hosted child reads its turns, and its clears, from the run
+        // feed (a clear is an item of it, queued by a policy): there is nothing
+        // to clear, feed or deliver from here.
+        if sessions::runner_hosts(&session.engine) {
+            continue;
+        }
         // A clear is handed to the child before anything delivered or fed
         // in this plan: the engine holds its one queue in the order it is
         // given, so a task sent after a clear (`child_repurpose`) is in the
@@ -748,12 +754,6 @@ fn runs(scene: &Scene<'_>, steps: &mut Vec<Step>) {
                 at: at.clone(),
                 clear_id: clear.clone(),
             });
-        }
-        // A runner-hosted child reads its turns from the run feed: the run's
-        // queued turns are served to its runner, so there is nothing to feed
-        // or deliver from here.
-        if sessions::runner_hosts(&session.engine) {
-            continue;
         }
         let gate = RunGate {
             session: here(scene.project_id, id),

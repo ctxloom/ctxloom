@@ -5,13 +5,11 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use agent_feed_port::{Cause, Clearing, FeedError};
+use agent_feed_port::{Cause, FeedError};
 use daemon_api_grpc::{Attachment, Registry};
 use daemon_application::{Down, RunnerStreams};
 use daemon_proto::google::protobuf::Duration as WireDuration;
-use daemon_proto::runner::{
-    self as v1, attach_response, AttachResponse, Clear, Close, Stop, StopMode,
-};
+use daemon_proto::runner::{self as v1, attach_response, AttachResponse, Close, Stop, StopMode};
 use tokio::sync::mpsc;
 
 use super::RegistryStreams;
@@ -52,24 +50,6 @@ fn next(down: &mut mpsc::Receiver<AttachResponse>) -> attach_response::Kind {
         .expect("a control message")
         .kind
         .expect("a kind")
-}
-
-/// A clear goes down the runner's control stream carrying its clear id and its cause.
-#[test]
-fn a_clear_goes_down_the_control_stream_with_its_id_and_cause() {
-    let (streams, _registry, _attachment, mut down) = attached();
-    let clearing = Clearing {
-        clear_id: "c1".to_string(),
-        cause: page(7),
-    };
-    streams.tell(RUN, Down::Clear { clearing }).unwrap();
-    assert_eq!(
-        next(&mut down),
-        attach_response::Kind::Clear(Clear {
-            clear_id: "c1".to_string(),
-            cause: wire(&page(7)),
-        })
-    );
 }
 
 /// An interrupt cites its cause, which the Turn stream's `Interrupt` cannot carry, so it goes down the control stream as an interrupting stop.

@@ -151,6 +151,13 @@ pub enum Due {
     /// The turn in flight is asked to be cut: the turn (the sequence of its
     /// `TurnQueued`).
     Interrupt { sequence: u64, turn: u64 },
+    /// A clear of the engine's conversation, handed once, in order with the
+    /// turns: the session whose conversation it clears.
+    Clear {
+        sequence: u64,
+        clear_id: String,
+        session: String,
+    },
     /// A stop the run was asked for.
     Stop { sequence: u64 },
     /// The run's end.
@@ -164,6 +171,7 @@ impl Due {
             Due::Turn { sequence, .. }
             | Due::Join { sequence, .. }
             | Due::Interrupt { sequence, .. }
+            | Due::Clear { sequence, .. }
             | Due::Stop { sequence }
             | Due::End { sequence } => *sequence,
         }
@@ -251,7 +259,9 @@ pub fn dues(feed: &run_feed::Feed, run: &str, after: u64) -> Option<Vec<Due>> {
                 .find(|owed| {
                     matches!(
                         owed.item,
-                        run_feed::Owing::Turn(_) | run_feed::Owing::Join(_)
+                        run_feed::Owing::Turn(_)
+                            | run_feed::Owing::Join(_)
+                            | run_feed::Owing::Clear(_)
                     )
                 })
                 .map(|owed| owed.sequence)
@@ -284,6 +294,11 @@ pub fn dues(feed: &run_feed::Feed, run: &str, after: u64) -> Option<Vec<Due>> {
                 run_feed::Owing::Interrupt(cut) => Due::Interrupt {
                     sequence: owed.sequence,
                     turn: cut.turn,
+                },
+                run_feed::Owing::Clear(clear) => Due::Clear {
+                    sequence: owed.sequence,
+                    clear_id: clear.clear_id,
+                    session: clear.session,
                 },
                 run_feed::Owing::Stop(_) => Due::Stop {
                     sequence: owed.sequence,

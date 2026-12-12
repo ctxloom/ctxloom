@@ -718,9 +718,17 @@ fn a_clear_is_requested_by_the_owner_and_refused_from_another_session() {
     let mut session = child();
     assert_eq!(
         session.run(clear(Some(OWNER))).unwrap(),
-        vec![SessionEvent::ClearRequested(ClearRequested {
-            clear_id: "c1".to_string()
-        })]
+        vec![
+            SessionEvent::ClearRequested(ClearRequested {
+                clear_id: "c1".to_string()
+            }),
+            SessionEvent::ClearsDue(crate::ClearsDue {
+                run: 1,
+                engine: "claude-code".to_string(),
+                clear_ids: vec!["c1".to_string()],
+            }),
+        ],
+        "a clear owed a runner-hosted engine is handed to its run to queue"
     );
     let (code, _) = session.run(clear(Some(STRANGER))).unwrap_err();
     assert_eq!(code, "sessions-not-owner");
@@ -1446,4 +1454,56 @@ fn test_a_message_sent_behind_an_owed_clear_is_handed_when_the_clear_is() {
     );
     assert!(session.state().clears_owed.is_empty());
     assert!(session.state().unhanded.is_empty());
+}
+
+/// A clear still owed is handed to the run again at every hand-over trigger (a turn's end, the
+/// run's enqueue), before anything else is handed; once handed, nothing is owed.
+#[test]
+fn test_a_clear_owed_is_handed_to_the_run_again_at_each_trigger_until_it_is_handed() {
+    let mut session = child();
+    session.run(clear(None)).unwrap();
+    let again = session.fact(crate::RecordRunTurnEnded {}, "turn-end:s:1");
+    assert!(
+        matches!(&again[..], [SessionEvent::ClearsDue(due)] if due.clear_ids == ["c1"]),
+        "{again:?}"
+    );
+    let refused = session.fact(
+        crate::RecordClearRefused {
+            clear_id: "c1".to_string(),
+        },
+        "clear-refused:s:c1:1",
+    );
+    assert!(
+        matches!(&refused[..], [SessionEvent::ClearRefused(_)]),
+        "{refused:?}"
+    );
+    assert_eq!(session.state().clears_owed, ["c1"], "still owed");
+    session.fact(
+        crate::RecordClearHanded {
+            clear_id: "c1".to_string(),
+        },
+        "clear-handed:s:c1",
+    );
+    assert!(session
+        .fact(crate::RecordRunTurnEnded {}, "turn-end:s:2")
+        .is_empty());
+}
+
+/// An engine no runner hosts is handed no clear to queue: the daemon loop hands its clear.
+#[test]
+fn test_a_clear_owed_an_unhosted_engine_is_not_handed_to_a_run() {
+    let mut session = Session::new();
+    session
+        .run(MintSession {
+            owner: Some(at(OWNER)),
+            depth: 1,
+            engine: "opencode".to_string(),
+            ..mint(HARP)
+        })
+        .unwrap();
+    let events = session.run(clear(None)).unwrap();
+    assert!(
+        matches!(&events[..], [SessionEvent::ClearRequested(_)]),
+        "{events:?}"
+    );
 }

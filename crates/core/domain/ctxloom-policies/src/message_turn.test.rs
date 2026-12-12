@@ -212,6 +212,31 @@ impl World {
             .collect()
     }
 
+    /// The owner asks the child's engine to clear.
+    pub(crate) fn clear(&mut self, clear_id: &str) {
+        let command = sessions::ClearChild {
+            clear_id: clear_id.to_string(),
+            requester: None,
+        };
+        let sampled = self.samples.next_sample();
+        self.handle_session(
+            CommandBook::command_of(session_cover(), &SessionCommand::from(command)),
+            &sampled,
+        );
+    }
+
+    /// The daemon records the clear `clear_id` handed.
+    pub(crate) fn clear_handed(&mut self, clear_id: &str) {
+        let fact = sessions::RecordClearHanded {
+            clear_id: clear_id.to_string(),
+        };
+        let sampled = self.samples.next_sample();
+        self.handle_session(
+            fact_book(session_cover(), fact, &format!("clear-handed:s:{clear_id}")),
+            &sampled,
+        );
+    }
+
     /// The first incarnation's run, enqueued as a terminal's.
     pub(crate) fn enqueue_run(&mut self) {
         self.enqueue_incarnation(1);

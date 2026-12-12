@@ -55,8 +55,8 @@ fn book<E: Into<Ev>>(domain: &str, n: u8, first: u64, events: Vec<(i64, E)>) -> 
 /// run's (ruling "Capture"), the lifecycle the session's.
 #[derive(Clone)]
 enum Ev {
-    Session(SessionEvent),
-    Run(RunEvent),
+    Session(Box<SessionEvent>),
+    Run(Box<RunEvent>),
 }
 
 impl Ev {
@@ -70,13 +70,13 @@ impl Ev {
 
 impl From<SessionEvent> for Ev {
     fn from(event: SessionEvent) -> Ev {
-        Ev::Session(event)
+        Ev::Session(Box::new(event))
     }
 }
 
 impl From<RunEvent> for Ev {
     fn from(event: RunEvent) -> Ev {
-        Ev::Run(event)
+        Ev::Run(Box::new(event))
     }
 }
 
@@ -88,8 +88,8 @@ fn feed(timeline: &mut TimelineIndex, first: u64, events: Vec<(i64, Ev)>) {
     let mut runs_events: Vec<(i64, RunEvent)> = Vec::new();
     for (seconds, event) in events {
         match event {
-            Ev::Session(event) => own.push((seconds, event)),
-            Ev::Run(event) => runs_events.push((seconds, event)),
+            Ev::Session(event) => own.push((seconds, *event)),
+            Ev::Run(event) => runs_events.push((seconds, *event)),
         }
     }
     if !own.is_empty() {
@@ -124,7 +124,7 @@ fn enqueued() -> RunEvent {
 }
 
 fn minted() -> Ev {
-    Ev::Session(SessionEvent::SessionMinted(SessionMinted {
+    Ev::from(SessionEvent::SessionMinted(SessionMinted {
         harp: "brisk-copper-moth".to_string(),
         project_id: "calm-otter".to_string(),
         project_dir: "/work/proj".to_string(),
@@ -142,7 +142,7 @@ fn minted() -> Ev {
 
 /// A prompt the engine's hooks observed, on the session's run.
 fn prompt(text: &str) -> Ev {
-    Ev::Run(RunEvent::PromptSubmitted(runs::PromptSubmitted {
+    Ev::from(RunEvent::PromptSubmitted(runs::PromptSubmitted {
         prompt_id: "p1".to_string(),
         prompt: text.to_string(),
         ..Default::default()
@@ -516,7 +516,7 @@ fn an_entry_carries_the_log_and_nothing_that_names_the_session() {
 }
 
 fn turn_end() -> Ev {
-    Ev::Run(RunEvent::TurnEnded(runs::TurnEnded::default()))
+    Ev::from(RunEvent::TurnEnded(runs::TurnEnded::default()))
 }
 
 /// A session's last activity is the time of its newest entry of any kind.
@@ -596,7 +596,7 @@ fn test_the_exit_of_a_run_ends_the_turn_in_flight() {
 }
 
 fn started(id: &str, tool: &str) -> Ev {
-    Ev::Run(RunEvent::ToolStarted(runs::ToolStarted {
+    Ev::from(RunEvent::ToolStarted(runs::ToolStarted {
         prompt_id: "p1".to_string(),
         tool_use_id: id.to_string(),
         tool: tool.to_string(),
@@ -605,7 +605,7 @@ fn started(id: &str, tool: &str) -> Ev {
 }
 
 fn called(id: &str, tool: &str) -> Ev {
-    Ev::Run(RunEvent::ToolCalled(runs::ToolCalled {
+    Ev::from(RunEvent::ToolCalled(runs::ToolCalled {
         prompt_id: "p1".to_string(),
         tool_use_id: id.to_string(),
         tool: tool.to_string(),
@@ -724,7 +724,7 @@ fn test_a_tool_start_is_an_entry_of_the_timeline() {
 /// A failed tool ends its wait by its call id just as a recorded call does.
 #[test]
 fn test_a_failed_tool_ends_its_wait() {
-    let failed = Ev::Run(RunEvent::ToolFailed(runs::ToolFailed {
+    let failed = Ev::from(RunEvent::ToolFailed(runs::ToolFailed {
         tool_use_id: "t1".to_string(),
         tool: "Bash".to_string(),
         ..Default::default()
@@ -742,7 +742,7 @@ fn test_a_failed_tool_ends_its_wait() {
 /// A failed turn ends the turn in the fold, so the session is no longer working and waits on nothing.
 #[test]
 fn test_a_failed_turn_ends_the_turn_in_flight_and_its_wait() {
-    let failed = Ev::Run(RunEvent::TurnFailed(runs::TurnFailed {
+    let failed = Ev::from(RunEvent::TurnFailed(runs::TurnFailed {
         prompt_id: "p1".to_string(),
         error: "rate_limit".to_string(),
         ..Default::default()

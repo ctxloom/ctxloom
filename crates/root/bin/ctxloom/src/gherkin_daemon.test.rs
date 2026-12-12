@@ -1913,9 +1913,6 @@ fn second_project(w: &mut World, name: String) {
     w.daemon_spec.second = Some(dir);
 }
 
-/// The round period of a daemon whose steps race its folds.
-const SLOW_ROUND_MS: u64 = 2000;
-
 #[given(regex = r#"^Alice's session "([^"]+)" is running$"#)]
 fn alices_session_running(w: &mut World, harp: String) {
     running_on(w, harp, None);
@@ -1931,17 +1928,17 @@ fn alices_opencode_session_running(w: &mut World, harp: String) {
 fn running_on(w: &mut World, harp: String, engine: Option<&str>) {
     // Her session: recorded and running; her daemon serves, and her
     // environment holds a credential a child of claude takes.
-    // Her daemon looks at the store only once a round, and a slow round
-    // makes the race this step must not lose happen every time.
-    if w.daemon_spec.poll_ms.is_none() {
-        w.daemon_spec.poll_ms = Some(SLOW_ROUND_MS);
-    }
     hosting_daemon(w);
+    // The daemon's rounds are held while the session is seeded: its first
+    // fold of it sees the session, its run and its lease whole (the race this
+    // step must not lose, forced).
+    hold_rounds(w);
     // With its terminal's run open: the session is live as the record says.
     let mut args = vec!["test", "seed-session", &harp, "--run"];
     args.extend(engine.into_iter().flat_map(|engine| ["--engine", engine]));
     let seeded = run_now(w, &args);
     assert_eq!(seeded.code, 0, "{}", seeded.said());
+    release_rounds(w);
     await_known(w, None, &harp);
     w.common.set_env("ANTHROPIC_API_KEY", "a-key".to_string()); // gitleaks:allow
     w.daemon_spec.orchestrator = Some(harp);
@@ -2635,6 +2632,26 @@ fn start_up_will_fail(w: &mut World, why: String) {
 /// line the point's word; `unpublished` is after it binds, before its
 /// discovery file is written.
 const HOLD_AT: &str = "test-hold-at";
+
+/// The line the daemon logs when it finds itself held at `round`, at the
+/// start of a round: the daemon is then between two rounds, and what a test
+/// writes now is what its next round folds, whole.
+const HELD_ROUND: &str = "test-hold-at: held at round";
+
+/// Hold the daemon's rounds, and wait until it says it is held (so no round
+/// is in flight): what is seeded from here to [`release_rounds`] is seen by
+/// the daemon's next round whole, never half-seeded.
+fn hold_rounds(w: &World) {
+    files::put(daemon_dir(w).join(HOLD_AT), "round\n");
+    until(w, "the daemon held at its round", DAEMON_WAIT, |w| {
+        daemon_log_text(w).contains(HELD_ROUND).then_some(())
+    });
+}
+
+/// Let the daemon's rounds go on.
+fn release_rounds(w: &World) {
+    files::remove(daemon_dir(w).join(HOLD_AT));
+}
 
 /// The line the daemon logs when it finds itself held at `unpublished`: the
 /// harness's synchronisation point (the daemon says it is there).

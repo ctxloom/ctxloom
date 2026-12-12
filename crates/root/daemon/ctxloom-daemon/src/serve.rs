@@ -2316,6 +2316,10 @@ async fn run<E: run_ports::Edge + 'static>(
         if launcher.in_flight() && files.take_die_at("turn") {
             std::process::abort();
         }
+        // Under test-support, held at the start of a round while `test-hold-at`
+        // names `round`: a test makes what the daemon sees first the whole of
+        // what it seeds, forced, never raced against a slow round.
+        held_at(files, "round", say);
         let commit = core.store().next_commit();
         let round = shared.round_starts();
         // A start-up that failed is tried again first (OD-52).

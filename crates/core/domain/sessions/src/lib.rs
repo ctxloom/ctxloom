@@ -170,9 +170,10 @@ pub fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at: Timest
         }
         // Retired (owner 2026-11-15: no stop latch): it folds to nothing.
         SessionEvent::StopOrdered(_) => {}
-        // A clear is the read side's (the clear policy): no state of the
-        // session.
-        SessionEvent::ClearRequested(_) | SessionEvent::ClearHanded(_) => {}
+        // A clear owed holds the messages sent behind it, until it is handed.
+        SessionEvent::ClearRequested(_) | SessionEvent::ClearHanded(_) => {
+            wake::apply(state, event);
+        }
         // A session's own launch: it is driven, with what its launch granted.
         SessionEvent::AgentLaunched(launched) => {
             state.driven = true;

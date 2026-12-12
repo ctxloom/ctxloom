@@ -111,18 +111,23 @@ pub(crate) fn unhand(
 
 /// What the session hands the run of incarnation `run` now: everything it
 /// holds unhanded, as `PendingHanded`; none when it holds nothing, or a
-/// restart is owed (the run that will take the messages is the restart's).
+/// restart or a clear is owed (the run that will take the messages is the
+/// restart's, and a clear goes before anything handed).
 pub(crate) fn handed(held: &SessionState, run: u32) -> Option<crate::PendingHanded> {
-    (!held.unhanded.is_empty() && held.restart_owed.is_none()).then(|| crate::PendingHanded {
-        run,
-        engine: held.engine.clone(),
-        messages: held.unhanded.clone(),
-    })
+    (!held.unhanded.is_empty() && held.restart_owed.is_none() && held.clears_owed.is_empty()).then(
+        || crate::PendingHanded {
+            run,
+            engine: held.engine.clone(),
+            messages: held.unhanded.clone(),
+        },
+    )
 }
 
 /// `event` folded into the session's wake.
 pub(crate) fn apply(state: &mut SessionState, event: &SessionEvent) {
     match event {
+        SessionEvent::ClearRequested(asked) => state.clears_owed.push(asked.clear_id.clone()),
+        SessionEvent::ClearHanded(handed) => state.clears_owed.retain(|id| *id != handed.clear_id),
         SessionEvent::WakeIssued(issued) => {
             state.wake_outstanding = issued.nonce.clone();
             state.wake_unanswered.clear();

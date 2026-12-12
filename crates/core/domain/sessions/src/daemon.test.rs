@@ -1378,3 +1378,32 @@ fn test_a_refused_turn_returns_its_message_to_unhanded() {
     assert_eq!(held.len(), 1);
     assert_eq!(held[0].delivery, Delivery::Steer);
 }
+
+/// A message sent while a clear is owed waits behind it, unhanded, so it is in
+/// the new conversation; handing the clear hands it to the open run.
+#[test]
+fn test_a_message_sent_behind_an_owed_clear_is_handed_when_the_clear_is() {
+    let mut session = child();
+    session.run(clear(None)).unwrap();
+    let clear_id = session.state().clears_owed[0].clone();
+    let events = session.run(send("m1", Delivery::Wake, None)).unwrap();
+    assert!(
+        matches!(&events[0], SessionEvent::MessageSent(m) if m.run == 0),
+        "parked behind the clear: {events:?}"
+    );
+    assert_eq!(session.state().unhanded.len(), 1);
+
+    let events = session.fact(
+        crate::RecordClearHanded {
+            clear_id: clear_id.clone(),
+        },
+        "clear-handed:s:1",
+    );
+    assert!(
+        matches!(&events[..], [SessionEvent::ClearHanded(_), SessionEvent::PendingHanded(h)]
+            if h.run == 1 && h.messages.len() == 1),
+        "{events:?}"
+    );
+    assert!(session.state().clears_owed.is_empty());
+    assert!(session.state().unhanded.is_empty());
+}

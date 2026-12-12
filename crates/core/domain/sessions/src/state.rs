@@ -93,6 +93,10 @@ pub struct SessionState {
     /// (sent with no run to take them, given back by an ended run, refused by
     /// the run they were queued on): `PendingHanded` hands and clears them.
     pub unhanded: Vec<crate::UnhandedMessage>,
+    /// The clears asked of the engine and not yet handed, in the order asked:
+    /// a message sent while one is owed waits behind it, so it is in the new
+    /// conversation, never swallowed by the cleared one.
+    pub clears_owed: Vec<String>,
     /// The ids of every message recorded, in the order sent, kept after
     /// delivery: a send naming one records nothing.
     pub sent_messages: Vec<String>,
@@ -172,6 +176,7 @@ impl From<SessionState> for sessions_proto::v1::SessionState {
             woken: value.woken,
             pending_messages: value.pending_messages,
             unhanded: value.unhanded.into_iter().map(Into::into).collect(),
+            clears_owed: value.clears_owed,
             sent_messages: value.sent_messages,
             watchers: value.watchers,
             restart_owed: value
@@ -259,6 +264,7 @@ impl TryFrom<sessions_proto::v1::SessionState> for SessionState {
                 .into_iter()
                 .map(crate::UnhandedMessage::try_from)
                 .collect::<Result<_, _>>()?,
+            clears_owed: value.clears_owed,
             sent_messages: value.sent_messages,
             watchers: value.watchers,
             restart_owed: value

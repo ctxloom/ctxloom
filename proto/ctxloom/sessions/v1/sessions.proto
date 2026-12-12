@@ -176,6 +176,10 @@ message SessionState {
   // ended run (`MessagesRequeued`), or refused by the run they were queued on
   // (`TurnRefused`). Handed with `PendingHanded` once a run can take them.
   repeated UnhandedMessage unhanded = 56;
+  // The clears asked of the session's engine and not yet handed
+  // (`ClearRequested` without its `ClearHanded`), in the order asked: a
+  // message sent while one is owed waits behind it, in `unhanded`.
+  repeated string clears_owed = 57;
 }
 
 

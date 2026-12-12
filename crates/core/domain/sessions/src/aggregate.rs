@@ -999,9 +999,16 @@ impl SessionAggregate {
     #[handles_fact(RecordClearHanded)]
     fn clear_handed(&self, fact: RecordClearHanded, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
         let _ = ctx;
-        record(live(&self.session).ok().map(|_| ClearHanded {
+        let handed = live(&self.session).ok().map(|_| ClearHanded {
             clear_id: fact.clear_id,
-        }))
+        });
+        // The messages held behind the clear are handed once it is.
+        let events = handed.map(|handed| pack_message(&handed));
+        Ok(FactEmit::of(events).then(
+            |me: &Self, _: &angzarr_embedded::angzarr_router::domain::CommandContext| {
+                record(me.handed_now())
+            },
+        ))
     }
 
     // Equivalent: a clear handed is the read side's, as a clear asked is;

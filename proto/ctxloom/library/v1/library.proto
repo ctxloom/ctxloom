@@ -291,6 +291,12 @@ message RecordStepDone {
   // commit id), by whoever made it; empty where none was made (a tree that
   // is not a repository ctxloom owns). Never bytes (D-ids-only). Additive.
   string commit = 4;
+  // The code of the diagnostic the version control failed with when it could
+  // not record the step's change (a lock held, a rebase under way), the step
+  // being recorded done all the same: empty where it did not fail, which a
+  // tree under no version control also is. A later integrate, diff or
+  // doctor finds the steps missing from history by it. Additive.
+  string revision_failed = 5;
 }
 
 // A writer takes up an intent a writer that is gone left pending (the retry of
@@ -661,6 +667,8 @@ message StepApplied {
   // `RecordStepDone.commit`: the revision the step's change was recorded as,
   // empty where none was. Additive.
   string commit = 5;
+  // `RecordStepDone.revision_failed`. Additive.
+  string revision_failed = 6;
 }
 
 message ChangeFailed {

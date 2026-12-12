@@ -1118,6 +1118,7 @@ async fn test_a_step_records_no_revision_without_version_control() {
     let steps = applied(&w, id).await;
     assert_eq!(steps.len(), 1);
     assert_eq!(steps[0].commit, "");
+    assert_eq!(steps[0].revision_failed, "", "none failed: there is none");
 }
 
 /// A write that failed settles its intent: its request is failed, so a write of the same path
@@ -1228,6 +1229,10 @@ async fn test_a_version_control_failure_does_not_fail_the_write() {
     let steps = applied(&w, id).await;
     assert_eq!(steps.len(), 1, "the step is recorded done");
     assert_eq!(steps[0].commit, "", "with no revision");
+    assert_eq!(
+        steps[0].revision_failed, "library-tree-no-such-resource",
+        "and the code git failed with, which no tree under no version control has"
+    );
     let said = w.said.lock().unwrap().clone();
     assert!(
         said.iter()

@@ -578,6 +578,7 @@ impl LibraryAggregate {
                 observed: seen,
                 name: self.library.name.clone(),
                 commit: String::new(),
+                revision_failed: String::new(),
             }));
         }
         observed.external = None;
@@ -1055,6 +1056,7 @@ impl LibraryAggregate {
             observed: fact.observed,
             name: self.library.name.clone(),
             commit: fact.commit,
+            revision_failed: fact.revision_failed,
         }))
     }
 

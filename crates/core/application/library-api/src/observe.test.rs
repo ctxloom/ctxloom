@@ -557,6 +557,7 @@ async fn with_a_slot(
         step: 0,
         observed: Vec::new(),
         commit: String::new(),
+        revision_failed: String::new(),
     };
     world
         .handle(crate::writes::step_book(&tree(), &done, "done:r:0"))

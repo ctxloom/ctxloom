@@ -404,6 +404,7 @@ impl<E: Edge + 'static> Api<E> {
                 }],
                 // Another tool's file is in no tree of ctxloom's: no revision.
                 commit: String::new(),
+                revision_failed: String::new(),
             };
             observations
                 .send(step_book(tree, &fact, &format!("done:{request_id}:{at}")))

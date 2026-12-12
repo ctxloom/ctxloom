@@ -519,6 +519,7 @@ impl<E: Edge> Observations<E> {
                 step: 0,
                 observed: Vec::new(),
                 commit: String::new(),
+                revision_failed: String::new(),
             };
             self.edge
                 .handle(crate::writes::step_book(

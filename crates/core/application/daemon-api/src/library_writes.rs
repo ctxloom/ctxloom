@@ -527,21 +527,25 @@ impl<E: Edge + 'static> Api<E> {
         // is evidence, never the decision: the file is made, so a version
         // control that fails (a lock held, a rebase under way) leaves the step
         // recorded with none, and the log says so.
-        let commit = match observations.vcs() {
+        let (commit, revision_failed) = match observations.vcs() {
             Some(vcs) => match vcs.commit(made.dir, &commit_of(request_id, step)) {
-                Ok(revision) => revision
-                    .map(|revision| revision.as_str().to_string())
-                    .unwrap_or_default(),
+                Ok(revision) => (
+                    revision
+                        .map(|revision| revision.as_str().to_string())
+                        .unwrap_or_default(),
+                    String::new(),
+                ),
                 Err(failure) => {
+                    let code = failure.code().to_string();
                     if let Some(log) = &self.log {
                         log.say(&format!(
-                            "{request_id}: step {at} was made but not recorded as a revision: {failure}"
+                            "{request_id}: step {at} was made but not recorded as a revision ({code}): {failure}"
                         ));
                     }
-                    String::new()
+                    (String::new(), code)
                 }
             },
-            None => String::new(),
+            None => (String::new(), String::new()),
         };
         let observed = writes::left_by(scanner, made.dir, &writes::expected_step(step, shape))
             .map_err(|failure| ApiError::diagnosed(failure.as_ref()))?;
@@ -550,6 +554,7 @@ impl<E: Edge + 'static> Api<E> {
             step: at,
             observed,
             commit,
+            revision_failed,
         };
         let key = format!("done:{request_id}:{at}");
         observations

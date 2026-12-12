@@ -1065,6 +1065,7 @@ fn done(request: &str, step: u32, observed: &[(&str, &str)]) -> RecordStepDone {
         step,
         observed: dirty(observed),
         commit: String::new(),
+        revision_failed: String::new(),
     }
 }
 

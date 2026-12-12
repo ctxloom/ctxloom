@@ -19,7 +19,6 @@ use daemon_proto::v1;
 use library_checkout::End;
 use library_station::writes::Lands;
 pub use library_station::ForeignPut;
-use library_tree::Step;
 use run_ports::Edge;
 
 use crate::library_writes::{api_error, landing_of, notice_of, station_pipeline};
@@ -174,27 +173,6 @@ impl<E: Edge + 'static> Api<E> {
                 ApiError::diagnosed(failure.as_ref())
             })?;
         Ok((site, observed))
-    }
-
-    /// The foreign step `step` (number `at`) of the write `request_id` (the
-    /// station's `Pipeline::foreign_step`).
-    pub(crate) async fn foreign_step(
-        &self,
-        (tree, dir, root): (&library_tree::TreeName, &str, &str),
-        (request_id, operations): (&str, &dyn ctxloom_ports::Operations),
-        (at, step): (u32, &Step),
-        files: &[(String, String, &ForeignPut)],
-    ) -> Result<(), ApiError> {
-        station_pipeline!(self, pipeline);
-        pipeline
-            .foreign_step(
-                (tree, dir, root),
-                (request_id, operations),
-                (at, step),
-                files,
-            )
-            .await
-            .map_err(api_error)
     }
 }
 

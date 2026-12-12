@@ -19,6 +19,7 @@ mod notice;
 mod observe;
 mod pipeline;
 mod plan;
+mod pull;
 mod recording;
 mod write;
 pub mod writes;
@@ -41,6 +42,7 @@ pub use pipeline::{
 pub use plan::{
     outside_of, planned, tree_holding, write_outside, LibraryAccess, Outside, Planned, Reading,
 };
+pub use pull::{pull_sequence, tree_points, DepsTree, PullParts, PullPlan};
 pub use recording::Recording;
 pub use write::{notice_of, station_notice, write, WriteAsk, WriteSite};
 

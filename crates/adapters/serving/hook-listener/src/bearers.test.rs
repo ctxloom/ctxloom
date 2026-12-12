@@ -69,6 +69,7 @@ fn gate(issued: bool) -> Arc<RunGate> {
             fact_urls: Vec::new(),
             bootstrap: bootstrap().digest(),
             attach: issued.then(|| attach().digest()),
+            footprint: None,
         },
     );
     Arc::new(RunGate::new(

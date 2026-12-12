@@ -127,10 +127,11 @@ impl<E: Edge> Enqueuer<E> {
             root: Some(run.clone()),
             edition: None,
         };
-        // The footprint is the daemon's to stamp: the evidence resolved, the
-        // user's narrowing read from its own store, whatever a caller put in
-        // its own grant.
-        let disabled = self.disabled_home_writes().await;
+        // The footprint is the daemon's to stamp, as its own record on the
+        // run's stream before the enqueue: the evidence resolved, the user's
+        // narrowing read from its own store. Boxed: the enqueue sits under
+        // callers whose futures are nested deep.
+        let disabled = Box::pin(self.disabled_home_writes()).await;
         let mut evidence = request.footprint;
         // A distill run's one target is the evidence its own purpose
         // records on the run.
@@ -145,10 +146,7 @@ impl<E: Edge> Enqueuer<E> {
                     base_oid: purpose.base_oid.clone(),
                 });
         }
-        let grant = runs::Grant {
-            footprint: Some(crate::footprint_for(&evidence, &disabled)),
-            ..request.grant.unwrap_or_default()
-        };
+        let footprint = crate::footprint_for(&evidence, &disabled);
         let enqueue = runs::EnqueueRun {
             // An interactive run is the human's own TUI: its turns are
             // observed, and its client is fed what the run owes it.
@@ -178,20 +176,49 @@ impl<E: Edge> Enqueuer<E> {
                 )
                 .collect(),
             untrusted_settings: request.evidence.untrusted_settings,
-            grant: Some(grant),
+            grant: request.grant,
             spec: request.spec,
             // Evidence no caller gathers yet: empty is "not stated".
             session_runtime: String::new(),
             owner: request.owner,
             harp: request.harp,
         };
-        let book = CommandBook::command_of(cover, &runs::RunCommand::from(enqueue));
-        self.edge.handle(book).await.map_err(refused)?;
+        let book = CommandBook::command_of(cover.clone(), &runs::RunCommand::from(enqueue));
+        let enqueued = self.edge.handle(book).await.map_err(refused);
+        // Stamped once the run exists, keyed by it, so a stamp a crash cost the
+        // first attempt is made by the next, which finds the run enqueued: a
+        // run with none may write no library tree.
+        if matches!(
+            enqueued,
+            Ok(_) | Err(EnqueueError::Refused(RunRejection::AlreadyEnqueued))
+        ) {
+            self.stamp(&cover, footprint).await?;
+        }
+        enqueued?;
         Ok(Enqueued { run })
     }
 }
 
 impl<E: Edge> Enqueuer<E> {
+    /// Record `footprint` on the run `cover` names, once.
+    async fn stamp(&self, cover: &Cover, footprint: runs::Footprint) -> Result<(), EnqueueError> {
+        let key = format!(
+            "footprint:{}",
+            cover
+                .root
+                .as_ref()
+                .and_then(|root| uuid::Uuid::from_slice(&root.value).ok())
+                .map(|id| id.hyphenated().to_string())
+                .unwrap_or_default()
+        );
+        let stamp = runs::StampFootprint { footprint };
+        self.edge
+            .handle(runs::fact_book(cover.clone(), &stamp, &key))
+            .await
+            .map(|_| ())
+            .map_err(refused)
+    }
+
     /// The predefined home write entries the user disabled, by name, read from
     /// the settings stream; every entry when it cannot be read, so a store that
     /// fails closes the set rather than opening it.

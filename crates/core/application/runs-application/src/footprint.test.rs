@@ -335,11 +335,7 @@ mod default_footprint {
     }
 
     fn evidence() -> FootprintEvidence {
-        FootprintEvidence {
-            project: "calm-otter".to_string(),
-            project_marker: "m1".to_string(),
-            ..FootprintEvidence::default()
-        }
+        FootprintEvidence::default()
     }
 
     /// A run with no evidence of its own tree reads the home library and writes no tree at all.
@@ -349,8 +345,6 @@ mod default_footprint {
         assert_eq!(fp.trees.len(), 1);
         assert_eq!(fp.trees[0].tree, HOME_TREE);
         assert_eq!(fp.trees[0].access, GrantAccess::Read);
-        assert_eq!(fp.project, "calm-otter");
-        assert_eq!(fp.project_marker, "m1");
         assert!(judge(Some(&fp), &replace(HOME_TREE, "content/a.md", "b")).is_err());
     }
 
@@ -360,12 +354,10 @@ mod default_footprint {
         let fp = footprint_for(
             &FootprintEvidence {
                 own_tree: Some(OWN.to_string()),
-                checkout: "/work/checkout".to_string(),
                 ..evidence()
             },
             &[],
         );
-        assert_eq!(fp.checkout, "/work/checkout");
         for path in [
             "config.yaml",
             "remotes.yaml",

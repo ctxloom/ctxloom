@@ -1375,7 +1375,6 @@ async fn a_hosted_childs_run_journals_what_it_was_given() {
         Some(runs::Grant {
             mcp_servers: vec!["ctxloom".to_string()],
             permissions: child_document(Some(DOCUMENT)),
-            footprint: None,
         })
     );
 }
@@ -3776,6 +3775,7 @@ async fn a_hosted_one_shot(world: &mut World) -> String {
             evidence: runs_application::Evidence::passing(engine()),
             grant: None,
             spec: None,
+            footprint: Default::default(),
         })
         .await
         .unwrap();
@@ -4528,6 +4528,7 @@ async fn a_restart_owed_to_an_engine_this_daemon_does_not_host_ends_no_other() {
             evidence: runs_application::Evidence::passing(engine()),
             grant: None,
             spec: None,
+            footprint: Default::default(),
         })
         .await
         .unwrap();
@@ -5033,6 +5034,7 @@ async fn prompt_the_person(world: &World, prompt: &str) {
             evidence: runs_application::Evidence::passing(ENGINE),
             grant: None,
             spec: None,
+            footprint: Default::default(),
         })
         .await;
     world

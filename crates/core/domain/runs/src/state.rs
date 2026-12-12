@@ -246,7 +246,10 @@ fn fold(
         RunEvent::LeaseReleased(_) => state.lease = None,
         RunEvent::HolderNotified(told) => state.told = Some(told.text.clone()),
         RunEvent::RunNoticed(_) => state.noticed = true,
-        RunEvent::GrantExtended(extended) => crate::grants::fold_extended(state, extended),
+        // The footprint and its extensions are read from the stream by the
+        // gate; the run's state holds none (a `Grant` is copied by value
+        // everywhere, and so is this state).
+        RunEvent::FootprintStamped(_) | RunEvent::GrantExtended(_) => {}
         RunEvent::RunAsked(_)
         | RunEvent::RunAskAnswered(_)
         | RunEvent::RunAskExpired(_)

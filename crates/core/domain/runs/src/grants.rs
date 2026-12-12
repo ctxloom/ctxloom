@@ -6,8 +6,8 @@
 
 use crate::options::{ALLOW_ONCE, DENY};
 use crate::{
-    ApprovalOption, Footprint, Grant, GrantAccess, GrantExtended, OptionKind, RequestGrant,
-    RunAskAnswered, RunAsked, RunRejection, RunState, TreeGrant,
+    ApprovalOption, FootprintStamped, GrantAccess, GrantExtended, OptionKind, RequestGrant,
+    RunAskAnswered, RunAsked, RunRejection, RunState, StampFootprint, TreeGrant,
 };
 
 /// How long a grant ask waits for its answer, in seconds, before its alarm
@@ -140,15 +140,12 @@ pub(crate) fn extended_by(state: &RunState, answered: &RunAskAnswered) -> Option
     })
 }
 
-/// Fold an extension into the run's footprint.
-pub(crate) fn fold_extended(state: &mut RunState, extended: &GrantExtended) {
-    state
-        .grant
-        .get_or_insert_with(Grant::default)
-        .footprint
-        .get_or_insert_with(Footprint::default)
-        .trees
-        .push(extended.grant.clone());
+/// The daemon's stamp of the run's footprint: recorded once (its key makes a
+/// resend a DUPLICATE), before or after the enqueue, and not on an ended run.
+pub(crate) fn decide_stamp(live_or_early: bool, fact: StampFootprint) -> Option<FootprintStamped> {
+    live_or_early.then_some(FootprintStamped {
+        footprint: fact.footprint,
+    })
 }
 
 #[cfg(test)]

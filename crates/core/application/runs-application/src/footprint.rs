@@ -262,11 +262,6 @@ pub struct DistillTarget {
 pub struct FootprintEvidence {
     /// The tree of the run's own checkout, when it is known: writable.
     pub own_tree: Option<String>,
-    /// The one path the runner may place its checkout at; empty names none.
-    pub checkout: String,
-    /// The project's harp and the content id of its `.ctxloom/project` marker.
-    pub project: String,
-    pub project_marker: String,
     /// The recorded distill request, for a distill run.
     pub distill: Option<DistillTarget>,
 }
@@ -332,12 +327,7 @@ pub fn footprint_for(evidence: &FootprintEvidence, disabled: &[String]) -> Footp
             .filter(|entry| !disabled.iter().any(|name| name == entry.name))
             .filter_map(|entry| resolved(entry, evidence)),
     );
-    Footprint {
-        trees,
-        checkout: evidence.checkout.clone(),
-        project: evidence.project.clone(),
-        project_marker: evidence.project_marker.clone(),
-    }
+    Footprint { trees }
 }
 
 /// How a container run's mount of the home library is made (D-container-grant):

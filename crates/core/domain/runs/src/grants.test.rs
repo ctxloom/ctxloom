@@ -4,8 +4,8 @@
 
 use crate::aggregate::tests::Run;
 use crate::{
-    AnswerRunAsk, AskStatus, GrantAccess, GrantOp, GrantRequest, OptionKind, RecordRunExited,
-    RecordRunnerStarted, RequestGrant, RunEvent, TreeGrant,
+    AnswerRunAsk, AskStatus, Footprint, GrantAccess, GrantOp, GrantRequest, OptionKind,
+    RecordRunExited, RecordRunnerStarted, RequestGrant, RunEvent, StampFootprint, TreeGrant,
 };
 
 const REQUEST: &str = "grant-1";
@@ -60,13 +60,12 @@ fn started_in(runtime: &str) -> RecordRunnerStarted {
     }
 }
 
-fn footprint_trees(run: &Run) -> Vec<TreeGrant> {
-    run.state()
-        .grant
-        .as_ref()
-        .and_then(|grant| grant.footprint.as_ref())
-        .map(|footprint| footprint.trees.clone())
-        .unwrap_or_default()
+/// The grant an allow of the ask extended the footprint by, from the events it recorded.
+fn extension_of(events: &[RunEvent]) -> Option<TreeGrant> {
+    events.iter().find_map(|event| match event {
+        RunEvent::GrantExtended(extended) => Some(extended.grant.clone()),
+        _ => None,
+    })
 }
 
 /// A request is held as an ask the user answers: its grant on it, allow-once and deny offered, an alarm for its time.
@@ -110,11 +109,10 @@ fn test_an_allowed_ask_extends_the_footprint() {
         events.as_slice(),
         [RunEvent::RunAskAnswered(_), RunEvent::GrantExtended(_)]
     ));
-    let trees = footprint_trees(&run);
-    assert_eq!(trees.len(), 1);
-    assert_eq!(trees[0].tree, HOME);
-    assert_eq!(trees[0].access, GrantAccess::Write);
-    assert_eq!(trees[0].origin, format!("ask:{REQUEST}"));
+    let extension = extension_of(&events).expect("extended");
+    assert_eq!(extension.tree, HOME);
+    assert_eq!(extension.access, GrantAccess::Write);
+    assert_eq!(extension.origin, format!("ask:{REQUEST}"));
 }
 
 /// Answered deny, or left to expire, the ask extends nothing.
@@ -126,18 +124,18 @@ fn test_a_denied_ask_extends_nothing() {
     assert!(
         matches!(events.as_slice(), [RunEvent::RunAskAnswered(a)] if a.kind == OptionKind::RejectOnce)
     );
-    assert!(footprint_trees(&run).is_empty());
+    assert_eq!(extension_of(&events), None);
 }
 
-/// An answer to an ask that is no grant's extends nothing, and an allow of one a second time is refused as settled.
+/// An allow settles the ask once: a second answer is refused as settled and extends nothing.
 #[test]
 fn test_an_ask_settles_once_and_extends_once() {
     let mut run = Run::enqueued();
     run.command(request(REQUEST, home_write())).unwrap();
-    run.command(answer(REQUEST, "allow-once")).unwrap();
+    let first = run.command(answer(REQUEST, "allow-once")).unwrap();
+    assert!(extension_of(&first).is_some());
     let (code, _) = run.command(answer(REQUEST, "allow-once")).unwrap_err();
     assert_eq!(code, "runs-ask-settled");
-    assert_eq!(footprint_trees(&run).len(), 1);
 }
 
 /// A request on an ended run is refused.
@@ -210,4 +208,41 @@ fn test_a_home_write_from_a_container_needs_a_relaunch() {
     let mut host = Run::enqueued();
     host.fact(started_in("host"), "started:1");
     assert!(host.command(request(REQUEST, home_write())).is_ok());
+}
+
+fn stamp(trees: Vec<TreeGrant>) -> StampFootprint {
+    StampFootprint {
+        footprint: Footprint { trees },
+    }
+}
+
+/// The daemon's stamp is recorded once under its key, before the run is enqueued and after; a resend is a duplicate.
+#[test]
+fn test_the_footprint_is_stamped_once_before_or_after_the_enqueue() {
+    let grant = want(HOME, &["content/"], GrantAccess::Read, &[]).want;
+    let mut early = Run::new();
+    let events = early.fact(stamp(vec![grant.clone()]), "footprint:r");
+    assert!(
+        matches!(events.as_slice(), [RunEvent::FootprintStamped(s)] if s.footprint.trees == [grant.clone()])
+    );
+    assert!(early.is_duplicate(stamp(vec![grant.clone()]), "footprint:r"));
+
+    let mut late = Run::enqueued();
+    let events = late.fact(stamp(vec![grant]), "footprint:r");
+    assert!(matches!(events.as_slice(), [RunEvent::FootprintStamped(_)]));
+}
+
+/// An ended run takes no stamp.
+#[test]
+fn test_an_ended_run_takes_no_stamp() {
+    let mut run = Run::enqueued();
+    run.fact(
+        RecordRunExited {
+            code: 0,
+            signal: 0,
+            diagnosis: Default::default(),
+        },
+        "exit",
+    );
+    assert!(run.fact(stamp(Vec::new()), "footprint:r").is_empty());
 }

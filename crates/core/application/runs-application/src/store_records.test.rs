@@ -39,11 +39,6 @@ async fn launched() -> Arc<KernelEdge> {
 
 /// [`launched`], its run enqueued with `face`.
 async fn launched_faced(face: Option<runs::Face>) -> Arc<KernelEdge> {
-    launched_with(face, None).await
-}
-
-/// [`launched_faced`], its run enqueued with `grant`.
-async fn launched_with(face: Option<runs::Face>, grant: Option<runs::Grant>) -> Arc<KernelEdge> {
     let edge = Arc::new(KernelEdge::new());
     let session_cover = Cover {
         domain: sessions::SESSION_DOMAIN.to_string(),
@@ -87,7 +82,7 @@ async fn launched_with(face: Option<runs::Face>, grant: Option<runs::Grant>) -> 
             },
             fatal_findings: 0,
             fatal: Vec::new(),
-            grant,
+            grant: None,
             untrusted_settings: Vec::new(),
             spec: Some(runs::LaunchSpec {
                 client_program: runs::ClientProgram {
@@ -306,19 +301,16 @@ fn footprint() -> runs::Footprint {
     }
 }
 
-/// The footprint a run was enqueued with is the record's, and a run enqueued without one has none.
+/// The footprint the daemon stamped on a run is the record's, and a run never stamped has none.
 #[tokio::test]
-async fn a_runs_record_carries_the_footprint_its_enqueue_recorded() {
-    let granted = runs::Grant {
-        mcp_servers: Vec::new(),
-        permissions: String::new(),
-        footprint: Some(footprint()),
-    };
-    let edge = launched_with(None, Some(granted)).await;
-    edge.handle(credential_book(
-        &runs::run_root(SESSION, 1),
-        runs::CredentialKind::Bootstrap,
-        digest(7).as_bytes(),
+async fn a_runs_record_carries_the_footprint_the_daemon_stamped() {
+    let edge = bootstrapped().await;
+    edge.handle(crate::fakes::fact_book(
+        run_cover(),
+        runs::StampFootprint {
+            footprint: footprint(),
+        },
+        "footprint:r",
     ))
     .await
     .unwrap();

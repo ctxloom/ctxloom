@@ -311,7 +311,6 @@ pub async fn enqueued_by(edge: &TestEdge, session: &str, harp: &str, holder: &st
     let grant = order.as_ref().map(|order| runs::Grant {
         mcp_servers: Vec::new(),
         permissions: order.permissions.clone().unwrap_or_default(),
-        footprint: None,
     });
     let enqueue: runs::RunCommand = runs::EnqueueRun {
         face: None,

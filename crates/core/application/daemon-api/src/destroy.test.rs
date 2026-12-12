@@ -910,6 +910,30 @@ async fn a_sweep_reports_and_plans_through_the_removal() {
     assert!(f.places.held().purge_age_asked.is_empty());
 }
 
+/// A session idle past the purge age whose record proves neither a run open nor an end (it was
+/// started by hand through hooks, or its run lapsed) is kept by the sweep, which says its
+/// liveness cannot be proven and names the override: the file age that makes it old is no proof
+/// it is dead.
+#[tokio::test]
+async fn a_sweep_keeps_an_idle_session_whose_liveness_cannot_be_proven() {
+    let f = finished(HARP, transcript_and_notes(HARP)).await;
+    f.locks
+        .0
+        .lock()
+        .unwrap()
+        .insert(HARP.to_string(), State::Unknown);
+    let report = f.api.sweep_sessions(sweep("30d", true)).await.unwrap();
+    assert!(f.places.held().destroyed.is_empty(), "nothing destroyed");
+    assert_eq!(report.counts.unwrap().done, 0);
+    let skipped = report
+        .rows
+        .iter()
+        .find(|row| row.harp == HARP && row.verdict == "skipped")
+        .unwrap_or_else(|| panic!("no skipped row: {:?}", report.rows));
+    assert_eq!(skipped.reason, "its liveness cannot be proven");
+    assert!(skipped.command.contains("--even-if-live"), "{skipped:?}");
+}
+
 /// The purge age a sweep is not given is its project's configured one, read
 /// from its REGISTERED root; one that is neither an age nor a date is
 /// refused, naming the key.

@@ -221,6 +221,27 @@ pub(crate) mod errmsg {
         "its runner's bootstrap token could not be recorded on its run";
 }
 
+/// Mint a bootstrap token for `run`, its digest recorded on the run first so
+/// the runner gate admits its holder's exchange whenever it dials. The one
+/// mechanism a driven child's runner and a terminal run's client both take
+/// their token from.
+pub async fn record_bootstrap<E: Edge>(
+    edge: &E,
+    tokens: &dyn run_ports::TokenSource,
+    run: &angzarr_embedded::v1::Uuid,
+) -> Result<run_ports::Token, String> {
+    let token = tokens.mint();
+    let book = runs_application::credential_book(
+        run,
+        runs::CredentialKind::Bootstrap,
+        token.digest().as_bytes(),
+    );
+    match edge.handle(book).await {
+        Ok(_) | Err(Failure::Projection { .. } | Failure::Downstream { .. }) => Ok(token),
+        Err(other) => Err(format!("{}: {other:?}", errmsg::BOOTSTRAP_UNRECORDED)),
+    }
+}
+
 /// A child's start: its engine, started in this process, or the runner
 /// spawned to host it.
 enum Spawned {
@@ -2594,16 +2615,7 @@ impl<E: Edge + 'static> Daemon<E> {
     /// the daemon hosts them itself.
     async fn bootstrap_of(&self, who: &Identity) -> Option<Result<run_ports::Token, String>> {
         let runners = self.runners.as_ref()?;
-        let token = runners.tokens.mint();
-        let book = runs_application::credential_book(
-            &who.run,
-            runs::CredentialKind::Bootstrap,
-            token.digest().as_bytes(),
-        );
-        Some(match self.edge.handle(book).await {
-            Ok(_) | Err(Failure::Projection { .. } | Failure::Downstream { .. }) => Ok(token),
-            Err(other) => Err(format!("{}: {other:?}", errmsg::BOOTSTRAP_UNRECORDED)),
-        })
+        Some(record_bootstrap(&*self.edge, &*runners.tokens, &who.run).await)
     }
 
     /// What starts the child of `session`: the container launcher when its

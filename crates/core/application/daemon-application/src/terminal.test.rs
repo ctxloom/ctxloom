@@ -411,7 +411,7 @@ fn test_create_answers_the_prepared_launch_and_a_stop_is_recorded_on_the_run() {
     let created = terminals.create(TerminalRequest::default());
     assert_eq!(
         created,
-        Created::Prepared(placed("run-1"), Box::new(launch()))
+        Created::Prepared(placed("run-1"), Box::new(launch()), None)
     );
     let told = last_told(&host);
     told.stop("closed");
@@ -488,4 +488,59 @@ fn test_what_a_session_says_after_its_exit_is_recorded_on_its_run() {
         [("run-1".to_string(), 2)],
         "the two said after the exit, on its run"
     );
+}
+
+/// Mints a token the test knows, or fails to record it.
+struct Credentials(Result<run_ports::Token, String>);
+
+impl super::RunCredentials for Credentials {
+    fn bootstrap(&self, _: &str) -> Result<run_ports::Token, String> {
+        self.0.clone()
+    }
+}
+
+/// With a credential source, a prepared session answers the bearer its frontend attaches with: the run's bootstrap token composed with the run.
+#[test]
+fn test_create_answers_the_bootstrap_bearer_when_credentials_are_minted() {
+    let (_, terminals, _) = host(vec![Some("run-1")]);
+    let token = run_ports::Token::from_bytes([7; 32]);
+    let terminals = terminals.with_credentials(Arc::new(Credentials(Ok(token.clone()))));
+    let created = terminals.create(TerminalRequest::default());
+    let bearer = run_ports::Bearer::compose("run-1", &token)
+        .expose()
+        .to_string();
+    assert_eq!(
+        created,
+        Created::Prepared(placed("run-1"), Box::new(launch()), Some(bearer))
+    );
+}
+
+/// A bootstrap token that could not be recorded ends the run before it starts, with the reason, and answers no launch.
+#[test]
+fn test_create_ends_the_run_when_its_bootstrap_token_cannot_be_recorded() {
+    let (_, terminals, _) = host(vec![Some("run-1")]);
+    let terminals = terminals.with_credentials(Arc::new(Credentials(Err("unrecorded".into()))));
+    assert!(matches!(
+        terminals.create(TerminalRequest::default()),
+        Created::Ended(_)
+    ));
+}
+
+/// The bootstrap mint records the token's digest on the run's stream before handing the token out, so the runner gate admits its exchange: one more page on the run.
+#[tokio::test]
+async fn test_record_bootstrap_records_the_digest_on_the_run_before_returning_the_token() {
+    use run_launcher::fakes::{enqueued, run_pages, TestEdge, HARP, SESSION};
+    struct Fixed;
+    impl run_ports::TokenSource for Fixed {
+        fn mint(&self) -> run_ports::Token {
+            run_ports::Token::from_bytes([9; 32])
+        }
+    }
+    let edge = TestEdge::new();
+    enqueued(&edge, SESSION, HARP).await;
+    let before = run_pages(&edge, SESSION).await.len();
+    let run = runs::run_root(SESSION, 1);
+    let token = crate::record_bootstrap(&edge, &Fixed, &run).await.unwrap();
+    assert_eq!(token, run_ports::Token::from_bytes([9; 32]));
+    assert_eq!(run_pages(&edge, SESSION).await.len(), before + 1);
 }

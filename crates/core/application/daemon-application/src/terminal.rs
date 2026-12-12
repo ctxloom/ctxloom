@@ -205,10 +205,31 @@ impl Told {
 /// What a `create` came to.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Created {
-    /// Ready: the launch for its frontend, watched by its run.
-    Prepared(Placed, Box<Launch>),
+    /// Ready: the launch for its frontend, watched by its run, and the
+    /// bearer it attaches to the runner service with, when the daemon mints
+    /// one.
+    Prepared(Placed, Box<Launch>, Option<String>),
     /// Over before its launch was ready: what it noticed, then its end.
     Ended(Vec<v1::RunEvent>),
+}
+
+/// What mints and records a terminal run's bootstrap token (the daemon's
+/// `record_bootstrap`, its digest on the run's stream first), run to
+/// completion for a caller on a blocking thread.
+pub trait RunCredentials: Send + Sync {
+    fn bootstrap(&self, run: &str) -> Result<run_ports::Token, String>;
+}
+
+/// A run that ended before it started, for `detail`.
+fn not_started(detail: &str) -> Created {
+    Created::Ended(vec![v1::RunEvent {
+        event: Some(v1::run_event::Event::End(run_control::client::end_of(
+            &run_application::RunError::NotStarted {
+                detail: detail.to_string(),
+            },
+        ))),
+        ..Default::default()
+    }])
 }
 
 /// The sessions the daemon prepares: the threads that run them, which it
@@ -216,6 +237,9 @@ pub enum Created {
 pub struct Terminals {
     host: Box<dyn TerminalHost>,
     record: Arc<dyn RunRecord>,
+    /// What mints a run's bootstrap token for its frontend; none, no
+    /// runner service is served and the frontend is given none.
+    credentials: Option<Arc<dyn RunCredentials>>,
     /// The hosting threads, the runner's own: counted for the daemon's
     /// idleness.
     threads: Mutex<Vec<JoinHandle<()>>>,
@@ -226,8 +250,15 @@ impl Terminals {
         Terminals {
             host,
             record,
+            credentials: None,
             threads: Mutex::new(Vec::new()),
         }
+    }
+
+    /// Give each run's frontend a bootstrap token, minted by `credentials`.
+    pub fn with_credentials(mut self, credentials: Arc<dyn RunCredentials>) -> Terminals {
+        self.credentials = Some(credentials);
+        self
     }
 
     fn threads(&self) -> MutexGuard<'_, Vec<JoinHandle<()>>> {
@@ -259,19 +290,31 @@ impl Terminals {
             }
         };
         match heard {
-            Heard::Prepared(placed) => match self.host.launch_of(&placed.run) {
-                Some(launch) => Created::Prepared(placed, Box::new(launch)),
-                None => Created::Ended(vec![v1::RunEvent {
-                    event: Some(v1::run_event::Event::End(run_control::client::end_of(
-                        &run_application::RunError::NotStarted {
-                            detail: "the session's launch was not on its run's stream".to_string(),
-                        },
-                    ))),
-                    ..Default::default()
-                }]),
-            },
+            Heard::Prepared(placed) => {
+                let launch = self.host.launch_of(&placed.run);
+                let credential = self.credential_of(&placed.run);
+                match (launch, credential) {
+                    (Some(launch), Ok(credential)) => {
+                        Created::Prepared(placed, Box::new(launch), credential)
+                    }
+                    (None, _) => not_started("the session's launch was not on its run's stream"),
+                    (_, Err(detail)) => not_started(&detail),
+                }
+            }
             Heard::Ended(events) => Created::Ended(events),
         }
+    }
+
+    /// The bearer `run`'s frontend attaches with: its bootstrap token,
+    /// minted and recorded ([`RunCredentials`]), composed with the run.
+    fn credential_of(&self, run: &str) -> Result<Option<String>, String> {
+        let Some(credentials) = &self.credentials else {
+            return Ok(None);
+        };
+        let token = credentials.bootstrap(run)?;
+        Ok(Some(
+            run_ports::Bearer::compose(run, &token).expose().to_string(),
+        ))
     }
 
     /// How many it prepares or holds open now: threads running a session

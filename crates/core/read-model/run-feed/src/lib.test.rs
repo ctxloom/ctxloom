@@ -298,3 +298,21 @@ fn the_model_is_a_projector_that_folds_the_run_domain() {
     .unwrap_err();
     assert!(!error.code.is_empty());
 }
+
+/// A fold moves the model's position, a reader that read it before the fold is told it changed at once, and a read off the worker sees the fold.
+#[test]
+fn a_fold_moves_the_position_and_is_read_off_the_worker() {
+    let model = RunFeed::default();
+    let before = model.position();
+    ready(model.dispatch(&ProjectRequest {
+        events: Some(book(
+            root(),
+            vec![page(0, enqueued(None)), page(1, queued(&["a"]))],
+        )),
+    }))
+    .unwrap();
+    assert!(model.position() > before);
+    assert_eq!(ready(model.changed(before)), model.position());
+    let seen = ready(model.read_off_worker(|feed| sequences(&feed.owed(&root(), 0))));
+    assert_eq!(seen, vec![1]);
+}

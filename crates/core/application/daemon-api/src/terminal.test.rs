@@ -218,3 +218,33 @@ async fn a_daemon_that_prepares_no_session_fails_a_terminal_run() {
         "{failed:?}"
     );
 }
+
+/// A terminal run's answer carries the bearer its frontend attaches to the runner service with, as the terminals minted it.
+#[tokio::test]
+async fn a_terminal_run_answers_its_attach_credential() {
+    struct Mints;
+    impl daemon_application::RunCredentials for Mints {
+        fn bootstrap(&self, _: &str) -> Result<run_ports::Token, String> {
+            Ok(run_ports::Token::from_bytes([5; 32]))
+        }
+    }
+    let f = resolved().await;
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let terminals = Arc::new(
+        Terminals::new(
+            Box::new(Scripted {
+                refuse: false,
+                asked,
+            }),
+            Arc::new(Silent),
+        )
+        .with_credentials(Arc::new(Mints)),
+    );
+    let api = f.restarted().await.preparing_terminals(terminals);
+    let run = api
+        .create_run(terminal("projects/calm-quiet-heron"))
+        .await
+        .unwrap();
+    let bearer = run_ports::Bearer::compose(ROOT, &run_ports::Token::from_bytes([5; 32]));
+    assert_eq!(run.attach_credential, bearer.expose());
+}

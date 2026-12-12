@@ -3,6 +3,8 @@
 //! of the stream, not a record: nothing here is a fact.
 
 use std::fmt;
+use std::future::Future;
+use std::pin::Pin;
 
 use coded_diagnostic::{code, Arg, Diagnostic};
 
@@ -120,3 +122,116 @@ pub(crate) fn samples() -> Vec<Box<dyn Diagnostic>> {
         }),
     ]
 }
+
+/// A boxed future, as a port of this layer returns one.
+pub type Pending<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+/// One thing a terminal run's client is owed, with the sequence of the run
+/// event that owes it: what the runner service sends it, and what it answers
+/// keyed by that sequence.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Due {
+    /// A queued turn, not yet fed: the messages to post, the session they are
+    /// addressed to and the turn's delivery (a `ctxloom.type.v1.Delivery`).
+    Turn {
+        sequence: u64,
+        session: String,
+        message_ids: Vec<String>,
+        delivery: i32,
+    },
+    /// A stop the run was asked for.
+    Stop { sequence: u64 },
+    /// The run's end.
+    End { sequence: u64 },
+}
+
+impl Due {
+    /// The sequence of the run event that owes this.
+    pub fn sequence(&self) -> u64 {
+        match self {
+            Due::Turn { sequence, .. } | Due::Stop { sequence } | Due::End { sequence } => {
+                *sequence
+            }
+        }
+    }
+}
+
+/// What a run owes its client, read from the run feed projection. The
+/// runner service reads it and acts on nothing it did not read: a refold
+/// that lists what the client answered is answered with a duplicate, not
+/// a second act.
+pub trait RunOwed: Send + Sync {
+    /// What the terminal run `run` (UUID text) owes its client after `after`
+    /// (0: the client handled none), oldest first; none when the run is not
+    /// terminal-faced or not seen, which the runner service leaves to its
+    /// other paths.
+    fn owed<'a>(&'a self, run: &'a str, after: u64) -> Pending<'a, Option<Vec<Due>>>;
+
+    /// The projection's position, read BEFORE a read of it, so a change
+    /// between the read and the wait is not lost.
+    fn position(&self) -> u64;
+
+    /// Resolves, with the new position, once the projection moved past
+    /// `since`.
+    fn changed(&self, since: u64) -> Pending<'_, u64>;
+}
+
+/// The text of a message a queued turn names, which the run feed does not
+/// carry: asked of the session's messages.
+pub trait MessageTexts: Send + Sync {
+    /// The text of `message_id` addressed to `session`; none when it is not
+    /// known (it is then not fed).
+    fn text<'a>(&'a self, session: &'a str, message_id: &'a str) -> Pending<'a, Option<String>>;
+}
+
+/// The run feed projection as the runner service reads it: each read takes
+/// the model's lock on the blocking side, as every held read model is read
+/// from a task.
+impl RunOwed for run_feed::RunFeed {
+    fn owed<'a>(&'a self, run: &'a str, after: u64) -> Pending<'a, Option<Vec<Due>>> {
+        let run = run.to_string();
+        Box::pin(async move {
+            self.read_off_worker(move |feed| dues(feed, &run, after))
+                .await
+        })
+    }
+
+    fn position(&self) -> u64 {
+        run_feed::RunFeed::position(self)
+    }
+
+    fn changed(&self, since: u64) -> Pending<'_, u64> {
+        Box::pin(run_feed::RunFeed::changed(self, since))
+    }
+}
+
+/// `feed`'s answer for `run`: the owed items of a terminal-faced run after
+/// `after` as [`Due`]s; none for a run that is not terminal-faced or not
+/// seen.
+pub fn dues(feed: &run_feed::Feed, run: &str, after: u64) -> Option<Vec<Due>> {
+    let root = uuid::Uuid::parse_str(run).ok()?;
+    let root = angzarr_embedded::v1::Uuid::from_bytes(*root.as_bytes());
+    (feed.face(&root)? == ::runs::Face::Terminal).then(|| {
+        feed.owed(&root, after)
+            .into_iter()
+            .map(|owed| match owed.item {
+                run_feed::Owing::Turn(turn) => Due::Turn {
+                    sequence: owed.sequence,
+                    session: turn.session,
+                    message_ids: turn.message_ids,
+                    delivery: turn.delivery as i32,
+                },
+                run_feed::Owing::Stop(_) => Due::Stop {
+                    sequence: owed.sequence,
+                },
+                run_feed::Owing::End(_) => Due::End {
+                    sequence: owed.sequence,
+                },
+            })
+            .collect()
+    })
+}
+
+#[cfg(test)]
+#[path = "runner_attach.test.rs"]
+mod tests;

@@ -1,9 +1,12 @@
 //! The runner service's `Attach` and the registry of attached runners:
 //! driven over a real listener, as a runner dials it.
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use angzarr_embedded::v1::Uuid;
+use daemon_api::{Due, MessageTexts, Pending, RunOwed};
+use daemon_proto::ctxloom::r#type::v1::Delivery;
 use daemon_proto::runner::service::runner_service_client::RunnerServiceClient;
 use daemon_proto::runner::service::runner_service_server::RunnerServiceServer;
 use daemon_proto::runner::{
@@ -163,6 +166,22 @@ pub(crate) struct Daemon {
 }
 
 pub(crate) async fn daemon_over(store: &Arc<MemoryRunRecords>) -> Daemon {
+    daemon_serving(store, Arc::new(Unwritten), None).await
+}
+
+/// What a daemon serving a terminal run from the run feed is given.
+pub(crate) type FeedPorts = (
+    Arc<dyn daemon_api::RunOwed>,
+    Arc<dyn daemon_api::MessageTexts>,
+);
+
+/// A daemon over `store` writing through `writes`, serving the run feed when
+/// it is given one.
+pub(crate) async fn daemon_serving(
+    store: &Arc<MemoryRunRecords>,
+    writes: Arc<dyn crate::RunnerWrites>,
+    feed: Option<FeedPorts>,
+) -> Daemon {
     let gate = RunGate::new(
         Arc::clone(store) as Arc<dyn RunRecords>,
         Arc::new(NoPlans),
@@ -174,8 +193,12 @@ pub(crate) async fn daemon_over(store: &Arc<MemoryRunRecords>) -> Daemon {
         Arc::new(gate),
         Arc::clone(&registry),
         Arc::clone(&heard) as Arc<dyn ControlEvents>,
-        Arc::new(Unwritten),
+        writes,
     );
+    let server = match feed {
+        Some((owed, texts)) => server.with_feed(owed, texts),
+        None => server,
+    };
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(
@@ -195,11 +218,85 @@ pub(crate) async fn daemon_over(store: &Arc<MemoryRunRecords>) -> Daemon {
     }
 }
 
+/// The run feed, as a test moves it: what each run owes, and a position
+/// that moves with every change.
+#[derive(Default)]
+pub(crate) struct Owes {
+    pub(crate) state: Mutex<(u64, BTreeMap<String, Vec<Due>>)>,
+    moved: tokio::sync::Notify,
+}
+
+impl Owes {
+    pub(crate) fn set(&self, run: &str, dues: Vec<Due>) {
+        let mut state = self.state.lock().unwrap();
+        state.0 += 1;
+        state.1.insert(run.to_string(), dues);
+        drop(state);
+        self.moved.notify_waiters();
+    }
+}
+
+impl RunOwed for Owes {
+    fn owed<'a>(&'a self, run: &'a str, after: u64) -> Pending<'a, Option<Vec<Due>>> {
+        Box::pin(async move {
+            let state = self.state.lock().unwrap();
+            state.1.get(run).map(|dues| {
+                dues.iter()
+                    .filter(|due| after == 0 || due.sequence() > after)
+                    .cloned()
+                    .collect()
+            })
+        })
+    }
+
+    fn position(&self) -> u64 {
+        self.state.lock().unwrap().0
+    }
+
+    fn changed(&self, since: u64) -> Pending<'_, u64> {
+        Box::pin(async move {
+            loop {
+                let moved = self.moved.notified();
+                tokio::pin!(moved);
+                moved.as_mut().enable();
+                let position = self.position();
+                if position > since {
+                    return position;
+                }
+                moved.await;
+            }
+        })
+    }
+}
+
+pub(crate) struct Texts;
+
+impl MessageTexts for Texts {
+    fn text<'a>(&'a self, _: &'a str, message_id: &'a str) -> Pending<'a, Option<String>> {
+        Box::pin(async move { (message_id != "unknown").then(|| format!("text of {message_id}")) })
+    }
+}
+
+pub(crate) fn turn_due(sequence: u64, ids: &[&str]) -> Due {
+    Due::Turn {
+        sequence,
+        session: SESSION.to_string(),
+        message_ids: ids.iter().map(|id| id.to_string()).collect(),
+        delivery: Delivery::Wake.into(),
+    }
+}
+
 pub(crate) fn hello(session: &str) -> AttachRequest {
+    hello_after(session, 0)
+}
+
+/// A Hello of a client that handled the run stream up to `resume_after`.
+pub(crate) fn hello_after(session: &str, resume_after: u64) -> AttachRequest {
     AttachRequest {
         kind: Some(attach_request::Kind::Hello(Hello {
             runner_id: "runner-1".to_string(),
             session: session.to_string(),
+            resume_after,
             ..Hello::default()
         })),
     }

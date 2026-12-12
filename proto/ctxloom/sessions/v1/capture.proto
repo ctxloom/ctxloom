@@ -89,8 +89,10 @@ message ContextRedelivered {
 // loadout draws on whose id is not the id the loadout holds, and records
 // `ContentOwed`. It holds no loadout and reads no projection (rule 5): the
 // caller puts the run's loadout in the fact. Absent evidence: nothing is
-// owed. external_id `owed-ids:<session>:<tree>:<H(the ids)>`, so a change
-// told again is a DUPLICATE. Never refused. Additive.
+// owed. Keyed by the kernel from the fan-out policy and the announcement it
+// answers (one announcement, one fact), so a replay of the announcement is a
+// DUPLICATE and a file that changes back is another announcement. Never
+// refused. Additive.
 message RecordContentChanged {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.sessions.v1.SessionState"

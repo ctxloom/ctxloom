@@ -115,6 +115,7 @@ impl World {
                     content_id: id.to_string(),
                 }],
                 bundles: vec!["demo".to_string()],
+                epoch: 0,
             },
         });
     }
@@ -191,6 +192,7 @@ fn test_viewer_with_a_malformed_session_is_skipped() {
             paths: vec![FILE.to_string()],
             files: Vec::new(),
             bundles: vec!["demo".to_string()],
+            epoch: 0,
         },
     });
     world.announce(5, "new");

@@ -542,21 +542,14 @@ pub fn files_text(files: &[LoadedFile]) -> String {
     named.join(",")
 }
 
-/// The external id of the change of `files` of `tree` owed to `session`:
-/// `owed-ids:<session>:<tree>:<H(files)>`, H the UUIDv5 of their text, so a
-/// change told again (a replay, a resend) is a DUPLICATE and an id that
-/// differs is another change.
-pub fn owed_content_key(session: &str, tree: &str, files: &[LoadedFile]) -> String {
+/// The external id of the redelivery of `files` at the ids they hold to
+/// `session`, the `deliveries`th it has had: `reinject:<session>:<n>:<H(files)>`.
+/// A batch handed again while the count has not moved (a second hook that read
+/// the same record) is a DUPLICATE; the same files after another delivery
+/// (a file changed and changed back) are a new delivery under a new key.
+pub fn content_redelivery_key(session: &str, deliveries: u32, files: &[LoadedFile]) -> String {
     let hashed = uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_URL, files_text(files).as_bytes());
-    format!("owed-ids:{session}:{tree}:{hashed}")
-}
-
-/// The external id of a context redelivered to `session` that covers `files`
-/// at the ids they hold: `reinject:<session>:<H(files)>`, so a batch handed
-/// again is a DUPLICATE.
-pub fn content_redelivery_key(session: &str, files: &[LoadedFile]) -> String {
-    let hashed = uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_URL, files_text(files).as_bytes());
-    format!("reinject:{session}:{hashed}")
+    format!("reinject:{session}:{deliveries}:{hashed}")
 }
 
 /// The external id of a hook's delivery of pending messages `ids` to

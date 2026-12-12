@@ -177,8 +177,13 @@ pub(crate) fn serve(
         // ctxloom generated for it, or its trusted `.env`'s; one set each.
         sweeps_seal_key_temps(&fs, home, &say);
         let sealing = project_sealing(&fs, (&kept, &core.edge()), home);
-        let (one_shots, distilling) =
-            one_shots_over(&core, (home, &temp), &sealing, &checkout_loadouts(&kept));
+        let (one_shots, distilling) = one_shots_over(
+            &core,
+            (home, &temp),
+            &sealing,
+            &checkout_loadouts(&kept),
+            &say,
+        );
         let shared = shared_over(&kept, (&fs, home), pace);
         let terminals = terminals_over(&core, home, &temp, &sealing, &checkout_loadouts(&kept));
         // Everything detached that holds the store: the exit ends it and waits.
@@ -899,8 +904,12 @@ fn one_shots_over(
     (home, temp): (&Path, &Path),
     sealing: &Arc<dyn run_ports::Sealing>,
     loadouts: &Arc<dyn run_application::LoadoutSource>,
+    say: &Say,
 ) -> (Arc<daemon_application::OneShots>, HostedDistilling) {
-    let distilling = HostedDistilling::default();
+    let distilling = HostedDistilling::new({
+        let say = Arc::clone(say);
+        Arc::new(move |line: &str| said(&say, line))
+    });
     let runtime = tokio::runtime::Handle::current();
     let log = Arc::new(daemon_api::StreamRunLog::new(
         core.edge(),

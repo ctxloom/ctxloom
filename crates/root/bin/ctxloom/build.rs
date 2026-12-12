@@ -7,9 +7,10 @@
 //!
 //! It runs again when a commit, a checkout, a staged change or an edit to a
 //! tracked file could change the stamp (the git directory's HEAD, index, the
-//! branch's ref, the tags and packed-refs, each tracked file and VERSION); on
-//! a dirty tree, at every build, so each build has a
-//! time of its own.
+//! branch's ref, the tags and packed-refs, each tracked file and VERSION),
+//! dirty tree or clean: a dirty tree's stamp carries the time of the build
+//! that first saw its tracked files as they are, and a build with nothing
+//! changed makes the same binary (`just install` then leaves it alone).
 
 // A build script runs before any crate, the file-system seam included: it
 // reads the git directory's files itself.
@@ -65,12 +66,7 @@ fn stamped() -> Result<(), String> {
         !changed.is_empty(),
         &String::from_utf8_lossy(&tags),
     )?;
-    if stamp.dirty {
-        // Never there, so cargo runs this again at every build.
-        watch(&manifest.join("build.rs.dirty-tree-rebuilds-every-time"));
-    } else {
-        watch_git(root)?;
-    }
+    watch_git(root)?;
     println!("cargo::rustc-env=CTXLOOM_VERSION_STAMP={}", stamp.text);
     Ok(())
 }
@@ -79,8 +75,8 @@ fn watch(path: &Path) {
     println!("cargo::rerun-if-changed={}", path.display());
 }
 
-/// The git files and each tracked file: a clean tree's stamp holds until one
-/// of them changes.
+/// The git files and each tracked file: the stamp holds until one of them
+/// changes.
 fn watch_git(root: &Path) -> Result<(), String> {
     let dot_git = root.join(".git");
     let file = dot_git.is_file().then(|| read(&dot_git)).transpose()?;

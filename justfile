@@ -508,10 +508,10 @@ guest-binary:
 # Install the guest binary as `ctxloom-guest` in `lib`, beside the daemon's
 # binary (ctxloom-compose's `container_guest::GUEST_FILE`, where the daemon
 # looks), when it is built from the same tree as `built`, the daemon's own
-# binary: the same VERSION and commit. (A dirty tree stamps each build with its
-# own time, so the stamps are compared without it.) A child's `ctxloom version`
-# is then the daemon's. `lib` is the install's, so a test installs to a scratch
-# one.
+# binary: the same VERSION and commit. (A dirty tree's stamp carries the time
+# its tracked files last changed, so the stamps are compared without it.) A
+# child's `ctxloom version` is then the daemon's. `lib` is the install's, so a
+# test installs to a scratch one.
 [group('install')]
 [doc("Build and install the static guest ctxloom beside the daemon's: install-guest <daemon binary> <lib dir>")]
 [no-exit-message]

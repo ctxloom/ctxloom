@@ -330,7 +330,7 @@ async fn moved(feeding: &Option<Feeding>, since: Option<u64>) {
     }
 }
 
-/// Tell the runner of `run` what its run owes after `told` (none: nothing
+/// Tell the runner of `run` what its run owes after `told` (0: nothing
 /// handled), oldest first, and move `told` to the last told: a turn as `TurnReady` naming it by its
 /// sequence, a stop as `Close`, the run's end as `Dismiss`. A run the feed
 /// does not know as terminal is told nothing. A runner whose control stream
@@ -340,18 +340,12 @@ async fn tell_owed(
     feeding: &Feeding,
     registry: &Registry,
     run: &str,
-    told: &mut Option<u64>,
+    told: &mut u64,
 ) -> Result<(), ()> {
-    let Some(owed) = feeding.owed.owed(run, told.unwrap_or(0)).await else {
+    let Some(owed) = feeding.owed.owed(run, *told).await else {
         return Ok(());
     };
-    // An `after` of 0 asks for everything, so what sits at sequence 0 (a turn
-    // queued before the run's enqueue) is told once, by what was told.
-    let handled = *told;
-    for due in owed
-        .into_iter()
-        .filter(|due| handled.is_none_or(|handled| due.sequence() > handled))
-    {
+    for due in owed {
         let sequence = due.sequence();
         let cause = Cause {
             stream: format!("runs/{run}"),
@@ -372,7 +366,7 @@ async fn tell_owed(
             // is fed with the interrupt delivery, and the engine cuts by it.
             // An order of its own would cut twice.
             daemon_api::Due::Interrupt { .. } => {
-                *told = Some(sequence);
+                *told = sequence;
                 continue;
             }
             daemon_api::Due::Stop { .. } => attach_response::Kind::Close(Close {
@@ -387,7 +381,7 @@ async fn tell_owed(
             }),
         };
         match registry.send(run, kind) {
-            Ok(_) => *told = Some(sequence),
+            Ok(_) => *told = sequence,
             Err(Unsent::Backlogged(_)) => return Ok(()),
             Err(Unsent::NotAttached(_)) => return Err(()),
         }
@@ -462,7 +456,7 @@ impl RunnerService for RunnerServer {
         let events = Arc::clone(&self.events);
         let feeding = self.feeding.clone();
         let registry = Arc::clone(&self.registry);
-        let mut told = (hello.resume_after > 0).then_some(hello.resume_after);
+        let mut told = hello.resume_after;
         tokio::spawn(async move {
             loop {
                 // Read before the list: a change between them is not lost.

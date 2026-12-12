@@ -260,7 +260,7 @@ pub fn dues(feed: &run_feed::Feed, run: &str, after: u64) -> Option<Vec<Due>> {
     Some(
         all.into_iter()
             .filter(|owed| {
-                (after == 0 || owed.sequence > after)
+                owed.sequence > after
                     && (terminal
                         || (head.is_none_or(|head| owed.sequence <= head)
                             && !matches!(

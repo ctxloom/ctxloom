@@ -165,19 +165,6 @@ fn test_a_driven_runs_dues_are_gated_in_order_and_leave_the_stop() {
     assert_eq!(dues(&driven, &run_text(), told), Some(Vec::new()));
 }
 
-/// A turn queued before the run's enqueue is at sequence 0, and a client that
-/// handled none is owed it: `after` 0 is "none handled", not "handled 0".
-#[test]
-fn test_a_turn_at_sequence_zero_is_owed_to_a_client_that_handled_none() {
-    for face in [Face::Driven, Face::Terminal] {
-        let feed = folded(vec![queued(&["a"]), enqueued(face)]);
-        let owed = dues(&feed, &run_text(), 0).unwrap();
-        assert_eq!(owed.len(), 1, "{face:?}: {owed:?}");
-        assert_eq!(owed[0].sequence(), 0);
-        assert_eq!(dues(&feed, &run_text(), 0).map(|d| d.len()), Some(1));
-    }
-}
-
 /// The projection itself is a `RunOwed`: what its inline fold recorded is what the service reads, and a fold wakes a waiter on `changed`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn test_the_run_feed_projection_serves_dues_and_wakes_on_a_fold() {

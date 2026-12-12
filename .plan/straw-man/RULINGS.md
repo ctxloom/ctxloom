@@ -90,3 +90,24 @@ Straw man being built with the owner, 2026-12-11 (decisions so far):
 - **D-container-grant: a home write outside a container runner's launch footprint is refused `needs-relaunch`.**
 - **D-transport: station endpoints use loopback TCP on every platform.** This needs a per-user token. The Captain chose it over unix sockets now and named pipes later.
 - **Open: how the station's scope works for containerised and future remote sessions or runs.** Explained to the Captain; awaiting a ruling.
+- **D-site: a small `site` aggregate for each filesystem domain** (a host's ctxloom home, a container, or a future remote machine).
+  - It owns three things:
+    - its identity;
+    - the one live station attachment, epoch-fenced and lapsing like the run lease. Renewals are not recorded, so the stream stays bounded;
+    - the station's credential.
+  - Checkouts and runs carry `site` as a reference by id.
+  - Owed file work stays on the stream of the thing it concerns. Each item carries its site and is claimed by a keyed fact on that stream; the janitor's feed is a projection filtered by site.
+  - This replaces "the station is a STATION-face run of an internal session".
+  - The runs gate's credential mechanism is generalised to "holder".
+- **D-mount-owner: a bind-mounted checkout belongs to the site that holds its bytes (the host).** A checkout created inside a container belongs to the container's site.
+- **REOPENED: D-site and location-free sessions.** The Captain is conflicted: "this may not be its own aggregate (same with the filesystem)". He wants it measured and got right before it is settled. Leave D-site as provisional.
+- **Open: TLS on local-only endpoints.** The Captain leans towards removing TLS for everything local-only and using a token alone; pushback is welcome.
+- **D-tls-scope: endpoints bound only to loopback and never exported (the station, the hook sink) use a token with a challenge-response handshake and no TLS.** The daemon's endpoint keeps TLS, because container bridges and future remote sites reach it.
+- **D-locations (L2): locations live on the run, not the session.** Project dir, output dir and transcript path move to the run's start, and a `last_location` projection serves readers. A resume on another site becomes expressible. This costs about 28 readers repointed and 3 upcasters (aggregate-measure.md).
+- **D-station (leaning towards D, provisional): a small `station` aggregate keyed by a plain site id.** It holds only the attachment and its credential; kind and parent ride as evidence. The Captain's condition: a CLI may be called and live alongside a runner on the same site. That "shouldn't be a problem, but let's make sure we factor it in."
+- **D-pending-paths: the library-tree aggregate refuses a write to a path that a pending intent already covers.** A pending intent older than a bound is superseded, so a dead station can't block a path forever.
+- **D-cli-fallback (reversed by the Captain, 2026-12-12): the CLI may do library I/O in its own process without the station**, whether or not a station is attached. It does library reads and writes only, ordered by the aggregate like any other writer. Janitor and hook duties stay out of reach, by the crate rule and the gate.
+- **D-cli-observe (Captain, 2026-12-12): the CLI writes library files directly, then records what changed as observation facts**, like an external edit. It sends no intent command first, so the aggregate does not decide it.
+  - Accepted cost: a CLI write can race a runner's pending write on the same path. The runner's step then fails at compare-and-swap and replans.
+  - It works with the daemon down: the facts spool.
+  - D-pending-paths still serialises intent-based writers (runners, and the janitor where relevant).

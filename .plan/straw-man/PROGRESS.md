@@ -139,6 +139,11 @@ Noted, no action tonight: MintChild is a quiet no-op without an admission, so un
 | conformance-fixes (anemic) | ABA redelivery, record-before-tell, distill write logging, small cleanups |
 
 ## Log
+- WHAT I GOT WRONG (coordinator, 2026-12-12 ~08:35-08:45): my taskloom marker probe set a scratch HOME, but the session environment has TASKLOOM_HOME and CTXLOOM_DATA_DIR pointing at the real ~/.ctxloom. So the probe wrote to the real store:
+  - it added a junk task "probe real" (avid-lurch) to taskloom's real project; now archived, with a note;
+  - it created 8 junk project directories under ~/.ctxloom/projects: crazed-unenvied-flip, paternal-angelic-liver, scarce-untouched-scuba, viewable-authentic-pointing, canon, legacy-a, legacy-b, marital-exceeding-sanctity. These are left in place for the Captain to decide on.
+  The installed taskloom still reads taskloom's store. The probe now re-runs under `env -i` with a guard.
+- taskloom K4 backport 9aec7f7 (on d762d42, angzarr 82f01b8): all five isolated probe cases pass. The pin bump goes to squishy after cli::leases.
 - taskloom K4 marker change (cuddly-semantic-stoic): taskloom 57a3d53 reads and writes only `.ctxloom/project` and never reads the legacy markers. The Captain authorised pushing the branch `ctxloom/cuddly-semantic-stoic/developer`, and it is pushed. The Captain ran taskloom in its repo and reports it works. The ctxloom pin bump is with squishy-woozy-powwow, on branch straw-man--taskloom-k4.
 - Captain on home writes: a small predefined, carefully controlled set of home paths that a run may write without an ask (D-home-footprint amended); the design agent proposes the entries for a ruling each.
 - Captain ruled 2026-12-12 on #1 (sandbox marker read-only), #5 (runner-I/O redesign first), at-most-once (loss accepted) and gate load (re-run quiet, then push). Open: #3 legacy markers (needs a taskloom option), #9 the polling-wait pass (not chosen; the timing debt stays).

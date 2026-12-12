@@ -1,0 +1,330 @@
+//! The message-to-turn policy end to end: a session aggregate and a run
+//! aggregate over one in-memory store, driven through `Kernel::handle`, which
+//! runs the policy steps a committed event sets off.
+
+use angzarr_embedded::angzarr_ports::memory::MemoryStore;
+use angzarr_embedded::markup::DomainMessage;
+use angzarr_embedded::testing::{block_on_ready as ready, Samples};
+use angzarr_embedded::v1::{
+    command_page, event_page, CommandBook, CommandPage, Cover, Fact, FactOrigin, Uuid,
+};
+use angzarr_embedded::{
+    Any, CommandBookExt as _, Handled, Kernel, OnRetryable, Payload, Registry, Sampled, StreamRef,
+};
+use runs::{
+    run_root, CredentialEvidence, EnqueueRun, Face as RunFace, RecordRunExited, RunAggregate,
+    RunCommand, RunEvent, RunMode, RUN_DOMAIN,
+};
+use sessions::{
+    Delivery, MintSession, Origin, RecordIncarnationEnded, RecordWatchOpened, SendMessage,
+    SessionAggregate, SessionCommand, SessionRef, SESSION_DOMAIN,
+};
+
+const SESSION_BYTES: [u8; 16] = [7; 16];
+const OWNER: &str = "owner-session";
+
+fn session_root() -> Uuid {
+    Uuid::from_bytes(SESSION_BYTES)
+}
+
+/// The session's id as the run stream names it.
+fn session_text() -> String {
+    session_root().to_string()
+}
+
+fn session_cover() -> Cover {
+    Cover {
+        domain: SESSION_DOMAIN.to_string(),
+        root: Some(session_root()),
+        edition: None,
+    }
+}
+
+fn run_cover(incarnation: u32) -> Cover {
+    Cover {
+        domain: RUN_DOMAIN.to_string(),
+        root: Some(run_root(&session_text(), incarnation)),
+        edition: None,
+    }
+}
+
+/// The two aggregates and the policy under test, over one store.
+struct World {
+    registry: Registry,
+    store: MemoryStore,
+    samples: Samples,
+}
+
+impl World {
+    fn new() -> World {
+        let mut registry = Registry::new();
+        registry
+            .aggregate::<SessionAggregate>(SessionAggregate::default)
+            .unwrap()
+            .aggregate::<RunAggregate>(RunAggregate::default)
+            .unwrap();
+        super::register(&mut registry);
+        World {
+            registry,
+            store: MemoryStore::new(),
+            samples: Samples::starting_at(100),
+        }
+    }
+
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "a test kernel or store of its own"
+    )]
+    fn kernel(&self) -> Kernel<'_> {
+        Kernel::new(&self.registry).on_retryable(OnRetryable {
+            max_retries: 0,
+            ..OnRetryable::default()
+        })
+    }
+
+    fn handle_session(&self, book: CommandBook, sampled: &Sampled) -> Handled {
+        ready(
+            self.kernel()
+                .handle::<SessionAggregate, _>(&self.store, book, sampled),
+        )
+        .unwrap_or_else(|failure| panic!("{failure:?}"))
+    }
+
+    fn handle_run(&mut self, book: CommandBook) {
+        let sampled = self.samples.next_sample();
+        ready(
+            self.kernel()
+                .handle::<RunAggregate, _>(&self.store, book, &sampled),
+        )
+        .unwrap_or_else(|failure| panic!("{failure:?}"));
+    }
+
+    /// A session of `owner` (a driven child) or none (a primary), watched when
+    /// a primary so that it takes a wake.
+    fn mint(&mut self, owner: Option<&str>) {
+        let command = MintSession {
+            harp: "amber-swift-owl".to_string(),
+            project_id: "calm-otter".to_string(),
+            project_dir: "/work/proj".to_string(),
+            output_dir: "/home/Documents/ctxloom/proj/amber-swift-owl".to_string(),
+            engine: "claude-code".to_string(),
+            origin: Origin::Session,
+            started_at: None,
+            depth: u32::from(owner.is_some()),
+            owner: owner.map(session_ref),
+            workspace: String::new(),
+            title: None,
+            runtime: String::new(),
+        };
+        let sampled = self.samples.next_sample();
+        self.handle_session(
+            CommandBook::command_of(session_cover(), &SessionCommand::from(command)),
+            &sampled,
+        );
+        if owner.is_none() {
+            let watch = RecordWatchOpened {
+                watcher: "mcp:1".to_string(),
+            };
+            let sampled = self.samples.next_sample();
+            self.handle_session(
+                fact_book(session_cover(), watch, "watch:s:mcp:1:open"),
+                &sampled,
+            );
+        }
+    }
+
+    /// Send message `id` under a fresh command id.
+    fn send(&mut self, id: &str) {
+        let sampled = self.samples.next_sample();
+        self.send_as(id, &sampled);
+    }
+
+    /// Send message `id` under `sampled`'s command id: the same sampled again
+    /// is a resend of the same command.
+    fn send_as(&mut self, id: &str, sampled: &Sampled) -> Handled {
+        let command = SendMessage {
+            message_id: id.to_string(),
+            delivery: Delivery::Wake,
+            text: format!("text of {id}"),
+            requester: None,
+            in_reply_to: None,
+            record_unwakeable: false,
+        };
+        self.handle_session(
+            CommandBook::command_of(session_cover(), &SessionCommand::from(command)),
+            sampled,
+        )
+    }
+
+    /// The events on the run stream of `incarnation`, in order.
+    fn run_events(&self, incarnation: u32) -> Vec<RunEvent> {
+        let cover = run_cover(incarnation);
+        let stream = StreamRef::try_from(&cover).unwrap();
+        ready(angzarr_embedded::EventStore::read(
+            &self.store,
+            stream,
+            0,
+            None,
+        ))
+        .unwrap()
+        .pages
+        .iter()
+        .map(|page| match &page.body {
+            Some(event_page::Body::Event(event)) => RunEvent::from_any(event).unwrap(),
+            other => panic!("not a domain event: {other:?}"),
+        })
+        .collect()
+    }
+
+    /// The turns queued on the run of `incarnation`.
+    fn turns(&self, incarnation: u32) -> Vec<runs::TurnQueued> {
+        self.run_events(incarnation)
+            .into_iter()
+            .filter_map(|event| match event {
+                RunEvent::TurnQueued(queued) => Some(queued),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The first incarnation's run, enqueued as a terminal's.
+    fn enqueue_run(&mut self) {
+        self.handle_run(CommandBook::command_of(
+            run_cover(1),
+            &RunCommand::from(enqueue()),
+        ));
+    }
+
+    /// The session records that its open incarnation ended.
+    fn end_incarnation(&mut self) {
+        let ended = RecordIncarnationEnded {
+            incarnation: 1,
+            cause: "runner-exit".to_string(),
+        };
+        let sampled = self.samples.next_sample();
+        self.handle_session(fact_book(session_cover(), ended, "inc:1:end"), &sampled);
+    }
+
+    /// The first run exits.
+    fn end_run(&mut self) {
+        let exited = RecordRunExited {
+            code: 0,
+            signal: 0,
+            diagnosis: Default::default(),
+        };
+        self.handle_run(fact_book(run_cover(1), exited, "exit:r"));
+    }
+}
+
+fn session_ref(session: &str) -> SessionRef {
+    SessionRef {
+        project_id: "calm-otter".to_string(),
+        session: session.to_string(),
+    }
+}
+
+fn fact_book(cover: Cover, fact: impl DomainMessage, external_id: &str) -> CommandBook {
+    CommandBook {
+        cover: Some(cover),
+        page: Some(CommandPage {
+            body: Some(command_page::Body::Fact(Fact {
+                payload: Some(Any::from_msg(&fact.to_wire()).unwrap()),
+                origin: Some(FactOrigin {
+                    external_id: external_id.to_string(),
+                    description: String::new(),
+                }),
+            })),
+            ..CommandPage::default()
+        }),
+    }
+}
+
+/// A terminal run's enqueue, its checks passing.
+fn enqueue() -> EnqueueRun {
+    EnqueueRun {
+        session: session_text(),
+        incarnation: 1,
+        mode: RunMode::Interactive,
+        prompt_given: true,
+        engine: "claude-code".to_string(),
+        drivable_engines: vec!["claude-code".to_string()],
+        credential: CredentialEvidence {
+            file_only: false,
+            builtin_variables: Vec::new(),
+            accepted_variables: Vec::new(),
+            accepted_set: false,
+        },
+        fatal_findings: 0,
+        fatal: Vec::new(),
+        untrusted_settings: Vec::new(),
+        grant: None,
+        spec: None,
+        session_runtime: String::new(),
+        face: Some(RunFace::Terminal),
+    }
+}
+
+/// A message to a terminal session whose run is open queues exactly one turn
+/// on that run, addressed to the session and carrying the message.
+#[test]
+fn test_message_to_open_terminal_session_queues_one_turn_on_its_run() {
+    let mut world = World::new();
+    world.mint(None);
+    world.enqueue_run();
+    world.send("m1");
+    let turns = world.turns(1);
+    assert_eq!(turns.len(), 1, "{turns:?}");
+    assert_eq!(turns[0].message_ids, ["m1"]);
+    assert_eq!(turns[0].session, session_text());
+    assert_eq!(turns[0].delivery, runs::TurnDelivery::Wake);
+}
+
+/// A resend of the same command is a DUPLICATE on the session, and the turn
+/// its first send queued is not queued again.
+#[test]
+fn test_resend_of_the_same_message_queues_nothing_more() {
+    let mut world = World::new();
+    world.mint(None);
+    world.enqueue_run();
+    let sampled = world.samples.next_sample();
+    let first = world.send_as("m1", &sampled);
+    assert!(matches!(first, Handled::Applied(_)));
+    let again = world.send_as("m1", &sampled);
+    assert!(matches!(again, Handled::Duplicate(..)), "a resend");
+    assert_eq!(world.turns(1).len(), 1);
+}
+
+/// A message to a driven child is not routed in this phase: it stays on the
+/// daemon loop's delivery, so the run stream gets no turn.
+#[test]
+fn test_driven_message_queues_nothing() {
+    let mut world = World::new();
+    world.mint(Some(OWNER));
+    world.enqueue_run();
+    world.send("m1");
+    assert!(world.turns(1).is_empty());
+}
+
+/// A message to a session with no open run owes the next run and queues
+/// nothing: it records run 0.
+#[test]
+fn test_message_to_session_with_no_open_run_queues_nothing() {
+    let mut world = World::new();
+    world.mint(None);
+    world.enqueue_run();
+    world.end_incarnation();
+    world.send("m1");
+    assert!(world.turns(1).is_empty());
+}
+
+/// A run that has ended refuses the turn; the refusal answers nothing, so the
+/// send still succeeds and no turn lands on the run.
+#[test]
+fn test_message_to_ended_run_is_refused_and_answers_nothing() {
+    let mut world = World::new();
+    world.mint(None);
+    world.enqueue_run();
+    world.end_run();
+    world.send("m1");
+    assert!(world.turns(1).is_empty());
+}

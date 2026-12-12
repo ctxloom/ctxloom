@@ -9,6 +9,8 @@ publish.workspace = true
 
 [dependencies]
 angzarr-embedded.workspace = true
+runs.workspace = true
+sessions.workspace = true
 
 [lints]
 workspace = true

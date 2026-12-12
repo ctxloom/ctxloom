@@ -2287,10 +2287,7 @@ impl<E: Edge + 'static> Daemon<E> {
         // any call (no read waits for a round to keep them apart).
         let (launched, project) = {
             let board = self.board.projector().board();
-            let launched = match owner {
-                Some(owner) => board.launch_from(owner, session),
-                None => board.launch_of(session),
-            };
+            let launched = board.launch_of(session);
             // Whose seal key opened the environment: the project the child
             // is minted in, or, before its mint, the one its owner admitted
             // it into.

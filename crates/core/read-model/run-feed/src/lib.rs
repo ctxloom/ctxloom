@@ -41,6 +41,10 @@ pub struct Owed {
 pub enum Owing {
     /// A queued turn, not yet fed.
     Turn(OwedTurn),
+    /// Messages joined to the turn in flight, not yet fed: a steer.
+    Join(OwedJoin),
+    /// The turn in flight is asked to be cut, and has not ended yet.
+    Interrupt(OwedInterrupt),
     /// A stop the run was asked for.
     Stop(OwedStop),
     /// The run's end.
@@ -56,6 +60,23 @@ pub struct OwedTurn {
     pub delivery: TurnDelivery,
     /// The session the turn is addressed to.
     pub session: String,
+}
+
+/// A steer as its `MessagesJoined` recorded it: the messages, and the turn
+/// they ride (the sequence of its `TurnQueued`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct OwedJoin {
+    pub turn: u64,
+    pub message_ids: Vec<String>,
+    /// The session the turn is addressed to.
+    pub session: String,
+}
+
+/// An interrupt as its `InterruptRequested` recorded it: the turn to cut
+/// (the sequence of its `TurnQueued`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct OwedInterrupt {
+    pub turn: u64,
 }
 
 /// A stop as its `StopRequested` recorded it.
@@ -81,6 +102,12 @@ struct Run {
     /// Turns and stops owed, by the sequence that owes them.
     owed: BTreeMap<u64, Owing>,
     ended: Option<Owed>,
+    /// The turns queued and not ended, oldest first, by the sequence of their
+    /// `TurnQueued`: the first is the turn in flight.
+    open: Vec<u64>,
+    /// The session each queued turn is addressed to, by that sequence, so a
+    /// steer joined to it names it.
+    sessions: BTreeMap<u64, String>,
 }
 
 /// The feeds of every run, by run stream root.
@@ -146,6 +173,13 @@ impl Feed {
             .collect()
     }
 
+    /// The turn in flight of `run`: the oldest queued turn not yet ended (the
+    /// sequence of its `TurnQueued`); none when none is open or the run is
+    /// not seen.
+    pub fn in_flight(&self, run: &Uuid) -> Option<u64> {
+        self.runs.get(&run.value[..])?.open.first().copied()
+    }
+
     /// How the run is faced: its enqueue's, driven where it recorded none;
     /// `None` until its enqueue is seen.
     pub fn face(&self, run: &Uuid) -> Option<Face> {
@@ -154,12 +188,22 @@ impl Feed {
 }
 
 impl Run {
+    /// The turn `turn` ended (completed, failed or cut): it is no longer open,
+    /// and an interrupt asked of it is moot.
+    fn turn_ended(&mut self, turn: u64) {
+        self.open.retain(|open| *open != turn);
+        self.owed
+            .retain(|_, item| !matches!(item, Owing::Interrupt(cut) if cut.turn == turn));
+    }
+
     fn fold(&mut self, sequence: u64, event: RunEvent) {
         match event {
             RunEvent::RunEnqueued(enqueued) => {
                 self.face = Some(enqueued.face.unwrap_or(Face::Driven));
             }
             RunEvent::TurnQueued(queued) => {
+                self.open.push(sequence);
+                self.sessions.insert(sequence, queued.session.clone());
                 self.owed.insert(
                     sequence,
                     Owing::Turn(OwedTurn {
@@ -171,11 +215,37 @@ impl Run {
                     }),
                 );
             }
+            RunEvent::MessagesJoined(joined) => {
+                let session = self.sessions.get(&joined.turn).cloned().unwrap_or_default();
+                self.owed.insert(
+                    sequence,
+                    Owing::Join(OwedJoin {
+                        turn: joined.turn,
+                        message_ids: joined.message_ids,
+                        session,
+                    }),
+                );
+            }
+            RunEvent::InterruptRequested(interrupt) => {
+                self.owed.insert(
+                    sequence,
+                    Owing::Interrupt(OwedInterrupt {
+                        turn: interrupt.turn,
+                    }),
+                );
+            }
             RunEvent::TurnFed(fed) => {
-                if matches!(self.owed.get(&fed.turn), Some(Owing::Turn(_))) {
+                if matches!(
+                    self.owed.get(&fed.turn),
+                    Some(Owing::Turn(_) | Owing::Join(_))
+                ) {
                     self.owed.remove(&fed.turn);
                 }
             }
+            // A turn's end frees the gate and ends the cut asked of it.
+            RunEvent::TurnCompletedRecorded(done) => self.turn_ended(done.turn),
+            RunEvent::TurnFailedRecorded(failed) => self.turn_ended(failed.turn),
+            RunEvent::TurnInterrupted(cut) => self.turn_ended(cut.turn),
             RunEvent::StopRequested(stop) => {
                 self.owed.insert(
                     sequence,

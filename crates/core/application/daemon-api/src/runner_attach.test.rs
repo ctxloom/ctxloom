@@ -184,3 +184,38 @@ async fn test_the_run_feed_projection_serves_dues_and_wakes_on_a_fold() {
         Some(vec![turn(1, &["a"])])
     );
 }
+
+/// A steer joined to a turn and an interrupt asked of it are owed as their own items, each at the
+/// sequence of the event that owes it, the steer naming its turn, its session and its messages.
+#[test]
+fn test_dues_carry_a_joined_steer_and_an_asked_interrupt() {
+    let feed = folded(vec![
+        enqueued(Face::Terminal),
+        queued(&["m1"]),
+        RunEvent::MessagesJoined(runs::MessagesJoined {
+            turn: 1,
+            message_ids: vec!["m2".to_string()],
+        }),
+        RunEvent::InterruptRequested(runs::InterruptRequested {
+            turn: 1,
+            message_ids: Vec::new(),
+            requester: None,
+        }),
+    ]);
+    let owed = dues(&feed, &run_text(), 0).unwrap();
+    assert_eq!(
+        owed[1..],
+        [
+            Due::Join {
+                sequence: 2,
+                turn: 1,
+                session: SESSION.to_string(),
+                message_ids: vec!["m2".to_string()],
+            },
+            Due::Interrupt {
+                sequence: 3,
+                turn: 1
+            },
+        ]
+    );
+}

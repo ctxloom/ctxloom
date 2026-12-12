@@ -23,7 +23,7 @@ use daemon_proto::runner::service::runner_service_server::RunnerService;
 use daemon_proto::runner::{
     attach_request, attach_response, turn_request, Applied, AttachRequest, AttachResponse, Cause,
     Close, Dismiss, DismissReason, LaunchContext, RecordRequest, RecordResponse, SendRequest,
-    SendResponse, TurnReady, TurnRef, TurnRequest, TurnResponse, Welcome,
+    SendResponse, Stop, StopMode, TurnReady, TurnRef, TurnRequest, TurnResponse, Welcome,
 };
 use runs_application::{RunGate, Runner};
 use tokio::sync::mpsc;
@@ -362,11 +362,19 @@ async fn tell_owed(
             sequence,
         };
         let kind = match due {
-            daemon_api::Due::Turn { .. } => attach_response::Kind::TurnReady(TurnReady {
-                turn: Some(TurnRef {
-                    run: run.to_string(),
-                    turn: sequence.to_string(),
-                }),
+            // A steer is fed as a turn of its own, named by the sequence that
+            // owes it.
+            daemon_api::Due::Turn { .. } | daemon_api::Due::Join { .. } => {
+                attach_response::Kind::TurnReady(TurnReady {
+                    turn: Some(TurnRef {
+                        run: run.to_string(),
+                        turn: sequence.to_string(),
+                    }),
+                })
+            }
+            daemon_api::Due::Interrupt { .. } => attach_response::Kind::Stop(Stop {
+                cause: Some(cause),
+                mode: StopMode::Interrupt.into(),
             }),
             daemon_api::Due::Stop { .. } => attach_response::Kind::Close(Close {
                 cause: Some(cause),

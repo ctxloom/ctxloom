@@ -4,11 +4,11 @@ use angzarr_embedded::testing::block_on_ready as ready;
 use angzarr_embedded::v1::{event_page, Cover, EventBook, EventPage, Uuid};
 use angzarr_embedded::{Any, Payload, ProjectorHandler};
 use runs::{
-    run_root, EndCause, Face, RunEnded, RunEnqueued, RunEvent, RunMode, StopRequested,
-    TurnDelivery, TurnFed, TurnQueued, RUN_DOMAIN,
+    run_root, EndCause, Face, InterruptRequested, MessagesJoined, RunEnded, RunEnqueued, RunEvent,
+    RunMode, StopRequested, TurnCompletedRecorded, TurnDelivery, TurnFed, TurnQueued, RUN_DOMAIN,
 };
 
-use crate::{Feed, Owed, OwedEnd, OwedStop, OwedTurn, Owing, RunFeed};
+use crate::{Feed, Owed, OwedEnd, OwedInterrupt, OwedJoin, OwedStop, OwedTurn, Owing, RunFeed};
 
 const SESSION: &str = "11111111-1111-1111-1111-111111111111";
 
@@ -324,4 +324,85 @@ fn a_fold_moves_the_position_and_is_read_off_the_worker() {
     assert_eq!(ready(model.changed(before)), model.position());
     let seen = ready(model.read_off_worker(|feed| sequences(&feed.owed(&root(), 0))));
     assert_eq!(seen, vec![1]);
+}
+
+fn joined(turn: u64, ids: &[&str]) -> RunEvent {
+    RunEvent::MessagesJoined(MessagesJoined {
+        turn,
+        message_ids: ids.iter().map(|id| id.to_string()).collect(),
+    })
+}
+
+fn interrupt_asked(turn: u64) -> RunEvent {
+    RunEvent::InterruptRequested(InterruptRequested {
+        turn,
+        message_ids: Vec::new(),
+        requester: None,
+    })
+}
+
+fn turn_completed(turn: u64) -> RunEvent {
+    RunEvent::TurnCompletedRecorded(TurnCompletedRecorded {
+        turn,
+        ..Default::default()
+    })
+}
+
+/// A steer joined to the turn in flight is owed at its own sequence, naming the turn it rides
+/// and its session; its fed record removes it, and not the turn.
+#[test]
+fn a_steer_joined_to_a_turn_is_owed_until_it_is_fed() {
+    let feed = fold(vec![enqueued(None), queued(&["m1"]), joined(1, &["m2"])]);
+    let owed = feed.owed(&root(), 0);
+    assert_eq!(sequences(&owed), [1, 2]);
+    assert_eq!(
+        owed[1].item,
+        Owing::Join(OwedJoin {
+            turn: 1,
+            message_ids: vec!["m2".to_string()],
+            session: SESSION.to_string(),
+        })
+    );
+    let after = fold(vec![
+        enqueued(None),
+        queued(&["m1"]),
+        joined(1, &["m2"]),
+        fed(2, &["m2"]),
+    ]);
+    assert_eq!(
+        sequences(&after.owed(&root(), 0)),
+        [1],
+        "the turn is still owed"
+    );
+}
+
+/// An interrupt asked of a turn is owed until that turn ends.
+#[test]
+fn an_interrupt_is_owed_until_the_turn_it_cuts_ends() {
+    let events = vec![enqueued(None), queued(&["m1"]), interrupt_asked(1)];
+    let owed = fold(events.clone()).owed(&root(), 0);
+    assert_eq!(owed[1].item, Owing::Interrupt(OwedInterrupt { turn: 1 }));
+    let mut ended = events;
+    ended.push(turn_completed(1));
+    assert_eq!(
+        sequences(&fold(ended).owed(&root(), 0)),
+        [1],
+        "only the turn's own feed is left owed"
+    );
+}
+
+/// The turn in flight is the oldest queued turn not ended; none when none is open or the run is
+/// unknown.
+#[test]
+fn the_turn_in_flight_is_the_oldest_open_one() {
+    let feed = fold(vec![
+        enqueued(None),
+        queued(&["m1"]),
+        queued(&["m2"]),
+        turn_completed(1),
+    ]);
+    assert_eq!(feed.in_flight(&root()), Some(2));
+    let none = fold(vec![enqueued(None), queued(&["m1"]), turn_completed(1)]);
+    assert_eq!(none.in_flight(&root()), None);
+    assert_eq!(Feed::new().in_flight(&root()), None);
 }

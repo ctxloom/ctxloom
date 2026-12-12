@@ -305,6 +305,18 @@ async fn owed_turn(
             message_ids,
             delivery,
         } if at == sequence => Some((session, message_ids, delivery, sequence)),
+        // A steer joined to a turn in flight is fed as a steer.
+        Due::Join {
+            sequence: at,
+            session,
+            message_ids,
+            ..
+        } if at == sequence => Some((
+            session,
+            message_ids,
+            daemon_proto::ctxloom::r#type::v1::Delivery::Steer as i32,
+            sequence,
+        )),
         _ => None,
     })
 }

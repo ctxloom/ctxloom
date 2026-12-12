@@ -139,6 +139,18 @@ pub enum Due {
         message_ids: Vec<String>,
         delivery: i32,
     },
+    /// Messages joined to the turn in flight (a steer), not yet fed: the
+    /// turn they ride (the sequence of its `TurnQueued`), their session and
+    /// ids. Fed like a turn of their own, as a steer.
+    Join {
+        sequence: u64,
+        turn: u64,
+        session: String,
+        message_ids: Vec<String>,
+    },
+    /// The turn in flight is asked to be cut: the turn (the sequence of its
+    /// `TurnQueued`).
+    Interrupt { sequence: u64, turn: u64 },
     /// A stop the run was asked for.
     Stop { sequence: u64 },
     /// The run's end.
@@ -149,9 +161,11 @@ impl Due {
     /// The sequence of the run event that owes this.
     pub fn sequence(&self) -> u64 {
         match self {
-            Due::Turn { sequence, .. } | Due::Stop { sequence } | Due::End { sequence } => {
-                *sequence
-            }
+            Due::Turn { sequence, .. }
+            | Due::Join { sequence, .. }
+            | Due::Interrupt { sequence, .. }
+            | Due::Stop { sequence }
+            | Due::End { sequence } => *sequence,
         }
     }
 }
@@ -220,6 +234,16 @@ pub fn dues(feed: &run_feed::Feed, run: &str, after: u64) -> Option<Vec<Due>> {
                     session: turn.session,
                     message_ids: turn.message_ids,
                     delivery: turn.delivery as i32,
+                },
+                run_feed::Owing::Join(join) => Due::Join {
+                    sequence: owed.sequence,
+                    turn: join.turn,
+                    session: join.session,
+                    message_ids: join.message_ids,
+                },
+                run_feed::Owing::Interrupt(cut) => Due::Interrupt {
+                    sequence: owed.sequence,
+                    turn: cut.turn,
                 },
                 run_feed::Owing::Stop(_) => Due::Stop {
                     sequence: owed.sequence,

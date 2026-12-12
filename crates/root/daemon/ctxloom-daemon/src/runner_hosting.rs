@@ -12,10 +12,11 @@ use std::sync::Arc;
 use credentials::OsTokenSource;
 use daemon_api::{MessageTexts, Pending as Pinned};
 use daemon_api_grpc::{ControlEvents, CoordinatedWrites, Registry, RunnerServer};
+use daemon_application::StoreHolderRecords;
 use daemon_proto::runner::service::runner_service_server::RunnerServiceServer;
 use file_system::Fs;
 use hook_listener::Beside;
-use runs_application::{ChildEvidence, ChildPlans, RunFacts, RunGate, StoreRunRecords};
+use runs_application::{ChildEvidence, ChildPlans, HolderGate, RunFacts, RunGate};
 
 use crate::serve::CoreEdge;
 
@@ -136,13 +137,16 @@ impl Runners {
     /// The runners of the daemon whose core's edge is `edge`: their records
     /// read from its store, so a runner is judged by what its run recorded.
     pub(crate) fn over(edge: &Arc<CoreEdge>) -> Runners {
-        let gate = RunGate::new(
-            Arc::new(StoreRunRecords::new(Arc::clone(edge))),
+        // The holder gate over the store's records; the run-facing
+        // listeners take its run view, which judges a run by the very code
+        // the holder gate runs for it.
+        let holders = HolderGate::new(
+            Arc::new(StoreHolderRecords::new(Arc::clone(edge))),
             Arc::new(NoChildPlans),
             Arc::new(OsTokenSource),
         );
         Runners {
-            gate: Arc::new(gate),
+            gate: Arc::new(holders.run_gate()),
             registry: Arc::new(Registry::default()),
             edge: Arc::clone(edge),
             feed: None,

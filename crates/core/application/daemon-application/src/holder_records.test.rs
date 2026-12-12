@@ -174,3 +174,30 @@ async fn a_site_key_is_not_issued_through_the_records() {
         Issued::Already
     );
 }
+
+/// A lapsed attachment fences its station: the key it held admits nothing and the station admitted before is no longer valid, and the bootstrap it spent does not come back.
+#[tokio::test]
+async fn a_lapsed_station_is_fenced_and_its_spent_bootstrap_stays_spent() {
+    use run_ports::Edge as _;
+    let (edge, records) = world();
+    attached(&edge).await;
+    let gate = gate(&records);
+    let key = presented(&Token::from_bytes([0xee; 32]));
+    let admitted = gate
+        .identify(Arrival::Loopback, Some(&key))
+        .await
+        .expect("admitted");
+    edge.handle(crate::station_watch::station_lapsed_book(SITE, 1, None))
+        .await
+        .unwrap();
+    let record = records.record(&site()).await.expect("a record");
+    assert_eq!(record.attach, None, "the lapse revoked the key");
+    assert!(gate.identify(Arrival::Loopback, Some(&key)).await.is_err());
+    assert!(!gate.still_valid(admitted.identity()).await);
+    assert!(
+        gate.bootstrap(&presented(&Token::from_bytes([1; 32])))
+            .await
+            .is_err(),
+        "a spent bootstrap is not unspent by a lapse"
+    );
+}

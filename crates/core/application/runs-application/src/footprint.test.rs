@@ -318,3 +318,155 @@ fn test_an_empty_sequence_and_a_step_in_another_tree_are_refused() {
         Err(Denied::NoGrant { .. })
     ));
 }
+
+mod default_footprint {
+    use library_tree::HOME_TREE;
+    use runs::{GrantAccess, GrantOp};
+
+    use super::{judge, replace, trash, OWN};
+    use crate::footprint::{footprint_for, DistillTarget, FootprintEvidence, DISTILL_TARGET};
+
+    fn distill() -> DistillTarget {
+        DistillTarget {
+            tree: HOME_TREE.to_string(),
+            path: "content/bundles/v2/notes.md".to_string(),
+            base_oid: "b1".to_string(),
+        }
+    }
+
+    fn evidence() -> FootprintEvidence {
+        FootprintEvidence {
+            project: "calm-otter".to_string(),
+            project_marker: "m1".to_string(),
+            ..FootprintEvidence::default()
+        }
+    }
+
+    /// A run with no evidence of its own tree reads the home library and writes no tree at all.
+    #[test]
+    fn test_the_default_reads_home_and_writes_nothing() {
+        let fp = footprint_for(&evidence(), &[]);
+        assert_eq!(fp.trees.len(), 1);
+        assert_eq!(fp.trees[0].tree, HOME_TREE);
+        assert_eq!(fp.trees[0].access, GrantAccess::Read);
+        assert_eq!(fp.project, "calm-otter");
+        assert_eq!(fp.project_marker, "m1");
+        assert!(judge(Some(&fp), &replace(HOME_TREE, "content/a.md", "b")).is_err());
+    }
+
+    /// The enqueuer's own checkout tree is writable across the library's pathspec with every operation, and nothing else of the project is.
+    #[test]
+    fn test_the_own_checkout_tree_is_writable_in_the_pathspec_only() {
+        let fp = footprint_for(
+            &FootprintEvidence {
+                own_tree: Some(OWN.to_string()),
+                checkout: "/work/checkout".to_string(),
+                ..evidence()
+            },
+            &[],
+        );
+        assert_eq!(fp.checkout, "/work/checkout");
+        for path in [
+            "config.yaml",
+            "remotes.yaml",
+            "lock.yaml",
+            "content/bundles/v2/a.md",
+        ] {
+            assert_eq!(judge(Some(&fp), &replace(OWN, path, "b")), Ok(()), "{path}");
+        }
+        assert_eq!(judge(Some(&fp), &trash(OWN, "content/old.md")), Ok(()));
+        for path in ["state/x", "sessions/s", "cache/c", "other.yaml"] {
+            assert!(
+                judge(Some(&fp), &replace(OWN, path, "b")).is_err(),
+                "{path}"
+            );
+        }
+        let write = &fp.trees[0];
+        assert!(write.ops.contains(&GrantOp::MovePath));
+    }
+
+    /// A distill run's recorded target is the one home path writable without an ask: replace only, planned on the id recorded, one change.
+    #[test]
+    fn test_a_distill_runs_target_is_the_one_predefined_home_write() {
+        let fp = footprint_for(
+            &FootprintEvidence {
+                distill: Some(distill()),
+                ..evidence()
+            },
+            &[],
+        );
+        let home = Some(&fp);
+        let target = "content/bundles/v2/notes.md";
+        assert_eq!(judge(home, &replace(HOME_TREE, target, "b1")), Ok(()));
+        assert!(
+            judge(home, &replace(HOME_TREE, target, "")).is_err(),
+            "etag required"
+        );
+        assert!(judge(
+            home,
+            &replace(HOME_TREE, "content/bundles/v2/other.md", "b1")
+        )
+        .is_err());
+        assert!(
+            judge(home, &trash(HOME_TREE, target)).is_err(),
+            "replace only"
+        );
+        let granted = fp
+            .trees
+            .iter()
+            .find(|g| g.access == GrantAccess::Write)
+            .expect("the write entry");
+        assert_eq!(granted.origin, format!("predefined:{DISTILL_TARGET}"));
+        assert_eq!(granted.max_changes, 1);
+    }
+
+    /// A distilled form that does not exist yet has no id to plan on: the entry then asks none, and the aggregate's own staleness check judges the create.
+    #[test]
+    fn test_a_target_with_no_base_needs_no_etag() {
+        let fp = footprint_for(
+            &FootprintEvidence {
+                distill: Some(DistillTarget {
+                    base_oid: String::new(),
+                    ..distill()
+                }),
+                ..evidence()
+            },
+            &[],
+        );
+        let target = "content/bundles/v2/notes.md";
+        assert_eq!(judge(Some(&fp), &replace(HOME_TREE, target, "")), Ok(()));
+    }
+
+    /// The user narrows an entry by its name: disabled, it is not in the footprint, and the rest is unchanged.
+    #[test]
+    fn test_a_disabled_entry_is_not_in_the_footprint() {
+        let with = FootprintEvidence {
+            distill: Some(distill()),
+            ..evidence()
+        };
+        let fp = footprint_for(&with, &[DISTILL_TARGET.to_string()]);
+        assert!(fp.trees.iter().all(|g| g.access != GrantAccess::Write));
+        assert_eq!(fp.trees.len(), 1, "the home read stays");
+    }
+
+    /// A target whose path is not a plain relative path grants nothing.
+    #[test]
+    fn test_a_target_that_is_not_plain_grants_nothing() {
+        for bad in ["../x", "/etc/x", "content//a", ""] {
+            let fp = footprint_for(
+                &FootprintEvidence {
+                    distill: Some(DistillTarget {
+                        path: bad.to_string(),
+                        ..distill()
+                    }),
+                    ..evidence()
+                },
+                &[],
+            );
+            assert!(
+                fp.trees.iter().all(|g| g.access != GrantAccess::Write),
+                "{bad:?}"
+            );
+        }
+    }
+}

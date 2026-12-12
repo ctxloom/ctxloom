@@ -222,6 +222,124 @@ pub(crate) fn tree_of(command: &LibraryCommand) -> Option<&str> {
     }
 }
 
+/// The library's pathspec, relative to a tree's `.ctxloom`: what a run's own
+/// tree is writable across (`library_tree::in_library` is its predicate).
+const PATHSPEC: [&str; 4] = ["config.yaml", "remotes.yaml", "lock.yaml", "content/"];
+
+/// The name of the predefined home write for a distill run's own target.
+pub const DISTILL_TARGET: &str = "distill-target";
+
+/// One entry of the predefined home write set: how the default footprint is
+/// populated, never a second gate (design 5, D-home-set).
+pub struct HomeWrite {
+    pub name: &'static str,
+    pub ops: &'static [GrantOp],
+    /// A change count per run.
+    pub max_changes: u32,
+}
+
+/// The set, declared in code and nowhere a run can write (a library file, a
+/// profile, `config.yaml`): C1 only, a distill run's own target, replace
+/// only. Any later entry is a code change.
+pub const HOME_WRITE_SET: [HomeWrite; 1] = [HomeWrite {
+    name: DISTILL_TARGET,
+    ops: &[GrantOp::ReplaceFile],
+    max_changes: 1,
+}];
+
+/// The one file a distill run's recorded request names: the evidence the
+/// evidence-bound entry resolves from.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DistillTarget {
+    pub tree: String,
+    pub path: String,
+    /// The content id the distilled form had at the ask; empty: not there.
+    pub base_oid: String,
+}
+
+/// What an enqueuing station evidences for a run's footprint.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FootprintEvidence {
+    /// The tree of the run's own checkout, when it is known: writable.
+    pub own_tree: Option<String>,
+    /// The one path the runner may place its checkout at; empty names none.
+    pub checkout: String,
+    /// The project's harp and the content id of its `.ctxloom/project` marker.
+    pub project: String,
+    pub project_marker: String,
+    /// The recorded distill request, for a distill run.
+    pub distill: Option<DistillTarget>,
+}
+
+fn pathspec() -> Vec<String> {
+    PATHSPEC.iter().map(ToString::to_string).collect()
+}
+
+/// The entry of `entry` resolved from `evidence`: none when the evidence it
+/// is bound to is absent or names a path that is not plain.
+fn resolved(entry: &HomeWrite, evidence: &FootprintEvidence) -> Option<TreeGrant> {
+    match entry.name {
+        DISTILL_TARGET => {
+            let target = evidence.distill.as_ref()?;
+            let path = normalised(&target.path).filter(|path| !path.ends_with('/'))?;
+            Some(TreeGrant {
+                tree: target.tree.clone(),
+                paths: vec![path],
+                access: GrantAccess::Write,
+                ops: entry.ops.to_vec(),
+                etag_required: !target.base_oid.is_empty(),
+                max_changes: entry.max_changes,
+                origin: format!("predefined:{}", entry.name),
+            })
+        }
+        _ => None,
+    }
+}
+
+/// The footprint a run is enqueued with: write on its own tree where known,
+/// read on the home library, plus each predefined entry the user has not
+/// disabled (`disabled`, entry names) resolved from `evidence`.
+pub fn footprint_for(evidence: &FootprintEvidence, disabled: &[String]) -> Footprint {
+    let mut trees = Vec::new();
+    if let Some(own) = &evidence.own_tree {
+        trees.push(TreeGrant {
+            tree: own.clone(),
+            paths: pathspec(),
+            access: GrantAccess::Write,
+            ops: vec![
+                GrantOp::ReplaceFile,
+                GrantOp::CreateDirectory,
+                GrantOp::TrashPath,
+                GrantOp::MovePath,
+            ],
+            etag_required: false,
+            max_changes: 0,
+            origin: "default".to_string(),
+        });
+    }
+    trees.push(TreeGrant {
+        tree: library_tree::HOME_TREE.to_string(),
+        paths: pathspec(),
+        access: GrantAccess::Read,
+        ops: Vec::new(),
+        etag_required: false,
+        max_changes: 0,
+        origin: "default".to_string(),
+    });
+    trees.extend(
+        HOME_WRITE_SET
+            .iter()
+            .filter(|entry| !disabled.iter().any(|name| name == entry.name))
+            .filter_map(|entry| resolved(entry, evidence)),
+    );
+    Footprint {
+        trees,
+        checkout: evidence.checkout.clone(),
+        project: evidence.project.clone(),
+        project_marker: evidence.project_marker.clone(),
+    }
+}
+
 /// Whether `footprint` allows `command`: every place it touches is judged,
 /// and one refused refuses the command whole.
 pub fn judge(footprint: Option<&Footprint>, command: &LibraryCommand) -> Result<(), Denied> {

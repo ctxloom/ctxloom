@@ -53,7 +53,10 @@ pub use facts::{
     runner_fact_urls, turn_fed_book, Fact, Facts, ModelFact, Recorded, RunnerFact,
 };
 pub use feeds::{Cursor, Feeds, Follow};
-pub use footprint::{judge, normalised, Denied};
+pub use footprint::{
+    footprint_for, judge, normalised, Denied, DistillTarget, FootprintEvidence, HomeWrite,
+    DISTILL_TARGET, HOME_WRITE_SET,
+};
 pub use gate::owns;
 /// A domain message's type URL: the form a run's allowed facts are listed in.
 pub use gate::url as message_url;

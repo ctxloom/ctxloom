@@ -16,15 +16,15 @@
 //! `foreign`), never a token a client is given.
 
 use daemon_proto::v1;
-use library_api::writes::{command_book, step_book, Intended, Lands};
+use library_api::writes::{step_book, Intended, Lands};
 use library_checkout::End;
 use library_tree::{Evidence, ForeignFile, RecordStepDone, ReplaceFile, RunSequence, Step};
 use run_ports::Edge;
 
 use crate::library_writes::{landing_of, notice_of};
 use crate::server::Api;
+use daemon_api_contract::ApiError;
 use daemon_api_contract::LibraryWriteRequest;
-use daemon_api_contract::{ApiError, ApiRefusal};
 
 /// One file a foreign writer would leave, as it would be left.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -263,19 +263,13 @@ impl<E: Edge + 'static> Api<E> {
             None => {
                 let sequence = sequence_of(tree, verb, &files, evidence);
                 let steps = sequence.steps.clone();
-                observations
-                    .send(command_book(
-                        tree,
-                        &Intended::Sequence(sequence),
-                        id.into_bytes(),
-                    ))
-                    .await
-                    .map_err(|failure| match failure {
-                        angzarr_embedded::Failure::Rejected(rejected) => {
-                            ApiError::Refused(ApiRefusal::rejected(&rejected))
-                        }
-                        other => ApiError::failed(other),
-                    })?;
+                self.send_intent(
+                    observations,
+                    tree,
+                    &Intended::Sequence(sequence),
+                    id.into_bytes(),
+                )
+                .await?;
                 (0, steps)
             }
         };

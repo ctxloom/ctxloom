@@ -1084,3 +1084,37 @@ fn an_opener_after_the_run_ended_opens_the_next_incarnation() {
         assert_eq!(owed(&events), [3], "{opener:?}");
     }
 }
+
+/// A removal in progress on the session's stream shuts every opener out: a resume and a re-host
+/// are refused (a resume as the session destroyed, a re-host as no session), and a wake is recorded as a message that owes nothing,
+/// so no run opens in the directory and worktrees the removal's steps are taking.
+#[test]
+fn no_opener_opens_a_run_while_the_sessions_removal_is_open() {
+    for opener in OPENERS {
+        let mut session = lost_child();
+        session
+            .run(crate::RemoveSession {
+                harp: crate::aggregate::tests::HARP.to_string(),
+                even_if_live: false,
+                evidence: crate::RemovalEvidence {
+                    harp: crate::aggregate::tests::HARP.to_string(),
+                    ended: true,
+                    not_ended: String::new(),
+                    kept: false,
+                    retained: String::new(),
+                    spared: 0,
+                    skipped: 0,
+                },
+            })
+            .unwrap();
+        assert!(session.state().removal.is_some());
+        match (opener, opener.tries(&mut session, "wake")) {
+            (Opener::Wake, Ok(events)) => assert!(owed(&events).is_empty(), "{events:?}"),
+            (Opener::Resume, Err(code)) => assert_eq!(code, "sessions-session-destroyed"),
+            (Opener::Rehost, Err(code)) => assert_eq!(code, "sessions-no-session"),
+            (opener, Err(code)) => panic!("{opener:?}: {code}"),
+            (_, Ok(events)) => panic!("{opener:?} opened a run: {events:?}"),
+        }
+        assert_eq!(session.state().open_incarnation, None, "{opener:?}");
+    }
+}

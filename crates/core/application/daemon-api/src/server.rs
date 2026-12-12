@@ -1430,6 +1430,18 @@ impl<E: Edge + 'static> Api<E> {
         }
     }
 
+    /// This API's daemon generation set to `generation` (a test's daemon restarted).
+    #[cfg(test)]
+    #[must_use]
+    pub(crate) fn in_generation(self, generation: &str) -> Api<E> {
+        Api {
+            observing: self.observing.map(|(observations, observers)| {
+                (observations.in_generation(generation), observers)
+            }),
+            ..self
+        }
+    }
+
     pub fn new(parts: Parts<E>) -> Api<E> {
         Api {
             parts,

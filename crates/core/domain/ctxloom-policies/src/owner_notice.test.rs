@@ -458,6 +458,7 @@ fn enqueue() -> EnqueueRun {
         owner: Some(run_owner()),
         harp: HARP.to_string(),
         open_incarnation: None,
+        location: None,
     }
 }
 

@@ -103,6 +103,7 @@ fn run_events() -> Vec<Any> {
             harp: String::new(),
             owner: None,
             engine: String::new(),
+            location: None,
         })
         .to_any(),
         RunEvent::TurnQueued(TurnQueued {
@@ -764,6 +765,7 @@ fn distilling(answer: Option<&str>, written: bool) -> Board {
         }),
         harp: String::new(),
         owner: None,
+        location: None,
     })
     .to_any()];
     if let Some(answer) = answer {
@@ -846,6 +848,7 @@ fn the_live_runs_of_a_mode_are_those_enqueued_and_not_ended() {
             harp: String::new(),
             owner: None,
             engine: String::new(),
+            location: None,
         })
         .to_any()
     };
@@ -1103,6 +1106,7 @@ fn prompted(origin: Origin, launch: Option<&str>, prompts: &[&str]) -> Board {
         harp: String::new(),
         owner: None,
         engine: String::new(),
+        location: None,
     })
     .to_any()];
     for (n, prompt) in prompts.iter().enumerate() {
@@ -1395,6 +1399,7 @@ fn titling(answer: Option<&str>, written: bool) -> Vec<Any> {
         }),
         harp: String::new(),
         owner: None,
+        location: None,
     })
     .to_any()];
     if let Some(answer) = answer {
@@ -1799,8 +1804,8 @@ fn a_session_has_a_run_open_from_the_incarnation_owed_until_its_run_ends() {
         Some(true),
         "enqueued"
     );
-    assert_eq!(board.open_runs("calm-otter"), vec!["kid-harp".to_string()]);
-    assert!(board.open_runs("other").is_empty());
+    assert_eq!(board.unsettled("calm-otter"), vec!["kid-harp".to_string()]);
+    assert!(board.unsettled("other").is_empty());
     let ended = RunEvent::RunEnded(runs::RunEnded {
         cause: runs::EndCause::RunnerExit,
         exit_code: Some(0),
@@ -1826,7 +1831,7 @@ fn a_session_has_a_run_open_from_the_incarnation_owed_until_its_run_ends() {
         Some(false),
         "its run ended: the run record says so before the session has recorded the end"
     );
-    assert!(board.open_runs("calm-otter").is_empty());
+    assert!(board.unsettled("calm-otter").is_empty());
 }
 
 /// A session whose record shows neither an open run nor an end is unproven, not ended: a
@@ -1845,7 +1850,6 @@ fn a_session_with_no_run_and_no_end_on_record_is_unproven() {
         None,
         "owed, no run"
     );
-    assert!(board.open_runs("calm-otter").is_empty());
 
     let mut board = Board::new();
     board
@@ -1877,4 +1881,128 @@ fn a_session_whose_own_stream_records_an_end_is_ended_with_no_run() {
         .project(&book(SESSION_DOMAIN, root(), 0, events))
         .unwrap();
     assert_eq!(board.run_open("calm-otter", "kid-harp"), Some(false));
+}
+
+/// An end the holder did not report is no proof. A run the daemon ended for want of a heard
+/// lease (a sleeping laptop whose terminal still runs), or one whose runner was lost or whose
+/// launch was orphaned, reads unproven; one its holder or engine reported, or a stop that was
+/// honoured, reads ended.
+#[test]
+fn a_run_ended_by_lapse_loss_or_orphaning_is_unproven_and_one_the_holder_reported_is_ended() {
+    use runs::EndCause;
+    for (cause, read) in [
+        (EndCause::RunnerLoss, None),
+        (EndCause::LaunchOrphaned, None),
+        (EndCause::RunnerExit, Some(false)),
+        (EndCause::Stopped, Some(false)),
+        (EndCause::LaunchFailed, Some(false)),
+        (EndCause::IdleReaped, Some(false)),
+        (EndCause::Drained, Some(false)),
+    ] {
+        let mut board = Board::new();
+        board
+            .project(&book(SESSION_DOMAIN, root(), 0, minted(None)))
+            .unwrap();
+        let run = run_root(ID, 1);
+        let ended = RunEvent::RunEnded(runs::RunEnded {
+            cause,
+            exit_code: None,
+            detail: String::new(),
+            code: String::new(),
+            args: Vec::new(),
+            refusals: Vec::new(),
+            notices: Vec::new(),
+            exit_status: 0,
+            session: ID.to_string(),
+            stop_cause: String::new(),
+            native_bound: false,
+            incarnation: 1,
+            unfinished: Vec::new(),
+            viewed_trees: Vec::new(),
+        })
+        .to_any();
+        let mut events = run_events()[..1].to_vec();
+        events.push(ended);
+        board.project(&book(RUN_DOMAIN, run, 0, events)).unwrap();
+        assert_eq!(board.run_open("calm-otter", "kid-harp"), read, "{cause:?}");
+        assert_eq!(
+            board.unsettled("calm-otter").is_empty(),
+            read.is_some(),
+            "{cause:?}: a move waits for an unconfirmed end"
+        );
+    }
+}
+
+/// What a project move must wait for: a session whose run is open, one whose incarnation is
+/// owed and whose run is not enqueued yet (the enqueue lands in the directory the move would
+/// take), and one whose run ended by a lapse (its terminal may still run there). A session with
+/// no run ever, or one whose run ended confirmed, is not waited for.
+#[test]
+fn a_project_move_waits_for_every_session_not_proven_settled() {
+    use runs::EndCause;
+    let waits = |board: &Board| board.unsettled("calm-otter") == vec!["kid-harp".to_string()];
+
+    let mut owed = Board::new();
+    owed.project(&book(SESSION_DOMAIN, root(), 0, minted(None)))
+        .unwrap();
+    assert!(waits(&owed), "owed, its run not enqueued");
+
+    let mut hooks = Board::new();
+    hooks
+        .project(&book(SESSION_DOMAIN, root(), 0, minted(None)[..1].to_vec()))
+        .unwrap();
+    assert!(!waits(&hooks), "no run ever: nothing is in flight");
+
+    for (cause, waited) in [(EndCause::RunnerExit, false), (EndCause::RunnerLoss, true)] {
+        let mut board = Board::new();
+        let mut events = minted(None);
+        events.push(
+            SessionEvent::IncarnationEnded(sessions::IncarnationEnded {
+                incarnation: 1,
+                cause: "x".to_string(),
+                notice_parent: false,
+                harp: "kid-harp".to_string(),
+                owner: None,
+                engine: "claude-code".to_string(),
+                closed_by: None,
+            })
+            .to_any(),
+        );
+        board
+            .project(&book(SESSION_DOMAIN, root(), 0, events))
+            .unwrap();
+        let ended = RunEvent::RunEnded(runs::RunEnded {
+            cause,
+            exit_code: None,
+            detail: String::new(),
+            code: String::new(),
+            args: Vec::new(),
+            refusals: Vec::new(),
+            notices: Vec::new(),
+            exit_status: 0,
+            session: ID.to_string(),
+            stop_cause: String::new(),
+            native_bound: false,
+            incarnation: 1,
+            unfinished: Vec::new(),
+            viewed_trees: Vec::new(),
+        })
+        .to_any();
+        let mut run_events = run_events()[..1].to_vec();
+        run_events.push(ended);
+        board
+            .project(&book(RUN_DOMAIN, run_root(ID, 1), 0, run_events))
+            .unwrap();
+        assert_eq!(
+            waits(&board),
+            waited,
+            "{cause:?}: the session's own stream closed its incarnation already"
+        );
+        let proven = board.run_open("calm-otter", "kid-harp");
+        assert_eq!(
+            proven.is_none(),
+            waited,
+            "{cause:?}: unproven iff waited for"
+        );
+    }
 }

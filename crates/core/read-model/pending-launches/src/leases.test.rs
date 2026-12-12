@@ -57,6 +57,7 @@ fn enqueued() -> RunEvent {
         harp: String::new(),
         owner: None,
         engine: String::new(),
+        location: None,
     })
 }
 

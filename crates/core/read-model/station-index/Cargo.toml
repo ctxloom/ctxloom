@@ -1,0 +1,20 @@
+[package]
+name = "station-index"
+version = "0.1.0"
+description = "The sites' station attachments: folded from the station streams, held in memory, the live-and-epoch evidence a command that needs a station carries"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+angzarr-embedded.workspace = true
+station.workspace = true
+held-projection.workspace = true
+
+[dev-dependencies]
+angzarr-embedded = { workspace = true, features = ["test-support"] }
+mutants.workspace = true
+
+[lints]
+workspace = true

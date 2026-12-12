@@ -28,7 +28,7 @@ fn every_diagnostic_has_a_message_and_its_code_is_prefixed() {
             assert!(catalog.contains(&format!("${arg}")), "{code} uses {arg}");
         }
     }
-    assert_eq!(diagnostic_samples().len(), 8);
+    assert_eq!(diagnostic_samples().len(), 9);
 }
 
 /// A plan's rejection carries the plan's own code and args, so the caller sees the

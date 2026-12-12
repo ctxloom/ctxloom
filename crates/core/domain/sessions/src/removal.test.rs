@@ -20,6 +20,20 @@ fn removable(harp: &str) -> RemovalEvidence {
     }
 }
 
+/// A session whose first incarnation ended: nothing is open, so a removal may be intended.
+fn finished() -> Session {
+    let mut session = Session::minted();
+    session.fact(
+        crate::RecordIncarnationEnded {
+            incarnation: 1,
+            cause: "runner-exit".to_string(),
+            unfinished: Vec::new(),
+        },
+        "end:1",
+    );
+    session
+}
+
 fn remove(evidence: RemovalEvidence, even_if_live: bool) -> RemoveSession {
     RemoveSession {
         harp: evidence.harp.clone(),
@@ -49,7 +63,7 @@ fn open(session: &Session) -> Option<u32> {
 /// is recorded done in order, and gone with the last.
 #[test]
 fn test_a_removal_is_intended_with_its_steps_and_open_until_each_is_done() {
-    let mut session = Session::minted();
+    let mut session = finished();
     let events = session.run(remove(removable(HARP), false)).unwrap();
     let [SessionEvent::SessionRemovalIntended(intended)] = &events[..] else {
         panic!("{events:?}")
@@ -76,7 +90,7 @@ fn test_a_removal_is_intended_with_its_steps_and_open_until_each_is_done() {
 /// nothing, so a retry resumes the first.
 #[test]
 fn test_a_removal_open_is_not_intended_twice() {
-    let mut session = Session::minted();
+    let mut session = finished();
     session.run(remove(removable(HARP), false)).unwrap();
     let stale = RemovalEvidence {
         kept: true,
@@ -98,10 +112,10 @@ fn test_a_removal_of_no_session_is_refused() {
 /// --even-if-live), keep, the retention, then the worktrees.
 #[test]
 fn test_a_removal_is_refused_on_its_evidence() {
-    let mut session = Session::minted();
+    let mut session = finished();
     let live = RemovalEvidence {
         ended: false,
-        not_ended: "its lock is held".to_string(),
+        not_ended: "its run is open".to_string(),
         ..removable(HARP)
     };
     let code = |session: &mut Session, evidence, even_if_live| {
@@ -174,4 +188,17 @@ fn test_each_removal_step_is_recorded_under_its_stored_word() {
     );
     assert!(RemovalStep::ALL[..3].iter().all(|step| step.is_recorded()));
     assert!(!RemovalStep::PurgeStreams.is_recorded());
+}
+
+/// The session's own stream refuses a removal while an incarnation is open, whatever the evidence
+/// the daemon gathered said (a resume may have committed since it read the board), unless the
+/// removal is the explicit override.
+#[test]
+fn test_a_removal_is_refused_while_the_sessions_incarnation_is_open() {
+    let mut session = Session::minted();
+    let (code, _) = session.run(remove(removable(HARP), false)).unwrap_err();
+    assert_eq!(code, "sessions-session-live");
+    assert!(session.state().removal.is_none());
+    session.run(remove(removable(HARP), true)).unwrap();
+    assert!(session.state().removal.is_some());
 }

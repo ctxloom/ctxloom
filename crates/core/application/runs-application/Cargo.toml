@@ -36,6 +36,9 @@ mutants.workspace = true
 tokio = { workspace = true, features = ["macros", "rt"] }
 
 [features]
+# The user's allowlist carries a session's removal intent (`RemoveSession`,
+# `RecordRemovalStepDone`): the destroy build's alone (R-purge-plain).
+purge = []
 # `diagnostic_samples`, for other crates' catalog tests.
 test-support = []
 

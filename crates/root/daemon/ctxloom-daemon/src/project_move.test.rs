@@ -73,10 +73,10 @@ struct RunRecord(std::sync::Mutex<Vec<(String, String)>>);
 
 impl crate::board_liveness::RunRecord for RunRecord {
     fn run_open(&self, project_id: &str, harp: &str) -> Option<bool> {
-        Some(self.open_runs(project_id).iter().any(|s| s == harp))
+        Some(self.unsettled(project_id).iter().any(|s| s == harp))
     }
 
-    fn open_runs(&self, project_id: &str) -> Vec<String> {
+    fn unsettled(&self, project_id: &str) -> Vec<String> {
         let held = self.0.lock().unwrap();
         held.iter()
             .filter(|(project, _)| project == project_id)

@@ -302,6 +302,7 @@ fn evidence() -> Evidence {
         tree_reads: true,
         plan_rejection: None,
         builtin: false,
+        writer: String::new(),
     }
 }
 
@@ -550,7 +551,10 @@ impl<E: Edge + 'static> Api<E> {
         let id = sessions::request_id(request_id).map_err(ApiError::request_id_invalid)?;
         let request_id = id.to_string();
         let (start, steps) = match pending {
-            Some(pending) => pending,
+            Some(pending) => {
+                self.resume_intent(observations, tree, &request_id).await?;
+                pending
+            }
             None => {
                 let parts = (tree, root.as_str());
                 let steps = self

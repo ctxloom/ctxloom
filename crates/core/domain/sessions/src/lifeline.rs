@@ -45,7 +45,7 @@ pub(crate) fn resumed(
     resume: &ResumeSession,
 ) -> Result<(Option<SessionReopened>, IncarnationOwed), SessionRejection> {
     let harp = || resume.harp.clone();
-    if live(held).is_err() {
+    if live(held).is_err() || held.removal.is_some() {
         return Err(SessionRejection::SessionDestroyed { harp: harp() });
     }
     if held.open_incarnation.is_some() {
@@ -128,6 +128,10 @@ pub(crate) fn rehosted(
 ) -> Result<IncarnationOwed, SessionRejection> {
     let held = live(held)?;
     let harp = || held.harp.clone();
+    // Being destroyed, it holds no session to host again.
+    if held.removal.is_some() {
+        return Err(SessionRejection::NoSession);
+    }
     if held.closed {
         return Err(SessionRejection::SessionClosed { harp: harp() });
     }
@@ -223,7 +227,8 @@ pub(crate) fn ended(
     let fresh = end.cause == CAUSE_ORPHANED
         && held.native_id.is_empty()
         && held.owner.is_some()
-        && !held.closed;
+        && !held.closed
+        && held.removal.is_none();
     // Every re-host the session holds counts: a loss prunes the ones older
     // than its hour when it is folded, so what is held was in the hour of the
     // previous loss. That is at least the count in this loss's hour.

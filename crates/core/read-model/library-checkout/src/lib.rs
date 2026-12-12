@@ -241,6 +241,8 @@ impl LibraryCheckout {
             LibraryEvent::IntentSuperseded(superseded) => {
                 (&superseded.request_id, Some(End::Superseded))
             }
+            // A writer's taking up an intent changes who holds it, not where it is.
+            LibraryEvent::IntentResumed(_) => return,
             // The tree's, naming no intent (G3).
             LibraryEvent::HomeRepositoryMade(_) => return,
             // Step 10c U4 makes it complete its pull's step, as a

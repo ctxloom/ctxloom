@@ -8,7 +8,7 @@
 //! (`git add` and `git commit --only` of those pathspecs, taken literally),
 //! with the request and the run as trailers, inside the tree's lock so two
 //! steps never run git's index at once; no hook runs and nothing is signed for
-//! it (`--no-verify`, an empty `core.hooksPath`, `commit.gpgsign=false`): a
+//! it (`--no-verify`, `core.hooksPath` at the null device, `commit.gpgsign=false`): a
 //! signing prompt or a slow hook would stall a daemon write. That is a policy
 //! for repositories ctxloom owns, which carry its mark (see
 //! [`GitLibraryVcs::own`]); a repository a human made is never committed to.
@@ -21,7 +21,6 @@ use std::time::Duration;
 
 use ctxloom_ports::{
     Base, Checkout, Commit, Failure, Integrated, LibraryVcs, Revision, LIBRARY_PATHS, LOCK_DIR,
-    STATE_DIR,
 };
 use file_system::Fs;
 use sha2::{Digest, Sha256};
@@ -173,15 +172,15 @@ impl GitLibraryVcs {
         Ok(hex::encode(Sha256::digest(bytes)))
     }
 
-    /// An empty directory ctxloom owns, below the tree's own `state/`, for
-    /// `core.hooksPath`: no hook of any kind (the repository's, `post-commit`,
-    /// or a global one) runs inside a daemon's write.
-    fn no_hooks(&self, tree: &Path) -> Result<String, Failure> {
-        let dir = tree.join(STATE_DIR).join("no-hooks");
-        self.fs
-            .create_dir_all(&dir, os::Mode::from_bits(0o755))
-            .map_err(|e| locked_failure(tree, &e.to_string()))?;
-        Ok(dir.display().to_string())
+    /// The `core.hooksPath` of a commit: the host's null device, a directory
+    /// that holds no hook and that no one can write one into, so no hook of any
+    /// kind (the repository's, `post-commit`, or a global one) runs inside a
+    /// daemon's write.
+    fn no_hooks() -> &'static str {
+        match os::host().flavor() {
+            os::Flavor::Unix => "/dev/null",
+            _ => "NUL",
+        }
     }
 
     /// The identity a commit is made as: git's own, else ctxloom's.
@@ -283,8 +282,7 @@ impl LibraryVcs for GitLibraryVcs {
             message.push_str(&format!("\nCtxloom-Run: {run}"));
         }
         let identity = self.identity(dir);
-        let no_hooks = self.no_hooks(dir)?;
-        let hooks = format!("core.hooksPath={no_hooks}");
+        let hooks = format!("core.hooksPath={}", GitLibraryVcs::no_hooks());
         let mut commit: Vec<&str> = identity.iter().map(String::as_str).collect();
         commit.extend([
             "-c",

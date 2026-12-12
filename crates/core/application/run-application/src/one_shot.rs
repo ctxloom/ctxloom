@@ -887,7 +887,15 @@ where
             // A one-shot's session has no owner to tell of its turns.
             owner: None,
             harp: String::new(),
-            open_incarnation: None,
+            // This process opens the session's incarnation itself, its session made
+            // after this enqueue: no fold of it exists to state another from.
+            open_incarnation: Some(incarnation),
+            // Where the run is (ruling D-locations-session): the project it works
+            // in and the readable outputs folder its session's mint names.
+            location: Some(runs::RunLocation {
+                project_dir: self.place.project_dir.clone(),
+                output_dir: format!("{}/{}", self.place.output_root, placed.harp),
+            }),
         };
         // This process enqueues the run, so it launches it: it takes the
         // run's lease, which says so (P5), and renews it while it hosts it.

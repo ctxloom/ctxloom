@@ -172,6 +172,7 @@ fn test_a_terminal_sessions_end_is_told_with_what_was_said_after_its_exit() {
         harp: String::new(),
         owner: None,
         engine: String::new(),
+        location: None,
     };
     let noticed = runs::RunNoticed {
         notices: vec![runs::RunDiagnostic {
@@ -450,6 +451,7 @@ async fn test_a_watch_tells_what_the_whole_stream_derive_tells_however_pages_arr
         harp: String::new(),
         owner: None,
         engine: String::new(),
+        location: None,
     };
     let noticed = runs::RunNoticed {
         notices: vec![runs::RunDiagnostic {

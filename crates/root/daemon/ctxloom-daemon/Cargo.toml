@@ -167,6 +167,7 @@ purge = [
     "ctxloom-sealing/purge",
     "ctxloom-store-sqlite/purge",
     "sessions-application/purge",
+    "runs-application/purge",
     "session-ports/purge",
     "angzarr-embedded/purge",
     "angzarr-embedded-host/purge",

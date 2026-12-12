@@ -201,3 +201,9 @@ Noted, no action tonight: MintChild is a quiet no-op without an admission, so un
   - The transcript path becomes a new additive run fact, RecordTranscriptLocated{native_id, path} → TranscriptLocated, keyed by run and native_id. EngineSessionBound drops transcript_path.
   - Upcasters cover the three design events, plus ChildAdmissionRecorded and any snapshot shape, and must keep an old session's location readable.
 - 2026-12-12: S3 reports cli::atomic_writes red at its base 9f8b7ffde. That is the known red that anemic's 589ab11d7 fixes; it is not an S3 regression.
+- 2026-12-12 S3 review (unrevised, review-s3.md): merge with follow-ups. COORDINATOR REFINEMENT of the S3 liveness decision: ENDED means a CONFIRMED end, one the holder or engine reported or a stop that was honoured. An end by lapse, RunnerLoss or LaunchOrphaned reads UNPROVEN, and destructive verbs refuse it with the named escape.
+  - Why: a laptop that sleeps past the TTL is recorded as lapsed while its TUI still runs, and before S3 the held OS lock blocked remove in that case.
+  - Accepted cost: after a crash, leftovers need the explicit escape instead of being swept.
+  - Folded into S3: F2 (open_incarnation 0 means none open, refused), F3 (evidence on every opener), the F4 arm test, F5 (an owed incarnation with no run reads UNPROVEN), F6 if small, and nits F7–F9.
+  - DEFERRED, to put to the Captain: the in-life orphan bound (F4/F5). A stand-down that leaves the run to an opener that died, or an owed incarnation with no run, wedges the session until the next daemon start. A bound needs a timing design.
+  - Possible root of F1, being checked: the lapse watch may measure wall-clock time across a suspend.

@@ -139,6 +139,11 @@ Noted, no action tonight: MintChild is a quiet no-op without an admission, so un
 | conformance-fixes (anemic) | ABA redelivery, record-before-tell, distill write logging, small cleanups |
 
 ## Log
+- Runner-I/O slices started ("keep driving"; independent of in-flight work):
+  - S1, the VCS port (anemic);
+  - S3, the one-open-run rule (revivable);
+  - S22, locations on the run (squishy).
+  - Held: S8 and S9 (site/station shape provisional), and S2 (after feed-only-delivery, which touches runs.proto).
 - **GREEN and PUSHED: straw-man fb02956c0** (gate w18, load about 8). Build, lint and test (workspace) are all ok, and origin/straw-man = fb02956c0.
 - WHAT I GOT WRONG (coordinator, 2026-12-12 ~08:35-08:45): my taskloom marker probe set a scratch HOME, but the session environment has TASKLOOM_HOME and CTXLOOM_DATA_DIR pointing at the real ~/.ctxloom. So the probe wrote to the real store:
   - it added a junk task "probe real" (avid-lurch) to taskloom's real project; now archived, with a note;

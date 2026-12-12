@@ -531,6 +531,33 @@ fn a_hosted_child_with_a_wake_pending_is_given_its_turn() {
     assert_eq!(messages, &[pending_message("m1", Delivery::Wake, "go")]);
 }
 
+/// A message sent to a runner-hosted child while NO run of it is open (`MessageSent.run == 0`: the
+/// message-to-turn policy skips it) is not lost: it stays pending, nothing is planned while the
+/// run is only owed, and the plan of the child's next run, once it is hosted, gives it as that
+/// run's turn.
+#[test]
+fn a_message_sent_while_no_run_is_open_is_delivered_when_the_runner_hosted_child_is_next_run() {
+    let mut world = World::with_child().on_runner();
+    let mut waiting = sent("m1", Delivery::Wake, "while nothing ran");
+    if let SessionEvent::MessageSent(held) = &mut waiting {
+        held.engine = CHILD_ENGINE.to_string();
+        assert_eq!(held.run, 0, "no run was open when it was sent");
+    }
+    world.child.push(waiting);
+    assert!(
+        world.plan().iter().all(|step| !step.delivers()),
+        "no run is hosted yet: nothing is delivered"
+    );
+
+    let world = world.hosting(vec![enqueued()]);
+    let steps = world.plan();
+    let delivered: Vec<&Step> = steps.iter().filter(|step| step.delivers()).collect();
+    assert_eq!(delivered.len(), 1, "{steps:?}");
+    let turn: QueueTurn = command(delivered[0]);
+    assert_eq!(turn.message_ids, ["m1"]);
+    assert_eq!(turn.delivery, TurnDelivery::Wake);
+}
+
 fn pending_message(id: &str, delivery: Delivery, text: &str) -> PendingMessage {
     PendingMessage {
         message_id: id.to_string(),

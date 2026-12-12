@@ -70,6 +70,8 @@ pub struct Folds {
     /// runner reads for the leases, the sweep, the adoption and its idle
     /// count.
     pub launches: pending_launches::PendingLaunches,
+    /// The sites' station attachments: what the station lapse watch reads.
+    pub stations: station_index::StationIndexes,
 }
 
 /// A child the daemon hosts: its run, the runner's identity and its control.
@@ -331,6 +333,7 @@ pub struct Daemon<E: Edge> {
     pub(crate) pending: CatchUp<PendingMessages>,
     index: CatchUp<SessionIndexes>,
     trusts: CatchUp<trust_index::TrustIndexes>,
+    pub(crate) stations: CatchUp<station_index::StationIndexes>,
     approvals: CatchUp<pending_approvals::PendingApprovals>,
     timelines: CatchUp<session_timeline::SessionTimelines>,
     checkouts: CatchUp<library_checkout::LibraryCheckouts>,
@@ -518,6 +521,7 @@ impl<E: Edge + 'static> Daemon<E> {
             pending: pending_messages::caught_up(folds.pending),
             index: session_index::SessionIndex::caught_up(folds.index),
             trusts: trust_index::caught_up(folds.trusts),
+            stations: station_index::caught_up(folds.stations),
             approvals: pending_approvals::caught_up(folds.approvals),
             timelines: session_timeline::caught_up(folds.timelines),
             checkouts: library_checkout::caught_up(folds.checkouts),
@@ -790,7 +794,10 @@ impl<E: Edge + 'static> Daemon<E> {
     }
 
     /// The daemon, ending the run of each frontend `liveness` has not heard
-    /// from within its lease's time.
+    /// from within its lease's time, and recording the lapse of each station
+    /// attachment (`station:<site>:<epoch>`) it has not heard from within its
+    /// time. The one liveness is the renewals' too, so a station's renewal
+    /// reaches the watch that judges it.
     pub fn keeping_liveness(mut self, liveness: Arc<crate::Liveness>) -> Daemon<E> {
         self.liveness = Some(liveness);
         self
@@ -980,6 +987,11 @@ impl<E: Edge + 'static> Daemon<E> {
             .await
             .map_err(|e| format!("the trust index's catch-up: {e:?}"))?;
         lap.said(&mut self.say, "the trust index's catch-up");
+        self.stations
+            .step(store, catalog)
+            .await
+            .map_err(|e| format!("the station index's catch-up: {e:?}"))?;
+        lap.said(&mut self.say, "the station index's catch-up");
         self.approvals
             .step(store, catalog)
             .await
@@ -1414,6 +1426,7 @@ impl<E: Edge + 'static> Daemon<E> {
     ) {
         let _ = self.index.step_if_changed(store, catalog).await;
         let _ = self.trusts.step_if_changed(store, catalog).await;
+        let _ = self.stations.step_if_changed(store, catalog).await;
         let _ = self.approvals.step_if_changed(store, catalog).await;
         let _ = self.timelines.step_if_changed(store, catalog).await;
         let _ = self.checkouts.step_if_changed(store, catalog).await;
@@ -1434,6 +1447,8 @@ impl<E: Edge + 'static> Daemon<E> {
         // The leases as the run streams say them: whose holder has gone
         // silent past its lease's time.
         busy |= self.watch_leases().await;
+        // The station attachments the same way: a holder silent past its time.
+        busy |= self.watch_stations().await;
         busy |= self.end_the_adopted().await;
         let board = self.board.step_if_changed(store, catalog).await;
         let pending = self.pending.step_if_changed(store, catalog).await;
@@ -1802,6 +1817,56 @@ impl<E: Edge + 'static> Daemon<E> {
         Taken::Done
     }
 
+    /// The enqueue of the run of the child `at` names, judged on the child's
+    /// evidence and recorded with what it was given (step 9, the grant), what
+    /// its plan decided (the spec) and where it is. Boxed: a test runs
+    /// `start`'s large future on 2 MiB.
+    async fn enqueue_child(
+        &self,
+        at: &RunAt,
+        (harp, project_dir): (&str, &str),
+        child: &Planned,
+        spec: runs::LaunchSpec,
+        (owner, open_incarnation): (Option<runs::Requester>, u32),
+    ) -> Result<runs_application::Enqueued, runs_application::EnqueueError> {
+        Box::pin(
+            Enqueuer::new(Arc::clone(&self.edge)).enqueue(EnqueueRequest {
+                session: at.session.clone(),
+                incarnation: at.incarnation,
+                mode: RunMode::Structured,
+                evidence: child.evidence.clone(),
+                grant: Some(child.grant()),
+                spec: Some(spec),
+                owner,
+                harp: harp.to_string(),
+                // The incarnation it has open, stated (0: none, refused).
+                // The footprint is the daemon's to stamp at the enqueue; the child
+                // brings no evidence of its own tree yet.
+                footprint: Box::default(),
+                open_incarnation: Some(open_incarnation),
+                location: Some(self.child_location(at, project_dir)),
+            }),
+        )
+        .await
+    }
+
+    /// Where the run of the child `at` names is (ruling D-locations-session): its
+    /// project and its readable outputs, as its session holds them now,
+    /// journaled on the run. The transcript is the engine's, told when it
+    /// binds.
+    fn child_location(&self, at: &RunAt, project_dir: &str) -> runs::RunLocation {
+        runs::RunLocation {
+            project_dir: project_dir.to_string(),
+            output_dir: self
+                .board
+                .projector()
+                .board()
+                .session(&at.session)
+                .map(|session| session.output_dir.clone())
+                .unwrap_or_default(),
+        }
+    }
+
     /// Host a run for the child `at` names: plan it by its project (D18),
     /// enqueue it judged on its launcher's environment (rulings 53, 73e), prepare its session home, start its engine
     /// and record the runner started. A child on an engine the daemon hosts
@@ -1859,21 +1924,9 @@ impl<E: Edge + 'static> Daemon<E> {
         };
         // Who its turns' ends are told to, and the incarnation the session has
         // open, as its fold holds them.
-        let (owner, open_incarnation) = self.owner_and_open(&at.session);
-        let enqueued = Enqueuer::new(Arc::clone(&self.edge))
-            .enqueue(EnqueueRequest {
-                session: at.session.clone(),
-                incarnation: at.incarnation,
-                mode: RunMode::Structured,
-                evidence: child.evidence.clone(),
-                // What it is given, journaled (step 9).
-                grant: Some(child.grant()),
-                spec: Some(spec),
-                owner,
-                harp: harp.to_string(),
-                footprint: Box::default(),
-                open_incarnation,
-            })
+        let told = self.owner_and_open(&at.session);
+        let enqueued = self
+            .enqueue_child(&at, (harp, project_dir), &child, spec, told)
             .await;
         match enqueued {
             Ok(_) => {
@@ -2299,8 +2352,8 @@ impl<E: Edge + 'static> Daemon<E> {
     }
 
     /// Who `session`'s turns' ends are told to, and the incarnation it has
-    /// open, as the board's fold holds them.
-    fn owner_and_open(&self, session: &str) -> (Option<runs::Requester>, Option<u32>) {
+    /// open (0: none), as the board's fold holds them.
+    fn owner_and_open(&self, session: &str) -> (Option<runs::Requester>, u32) {
         let projected = self.board.projector();
         let board = projected.board();
         let session = board.session(session);
@@ -2311,7 +2364,10 @@ impl<E: Edge + 'static> Daemon<E> {
                     project_id: owner.project_id,
                     session: owner.session,
                 }),
-            session.and_then(|session| session.open_incarnation),
+            // 0: none open, which no incarnation is.
+            session
+                .and_then(|session| session.open_incarnation)
+                .unwrap_or(0),
         )
     }
 

@@ -107,6 +107,7 @@ async fn test_bootstrap_digest_is_recorded_before_the_runner_is_spawned() {
         harp: String::new(),
         incarnation: 1,
         engine: "claude-code".to_string(),
+        open_incarnation: 1,
     };
     let result = spawn.spawn(RUN, &owed, handoff()).await;
     assert!(

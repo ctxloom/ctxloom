@@ -23,6 +23,7 @@ fn request() -> EnqueueRequest {
         harp: String::new(),
         footprint: Box::default(),
         open_incarnation: None,
+        location: None,
     }
 }
 

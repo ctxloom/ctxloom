@@ -338,6 +338,7 @@ mod launch_runner {
             engine: engine.to_string(),
             owner: None,
             harp: String::new(),
+            open_incarnation: 1,
         }
     }
 
@@ -454,6 +455,22 @@ mod launch_runner {
             ["RunEnqueued"]
         );
         assert_eq!(rig.runner.spawner().spawned.lock().unwrap().len(), 1);
+    }
+
+    /// An owed incarnation the session no longer has open (it ended since it was owed) is
+    /// dropped: the run aggregate refuses the enqueue for it, and nothing is enqueued, spawned or
+    /// told to the session as a failed launch.
+    #[tokio::test]
+    async fn test_owed_incarnation_the_session_no_longer_has_open_enqueues_and_spawns_nothing() {
+        let rig = rig(Environment::passing(), Spawns::default());
+        let stale = Owed {
+            open_incarnation: 0,
+            ..owed("claude-code")
+        };
+        assert_eq!(rig.runner.owed(&stale).await, Launched::Duplicate);
+        assert!(run_events(&rig.edge, SESSION).await.is_empty());
+        assert!(rig.runner.spawner().spawned.lock().unwrap().is_empty());
+        assert!(rig.runner.refusals().0.lock().unwrap().is_empty());
     }
 
     /// An opencode child is the daemon loop's: the effect gathers nothing, enqueues nothing,

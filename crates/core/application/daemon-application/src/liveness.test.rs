@@ -109,3 +109,49 @@ fn a_renewal_by_one_that_does_not_hold_the_lease_keeps_nothing_alive() {
     clock.by(25);
     assert_eq!(live.lapsed(&[open("a")]).len(), 1);
 }
+
+/// One liveness serves frontends and stations: a watch over one kind forgets only that kind, so a
+/// station's first sight and renewals survive the frontends' rounds, and a renewal reaches the
+/// watch that judges it.
+#[test]
+fn a_watch_of_one_kind_forgets_nothing_of_the_other() {
+    let (clock, live) = liveness();
+    let station = |site: &str| Open {
+        run: site.to_string(),
+        holder: format!("station:{site}:1"),
+        ttl_seconds: 30,
+    };
+    assert!(live.lapsed_within("station:", &[station("h")]).is_empty());
+    clock.by(20);
+    // The frontends' round hands it no station lease.
+    assert!(live.lapsed_within("frontend:", &[]).is_empty());
+    live.renewed("h", "station:h:1");
+    clock.by(20);
+    assert!(
+        live.lapsed_within("station:", &[station("h")]).is_empty(),
+        "its renewal and its first sight survived the frontends' round"
+    );
+    clock.by(11);
+    assert_eq!(
+        live.lapsed_within("station:", &[station("h")]),
+        [("h".to_string(), "station:h:1".to_string())]
+    );
+}
+
+/// A holder is silent when it was last heard from more than its time ago, or never: the evidence
+/// an attach over a holder carries (fenced by the daemon's start where it is decided).
+#[test]
+fn a_holder_is_silent_past_its_time_or_when_never_heard() {
+    let (clock, live) = liveness();
+    assert!(live.is_silent("a", "frontend:7", 30), "never heard");
+    live.renewed("a", "frontend:7");
+    clock.by(30);
+    assert!(!live.is_silent("a", "frontend:7", 30), "exactly its time");
+    clock.by(1);
+    assert!(live.is_silent("a", "frontend:7", 30));
+    live.renewed("a", "frontend:7");
+    assert!(
+        !live.is_silent("a", "frontend:7", 30),
+        "a renewal makes it heard"
+    );
+}

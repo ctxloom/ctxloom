@@ -108,6 +108,7 @@ fn test_a_retry_finds_its_tree_in_its_intent() {
                     tree_reads: true,
                     plan_rejection: None,
                     builtin: false,
+                    writer: String::new(),
                 },
             }),
             replace: None,
@@ -141,6 +142,7 @@ fn intent(steps: Vec<library_tree::Step>) -> library_tree::Intent {
         done: 0,
         foreign: Vec::new(),
         intended_at: Default::default(),
+        writer: String::new(),
     }
 }
 

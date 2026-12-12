@@ -814,6 +814,23 @@ impl Drop for Project {
     /// all before the home is removed. On Windows, where `ps` and `kill` are the
     /// shell's and know no Windows pid, each is ended with `taskkill /F /T`.
     fn drop(&mut self) {
+        let started = std::time::Instant::now();
+        self.stop_started();
+        // The profile's other half (`GHERKIN_TIMINGS`): what ending the
+        // scenario's processes cost, which no scenario's own time holds.
+        if let Some(file) = super::host_var("GHERKIN_TIMINGS") {
+            use std::io::Write as _;
+            let line = format!("{:.2}\t(teardown)\n", started.elapsed().as_secs_f64());
+            let _ = super::files::open_append(std::path::Path::new(&file))
+                .and_then(|mut f| f.write_all(line.as_bytes()));
+        }
+    }
+}
+
+impl Project {
+    /// Ask each process a test started that is still running to stop, and
+    /// kill what outlives [`STOP_GRACE`].
+    fn stop_started(&mut self) {
         let pids = std::mem::take(
             &mut *self
                 .started

@@ -57,7 +57,7 @@ pub enum SessionRejection {
     SessionUnknown { harp: String },
     /// A resume of a session `session remove` destroyed.
     SessionDestroyed { harp: String },
-    /// A resume of a running session: its lock is held, or its last
+    /// A resume of a running session: its run is open, or its last
     /// incarnation has not ended.
     SessionRunning { harp: String },
     /// A resume of a session whose engine bound no native session.
@@ -359,7 +359,7 @@ fn rejection_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(SessionRejection::SessionLive {
             harp: harp(),
-            reason: "its lock is held: the owner is alive and running".to_string(),
+            reason: "its run is open: the owner is alive and running".to_string(),
         }),
         Box::new(SessionRejection::SessionKept { harp: harp() }),
         Box::new(SessionRejection::WithinRetention {

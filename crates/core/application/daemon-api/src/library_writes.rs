@@ -340,6 +340,7 @@ impl<E: Edge + 'static> Api<E> {
             tree_reads: true,
             plan_rejection: None,
             builtin: false,
+            writer: String::new(),
         };
         let id = request_bytes(request_id)?;
         let request_id = uuid::Uuid::from_bytes(id).to_string();
@@ -360,7 +361,11 @@ impl<E: Edge + 'static> Api<E> {
             &request_id,
         );
         let (start, steps) = match pending {
-            Some((done, steps)) => (done, steps),
+            Some((done, steps)) => {
+                self.resume_intent(observations, &landing.observed.tree, &request_id)
+                    .await?;
+                (done, steps)
+            }
             None => {
                 self.send_intent(observations, &landing.observed.tree, &intended, id)
                     .await?;
@@ -414,8 +419,13 @@ impl<E: Edge + 'static> Api<E> {
         id: [u8; 16],
     ) -> Result<(), ApiError> {
         let request_id = uuid::Uuid::from_bytes(id).to_string();
+        let intended = intended.clone().by_writer(observations.generation());
+        // Each decision frees one pending intent, so the tree's pending ones
+        // and one more send are all there can be; a read model and an
+        // aggregate that disagree end here, refused.
+        let mut sends = observations.pending(tree) + 1;
         loop {
-            let book = writes::command_book(tree, intended, id);
+            let book = writes::command_book(tree, &intended, id);
             let failure = match observations.send(book).await {
                 Ok(_) => return Ok(()),
                 Err(failure) => failure,
@@ -433,10 +443,11 @@ impl<E: Edge + 'static> Api<E> {
                     _ => None,
                 })
                 .filter(|pending| observations.abandoned(tree, pending));
-            let Some(left) = left else {
+            sends = sends.saturating_sub(1);
+            let Some(left) = left.filter(|_| sends > 0) else {
                 return Err(ApiError::Refused(ApiRefusal::rejected(&rejected)));
             };
-            observations
+            let superseded = observations
                 .abandon(tree, &left, &request_id)
                 .await
                 .map_err(|error| match error {
@@ -444,7 +455,28 @@ impl<E: Edge + 'static> Api<E> {
                         ApiError::diagnosed(failure.as_ref())
                     }
                 })?;
+            // Its writer is live (the aggregate's word): it holds the path.
+            if !superseded {
+                return Err(ApiError::Refused(ApiRefusal::rejected(&rejected)));
+            }
         }
+    }
+
+    /// The intent of the request `request_id` a gone writer left pending,
+    /// taken up by this daemon's generation before its retry goes on with it,
+    /// so no other writer takes it for abandoned.
+    pub(crate) async fn resume_intent(
+        &self,
+        observations: &library_api::Observations<E>,
+        tree: &TreeName,
+        request_id: &str,
+    ) -> Result<(), ApiError> {
+        observations
+            .resume(tree, request_id)
+            .await
+            .map_err(|error| match error {
+                library_api::ReadError::Failed(failure) => ApiError::diagnosed(failure.as_ref()),
+            })
     }
 
     /// The step `step` (number `at`) of the write `made` makes: its one
@@ -495,21 +527,25 @@ impl<E: Edge + 'static> Api<E> {
         // is evidence, never the decision: the file is made, so a version
         // control that fails (a lock held, a rebase under way) leaves the step
         // recorded with none, and the log says so.
-        let commit = match observations.vcs() {
+        let (commit, revision_failed) = match observations.vcs() {
             Some(vcs) => match vcs.commit(made.dir, &commit_of(request_id, step)) {
-                Ok(revision) => revision
-                    .map(|revision| revision.as_str().to_string())
-                    .unwrap_or_default(),
+                Ok(revision) => (
+                    revision
+                        .map(|revision| revision.as_str().to_string())
+                        .unwrap_or_default(),
+                    String::new(),
+                ),
                 Err(failure) => {
+                    let code = failure.code().to_string();
                     if let Some(log) = &self.log {
                         log.say(&format!(
-                            "{request_id}: step {at} was made but not recorded as a revision: {failure}"
+                            "{request_id}: step {at} was made but not recorded as a revision ({code}): {failure}"
                         ));
                     }
-                    String::new()
+                    (String::new(), code)
                 }
             },
-            None => String::new(),
+            None => (String::new(), String::new()),
         };
         let observed = writes::left_by(scanner, made.dir, &writes::expected_step(step, shape))
             .map_err(|failure| ApiError::diagnosed(failure.as_ref()))?;
@@ -518,6 +554,7 @@ impl<E: Edge + 'static> Api<E> {
             step: at,
             observed,
             commit,
+            revision_failed,
         };
         let key = format!("done:{request_id}:{at}");
         observations

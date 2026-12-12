@@ -125,6 +125,7 @@ impl Project {
                 owner: None,
                 harp: String::new(),
                 open_incarnation: None,
+                location: None,
             };
             let cover = Cover {
                 domain: RUN_DOMAIN.to_string(),
@@ -221,6 +222,11 @@ fn enqueue_book(id: u8) -> CommandBook {
 
 /// The command that enqueues session `id`'s run of `incarnation`.
 fn enqueue_run(id: u8, incarnation: u32) -> CommandBook {
+    enqueue_run_at(id, incarnation, None)
+}
+
+/// The command that enqueues session `id`'s run of `incarnation`, at `location`.
+fn enqueue_run_at(id: u8, incarnation: u32, location: Option<runs::RunLocation>) -> CommandBook {
     let enqueue = runs::RunCommand::from(runs::EnqueueRun {
         face: None,
         session: id_text_of(id),
@@ -244,6 +250,7 @@ fn enqueue_run(id: u8, incarnation: u32) -> CommandBook {
         owner: None,
         harp: String::new(),
         open_incarnation: None,
+        location,
     });
     CommandBook {
         cover: Some(Cover {
@@ -785,6 +792,91 @@ fn a_transcript_is_ordered_by_time_across_runs_whatever_order_they_are_folded_in
         [0, 1, 2]
     );
     assert_eq!(texts(&project.rebuilt()), live);
+}
+
+/// Where a run is (ruling D-locations-session).
+fn at(project: &str) -> runs::RunLocation {
+    runs::RunLocation {
+        project_dir: project.to_string(),
+        output_dir: format!("{project}/out"),
+    }
+}
+
+/// What the session's `last_location` says of a run that enqueued at `project`.
+fn placed(project: &str, workspace: &str) -> crate::Location {
+    crate::Location {
+        project_dir: project.to_string(),
+        workspace_dir: workspace.to_string(),
+        output_dir: format!("{project}/out"),
+    }
+}
+
+/// The runner of session `id`'s run of `incarnation` started in `workspace`.
+fn runner_started(id: u8, incarnation: u32, workspace: &str) -> CommandBook {
+    let cover = Cover {
+        domain: runs::RUN_DOMAIN.to_string(),
+        root: Some(runs::run_root(&id_text_of(id), incarnation)),
+        edition: None,
+    };
+    fact_on(
+        cover,
+        wire(&runs::RecordRunnerStarted {
+            runtime: "host".to_string(),
+            workspace: workspace.to_string(),
+            pid: 1,
+        }),
+        &format!("runner-started:{id}:{incarnation}"),
+    )
+}
+
+/// A session's `last_location` is its latest run's, whichever stream a catch-up folds first, and an
+/// index rebuilt from the store agrees: the project and outputs its enqueue resolved, and the
+/// directory its runner started in (the checkout of a worktree child, which readers that want where
+/// the run works take before the project). A session whose runs recorded none still says where its
+/// mint put it.
+#[test]
+fn a_sessions_last_location_is_its_latest_runs_whatever_order_they_are_folded_in() {
+    let mut project = Project::new();
+    let mut index = SessionIndex::catch_up();
+    project.run(&mut index, FIRST, mint("amber-swift-owl"));
+    project.run(&mut index, SECOND, mint("brisk-copper-moth"));
+    let found = |index: &Index, id: u8| {
+        index
+            .projector()
+            .index()
+            .find_by_id(&id_text_of(id))
+            .and_then(|record| record.last_location)
+    };
+    let mint_place = |harp: &str| crate::Location {
+        project_dir: "/work/proj".to_string(),
+        output_dir: format!("/home/Documents/ctxloom/proj/{harp}"),
+        ..crate::Location::default()
+    };
+    assert_eq!(
+        found(&index, FIRST),
+        Some(mint_place("amber-swift-owl")),
+        "no run has said: the mint's"
+    );
+    // The second incarnation is folded before the first, its runner starts in a checkout.
+    project.run_on_run(&mut index, enqueue_run_at(FIRST, 2, Some(at("/second"))));
+    project.run_on_run(&mut index, runner_started(FIRST, 2, "/second/checkout"));
+    project.run_on_run(&mut index, enqueue_run_at(FIRST, 1, Some(at("/first"))));
+    project.run_on_run(&mut index, runner_started(FIRST, 1, "/first/checkout"));
+    let last = found(&index, FIRST).expect("a location");
+    assert_eq!(last, placed("/second", "/second/checkout"));
+    assert_eq!(last.works_in(), "/second/checkout");
+    assert_eq!(found(&project.rebuilt(), FIRST), Some(last));
+    assert_eq!(
+        found(&project.rebuilt(), SECOND),
+        Some(mint_place("brisk-copper-moth"))
+    );
+}
+
+/// A run whose runner has not started works in its project.
+#[test]
+fn a_location_with_no_workspace_works_in_its_project() {
+    let place = placed("/p", "");
+    assert_eq!(place.works_in(), "/p");
 }
 
 /// A session no hook has delivered for holds no transcript (it was never captured), and another session's lines are not its.

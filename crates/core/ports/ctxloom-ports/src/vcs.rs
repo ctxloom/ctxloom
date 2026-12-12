@@ -51,6 +51,44 @@ pub struct Commit {
     pub paths: Vec<String>,
 }
 
+/// One step to record, with what it left: [`LibraryVcs::record`]'s argument.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Step {
+    /// The change in the tree the step wrote in.
+    pub change: Commit,
+    /// What the step left at its paths, each as its path (below the tree)
+    /// and the content id of the bytes it wrote there; empty where it took
+    /// the file away. The VCS records a path only while it still holds
+    /// what the step wrote: another writer's bytes are never recorded under
+    /// this step's request.
+    pub left: Vec<Base>,
+    /// Where the step's change lands in ANOTHER tree (a move out of this
+    /// tree), recorded there too.
+    pub destination: Option<Destination>,
+}
+
+/// The part of a step that landed in another tree.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Destination {
+    /// The other tree's directory.
+    pub tree: String,
+    /// The change as recorded there.
+    pub change: Commit,
+    /// What the step left there, as [`Step::left`].
+    pub left: Vec<Base>,
+}
+
+/// What [`LibraryVcs::record`] made: the revision of the step's own tree, and apart from it
+/// the outcome of the destination's, which fails on its own without losing the first.
+pub struct Recorded {
+    /// The step's change in its own tree: none where there was nothing to record there (the tree is
+    /// not a repository ctxloom owns, or its paths hold what the last revision held).
+    pub revision: Option<Revision>,
+    /// The step's change in the destination tree; `Ok(None)` where the step had none or nothing
+    /// was recorded there, `Err` where recording it failed (the source's revision stands).
+    pub destination: Result<Option<Revision>, Failure>,
+}
+
 /// A tree's working checkout, as [`LibraryVcs::open`] found it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Checkout {
@@ -91,6 +129,25 @@ pub trait LibraryVcs: Send + Sync {
     /// hold what the last revision held.
     fn commit(&self, tree: &str, change: &Commit) -> Result<Option<Revision>, Failure>;
 
+    /// `step` recorded, as [`LibraryVcs::commit`] records a change but built from what the step
+    /// LEFT: exactly the paths of `step.left`, each as the bytes whose content id the step wrote,
+    /// read once and checked, so another writer's bytes at the same path are never recorded under
+    /// this step's request (they are left in the tree for that writer's own record). A path that no
+    /// longer holds what the step wrote is refused, nothing recorded. For a move out of the tree the
+    /// destination tree is recorded too, after the source, apart: see [`Recorded`]. An `Err` is the
+    /// source's alone, with nothing recorded in either tree.
+    ///
+    /// A refusal is not a failed write: the file change was made and the other writer records it, so
+    /// the adopter records its step done with no revision (and the refusal's code as the revision's
+    /// failure), and never fails the write. The default records the change as `commit` does, with no
+    /// check and no destination, for a VCS that has none to make.
+    fn record(&self, tree: &str, step: &Step) -> Result<Recorded, Failure> {
+        Ok(Recorded {
+            revision: self.commit(tree, &step.change)?,
+            destination: Ok(None),
+        })
+    }
+
     /// The canonical branch fast-forwarded to `revision`: for a tree
     /// several runs share (the home library). Never a merge.
     fn integrate(&self, tree: &str, revision: &Revision) -> Result<Integrated, Failure>;
@@ -113,3 +170,7 @@ pub trait LibraryVcs: Send + Sync {
     /// is the tree itself (every one today) is given up by doing nothing.
     fn release(&self, tree: &str) -> Result<(), Failure>;
 }
+
+#[cfg(test)]
+#[path = "vcs.test.rs"]
+mod tests;

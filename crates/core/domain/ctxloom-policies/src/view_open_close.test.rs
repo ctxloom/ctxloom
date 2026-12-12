@@ -111,6 +111,7 @@ impl World {
             owner: None,
             harp: String::new(),
             open_incarnation: None,
+            location: None,
         };
         self.run_book(CommandBook::command_of(
             run_cover(),

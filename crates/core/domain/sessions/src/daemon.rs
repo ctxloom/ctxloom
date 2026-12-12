@@ -158,11 +158,12 @@ pub(crate) fn message_sent(
                 .join(", "),
         });
     }
-    let owed = held.open_incarnation.is_none().then(|| IncarnationOwed {
-        incarnation: held.incarnation + 1,
-        reason: "wake".to_string(),
-        runtime: held.runtime.clone(),
-    });
+    let owed =
+        (held.open_incarnation.is_none() && held.removal.is_none()).then(|| IncarnationOwed {
+            incarnation: held.incarnation + 1,
+            reason: "wake".to_string(),
+            runtime: held.runtime.clone(),
+        });
     Ok(Some((sent(held, send), owed)))
 }
 

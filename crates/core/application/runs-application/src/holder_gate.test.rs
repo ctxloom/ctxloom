@@ -801,6 +801,7 @@ fn test_a_stations_enqueue_loses_the_footprint_it_carried() {
         owner: None,
         harp: "owl".to_string(),
         open_incarnation: Some(1),
+        location: None,
     };
     let book = CommandBook {
         cover: Some(Cover {

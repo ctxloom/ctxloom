@@ -308,6 +308,7 @@ impl World {
                 owner: None,
                 harp: String::new(),
                 open_incarnation: None,
+                location: None,
             },
         ))
         .await

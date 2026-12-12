@@ -2,7 +2,7 @@
 # crate's name; the variables are its args. An id ending -fix is the remedy of the one before.
 
 ctxloom-daemon-project-move-live = project { $project } was not moved to its one id: taskloom's lock { $lock } on it is held; it is moved at a daemon start when none is
-ctxloom-daemon-project-move-live-fix = end the project's sessions, then restart the daemon (ctxloom daemon stop, then any ctxloom command)
+ctxloom-daemon-project-move-live-fix = let the taskloom command holding the project's lock finish, then restart the daemon (ctxloom daemon stop, then any ctxloom command)
 ctxloom-daemon-project-move-running = project { $project } was not moved to its one id: its session { $session } has a run open; it is moved at a daemon start when none has
 ctxloom-daemon-project-move-running-fix = end the project's sessions, then restart the daemon (ctxloom daemon stop, then any ctxloom command)
 ctxloom-daemon-project-move-rename = project { $project } was not moved to its one id: taskloom's rename refused or failed ({ $cause }); it is tried again at the next daemon start

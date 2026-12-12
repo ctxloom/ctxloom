@@ -100,6 +100,7 @@ async fn launched_with(face: Option<runs::Face>, grant: Option<runs::Grant>) -> 
             harp: String::new(),
             owner: None,
             open_incarnation: None,
+            location: None,
         },
     ))
     .await

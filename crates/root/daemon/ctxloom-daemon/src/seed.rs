@@ -738,7 +738,9 @@ fn first_run(session: &str) -> runs::EnqueueRun {
         face: None,
         owner: None,
         harp: String::new(),
-        open_incarnation: None,
+        // The session was minted just before, with its first incarnation open.
+        open_incarnation: Some(1),
+        location: None,
     }
 }
 

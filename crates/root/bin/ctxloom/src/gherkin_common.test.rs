@@ -1031,6 +1031,19 @@ pub(crate) fn outside_id(feature: &str) -> String {
     format!("{feature} :: (outside a scenario)")
 }
 
+thread_local! {
+    /// The tags of the scenario now running on this thread (its feature's, its
+    /// rule's and its own): what a step reads to be told how its scenario is
+    /// to be run ([`scenario_tagged`]). A scenario's steps all run on the
+    /// thread its hooks do.
+    static SCENARIO_TAGS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Whether the scenario now running carries the tag `tag`.
+pub(crate) fn scenario_tagged(tag: &str) -> bool {
+    SCENARIO_TAGS.with(|tags| tags.borrow().iter().any(|t| t == tag))
+}
+
 /// `GHERKIN_TIMINGS=<absolute file>`'s profile: each scenario's wall time,
 /// from its start to its end, appended to the file as `<seconds>\t<id>`.
 #[derive(Clone, Default)]
@@ -1247,6 +1260,15 @@ where
             })
             .with_parser(SpacedPlaceholders)
             .before(move |feature, rule, scenario, _| {
+                SCENARIO_TAGS.with(|tags| {
+                    *tags.borrow_mut() = feature
+                        .tags
+                        .iter()
+                        .chain(rule.iter().flat_map(|r| &r.tags))
+                        .chain(&scenario.tags)
+                        .cloned()
+                        .collect();
+                });
                 super::gherkin_cast::begin(&stamped, feature, rule, scenario);
                 stamp.start(scenario_id(&stamped, rule, scenario));
                 async {}.boxed_local()

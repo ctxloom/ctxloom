@@ -764,9 +764,13 @@ impl<E: Edge + 'static> Api<E> {
             tree_reads: true,
             plan_rejection: None,
             builtin: false,
+            writer: String::new(),
         };
         let (start, steps) = match pending {
-            Some(pending) => pending,
+            Some(pending) => {
+                self.resume_intent(observations, tree, &request_id).await?;
+                pending
+            }
             None => {
                 let intended =
                     writes::intent_of(&tree.to_string(), verb, shape, evidence, &request_id);

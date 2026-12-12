@@ -350,7 +350,10 @@ impl<E: Edge + 'static> Api<E> {
                 session_runtime: String::new(),
                 owner: None,
                 harp: String::new(),
+                // Only `pre_launch_refusal` reads this command: it is never sent, so no run
+                // is enqueued from it and no incarnation is open to state.
                 open_incarnation: None,
+                location: None,
             };
             if let Some((refusal, status)) = runs::pre_launch_refusal(&checks) {
                 return Err(ApiRefusal::typed(&refusal, status).into());

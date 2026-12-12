@@ -97,6 +97,7 @@ fn on_run(n: u8, incarnation: u32, first: u64, turns: &[&[&str]]) -> EventBook {
             harp: String::new(),
             owner: None,
             engine: String::new(),
+            location: None,
         }));
     }
     for ids in turns {
@@ -502,6 +503,7 @@ fn enqueued(n: u8, incarnation: u32) -> RunEvent {
         harp: String::new(),
         owner: None,
         engine: String::new(),
+        location: None,
     })
 }
 

@@ -1299,17 +1299,19 @@ async fn move_split_projects<E: run_ports::Edge + 'static>(
             &format!("no project moved: the session index's catch-up: {failed:?}"),
         );
     }
-    // The board is read for open runs; it is as empty as the index until caught up.
-    if let Some(board) = &kept.board {
-        if let Err(failed) = daemon_board::caught_up(board.clone())
-            .step(core.store(), core.catalog())
-            .await
-        {
-            return said(
-                say,
-                &format!("no project moved: the board's catch-up: {failed:?}"),
-            );
-        }
+    // The board is read for open runs, and is as empty as the index until caught
+    // up: with none, no move is judged safe.
+    let Some(board) = &kept.board else {
+        return said(say, "no project moved: no board to read the open runs from");
+    };
+    if let Err(failed) = daemon_board::caught_up(board.clone())
+        .step(core.store(), core.catalog())
+        .await
+    {
+        return said(
+            say,
+            &format!("no project moved: the board's catch-up: {failed:?}"),
+        );
     }
     let projects: Vec<Split> = index
         .index()
@@ -1482,6 +1484,10 @@ async fn started_up_again<E: run_ports::Edge + 'static>(
     (files, shared): (&DaemonFiles, &Shared),
     say: &Say,
 ) {
+    // Each round's first act, before it folds anything: a test holds the
+    // daemon here (`test-hold-at` naming `round`, test-support), so what it
+    // seeds meanwhile is folded whole.
+    held_at(files, "round", say);
     if daemon_api::Hosting::start_up_failed(shared).is_none() {
         return;
     }
@@ -2125,6 +2131,7 @@ fn launcher(
             timelines: kept.timelines.clone().unwrap_or_default(),
             checkouts: kept.checkouts.clone().unwrap_or_default(),
             launches: kept.launches.clone().unwrap_or_default(),
+            stations: kept.stations.clone().unwrap_or_default(),
         },
         say: Box::new(move |line: &str| said(&say, line)),
     })

@@ -40,14 +40,14 @@ fn a_client_offering_what_this_build_offers_is_agreed_every_package() {
     assert!(agreed.lifted.is_empty());
 }
 
-/// The shared offer names every family the build accepts except the runner's,
-/// which only a runner offers.
+/// The shared offer names every family the build accepts except the runner's and the station's,
+/// which only a runner and a station offer.
 #[test]
 fn what_a_build_offers_names_every_family_it_accepts_but_the_runners() {
     let mut named: Vec<String> = accepts()
         .into_iter()
         .map(|range| range.family)
-        .filter(|family| family != RUNNER_FAMILY)
+        .filter(|family| family != RUNNER_FAMILY && family != STATION_FAMILY)
         .collect();
     named.sort();
     let mut offered: Vec<String> = offer()
@@ -56,7 +56,7 @@ fn what_a_build_offers_names_every_family_it_accepts_but_the_runners() {
         .collect();
     offered.sort();
     assert_eq!(named, offered);
-    assert_eq!(named.len(), FAMILIES.len() - 1);
+    assert_eq!(named.len(), FAMILIES.len() - 2);
 }
 
 /// A client offering a package newer than the daemon's current is refused with
@@ -194,6 +194,31 @@ fn call_unoffered(refused: Result<Agreed, ApiRefusal>) -> v1::CallPackageUnoffer
         .refusal
         .to_msg::<v1::CallPackageUnoffered>()
         .expect("a CallPackageUnoffered")
+}
+
+/// What a daemon built before the station family existed accepts: this build's families, the
+/// station's left out.
+fn before_stations() -> Vec<v1::PackageRange> {
+    accepts()
+        .into_iter()
+        .filter(|range| range.family != STATION_FAMILY)
+        .collect()
+}
+
+/// The station's family is accepted, and never in the shared offer: a CLI, a hook or a runner sends
+/// none of its commands (the daemon does, and later the station's own process), so a daemon built
+/// before the family existed still agrees to a new client.
+#[test]
+fn the_station_family_is_accepted_and_never_in_the_shared_offer() {
+    assert!(accepts().iter().any(|range| range.family == STATION_FAMILY));
+    assert!(
+        offer().of_family(STATION_FAMILY).is_empty(),
+        "an old daemon would refuse every client offering it: {}",
+        offer().text()
+    );
+    assert!(runner_offer().of_family(STATION_FAMILY).is_empty());
+    let agreed = negotiate(&before_stations(), Some(&offer().text())).unwrap();
+    assert_eq!(agreed.packages, offer());
 }
 
 /// The shared offer never names the runner family, so a daemon built before

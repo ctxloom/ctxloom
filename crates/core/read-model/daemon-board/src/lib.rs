@@ -429,6 +429,9 @@ impl Board {
                 Some(runs::EndCause::RunnerLoss | runs::EndCause::LaunchOrphaned) => None,
                 Some(_) => Some(false),
             },
+            // An incarnation owed with no run yet is unproven, whatever an earlier run's end
+            // says: the end stands only when no incarnation is open.
+            None if state.open_incarnation.is_some() => None,
             None => state.ended_at.map(|_| false),
         }
     }

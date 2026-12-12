@@ -9,6 +9,7 @@ use super::{create_bundle, Wrote};
 
 fn wrote<T>(answer: Option<T>) -> Wrote<T> {
     Wrote {
+        tree: String::new(),
         answer,
         applied: true,
         etag: "4".to_string(),
@@ -630,6 +631,7 @@ fn test_a_bundle_edit_answers_its_changes_and_whether_it_applied() {
     );
     // Nothing to change: nothing applied, and no change listed.
     let unchanged = Wrote {
+        tree: String::new(),
         applied: false,
         ..wrote(Some(edited(&[])))
     };
@@ -866,6 +868,7 @@ fn test_an_mcp_server_write_answers_its_server_whether_created_and_applied() {
     assert_eq!(answered.etag, "4");
     // Applied by the call, yet the editor changed nothing: nothing applied.
     let unchanged = Wrote {
+        tree: String::new(),
         ..wrote(Some(super::McpWritten::Edited(super::Asked {
             done: library_application::McpEdited::Unchanged,
             needs: Vec::new(),
@@ -1551,6 +1554,7 @@ fn test_a_bundle_export_plans_its_tree_below_the_callers_directory_and_answers_i
     let retried = super::export_bundle::respond(
         &request,
         Wrote {
+            tree: String::new(),
             at: "/work/exported/demo".to_string(),
             source: "/p/.ctxloom/content/bundles/v2/demo/bundle.yaml".to_string(),
             ..wrote(None)

@@ -430,3 +430,16 @@ async fn a_distill_is_handed_once_per_request_id() {
     assert_eq!(distill_handed(&f, "r-1").await, 1, "recorded once");
     assert!(f.api.hand_distill("r-2").await.unwrap().is_some());
 }
+
+/// The base a write is judged fresh against is the file's own content id when it is there,
+/// and none when the plan found no file (its etag then names the absence, not an id).
+#[test]
+fn test_a_distills_base_is_the_forms_own_id_or_none_when_it_was_not_there() {
+    let path = "content/fragments/rules.distilled.md";
+    assert_eq!(base_oid_of("abc123", path), "abc123");
+    let absent = library_tree::etag_of(&[library_tree::DirtyPath {
+        path: path.to_string(),
+        oid: String::new(),
+    }]);
+    assert_eq!(base_oid_of(&absent, path), "");
+}

@@ -85,6 +85,20 @@ fn keyed_request_id(key: &str) -> String {
         .unwrap_or_default()
 }
 
+/// The content id the file at `path` had when its write was planned, from the
+/// plan's etag: the etag of one file is its own id, or, for a file that was not
+/// there, the digest of its path with no id (and the base is then none).
+fn base_oid_of(etag: &str, path: &str) -> String {
+    let absent = library_tree::etag_of(&[library_tree::DirtyPath {
+        path: path.to_string(),
+        oid: String::new(),
+    }]);
+    match etag == absent {
+        true => String::new(),
+        false => etag.to_string(),
+    }
+}
+
 /// A distill's write, as the daemon serves it: the ask's preview, and the
 /// reaction's apply. Its own type, so it carries the etag the ask
 /// answered, which a distill request does not.
@@ -364,13 +378,14 @@ impl<E: Edge + 'static> Api<E> {
                 .as_ref()
                 .map(|c| c.cwd.clone())
                 .unwrap_or_default(),
-            // Where an answer's replacement is addressed (`DistillAnswered`),
-            // and how long what was sent was, which the run judges the answer
-            // against: the whole request, so a source's own length is a
-            // little less and the floor a little stricter. The tree is left
-            // unnamed here (the plan names it, and this ask does not read it):
-            // an answer with no tree intends no replacement, and the write
-            // that follows the run is still the daemon's.
+            // Where an answer's replacement is addressed (`DistillAnswered`):
+            // the tree the plan lands in, the form's path there and the
+            // content id the file has now (what the replacement is judged
+            // fresh against), and how long what was sent was, which the run
+            // judges the answer against: the whole request, so a source's own
+            // length is a little less and the floor a little stricter.
+            tree: previewed.tree.clone(),
+            base_oid: base_oid_of(&previewed.etag, &model.done.path),
             path: model.done.path.clone(),
             source_chars: model.request.chars().count() as u64,
             ..Default::default()

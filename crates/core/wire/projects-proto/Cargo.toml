@@ -1,0 +1,19 @@
+[package]
+name = "projects-proto"
+version = "0.1.0"
+description = "Wire types of the projects domain and its harp claims, generated from proto/ctxloom/projects"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+prost.workspace = true
+# The generated messages name the refusals of `ctxloom.sessions.v1` it imports.
+sessions-proto.workspace = true
+
+[build-dependencies]
+angzarr-build.workspace = true
+
+[lints]
+workspace = true

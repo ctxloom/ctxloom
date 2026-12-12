@@ -4,11 +4,12 @@ use angzarr_embedded::testing::{Harness, Samples};
 use angzarr_embedded::v1::Cover;
 use angzarr_embedded::{Failure, Registry};
 
+use sessions::{project_id_root, ProjectName, SessionName};
+
 use crate::{
-    project_id_root, ClaimProjectName, NameProject, ProjectAggregate, ProjectEvent,
-    ProjectIdentityAdopted, ProjectName, ProjectNameAggregate, ProjectNameClaimed,
-    ProjectNameEvent, ProjectNamed, ProjectRegistered, RegisterProject, SessionName,
-    SessionRejection, PROJECTS_DOMAIN, PROJECT_NAMES_DOMAIN,
+    ClaimProjectName, NameProject, ProjectAggregate, ProjectEvent, ProjectIdentityAdopted,
+    ProjectNameAggregate, ProjectNameClaimed, ProjectNameEvent, ProjectNamed, ProjectRegistered,
+    ProjectRejection, RegisterProject, PROJECTS_DOMAIN, PROJECT_NAMES_DOMAIN,
 };
 
 const PROJECT: &str = "calm-otter";
@@ -25,7 +26,7 @@ fn refused<T: std::fmt::Debug>(result: Result<T, Failure<angzarr_embedded::Rejec
     let typed = rejected
         .rejection::<angzarr_embedded::markup::TypedRefusal>()
         .expect("a typed refusal");
-    let rejection = SessionRejection::try_from(typed).expect("a refusal of this domain");
+    let rejection = ProjectRejection::try_from(typed).expect("a refusal of this domain");
     coded_diagnostic::Diagnostic::code(&rejection).to_string()
 }
 
@@ -75,14 +76,14 @@ fn register(commit: &str, expected: &str) -> RegisterProject {
 /// The rejection a failure is, whole.
 fn rejection<T: std::fmt::Debug>(
     result: Result<T, Failure<angzarr_embedded::Rejected>>,
-) -> SessionRejection {
+) -> ProjectRejection {
     let Err(Failure::Rejected(rejected)) = result else {
         panic!("not a rejection: {result:?}");
     };
     let typed = rejected
         .rejection::<angzarr_embedded::markup::TypedRefusal>()
         .expect("a typed refusal");
-    SessionRejection::try_from(typed).expect("a refusal of this domain")
+    ProjectRejection::try_from(typed).expect("a refusal of this domain")
 }
 
 fn claim_for(project: &str) -> ClaimProjectName {
@@ -130,7 +131,7 @@ fn a_project_named_with_no_harp_is_refused() {
     let mut project = project();
     assert_eq!(
         refused(project.when(name("")).result()),
-        "sessions-harp-invalid"
+        "projects-harp-invalid"
     );
     assert!(project.pages().is_empty());
 }
@@ -153,7 +154,7 @@ fn a_project_harp_is_held_by_one_project_for_the_user() {
     assert!(names.when(claim_for(PROJECT)).result().unwrap().is_empty());
     assert_eq!(
         refused(names.when(claim_for("far-heron")).result()),
-        "sessions-project-name-taken"
+        "projects-name-taken"
     );
     assert_eq!(names.pages().len(), before);
     assert_eq!(names.state().state().project_id, PROJECT);
@@ -165,11 +166,14 @@ fn a_project_harp_is_held_by_one_project_for_the_user() {
 /// neither is a session's.
 #[test]
 fn the_roots_are_the_project_id_and_the_projects_name() {
-    let id = uuid::Uuid::new_v5(&crate::NAMESPACE, format!("projects/{PROJECT}").as_bytes());
+    let id = uuid::Uuid::new_v5(
+        &sessions::NAMESPACE,
+        format!("projects/{PROJECT}").as_bytes(),
+    );
     assert_eq!(project_id_root(PROJECT).value, id.as_bytes().to_vec());
     assert_ne!(project_id_root(PROJECT), project_id_root("far-heron"));
     let claim = ProjectName::new(HARP).unwrap().root();
-    let expected = uuid::Uuid::new_v5(&crate::NAMESPACE, b"projects/amber-swift-owl");
+    let expected = uuid::Uuid::new_v5(&sessions::NAMESPACE, b"projects/amber-swift-owl");
     assert_eq!(claim.value, expected.as_bytes().to_vec());
     assert_ne!(claim, ProjectName::new("brisk-copper-moth").unwrap().root());
     assert_ne!(claim, SessionName::new(HARP, HARP).unwrap().root());
@@ -233,7 +237,7 @@ fn a_recheck_whose_root_commit_changed_is_refused_naming_the_project() {
     let other = "2222222222222222222222222222222222222222";
     assert_eq!(
         rejection(project.when(register(other, "")).result()),
-        SessionRejection::ProjectIdentityChanged {
+        ProjectRejection::IdentityChanged {
             project: "projects/amber-swift-owl".to_string(),
             root: ROOT.to_string(),
             registered_commit: COMMIT.to_string(),
@@ -247,7 +251,7 @@ fn a_recheck_whose_root_commit_changed_is_refused_naming_the_project() {
 /// project; at the first registration too.
 #[test]
 fn a_harp_mismatch_is_refused_naming_the_project() {
-    let mismatch = SessionRejection::ProjectHarpMismatch {
+    let mismatch = ProjectRejection::HarpMismatch {
         project: "projects/amber-swift-owl".to_string(),
         expected: "far-heron".to_string(),
     };
@@ -271,7 +275,7 @@ fn an_unnamed_project_is_not_registered() {
     let mut project = project();
     assert_eq!(
         refused(project.when(register(COMMIT, "")).result()),
-        "sessions-project-not-named"
+        "projects-not-named"
     );
     assert!(project.pages().is_empty());
 }
@@ -337,7 +341,7 @@ fn a_project_registered_outside_git_adopts_its_first_identity_then_is_strict() {
         };
         assert_eq!(
             rejection(project.when(changed).result()),
-            SessionRejection::ProjectIdentityChanged {
+            ProjectRejection::IdentityChanged {
                 project: "projects/amber-swift-owl".to_string(),
                 root: ROOT.to_string(),
                 registered_commit: COMMIT.to_string(),
@@ -378,7 +382,7 @@ fn the_project_states_round_trip_through_the_wire() {
         root_commit: COMMIT.to_string(),
         ..ProjectState::default()
     };
-    let wire = sessions_proto::v1::ProjectState::from(project.clone());
+    let wire = projects_proto::v1::ProjectState::from(project.clone());
     assert_eq!(wire.project_id, PROJECT);
     assert_eq!(wire.harp, HARP);
     assert_eq!(
@@ -394,7 +398,7 @@ fn the_project_states_round_trip_through_the_wire() {
         harp: HARP.to_string(),
         project_id: PROJECT.to_string(),
     };
-    let wire = sessions_proto::v1::ProjectNameState::from(claim.clone());
+    let wire = projects_proto::v1::ProjectNameState::from(claim.clone());
     assert_eq!(
         (wire.harp.as_str(), wire.project_id.as_str()),
         (HARP, PROJECT)
@@ -493,7 +497,7 @@ fn a_project_state_written_before_the_move_existed_reads_as_not_moved() {
     old.extend_from_slice(PROJECT.as_bytes());
     old.extend_from_slice(&[0x12, HARP.len() as u8]);
     old.extend_from_slice(HARP.as_bytes());
-    let wire = sessions_proto::v1::ProjectState::decode(old.as_slice()).unwrap();
+    let wire = projects_proto::v1::ProjectState::decode(old.as_slice()).unwrap();
     let state = crate::ProjectState::try_from(wire).unwrap();
     assert_eq!(
         (state.project_id.as_str(), state.harp.as_str()),

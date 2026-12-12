@@ -5,9 +5,10 @@ syntax = "proto3";
 // has a harp of its own, minted ONCE and never changed, as a session's is.
 // Two aggregates in the one store (T14):
 //
-// - `projects`: one stream per project, its root the project's namespace
-//   (`project_namespace(project_id)`, owner-approved and fixed), holding the
-//   harp it was named with;
+// - `projects`: one stream per project, its root the UUIDv5 of its resource
+//   name `projects/{harp}` (ruling K4: the project's id IS its harp, held in
+//   the committed `.ctxloom/project` marker), holding the harp it was named
+//   with;
 // - `project-names`: one claim stream per harp text, its root UUIDv5 of the
 //   harp in the user's project-names namespace, so a project harp is unique
 //   for the user because a stream is.
@@ -15,7 +16,7 @@ syntax = "proto3";
 // A project is named by claiming a harp for it first (`ClaimProjectName`),
 // then `NameProject`; a project already named records nothing, whatever
 // harp is asked, and keeps the one it has.
-package ctxloom.sessions.v1;
+package ctxloom.projects.v1;
 
 import "io/angzarr/v1/options.proto";
 
@@ -57,9 +58,9 @@ message ProjectState {
 // (its harp is permanent); its stream says the harp it has.
 message NameProject {
   option (io.angzarr.v1.command) = {
-    component: "ctxloom.sessions.v1.ProjectState"
-    emits: ["ctxloom.sessions.v1.ProjectNamed"]
-    refuses: "ctxloom.sessions.v1.HarpInvalid"
+    component: "ctxloom.projects.v1.ProjectState"
+    emits: ["ctxloom.projects.v1.ProjectNamed"]
+    refuses: "ctxloom.projects.v1.ProjectHarpInvalid"
   };
 
   string project_id = 1;
@@ -74,8 +75,8 @@ message NameProject {
 // current one. Never refused.
 message RecordSealKeySeen {
   option (io.angzarr.v1.fact) = {
-    component: "ctxloom.sessions.v1.ProjectState"
-    emits: ["ctxloom.sessions.v1.SealKeySeen"]
+    component: "ctxloom.projects.v1.ProjectState"
+    emits: ["ctxloom.projects.v1.SealKeySeen"]
   };
 
   string key_id = 1;
@@ -84,7 +85,7 @@ message RecordSealKeySeen {
 }
 
 message SealKeySeen {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.ProjectState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.projects.v1.ProjectState"};
 
   string key_id = 1;
   string fingerprint = 2;
@@ -99,21 +100,21 @@ message SealKeySeen {
 // refused.
 message RecordProjectIdMoved {
   option (io.angzarr.v1.fact) = {
-    component: "ctxloom.sessions.v1.ProjectState"
-    emits: ["ctxloom.sessions.v1.ProjectIdMoved"]
+    component: "ctxloom.projects.v1.ProjectState"
+    emits: ["ctxloom.projects.v1.ProjectIdMoved"]
   };
 
   string harp = 1;
 }
 
 message ProjectIdMoved {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.ProjectState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.projects.v1.ProjectState"};
 
   string harp = 1;
 }
 
 message ProjectNamed {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.ProjectState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.projects.v1.ProjectState"};
 
   string project_id = 1;
   string harp = 2;
@@ -132,11 +133,11 @@ message ProjectNamed {
 // that the comparison is strict, as for a project registered inside git.
 message RegisterProject {
   option (io.angzarr.v1.command) = {
-    component: "ctxloom.sessions.v1.ProjectState"
-    emits: ["ctxloom.sessions.v1.ProjectRegistered", "ctxloom.sessions.v1.ProjectIdentityAdopted"]
-    refuses: "ctxloom.sessions.v1.UnnamedProject"
-    refuses: "ctxloom.sessions.v1.ProjectIdentityMismatch"
-    refuses: "ctxloom.sessions.v1.ProjectHarpMismatch"
+    component: "ctxloom.projects.v1.ProjectState"
+    emits: ["ctxloom.projects.v1.ProjectRegistered", "ctxloom.projects.v1.ProjectIdentityAdopted"]
+    refuses: "ctxloom.projects.v1.UnnamedProject"
+    refuses: "ctxloom.projects.v1.ProjectIdentityMismatch"
+    refuses: "ctxloom.projects.v1.ProjectHarpMismatch"
   };
 
   string project_id = 1;
@@ -149,7 +150,7 @@ message RegisterProject {
 }
 
 message ProjectRegistered {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.ProjectState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.projects.v1.ProjectState"};
 
   string project_id = 1;
   string root = 2;
@@ -161,7 +162,7 @@ message ProjectRegistered {
 // seen with (owner, 2026-11-12, after step 5). Its root stays the one
 // registered.
 message ProjectIdentityAdopted {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.ProjectState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.projects.v1.ProjectState"};
 
   string project_id = 1;
   string git_common_dir = 2;
@@ -183,9 +184,9 @@ message ProjectNameState {
 // while another project holds it; the holder asking again records nothing.
 message ClaimProjectName {
   option (io.angzarr.v1.command) = {
-    component: "ctxloom.sessions.v1.ProjectNameState"
-    emits: ["ctxloom.sessions.v1.ProjectNameClaimed"]
-    refuses: "ctxloom.sessions.v1.ProjectNameTaken"
+    component: "ctxloom.projects.v1.ProjectNameState"
+    emits: ["ctxloom.projects.v1.ProjectNameClaimed"]
+    refuses: "ctxloom.projects.v1.ProjectNameTaken"
   };
 
   string harp = 1;
@@ -193,13 +194,21 @@ message ClaimProjectName {
 }
 
 message ProjectNameClaimed {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.ProjectNameState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.projects.v1.ProjectNameState"};
 
   string harp = 1;
   string project_id = 2;
 }
 
 // region refusals
+
+// A project named with a harp that is no harp.
+message ProjectHarpInvalid {
+  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
+
+  string harp = 1;
+  string reason = 2;
+}
 
 // A claim on a project harp another project holds.
 message ProjectNameTaken {

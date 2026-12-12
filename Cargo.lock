@@ -4688,6 +4688,26 @@ dependencies = [
 [[package]]
 name = "projects"
 version = "0.1.0"
+dependencies = [
+ "angzarr-build",
+ "angzarr-embedded",
+ "angzarr-embedded-macros",
+ "coded-diagnostic",
+ "projects-proto",
+ "prost",
+ "sessions",
+ "sessions-proto",
+ "uuid",
+]
+
+[[package]]
+name = "projects-proto"
+version = "0.1.0"
+dependencies = [
+ "angzarr-build",
+ "prost",
+ "sessions-proto",
+]
 
 [[package]]
 name = "prost"

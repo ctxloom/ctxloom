@@ -19,21 +19,6 @@ pub enum SessionRejection {
     NameMalformed { name: String, reason: String },
     /// A claim on a name another session holds.
     NamesTaken { harp: String },
-    /// A claim on a project harp another project holds (S54).
-    ProjectNameTaken { harp: String },
-    /// A registration of a project that has no harp yet.
-    ProjectNotNamed { project_id: String },
-    /// A recheck of a registered project whose repository's root commit is
-    /// not the one registered (owner, 2026-11-12): `project` is the
-    /// registered project's resource name.
-    ProjectIdentityChanged {
-        project: String,
-        root: String,
-        registered_commit: String,
-        found_commit: String,
-    },
-    /// A recheck that expected another harp than the registered project's.
-    ProjectHarpMismatch { project: String, expected: String },
     /// A release of a name nobody holds.
     NoClaim,
     /// A release by a session that does not hold the name.
@@ -163,10 +148,6 @@ impl Diagnostic for SessionRejection {
             SessionRejection::HarpInvalid { .. } => code!("harp-invalid"),
             SessionRejection::NameMalformed { .. } => code!("name-malformed"),
             SessionRejection::NamesTaken { .. } => code!("names-taken"),
-            SessionRejection::ProjectNameTaken { .. } => code!("project-name-taken"),
-            SessionRejection::ProjectNotNamed { .. } => code!("project-not-named"),
-            SessionRejection::ProjectIdentityChanged { .. } => code!("project-identity-changed"),
-            SessionRejection::ProjectHarpMismatch { .. } => code!("project-harp-mismatch"),
             SessionRejection::NoClaim => code!("no-claim"),
             SessionRejection::NotHolder { .. } => code!("not-holder"),
             SessionRejection::NotOwner { .. } => code!("not-owner"),
@@ -201,7 +182,6 @@ impl Diagnostic for SessionRejection {
         match self {
             SessionRejection::SessionExists { harp }
             | SessionRejection::NamesTaken { harp }
-            | SessionRejection::ProjectNameTaken { harp }
             | SessionRejection::NotHolder { harp }
             | SessionRejection::SessionClosed { harp }
             | SessionRejection::OwnerClosed { harp }
@@ -279,41 +259,10 @@ impl Diagnostic for SessionRejection {
                 ("recent", u64::from(*recent).into()),
             ],
             SessionRejection::NoSession | SessionRejection::NoClaim => Vec::new(),
-            SessionRejection::NameMalformed { .. }
-            | SessionRejection::ProjectNotNamed { .. }
-            | SessionRejection::ProjectIdentityChanged { .. }
-            | SessionRejection::ProjectHarpMismatch { .. } => self.project_args(),
-        }
-    }
-}
-
-impl SessionRejection {
-    /// The arguments of the rejections about a name or a project's identity.
-    fn project_args(&self) -> Vec<(&str, Arg)> {
-        match self {
             SessionRejection::NameMalformed { name, reason } => vec![
                 ("name", name.as_str().into()),
                 ("reason", reason.as_str().into()),
             ],
-            SessionRejection::ProjectNotNamed { project_id } => {
-                vec![("project_id", project_id.as_str().into())]
-            }
-            SessionRejection::ProjectIdentityChanged {
-                project,
-                root,
-                registered_commit,
-                found_commit,
-            } => vec![
-                text("project", project),
-                text("root", root),
-                text("registered_commit", registered_commit),
-                text("found_commit", found_commit),
-            ],
-            SessionRejection::ProjectHarpMismatch { project, expected } => vec![
-                ("project", project.as_str().into()),
-                ("expected", expected.as_str().into()),
-            ],
-            _ => Vec::new(),
         }
     }
 }
@@ -356,20 +305,6 @@ fn rejection_samples() -> Vec<Box<dyn Diagnostic>> {
             reason: "shape".to_string(),
         }),
         Box::new(SessionRejection::NamesTaken { harp: harp() }),
-        Box::new(SessionRejection::ProjectNameTaken { harp: harp() }),
-        Box::new(SessionRejection::ProjectNotNamed {
-            project_id: "calm-otter".to_string(),
-        }),
-        Box::new(SessionRejection::ProjectIdentityChanged {
-            project: "projects/calm-otter".to_string(),
-            root: "/work/calm".to_string(),
-            registered_commit: "a".repeat(40),
-            found_commit: "b".repeat(40),
-        }),
-        Box::new(SessionRejection::ProjectHarpMismatch {
-            project: "projects/calm-otter".to_string(),
-            expected: "far-heron".to_string(),
-        }),
         Box::new(SessionRejection::NoClaim),
         Box::new(SessionRejection::NotHolder { harp: harp() }),
         Box::new(SessionRejection::NotOwner {

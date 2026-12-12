@@ -1,10 +1,9 @@
 //! A project's harp (owner S54): the `projects` aggregate, one stream per
 //! project holding the harp it was named with, minted once and never
-//! changed, rooted on the project id ([`crate::project_id_root`]: it mints
-//! the name, so it cannot be rooted on it); and the `project-names` claim,
-//! rooted on the project's resource name ([`crate::ProjectName::root`],
-//! owner 2026-11-12, slice 2 B3/re-root), so a project harp is unique for
-//! the user because a stream is.
+//! changed, rooted on the project's resource name
+//! ([`sessions::project_id_root`], ruling K4); and the `project-names` claim,
+//! rooted on the same name in its own domain ([`sessions::ProjectName::root`]),
+//! so a project harp is unique for the user because a stream is.
 
 // The `#[aggregate]` macro generates the project's fact enum from its
 // handlers, and every fact is `Record*` (the naming rule, OD-53), so its
@@ -17,12 +16,14 @@ use angzarr_embedded::markup::{
 };
 use angzarr_embedded_macros::{aggregate, applies, handles_cmd, handles_fact};
 
+use sessions::{validate, SessionRejection};
+
 use crate::refusal::refuse;
 use crate::{
-    validate, ClaimProjectName, HarpInvalid, NameProject, ProjectCommand, ProjectEvent,
+    ClaimProjectName, NameProject, ProjectCommand, ProjectEvent, ProjectHarpInvalid,
     ProjectHarpMismatch, ProjectIdentityAdopted, ProjectIdentityMismatch, ProjectNameClaimed,
     ProjectNameCommand, ProjectNameEvent, ProjectNameState, ProjectNameTaken, ProjectNamed,
-    ProjectRegistered, ProjectState, RegisterProject, SessionRejection, UnnamedProject,
+    ProjectRegistered, ProjectRejection, ProjectState, RegisterProject, UnnamedProject,
 };
 use crate::{ProjectIdMoved, RecordProjectIdMoved, RecordSealKeySeen, SealKeySeen};
 
@@ -61,7 +62,7 @@ impl ProjectAggregate {
     /// Name the project, once: `None` when it is named already, whatever
     /// harp is asked (its harp is permanent). A harp that is not one is
     /// refused as a session's is.
-    #[handles_cmd(NameProject, refuses(HarpInvalid))]
+    #[handles_cmd(NameProject, refuses(ProjectHarpInvalid))]
     fn name(
         &self,
         cmd: NameProject,
@@ -71,12 +72,12 @@ impl ProjectAggregate {
         if !self.project.harp.is_empty() {
             return Ok(None);
         }
-        if let Err(rejection) = validate(&cmd.harp) {
+        if let Err(SessionRejection::HarpInvalid { harp, reason }) = validate(&cmd.harp) {
             return Err(refuse!(
-                SessionRejection,
-                rejection,
+                ProjectRejection,
+                ProjectRejection::HarpInvalid { harp, reason },
                 Refuses<Self, NameProject>,
-                [HarpInvalid{harp, reason} => HarpInvalid]
+                [HarpInvalid{harp, reason} => ProjectHarpInvalid]
             ));
         }
         Ok(Some(ProjectNamed {
@@ -109,24 +110,24 @@ impl ProjectAggregate {
         let state = &self.project;
         let fail = |rejection| {
             refuse!(
-                SessionRejection,
+                ProjectRejection,
                 rejection,
                 Refuses<Self, RegisterProject>,
                 [
-                    ProjectNotNamed{project_id} => UnnamedProject,
-                    ProjectIdentityChanged{project, root, registered_commit, found_commit} => ProjectIdentityMismatch,
-                    ProjectHarpMismatch{project, expected} => ProjectHarpMismatch,
+                    NotNamed{project_id} => UnnamedProject,
+                    IdentityChanged{project, root, registered_commit, found_commit} => ProjectIdentityMismatch,
+                    HarpMismatch{project, expected} => ProjectHarpMismatch,
                 ]
             )
         };
         if state.harp.is_empty() {
-            return Err(fail(SessionRejection::ProjectNotNamed {
+            return Err(fail(ProjectRejection::NotNamed {
                 project_id: cmd.project_id,
             }));
         }
         let project = format!("projects/{}", state.harp);
         if !cmd.expected_harp.is_empty() && cmd.expected_harp != state.harp {
-            return Err(fail(SessionRejection::ProjectHarpMismatch {
+            return Err(fail(ProjectRejection::HarpMismatch {
                 project,
                 expected: cmd.expected_harp,
             }));
@@ -150,7 +151,7 @@ impl ProjectAggregate {
             }));
         }
         if cmd.root_commit != state.root_commit {
-            return Err(fail(SessionRejection::ProjectIdentityChanged {
+            return Err(fail(ProjectRejection::IdentityChanged {
                 project,
                 root: cmd.root,
                 registered_commit: state.root_commit.clone(),
@@ -301,10 +302,10 @@ impl ProjectNameAggregate {
         }
         if !self.claim.project_id.is_empty() {
             return Err(refuse!(
-                SessionRejection,
-                SessionRejection::ProjectNameTaken { harp: cmd.harp },
+                ProjectRejection,
+                ProjectRejection::NameTaken { harp: cmd.harp },
                 Refuses<Self, ClaimProjectName>,
-                [ProjectNameTaken{harp} => ProjectNameTaken]
+                [NameTaken{harp} => ProjectNameTaken]
             ));
         }
         Ok(Some(ProjectNameClaimed {
@@ -324,5 +325,5 @@ impl ProjectNameAggregate {
 }
 
 #[cfg(test)]
-#[path = "projects.test.rs"]
+#[path = "aggregate.test.rs"]
 mod tests;

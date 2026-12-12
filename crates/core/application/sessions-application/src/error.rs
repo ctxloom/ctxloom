@@ -265,8 +265,8 @@ pub const EN_US: (&str, &str) = (
 );
 
 /// The en-US catalogs of every diagnostic a use case returns but its
-/// adapters': the domain's rejections and this crate's.
-pub const CATALOGS: [(&str, &str); 2] = [sessions::EN_US, EN_US];
+/// adapters': the sessions and projects domains' rejections and this crate's.
+pub const CATALOGS: [(&str, &str); 3] = [sessions::EN_US, projects::EN_US, EN_US];
 
 /// One value of every error and refusal this crate defines (not the
 /// wrappers, whose codes are their causes'), for the catalog test.

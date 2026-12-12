@@ -17,6 +17,7 @@ run-ports.workspace = true
 env-template.workspace = true
 runs.workspace = true
 runs-application.workspace = true
+projects.workspace = true
 sessions.workspace = true
 surface-ports.workspace = true
 serde_json.workspace = true

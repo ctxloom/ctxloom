@@ -68,10 +68,10 @@ impl World {
             )
             .unwrap();
         registry
-            .aggregate::<sessions::ProjectAggregate>(sessions::ProjectAggregate::default)
+            .aggregate::<projects::ProjectAggregate>(projects::ProjectAggregate::default)
             .unwrap();
         registry
-            .aggregate::<sessions::ProjectNameAggregate>(sessions::ProjectNameAggregate::default)
+            .aggregate::<projects::ProjectNameAggregate>(projects::ProjectNameAggregate::default)
             .unwrap();
         registry
             .aggregate::<sessions::NameClaimAggregate>(sessions::NameClaimAggregate::default)
@@ -1390,7 +1390,7 @@ async fn resolve_project_with_another_root_commit_is_refused() {
     let f = fixture(vec!["calm-quiet-heron"]);
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     let other = "2222222222222222222222222222222222222222";
-    let (_, changed): (_, sessions_proto::v1::ProjectIdentityMismatch) =
+    let (_, changed): (_, projects_proto::v1::ProjectIdentityMismatch) =
         refused(f.api.resolve_project(resolve(other, "")).await);
     assert_eq!(changed.project, "projects/calm-quiet-heron");
     assert_eq!(changed.found_commit, other);
@@ -1420,13 +1420,13 @@ async fn resolve_project_outside_git_adopts_its_first_identity_then_is_strict() 
         (COMMON, COMMIT)
     );
     assert_eq!(adopted.name, first.name);
-    let (_, changed): (_, sessions_proto::v1::ProjectIdentityMismatch) =
+    let (_, changed): (_, projects_proto::v1::ProjectIdentityMismatch) =
         refused(f.api.resolve_project(outside).await);
     assert_eq!(changed.project, "projects/calm-quiet-heron");
     assert_eq!(changed.registered_commit, COMMIT);
     assert_eq!(changed.found_commit, "");
     let other = "2222222222222222222222222222222222222222";
-    let (_, changed): (_, sessions_proto::v1::ProjectIdentityMismatch) =
+    let (_, changed): (_, projects_proto::v1::ProjectIdentityMismatch) =
         refused(f.api.resolve_project(resolve(other, "")).await);
     assert_eq!(changed.found_commit, other);
 }
@@ -1436,7 +1436,7 @@ async fn resolve_project_outside_git_adopts_its_first_identity_then_is_strict() 
 async fn resolve_project_expecting_another_harp_is_refused() {
     let f = fixture(vec!["calm-quiet-heron"]);
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
-    let (_, mismatch): (_, sessions_proto::v1::ProjectHarpMismatch) = refused(
+    let (_, mismatch): (_, projects_proto::v1::ProjectHarpMismatch) = refused(
         f.api
             .resolve_project(resolve(COMMIT, "projects/far-heron"))
             .await,

@@ -69,6 +69,7 @@ trust-index.workspace = true
 approvals.workspace = true
 pending-approvals.workspace = true
 session-timeline.workspace = true
+projects.workspace = true
 sessions.workspace = true
 sessions-application.workspace = true
 sessions-proto.workspace = true
@@ -90,6 +91,7 @@ sessions = { workspace = true, features = ["test-support"] }
 # The destroy's own tests compile it.
 daemon-api = { path = ".", features = ["purge"] }
 daemon-api-client.workspace = true
+projects-proto.workspace = true
 angzarr-coordinator.workspace = true
 mutants.workspace = true
 # The destroy tests read the launches the kernel folds inline.

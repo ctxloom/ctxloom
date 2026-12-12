@@ -23,8 +23,10 @@ run-ports.workspace = true
 runs.workspace = true
 trust.workspace = true
 approvals.workspace = true
+projects.workspace = true
 sessions.workspace = true
 sessions-application.workspace = true
+projects-proto.workspace = true
 sessions-proto.workspace = true
 
 [dev-dependencies]

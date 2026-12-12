@@ -6,7 +6,7 @@ use daemon_proto::v1;
 use init_application::needs::{self, Given};
 use library_api::writes::Shape;
 use library_tree::TreeName;
-use sessions::ProjectState;
+use projects::ProjectState;
 
 use crate::library_reads::ReadSite;
 

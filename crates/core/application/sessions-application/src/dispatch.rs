@@ -12,6 +12,7 @@ use angzarr_embedded::{DeadLetter, Failure, Recovery, Rejected, StoreError};
 use angzarr_embedded_runner::{Refusal, Unrun};
 use coded_diagnostic::Report;
 use ports::Project;
+use projects::ProjectRejection;
 use sessions::SessionRejection;
 
 /// What the owner of the store answered a command it took.
@@ -49,12 +50,13 @@ pub trait Dispatch {
 
 /// A refusal's domain reading, from what the owner answered.
 pub fn refused(rejected: &Rejected) -> Refusal<SessionRejection> {
-    let rejection = rejected
-        .rejection::<TypedRefusal>()
-        .and_then(|typed| SessionRejection::try_from(typed).ok());
-    let report = match &rejection {
-        Some(rejection) => Report::of(rejection),
-        None => rejected.report().clone(),
+    let typed = rejected.rejection::<TypedRefusal>();
+    let rejection = typed.and_then(|typed| SessionRejection::try_from(typed).ok());
+    let project = typed.and_then(|typed| ProjectRejection::try_from(typed).ok());
+    let report = match (&rejection, &project) {
+        (Some(rejection), _) => Report::of(rejection),
+        (None, Some(project)) => Report::of(project),
+        (None, None) => rejected.report().clone(),
     };
     Refusal { rejection, report }
 }

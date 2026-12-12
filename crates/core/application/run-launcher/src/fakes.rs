@@ -73,7 +73,7 @@ impl TestEdge {
             .unwrap();
         // A project's harp, which a session's resource name is built on.
         registry
-            .aggregate::<sessions::ProjectAggregate>(sessions::ProjectAggregate::default)
+            .aggregate::<projects::ProjectAggregate>(projects::ProjectAggregate::default)
             .unwrap();
         // A project's trust (step 8 U1), which the daemon's trust index folds.
         registry

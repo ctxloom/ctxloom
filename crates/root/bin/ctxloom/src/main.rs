@@ -90,6 +90,7 @@ fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
     all.extend(session_files::diagnostic_samples());
     all.extend(sessions_application::diagnostic_samples());
     all.extend(sessions::diagnostic_samples());
+    all.extend(projects::diagnostic_samples());
     all.extend(cache_files::diagnostic_samples());
     all.extend(reclaim_application::diagnostic_samples());
     all.extend(setup_cli::diagnostic_samples());

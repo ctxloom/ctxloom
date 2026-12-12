@@ -707,7 +707,7 @@ async fn a_core_with_no_read_model_refuses_a_simple_request_and_records_nothing(
 async fn a_simple_request_to_a_domain_not_exposed_is_hidden() {
     let core = InProcessCore::start_with(MemoryStore::default(), Projectors::filled).await;
     let mut book = mint_book("amber-swift-owl");
-    book.cover.as_mut().unwrap().domain = sessions::PROJECTS_DOMAIN.to_string();
+    book.cover.as_mut().unwrap().domain = projects::PROJECTS_DOMAIN.to_string();
     let refused = core
         .edge()
         .serve_sync(book, vec!["session-index".to_string()], Arrival::Loopback)

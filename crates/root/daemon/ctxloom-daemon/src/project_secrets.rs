@@ -117,14 +117,14 @@ impl<E: Edge + 'static> KeysSeen for Announcing<E> {
             return;
         };
         let cover = angzarr_embedded::v1::Cover {
-            domain: sessions::PROJECTS_DOMAIN.to_string(),
+            domain: projects::PROJECTS_DOMAIN.to_string(),
             root: Some(sessions::project_id_root(&row.project_id)),
             edition: None,
         };
         let told = std::iter::once((keys.current(), true))
             .chain(keys.earlier().iter().map(|key| (key, false)))
             .map(|(key, current)| {
-                let fact = sessions::RecordSealKeySeen {
+                let fact = projects::RecordSealKeySeen {
                     key_id: key.id.clone(),
                     fingerprint: key.fingerprint.clone(),
                     current,

@@ -37,10 +37,9 @@ use angzarr_embedded::angzarr_router::hpb::{ProjectRequest, ProjectResponse};
 use angzarr_embedded::v1::{event_page, Cover, EventBook, EventPage};
 use angzarr_embedded::{CatchUp, Payload, ProjectorHandler, Timestamp};
 use library_tree::{LibraryEvent, LIBRARY_DOMAIN};
+use projects::{ProjectEvent, ProjectState, PROJECTS_DOMAIN};
 use run_ports::Edge;
-use sessions::{
-    ProjectEvent, ProjectState, SessionEvent, SessionState, PROJECTS_DOMAIN, SESSION_DOMAIN,
-};
+use sessions::{SessionEvent, SessionState, SESSION_DOMAIN};
 
 /// The runner's name.
 pub const NAME: &str = "owed-contexts";
@@ -327,7 +326,7 @@ impl Fold {
                 continue;
             };
             if let Ok(event) = ProjectEvent::from_any(event) {
-                sessions::fold_project(self.projects.entry(root.clone()).or_default(), event);
+                projects::fold_project(self.projects.entry(root.clone()).or_default(), event);
             }
         }
     }

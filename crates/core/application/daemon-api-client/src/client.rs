@@ -305,6 +305,7 @@ impl Diagnostic for CallError {
         match self {
             CallError::Refused(daemon_api_contract::Rejection::Api(api)) => api.code(),
             CallError::Refused(daemon_api_contract::Rejection::Sessions(ours)) => ours.code(),
+            CallError::Refused(daemon_api_contract::Rejection::Projects(ours)) => ours.code(),
             CallError::Refused(daemon_api_contract::Rejection::Removal(removal)) => removal.code(),
             CallError::Refused(daemon_api_contract::Rejection::Runs(ran)) => ran.code(),
             CallError::Refused(daemon_api_contract::Rejection::Trust(trust)) => trust.code(),
@@ -323,6 +324,7 @@ impl Diagnostic for CallError {
         match self {
             CallError::Refused(daemon_api_contract::Rejection::Api(api)) => api.args(),
             CallError::Refused(daemon_api_contract::Rejection::Sessions(ours)) => ours.args(),
+            CallError::Refused(daemon_api_contract::Rejection::Projects(ours)) => ours.args(),
             CallError::Refused(daemon_api_contract::Rejection::Removal(removal)) => removal.args(),
             CallError::Refused(daemon_api_contract::Rejection::Runs(ran)) => ran.args(),
             CallError::Refused(daemon_api_contract::Rejection::Trust(trust)) => trust.args(),

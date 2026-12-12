@@ -38,7 +38,7 @@ pub struct EnqueueRequest {
     /// tree, its checkout, its project and a distill's target. The daemon
     /// resolves it into the footprint it stamps (the user's narrowing read
     /// from its own store), and keeps no footprint a caller put in `grant`.
-    pub footprint: crate::FootprintEvidence,
+    pub footprint: Box<crate::FootprintEvidence>,
 }
 
 /// The evidence of a run's pre-launch checks, as the run application asked its
@@ -132,7 +132,7 @@ impl<E: Edge> Enqueuer<E> {
         // narrowing read from its own store. Boxed: the enqueue sits under
         // callers whose futures are nested deep.
         let disabled = Box::pin(self.disabled_home_writes()).await;
-        let mut evidence = request.footprint;
+        let mut evidence = *request.footprint;
         // A distill run's one target is the evidence its own purpose
         // records on the run.
         if evidence.distill.is_none() {
@@ -184,7 +184,9 @@ impl<E: Edge> Enqueuer<E> {
             harp: request.harp,
         };
         let book = CommandBook::command_of(cover.clone(), &runs::RunCommand::from(enqueue));
-        let enqueued = self.edge.handle(book).await.map_err(refused);
+        // Boxed, as the stamp is: this future is held by value in every caller
+        // up the daemon's call chain, and the kernel's is a large one.
+        let enqueued = Box::pin(self.edge.handle(book)).await.map_err(refused);
         // Stamped once the run exists, keyed by it, so a stamp a crash cost the
         // first attempt is made by the next, which finds the run enqueued: a
         // run with none may write no library tree.
@@ -192,7 +194,7 @@ impl<E: Edge> Enqueuer<E> {
             enqueued,
             Ok(_) | Err(EnqueueError::Refused(RunRejection::AlreadyEnqueued))
         ) {
-            self.stamp(&cover, footprint).await?;
+            Box::pin(self.stamp(&cover, footprint)).await?;
         }
         enqueued?;
         Ok(Enqueued { run })

@@ -436,7 +436,7 @@ mod launch_runner {
         );
         assert_eq!(
             names(&run_events(&rig.edge, SESSION).await),
-            ["RunEnqueued"]
+            ["RunEnqueued", "other"]
         );
         assert_eq!(*rig.runner.spawner().spawned.lock().unwrap(), [run]);
     }
@@ -451,7 +451,7 @@ mod launch_runner {
         assert_eq!(again, Launched::Duplicate);
         assert_eq!(
             names(&run_events(&rig.edge, SESSION).await),
-            ["RunEnqueued"]
+            ["RunEnqueued", "other"]
         );
         assert_eq!(rig.runner.spawner().spawned.lock().unwrap().len(), 1);
     }

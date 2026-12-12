@@ -712,6 +712,7 @@ async fn a_one_shot_answers_with_the_engines_reply_on_a_session_of_its_own() {
         event_names(&run_events(&rig.edge, &answer.session).await),
         [
             "RunEnqueued",
+            "other", // the daemon's stamp of the run's footprint
             "RunnerAttached",
             "RunnerStarted",
             "TurnStarted",
@@ -1102,7 +1103,12 @@ async fn a_project_that_cannot_be_told_starts_nothing() {
     // no run is left owed a runner; no name was claimed and nothing served.
     assert_eq!(
         edge_timeline(&rig),
-        ["EnqueueRun", "RecordLeaseTaken", "RecordLaunchFailed"]
+        [
+            "EnqueueRun",
+            "StampFootprint",
+            "RecordLeaseTaken",
+            "RecordLaunchFailed"
+        ]
     );
 }
 
@@ -1403,7 +1409,13 @@ async fn an_interactive_run_gives_her_terminal_to_the_engine_and_ends_by_its_exi
         if m.origin == sessions::Origin::Session)));
     assert_eq!(
         event_names(&run_events(&rig.edge, &ended.session).await),
-        ["RunEnqueued", "RunnerAttached", "RunnerStarted", "RunEnded"]
+        [
+            "RunEnqueued",
+            "other",
+            "RunnerAttached",
+            "RunnerStarted",
+            "RunEnded"
+        ]
     );
 }
 
@@ -1442,7 +1454,12 @@ async fn a_claim_refused_for_another_reason_is_not_tried_again_with_another_name
     assert!(rig.runner.seen.lock().unwrap().is_empty());
     assert_eq!(
         edge_timeline(&rig),
-        ["EnqueueRun", "RecordLeaseTaken", "RecordLaunchFailed"],
+        [
+            "EnqueueRun",
+            "StampFootprint",
+            "RecordLeaseTaken",
+            "RecordLaunchFailed"
+        ],
         "the enqueued run is ended"
     );
 }
@@ -2565,10 +2582,16 @@ async fn a_run_is_enqueued_then_named_and_minted() {
                 .unwrap();
         }
         let timeline = edge_timeline(&rig);
-        let first: Vec<&str> = timeline.iter().take(4).map(String::as_str).collect();
+        let first: Vec<&str> = timeline.iter().take(5).map(String::as_str).collect();
         assert_eq!(
             first,
-            ["EnqueueRun", "RecordLeaseTaken", "ClaimName", "MintSession"],
+            [
+                "EnqueueRun",
+                "StampFootprint",
+                "RecordLeaseTaken",
+                "ClaimName",
+                "MintSession"
+            ],
             "interactive {interactive}"
         );
     }
@@ -3711,10 +3734,10 @@ async fn the_process_that_enqueues_a_run_takes_its_lease() {
         assert_eq!(
             timeline
                 .iter()
-                .take(2)
+                .take(3)
                 .map(String::as_str)
                 .collect::<Vec<_>>(),
-            ["EnqueueRun", "RecordLeaseTaken"],
+            ["EnqueueRun", "StampFootprint", "RecordLeaseTaken"],
             "interactive={interactive}: {timeline:?}"
         );
     }

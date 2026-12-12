@@ -1896,7 +1896,7 @@ impl<E: Edge + 'static> Daemon<E> {
                 spec: Some(spec),
                 owner,
                 harp: harp.to_string(),
-                footprint: runs_application::FootprintEvidence::default(),
+                footprint: Box::default(),
             })
             .await;
         match enqueued {

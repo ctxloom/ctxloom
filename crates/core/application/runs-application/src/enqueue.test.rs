@@ -21,7 +21,7 @@ fn request() -> EnqueueRequest {
         spec: None,
         owner: None,
         harp: String::new(),
-        footprint: FootprintEvidence::default(),
+        footprint: Box::default(),
     }
 }
 
@@ -313,7 +313,7 @@ async fn the_enqueue_stamps_the_footprint_from_its_evidence() {
     minted(&edge).await;
     let enqueued = Enqueuer::new(Arc::clone(&edge))
         .enqueue(EnqueueRequest {
-            footprint: distilling(),
+            footprint: Box::new(distilling()),
             ..request()
         })
         .await
@@ -347,7 +347,7 @@ async fn a_disabled_home_write_is_left_out_of_the_footprint() {
     .unwrap();
     let enqueued = Enqueuer::new(Arc::clone(&edge))
         .enqueue(EnqueueRequest {
-            footprint: distilling(),
+            footprint: Box::new(distilling()),
             ..request()
         })
         .await

@@ -27,6 +27,9 @@ pub fn endpoint_path(home: &Path) -> PathBuf {
 pub struct FileEndpoint {
     fs: Arc<dyn Fs>,
     home: PathBuf,
+    /// What this station published, so it takes away only that: a successor that has
+    /// published to the same path since keeps its own endpoint.
+    published: Option<String>,
 }
 
 impl FileEndpoint {
@@ -34,6 +37,7 @@ impl FileEndpoint {
         FileEndpoint {
             fs,
             home: home.to_path_buf(),
+            published: None,
         }
     }
 }
@@ -46,17 +50,25 @@ impl EndpointFile for FileEndpoint {
                 .create_dir_all(dir, Mode::from_bits(0o700))
                 .map_err(|e| e.to_string())?;
         }
+        let text = record.to_text();
         self.fs
-            .write_atomic(
-                &path,
-                record.to_text().as_bytes(),
-                Perms::Exact(Mode::from_bits(0o600)),
-            )
-            .map_err(|e| e.to_string())
+            .write_atomic(&path, text.as_bytes(), Perms::Exact(Mode::from_bits(0o600)))
+            .map_err(|e| e.to_string())?;
+        self.published = Some(text);
+        Ok(())
     }
 
+    /// Delete the file only while it still names this station's address: a station that was
+    /// superseded or lost has a successor, which published its own port (a port is held by one
+    /// listener at a time) to the same path.
     fn retract(&mut self) {
-        let _ = self.fs.remove_file(&endpoint_path(&self.home));
+        let Some(own) = self.published.take() else {
+            return;
+        };
+        let path = endpoint_path(&self.home);
+        if self.fs.read_to_string(&path).is_ok_and(|held| held == own) {
+            let _ = self.fs.remove_file(&path);
+        }
     }
 }
 
@@ -191,7 +203,10 @@ impl Listener {
     }
 }
 
-/// Whether any client of the listener is connected.
+/// Whether any client of the listener is connected. A client counts only while its opening is
+/// being read (at most a second), and nothing is served on the connection yet, so until the hook
+/// service (S20) the station is almost never "in use" and its idle exit fires after the idle
+/// bound whatever the clients do.
 pub struct Connected(Arc<AtomicUsize>);
 
 impl Usage for Connected {

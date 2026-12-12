@@ -241,22 +241,29 @@ fn a_failed_renewal_is_tried_again_and_the_station_goes_on() {
     assert_eq!(w.daemon.0.borrow().renewals, 2);
 }
 
-/// No renewal got through for longer than the attachment lasts: the daemon will have lapsed it,
-/// so the station stops itself instead of serving on a dead epoch.
+/// No renewal got through for two thirds of the attachment's time: the station stops itself
+/// there, before the daemon (which counts from when it received the last renewal, earlier than
+/// when the station heard the answer) can lapse it, so no two stations hold the endpoint.
 #[test]
-fn a_station_unheard_past_its_time_stops_itself() {
+fn a_station_unheard_for_two_thirds_of_its_time_stops_itself_before_the_daemon_can_lapse_it() {
     let mut w = world();
     w.daemon.0.borrow_mut().renewal_answers = vec![Err(StationError::AttachRefused {
         reason: "down".to_string(),
     })];
     w.station.tick(false);
     w.busy.0.set(true);
-    let mut exit = None;
-    for _ in 0..4 {
-        w.clock.by(10);
-        exit = exit.or(w.station.tick(false));
-    }
-    assert_eq!(exit, Some(Exit::Failed(StationError::Lost { seconds: 40 })));
+    w.clock.by(19);
+    assert_eq!(
+        w.station.tick(false),
+        None,
+        "19 s of a 30 s attachment: not yet"
+    );
+    w.clock.by(1);
+    assert_eq!(
+        w.station.tick(false),
+        Some(Exit::Failed(StationError::Lost { seconds: 20 })),
+        "at 20 s, two thirds"
+    );
     assert_eq!(*w.file.held.borrow(), None);
 }
 

@@ -12,6 +12,10 @@
 //! - [`hosts`]: the daemon's `StationHosts`, spawning the verb detached.
 //! - the verb: serve, or `status` (the endpoint file and a probe of it).
 //!
+//! The files (endpoint, bootstrap, log) are per HOME, not per site: a home is one site's
+//! (the host's, or a container's own filesystem), and a container's station keeps its files in
+//! the container (runner-io design 7.6), so two sites never share a `station/` directory.
+//!
 //! The verb stops on SIGTERM or SIGINT: its loop reads a flag the signals raise
 //! ([`shell::StopOnSignal`]), so a clean stop sends the release and takes the
 //! endpoint away. Where the process cannot listen for them it says so and runs

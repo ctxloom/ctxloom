@@ -230,3 +230,92 @@ fn a_station_that_hears_a_signal_releases_its_attachment_and_retracts_its_endpoi
         "its endpoint is gone"
     );
 }
+
+/// A station that is superseded or lost takes away only the endpoint it published: a successor
+/// that has published to the same path since keeps its own, and the retracting station's file
+/// is gone once it is the one named.
+#[test]
+fn retract_deletes_only_the_endpoint_this_station_published() {
+    let (root, home) = home();
+    let fs = fs_of(&root);
+    let mut old = FileEndpoint::new(Arc::clone(&fs), &home);
+    let mut successor = FileEndpoint::new(Arc::clone(&fs), &home);
+    old.publish(&EndpointRecord::loopback(40001)).unwrap();
+    successor.publish(&EndpointRecord::loopback(40002)).unwrap();
+    old.retract();
+    let text = fs.read_to_string(&endpoint_path(&home)).unwrap();
+    assert_eq!(
+        EndpointRecord::parse(&text),
+        Some(EndpointRecord::loopback(40002)),
+        "the successor's endpoint stands"
+    );
+    successor.retract();
+    assert!(!fs.exists(&endpoint_path(&home)).unwrap());
+    // A station that published nothing retracts nothing, a file or no file.
+    let mut never = FileEndpoint::new(Arc::clone(&fs), &home);
+    successor.publish(&EndpointRecord::loopback(40003)).unwrap();
+    never.retract();
+    assert!(fs.exists(&endpoint_path(&home)).unwrap());
+}
+
+/// The endpoint file is private to its user (0600) under a directory only its user enters
+/// (0700): it names a loopback port a rogue process would like to find.
+#[test]
+fn the_endpoint_file_is_0600_in_a_0700_directory() {
+    let (root, home) = home();
+    let fs = fs_of(&root);
+    FileEndpoint::new(Arc::clone(&fs), &home)
+        .publish(&EndpointRecord::loopback(40123))
+        .unwrap();
+    let file = fs.metadata(&endpoint_path(&home)).unwrap();
+    let dir = fs.metadata(endpoint_path(&home).parent().unwrap()).unwrap();
+    assert_eq!(
+        file.mode.map(os::Mode::bits).map(|b| b & 0o777),
+        Some(0o600)
+    );
+    assert_eq!(dir.mode.map(os::Mode::bits).map(|b| b & 0o777), Some(0o700));
+}
+
+/// The daemon's host writes the bootstrap token to a 0600 file under a 0700 `station/`
+/// directory, starts the program with the station verb's arguments naming that file, and says
+/// the process's pid; the token is the file's whole content, and a program that cannot start is
+/// an error, not a pid.
+#[test]
+fn the_host_writes_a_private_bootstrap_file_and_spawns_the_program_with_it() {
+    use daemon_application::StationHosts as _;
+    // A program that starts and exits at once, where the host has one.
+    let (root, home) = home();
+    let fs = fs_of(&root);
+    if !fs
+        .exists(std::path::Path::new("/bin/true"))
+        .unwrap_or(false)
+    {
+        return;
+    }
+    let hosts = super::ProcessStationHosts {
+        fs: Arc::clone(&fs),
+        program: "/bin/true".into(),
+        home: home.clone(),
+        env: Vec::new(),
+    };
+    let token = run_ports::Token::from_bytes([0x42; 32]);
+    let pid = hosts.start("host-1", &token).unwrap();
+    assert!(pid > 0);
+    let file = home.join(super::STATION_DIR).join("bootstrap");
+    assert_eq!(fs.read_to_string(&file).unwrap(), token.to_text().as_str());
+    let (file_mode, dir_mode) = (
+        fs.metadata(&file).unwrap().mode.map(os::Mode::bits),
+        fs.metadata(&home.join(super::STATION_DIR))
+            .unwrap()
+            .mode
+            .map(os::Mode::bits),
+    );
+    assert_eq!(file_mode.map(|b| b & 0o777), Some(0o600));
+    assert_eq!(dir_mode.map(|b| b & 0o777), Some(0o700));
+
+    let missing = super::ProcessStationHosts {
+        program: "/no/such/ctxloom".into(),
+        ..hosts
+    };
+    assert!(missing.start("host-1", &token).is_err());
+}

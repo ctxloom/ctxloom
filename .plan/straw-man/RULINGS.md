@@ -157,7 +157,7 @@ Straw man being built with the owner, 2026-12-11 (decisions so far):
   - Rejected: putting the initial loadout inside the plan.
   - Accepted cost: one launch writes two events, and a crash between them leaves a run with a plan but no loadout.
   - The loadout is separate so a refresh can re-record it at a new epoch while the plan stays fixed at enqueue.
-- **R-hooks-only-context (Captain, 2026-12-12):** a session ctxloom did not launch (hooks only, S20) gets the loadout's context in three cases:
+- **R-hooks-only-context (Captain, 2026-12-12):** a session ctxloom did not launch (hooks only, S20) gets its LOADOUT ("loadout, not context"), in whatever form hooks can carry it, which today is the context assembled from it. The Captain presumes the first hook launches a runner; S20's design agrees: the station enqueues a HOOKS-face run for the session, and that run records the loadout before delivering it. It is delivered in three cases:
   - at its initial startup or connection, meaning the first time ctxloom sees it;
   - after a clear;
   - after a compaction.

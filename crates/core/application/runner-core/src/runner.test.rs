@@ -373,6 +373,32 @@ fn a_held_message_is_recorded_fed_as_one_already_taken_is() {
     );
 }
 
+/// A message the engine only held, still held when the engine exits (a crash restarts it with its
+/// conversation, not its queue), was never handed over: the runner records it unhanded, so the run owes it
+/// as a new delivery. One the engine took (its turn start names it) before it exited is not.
+#[test]
+fn a_message_held_when_the_engine_exits_is_recorded_unhanded() {
+    let mut rig = running(driven());
+    rig.engine.answer("m1", Ok(Queued::Held));
+    rig.engine.answer("m2", Ok(Queued::Held));
+    rig.runner.feed(cause(1), message("m1"));
+    rig.runner.feed(cause(2), message("m2"));
+    rig.runner.observe(turn_started(&["m1"]));
+    rig.link.forget();
+    rig.runner.observe(exited(crashed()));
+    assert_eq!(
+        rig.link
+            .facts()
+            .into_iter()
+            .filter(|fact| matches!(fact, Fact::HeldLost { .. }))
+            .collect::<Vec<_>>(),
+        vec![Fact::HeldLost {
+            cause: cause(2),
+            message_ids: ids(&["m2"])
+        }]
+    );
+}
+
 // 4. one-turn
 
 /// A one-turn engine still takes steers while its turn is open, has its input closed at the result,

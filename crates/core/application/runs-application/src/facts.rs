@@ -675,6 +675,25 @@ impl<E: Edge> Facts<E> {
         self.unexposed(turn_fed_book(run, turn, message_ids)).await
     }
 
+    /// The record that `message_ids` of `run`, queued by the page `turn`, were
+    /// lost unhanded with an engine that exited holding them
+    /// ([`feed_refused_book`] under `runs::HELD_LOST_ATTEMPT`), through the
+    /// unexposed path.
+    pub async fn held_lost(
+        &self,
+        run: &Uuid,
+        turn: u64,
+        message_ids: &[String],
+    ) -> Result<Recorded, AppError> {
+        self.unexposed(feed_refused_book(
+            run,
+            turn,
+            message_ids,
+            runs::HELD_LOST_ATTEMPT,
+        ))
+        .await
+    }
+
     /// Say `book`, a fact of the core's own, through the unexposed path.
     async fn unexposed(&self, book: CommandBook) -> Result<Recorded, AppError> {
         match self.edge.handle(book).await {

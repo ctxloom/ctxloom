@@ -72,6 +72,9 @@ pub struct Runner<E: Engine, L: Link, C: Clock> {
     /// Every message whose fed record was sent up in this process: a message
     /// the engine refused and is fed again is recorded once.
     recorded: BTreeSet<(Cause, String)>,
+    /// The messages the engine only holds, by cause, until its turn start
+    /// names them or it exits.
+    engine_held: Vec<(Cause, String)>,
     /// Each turn whose engine refused a message not taken since: that
     /// message, which every later one of the turn waits behind.
     refusing: BTreeMap<Cause, String>,
@@ -119,6 +122,7 @@ impl<E: Engine, L: Link, C: Clock> Runner<E, L, C> {
                 })
                 .collect(),
             recorded: BTreeSet::new(),
+            engine_held: Vec::new(),
             refusing: BTreeMap::new(),
             restarts: Vec::new(),
             attached: true,
@@ -184,7 +188,9 @@ impl<E: Engine, L: Link, C: Clock> Runner<E, L, C> {
                 if matches!(queued, Queued::Written | Queued::Interrupting) {
                     self.turn_open = true;
                 }
-                if queued != Queued::Held {
+                if queued == Queued::Held {
+                    self.engine_held.push((cause, id));
+                } else {
                     self.fed.insert((cause, id));
                 }
                 Took::Queued(queued)
@@ -251,6 +257,7 @@ impl<E: Engine, L: Link, C: Clock> Runner<E, L, C> {
                 self.emit(Fact::ConversationCleared { native_id });
             }
             ChildObservation::TurnStarted { message_ids } => {
+                self.engine_held.retain(|(_, id)| !message_ids.contains(id));
                 self.emit(Fact::TurnStarted { message_ids });
             }
             ChildObservation::TurnEnded {
@@ -356,6 +363,7 @@ impl<E: Engine, L: Link, C: Clock> Runner<E, L, C> {
     }
 
     fn exited(&mut self, exit: Exit) {
+        self.lose_engine_held();
         let turn_was_open = std::mem::take(&mut self.turn_open);
         let human_quit = self.context.face == Face::UserFacing
             && exit.code == Some(0)
@@ -368,6 +376,21 @@ impl<E: Engine, L: Link, C: Clock> Runner<E, L, C> {
         } else {
             let backoff = self.backoff();
             self.crashed(exit, backoff);
+        }
+    }
+
+    /// What the exiting engine only held was never handed over: each cause's
+    /// messages are recorded unhanded.
+    fn lose_engine_held(&mut self) {
+        let mut lost: Vec<(Cause, Vec<String>)> = Vec::new();
+        for (cause, id) in std::mem::take(&mut self.engine_held) {
+            match lost.iter_mut().find(|(at, _)| *at == cause) {
+                Some((_, ids)) => ids.push(id),
+                None => lost.push((cause, vec![id])),
+            }
+        }
+        for (cause, message_ids) in lost {
+            self.emit(Fact::HeldLost { cause, message_ids });
         }
     }
 

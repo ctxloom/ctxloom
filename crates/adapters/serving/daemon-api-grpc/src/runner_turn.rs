@@ -13,8 +13,7 @@ use angzarr_coordinator::angzarr_proto::v1::{command_page, CommandBook, Uuid};
 use angzarr_coordinator::Credential;
 use daemon_proto::google::protobuf::Any;
 use daemon_proto::runner::{
-    turn_request, turn_response, Cause, Feed, OwnStream, Queued, RecordRequest, TurnRequest,
-    TurnResponse,
+    turn_request, turn_response, Cause, Feed, OwnStream, RecordRequest, TurnRequest, TurnResponse,
 };
 use tokio::sync::mpsc;
 use tonic::Streaming;
@@ -130,9 +129,10 @@ pub(super) async fn fed_from_feed(
             }
             pending.push(ids[0].clone());
         }
-        // What came back not taken: refused, or only held by the engine (held
-        // until its turn ends, not handed over, so owed to a run that never
-        // sees it as a new delivery).
+        // What came back refused is not handed over: owed again. One the engine
+        // only HELD stays recorded fed: its adapter writes it itself when the
+        // turn ends, so a host lost after that write must not owe it again
+        // (rule 6; the runner un-feeds it when its engine exits holding it).
         let mut unhanded = Vec::new();
         while !pending.is_empty() {
             let Ok(Some(message)) = incoming.message().await else {
@@ -142,9 +142,6 @@ pub(super) async fn fed_from_feed(
                 Some(turn_request::Kind::Took(took)) => {
                     if let Some(at) = pending.iter().position(|id| *id == took.message_id) {
                         pending.remove(at);
-                        if took.queued == i32::from(Queued::Held) {
-                            unhanded.push(took.message_id);
-                        }
                     }
                 }
                 Some(turn_request::Kind::Refused(refused)) => {

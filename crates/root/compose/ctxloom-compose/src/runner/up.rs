@@ -19,6 +19,12 @@ pub fn record_of(written: &Written, who: &Identity) -> RecordRequest {
         Written::Runner(fact) => fact.book(who),
         Written::Observed(observation) => observation.book(&who.session, &who.run),
         Written::Fed(fed) => runs_application::turn_fed_book(&who.run, fed.turn, &fed.message_ids),
+        Written::Unhanded(lost) => runs_application::feed_refused_book(
+            &who.run,
+            lost.turn,
+            &lost.message_ids,
+            runs::HELD_LOST_ATTEMPT,
+        ),
     };
     request_of(&book)
 }

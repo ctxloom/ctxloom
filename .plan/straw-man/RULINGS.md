@@ -145,3 +145,9 @@ Straw man being built with the owner, 2026-12-11 (decisions so far):
   - The writer-generation review's G2 is an acceptance item on S9 and S13. "Abandoned = not my generation" is safe only while the daemon is the sole writer. Once a station holds intents, the evidence must be the set of LIVE writer generations.
   - Feed-only: the `CTXLOOM_TEST_HOSTING=runner` whole-suite mode is retired. It no longer simulated anything and was in no gate.
   - Polling pass: measured, so the premise changed. Polling is a small share of the time; give-up bounds and load dominate. The pass now targets the give-up waits (`@gives-up-fast`), the 2 s rounds and the fixed sleeps.
+- **R-interactive-runs (Captain, 2026-12-12, reaffirming the Runners ruling above):** the runs system controls interactive agents as it does hosted ones. A terminal or primary session is a run, and its runner plans it, records it and launches it.
+  - Its LOADOUT is recorded before the agent launches.
+  - The loadout's context is on the engine's system prompt (Claude Code's `--append-system-prompt-file`, opencode's session-home `AGENTS.md`), so it is persistent and NOT lost on clear or compaction.
+  - VERIFIED against 47009a03e: `Runs::interactive` → `Runs::ready` already enqueues with the spec, records the loadout, then launches. The daemon's child path does the same.
+  - A session ctxloom did not launch (hooks only, S20) cannot have it on its system prompt, so SessionStart re-delivers it on clear and compact, each as a new delivery under rule 6.
+  - Written into the S14 and S20 rows as acceptance.

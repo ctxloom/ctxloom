@@ -2006,3 +2006,33 @@ fn a_project_move_waits_for_every_session_not_proven_settled() {
         );
     }
 }
+
+/// ENDED is a confirmed end only, so the causes that confirm one are listed and every other
+/// reads unproven. The match below names every cause, so a cause added to the run aggregate
+/// fails to compile here until someone decides whether its end is confirmed: the holder or the
+/// engine reported it, or a requested stop (a drain's included) was honoured.
+#[test]
+fn only_a_confirmed_cause_reads_ended_and_every_other_reads_unproven() {
+    use runs::EndCause;
+    let confirmed = |cause: EndCause| match cause {
+        EndCause::Stopped
+        | EndCause::RunnerExit
+        | EndCause::LaunchFailed
+        | EndCause::IdleReaped
+        | EndCause::Drained
+        | EndCause::DrainInterrupted => true,
+        EndCause::RunnerLoss | EndCause::LaunchOrphaned => false,
+    };
+    for cause in [
+        EndCause::Stopped,
+        EndCause::RunnerExit,
+        EndCause::RunnerLoss,
+        EndCause::LaunchFailed,
+        EndCause::IdleReaped,
+        EndCause::Drained,
+        EndCause::DrainInterrupted,
+        EndCause::LaunchOrphaned,
+    ] {
+        assert_eq!(crate::confirmed_end(&cause), confirmed(cause), "{cause:?}");
+    }
+}

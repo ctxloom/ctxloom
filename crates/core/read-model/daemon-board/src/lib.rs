@@ -426,8 +426,7 @@ impl Board {
         match self.run_of(id, state) {
             Some(run) => match run.state.ended {
                 None => Some(true),
-                Some(runs::EndCause::RunnerLoss | runs::EndCause::LaunchOrphaned) => None,
-                Some(_) => Some(false),
+                Some(cause) => confirmed_end(&cause).then_some(false),
             },
             None => state.ended_at.map(|_| false),
         }
@@ -827,6 +826,23 @@ impl ProjectorHandler for Boards {
     async fn dispatch(&self, request: &ProjectRequest) -> Result<ProjectResponse, CodedError> {
         self.0.dispatch(request).await
     }
+}
+
+/// Whether a run's end is CONFIRMED: its holder or its engine reported it, or a stop that was
+/// requested was honoured (a drain's included). An allow-list, so a cause added later reads
+/// unproven until it is listed: an end the daemon only inferred (a lapse, a lost runner, an
+/// orphaned launch) proves nothing about a terminal that may still run.
+fn confirmed_end(cause: &runs::EndCause) -> bool {
+    use runs::EndCause;
+    matches!(
+        cause,
+        EndCause::Stopped
+            | EndCause::RunnerExit
+            | EndCause::LaunchFailed
+            | EndCause::IdleReaped
+            | EndCause::Drained
+            | EndCause::DrainInterrupted
+    )
 }
 
 /// The domains the board folds.

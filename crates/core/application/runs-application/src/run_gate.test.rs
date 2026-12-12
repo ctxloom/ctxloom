@@ -57,6 +57,7 @@ impl ChildPlans for Registry {
                 same_project: false,
                 trusted: true,
             },
+            output_dir: "/work/registered/ctxloom/child-harp".to_string(),
         })
     }
 }
@@ -682,6 +683,19 @@ fn stamp_overwrites_what_the_payload_may_not_say() {
         }
     );
     assert_eq!(stamped.delegation_limit, 3);
+}
+
+/// A launch's outputs folder is the plan's, never the payload's: whatever the client put there is
+/// replaced, and a project that is not registered leaves with none.
+#[test]
+fn stamp_overwrites_the_outputs_folder_with_the_plans() {
+    let mut asked = launch();
+    asked.output_dir = "/forged/outputs".to_string();
+    let stamped = launched(&stamp(asked.clone(), who().session_cover()));
+    assert_eq!(stamped.output_dir, "/work/registered/ctxloom/child-harp");
+    asked.child_project_id = "not-registered".to_string();
+    let refused = launched(&stamp(asked, who().session_cover()));
+    assert_eq!(refused.output_dir, "");
 }
 
 /// A launch is stamped with the delegation limit held by the sending run's own record, whatever the

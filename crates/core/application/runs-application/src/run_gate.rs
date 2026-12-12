@@ -55,6 +55,10 @@ pub struct ChildEvidence {
     /// The child's stable session id, derived from its project and harp.
     pub session: String,
     pub trust: TargetTrust,
+    /// Where the child's readable outputs go: its project's config's output
+    /// root, then its harp. The child's mint is made from it, so the client
+    /// never says it.
+    pub output_dir: String,
 }
 
 /// The daemon's records a launch's evidence is read from. Synchronous: a
@@ -231,8 +235,14 @@ impl RunGate {
     /// `asked` with its evidence replaced by what the daemon derives.
     fn evidenced(&self, runner: &Runner, asked: LaunchChild) -> LaunchChild {
         let derived = self.plans.plan(&runner.facts, &asked);
-        let (project_id, root, session, trust) = match derived {
-            Some(found) => (found.project_id, found.root, found.session, found.trust),
+        let (project_id, root, session, trust, output_dir) = match derived {
+            Some(found) => (
+                found.project_id,
+                found.root,
+                found.session,
+                found.trust,
+                found.output_dir,
+            ),
             None => Default::default(),
         };
         LaunchChild {
@@ -241,6 +251,7 @@ impl RunGate {
             child_session: session,
             trust,
             delegation_limit: runner.delegation_limit,
+            output_dir,
             ..asked
         }
     }

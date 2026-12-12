@@ -222,6 +222,7 @@ pub fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at: Timest
                 .and_then(|launch| launch.grant.clone());
             state.launch = launched.launch.clone();
         }
+        SessionEvent::ChildAdmissionRecorded(recorded) => state.admission = Some(recorded.clone()),
         // A titler launch handed is the read side's, as a clear handed is.
         SessionEvent::OneShotHanded(_) => {}
         // Where its outbox stands: a flusher's draining and flushed facts.

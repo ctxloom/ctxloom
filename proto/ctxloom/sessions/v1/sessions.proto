@@ -167,6 +167,9 @@ message SessionState {
   // The launch recorded on its own stream before its mint (`AgentLaunched`),
   // which `MintChild` mints from; absent: none was recorded.
   optional AgentLaunch launch = 53;
+  // The owner's admission of this child, recorded on its own stream
+  // (`ChildAdmissionRecorded`), which `MintChild` mints with; absent: none.
+  optional ChildAdmissionRecorded admission = 54;
 }
 
 // What a titler failure says about trying again.

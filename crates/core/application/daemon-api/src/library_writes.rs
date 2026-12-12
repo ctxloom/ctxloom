@@ -35,9 +35,8 @@ use daemon_proto::v1;
 use library_api::served_writes::Wrote;
 use library_application::{Library, Outcome};
 use library_checkout::End;
+use library_station::export_source;
 use library_station::writes;
-use library_station::{planned_on, step_path};
-use library_station::{Observed, Site};
 use library_tree::TreeName;
 use run_ports::Edge;
 
@@ -528,116 +527,19 @@ impl<E: Edge + 'static> Api<E> {
     }
 }
 
-/// Where an export read its bundle's manifest, `manifest` (`/`-separated)
-/// under the tree's directory `tree`: spelled as content-fs spells the
-/// manifest path the export answered, the directory joined segment by
-/// segment, so the platform's separator throughout (AIP-155: a retry answers
-/// what the export answered, on Windows too).
-fn export_source(tree: &str, manifest: &str) -> String {
-    manifest
-        .split('/')
-        .fold(std::path::PathBuf::from(tree), |path, part| path.join(part))
-        .display()
-        .to_string()
-}
-
-/// The answer of a write tried before under `request_id` (its intent
-/// `known`, if any): a write done, from its tree as observed now; an export
-/// made, from its record (AIP-155: its destination is there now, which a
-/// fresh plan would refuse); one that did not complete, failed. None: plan
-/// it (a fresh write, or one owed more steps).
+/// The answer of a write tried before (the station's `answered_before`), as
+/// the API says its failures.
 fn answered_before<T>(
     (trees, observations): (
         &library_station::Trees,
-        &library_station::Observations<impl Edge>,
+        &library_station::Observations<impl Edge + 'static>,
     ),
-    (request_id, known): (&str, Option<&library_checkout::Known>),
+    tried: (&str, Option<&library_checkout::Known>),
     parent: &str,
     notices: &mut Vec<v1::Notice>,
 ) -> Option<Result<Wrote<T>, ApiError>> {
-    let done = |etag: String, at: String, source: String, notices: Vec<v1::Notice>| Wrote {
-        tree: String::new(),
-        answer: None,
-        applied: true,
-        etag,
-        at,
-        parent: parent.to_string(),
-        notices,
-        source,
-    };
-    if let Some(known) = known {
-        match known.end {
-            End::Done => {
-                let (etag, at) = done_before(&trees.seen, known, observations);
-                return Some(Ok(done(etag, at, String::new(), std::mem::take(notices))));
-            }
-            End::Superseded => {
-                // An outside change overtook it (step 10c U13): its retry
-                // is refused stale, and performs nothing.
-                return Some(Err(superseded(&trees.seen, known, observations)));
-            }
-            End::Failed => {
-                return Some(Err(ApiError::Failed {
-                    detail: format!("the write {request_id} was tried before and did not complete"),
-                }));
-            }
-            End::Pending { .. } => return None,
-        }
-    }
-    let exported = (!request_id.is_empty())
-        .then(|| observations.exported(request_id))
-        .flatten()?;
-    Some(Ok(done(
-        String::new(),
-        exported.destination,
-        exported.source,
-        std::mem::take(notices),
-    )))
-}
-
-/// The refusal of a retry whose intent was superseded (step 10c U13,
-/// protos.md §1.3): `PlanStale` of its first step's path, `expected` what
-/// the intent was planned on and `found` what its tree holds there now.
-fn superseded(
-    seen: &[(Site, Observed)],
-    known: &library_checkout::Known,
-    observations: &library_station::Observations<impl Edge>,
-) -> ApiError {
-    let step = known.intent.steps.first();
-    let path = step.map(step_path).unwrap_or_default();
-    let decided = step.map(planned_on).unwrap_or_default();
-    let now = seen
-        .iter()
-        .find(|(_, observed)| observed.tree.root().value.to_vec() == known.root)
-        .map(|(_, observed)| observations.held(&observed.tree).etag_at(&path))
-        .unwrap_or_default();
-    refused(&library_tree::LibraryTreeRejection::PlanStale {
-        path,
-        expected: decided,
-        found: now,
-    })
-}
-
-/// The token and the place of the path a write already done changed (its
-/// retry's answer): from its tree as observed now.
-fn done_before(
-    seen: &[(Site, Observed)],
-    known: &library_checkout::Known,
-    observations: &library_station::Observations<impl Edge>,
-) -> (String, String) {
-    let landing = seen
-        .iter()
-        .find(|(_, observed)| observed.tree.root().value.to_vec() == known.root);
-    landing.map_or_else(Default::default, |(site, observed)| {
-        let path = known
-            .intent
-            .steps
-            .first()
-            .map(step_path)
-            .unwrap_or_default();
-        let etag = observations.held(&observed.tree).etag_at(&path);
-        (etag, format!("{}/{path}", site.tree()))
-    })
+    library_station::answered_before((trees, observations), tried, parent, notices)
+        .map(|answered| answered.map_err(api_error))
 }
 
 #[cfg(test)]

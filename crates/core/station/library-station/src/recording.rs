@@ -28,6 +28,9 @@ pub trait Recording: Send + Sync {
     /// What the record holds of `tree`.
     fn held(&self, tree: &TreeName) -> library_tree::Library;
 
+    /// The export recorded under `request_id`, in any tree (AIP-155).
+    fn exported(&self, request_id: &str) -> Option<library_tree::BundleExported>;
+
     /// Whether the pending intent `request_id` of `tree` was left by a
     /// writer that is gone.
     fn abandoned(&self, tree: &TreeName, request_id: &str) -> bool;
@@ -73,6 +76,10 @@ impl<E: Edge + 'static> Recording for Observations<E> {
 
     fn held(&self, tree: &TreeName) -> library_tree::Library {
         Observations::held(self, tree)
+    }
+
+    fn exported(&self, request_id: &str) -> Option<library_tree::BundleExported> {
+        Observations::exported(self, request_id)
     }
 
     fn abandoned(&self, tree: &TreeName, request_id: &str) -> bool {

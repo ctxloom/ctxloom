@@ -259,6 +259,10 @@ impl Recording for Record {
         library_tree::Library::default()
     }
 
+    fn exported(&self, _: &str) -> Option<library_tree::BundleExported> {
+        None
+    }
+
     fn abandoned(&self, _: &TreeName, _: &str) -> bool {
         false
     }

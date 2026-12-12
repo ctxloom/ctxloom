@@ -5,7 +5,8 @@ use library_station::{Observed, Site};
 use library_tree::TreeName;
 use sessions::ProjectName;
 
-use super::{answered_before, export_source};
+use super::answered_before;
+use library_station::{done_before, export_source};
 
 fn observed(tree: TreeName) -> Observed {
     Observed {
@@ -379,7 +380,7 @@ fn test_a_write_done_before_answers_its_trees_etag_and_place() {
         end: library_checkout::End::Done,
     };
     assert_eq!(
-        super::done_before(&seen, &known, observations),
+        done_before(&seen, &known, observations),
         (
             library_tree::etag_of(&[]),
             "/home/alice/.ctxloom/config.yaml".to_string()
@@ -390,7 +391,7 @@ fn test_a_write_done_before_answers_its_trees_etag_and_place() {
         ..known
     };
     assert_eq!(
-        super::done_before(&seen, &nowhere, observations),
+        done_before(&seen, &nowhere, observations),
         (String::new(), String::new())
     );
 }

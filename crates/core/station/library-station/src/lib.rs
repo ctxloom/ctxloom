@@ -12,6 +12,7 @@
 //! This crate depends on neither the runner (`runner-core`) nor the site
 //! station's janitor duties (`just lint-arch`).
 
+mod answered;
 mod error;
 mod notice;
 mod observe;
@@ -19,6 +20,7 @@ mod pipeline;
 mod recording;
 pub mod writes;
 
+pub use answered::{answered_before, done_before, export_source, Wrote};
 pub use error::StationError;
 #[cfg(any(test, feature = "test-support"))]
 pub use notice::diagnostic_samples;

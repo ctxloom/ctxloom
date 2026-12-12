@@ -13,6 +13,8 @@ publish.workspace = true
 angzarr-embedded.workspace = true
 coded-diagnostic.workspace = true
 ctxloom-ports.workspace = true
+# The notice a write says, a wire type.
+daemon-proto.workspace = true
 # The trees as last observed, what an observation reconciles against.
 library-checkout.workspace = true
 # The use case a write is planned with, over recording ports.

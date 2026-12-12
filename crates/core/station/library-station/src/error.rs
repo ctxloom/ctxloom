@@ -57,13 +57,19 @@ impl StationError {
     /// name and each of its own args under `<name>.<arg>` (the wire's
     /// flattening).
     pub fn diagnosed(cause: &dyn Diagnostic) -> StationError {
-        let mut args = Vec::new();
-        flatten(cause, "", &mut args);
         StationError::Diagnosed {
             code: cause.code().to_string(),
-            args,
+            args: flat_args(cause),
         }
     }
+}
+
+/// `d`'s args flattened as the wire carries them (see
+/// [`StationError::diagnosed`]).
+pub(crate) fn flat_args(d: &dyn Diagnostic) -> Vec<(String, String)> {
+    let mut flat = Vec::new();
+    flatten(d, "", &mut flat);
+    flat
 }
 
 fn flatten(d: &dyn Diagnostic, prefix: &str, flat: &mut Vec<(String, String)>) {

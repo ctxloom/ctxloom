@@ -19,6 +19,7 @@ mod observe;
 mod pipeline;
 mod plan;
 mod recording;
+mod write;
 pub mod writes;
 
 pub use answered::{answered_before, done_before, export_source, Wrote};
@@ -37,6 +38,7 @@ pub use plan::{
     outside_of, planned, tree_holding, write_outside, LibraryAccess, Outside, Planned, Reading,
 };
 pub use recording::Recording;
+pub use write::{notice_of, station_notice, write, WriteAsk, WriteSite};
 
 #[cfg(test)]
 #[path = "fakes.test.rs"]

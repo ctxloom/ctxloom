@@ -34,8 +34,6 @@ use client_args::Flags;
 use daemon_proto::v1;
 use library_api::served_writes::Wrote;
 use library_application::{Library, Outcome};
-use library_checkout::End;
-use library_station::export_source;
 use library_station::writes;
 use library_tree::TreeName;
 use run_ports::Edge;
@@ -165,99 +163,30 @@ impl<E: Edge + 'static> Api<E> {
         plan: impl Fn(&Library, &Flags, bool) -> Outcome<T>,
     ) -> Result<Wrote<T>, ApiError> {
         let (site, trees) = self.write_site(request).await?;
-        let (observations, _) = self.observing.as_ref().ok_or_else(|| ApiError::Failed {
-            detail: "this daemon observes no library".to_string(),
-        })?;
-        let mut notices: Vec<v1::Notice> = trees.notices.iter().map(notice_of).collect();
-        let request_id = request.request_id();
-        let known = (!request_id.is_empty())
-            .then(|| observations.known(request_id))
-            .flatten();
-        if let Some(before) = answered_before(
-            (&trees, observations),
-            (request_id, known.as_ref()),
-            &site.parent,
-            &mut notices,
-        ) {
-            return before;
-        }
-        let apply = !request.validate_only();
-        let (answer, shaped, outside) = {
-            let planned = self.planned(&site, apply, &plan)?;
-            let said = planned.outcome.notices.iter();
-            notices.extend(said.map(run_control::client::notice_of));
-            let answer = planned.outcome.result.map_err(|error| read_error(&error));
-            (answer, planned.shaped, planned.outside)
+        station_pipeline!(self, pipeline);
+        let access = Opens(site.libraries);
+        let at = library_station::WriteSite {
+            pipeline: &pipeline,
+            reading: library_station::Reading {
+                access: &access,
+                at: &site.at,
+                env: &site.env,
+            },
+            parent: &site.parent,
+            trees: &trees,
         };
-        let answer = answer?;
-        let shaped = shaped.map_err(|rejection| refused(&rejection))?;
-        if let Some(outside) = outside {
-            let destination = outside.0.clone();
-            let wrote = self.made_outside(&site, apply, outside, (answer, notices))?;
-            if apply && !request_id.is_empty() {
-                self.record_export(&site, (&trees, request), &destination)
-                    .await?;
-            }
-            if apply {
-                // Made and recorded, not yet answered: the kill point every
-                // write's retry is forced at.
-                self.dies_at("done");
-            }
-            return Ok(wrote);
-        }
-        let Some(shaped) = shaped else {
-            // A preview, or a write that changes nothing: nothing to intend.
-            return Ok(Wrote {
-                tree: String::new(),
-                answer: Some(answer),
-                applied: false,
-                etag: String::new(),
-                at: String::new(),
-                parent: site.parent.clone(),
-                notices,
-                source: String::new(),
-            });
+        let ask = library_station::WriteAsk {
+            request_id: request.request_id(),
+            etag: request.etag(),
+            verb,
+            validate_only: request.validate_only(),
+            bundle: library_api::names::bundle_under(&site.parent, request.target())
+                .unwrap_or_else(|| request.target().to_string()),
+            flags: &site.flags,
         };
-        let landing = landing_of(&trees.seen, shaped.lands).ok_or_else(|| ApiError::Failed {
-            detail: "the tree this write lands in was not observed".to_string(),
-        })?;
-        let path = shaped.shape.path().to_string();
-        let at = format!("{}/{path}", landing.site.tree());
-        if !apply {
-            return Ok(Wrote {
-                tree: landing.observed.tree.to_string(),
-                answer: Some(answer),
-                applied: false,
-                etag: shaped.shape.etag(),
-                at,
-                parent: site.parent.clone(),
-                notices,
-                source: String::new(),
-            });
-        }
-        let pending = known.as_ref().and_then(|known| match known.end {
-            End::Pending { done } => Some((done, known.intent.steps.clone())),
-            _ => None,
-        });
-        let (etag, trashed) = self
-            .carry_out(
-                &landing,
-                (verb, request.etag()),
-                &shaped,
-                (request_id, pending),
-            )
-            .await?;
-        notices.extend(trashed);
-        Ok(Wrote {
-            tree: landing.observed.tree.to_string(),
-            answer: Some(answer),
-            applied: true,
-            etag,
-            at,
-            parent: site.parent.clone(),
-            notices,
-            source: String::new(),
-        })
+        library_station::write(&at, &ask, plan, &|error| station_error(read_error(error)))
+            .await
+            .map_err(api_error)
     }
 
     /// Where a write is made, and its trees observed (in any directory: the
@@ -381,10 +310,8 @@ impl<E: Edge + 'static> Api<E> {
             .map_err(api_error)
     }
 
-    /// The use case planned over the recording library at `site`: its
-    /// outcome, and what it would write shaped into its one step. A
-    /// preview's etag is its apply's path's, so its apply is planned too
-    /// (recorded, never performed) to name that path.
+    /// The use case planned over the recording library at `site` (the
+    /// station's `planned`).
     pub(crate) fn planned<T>(
         &self,
         site: &crate::library_reads::ReadSite<'_>,
@@ -400,90 +327,6 @@ impl<E: Edge + 'static> Api<E> {
         library_station::planned(reading, &site.flags, apply, plan).map_err(api_error)
     }
 
-    /// A write that is a tree outside ctxloom's trees (D2's EXCEPTION): no
-    /// step of any tree's stream; made, on an apply, by the user files'
-    /// staged NOREPLACE put, whole or not at all.
-    fn made_outside<T>(
-        &self,
-        site: &crate::library_reads::ReadSite<'_>,
-        apply: bool,
-        (dir, files): library_station::Outside,
-        (answer, notices): (T, Vec<v1::Notice>),
-    ) -> Result<Wrote<T>, ApiError> {
-        if apply {
-            self.write_outside(site, &dir, &files)?;
-        }
-        Ok(Wrote {
-            tree: String::new(),
-            answer: Some(answer),
-            applied: apply,
-            etag: String::new(),
-            at: dir,
-            parent: site.parent.clone(),
-            notices,
-            source: String::new(),
-        })
-    }
-
-    /// The export `request` made into `destination` recorded on its SOURCE
-    /// tree's stream (AIP-155, owner 2026-11-18, night), keyed by its
-    /// request id: the observed tree whose library holds the bundle's
-    /// manifest (the checkout's first), as git sees it.
-    async fn record_export<Q: LibraryWriteRequest>(
-        &self,
-        site: &crate::library_reads::ReadSite<'_>,
-        (trees, request): (&library_station::Trees, &Q),
-        destination: &str,
-    ) -> Result<(), ApiError> {
-        let Some((observations, observers)) = self.observing.as_ref() else {
-            return Ok(());
-        };
-        let bundle = library_api::names::bundle_under(&site.parent, request.target())
-            .unwrap_or_else(|| request.target().to_string());
-        let manifest = format!("{}/{bundle}/bundle.yaml", writes::BUNDLES);
-        let scanner = observers.scanner();
-        let Some((source, observed)) =
-            library_station::tree_holding(trees, scanner.as_ref(), &manifest)
-        else {
-            return Ok(());
-        };
-        let request_id = request.request_id();
-        let fact = library_tree::RecordBundleExported {
-            request_id: request_id.to_string(),
-            bundle,
-            source: export_source(source.tree(), &manifest),
-            destination: destination.to_string(),
-        };
-        observations
-            .send(writes::step_book(
-                &observed.tree,
-                &fact,
-                &format!("export:{request_id}"),
-            ))
-            .await
-            .map(|_| ())
-            .map_err(ApiError::failed)
-    }
-
-    /// The tree `files` put in at `dir`, outside ctxloom's trees, through
-    /// the site's library (its user files).
-    fn write_outside(
-        &self,
-        site: &crate::library_reads::ReadSite<'_>,
-        dir: &str,
-        files: &[ctxloom_ports::Put],
-    ) -> Result<(), ApiError> {
-        let access = Opens(site.libraries);
-        let reading = library_station::Reading {
-            access: &access,
-            at: &site.at,
-            env: &site.env,
-        };
-        library_station::write_outside(reading, dir, files)
-            .map_err(api_error)?
-            .map_err(|error| read_error(&error))
-    }
-
     /// The test-support kill point `point` of a write, when the wiring
     /// set one.
     pub(crate) fn dies_at(&self, point: &str) {
@@ -494,7 +337,8 @@ impl<E: Edge + 'static> Api<E> {
 }
 
 /// The answer of a write tried before (the station's `answered_before`), as
-/// the API says its failures.
+/// the API says its failures: what the tests of it call.
+#[cfg(test)]
 fn answered_before<T>(
     (trees, observations): (
         &library_station::Trees,

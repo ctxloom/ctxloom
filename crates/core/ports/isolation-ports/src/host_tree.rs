@@ -40,7 +40,7 @@ pub trait HostTree: Send + Sync {
     fn read_small_file(&self, file: &Path) -> Result<Vec<u8>, TreeError>;
     /// Make `parent/name` one level deep: lstat, create, lstat. Never a parent.
     fn ensure_dir(&self, parent: &Path, name: &OsStr) -> Result<(), TreeError>;
-    /// Write `parent/project-id` atomically, then lstat and read back.
+    /// Write `parent/project` atomically, then lstat and read back.
     fn ensure_marker(&self, parent: &Path, id: &str) -> Result<(), TreeError>;
 }
 

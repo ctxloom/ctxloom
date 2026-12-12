@@ -11,7 +11,7 @@ use crate::{
     ProjectMaps, RunShape, SensitiveSet, UserMap,
 };
 
-const PATTERNS: [&str; 4] = ["/cache", "/project-id", "/state", "*.lock"];
+const PATTERNS: [&str; 3] = ["/cache", "/state", "*.lock"];
 const HOME: &str = "/h/.ctxloom";
 
 fn sensitive() -> SensitiveSet {
@@ -53,7 +53,7 @@ fn project_tree(tree: FakeTree, root: &str) -> FakeTree {
     tree.dir(&format!("{root}/.git/hooks"))
         .dir(&format!("{root}/.ctxloom/cache"))
         .dir(&format!("{root}/.ctxloom/state"))
-        .file(&format!("{root}/.ctxloom/project-id"), "calm-otter")
+        .file(&format!("{root}/.ctxloom/project"), "calm-otter")
         .file(&format!("{root}/.ctxloom/config.yaml"), "x")
 }
 
@@ -193,7 +193,6 @@ fn no_maps_means_the_project_alone() {
             "/w/p",
             "/w/p/.ctxloom",
             "/w/p/.ctxloom/cache",
-            "/w/p/.ctxloom/project-id",
             "/w/p/.ctxloom/state",
             "/w/p/.git/hooks",
         ]
@@ -212,11 +211,7 @@ fn no_maps_means_the_project_alone() {
 fn private_state_and_hooks_are_read_only_over_their_own_host_path() {
     let tree = project_tree(FakeTree::new(), "/w/p");
     let plan = project_plan(&tree, "/w/p", vec![]);
-    for dst in [
-        "/w/p/.ctxloom/cache",
-        "/w/p/.ctxloom/state",
-        "/w/p/.ctxloom/project-id",
-    ] {
+    for dst in ["/w/p/.ctxloom/cache", "/w/p/.ctxloom/state"] {
         let m = at(&plan, dst);
         assert_eq!(
             (m.kind, m.access, m.src.as_str()),
@@ -282,10 +277,7 @@ fn an_absent_protected_leaf_under_a_writable_mount_is_listed_for_ensure_and_plan
         (cache.kind, cache.src.as_str()),
         (MountKind::PrivateState, "/w/p/.ctxloom/cache")
     );
-    assert!(plan
-        .mounts
-        .iter()
-        .all(|m| m.dst != "/w/p/.ctxloom/project-id"));
+    assert!(plan.mounts.iter().all(|m| m.dst != "/w/p/.ctxloom/project"));
 }
 
 /// Under a read-only mount an absent protected path needs no overlay and

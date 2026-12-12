@@ -94,7 +94,7 @@ Feature: What a start writes, and whose pins it reads
       Then the command succeeds
       And the output contains "MOCK-REPLY"
       And the run delivered the file "MOCK_CONTEXT.md" into a session home
-      And the project tree changed only by adding ".ctxloom/project-id"
+      And the project tree changed only by adding ".ctxloom/project"
       And the output contains "syncing remote bundles and profiles from config"
       # Without this line the assertion above is satisfied by a worktree that
       # was never reapable — a fixture git could not remove, an owner that

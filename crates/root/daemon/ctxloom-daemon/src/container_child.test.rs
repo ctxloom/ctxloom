@@ -355,7 +355,7 @@ fn lay_project(fs: &Arc<dyn file_system::Fs>, project: &Path) {
             ".devcontainer/Dockerfile",
             "FROM docker.io/library/alpine:3.20\n",
         ),
-        (".ctxloom/project-id", PROJECT),
+        (".ctxloom/project", PROJECT),
     ] {
         fs.write_atomic(
             &project.join(name),

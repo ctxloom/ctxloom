@@ -86,10 +86,13 @@ pub use test_error::TestError;
 /// Where ctxloom keeps a project's id marker, under the work root.
 ///
 /// Invariant: it lives under `.ctxloom`, so a ctxloom session writes nothing
-/// outside `.ctxloom` and `~/.ctxloom` (leaving is deleting them). A project
-/// that already has taskloom's root `.project-id` is read and adopted into
-/// this marker; markers that disagree are refused (`marker-conflict`).
-pub const PROJECT_MARKER: &str = ".ctxloom/project-id";
+/// outside `.ctxloom` and `~/.ctxloom` (leaving is deleting them), and it is
+/// COMMITTED, not private state (ruling K4): a clone, a shallow clone and a
+/// linked worktree all carry it, so they are one project, and a fork shares
+/// it until it is re-minted. It holds the project's harp. taskloom's registry
+/// still reads its older markers (`.project-id`, `.ctxloom/project`) and
+/// refuses ones that disagree (`marker-conflict`); ctxloom writes neither.
+pub const PROJECT_MARKER: &str = ".ctxloom/project";
 
 /// The project registry, its marker at [`PROJECT_MARKER`].
 pub fn registry<N>(fs: Arc<dyn Fs>, environment: Environment, names: N) -> ProjectRegistry<N> {
@@ -555,7 +558,7 @@ impl Wiring {
     }
 
     /// The registration of a command that must NAME its project (owner
-    /// ruling 2026-11-14, since `.ctxloom/project-id` is gitignored and every
+    /// ruling 2026-11-14, since `.ctxloom/project` is gitignored and every
     /// fresh clone has none): [`Wiring::registration`]'s, but a ctxloom
     /// project nothing has named has its id minted at its resolved root
     /// first ([`Wiring::mint_project`]).

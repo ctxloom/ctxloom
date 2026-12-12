@@ -13,7 +13,7 @@ use isolation_ports::{HostTree, TreeError, TreeKind};
 use os::Mode;
 
 /// The project marker's file name, written by `ensure_marker`.
-const MARKER: &str = "project-id";
+const MARKER: &str = "project";
 
 /// The host tree over a filesystem.
 pub struct FsHostTree {

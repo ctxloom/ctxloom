@@ -353,7 +353,7 @@ fn a_roots_recorded_project_is_the_id_its_marker_holds() {
     let at = project.display().to_string();
     assert_eq!(libraries.recorded_project(&at, &[]), None);
     fixtures::put_mode(
-        project.join(".ctxloom/project-id"),
+        project.join(".ctxloom/project"),
         "deflected-sultry-viability\n",
         0o644,
     );

@@ -439,7 +439,7 @@ fn private_state_ignored_from_the_root_gitignore_is_quiet() {
     let mem = project();
     mem.files.lock().unwrap().insert(
         "/work/.gitignore".to_string(),
-        ".ctxloom/cache/\n.ctxloom/project-id\n.ctxloom/state/\n*.lock\n".to_string(),
+        ".ctxloom/cache/\n.ctxloom/project\n.ctxloom/state/\n*.lock\n".to_string(),
     );
     let check = row(&doctor(&mem, true).report(false), "gitignore");
     assert_eq!(check.status, Status::Ok, "{check:?}");

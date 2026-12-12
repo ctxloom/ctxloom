@@ -129,7 +129,7 @@ pub trait ProjectMapSource: Send + Sync {
 }
 
 /// The registry's recorded root for a project id: the lookup that binds a map
-/// to the root it was written for, and restores a lost project-id marker.
+/// to the root it was written for, and binds the project marker to its root.
 pub trait RegisteredIds: Send + Sync {
     /// The canonical root the registry holds for `project_id`, if any.
     fn root_of(&self, project_id: &str) -> Option<String>;

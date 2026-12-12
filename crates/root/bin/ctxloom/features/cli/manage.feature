@@ -493,7 +493,7 @@ Feature: project — wiring ctxloom into a project, and taking it back out
       And the output contains "updated"
       And the file ".ctxloom/.gitignore" contains "/cache"
       And the file ".ctxloom/.gitignore" contains "/state"
-      And the file ".ctxloom/.gitignore" contains "/project-id"
+      And the file ".ctxloom/.gitignore" contains "*.lock"
       And the file ".gitignore" does not exist
 
     # The shipped defect this replaced: the writer emitted a fresh comment header

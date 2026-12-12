@@ -652,7 +652,7 @@ fn test_the_root_variable_makes_the_work_root_and_the_project_is_marked_there() 
         Some(canonical(&root).as_path())
     );
     assert!(
-        exists(root.join(".ctxloom/project-id")),
+        exists(root.join(".ctxloom/project")),
         "marked inside the root's .ctxloom"
     );
     assert!(!exists(root.join(".project-id")), "not at the root");
@@ -693,9 +693,9 @@ fn test_an_inherited_root_in_another_repository_gives_way_to_the_projects_the_co
         Some(canonical(&here).as_path()),
         "the project named is the working directory's, as the notice said"
     );
-    assert!(exists(here.join(".ctxloom/project-id")));
+    assert!(exists(here.join(".ctxloom/project")));
     assert!(
-        !exists(inherited.join(".ctxloom/project-id")),
+        !exists(inherited.join(".ctxloom/project")),
         "the inherited root's project was not touched"
     );
 }
@@ -811,7 +811,7 @@ fn test_a_name_needing_read_mints_at_the_root_and_a_dry_run_never_does() {
     use super::Minting;
     let world = crate::fixtures::world_without_programs("names-mint");
     let wiring = world.wiring();
-    let marker = world.work().join(".ctxloom/project-id");
+    let marker = world.work().join(".ctxloom/project");
     let refused = wiring.library_registration(Minting::Never).unwrap_err();
     assert!(
         matches!(refused, LibError::ProjectUnnamed { .. }),

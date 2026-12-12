@@ -54,6 +54,7 @@ fn project(id: &str) -> ports::Project {
         id: id.to_string(),
         root: None,
         store: std::path::PathBuf::from(format!("/home/u/.ctxloom/projects/{id}/state.db")),
+        legacy_dissent: None,
     }
 }
 

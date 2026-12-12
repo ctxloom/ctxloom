@@ -1,6 +1,98 @@
-//! The `message_turn` policy (stub): registers nothing yet.
+//! The message-to-turn policy: a message sent to a terminal session whose run
+//! is open becomes a turn queued on that run.
+//!
+//! Its command is keyed by the kernel from this policy's `NAME` and the
+//! `MessageSent` it answers, so a resend of the event queues nothing more. A
+//! refusal (the run ended) is not translated: the refused command is
+//! dead-lettered, the message stays pending on the session, and the next
+//! prompt hook delivers it.
 
-use angzarr_embedded::Registry;
+use angzarr_embedded::coded_diagnostic::Report;
+use angzarr_embedded::markup::{pack_message, Commands, Policy, PolicyContext, Refused};
+use angzarr_embedded::{Any, Payload as _, Registry};
+use runs::{run_root, QueueTurn, Requester, RunAggregate, TurnDelivery};
+use sessions::{Delivery, Face, MessageSent, RecordWatchClosed, SessionAggregate, SessionEvent};
+
+/// `MessageSent` on a session → `QueueTurn` on its run.
+pub(crate) struct MessageToTurn;
+
+impl Policy for MessageToTurn {
+    const NAME: &'static str = "ctxloom-policies::message_to_turn";
+    type Source = SessionAggregate;
+    type Target = RunAggregate;
+
+    fn on_event(
+        &self,
+        event: &Any,
+        ctx: &PolicyContext,
+    ) -> Result<Option<Commands<RunAggregate>>, Report> {
+        let SessionEvent::MessageSent(sent) =
+            SessionEvent::from_any(event).map_err(|e| Report::of(&e))?
+        else {
+            return Ok(None);
+        };
+        let session = ctx.source_root().to_string();
+        Ok(turn_for(&sent, &session)
+            .map(|(incarnation, turn)| Commands::none().to(run_root(&session, incarnation), turn)))
+    }
+
+    fn on_refused(&self, _refused: &Refused) -> Result<Any, Report> {
+        Ok(Self::refusal_answer())
+    }
+}
+
+impl MessageToTurn {
+    /// A refused turn (the run ended) answers nothing. The kernel needs a
+    /// fact of the source to translate a refusal into, so this is one the
+    /// session records nothing for: a watch closed that no watcher holds open.
+    fn refusal_answer() -> Any {
+        pack_message(&RecordWatchClosed {
+            watcher: String::new(),
+            cause: "turn-refused".to_string(),
+        })
+    }
+}
+
+/// The run (its incarnation) and the turn `sent` owes: only a terminal
+/// session's message with a run open. A driven session's stays on the daemon
+/// loop's delivery.
+fn turn_for(sent: &MessageSent, session: &str) -> Option<(u32, QueueTurn)> {
+    (sent.face == Face::Terminal && sent.run > 0).then(|| {
+        (
+            sent.run,
+            QueueTurn {
+                prompt_ref: String::new(),
+                resume: false,
+                message_ids: vec![sent.message_id.clone()],
+                delivery: turn_delivery(sent.delivery),
+                requester: sent.sender.as_ref().map(|sender| Requester {
+                    project_id: sender.project_id.clone(),
+                    session: sender.session.clone(),
+                }),
+                session: session.to_string(),
+            },
+        )
+    })
+}
+
+/// The runs domain's name for the delivery the sessions domain recorded: each
+/// domain keeps its own enum over the shared wire type.
+fn turn_delivery(delivery: Delivery) -> TurnDelivery {
+    match delivery {
+        Delivery::Wake => TurnDelivery::Wake,
+        Delivery::Steer => TurnDelivery::Steer,
+        Delivery::Interrupt => TurnDelivery::Interrupt,
+        Delivery::Urgent => TurnDelivery::Urgent,
+    }
+}
 
 /// Registers this module's policies on `registry`.
-pub(crate) fn register(_registry: &mut Registry) {}
+pub(crate) fn register(registry: &mut Registry) {
+    registry
+        .policy(MessageToTurn)
+        .expect("the message-to-turn policy registers once");
+}
+
+#[cfg(test)]
+#[path = "message_turn.test.rs"]
+mod tests;

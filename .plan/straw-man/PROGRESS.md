@@ -23,6 +23,10 @@ SLICES.md by the planner child unrevised-baffling-savor (a5c48a2d9, ac2b43565). 
 - Q4 internal session names: derived, under the parent/target; no project-wide claim.
 - Q7 approval names: keep harp names on run asks (name -> (run, request id)).
 
+## Owner guidance (late)
+- Get as much done as possible tonight; token use is secondary.
+- Speculative answers are tolerable if they contradict no ruling and are defensible by existing tooling and CQRS-space patterns. Implementers now decide open contracts and list them under 'Speculative decisions'.
+
 ## Coordinator decisions (inside the rulings; reversible)
 - Q3: K4's committed marker settles K1 ('same repo' = same committed marker).
 - Q5: keep `ctxloom mcp serve` over stdio and hooks to the daemon tonight; network MCP would need a new rmcp feature (a dependency stop).
@@ -33,6 +37,19 @@ SLICES.md by the planner child unrevised-baffling-savor (a5c48a2d9, ac2b43565). 
 ## Decisions waiting on the owner
 
 ## What went wrong
+
+## Slice status
+| Slice | Status |
+|---|---|
+| W0-1 scaffold | merged 0016b5412 |
+| W1-1 session-addresses-messages | merged 8aad93f1c (the coordinator fixed MessageSent literals in daemon-board, pending-messages and session-policies tests) |
+| W1-2 run-accepts-early-and-faces | merged 5fe445bc1 |
+| W1-4 runner-protocol-resume | merged 726fdc815 (fields additive on v1, no bump) |
+| W1 landing gate | running on 4a02dcd6a |
+| W1-3 run-feed-projection | dispatched (catchable-reformed-antarctic) |
+| W2-1 policy-message-to-turn | dispatched (dorsal-skillful-douche) |
+| W2-3 terminal-runner-client | dispatched (sensitive-anemic-wise) |
+| W2-2 runner-service-on-feed | waits on W1-3 |
 
 ## Log
 - Review page republished as version 1797050669-0cb5, with the late rulings.

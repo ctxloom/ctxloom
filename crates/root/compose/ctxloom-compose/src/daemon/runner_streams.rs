@@ -51,6 +51,7 @@ pub(crate) fn feed_of(cause: &Cause, message: ChildMessage, delivery: MessageDel
         message_id: message.id,
         text: message.text,
         delivery: delivery.into(),
+        sequence: cause.sequence,
         cause: Some(wire(cause)),
     }
 }

@@ -28,9 +28,15 @@ You are a LEAF developer: you implement ONE slice of the ctxloom straw-man redes
 - Write each gate's FULL output to /home/babbitt/workspace/ctxloom/ctxloom/main/.plan/gate-logs/straw-man/<slice-id>/<gate>.log and cite exit codes by file and line.
 - Do NOT run `just build`, `just test`, `just lint` (the whole set) or `just install`. They outrun your tool timeout, and a backgrounded command never notifies a sub-agent, so you would stall forever. The coordinator runs the full gates when your slice lands.
 
+## Deciding open contracts (owner, 2026-12-11)
+Speculative answers are tolerable when BOTH hold:
+- they do not contradict a ruling in RULINGS.md or PROGRESS.md;
+- they are defensible by existing tooling and by the patterns of similar projects, mostly in the CQRS and event-sourcing space (e.g. Axon, EventStoreDB, Marten, Eventuous, and angzarr's own idioms).
+So DECIDE contracts that SLICES.md or RULINGS.md leave open, rather than stopping. List every such decision in your report under "Speculative decisions", each with its one-line justification. Prefer the most conventional choice.
+
 ## STOP and escalate (do not decide), in your report
 - a new external dependency, or a version or feature change to one;
-- a contract SLICES.md or RULINGS.md does not settle, or an ambiguity between them;
+- a decision that contradicts a ruling, or two rulings that contradict each other;
 - needing to edit a file another slice owns (SLICES.md lists owners);
 - anything needing an angzarr change (angzarr's own agent owns that);
 - a premise in SLICES.md that proves false in the code. That is a SUCCESSFUL finding: report it rather than force a fix.

@@ -85,6 +85,11 @@ fn ended() -> RunEvent {
         refusals: Vec::new(),
         notices: Vec::new(),
         exit_status: 0,
+        session: String::new(),
+        stop_cause: String::new(),
+        native_bound: false,
+        incarnation: 0,
+        unfinished: Vec::new(),
     })
 }
 

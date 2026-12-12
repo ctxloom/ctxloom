@@ -10,6 +10,7 @@ fn ended(incarnation: u32, cause: &str) -> RecordIncarnationEnded {
     RecordIncarnationEnded {
         incarnation,
         cause: cause.to_string(),
+        unfinished: Vec::new(),
     }
 }
 
@@ -872,4 +873,88 @@ fn fresh_starts_spend_the_budget_a_rehost_checks() {
         .expect_err("60 fresh starts in the hour spend the budget");
     assert_eq!(code, "sessions-rehost-budget-spent");
     assert_eq!(args["recent"], "60");
+}
+
+/// An unbound child whose run took its first task `m1` (delivered, so not
+/// pending) and was lost mid-turn: the end carries the task as unfinished.
+fn lost_mid_first_task(unfinished: &[&str]) -> (Session, Vec<SessionEvent>) {
+    let mut session = unbound_child();
+    let events = session.fact(
+        RecordIncarnationEnded {
+            incarnation: 1,
+            cause: "orphaned".to_string(),
+            unfinished: unfinished.iter().map(ToString::to_string).collect(),
+        },
+        "end:s:1",
+    );
+    (session, events)
+}
+
+/// NEW-DESIGN: an unbound child that loses run 1 mid-first-task starts fresh
+/// and its first task is pending again, exactly once: the requeue sits with
+/// the fresh incarnation's owing, and a repeat of the end changes nothing.
+#[test]
+fn an_unbound_loss_mid_first_task_requeues_the_task_once() {
+    let (mut session, events) = lost_mid_first_task(&["m1"]);
+    assert_eq!(
+        events[2],
+        SessionEvent::MessagesRequeued(crate::MessagesRequeued {
+            incarnation: 1,
+            message_ids: vec!["m1".to_string()],
+        })
+    );
+    assert_eq!(events.len(), 3, "{events:?}");
+    assert_eq!(session.state().open_incarnation, Some(2));
+    assert_eq!(session.state().pending_messages, ["m1"]);
+    let again = session.fact(ended(1, "orphaned"), "end:s:1:again");
+    assert!(again.is_empty());
+    assert_eq!(session.state().pending_messages, ["m1"]);
+}
+
+/// NEW-DESIGN: nothing unfinished requeues nothing, and a task still pending
+/// is not pended twice.
+#[test]
+fn a_fresh_start_with_nothing_unfinished_requeues_nothing() {
+    let (_, events) = lost_mid_first_task(&[]);
+    assert_eq!(events.len(), 2, "{events:?}");
+}
+
+/// NEW-DESIGN: a spent budget leaves the child ended, so there is no fresh
+/// incarnation to carry the task and nothing is requeued.
+#[test]
+fn a_spent_budget_requeues_nothing() {
+    let mut session = lost_fresh(crate::REHOST_BUDGET);
+    let events = session.fact(
+        RecordIncarnationEnded {
+            incarnation: crate::REHOST_BUDGET + 1,
+            cause: "orphaned".to_string(),
+            unfinished: vec!["m1".to_string()],
+        },
+        "end:s:last",
+    );
+    assert_eq!(events.len(), 1, "{events:?}");
+}
+
+/// NEW-DESIGN: a bound child's loss requeues nothing: its re-host resumes the
+/// conversation, which already holds the unfinished messages.
+#[test]
+fn a_bound_loss_requeues_nothing() {
+    let mut session = Session::new();
+    session.run(mint(crate::aggregate::tests::HARP)).unwrap();
+    session
+        .bound(crate::BindEngineSession {
+            native_id: "native-1".to_string(),
+            transcript_path: String::new(),
+            engine_version: None,
+        })
+        .unwrap();
+    let events = session.fact(
+        RecordIncarnationEnded {
+            incarnation: 1,
+            cause: "orphaned".to_string(),
+            unfinished: vec!["m1".to_string()],
+        },
+        "end:s:1",
+    );
+    assert_eq!(events.len(), 1, "{events:?}");
 }

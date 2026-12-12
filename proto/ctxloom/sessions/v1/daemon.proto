@@ -23,6 +23,9 @@ import "io/angzarr/v1/options.proto";
 message Child {
   optional ctxloom.type.v1.SessionRef session = 1;
   string root = 2;
+  // An internal child (a titler, a distiller): held by its parent but never
+  // counted toward the delegation limit.
+  bool internal = 3;
 }
 
 // What the launching application found of the target repository (D26, S8):
@@ -133,7 +136,7 @@ message LaunchChild {
   };
 
   reserved 4, 5, 9 to 14;
-  reserved "harp", "engine", "prompt", "agent", "client_program", "settings_places", "env", "title";
+  reserved "engine", "prompt", "agent", "client_program", "settings_places", "env", "title";
 
   string child_project_id = 1;
   string child_session = 2;
@@ -152,6 +155,12 @@ message LaunchChild {
   // ride the child's `AgentLaunch`, which its mint is made from.
   string runtime = 15;
   string workspace = 16;
+  // What the child's name claim and mint need and its own `AgentLaunch` does
+  // not carry: the name the launch minted for it (the claim's key) and where
+  // its readable outputs go (from its project's config, which a policy
+  // cannot read).
+  string harp = 17;
+  string output_dir = 18;
 }
 
 // The launching client's program: file name and directory.
@@ -194,6 +203,51 @@ message ForgetChild {
   };
 
   optional ctxloom.type.v1.SessionRef child = 1;
+}
+
+// Admit an INTERNAL child of this session (a titler, a distiller): the
+// owner's own decision, with no open-run requirement and no delegation
+// count, and no project-wide name claim (its name is derived under its
+// parent), so its mint follows at once. Keyed
+// `launch:<owner uid>:<child uid>`, as `LaunchChild` is.
+message AdmitInternalChild {
+  option (io.angzarr.v1.command) = {
+    component: "ctxloom.sessions.v1.SessionState"
+    emits: ["ctxloom.sessions.v1.ChildAdmitted"]
+    refuses: "ctxloom.sessions.v1.NoSession"
+    refuses: "ctxloom.sessions.v1.OwnerIsClosed"
+    refuses: "ctxloom.sessions.v1.NotOwner"
+    refuses: "ctxloom.sessions.v1.ChildTargetMissing"
+  };
+
+  string child_project_id = 1;
+  string child_session = 2;
+  string child_root = 3;
+  // The child's derived name, under this session.
+  string harp = 4;
+  string output_dir = 5;
+  optional ctxloom.type.v1.SessionRef requester = 6;
+}
+
+// Mint the child this stream holds the pre-mint launch of (`AgentLaunched`,
+// recorded at its hand-off): the session's harp, engine, owner, title and
+// axes are the launch's, the rest is the owner's admission's. Sent once the
+// child's name is claimed (or at once, for an internal child). Keyed
+// `mint:<child uid>`.
+message MintChild {
+  option (io.angzarr.v1.command) = {
+    component: "ctxloom.sessions.v1.SessionState"
+    emits: ["ctxloom.sessions.v1.SessionMinted", "ctxloom.sessions.v1.IncarnationOwed"]
+    refuses: "ctxloom.sessions.v1.SessionExists"
+    refuses: "ctxloom.sessions.v1.HarpInvalid"
+    refuses: "ctxloom.sessions.v1.ChildTargetMissing"
+  };
+
+  string project_id = 1;
+  string project_dir = 2;
+  string output_dir = 3;
+  // The owner's depth plus one.
+  uint32 depth = 4;
 }
 
 // The terminal wake (owner ruling 2026-11-18): a primary terminal
@@ -332,6 +386,16 @@ message SessionClosed {
   // Who asked for the close, as `CloseSession.requester` named them; absent,
   // the user. A child's owner that closed it is not told of it.
   optional ctxloom.type.v1.SessionRef requester = 2;
+  // The children the session held open at its close, so one policy event
+  // closes each (the close cascade) without reading the session.
+  repeated ctxloom.type.v1.SessionRef children = 3;
+  // The incarnation open at the close, whose run is to be stopped; absent:
+  // none was open.
+  optional uint32 open_incarnation = 4;
+  // The session's own name and owner (absent for a top-level one), so a
+  // policy can notice the owner.
+  string harp = 5;
+  optional ctxloom.type.v1.SessionRef owner = 6;
 }
 
 // A closed session was reopened (owner 2026-11-15: an explicit resume
@@ -502,6 +566,15 @@ message ChildAdmitted {
   string child_root = 2;
   // The child's depth: the owner's plus one.
   uint32 depth = 3;
+  // What the child's name claim and mint are made from (`LaunchChild`), and
+  // the owner (its own address), so a policy can claim the child's name,
+  // mint it, and tell the owner when either fails.
+  string harp = 4;
+  string output_dir = 5;
+  optional ctxloom.type.v1.SessionRef owner = 6;
+  // An internal child (`AdmitInternalChild`): no project-wide name claim,
+  // its mint follows at once.
+  bool internal = 7;
 }
 
 // The LEGACY owner-side launch record, which carried every input: no longer

@@ -46,6 +46,8 @@ fn the_daemon_reads_the_start_then_the_end_as_the_exit() {
         session: String::new(),
         stop_cause: String::new(),
         native_bound: false,
+        incarnation: 1,
+        unfinished: Vec::new(),
     }));
     let seen = seen_in(Seen::default(), std::slice::from_ref(&started), &[]);
     assert_eq!(seen.started, Some(7));
@@ -65,6 +67,7 @@ fn the_daemon_reads_the_session_closed() {
     let closed = page(any_of(&sessions::SessionClosed {
         cause: "user".to_string(),
         requester: None,
+        ..Default::default()
     }));
     assert!(seen_in(Seen::default(), &[], &[closed]).closed);
 }
@@ -230,6 +233,7 @@ fn a_pass_reads_only_what_the_streams_gained_since_the_last() {
         any_of(&sessions::SessionClosed {
             cause: "user".to_string(),
             requester: None,
+            ..Default::default()
         }),
     );
     assert!(reports.seen(&w.at).closed);

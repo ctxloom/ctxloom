@@ -36,6 +36,8 @@ fn launch(runtime: &str, workspace: &str) -> LaunchChild {
         requester: Some(at(ME)),
         runtime: runtime.to_string(),
         workspace: workspace.to_string(),
+        harp: String::new(),
+        output_dir: String::new(),
     }
 }
 
@@ -73,6 +75,7 @@ fn ended_on(runtime: &str) -> Session {
         RecordIncarnationEnded {
             incarnation: 1,
             cause: "runner-exit".to_string(),
+            unfinished: Vec::new(),
         },
         "end:s:1",
     );

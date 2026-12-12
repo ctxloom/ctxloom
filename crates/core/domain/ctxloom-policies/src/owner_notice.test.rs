@@ -1,0 +1,245 @@
+//! The owner-notice policy: unit tests of what an ended incarnation owes, and
+//! one end-to-end run over an in-memory store.
+
+use angzarr_embedded::angzarr_ports::memory::MemoryStore;
+use angzarr_embedded::markup::DomainMessage;
+use angzarr_embedded::testing::{block_on_ready as ready, Samples};
+use angzarr_embedded::v1::{
+    command_page, event_page, CommandBook, CommandPage, Cover, Fact, FactOrigin, Uuid,
+};
+use angzarr_embedded::{
+    Any, CommandBookExt as _, Kernel, OnRetryable, Payload, Registry, StreamRef,
+};
+use sessions::{
+    Delivery, IncarnationEnded, MintSession, Origin, RecordIncarnationEnded, SendMessage,
+    SessionAggregate, SessionCommand, SessionEvent, SessionRef, SESSION_DOMAIN,
+};
+
+const CHILD_BYTES: [u8; 16] = [7; 16];
+const OWNER_BYTES: [u8; 16] = [9; 16];
+
+fn root(bytes: [u8; 16]) -> Uuid {
+    Uuid::from_bytes(bytes)
+}
+
+fn cover(bytes: [u8; 16]) -> Cover {
+    Cover {
+        domain: SESSION_DOMAIN.to_string(),
+        root: Some(root(bytes)),
+        edition: None,
+    }
+}
+
+fn owner_ref() -> SessionRef {
+    SessionRef {
+        project_id: "calm-otter".to_string(),
+        session: root(OWNER_BYTES).to_string(),
+    }
+}
+
+fn ended(cause: &str, notice_parent: bool, owner: Option<SessionRef>) -> IncarnationEnded {
+    IncarnationEnded {
+        incarnation: 2,
+        cause: cause.to_string(),
+        notice_parent,
+        harp: "amber-swift-owl".to_string(),
+        owner,
+    }
+}
+
+/// An owned child's ended run owes its owner a wake, keyed by the child and
+/// the incarnation, worded as the daemon's own notice was.
+#[test]
+fn test_ended_run_of_owned_child_owes_the_owner_a_keyed_wake() {
+    let (to, message) =
+        super::notice("child-1", &ended("exited", true, Some(owner_ref()))).unwrap();
+    assert_eq!(to, root(OWNER_BYTES));
+    assert_eq!(message.message_id, "notice:child-1:2");
+    assert_eq!(
+        message.text,
+        "child amber-swift-owl ended its run 2: exited"
+    );
+    assert_eq!(message.delivery, Delivery::Wake);
+    assert!(message.record_unwakeable);
+    assert!(message.requester.is_none());
+}
+
+/// The notice is a function of the event alone, so a replay builds the same
+/// message id, which the session dedupes.
+#[test]
+fn test_notice_is_deterministic_for_the_same_event() {
+    let event = ended("exited", true, Some(owner_ref()));
+    assert_eq!(
+        super::notice("child-1", &event).unwrap().1.message_id,
+        super::notice("child-1", &event).unwrap().1.message_id
+    );
+}
+
+/// A top-level session, a reaped end (`notice_parent` false) and the causes a
+/// re-host continues tell no owner anything.
+#[test]
+fn test_ends_that_tell_the_owner_nothing_owe_no_notice() {
+    assert!(super::notice("c", &ended("exited", true, None)).is_none());
+    assert!(super::notice("c", &ended("exited", false, Some(owner_ref()))).is_none());
+    for cause in ["orphaned", "drained", "restarted"] {
+        assert!(super::notice("c", &ended(cause, true, Some(owner_ref()))).is_none());
+    }
+}
+
+/// An owner that is not a session id has no stream to address.
+#[test]
+fn test_owner_with_a_malformed_id_owes_no_notice() {
+    let bad = SessionRef {
+        project_id: "p".to_string(),
+        session: "not-a-uuid".to_string(),
+    };
+    assert!(super::notice("c", &ended("exited", true, Some(bad))).is_none());
+}
+
+/// `register` puts the owner-notice policy on the registry.
+#[test]
+fn test_register_adds_the_owner_notice_policy() {
+    let mut registry = Registry::new();
+    super::register(&mut registry);
+    assert!(registry
+        .catalog()
+        .policy_names()
+        .any(|name| name == "ctxloom-policies::owner_notice"));
+}
+
+struct World {
+    registry: Registry,
+    store: MemoryStore,
+    samples: Samples,
+}
+
+impl World {
+    fn new() -> World {
+        let mut registry = Registry::new();
+        registry
+            .aggregate::<SessionAggregate>(SessionAggregate::default)
+            .unwrap();
+        super::register(&mut registry);
+        World {
+            registry,
+            store: MemoryStore::new(),
+            samples: Samples::starting_at(100),
+        }
+    }
+
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "a test kernel or store of its own"
+    )]
+    fn handle(&mut self, book: CommandBook) {
+        let sampled = self.samples.next_sample();
+        let kernel = Kernel::new(&self.registry).on_retryable(OnRetryable {
+            max_retries: 0,
+            ..OnRetryable::default()
+        });
+        ready(kernel.handle::<SessionAggregate, _>(&self.store, book, &sampled))
+            .unwrap_or_else(|failure| panic!("{failure:?}"));
+    }
+
+    fn mint(&mut self, bytes: [u8; 16], owner: Option<SessionRef>) {
+        let command = MintSession {
+            harp: "amber-swift-owl".to_string(),
+            project_id: "calm-otter".to_string(),
+            project_dir: "/work/proj".to_string(),
+            output_dir: "/home/Documents/ctxloom/proj/amber-swift-owl".to_string(),
+            engine: "claude-code".to_string(),
+            origin: Origin::Session,
+            started_at: None,
+            depth: u32::from(owner.is_some()),
+            owner,
+            workspace: String::new(),
+            title: None,
+            runtime: String::new(),
+        };
+        self.handle(CommandBook::command_of(
+            cover(bytes),
+            &SessionCommand::from(command),
+        ));
+    }
+
+    fn end_child_run(&mut self) {
+        let fact = RecordIncarnationEnded {
+            incarnation: 1,
+            cause: "runner-exit".to_string(),
+            unfinished: Vec::new(),
+        };
+        self.handle(CommandBook {
+            cover: Some(cover(CHILD_BYTES)),
+            page: Some(CommandPage {
+                body: Some(command_page::Body::Fact(Fact {
+                    payload: Some(Any::from_msg(&fact.to_wire()).unwrap()),
+                    origin: Some(FactOrigin {
+                        external_id: "inc:1:end".to_string(),
+                        description: String::new(),
+                    }),
+                })),
+                ..CommandPage::default()
+            }),
+        });
+    }
+
+    fn owner_events(&self) -> Vec<SessionEvent> {
+        let cover = cover(OWNER_BYTES);
+        let stream = StreamRef::try_from(&cover).unwrap();
+        ready(angzarr_embedded::EventStore::read(
+            &self.store,
+            stream,
+            0,
+            None,
+        ))
+        .unwrap()
+        .pages
+        .iter()
+        .map(|page| match &page.body {
+            Some(event_page::Body::Event(event)) => SessionEvent::from_any(event).unwrap(),
+            other => panic!("not a domain event: {other:?}"),
+        })
+        .collect()
+    }
+
+    fn notices(&self) -> Vec<sessions::MessageSent> {
+        self.owner_events()
+            .into_iter()
+            .filter_map(|event| match event {
+                SessionEvent::MessageSent(sent) => Some(sent),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+/// A child's run ending records one `MessageSent` on its owner's stream, and
+/// sending the same notice again under another command id records no second:
+/// a replay never tells the owner's LLM twice.
+#[test]
+fn test_child_run_end_tells_the_owner_once_even_when_resent() {
+    let mut world = World::new();
+    world.mint(OWNER_BYTES, None);
+    world.mint(CHILD_BYTES, Some(owner_ref()));
+    world.end_child_run();
+    let sent = world.notices();
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    let id = format!("notice:{}:1", root(CHILD_BYTES));
+    assert_eq!(sent[0].message_id, id);
+    assert!(sent[0]
+        .text
+        .starts_with("child amber-swift-owl ended its run 1"));
+
+    world.handle(CommandBook::command_of(
+        cover(OWNER_BYTES),
+        &SessionCommand::from(SendMessage {
+            message_id: id,
+            delivery: Delivery::Wake,
+            text: sent[0].text.clone(),
+            requester: None,
+            in_reply_to: None,
+            record_unwakeable: true,
+        }),
+    ));
+    assert_eq!(world.notices().len(), 1);
+}

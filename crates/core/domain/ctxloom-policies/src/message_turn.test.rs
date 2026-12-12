@@ -28,11 +28,11 @@ fn session_root() -> Uuid {
 }
 
 /// The session's id as the run stream names it.
-fn session_text() -> String {
+pub(crate) fn session_text() -> String {
     session_root().to_string()
 }
 
-fn session_cover() -> Cover {
+pub(crate) fn session_cover() -> Cover {
     Cover {
         domain: SESSION_DOMAIN.to_string(),
         root: Some(session_root()),
@@ -40,7 +40,7 @@ fn session_cover() -> Cover {
     }
 }
 
-fn run_cover(incarnation: u32) -> Cover {
+pub(crate) fn run_cover(incarnation: u32) -> Cover {
     Cover {
         domain: RUN_DOMAIN.to_string(),
         root: Some(run_root(&session_text(), incarnation)),
@@ -49,21 +49,21 @@ fn run_cover(incarnation: u32) -> Cover {
 }
 
 /// The two aggregates and the policy under test, over one store.
-struct World {
-    registry: Registry,
-    store: MemoryStore,
-    samples: Samples,
+pub(crate) struct World {
+    pub(crate) registry: Registry,
+    pub(crate) store: MemoryStore,
+    pub(crate) samples: Samples,
 }
 
 impl World {
-    fn new() -> World {
+    pub(crate) fn new() -> World {
         let mut registry = Registry::new();
         registry
             .aggregate::<SessionAggregate>(SessionAggregate::default)
             .unwrap()
             .aggregate::<RunAggregate>(RunAggregate::default)
             .unwrap();
-        super::register(&mut registry);
+        crate::register(&mut registry);
         World {
             registry,
             store: MemoryStore::new(),
@@ -75,14 +75,14 @@ impl World {
         clippy::disallowed_methods,
         reason = "a test kernel or store of its own"
     )]
-    fn kernel(&self) -> Kernel<'_> {
+    pub(crate) fn kernel(&self) -> Kernel<'_> {
         Kernel::new(&self.registry).on_retryable(OnRetryable {
             max_retries: 0,
             ..OnRetryable::default()
         })
     }
 
-    fn handle_session(&self, book: CommandBook, sampled: &Sampled) -> Handled {
+    pub(crate) fn handle_session(&self, book: CommandBook, sampled: &Sampled) -> Handled {
         ready(
             self.kernel()
                 .handle::<SessionAggregate, _>(&self.store, book, sampled),
@@ -90,7 +90,7 @@ impl World {
         .unwrap_or_else(|failure| panic!("{failure:?}"))
     }
 
-    fn handle_run(&mut self, book: CommandBook) {
+    pub(crate) fn handle_run(&mut self, book: CommandBook) {
         let sampled = self.samples.next_sample();
         ready(
             self.kernel()
@@ -101,7 +101,7 @@ impl World {
 
     /// A session of `owner` (a driven child) or none (a primary), watched when
     /// a primary so that it takes a wake.
-    fn mint(&mut self, owner: Option<&str>) {
+    pub(crate) fn mint(&mut self, owner: Option<&str>) {
         let command = MintSession {
             harp: "amber-swift-owl".to_string(),
             project_id: "calm-otter".to_string(),
@@ -208,7 +208,7 @@ impl World {
     }
 
     /// The first incarnation's run, enqueued as a terminal's.
-    fn enqueue_run(&mut self) {
+    pub(crate) fn enqueue_run(&mut self) {
         self.handle_run(CommandBook::command_of(
             run_cover(1),
             &RunCommand::from(enqueue()),
@@ -216,17 +216,18 @@ impl World {
     }
 
     /// The session records that its open incarnation ended.
-    fn end_incarnation(&mut self) {
+    pub(crate) fn end_incarnation(&mut self) {
         let ended = RecordIncarnationEnded {
             incarnation: 1,
             cause: "runner-exit".to_string(),
+            unfinished: Vec::new(),
         };
         let sampled = self.samples.next_sample();
         self.handle_session(fact_book(session_cover(), ended, "inc:1:end"), &sampled);
     }
 
     /// The first run exits.
-    fn end_run(&mut self) {
+    pub(crate) fn end_run(&mut self) {
         let exited = RecordRunExited {
             code: 0,
             signal: 0,
@@ -243,7 +244,7 @@ fn session_ref(session: &str) -> SessionRef {
     }
 }
 
-fn fact_book(cover: Cover, fact: impl DomainMessage, external_id: &str) -> CommandBook {
+pub(crate) fn fact_book(cover: Cover, fact: impl DomainMessage, external_id: &str) -> CommandBook {
     CommandBook {
         cover: Some(cover),
         page: Some(CommandPage {
@@ -314,15 +315,19 @@ fn test_resend_of_the_same_message_queues_nothing_more() {
     assert_eq!(world.turns(1).len(), 1);
 }
 
-/// A message to a driven child is not routed in this phase: it stays on the
-/// daemon loop's delivery, so the run stream gets no turn.
+/// A message to a driven child whose run is open queues one turn on that
+/// run, as a terminal session's does: the driven face is routed by the same
+/// policy.
 #[test]
-fn test_driven_message_queues_nothing() {
+fn test_driven_message_queues_one_turn_on_its_run() {
     let mut world = World::new();
     world.mint(Some(OWNER));
     world.enqueue_run();
     world.send("m1");
-    assert!(world.turns(1).is_empty());
+    let turns = world.turns(1);
+    assert_eq!(turns.len(), 1, "{turns:?}");
+    assert_eq!(turns[0].message_ids, ["m1"]);
+    assert_eq!(turns[0].session, session_text());
 }
 
 /// A message to a session with no open run owes the next run and queues
@@ -346,7 +351,17 @@ fn test_message_to_ended_run_is_recorded_refused_and_stays_pending() {
     let mut world = World::new();
     world.mint(None);
     world.enqueue_run();
+    // The run ends before the run-end policy has recorded the session's end
+    // (the window W4-3's policy closes): the incarnation is still open, so
+    // the message is addressed to an ended run, which refuses its turn.
+    let mut bare = Registry::new();
+    bare.aggregate::<SessionAggregate>(SessionAggregate::default)
+        .unwrap()
+        .aggregate::<RunAggregate>(RunAggregate::default)
+        .unwrap();
+    let full = std::mem::replace(&mut world.registry, bare);
     world.end_run();
+    world.registry = full;
     world.send("m1");
     assert!(world.turns(1).is_empty());
     let events = world.session_events();

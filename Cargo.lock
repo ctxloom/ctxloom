@@ -5249,6 +5249,7 @@ dependencies = [
  "agent-feed-port",
  "angzarr-embedded",
  "coded-diagnostic",
+ "ctxloom-policies",
  "env-template",
  "isolation-axes",
  "isolation-ports",

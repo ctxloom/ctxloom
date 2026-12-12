@@ -1142,6 +1142,11 @@ impl<E: Edge> Reaper<E> {
                 workspace,
             }));
         }
+        // A run a lease's lapse ended is left to this follow-up, not to the
+        // run-end policy: the board finds it by its incarnation's end being
+        // absent (`Board::lapsed`), so the end waits for the follow-up's
+        // turns and checkout. Every other run's end is the policy's; this
+        // record is then a no-op.
         self.facts
             .incarnation_ended(lost.session, lost.incarnation, ORPHANED)
             .await

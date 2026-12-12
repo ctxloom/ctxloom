@@ -546,6 +546,8 @@ fn runner_lost_ends_a_started_run_for_runner_loss_once() {
             session: SESSION.to_string(),
             stop_cause: String::new(),
             native_bound: false,
+            incarnation: 1,
+            unfinished: Vec::new(),
         })]
     );
     assert_eq!(run.state().ended, Some(EndCause::RunnerLoss));
@@ -578,6 +580,8 @@ fn launch_orphaned_ends_a_waiting_run_orphaned_and_claims_no_launch_failure() {
             session: SESSION.to_string(),
             stop_cause: String::new(),
             native_bound: false,
+            incarnation: 1,
+            unfinished: Vec::new(),
         })]
     );
     assert_eq!(run.state().ended, Some(EndCause::LaunchOrphaned));

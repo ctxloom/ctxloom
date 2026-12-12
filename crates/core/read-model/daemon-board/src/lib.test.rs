@@ -165,6 +165,7 @@ fn a_later_book_continues_the_stream_and_one_after_a_tombstone_starts_it_afresh(
     let closed = SessionEvent::SessionClosed(SessionClosed {
         cause: "done".to_string(),
         requester: None,
+        ..Default::default()
     })
     .to_any();
     board
@@ -426,6 +427,7 @@ fn a_session_keeps_its_admissions_and_clears() {
         }),
         child_root: "/work".to_string(),
         depth: 1,
+        ..Default::default()
     };
     let legacy = ChildLaunched {
         child: Some(SessionRef {
@@ -651,6 +653,8 @@ fn a_run_keeps_how_its_last_turn_failed_until_one_completes_and_its_ends_words()
             session: String::new(),
             stop_cause: String::new(),
             native_bound: false,
+            incarnation: 1,
+            unfinished: Vec::new(),
         })
         .to_any(),
     ];
@@ -922,6 +926,8 @@ fn the_live_runs_of_a_mode_are_those_enqueued_and_not_ended() {
                 session: String::new(),
                 stop_cause: String::new(),
                 native_bound: false,
+                incarnation: 1,
+                unfinished: Vec::new(),
             })
             .to_any(),
         ],
@@ -949,6 +955,8 @@ fn lapse(cause: runs::EndCause, detail: &str) -> Vec<Any> {
             session: String::new(),
             stop_cause: String::new(),
             native_bound: false,
+            incarnation: 1,
+            unfinished: Vec::new(),
         })
         .to_any(),
     ]
@@ -1229,6 +1237,7 @@ fn an_ended_session_is_not_owed() {
         vec![SessionEvent::SessionClosed(SessionClosed {
             cause: "done".to_string(),
             requester: None,
+            ..Default::default()
         })],
     );
     assert!(board.titles_owed(NOW).is_empty());
@@ -1529,6 +1538,8 @@ fn attempt_run(attempt: u32, end: Option<runs::EndCause>, answered: bool) -> Vec
                 session: String::new(),
                 stop_cause: String::new(),
                 native_bound: false,
+                incarnation: 1,
+                unfinished: Vec::new(),
             })
             .to_any(),
         );

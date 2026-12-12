@@ -70,8 +70,10 @@ SLICES.md by the planner child unrevised-baffling-savor (a5c48a2d9, ac2b43565). 
 | W5-1 session-children-contract | DONE 571fb36db: SessionClosed carries children, open_incarnation, harp and owner; MintChild on the child's stream; AdmitInternalChild |
 | W6-1 policy-child-mint | revivable-vehicular-scrambler; design: RecordChildAdmission on the child's stream (approved); output_dir stamped by the gates |
 | W6-2 policy-close-cascade | DONE a7be0056e. Follow-up: SessionClosed should carry the closed session's project_id so cross-project (D19) children's closes aren't refused NotOwner |
-| W6-3 policy-run-stop | lukewarm-sensuous-setting |
-| W6-4 policy-owner-notice | anemic-unmanned-caviar |
+| W6-3 policy-run-stop | DONE e3b5eeaf9: SessionClosed{open_incarnation} → RequestStop{closed} |
+| W7 (W7-1..3) approvals on the run | unlucky-oblivious-atom, one branch w7-1 |
+| W8a-2 loadout-by-content-id | unblocked by Q1 (loadout on the run); held until W4-3 and W7 leave the runs crate |
+| W6-4 policy-owner-notice | PARTIAL 2c755f341: run-end notice as a policy (keyed notice:<child>:<n>, deduped); message_turn routes DRIVEN. Follow-up held until the runs crate is free: turn-end events carry session/owner/harp (taken as evidence on EnqueueRun); IncarnationEnded.closed_by suppresses the notice on an owner's own close |
 | landing w2b (8510a651b) | build ok; lint RED: lint-os, a unix PermissionsExt in W4-4's key_files.test.rs. Fixed via the fs port; re-test pending (/tmp outage) |
 
 ## Log

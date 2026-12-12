@@ -74,6 +74,8 @@ pub(super) fn engine_ended() -> Any {
         session: String::new(),
         stop_cause: String::new(),
         native_bound: false,
+        incarnation: 1,
+        unfinished: Vec::new(),
     }))
 }
 
@@ -258,6 +260,7 @@ fn a_closed_agent_is_idle_whatever_it_was_owed() {
             session_event(SessionEvent::SessionClosed(SessionClosed {
                 cause: "closed".to_string(),
                 requester: None,
+                ..Default::default()
             })),
         ],
         vec![],

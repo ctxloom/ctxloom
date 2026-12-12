@@ -98,8 +98,8 @@ message SessionState {
   // the next incarnation is owed (which closes it); absent when none is.
   // Additive.
   optional RestartOwed restart_owed = 31;
-  // The session's context state was held here (`ContextHanded`) until the
-  // loadout moved onto the run; the run's loadout is the evidence now.
+  // What the session's context holds is the run's loadout, given to the
+  // session as evidence on `RecordContentChanged`; the session folds none.
   reserved 32;
   reserved "context";
   // P5: the watchers with a watch of the session open (`WatchOpened` adds,

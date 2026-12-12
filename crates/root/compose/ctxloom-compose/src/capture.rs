@@ -180,8 +180,8 @@ impl HookSink {
         offer: Packages,
     ) -> HookSink {
         let named = endpoint.filter(|e| !e.is_empty()).and_then(|endpoint| {
-            let (run, token) = Bearer::parse(bearer?).ok()?;
-            Some((endpoint, Bearer::compose(&run, &token)))
+            let (holder, token) = Bearer::parse(bearer?).ok()?;
+            Some((endpoint, Bearer::compose_for(&holder, &token)))
         });
         match named {
             None => HookSink::Unreachable(Unreachable),

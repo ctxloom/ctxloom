@@ -25,6 +25,8 @@ uuid.workspace = true
 
 [dev-dependencies]
 runs-application = { workspace = true, features = ["test-support"] }
+# A library command a runner sends outside its footprint, for the refusal test.
+library-tree.workspace = true
 # The crate's own tests hold the served destroy (M5), which only
 # `purge` compiles: it depends on itself with it, for its tests
 # alone; a plain build builds no dev-dependency (plain-destroy-check.sh

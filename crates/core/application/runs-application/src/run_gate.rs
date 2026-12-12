@@ -1,5 +1,5 @@
 //! The gate over every runner (design 3.6, 8.1, 8.2). The bearer
-//! `<run>.<token>` names a run; the gate admits the run's recorded ATTACH key,
+//! `r.<run>.<token>` names a run; the gate admits the run's recorded ATTACH key,
 //! compared in constant time. The user bearer, another run's key, a
 //! bootstrap token, a malformed one are a bare UNAUTHENTICATED that says
 //! nothing of why (S11). The bootstrap token buys one thing, the
@@ -30,7 +30,7 @@ use angzarr_coordinator::{
 use angzarr_embedded::v1::{command_page, CommandBook, Cover};
 use angzarr_embedded::Payload;
 use library_tree::LibraryCommand;
-use run_ports::{Bearer, Token, TokenDigest, TokenSource};
+use run_ports::{Bearer, HolderKind, Token, TokenDigest, TokenSource};
 use sessions::{DeliverMessages, LaunchChild, SessionCommand, TargetTrust};
 
 use crate::footprint::Denied;
@@ -151,6 +151,19 @@ pub struct Runner {
 }
 
 impl Runner {
+    /// A runner of `facts`, with the evidence its commands are stamped with.
+    pub(crate) fn of(
+        facts: RunFacts,
+        delegation_limit: u32,
+        footprint: Option<runs::Footprint>,
+    ) -> Runner {
+        Runner {
+            facts,
+            delegation_limit,
+            footprint,
+        }
+    }
+
     /// The run's address.
     pub fn identity(&self) -> &Identity {
         &self.facts.identity
@@ -212,9 +225,12 @@ impl RunGate {
             return None;
         }
         let text = std::str::from_utf8(credential.expose_secret()).ok()?;
-        let (run, token) = Bearer::parse(text).ok()?;
-        let record = self.records.record(&run).await?;
-        Some((run, token, record))
+        let (holder, token) = Bearer::parse(text).ok()?;
+        if holder.kind != HolderKind::Run {
+            return None;
+        }
+        let record = self.records.record(&holder.root).await?;
+        Some((holder.root, token, record))
     }
 
     /// The runner `credential` is the not yet exchanged bootstrap bearer of,

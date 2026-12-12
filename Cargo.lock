@@ -1832,6 +1832,7 @@ dependencies = [
  "daemon-api-grpc",
  "daemon-proto",
  "held-projection",
+ "library-tree",
  "mutants",
  "prost",
  "prost-types",
@@ -1851,6 +1852,7 @@ name = "daemon-application"
 version = "0.1.0"
 dependencies = [
  "agent-feed-port",
+ "angzarr-coordinator",
  "angzarr-embedded",
  "client-args",
  "coded-diagnostic",
@@ -5402,6 +5404,7 @@ dependencies = [
  "runs",
  "sessions",
  "sha2 0.10.9",
+ "station",
  "surface-ports",
  "tokio",
  "trust",

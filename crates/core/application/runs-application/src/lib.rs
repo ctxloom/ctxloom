@@ -30,6 +30,7 @@ mod feeds;
 mod footprint;
 mod gate;
 mod hold;
+mod holder_gate;
 mod hook_commands;
 mod identity;
 #[cfg(any(test, feature = "test-support"))]
@@ -55,8 +56,8 @@ pub use facts::{
 };
 pub use feeds::{Cursor, Feeds, Follow};
 pub use footprint::{
-    footprint_for, home_mount, judge, normalised, Denied, DistillTarget, FootprintEvidence,
-    HomeMount, HomeWrite, DISTILL_TARGET, HOME_WRITE_SET,
+    footprint_for, home_mount, judge, normalised, DenialClass, Denied, DistillTarget,
+    FootprintEvidence, HomeMount, HomeWrite, DISTILL_TARGET, HOME_WRITE_SET,
 };
 pub use gate::owns;
 /// A domain message's type URL: the form a run's allowed facts are listed in.
@@ -64,6 +65,12 @@ pub use gate::url as message_url;
 pub use hold::{
     command_flushes, Flush, FlushSignal, HoldReport, Holding, HookClock, Kept, Left, NotHeld,
     Outcome, RunReport, Serving, SessionFlush, Why, TAKE_ROUNDS,
+};
+pub use holder_gate::ACTING_FOR_METADATA;
+pub use holder_gate::{
+    site_allowlist, station_attach_url, user_allowlist_recut, ActingRefused, Fronting, Holder,
+    HolderGate, HolderPrincipal, HolderRecord, HolderRecords, RunPrincipal, SiteKind,
+    SitePrincipal, Station,
 };
 pub use hook_commands::{EdgeCommands, EdgeFailure};
 pub use identity::{Identity, Role};

@@ -1229,6 +1229,7 @@ nats-server:
 selftest: _arch-lint-ready
     @ARCH_LINT={{arch_lint}} {{TOP}}/scripts/client-boundary-check.selftest.sh
     @ARCH_LINT={{arch_lint}} {{TOP}}/scripts/feed-port-rule.selftest.sh
+    @ARCH_LINT={{arch_lint}} {{TOP}}/scripts/station-rule.selftest.sh
     @{{TOP}}/scripts/drop-worktree.selftest.sh
     @{{TOP}}/scripts/mutants-batch.selftest.sh
     @{{TOP}}/scripts/mutants-verdict.selftest.sh

@@ -1109,19 +1109,52 @@ async fn start(
         // OD-59 (2), the ONE named exception to "the daemon never reads a
         // hold": its start delivers a judged run's session's hold first.
         .flushing_at_start(start_flush(fs, home, &edge, &stamp));
-    let own = Discovery {
+    let own = discovery(stamp, endpoint, &identity, bearer, home);
+    advertised_or_stopped(
+        listener,
+        launcher,
+        core,
+        (files, shared.as_ref()),
+        (own, &readiness),
+        (say, phases),
+    )
+    .await
+}
+
+/// What the daemon advertises in its discovery file: its build, process,
+/// endpoint, certificate, bearer and data directory.
+fn discovery(
+    stamp: String,
+    endpoint: String,
+    identity: &local_record::TlsIdentity,
+    bearer: run_ports::Token,
+    home: &Path,
+) -> Discovery {
+    Discovery {
         stamp,
         pid: std::process::id(),
         endpoint,
         cert: identity.public().clone(),
         bearer,
         home: home.display().to_string(),
-    };
+    }
+}
+
+/// The daemon advertised and swept, with its listener; on a failure the
+/// listener is stopped before the failure is answered.
+async fn advertised_or_stopped(
+    listener: HookListener,
+    launcher: Daemon<CoreEdge>,
+    core: &InProcessCore<SqliteStore>,
+    (files, shared): (&DaemonFiles, &Shared),
+    (own, readiness): (Discovery, &Readiness),
+    (say, phases): (&Say, &Phases),
+) -> Result<(HookListener, Daemon<CoreEdge>, Discovery), String> {
     match advertised_and_swept(
         launcher,
         core,
-        (files, shared.as_ref()),
-        (&own, &readiness),
+        (files, shared),
+        (&own, readiness),
         (say, phases),
     )
     .await

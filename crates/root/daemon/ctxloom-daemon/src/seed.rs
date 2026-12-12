@@ -152,6 +152,30 @@ impl Harness<'_> {
 }
 
 /// The origin a seeded session is minted with.
+/// The mint of a seeded session: a primary claude-code session of
+/// `project_id`, started at `started`.
+fn seed_mint(
+    seed: &Seed,
+    project_id: &str,
+    (cwd, output_dir): (&std::path::Path, &std::path::Path),
+    started: Timestamp,
+) -> MintSession {
+    MintSession {
+        harp: seed.harp.clone(),
+        project_id: project_id.to_string(),
+        project_dir: cwd.display().to_string(),
+        output_dir: output_dir.display().to_string(),
+        engine: "claude-code".to_string(),
+        origin: origin_of(seed),
+        started_at: Some(started),
+        depth: 0,
+        owner: None,
+        workspace: String::new(),
+        title: None,
+        runtime: String::new(),
+    }
+}
+
 fn origin_of(seed: &Seed) -> Origin {
     if seed.oneshot {
         Origin::Internal
@@ -441,25 +465,8 @@ impl Harness<'_> {
         let started = before(seed.started_ago);
         // The name first, as the real mint takes it (plan 3.1).
         claim_name(store, &project.id, seed, &name, started).await?;
-        run(
-            started,
-            MintSession {
-                harp: seed.harp.clone(),
-                project_id: project.id.clone(),
-                project_dir: cwd.display().to_string(),
-                output_dir: output_dir.display().to_string(),
-                engine: "claude-code".to_string(),
-                origin: origin_of(seed),
-                started_at: Some(started),
-                depth: 0,
-                owner: None,
-                workspace: String::new(),
-                title: None,
-                runtime: String::new(),
-            }
-            .into(),
-        )
-        .await?;
+        let mint = seed_mint(seed, &project.id, (&cwd, &output_dir), started);
+        run(started, mint.into()).await?;
         if let Some((native_id, transcript_path)) = &seed.native {
             // A bind is a fact (owner ruling 2026-11-04, S5 review item 8).
             run_book(

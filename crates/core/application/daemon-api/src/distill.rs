@@ -364,6 +364,14 @@ impl<E: Edge + 'static> Api<E> {
                 .as_ref()
                 .map(|c| c.cwd.clone())
                 .unwrap_or_default(),
+            // Where an answer's replacement is addressed (`DistillAnswered`),
+            // and how long what was sent was, which the run judges the answer
+            // against: the whole request, so a source's own length is a
+            // little less and the floor a little stricter.
+            tree: previewed.parent.clone(),
+            path: model.done.path.clone(),
+            source_chars: model.request.chars().count() as u64,
+            ..Default::default()
         });
         // Recorded BEFORE the run is launched (rule 6, D28): a resend of this
         // request, or a daemon that restarts, launches no second distiller.

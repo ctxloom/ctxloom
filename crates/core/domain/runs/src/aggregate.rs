@@ -19,6 +19,7 @@ use angzarr_embedded_macros::{aggregate, applies, handles_cmd, handles_fact};
 
 use crate::asks;
 use crate::refusal::refuse;
+use crate::DistillAnswered;
 use crate::{
     apply, run_root, CredentialKind, DistillWritten, EndCause, EnqueueRun, FinalReportedRecorded,
     LaunchPrepared, QueueTurn, RecordDistillWritten, RecordFinalReported, RecordLaunchFailed,
@@ -28,8 +29,8 @@ use crate::{
     RecordTurnFailed, RecordTurnFed, RecordTurnStarted, RequestStop, RunCommand,
     RunCredentialIssued, RunDiagnosis, RunEnded, RunEnqueued, RunEvent, RunNoticed, RunRejection,
     RunState, RunnerAttachedRecorded, RunnerStartedRecorded, StopRequested,
-    SummaryReportedRecorded, TitleWritten, TurnCompletedRecorded, TurnFailedRecorded, TurnFed,
-    TurnInterrupted, TurnQueued, TurnStartedRecorded,
+    SummaryReportedRecorded, TitleAnswered, TitleWritten, TurnCompletedRecorded,
+    TurnFailedRecorded, TurnFed, TurnInterrupted, TurnQueued, TurnStartedRecorded,
 };
 use crate::{DAEMON_HOLDERS, LEASE_EXPIRED, LOST_TURN};
 
@@ -691,6 +692,7 @@ impl RunAggregate {
         recorded(due.then_some(DistillWritten {
             end: fact.end,
             notices: fact.notices,
+            session: self.run.session.clone(),
         }))
     }
 
@@ -711,6 +713,26 @@ impl RunAggregate {
 
     #[applies(TitleWritten)]
     fn title_written_recorded(&mut self, event: TitleWritten, page: &PageContext) {
+        apply(
+            &mut self.run,
+            &event.into(),
+            page.sequence,
+            recorded_of(page),
+        );
+    }
+
+    #[applies(TitleAnswered)]
+    fn title_answered_applied(&mut self, event: TitleAnswered, page: &PageContext) {
+        apply(
+            &mut self.run,
+            &event.into(),
+            page.sequence,
+            recorded_of(page),
+        );
+    }
+
+    #[applies(DistillAnswered)]
+    fn distill_answered_applied(&mut self, event: DistillAnswered, page: &PageContext) {
         apply(
             &mut self.run,
             &event.into(),
@@ -795,8 +817,12 @@ impl RunAggregate {
         ctx: &Context,
     ) -> Result<FactEmit<Self>, Bug> {
         let _ = ctx;
+        if !self.enqueued() {
+            return recorded::<TurnCompletedRecorded>(None);
+        }
         let turn = self.resolved_turn(fact.turn, &fact.message_ids);
-        recorded(self.enqueued().then_some(TurnCompletedRecorded {
+        let addressed = crate::answers::addressed(&self.run, &fact.answer);
+        let completed = TurnCompletedRecorded {
             turn,
             native_key: fact.native_key,
             exit_code: fact.exit_code,
@@ -806,7 +832,10 @@ impl RunAggregate {
             owner: self.run.owner.clone(),
             harp: self.run.harp.clone(),
             ..Default::default()
-        }))
+        };
+        Ok(FactEmit::of(
+            std::iter::once(pack_message(&completed)).chain(addressed),
+        ))
     }
 
     #[handles_fact(RecordTurnFailed)]

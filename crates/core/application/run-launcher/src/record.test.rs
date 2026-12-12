@@ -278,6 +278,7 @@ fn a_distills_purpose_rides_the_spec() {
         digest: "d1".to_string(),
         etag: "7".to_string(),
         cwd: "/work".to_string(),
+        ..Default::default()
     };
     let spec = spec_of(
         &order(),

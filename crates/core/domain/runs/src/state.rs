@@ -182,6 +182,8 @@ fn fold(
             free_the_gate(state, completed.turn, &completed.message_ids);
         }
         RunEvent::DistillWritten(_) => state.distill_written = true,
+        // Addressed to the answer's target: no state of the run's own.
+        RunEvent::TitleAnswered(_) | RunEvent::DistillAnswered(_) => {}
         RunEvent::TitleWritten(_) => state.title_written = true,
         RunEvent::TurnFailedRecorded(failed) => {
             free_the_gate(state, failed.turn, &failed.message_ids);

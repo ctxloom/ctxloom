@@ -11,11 +11,11 @@ use angzarr_embedded::v1::{command_page, CommandBook, CommandPage, Cover, Fact, 
 use angzarr_embedded::{Any, Failure, Handled, Registry};
 
 use crate::{
-    observation_key, tree_root, Change, ChangeStatus, CreateDirectory, DirtyPath, Evidence,
-    LibraryAggregate, LibraryCommand, LibraryEvent, LibraryTreeRejection, MovePath, PlanRejected,
-    PurgeTrash, RecordBundleExported, RecordIntentAbandoned, RecordStepDone, RecordStepFailed,
-    RecordTreeObserved, ReplaceFile, Resource, RunSequence, Step, TrashPath, TreeKind, KEEP_DAYS,
-    LIBRARY_DOMAIN, TREE_UNREADABLE,
+    observation_key, tree_root, AbandonIntent, Change, ChangeStatus, CreateDirectory, DirtyPath,
+    Evidence, LibraryAggregate, LibraryCommand, LibraryEvent, LibraryTreeRejection, MovePath,
+    PlanRejected, PurgeTrash, RecordBundleExported, RecordIntentResumed, RecordStepDone,
+    RecordStepFailed, RecordTreeObserved, ReplaceFile, Resource, RunSequence, Step, TrashPath,
+    TreeKind, KEEP_DAYS, LIBRARY_DOMAIN, TREE_UNREADABLE,
 };
 
 const TREE: &str = "projects/amber-quiet-heron/checkouts/brisk-copper-moth/library";
@@ -175,6 +175,7 @@ fn evidence() -> Evidence {
         tree_reads: true,
         plan_rejection: None,
         builtin: false,
+        writer: String::new(),
     }
 }
 
@@ -1908,6 +1909,7 @@ fn a_tree_with_every_field_set_is_the_tree_its_anchor_restores() {
                 done: 1,
                 foreign: Vec::new(),
                 intended_at: Default::default(),
+                writer: String::new(),
             },
         )]
         .into(),
@@ -1944,23 +1946,77 @@ fn a_tree_restored_from_its_snapshot_is_the_tree_the_fold_made() {
     assert_eq!(restored.state(), folded.state());
 }
 
-// region abandoned intents
+// region writers
 
-/// An intent its writer left (the daemon that made it is gone) is superseded by the decision a
-/// new writer records, naming the request that found it: it covers its paths no more and its
-/// retry is refused stale. A request that is not pending records nothing.
+/// `replace` sent by the writer of generation `writer`.
+fn replace_by(path: &str, base: &str, writer: &str) -> ReplaceFile {
+    let mut cmd = replace(path, base);
+    cmd.evidence.writer = writer.to_string();
+    cmd
+}
+
+/// An intent is stamped with the generation of the writer that sent it: the command's evidence
+/// names it, and the intent the event records, and the state folds, holds it.
 #[test]
-fn an_abandoned_intent_is_superseded_by_a_recorded_decision() {
+fn an_intent_is_stamped_with_the_generation_of_its_writer() {
     let mut tree = Tree::baselined();
     tree.observe(edit(FILE, "f1"));
-    let first = request_of(&tree.command(replace(FILE, "f1")).unwrap());
-    let events = tree.fact(
-        RecordIntentAbandoned {
-            request_id: first.clone(),
-            by_cause: "request-2".to_string(),
-        },
-        &format!("abandoned:{first}"),
+    let events = tree.command(replace_by(FILE, "f1", "gen-1")).unwrap();
+    let [LibraryEvent::ChangeIntended(intended)] = &events[..] else {
+        panic!("{events:?}")
+    };
+    assert_eq!(intended.intent.writer, "gen-1");
+    assert_eq!(
+        tree.library().pending[&intended.intent.request_id].writer,
+        "gen-1"
     );
+}
+
+/// A writer that takes up an intent a gone writer left restamps it with its own generation; one
+/// that holds it already, or an intent not pending, records nothing.
+#[test]
+fn a_resumed_intent_is_restamped_by_the_writer_that_resumes_it() {
+    let mut tree = Tree::baselined();
+    tree.observe(edit(FILE, "f1"));
+    let first = request_of(&tree.command(replace_by(FILE, "f1", "gen-1")).unwrap());
+    let resume = |writer: &str, request: &str| RecordIntentResumed {
+        request_id: request.to_string(),
+        writer: writer.to_string(),
+    };
+    let events = tree.fact(resume("gen-2", &first), &format!("resumed:{first}:gen-2"));
+    let [LibraryEvent::IntentResumed(resumed)] = &events[..] else {
+        panic!("{events:?}")
+    };
+    assert_eq!(
+        (resumed.request_id.as_str(), resumed.writer.as_str()),
+        (first.as_str(), "gen-2")
+    );
+    assert_eq!(tree.library().pending[&first].writer, "gen-2");
+    assert!(tree
+        .fact(resume("gen-2", &first), "resumed:again")
+        .is_empty());
+    assert!(tree
+        .fact(resume("gen-2", "no-such"), "resumed:none")
+        .is_empty());
+}
+
+fn abandon(request: &str, writer: &str) -> AbandonIntent {
+    AbandonIntent {
+        name: TREE.to_string(),
+        request_id: request.to_string(),
+        by_cause: "request-2".to_string(),
+        writer: writer.to_string(),
+    }
+}
+
+/// An intent another writer holds is abandoned by a writer that decides so: superseded, naming
+/// the request that found it, so it covers no path and its retry replans.
+#[test]
+fn an_intent_another_writer_holds_is_superseded_by_the_decision() {
+    let mut tree = Tree::baselined();
+    tree.observe(edit(FILE, "f1"));
+    let first = request_of(&tree.command(replace_by(FILE, "f1", "gen-1")).unwrap());
+    let events = tree.command(abandon(&first, "gen-2")).unwrap();
     let [LibraryEvent::IntentSuperseded(superseded)] = &events[..] else {
         panic!("{events:?}")
     };
@@ -1970,14 +2026,51 @@ fn an_abandoned_intent_is_superseded_by_a_recorded_decision() {
     );
     assert!(tree.library().pending.is_empty());
     tree.command(replace(FILE, "f1")).unwrap();
+}
+
+/// The intent its deciding writer holds is live: the decision is refused, whatever the sender
+/// believed, and the intent stays pending. One restamped by a resume is live to its new holder.
+#[test]
+fn an_intent_the_deciding_writer_holds_is_refused_live() {
+    let mut tree = Tree::baselined();
+    tree.observe(edit(FILE, "f1"));
+    let first = request_of(&tree.command(replace_by(FILE, "f1", "gen-1")).unwrap());
+    assert_eq!(
+        tree.command(abandon(&first, "gen-1")).unwrap_err(),
+        LibraryTreeRejection::IntentLive {
+            request_id: first.clone()
+        }
+    );
+    tree.fact(
+        RecordIntentResumed {
+            request_id: first.clone(),
+            writer: "gen-2".to_string(),
+        },
+        "resumed:first",
+    );
+    assert_eq!(
+        tree.command(abandon(&first, "gen-2")).unwrap_err(),
+        LibraryTreeRejection::IntentLive {
+            request_id: first.clone()
+        }
+    );
+    assert!(tree.library().pending.contains_key(&first));
+}
+
+/// An intent no writer stamped (one an earlier build recorded) is held by none that is current,
+/// and a request that is not pending records nothing.
+#[test]
+fn an_unstamped_intent_is_abandoned_and_a_settled_one_records_nothing() {
+    let mut tree = Tree::baselined();
+    tree.observe(edit(FILE, "f1"));
+    let first = request_of(&tree.command(replace(FILE, "f1")).unwrap());
+    assert!(matches!(
+        &tree.command(abandon(&first, "gen-2")).unwrap()[..],
+        [LibraryEvent::IntentSuperseded(_)]
+    ));
     assert!(tree
-        .fact(
-            RecordIntentAbandoned {
-                request_id: "no-such-request".to_string(),
-                by_cause: "request-2".to_string(),
-            },
-            "abandoned:no-such-request",
-        )
+        .command(abandon("no-such-request", "gen-2"))
+        .unwrap()
         .is_empty());
 }
 

@@ -19,16 +19,16 @@ use angzarr_embedded_macros::{aggregate, applies, handles_cmd, handles_fact};
 
 use crate::refusal::refuse;
 use crate::{
-    BuiltinReadOnly, NoSuchResource, NoSuchSlot, OneChangePerCall, PathPending, PlanRejected,
-    PlanStale, ResourceExists, SlotNotDue,
+    AbandonIntent, BundleExported, ChangeFailed, ChangeIntended, ChangeStatus, CreateDirectory,
+    DirtyPath, Evidence, External, HomeRepositoryMade, Intent, IntentResumed, IntentSuperseded,
+    Library, LibraryCommand, LibraryEvent, LibraryTreeRejection, MovePath, PurgeSlot, PurgeTrash,
+    RecordBundleExported, RecordIntentResumed, RecordStepDone, RecordStepFailed,
+    RecordTreeInstalled, RecordTreeListed, RecordTreeObserved, ReplaceFile, RunSequence, Step,
+    StepApplied, TrashPath, TreeInstalled, TreeObserved, KEEP_DAYS,
 };
 use crate::{
-    BundleExported, ChangeFailed, ChangeIntended, ChangeStatus, CreateDirectory, DirtyPath,
-    Evidence, External, HomeRepositoryMade, Intent, IntentSuperseded, Library, LibraryCommand,
-    LibraryEvent, LibraryTreeRejection, MovePath, PurgeSlot, PurgeTrash, RecordBundleExported,
-    RecordIntentAbandoned, RecordStepDone, RecordStepFailed, RecordTreeInstalled, RecordTreeListed,
-    RecordTreeObserved, ReplaceFile, RunSequence, Step, StepApplied, TrashPath, TreeInstalled,
-    TreeObserved, KEEP_DAYS,
+    BuiltinReadOnly, IntentLive, NoSuchResource, NoSuchSlot, OneChangePerCall, PathPending,
+    PlanRejected, PlanStale, ResourceExists, SlotNotDue,
 };
 use std::collections::BTreeMap;
 
@@ -315,7 +315,12 @@ impl LibraryAggregate {
     }
 
     /// The intent of the command `ctx` carries, its steps `steps`.
-    fn intent(&self, verb: String, steps: Vec<Step>, ctx: &Context) -> ChangeIntended {
+    fn intent(
+        &self,
+        verb: String,
+        steps: Vec<Step>,
+        (ctx, writer): (&Context, &str),
+    ) -> ChangeIntended {
         let request_id = request_of(ctx);
         ChangeIntended {
             intent: Intent {
@@ -329,6 +334,8 @@ impl LibraryAggregate {
                 foreign: Vec::new(),
                 // Set by the fold, from the page's recorded time.
                 intended_at: angzarr_embedded::Timestamp::default(),
+                // The generation of the writer that sent the command.
+                writer: writer.to_string(),
             },
         }
     }
@@ -719,6 +726,7 @@ impl LibraryAggregate {
                 )
             })?;
         let verb = cmd.verb.clone();
+        let writer = cmd.evidence.writer.clone();
         let step = Step {
             replace: Some(cmd),
             create: None,
@@ -726,7 +734,7 @@ impl LibraryAggregate {
             r#move: None,
             purge: None,
         };
-        Ok(Some(self.intent(verb, vec![step], ctx)))
+        Ok(Some(self.intent(verb, vec![step], (ctx, &writer))))
     }
 
     /// A new directory, never over something the record knows is there.
@@ -760,6 +768,7 @@ impl LibraryAggregate {
                 )
             })?;
         let verb = cmd.verb.clone();
+        let writer = cmd.evidence.writer.clone();
         let step = Step {
             replace: None,
             create: Some(cmd),
@@ -767,7 +776,7 @@ impl LibraryAggregate {
             r#move: None,
             purge: None,
         };
-        Ok(Some(self.intent(verb, vec![step], ctx)))
+        Ok(Some(self.intent(verb, vec![step], (ctx, &writer))))
     }
 
     /// A path into the trash: it must not be known gone, and its files
@@ -803,6 +812,7 @@ impl LibraryAggregate {
                 )
             })?;
         let verb = cmd.verb.clone();
+        let writer = cmd.evidence.writer.clone();
         let step = Step {
             replace: None,
             create: None,
@@ -810,7 +820,7 @@ impl LibraryAggregate {
             r#move: None,
             purge: None,
         };
-        Ok(Some(self.intent(verb, vec![step], ctx)))
+        Ok(Some(self.intent(verb, vec![step], (ctx, &writer))))
     }
 
     /// ctxloom's own move: from a path not known gone, to one not known
@@ -850,6 +860,7 @@ impl LibraryAggregate {
                 )
             })?;
         let verb = cmd.verb.clone();
+        let writer = cmd.evidence.writer.clone();
         let step = Step {
             replace: None,
             create: None,
@@ -857,7 +868,7 @@ impl LibraryAggregate {
             r#move: Some(cmd),
             purge: None,
         };
-        Ok(Some(self.intent(verb, vec![step], ctx)))
+        Ok(Some(self.intent(verb, vec![step], (ctx, &writer))))
     }
 
     /// A retryable sequence (T28): its evidence judged once, each step's
@@ -901,9 +912,41 @@ impl LibraryAggregate {
                     ]
                 )
             })?;
-        let mut intended = self.intent(cmd.verb, cmd.steps, ctx);
+        let writer = cmd.evidence.writer.clone();
+        let mut intended = self.intent(cmd.verb, cmd.steps, (ctx, &writer));
         intended.intent.foreign = cmd.foreign;
         Ok(Some(intended))
+    }
+
+    /// A writer that met another request's intent over its path decides it
+    /// abandoned: its writer is gone, so it is superseded. Refused
+    /// `IntentLive` when the intent is stamped with the deciding writer's own
+    /// generation, so the judgement is made on the state it judges. An intent
+    /// not pending (settled meanwhile) records nothing.
+    #[handles_cmd(AbandonIntent, refuses(IntentLive))]
+    fn abandon(
+        &self,
+        cmd: AbandonIntent,
+        ctx: &Context,
+    ) -> Result<Option<IntentSuperseded>, Failed<Refuses<Self, AbandonIntent>>> {
+        let _ = ctx;
+        let Some(intent) = self.library.pending.get(&cmd.request_id) else {
+            return Ok(None);
+        };
+        if !cmd.writer.is_empty() && intent.writer == cmd.writer {
+            return Err(refuse!(
+                LibraryTreeRejection,
+                LibraryTreeRejection::IntentLive {
+                    request_id: cmd.request_id,
+                },
+                Refuses<Self, AbandonIntent>,
+                [IntentLive { request_id } => IntentLive]
+            ));
+        }
+        Ok(Some(IntentSuperseded {
+            request_id: cmd.request_id,
+            by_cause: cmd.by_cause,
+        }))
     }
 
     /// The purge of a kept trash slot (G12, L12): the slot must be in the
@@ -951,7 +994,7 @@ impl LibraryAggregate {
         Ok(Some(self.intent(
             "trash purge".to_string(),
             vec![step],
-            ctx,
+            (ctx, ""),
         )))
     }
 
@@ -1057,18 +1100,24 @@ impl LibraryAggregate {
         }))
     }
 
-    /// A pending intent its writer left: superseded by the request that found it.
-    #[handles_fact(RecordIntentAbandoned)]
-    fn intent_abandoned(
+    /// A pending intent a gone writer left, taken up by the writer that
+    /// retries it: stamped with that writer's generation. An intent not
+    /// pending, or already held by that writer, records nothing.
+    #[handles_fact(RecordIntentResumed)]
+    fn intent_resumed(
         &self,
-        fact: RecordIntentAbandoned,
+        fact: RecordIntentResumed,
         ctx: &Context,
     ) -> Result<FactEmit<Self>, Bug> {
         let _ = ctx;
-        let pending = self.library.pending.contains_key(&fact.request_id);
-        recorded(pending.then_some(IntentSuperseded {
+        let held_elsewhere = self
+            .library
+            .pending
+            .get(&fact.request_id)
+            .is_some_and(|intent| intent.writer != fact.writer);
+        recorded(held_elsewhere.then_some(IntentResumed {
             request_id: fact.request_id,
-            by_cause: fact.by_cause,
+            writer: fact.writer,
         }))
     }
 
@@ -1139,6 +1188,15 @@ impl LibraryAggregate {
     fn tree_installed(&mut self, event: TreeInstalled, page: &PageContext) {
         self.library.apply_page(
             &LibraryEvent::TreeInstalled(event),
+            page.sequence,
+            page.meta,
+        );
+    }
+
+    #[applies(IntentResumed)]
+    fn intent_resumed_applied(&mut self, event: IntentResumed, page: &PageContext) {
+        self.library.apply_page(
+            &LibraryEvent::IntentResumed(event),
             page.sequence,
             page.meta,
         );

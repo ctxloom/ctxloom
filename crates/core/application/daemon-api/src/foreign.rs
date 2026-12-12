@@ -254,12 +254,16 @@ impl<E: Edge + 'static> Api<E> {
             tree_reads: true,
             plan_rejection: None,
             builtin: false,
+            writer: String::new(),
         };
         let tree = &landing.observed.tree;
         let id = sessions::request_id(request_id).map_err(ApiError::request_id_invalid)?;
         let request_id = id.to_string();
         let (start, steps) = match pending {
-            Some(pending) => pending,
+            Some(pending) => {
+                self.resume_intent(observations, tree, &request_id).await?;
+                pending
+            }
             None => {
                 let sequence = sequence_of(tree, verb, &files, evidence);
                 let steps = sequence.steps.clone();

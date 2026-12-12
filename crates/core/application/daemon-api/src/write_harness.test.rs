@@ -308,6 +308,8 @@ pub(crate) struct Writing {
     mems: Arc<Mutex<Vec<Arc<library_application::fakes::Mem>>>>,
     /// The version control the writes record their changes in, when it has one.
     pub(crate) versioned: Option<Arc<Versioned>>,
+    caches: Arc<dyn crate::Caches>,
+    now: i64,
     /// What the API said in the daemon's log.
     pub(crate) said: Said,
 }
@@ -324,6 +326,32 @@ impl crate::server::DaemonLog for Logged {
 }
 
 impl Writing {
+    /// The daemon restarted: a new API of generation `generation` on the same kernel, files and
+    /// kill point, what the daemon before it left pending left pending.
+    pub(crate) async fn restart(&mut self, generation: &str) {
+        let api = api_of(
+            &self._f,
+            &Wiring {
+                operations: &self.operations,
+                mems: &self.mems,
+                versioned: self.versioned.as_ref(),
+                caches: &self.caches,
+                now: self.now,
+                points: &self.points,
+                killing: &self.killing,
+                after_intent: &self.after_intent,
+                said: &self.said,
+            },
+        )
+        .await;
+        self.api = api.in_generation(generation);
+    }
+
+    /// The kill point set to `at` (empty: none), as a daemon about to be killed there.
+    pub(crate) fn kill_at(&self, at: &str) {
+        *self.killing.lock().unwrap() = (!at.is_empty()).then(|| at.to_string());
+    }
+
     /// The events of the stream `cover` names, as the kernel holds them.
     pub(crate) async fn events(
         &self,
@@ -372,12 +400,6 @@ pub(crate) async fn writing_versioned() -> Writing {
 /// As [`writing_versioned`], its version control failing every commit.
 pub(crate) async fn writing_versioned_failing() -> Writing {
     built("", |_| Arc::new(NoCaches), Some(true), 0).await
-}
-
-/// As [`writing_killed_at`], a daemon that began long after every recorded intent was made:
-/// what an earlier daemon left pending is abandoned.
-pub(crate) async fn writing_restarted_at(at: &str) -> Writing {
-    built(at, |_| Arc::new(NoCaches), None, 1_000_000).await
 }
 
 /// As [`writing`], the point `at` panicking (a daemon killed there) until
@@ -457,24 +479,75 @@ async fn built(
         })
     });
     let said: Said = Arc::default();
+    let caches = caches(&operations.files);
+    let api = api_of(
+        &f,
+        &Wiring {
+            operations: &operations,
+            mems: &mems,
+            versioned: versioned.as_ref(),
+            caches: &caches,
+            now,
+            points: &sink,
+            killing: &kill,
+            after_intent: &edit,
+            said: &said,
+        },
+    )
+    .await;
+    Writing {
+        _f: f,
+        api,
+        operations,
+        points,
+        killing,
+        after_intent,
+        mems,
+        versioned,
+        caches,
+        now,
+        said,
+    }
+}
+
+/// What a daemon's API is wired over, in a test.
+struct Wiring<'a> {
+    operations: &'a Arc<Recording>,
+    mems: &'a Arc<Mutex<Vec<Arc<library_application::fakes::Mem>>>>,
+    versioned: Option<&'a Arc<Versioned>>,
+    caches: &'a Arc<dyn crate::Caches>,
+    now: i64,
+    points: &'a Arc<Mutex<Vec<String>>>,
+    killing: &'a Arc<Mutex<Option<String>>>,
+    after_intent: &'a OnIntended,
+    said: &'a Said,
+}
+
+/// A daemon's API over `wiring`, on `f`'s kernel: a daemon (re)started.
+async fn api_of(f: &Fixture, wiring: &Wiring<'_>) -> Api<crate::server::tests::World> {
+    let (sink, kill, edit) = (
+        Arc::clone(wiring.points),
+        Arc::clone(wiring.killing),
+        Arc::clone(wiring.after_intent),
+    );
+    let now = wiring.now;
     let observing = Observing {
-        versioning: versioned
-            .as_ref()
+        versioning: wiring
+            .versioned
             .map(|vcs| Arc::clone(vcs) as Arc<dyn LibraryVcs>),
         checkouts: f.world.checkouts.clone(),
         harps: Arc::new(OneHarp),
-        observers: Arc::new(Seeing(Arc::clone(&operations.files))),
-        operations: Arc::clone(&operations) as Arc<dyn Operations>,
+        observers: Arc::new(Seeing(Arc::clone(&wiring.operations.files))),
+        operations: Arc::clone(wiring.operations) as Arc<dyn Operations>,
         clock: Arc::new(move || now),
-        caches: caches(&operations.files),
+        caches: Arc::clone(wiring.caches),
         sealing: None,
     };
-    let api = f
-        .restarted()
+    f.restarted()
         .await
-        .reading(Arc::new(Opens(Arc::clone(&mems))))
+        .reading(Arc::new(Opens(Arc::clone(wiring.mems))))
         .observing(observing)
-        .logging(Arc::new(Logged(Arc::clone(&said))))
+        .logging(Arc::new(Logged(Arc::clone(wiring.said))))
         .dying_at_writes(Arc::new(move |point: &str| {
             sink.lock().unwrap().push(point.to_string());
             if point == "intended" {
@@ -485,18 +558,7 @@ async fn built(
             if kill.lock().unwrap().as_deref() == Some(point) {
                 panic!("killed at {point}");
             }
-        }));
-    Writing {
-        _f: f,
-        api,
-        operations,
-        points,
-        killing,
-        after_intent,
-        mems,
-        versioned,
-        said,
-    }
+        }))
 }
 
 /// `future` polled to its end, or to the panic it ends in.

@@ -86,6 +86,7 @@ fn test_a_steps_path_is_its_kinds_own() {
                 tree_reads: true,
                 plan_rejection: None,
                 builtin: false,
+                writer: String::new(),
             },
             keep: true,
         }),
@@ -297,6 +298,7 @@ fn evidence() -> library_tree::Evidence {
         tree_reads: true,
         plan_rejection: None,
         builtin: false,
+        writer: String::new(),
     }
 }
 
@@ -418,7 +420,7 @@ async fn test_a_retry_of_a_superseded_write_is_refused_stale() {
             steps: vec![step.clone()],
             base_cause: String::new(),
             done: 0,
-            intended_at: Default::default(),
+            ..Default::default()
         },
         end,
     };
@@ -552,6 +554,7 @@ fn test_a_write_done_before_answers_its_trees_etag_and_place() {
             base_cause: String::new(),
             done: 0,
             intended_at: Default::default(),
+            writer: String::new(),
         },
         end: library_checkout::End::Done,
     };
@@ -1154,11 +1157,12 @@ async fn test_a_write_that_failed_does_not_hold_its_path_against_a_retry() {
 }
 
 /// A write a daemon that is gone left pending (killed after its intent) does not hold its path:
-/// the next daemon's write of it finds the intent abandoned, supersedes it, and goes on.
+/// the next daemon's write of it finds the intent held by another generation, has it superseded,
+/// and goes on.
 #[tokio::test]
 async fn test_an_intent_a_gone_daemon_left_pending_is_superseded_by_the_next_write() {
     use crate::Calls;
-    let w = super::harness::writing_restarted_at("intended").await;
+    let mut w = super::harness::writing_killed_at("intended").await;
     let left = "7a1f3c52-0d4e-4b6a-9f10-0123456789d1";
     assert!(
         super::harness::dying(w.api.update_config(config_set(left, false, "")))
@@ -1166,7 +1170,8 @@ async fn test_an_intent_a_gone_daemon_left_pending_is_superseded_by_the_next_wri
             .is_none(),
         "killed after the intent"
     );
-    w.revive();
+    w.kill_at("");
+    w.restart("generation-2").await;
     let answered = w
         .api
         .update_config(config_set(
@@ -1189,14 +1194,15 @@ async fn test_an_intent_a_gone_daemon_left_pending_is_superseded_by_the_next_wri
 #[tokio::test]
 async fn test_a_retry_of_the_killed_request_itself_resumes_it() {
     use crate::Calls;
-    let w = super::harness::writing_restarted_at("intended").await;
+    let mut w = super::harness::writing_killed_at("intended").await;
     let id = "7a1f3c52-0d4e-4b6a-9f10-0123456789d3";
     assert!(
         super::harness::dying(w.api.update_config(config_set(id, false, "")))
             .await
             .is_none()
     );
-    w.revive();
+    w.kill_at("");
+    w.restart("generation-2").await;
     let answered = w
         .api
         .update_config(config_set(id, false, ""))
@@ -1231,6 +1237,59 @@ async fn test_a_version_control_failure_does_not_fail_the_write() {
     let (observations, _) = w.api.observing.as_ref().unwrap();
     assert!(matches!(
         observations.known(id).unwrap().end,
+        library_checkout::End::Done
+    ));
+}
+
+/// FORCED: the killed request's retry is resumed by the next daemon and is live there. Another
+/// request of that daemon that meets it is refused `PathPending`, not handed the path by a decision
+/// that its writer is gone, and the resumed request completes.
+#[tokio::test]
+async fn test_a_request_another_meets_while_it_is_resumed_is_refused_and_completes() {
+    use crate::Calls;
+    let mut w = super::harness::writing_killed_at("intended").await;
+    let a = "7a1f3c52-0d4e-4b6a-9f10-0123456789f1";
+    assert!(
+        super::harness::dying(w.api.update_config(config_set(a, false, "")))
+            .await
+            .is_none()
+    );
+    w.restart("generation-2").await;
+    // The retry is resumed, and the daemon dies again, its file staged and not yet renamed in.
+    w.kill_at("staged");
+    assert!(
+        super::harness::dying(w.api.update_config(config_set(a, false, "")))
+            .await
+            .is_none()
+    );
+    w.kill_at("");
+    let b = "7a1f3c52-0d4e-4b6a-9f10-0123456789f2";
+    let refused = w
+        .api
+        .update_config(config_set(b, false, ""))
+        .await
+        .expect_err("a resumed request holds its path");
+    let crate::ApiError::Refused(refusal) = refused else {
+        panic!("not refused: {refused:?}")
+    };
+    assert!(
+        refusal.refusal.type_url.ends_with("PathPending"),
+        "{refusal:?}"
+    );
+    let (observations, _) = w.api.observing.as_ref().unwrap();
+    assert!(matches!(
+        observations.known(a).unwrap().end,
+        library_checkout::End::Pending { .. }
+    ));
+    let answered = w
+        .api
+        .update_config(config_set(a, false, ""))
+        .await
+        .expect("the resumed request completes");
+    assert_eq!(answered.applied, Some(true));
+    let (observations, _) = w.api.observing.as_ref().unwrap();
+    assert!(matches!(
+        observations.known(a).unwrap().end,
         library_checkout::End::Done
     ));
 }

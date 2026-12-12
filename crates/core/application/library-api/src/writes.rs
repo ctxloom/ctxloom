@@ -878,6 +878,44 @@ pub fn purge_book(
     }
 }
 
+/// The book that sends the decision `command` that an intent is abandoned to `tree`'s stream
+/// under the command id `id`.
+pub fn abandon_book(
+    tree: &library_tree::TreeName,
+    command: library_tree::AbandonIntent,
+    id: [u8; 16],
+) -> angzarr_embedded::v1::CommandBook {
+    use angzarr_embedded::v1::{command_page, Command, CommandPage, Uuid};
+    angzarr_embedded::v1::CommandBook {
+        cover: Some(cover_of(tree)),
+        page: Some(CommandPage {
+            body: Some(command_page::Body::Command(Command {
+                payload: Some(command.to_wire_any()),
+                handling: None,
+            })),
+            command_id: Some(Uuid::from_bytes(id)),
+            ..CommandPage::default()
+        }),
+    }
+}
+
+impl Intended {
+    /// This command with `writer`, the sending daemon's generation, in its evidence: the intent
+    /// it records is stamped with it.
+    #[must_use]
+    pub fn by_writer(mut self, writer: &str) -> Intended {
+        let evidence = match &mut self {
+            Intended::Replace(command) => &mut command.evidence,
+            Intended::Create(command) => &mut command.evidence,
+            Intended::Trash(command) => &mut command.evidence,
+            Intended::Move(command) => &mut command.evidence,
+            Intended::Sequence(command) => &mut command.evidence,
+        };
+        evidence.writer = writer.to_string();
+        self
+    }
+}
+
 /// A command as the `Any` its book carries.
 trait WireAny {
     fn to_wire_any(self) -> angzarr_embedded::Any;

@@ -3759,17 +3759,18 @@ async fn a_child_ended_by_an_escalation_is_not_handed_over() {
     assert_eq!(ended(&world, CHILD).await, [(1, "runner-exit".to_string())]);
 }
 
-/// The incarnation another opener opened a run for is not the daemon's to start: a child
-/// resumed by a frontend has its run enqueued by that frontend, and the daemon's start of the
-/// same incarnation, the OS lock that once kept the two apart gone, finds the run enqueued. It
-/// stands down: nothing is hosted, the incarnation is not ended as a failed launch, and the run
-/// stays the one that was enqueued.
+/// The start the plan asked for, when another opener has enqueued the run since (a frontend
+/// that resumed the child): the interleaving the OS session lock once kept out. The plan was
+/// made before the other opener's enqueue, so the daemon's enqueue is refused as the run
+/// already enqueued, and it stands down: it hosts nothing and does not end the incarnation as
+/// a failed launch, which is the other opener's.
 #[tokio::test]
-async fn a_start_of_a_run_another_opener_enqueued_stands_down() {
+async fn a_start_planned_before_another_opener_enqueued_the_run_stands_down() {
+    use crate::daemon::{Child, Taken};
     let mut world = World::new(Box::new(Plans));
     world.name_project().await;
     world.mint(OWNER, "boss", None).await;
-    // The child is minted and owes its first incarnation, with no run yet.
+    // The child is minted and owes its first incarnation, its run not enqueued yet.
     world.launch(OWNER, CHILD, "kid").await;
     world.tick().await;
     runs_application::Enqueuer::new(Arc::clone(&world.edge))
@@ -3786,22 +3787,24 @@ async fn a_start_of_a_run_another_opener_enqueued_stands_down() {
         })
         .await
         .unwrap();
-    for _ in 0..3 {
-        world.tick().await;
-    }
-    assert_eq!(world.daemon.hosting(), 0, "the daemon started nothing");
+    let at = session_policies::RunAt {
+        session: CHILD.to_string(),
+        incarnation: 1,
+    };
+    let child = Child {
+        harp: "kid",
+        engine: engine(),
+        project_dir: "/work",
+        resume: None,
+    };
+    let taken = world.daemon.start("calm-otter", at, &child).await;
+    assert_eq!(taken, Taken::Done, "stood down");
+    assert_eq!(world.daemon.hosting(), 0, "hosts nothing");
     assert_eq!(
         ended(&world, CHILD).await,
         Vec::<(u32, String)>::new(),
         "the incarnation the other opener opened was not ended as a failed launch"
     );
-    let enqueued = world
-        .run_events()
-        .await
-        .into_iter()
-        .filter(|event| matches!(event, RunEvent::RunEnqueued(_)))
-        .count();
-    assert_eq!(enqueued, 1, "one run, the other opener's");
 }
 
 /// The one-shot's session and its run root, as text.

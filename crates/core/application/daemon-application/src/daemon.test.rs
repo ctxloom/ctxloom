@@ -15,7 +15,6 @@ use run_ports::{
 use runs::RunEvent;
 use sessions::{SessionEvent, SessionRef};
 
-use crate::daemon::{Child, Taken};
 use crate::{
     ChildHomes, ChildPlans, Daemon, Ears, Folds, HostedEngine, Place, Ports, Recording, Swept,
 };
@@ -393,49 +392,6 @@ async fn sweep_of_a_lost_child_on(runtime: &str, leg: Arc<AskedOf>) -> Vec<Swept
         .unwrap();
     let mut daemon = daemon(&edge, vec![hosted("opencode")], Plans::default()).removing(leg);
     daemon.start_up(&edge.store, edge.catalog()).await.unwrap()
-}
-
-/// The start the plan asked for, when another opener has enqueued the run since (a frontend
-/// that resumed the child): the interleaving the OS session lock once kept out. The daemon's
-/// enqueue is refused as the run already enqueued, and it stands down: it hosts nothing and
-/// does not end the incarnation as a failed launch, which is the other opener's.
-#[tokio::test]
-async fn a_start_planned_before_another_opener_enqueued_the_run_stands_down() {
-    let edge = Arc::new(TestEdge::new());
-    mint_on(&edge, CHILD, "kid", "opencode", Some(OWNER), "").await;
-    runs_application::Enqueuer::new(Arc::clone(&edge))
-        .enqueue(runs_application::EnqueueRequest {
-            session: CHILD.to_string(),
-            owner: None,
-            harp: String::new(),
-            open_incarnation: Some(1),
-            incarnation: 1,
-            mode: runs::RunMode::Interactive,
-            evidence: runs_application::Evidence::passing("opencode"),
-            grant: None,
-            spec: None,
-        })
-        .await
-        .unwrap();
-    let mut daemon = daemon(&edge, vec![hosted("opencode")], Plans::default());
-    let at = session_policies::RunAt {
-        session: CHILD.to_string(),
-        incarnation: 1,
-    };
-    let child = Child {
-        harp: "kid",
-        engine: "opencode",
-        project_dir: "/work",
-        resume: None,
-    };
-    let taken = daemon.start("calm-otter", at, &child).await;
-    assert!(matches!(taken, Taken::Done), "stood down");
-    assert_eq!(daemon.hosting(), 0, "hosts nothing");
-    let events = session_events(&edge, CHILD).await;
-    assert!(
-        ended(&events).is_empty(),
-        "the incarnation was not ended as a failed launch: {events:?}"
-    );
 }
 
 /// A lost run whose session id is no UUID is ended by the sweep but cannot be

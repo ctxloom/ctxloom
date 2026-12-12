@@ -28,7 +28,7 @@ pub type StationEvent = StationStateEvent;
 
 pub use aggregate::StationAggregate;
 pub use generated::*;
-pub use name::{station_name, station_root};
+pub use name::{bootstrap_key, station_name, station_root};
 pub use refusal::NotOurs;
 #[cfg(any(test, feature = "test-support"))]
 pub use rejection::diagnostic_samples;

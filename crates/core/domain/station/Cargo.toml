@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 angzarr-embedded.workspace = true
 coded-diagnostic.workspace = true
+hex.workspace = true
 angzarr-embedded-macros.workspace = true
 # A station's stream root is the UUIDv5 of its site's name, as every ctxloom root is.
 sessions.workspace = true

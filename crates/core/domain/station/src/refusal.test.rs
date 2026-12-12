@@ -32,6 +32,10 @@ fn each_refusal_reads_back_as_its_rejection_by_its_type() {
         Ok(StationRejection::TtlInvalid)
     );
     assert_eq!(
+        StationRejection::try_from(&TypedRefusal::of(&DaemonStartMissing {})),
+        Ok(StationRejection::DaemonStartMissing)
+    );
+    assert_eq!(
         StationRejection::try_from(&TypedRefusal::of(&SiteRetired {
             site: "c-1".to_string()
         })),

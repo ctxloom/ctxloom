@@ -31,5 +31,5 @@ fn rejections_display_their_code_and_the_samples_hold_each() {
         StationRejection::StationHeld { epoch: 1 }.code(),
         "station-held"
     );
-    assert_eq!(diagnostic_samples().len(), 5);
+    assert_eq!(diagnostic_samples().len(), 6);
 }

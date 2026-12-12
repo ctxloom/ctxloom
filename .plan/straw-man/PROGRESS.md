@@ -139,6 +139,8 @@ Noted, no action tonight: MintChild is a quiet no-op without an admission, so un
 | conformance-fixes (anemic) | ABA redelivery, record-before-tell, distill write logging, small cleanups |
 
 ## Log
+- taskloom K4 marker change (cuddly-semantic-stoic): taskloom 57a3d53 reads and writes only `.ctxloom/project` and never reads the legacy markers. The Captain authorised pushing the branch `ctxloom/cuddly-semantic-stoic/developer`, and it is pushed. The Captain ran taskloom in its repo and reports it works. The ctxloom pin bump is with squishy-woozy-powwow, on branch straw-man--taskloom-k4.
+- Captain on home writes: a small predefined, carefully controlled set of home paths that a run may write without an ask (D-home-footprint amended); the design agent proposes the entries for a ruling each.
 - Captain ruled 2026-12-12 on #1 (sandbox marker read-only), #5 (runner-I/O redesign first), at-most-once (loss accepted) and gate load (re-run quiet, then push). Open: #3 legacy markers (needs a taskloom option), #9 the polling-wait pass (not chosen; the timing debt stays).
 - Captain ruled 2026-12-12 on #4, #6, #7 and #8 (see RULINGS.md, 'Rulings of 2026-12-12'). #4 is amended to R-runner-io, under which runners are the file-I/O ports; it is a design session together with #6.
 - Gate w15 (02832ab93): build and lint ok; 7 red at load average 56. cli::init fails because the host's podman daemon did not answer, an environment issue. cli::run, session_approvals and cli::daemon hit nextest TIMEOUT. leases, j002300 and j002700 are known and owned.

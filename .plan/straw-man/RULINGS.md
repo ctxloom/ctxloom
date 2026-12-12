@@ -63,3 +63,20 @@ Straw man being built with the owner, 2026-12-11 (decisions so far):
 - **R-at-most-once: the loss is accepted.** A message is recorded fed before the engine is handed it. A refused message, or one held by an engine that exited, goes to the next run as a new delivery. A message recorded fed but never taken because the daemon was killed outright is lost, and that is accepted.
 - **R-sandbox-marker: mount `.ctxloom/project` read-only in the sandbox.** Only `ctxloom project remint` changes a project's identity.
 - **R-clear-loadout: the runner-I/O redesign comes first.** No hook API. Re-recording the loadout after a clear or compaction is designed inside R-runner-io; until then the run over-owes.
+
+## Design session: runner I/O and hosted duties (Captain, 2026-12-12)
+
+- **D-vcs: version control is canonical for the library.** Today that is git, but behind a seam (a port), so another VCS could stand in. Each runner works in its own checkout of the library, writes there, and records the change through its run.
+- **D-scope: a runner's credential covers its own run's footprint.** It may write only the trees and paths its run was granted at enqueue, and only its own session's and run's streams. Grants are recorded evidence.
+- **D-hosted: split the hosted duties by owner, with NO carve-out from the in-memory hand-off rule.**
+  - The session lock becomes the session aggregate's rule (one open run).
+  - The lease is the run's.
+  - The checkout and the process belong to the runner client.
+  - Drain, stop and handover are commands to the run.
+  - Held messages belong to the run feed.
+  - The daemon's hosted table is retired.
+- **D-hook-runner: the hook is a thin runner.** Every session has an I/O port. For a hooks-only session, the hook process acts as the runner for its short life: it assembles context, writes, and records the loadout under the run's credential. Long-lived duties need `ctxloom run`.
+- **D-ids-only: the library stream carries content ids and commit ids, not file bytes.** This supersedes the 2026-11-25 bytes-in-stream ruling for the library. Daemon logic gets its inputs as recorded evidence, from client reads, or from ids alone.
+- **D-home-repo: the home library's repo is rooted at ~/.ctxloom or lower (probably lower).** It never covers the whole ctxloom home. The layout recommendation is to be built in the design.
+- **D-cli-port: the CLI is effectively a thin I/O port at the runner's layer, but it is NOT a runner.** It needs a definition of its own (a trait or role) that never hosts an agent. Don't overload "runner"; design the shared layer properly. CLI writes are done by the CLI process, not the daemon.
+- **D-home-footprint: a run may read the home library. A small predefined, carefully controlled set of home paths is writable without an ask; any other home write is an ask (RequestGrant).** The predefined set is to be designed and its entries ruled one by one.

@@ -3497,6 +3497,47 @@ async fn a_runs_loadout_holds_the_trees_its_source_read() {
     assert_eq!(held.files.len(), 2);
 }
 
+/// A source that names the call it was made on, in the tree its snapshot gives.
+#[derive(Default)]
+struct Counted(std::sync::atomic::AtomicU32);
+
+impl crate::LoadoutSource for Counted {
+    fn snapshot(&self, _project_harp: &str) -> crate::Snapshot {
+        let call = self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+        Box::new(move |named| runs::Loadout {
+            trees: vec![format!("snapshot-{call}")],
+            ..named
+        })
+    }
+}
+
+/// Each run records the snapshot taken before ITS plan: two runs on one `Runs` hold the first and
+/// the second snapshot, and a run planned after another is not made from the earlier's.
+#[tokio::test]
+async fn each_run_records_the_snapshot_taken_before_its_own_plan() {
+    let mut rig = rig(Script::answering());
+    rig.runs = rig.runs.sourcing(Arc::new(Counted::default()));
+    let mut trees = Vec::new();
+    for _ in 0..2 {
+        let answer = rig
+            .runs
+            .one_shot(&Flags::default(), &ask())
+            .await
+            .result
+            .unwrap();
+        let events = incarnation_events(&rig.edge, &answer.session, 1).await;
+        let held = events
+            .iter()
+            .find_map(|e| match e {
+                runs::RunEvent::LoadoutRecorded(recorded) => Some(recorded.loadout.trees.clone()),
+                _ => None,
+            })
+            .expect("a loadout");
+        trees.push(held);
+    }
+    assert_eq!(trees, [["snapshot-1"], ["snapshot-2"]]);
+}
+
 /// A reply is wrapped as a message from its session, trimmed, with markup in the text escaped
 /// so it cannot close the wrapper.
 #[test]

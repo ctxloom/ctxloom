@@ -85,13 +85,14 @@ allow = []
 rule = "the feed port depends on no workspace crate; only the crates listed under RULE 6 depend on it"
 
 # The site station's process logic (S9, the station's life as a state machine over
-# ports), a role of its own for the same reason: no role lists `core/station`,
+# ports), a role of its own, `core/site-station`, and NOT `core/station` (the
+# library station layer below owns that name): no role lists `core/site-station`,
 # so no frontend, no library-CLI or other driving-CLI command path and no
 # other application crate may depend on it. The one crate that does is the
 # composition that runs the hidden `ctxloom station` verb, an `[[exception]]`
 # under STATION below, naming why; any other is refused (`just lint-arch`).
 # The binary (root/bin, `*`) composes everything and needs no entry.
-[roles."core/station"]
+[roles."core/site-station"]
 allow = ["core/ports"]
 rule = "the site station's logic depends on ports alone; only the composition that runs the station verb depends on it"
 

@@ -236,7 +236,7 @@ pub(crate) struct CallerGits {
     pub(crate) scanner: Arc<TreeScanner>,
 }
 
-impl library_api::Observers for CallerGits {
+impl library_station::Observers for CallerGits {
     fn scanner(&self) -> Arc<dyn ctxloom_ports::LibraryScanner> {
         Arc::clone(&self.scanner) as Arc<dyn ctxloom_ports::LibraryScanner>
     }
@@ -255,7 +255,7 @@ impl library_api::Observers for CallerGits {
 /// tree's first read (L2), read back after.
 pub(crate) struct TreeHarps(pub(crate) Arc<dyn Fs>);
 
-impl library_api::CheckoutHarps for TreeHarps {
+impl library_station::CheckoutHarps for TreeHarps {
     fn harp(&self, tree: &str) -> Result<String, ctxloom_ports::Failure> {
         ctxloom_compose::checkout::mint_checkout_harp(
             self.0.as_ref(),

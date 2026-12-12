@@ -915,7 +915,7 @@ fn timed<E: run_ports::Edge + 'static>(
 /// test-support, moved on by the span the daemon's own environment names in
 /// `CTXLOOM_TEST_CLOCK_OFFSET` (the harness stops the daemon and starts the
 /// next with the offset). A value that is no span refuses the start.
-fn trash_clock(env: &process_env::EnvSnapshot) -> Result<library_api::Clock, String> {
+fn trash_clock(env: &process_env::EnvSnapshot) -> Result<library_station::Clock, String> {
     let offset = super::clock_offset(env)
         .map_err(|cause| format!("CTXLOOM_TEST_CLOCK_OFFSET: {cause}"))?
         .as_secs()
@@ -1588,7 +1588,7 @@ fn served(
     (fs, files, clock, env): (
         &Arc<dyn Fs>,
         &DaemonFiles,
-        library_api::Clock,
+        library_station::Clock,
         &Arc<process_env::EnvSnapshot>,
     ),
     (home, temp, stamp): (&Path, &Path, &str),

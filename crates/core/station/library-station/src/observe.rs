@@ -21,7 +21,7 @@ use library_tree::{listing_book, DirtyPath, RecordTreeListed, TreeName};
 use run_ports::Edge;
 use sessions::ProjectName;
 
-use crate::LibraryApiNotice;
+use crate::StationNotice;
 
 /// Whether a scan that found `files` is what `held` already lists: a
 /// tree listed before (never a git-era one, which held no listing), the
@@ -94,7 +94,7 @@ impl Site {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Observed {
     pub tree: TreeName,
-    pub notices: Vec<LibraryApiNotice>,
+    pub notices: Vec<StationNotice>,
 }
 
 /// What a write's observations came to: each tree observed, with what it
@@ -102,7 +102,7 @@ pub struct Observed {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Trees {
     pub seen: Vec<(Site, Observed)>,
-    pub notices: Vec<LibraryApiNotice>,
+    pub notices: Vec<StationNotice>,
 }
 
 /// Why a read was not answered.
@@ -279,7 +279,7 @@ impl<E: Edge> Observations<E> {
             by_cause: by.to_string(),
         };
         self.edge
-            .handle(library_station::writes::step_book(
+            .handle(crate::writes::step_book(
                 tree,
                 &fact,
                 &format!("abandoned:{request_id}"),
@@ -353,11 +353,7 @@ impl<E: Edge> Observations<E> {
                 age_days,
             };
             self.edge
-                .handle(library_station::writes::purge_book(
-                    tree,
-                    purge,
-                    id.into_bytes(),
-                ))
+                .handle(crate::writes::purge_book(tree, purge, id.into_bytes()))
                 .await
                 .map_err(|failure| ReadError::Failed(Box::new(failure)))?;
             operations
@@ -371,7 +367,7 @@ impl<E: Edge> Observations<E> {
                 commit: String::new(),
             };
             self.edge
-                .handle(library_station::writes::step_book(
+                .handle(crate::writes::step_book(
                     tree,
                     &done,
                     &format!("done:{purger}:0"),
@@ -452,7 +448,7 @@ impl<E: Edge> Observations<E> {
         &self,
         observers: &dyn Observers,
         project: Option<(ProjectName, &str)>,
-    ) -> Result<Vec<LibraryApiNotice>, ReadError> {
+    ) -> Result<Vec<StationNotice>, ReadError> {
         Ok(self.observe_trees(observers, project).await?.notices)
     }
 

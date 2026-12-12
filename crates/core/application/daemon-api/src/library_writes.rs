@@ -33,10 +33,10 @@ use std::sync::Arc;
 use client_args::Flags;
 use daemon_proto::v1;
 use library_api::served_writes::Wrote;
-use library_api::{Observed, Site};
 use library_application::{Library, Outcome};
 use library_checkout::End;
 use library_station::writes::{self, Lands};
+use library_station::{Observed, Site};
 use library_tree::{Evidence, RecordStepDone, RecordStepFailed, TreeName};
 use run_ports::Edge;
 
@@ -90,7 +90,7 @@ pub(crate) fn trashed_notice(
         .unwrap_or_default();
     kept.into_iter()
         .map(|path| {
-            notice_of(&library_api::LibraryApiNotice::Trashed {
+            notice_of(&library_station::StationNotice::Trashed {
                 path: format!("{base}/{path}"),
                 slot: format!("{base}/state/trash/{made_under}/"),
             })
@@ -98,7 +98,7 @@ pub(crate) fn trashed_notice(
         .collect()
 }
 
-pub(crate) fn notice_of(notice: &library_api::LibraryApiNotice) -> v1::Notice {
+pub(crate) fn notice_of(notice: &library_station::StationNotice) -> v1::Notice {
     v1::Notice {
         code: coded_diagnostic::Diagnostic::code(notice).to_string(),
         args: run_control::client::flat_args(notice),
@@ -290,7 +290,7 @@ impl<E: Edge + 'static> Api<E> {
     pub(crate) async fn write_site<Q: LibraryWriteRequest>(
         &self,
         request: &Q,
-    ) -> Result<(crate::library_reads::ReadSite<'_>, library_api::Trees), ApiError> {
+    ) -> Result<(crate::library_reads::ReadSite<'_>, library_station::Trees), ApiError> {
         let (site, project) = self
             .resolve(
                 request.target(),
@@ -311,7 +311,7 @@ impl<E: Edge + 'static> Api<E> {
                     .map(|(name, root)| (name.clone(), root.as_str())),
             )
             .await
-            .map_err(|library_api::ReadError::Failed(failure)| {
+            .map_err(|library_station::ReadError::Failed(failure)| {
                 ApiError::diagnosed(failure.as_ref())
             })?;
         Ok((site, trees))
@@ -408,7 +408,7 @@ impl<E: Edge + 'static> Api<E> {
     /// again; each such decision frees one more intent, so this ends.
     pub(crate) async fn send_intent(
         &self,
-        observations: &library_api::Observations<E>,
+        observations: &library_station::Observations<E>,
         tree: &TreeName,
         intended: &writes::Intended,
         id: [u8; 16],
@@ -440,7 +440,7 @@ impl<E: Edge + 'static> Api<E> {
                 .abandon(tree, &left, &request_id)
                 .await
                 .map_err(|error| match error {
-                    library_api::ReadError::Failed(failure) => {
+                    library_station::ReadError::Failed(failure) => {
                         ApiError::diagnosed(failure.as_ref())
                     }
                 })?;
@@ -598,7 +598,7 @@ impl<E: Edge + 'static> Api<E> {
     async fn record_export<Q: LibraryWriteRequest>(
         &self,
         site: &crate::library_reads::ReadSite<'_>,
-        (trees, request): (&library_api::Trees, &Q),
+        (trees, request): (&library_station::Trees, &Q),
         destination: &str,
     ) -> Result<(), ApiError> {
         let Some((observations, observers)) = self.observing.as_ref() else {
@@ -774,7 +774,10 @@ fn export_source(tree: &str, manifest: &str) -> String {
 /// fresh plan would refuse); one that did not complete, failed. None: plan
 /// it (a fresh write, or one owed more steps).
 fn answered_before<T>(
-    (trees, observations): (&library_api::Trees, &library_api::Observations<impl Edge>),
+    (trees, observations): (
+        &library_station::Trees,
+        &library_station::Observations<impl Edge>,
+    ),
     (request_id, known): (&str, Option<&library_checkout::Known>),
     parent: &str,
     notices: &mut Vec<v1::Notice>,
@@ -825,7 +828,7 @@ fn answered_before<T>(
 fn superseded(
     seen: &[(Site, Observed)],
     known: &library_checkout::Known,
-    observations: &library_api::Observations<impl Edge>,
+    observations: &library_station::Observations<impl Edge>,
 ) -> ApiError {
     let step = known.intent.steps.first();
     let path = step.map(step_path).unwrap_or_default();
@@ -864,7 +867,7 @@ fn planned_on(step: &library_tree::Step) -> String {
 fn done_before(
     seen: &[(Site, Observed)],
     known: &library_checkout::Known,
-    observations: &library_api::Observations<impl Edge>,
+    observations: &library_station::Observations<impl Edge>,
 ) -> (String, String) {
     let landing = seen
         .iter()

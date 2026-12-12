@@ -11,14 +11,31 @@ publish.workspace = true
 # What the plan reads and the step operates on (the scanner, the operations).
 # The command and fact books a step is sent as.
 angzarr-embedded.workspace = true
+coded-diagnostic.workspace = true
 ctxloom-ports.workspace = true
+# The trees as last observed, what an observation reconciles against.
+library-checkout.workspace = true
 # The use case a write is planned with, over recording ports.
 library-application.workspace = true
 # The library domain: its steps, its facts and its refusals.
 library-tree.workspace = true
+# The edge an observation is recorded through.
+run-ports.workspace = true
+sessions.workspace = true
+# A purge slot's command id is derived from the slot.
+uuid.workspace = true
 
 [dev-dependencies]
+angzarr-embedded = { workspace = true, features = ["test-support"] }
+library-application = { workspace = true, features = ["test-support"] }
+library-tree = { workspace = true, features = ["test-support"] }
 mutants.workspace = true
+run-ports = { workspace = true, features = ["test-support"] }
+tokio = { workspace = true, features = ["macros", "rt"] }
+
+[features]
+# `diagnostic_samples`, for other crates' catalog tests.
+test-support = []
 
 [lints]
 workspace = true

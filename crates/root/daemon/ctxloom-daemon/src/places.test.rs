@@ -232,7 +232,7 @@ fn an_assembly_answers_what_its_premises_held_back_as_data() {
 /// U2).
 #[test]
 fn a_checkouts_harp_is_minted_once_into_its_tree() {
-    use library_api::CheckoutHarps;
+    use library_station::CheckoutHarps;
     let root = fixtures::root();
     let tree = root.root().join("work/calm/.ctxloom");
     fixtures::mkdirs(&tree);
@@ -249,7 +249,7 @@ fn a_checkouts_harp_is_minted_once_into_its_tree() {
 /// The home's library is observed as a tree only where the home has one (step 10a U2).
 #[test]
 fn a_reads_home_is_ctxloom_s_own() {
-    use library_api::Observers;
+    use library_station::Observers;
     let root = fixtures::root();
     let home = root.root().join("home").join(".ctxloom");
     fixtures::mkdirs(home.parent().unwrap());
@@ -317,7 +317,7 @@ fn a_reads_library_is_the_one_its_callers_directory_finds() {
 /// A fresh checkout harp is a minted name, never empty and never a constant.
 #[test]
 fn a_fresh_checkout_harp_is_minted_each_time() {
-    use library_api::CheckoutHarps;
+    use library_station::CheckoutHarps;
     let harps = super::TreeHarps(fixtures::fs());
     let (one, two) = (harps.fresh(), harps.fresh());
     assert!(!one.is_empty() && one != two, "{one} {two}");

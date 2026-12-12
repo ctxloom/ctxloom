@@ -20,7 +20,6 @@ pub mod distill;
 mod name_refused;
 pub mod names;
 mod notice;
-mod observe;
 pub mod premise;
 pub mod reads;
 pub mod resources;
@@ -29,11 +28,4 @@ pub mod served_writes;
 pub use name_refused::NameRefused;
 #[cfg(any(test, feature = "test-support"))]
 pub use notice::diagnostic_samples;
-pub use notice::{LibraryApiNotice, EN_US};
-pub use observe::{
-    listed_as_held, CheckoutHarps, Clock, Observations, Observed, Observers, ReadError, Site, Trees,
-};
-
-#[cfg(test)]
-#[path = "fakes.test.rs"]
-mod fakes;
+pub use notice::EN_US;

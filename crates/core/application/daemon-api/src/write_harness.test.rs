@@ -243,7 +243,7 @@ impl LibraryScanner for Tree {
 
 struct Seeing(Files);
 
-impl library_api::Observers for Seeing {
+impl library_station::Observers for Seeing {
     fn scanner(&self) -> Arc<dyn LibraryScanner> {
         Arc::new(Tree(Arc::clone(&self.0)))
     }

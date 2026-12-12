@@ -245,8 +245,8 @@ impl<E: Edge + 'static> Api<E> {
             None => None,
         };
         let root = match landing.site {
-            library_api::Site::Checkout { root, .. } => root.clone(),
-            library_api::Site::Home { .. } => String::new(),
+            library_station::Site::Checkout { root, .. } => root.clone(),
+            library_station::Site::Home { .. } => String::new(),
         };
         let dir = landing.site.tree();
         let files = files_of(&root, &planned.files);
@@ -286,7 +286,7 @@ impl<E: Edge + 'static> Api<E> {
     async fn foreign_site<Q: LibraryWriteRequest>(
         &self,
         request: &Q,
-    ) -> Result<(crate::library_reads::ReadSite<'_>, library_api::Trees), ApiError> {
+    ) -> Result<(crate::library_reads::ReadSite<'_>, library_station::Trees), ApiError> {
         let (site, project) = self
             .resolve(
                 request.target(),
@@ -307,7 +307,7 @@ impl<E: Edge + 'static> Api<E> {
                     .map(|(name, root)| (name.clone(), root.as_str())),
             )
             .await
-            .map_err(|library_api::ReadError::Failed(failure)| {
+            .map_err(|library_station::ReadError::Failed(failure)| {
                 ApiError::diagnosed(failure.as_ref())
             })?;
         Ok((site, observed))

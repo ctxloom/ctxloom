@@ -542,8 +542,8 @@ impl<E: Edge + 'static> Api<E> {
         let tree = &landing.observed.tree;
         let dir = landing.site.tree();
         let root = match landing.site {
-            library_api::Site::Checkout { root, .. } => root.clone(),
-            library_api::Site::Home { .. } => String::new(),
+            library_station::Site::Checkout { root, .. } => root.clone(),
+            library_station::Site::Home { .. } => String::new(),
         };
         let scanner = observers.scanner();
         let foreign = files_of(&root, &planned.foreign);
@@ -745,7 +745,7 @@ fn lock_etag(planned: &DepsPlanned) -> String {
 }
 
 /// `answer`, the trees' notices said before its own.
-fn saying(answer: DepsAnswer, trees: &library_api::Trees) -> DepsAnswer {
+fn saying(answer: DepsAnswer, trees: &library_station::Trees) -> DepsAnswer {
     let said: Vec<v1::Notice> = trees.notices.iter().map(notice_of).collect();
     let with =
         |own: &[v1::Notice]| -> Vec<v1::Notice> { said.iter().chain(own).cloned().collect() };

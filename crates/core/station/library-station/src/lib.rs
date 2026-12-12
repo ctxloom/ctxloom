@@ -7,12 +7,21 @@
 //! - the INTENT half: a plan shaped into the one step it is ([`writes`]),
 //!   its command, and the step recorded done;
 //! - the FILE-STEP AND OBSERVE half: the plan on the files, the step made by
-//!   its atomic operation, and the tree read back.
+//!   its atomic operation, and the tree read back ([`Observations`]).
 //!
 //! This crate depends on neither the runner (`runner-core`) nor the site
 //! station's janitor duties (`just lint-arch`).
 
+mod notice;
+mod observe;
 pub mod writes;
+
+#[cfg(any(test, feature = "test-support"))]
+pub use notice::diagnostic_samples;
+pub use notice::{StationNotice, EN_US};
+pub use observe::{
+    listed_as_held, CheckoutHarps, Clock, Observations, Observed, Observers, ReadError, Site, Trees,
+};
 
 #[cfg(test)]
 #[path = "fakes.test.rs"]

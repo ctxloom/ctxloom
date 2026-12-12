@@ -10,7 +10,6 @@ publish.workspace = true
 [dependencies]
 client-args.workspace = true
 coded-diagnostic.workspace = true
-angzarr-embedded.workspace = true
 # What git sees of a tree (U12's port).
 ctxloom-ports.workspace = true
 # The API's messages a read answers with.
@@ -24,15 +23,8 @@ serde_json.workspace = true
 run-control.workspace = true
 # The library domain: its fact, its names, its fold and its refusals.
 library-tree.workspace = true
-# A trash slot's purge is one command, its id derived from the slot (G12).
-uuid.workspace = true
-# The trees as last observed, what a read reconciles against.
-library-checkout.workspace = true
 # The write pipeline's shared layer: a plan shaped into its one step.
 library-station.workspace = true
-# The edge an observation is recorded through.
-run-ports.workspace = true
-sessions.workspace = true
 # The refresh's refusals said in the catalog's words, and their fixes.
 presentation.workspace = true
 cli-support.workspace = true

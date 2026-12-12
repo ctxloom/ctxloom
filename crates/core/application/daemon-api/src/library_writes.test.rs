@@ -1,7 +1,7 @@
 //! A write's landing among the trees observed, and its command id.
 
-use library_api::{Observed, Site};
 use library_station::writes::{Lands, Scope};
+use library_station::{Observed, Site};
 use library_tree::TreeName;
 use sessions::ProjectName;
 
@@ -216,7 +216,7 @@ fn test_a_trash_step_says_where_its_path_is_kept() {
     let [said] = &super::trashed_notice("/work/demo/.ctxloom", &trash, "r-1")[..] else {
         panic!("one notice")
     };
-    assert_eq!(said.code, "library-api-notice-trashed");
+    assert_eq!(said.code, "library-station-notice-trashed");
     assert!(
         said.text.contains(".ctxloom/content/bundles/v2/demo")
             && said.text.contains(".ctxloom/state/trash/r-1/"),
@@ -337,7 +337,7 @@ async fn test_an_export_made_before_is_answered_from_its_record() {
         .api
         .observing(crate::server::tests::observing(&f.world, &gits));
     let (observations, _) = api.observing.as_ref().expect("observing");
-    let trees = library_api::Trees {
+    let trees = library_station::Trees {
         seen: Vec::new(),
         notices: Vec::new(),
     };
@@ -404,7 +404,7 @@ async fn test_a_retry_of_a_superseded_write_is_refused_stale() {
     let (observations, _) = api.observing.as_ref().expect("observing");
     let seen = seen(true);
     let root = seen[0].1.tree.root().value.to_vec();
-    let trees = library_api::Trees {
+    let trees = library_station::Trees {
         seen,
         notices: Vec::new(),
     };

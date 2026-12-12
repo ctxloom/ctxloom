@@ -1206,6 +1206,7 @@ dependencies = [
  "library",
  "library-api",
  "library-application",
+ "library-station",
  "library-tree",
  "mcp-server",
  "os",
@@ -1314,6 +1315,7 @@ dependencies = [
  "library",
  "library-api",
  "library-application",
+ "library-station",
  "library-tree",
  "liveness",
  "local-dial",
@@ -1418,6 +1420,7 @@ dependencies = [
  "library-application",
  "library-checkout",
  "library-domain-proto",
+ "library-station",
  "library-tree",
  "liveness",
  "local-record",
@@ -3766,7 +3769,6 @@ dependencies = [
  "deps-application",
  "deps-ports",
  "library-application",
- "library-checkout",
  "library-domain-proto",
  "library-station",
  "library-tree",
@@ -3776,9 +3778,7 @@ dependencies = [
  "run-control",
  "run-ports",
  "serde_json",
- "sessions",
  "tokio",
- "uuid",
 ]
 
 [[package]]
@@ -3851,10 +3851,16 @@ name = "library-station"
 version = "0.1.0"
 dependencies = [
  "angzarr-embedded",
+ "coded-diagnostic",
  "ctxloom-ports",
  "library-application",
+ "library-checkout",
  "library-tree",
  "mutants",
+ "run-ports",
+ "sessions",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]

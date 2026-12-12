@@ -30,6 +30,7 @@ library.workspace = true
 library-application.workspace = true
 # The library reads' observation (step 10a U2), served by the daemon.
 library-api.workspace = true
+library-station.workspace = true
 deps.workspace = true
 deps-application.workspace = true
 deps-files.workspace = true

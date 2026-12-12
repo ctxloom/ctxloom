@@ -27,10 +27,10 @@ use daemon_proto::v1;
 use daemon_proto::Carries as _;
 use init_application::needs::{self, Given};
 use library::write::scaffold::Answered;
-use library_api::Site;
 use library_application::ProjectInitialized;
 use library_checkout::End;
 use library_station::writes::{self, Shape};
+use library_station::Site;
 use library_tree::{Evidence, TreeName};
 use run_ports::Edge;
 use sessions::ProjectName;
@@ -687,7 +687,7 @@ impl<E: Edge + 'static> Api<E> {
     /// checkout's harp minted; the tree it is recorded on, and the id.
     async fn name_new(
         &self,
-        observations: &library_api::Observations<E>,
+        observations: &library_station::Observations<E>,
         site: &crate::library_reads::ReadSite<'_>,
         request: &v1::InitProjectRequest,
     ) -> Result<(TreeName, String), ApiError> {
@@ -800,7 +800,7 @@ impl<E: Edge + 'static> Api<E> {
         let observed = observations
             .observe(scanner.as_ref(), &Site::checkout(project, root))
             .await
-            .map_err(|library_api::ReadError::Failed(failure)| {
+            .map_err(|library_station::ReadError::Failed(failure)| {
                 ApiError::diagnosed(failure.as_ref())
             })?;
         self.dies_at("done");

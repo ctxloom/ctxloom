@@ -176,7 +176,7 @@ allow = ["*"]
 # the store; that is clippy's `disallowed-methods` (clippy.toml, "ONE WRITER")
 # and `just lint-one-writer`.
 [roles."root/daemon"]
-allow = ["core/wire", "core/domain", "core/read-model", "core/ports", "core/application", "adapters/store", "adapters/kernel", "adapters/driven", "adapters/serving", "adapters/support", "root/compose", "@presentation"]
+allow = ["core/wire", "core/domain", "core/read-model", "core/ports", "core/application", "core/station", "adapters/store", "adapters/kernel", "adapters/driven", "adapters/serving", "adapters/support", "root/compose", "@presentation"]
 rule = "the daemon's composition: with the binary, the only crate that depends on the store adapter and the kernel host; a backend never depends on a frontend, so neither a driving adapter (adapters/driving) nor the CLI's wiring (root/lib) is listed"
 
 # What both halves compose from (plan backend-below-frontend, step 6, owner
@@ -185,7 +185,7 @@ rule = "the daemon's composition: with the binary, the only crate that depends o
 # shared fixtures. Below both `root/lib` and `root/daemon`, so it names no
 # driving adapter (no CLI crate) and no store or kernel.
 [roles."root/compose"]
-allow = ["core/wire", "core/domain", "core/read-model", "core/ports", "core/application", "adapters/driven", "adapters/serving", "adapters/support", "@presentation"]
+allow = ["core/wire", "core/domain", "core/read-model", "core/ports", "core/application", "core/station", "adapters/driven", "adapters/serving", "adapters/support", "@presentation"]
 rule = "the shared composition sits below both halves: no frontend (adapters/driving), no store adapter, no kernel host, and neither half's composition"
 
 [roles."root/lib"]

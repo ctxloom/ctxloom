@@ -1,0 +1,300 @@
+use angzarr_embedded::angzarr_ports::tombstone;
+use angzarr_embedded::angzarr_router::hpb::ProjectRequest;
+use angzarr_embedded::testing::block_on_ready as ready;
+use angzarr_embedded::v1::{event_page, Cover, EventBook, EventPage, Uuid};
+use angzarr_embedded::{Any, Payload, ProjectorHandler};
+use runs::{
+    run_root, EndCause, Face, RunEnded, RunEnqueued, RunEvent, RunMode, StopRequested,
+    TurnDelivery, TurnFed, TurnQueued, RUN_DOMAIN,
+};
+
+use crate::{Feed, Owed, OwedEnd, OwedStop, OwedTurn, Owing, RunFeed};
+
+const SESSION: &str = "11111111-1111-1111-1111-111111111111";
+
+fn root() -> Uuid {
+    run_root(SESSION, 1)
+}
+
+fn page(sequence: u64, event: RunEvent) -> EventPage {
+    EventPage {
+        sequence,
+        body: Some(event_page::Body::Event(event.to_any())),
+        meta: None,
+    }
+}
+
+fn book(root: Uuid, pages: Vec<EventPage>) -> EventBook {
+    let next = pages.last().map_or(0, |p| p.sequence + 1);
+    EventBook {
+        cover: Some(Cover {
+            domain: RUN_DOMAIN.to_string(),
+            root: Some(root),
+            edition: None,
+        }),
+        pages,
+        next_sequence: next,
+        snapshot: None,
+        ..Default::default()
+    }
+}
+
+fn enqueued(face: Option<Face>) -> RunEvent {
+    RunEvent::RunEnqueued(RunEnqueued {
+        face,
+        session: SESSION.to_string(),
+        incarnation: 1,
+        mode: RunMode::Interactive,
+        grant: None,
+        spec: None,
+    })
+}
+
+fn queued(ids: &[&str]) -> RunEvent {
+    RunEvent::TurnQueued(TurnQueued {
+        prompt_ref: String::new(),
+        resume: false,
+        message_ids: ids.iter().map(|id| id.to_string()).collect(),
+        delivery: TurnDelivery::Wake,
+        session: SESSION.to_string(),
+    })
+}
+
+fn fed(turn: u64, ids: &[&str]) -> RunEvent {
+    RunEvent::TurnFed(TurnFed {
+        turn,
+        message_ids: ids.iter().map(|id| id.to_string()).collect(),
+    })
+}
+
+fn stopped() -> RunEvent {
+    RunEvent::StopRequested(StopRequested {
+        reason: "closed".to_string(),
+        requester: None,
+        cause: "closed".to_string(),
+    })
+}
+
+fn ended() -> RunEvent {
+    RunEvent::RunEnded(RunEnded {
+        cause: EndCause::RunnerExit,
+        exit_code: None,
+        detail: String::new(),
+        code: String::new(),
+        args: Vec::new(),
+        refusals: Vec::new(),
+        notices: Vec::new(),
+        exit_status: 0,
+    })
+}
+
+/// A feed that has folded `events` as the pages of the run stream, from sequence 0.
+fn fold(events: Vec<RunEvent>) -> Feed {
+    let pages = events
+        .into_iter()
+        .enumerate()
+        .map(|(at, event)| page(at as u64, event))
+        .collect();
+    let mut feed = Feed::new();
+    feed.project(&book(root(), pages)).unwrap();
+    feed
+}
+
+/// The sequences of what is owed, in order.
+fn sequences(owed: &[Owed]) -> Vec<u64> {
+    owed.iter().map(|o| o.sequence).collect()
+}
+
+/// The message ids of the turns owed, in order.
+fn turn_ids(owed: &[Owed]) -> Vec<Vec<String>> {
+    owed.iter()
+        .filter_map(|o| match &o.item {
+            Owing::Turn(turn) => Some(turn.message_ids.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A turn queued after the run's enqueue is owed, with the facts a client feeds it from: its sequence, messages, delivery and addressee.
+#[test]
+fn a_queued_turn_is_owed_with_what_the_client_feeds_it_from() {
+    let feed = fold(vec![enqueued(None), queued(&["m1", "m2"])]);
+    assert_eq!(
+        feed.owed(&root(), 0),
+        vec![Owed {
+            sequence: 1,
+            item: Owing::Turn(OwedTurn {
+                prompt_ref: String::new(),
+                resume: false,
+                message_ids: vec!["m1".to_string(), "m2".to_string()],
+                delivery: TurnDelivery::Wake,
+                session: SESSION.to_string(),
+            }),
+        }]
+    );
+}
+
+/// The turns owed after a sequence are those queued past it, oldest first, and the sequence itself is not owed again.
+#[test]
+fn owed_lists_the_turns_queued_after_a_sequence_in_order() {
+    let feed = fold(vec![
+        enqueued(None),
+        queued(&["a"]),
+        queued(&["b"]),
+        queued(&["c"]),
+    ]);
+    assert_eq!(sequences(&feed.owed(&root(), 0)), vec![1, 2, 3]);
+    assert_eq!(sequences(&feed.owed(&root(), 1)), vec![2, 3]);
+    assert_eq!(sequences(&feed.owed(&root(), 3)), Vec::<u64>::new());
+    assert_eq!(
+        turn_ids(&feed.owed(&root(), 1)),
+        vec![vec!["b".to_string()], vec!["c".to_string()]]
+    );
+}
+
+/// A turn queued on a stream before its enqueue sits at sequence 0, and an `after` of 0 (the client has handled none) still owes it.
+#[test]
+fn a_turn_at_sequence_zero_is_owed_to_a_client_that_has_handled_none() {
+    let feed = fold(vec![queued(&["early"]), enqueued(None)]);
+    assert_eq!(sequences(&feed.owed(&root(), 0)), vec![0]);
+}
+
+/// A TurnFed removes the turn it answers, by the sequence of the TurnQueued, and leaves the others.
+#[test]
+fn a_turn_fed_removes_its_turn_and_only_that_one() {
+    let feed = fold(vec![
+        enqueued(None),
+        queued(&["a"]),
+        queued(&["b"]),
+        fed(1, &["a"]),
+    ]);
+    assert_eq!(sequences(&feed.owed(&root(), 0)), vec![2]);
+}
+
+/// A TurnFed for a turn the fold does not hold changes nothing.
+#[test]
+fn a_turn_fed_for_an_unknown_turn_changes_nothing() {
+    let feed = fold(vec![enqueued(None), queued(&["a"]), fed(9, &["z"])]);
+    assert_eq!(sequences(&feed.owed(&root(), 0)), vec![1]);
+}
+
+/// A stop request is owed in its place among the turns, with the reason, requester and cause it recorded.
+#[test]
+fn a_stop_request_is_owed_in_order_among_the_turns() {
+    let feed = fold(vec![enqueued(None), queued(&["a"]), stopped()]);
+    let owed = feed.owed(&root(), 0);
+    assert_eq!(sequences(&owed), vec![1, 2]);
+    assert_eq!(
+        owed[1].item,
+        Owing::Stop(OwedStop {
+            reason: "closed".to_string(),
+            requester: None,
+            cause: "closed".to_string(),
+        })
+    );
+}
+
+/// RunEnded ends the list: only the end is owed, whatever turns and stops preceded it unanswered, and nothing is owed past it.
+#[test]
+fn a_run_ended_ends_the_list() {
+    let feed = fold(vec![enqueued(None), queued(&["a"]), stopped(), ended()]);
+    let owed = feed.owed(&root(), 0);
+    assert_eq!(sequences(&owed), vec![3]);
+    assert_eq!(
+        owed[0].item,
+        Owing::End(OwedEnd {
+            cause: EndCause::RunnerExit,
+        })
+    );
+    assert!(feed.owed(&root(), 3).is_empty());
+}
+
+/// The feed of a run it has never seen owes nothing, and has no face.
+#[test]
+fn an_unknown_run_owes_nothing() {
+    let feed = Feed::new();
+    assert!(feed.owed(&root(), 0).is_empty());
+    assert_eq!(feed.face(&root()), None);
+}
+
+/// The run's face is what its enqueue recorded; an enqueue that recorded none reads as driven.
+#[test]
+fn the_face_is_the_enqueues_and_an_absent_one_reads_as_driven() {
+    let terminal = fold(vec![enqueued(Some(Face::Terminal))]);
+    assert_eq!(terminal.face(&root()), Some(Face::Terminal));
+    let bare = fold(vec![enqueued(None)]);
+    assert_eq!(bare.face(&root()), Some(Face::Driven));
+}
+
+/// Each run is its own feed: another run's turns are not owed to this one.
+#[test]
+fn runs_do_not_share_a_feed() {
+    let other = run_root(SESSION, 2);
+    let mut feed = fold(vec![enqueued(None), queued(&["a"])]);
+    feed.project(&book(other.clone(), vec![page(0, enqueued(None))]))
+        .unwrap();
+    assert!(feed.owed(&other, 0).is_empty());
+    assert_eq!(sequences(&feed.owed(&root(), 0)), vec![1]);
+}
+
+/// Folding history acts on nothing and is repeatable: the same pages fold to the same answer in a fresh feed, and folding them in two books equals one.
+#[test]
+fn history_folds_the_same_however_it_is_handed_over() {
+    let events = vec![
+        enqueued(None),
+        queued(&["a"]),
+        queued(&["b"]),
+        fed(1, &["a"]),
+    ];
+    let whole = fold(events.clone());
+    let again = fold(events.clone());
+    let mut split = Feed::new();
+    let pages: Vec<EventPage> = events
+        .into_iter()
+        .enumerate()
+        .map(|(at, event)| page(at as u64, event))
+        .collect();
+    split.project(&book(root(), pages[..2].to_vec())).unwrap();
+    split.project(&book(root(), pages[2..].to_vec())).unwrap();
+    assert_eq!(whole.owed(&root(), 0), again.owed(&root(), 0));
+    assert_eq!(whole.owed(&root(), 0), split.owed(&root(), 0));
+}
+
+/// A purge's tombstone closes the run's stream: what the feed held of it leaves, and what follows starts afresh.
+#[test]
+fn a_tombstone_closes_the_run() {
+    let mut feed = fold(vec![enqueued(None), queued(&["a"])]);
+    let mut closed = book(root(), vec![tombstone::page(2), page(3, queued(&["b"]))]);
+    closed.next_sequence = 4;
+    feed.project(&closed).unwrap();
+    assert_eq!(sequences(&feed.owed(&root(), 0)), vec![3]);
+}
+
+/// The model is a projector named run-feed: a book dispatched to it is folded, and an event it cannot read is its error.
+#[test]
+fn the_model_is_a_projector_that_folds_the_run_domain() {
+    let model = RunFeed::default();
+    assert_eq!(model.name(), "run-feed");
+    ready(model.dispatch(&ProjectRequest {
+        events: Some(book(
+            root(),
+            vec![page(0, enqueued(None)), page(1, queued(&["a"]))],
+        )),
+    }))
+    .unwrap();
+    assert_eq!(sequences(&model.feed().owed(&root(), 0)), vec![1]);
+    let stranger = EventPage {
+        sequence: 0,
+        body: Some(event_page::Body::Event(Any {
+            type_url: "/toy.v1.Stranger".to_string(),
+            value: vec![],
+        })),
+        meta: None,
+    };
+    let other = run_root(SESSION, 9);
+    let error = ready(model.dispatch(&ProjectRequest {
+        events: Some(book(other, vec![stranger])),
+    }))
+    .unwrap_err();
+    assert!(!error.code.is_empty());
+}

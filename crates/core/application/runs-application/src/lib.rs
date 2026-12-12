@@ -54,8 +54,8 @@ pub use facts::{
 };
 pub use feeds::{Cursor, Feeds, Follow};
 pub use footprint::{
-    footprint_for, judge, normalised, Denied, DistillTarget, FootprintEvidence, HomeWrite,
-    DISTILL_TARGET, HOME_WRITE_SET,
+    footprint_for, home_mount, judge, normalised, Denied, DistillTarget, FootprintEvidence,
+    HomeMount, HomeWrite, DISTILL_TARGET, HOME_WRITE_SET,
 };
 pub use gate::owns;
 /// A domain message's type URL: the form a run's allowed facts are listed in.

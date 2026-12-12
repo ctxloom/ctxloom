@@ -340,6 +340,34 @@ pub fn footprint_for(evidence: &FootprintEvidence, disabled: &[String]) -> Footp
     }
 }
 
+/// How a container run's mount of the home library is made (D-container-grant):
+/// a mount is fixed at the launch, so it is derived from the footprint the run
+/// is enqueued with.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HomeMount {
+    /// No home write entry: the repo is mounted read-only.
+    ReadOnly,
+    /// The repo's `.git` is writable, and the working paths of these entries.
+    Writable { paths: Vec<String> },
+}
+
+/// The home library's mount mode, from `footprint`: read-only unless it holds
+/// a write on the home tree.
+pub fn home_mount(footprint: Option<&Footprint>) -> HomeMount {
+    let mut paths: Vec<String> = footprint
+        .into_iter()
+        .flat_map(|footprint| footprint.trees.iter())
+        .filter(|grant| grant.tree == library_tree::HOME_TREE && grant.access == GrantAccess::Write)
+        .flat_map(|grant| grant.paths.iter().cloned())
+        .collect();
+    paths.sort();
+    paths.dedup();
+    match paths.is_empty() {
+        true => HomeMount::ReadOnly,
+        false => HomeMount::Writable { paths },
+    }
+}
+
 /// Whether `footprint` allows `command`: every place it touches is judged,
 /// and one refused refuses the command whole.
 pub fn judge(footprint: Option<&Footprint>, command: &LibraryCommand) -> Result<(), Denied> {

@@ -470,3 +470,59 @@ mod default_footprint {
         }
     }
 }
+
+mod mounts {
+    use library_tree::HOME_TREE;
+    use runs::{Footprint, GrantAccess, GrantOp};
+
+    use super::{write_grant, OWN};
+    use crate::footprint::{
+        footprint_for, home_mount, DistillTarget, FootprintEvidence, HomeMount,
+    };
+
+    /// A footprint with no home write mounts the home library read-only, and so does none at all.
+    #[test]
+    fn test_a_home_with_no_write_entry_is_mounted_read_only() {
+        let fp = footprint_for(&FootprintEvidence::default(), &[]);
+        assert_eq!(home_mount(Some(&fp)), HomeMount::ReadOnly);
+        assert_eq!(home_mount(None), HomeMount::ReadOnly);
+    }
+
+    /// A home write entry (the distill target) makes the home's repo writable at that entry's paths alone.
+    #[test]
+    fn test_a_home_write_entry_makes_the_mount_writable_at_its_paths() {
+        let fp = footprint_for(
+            &FootprintEvidence {
+                distill: Some(DistillTarget {
+                    tree: HOME_TREE.to_string(),
+                    path: "content/bundles/v2/notes.md".to_string(),
+                    base_oid: "b".to_string(),
+                }),
+                ..FootprintEvidence::default()
+            },
+            &[],
+        );
+        assert_eq!(
+            home_mount(Some(&fp)),
+            HomeMount::Writable {
+                paths: vec!["content/bundles/v2/notes.md".to_string()]
+            }
+        );
+    }
+
+    /// A write on a project tree, or a read of the home, leaves the home read-only: the mount mode answers to the home tree's entries alone.
+    #[test]
+    fn test_only_home_tree_writes_change_the_home_mount() {
+        let fp = Footprint {
+            trees: vec![
+                write_grant(OWN, &["content/"], &[GrantOp::ReplaceFile]),
+                runs::TreeGrant {
+                    access: GrantAccess::Read,
+                    ..write_grant(HOME_TREE, &["content/"], &[])
+                },
+            ],
+            ..Footprint::default()
+        };
+        assert_eq!(home_mount(Some(&fp)), HomeMount::ReadOnly);
+    }
+}

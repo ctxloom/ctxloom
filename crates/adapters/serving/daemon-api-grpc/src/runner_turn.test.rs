@@ -323,6 +323,50 @@ mod feeding {
         );
     }
 
+    /// A clear whose runner cannot take it now (its control stream is backed up) is neither recorded
+    /// handed nor recorded fed, and the feed still owes it: recording it handed and then failing to tell
+    /// it would answer every retry DUPLICATE and feed what was held behind it into the old conversation.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn a_clear_a_backlogged_runner_cannot_take_is_recorded_nowhere_and_stays_owed() {
+        use crate::runner::{tell_owed, Acting, Feeding, Registry};
+        let registry = Arc::new(Registry::default());
+        let (_attachment, _unread) = registry.attach(RUN);
+        // Fill the control stream to its backlog: nothing reads it.
+        while registry
+            .send(
+                RUN,
+                attach_response::Kind::Leaving(daemon_proto::runner::Leaving::default()),
+            )
+            .is_ok()
+        {}
+        let owes = Arc::new(crate::runner::tests::Owes::default());
+        let clear = Due::Clear {
+            sequence: 3,
+            clear_id: "c1".to_string(),
+            session: crate::runner::tests::SESSION.to_string(),
+        };
+        owes.set(RUN, vec![clear]);
+        let feeding = Feeding {
+            owed: Arc::clone(&owes) as Arc<dyn RunOwed>,
+            texts: Arc::new(Texts) as Arc<dyn MessageTexts>,
+        };
+        let recorded = Arc::new(Recorded::default());
+        let acting = Acting {
+            writes: Arc::clone(&recorded) as Arc<dyn RunnerWrites>,
+            credential: Credential::bearer(b"key".to_vec()),
+        };
+        let mut told = 0;
+        assert_eq!(
+            tell_owed(&feeding, &acting, &registry, RUN, &mut told).await,
+            Ok(())
+        );
+        assert_eq!(told, 0, "not advanced: the feed still owes the clear");
+        assert!(
+            recorded.facts.lock().unwrap().is_empty(),
+            "neither handed nor fed was recorded"
+        );
+    }
+
     /// A client attaching at sequence s is told only what comes after s.
     #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
     async fn a_client_attaching_at_a_sequence_is_told_only_what_comes_after() {

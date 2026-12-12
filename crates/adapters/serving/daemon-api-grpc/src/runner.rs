@@ -138,6 +138,27 @@ impl Table {
     }
 }
 
+/// A reserved place on a runner's control stream ([`Registry::reserve`]).
+pub(crate) struct Slot {
+    permit: mpsc::OwnedPermit<AttachResponse>,
+    run: String,
+}
+
+impl Slot {
+    /// Send `kind` into the reserved place, numbered as a send would.
+    pub(crate) fn send(self, registry: &Registry, kind: attach_response::Kind) {
+        let mut table = registry.table.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(entry) = table.runs.get_mut(&self.run) {
+            let number = entry.sent + 1;
+            entry.sent = number;
+            self.permit.send(AttachResponse {
+                number,
+                kind: Some(kind),
+            });
+        }
+    }
+}
+
 /// The runners attached to this daemon, by run (UUID text), and their turns.
 #[derive(Default)]
 pub struct Registry {
@@ -226,6 +247,33 @@ impl Registry {
             .contains_key(run)
     }
 
+    /// Reserve a place on the control stream of the runner of `run`, so what
+    /// is sent into it later cannot be refused: for a message the daemon may
+    /// only record after it is sure to tell it (a clear is recorded handed
+    /// before it is told, and a record whose tell failed is lost for good).
+    /// Never waits: a runner that is not attached, or has not read what it was
+    /// sent, is refused.
+    pub(crate) fn reserve(&self, run: &str) -> Result<Slot, Unsent> {
+        let table = self.table.lock().unwrap_or_else(|e| e.into_inner());
+        let entry = table.runs.get(run).ok_or_else(|| {
+            Unsent::NotAttached(NotAttached {
+                run: run.to_string(),
+            })
+        })?;
+        match entry.sender.clone().try_reserve_owned() {
+            Ok(permit) => Ok(Slot {
+                permit,
+                run: run.to_string(),
+            }),
+            Err(mpsc::error::TrySendError::Full(_)) => Err(Unsent::Backlogged(Backlogged {
+                run: run.to_string(),
+            })),
+            Err(mpsc::error::TrySendError::Closed(_)) => Err(Unsent::NotAttached(NotAttached {
+                run: run.to_string(),
+            })),
+        }
+    }
+
     /// Send `kind` down the control stream of the runner of `run`, and the
     /// number it was given. Never waits: a runner that is not attached, or has
     /// not read what it was sent, is refused and the caller keeps the work.
@@ -252,8 +300,8 @@ pub struct RunnerServer {
 /// owes its client, and the text of the messages a turn names.
 #[derive(Clone)]
 pub(crate) struct Feeding {
-    owed: Arc<dyn RunOwed>,
-    texts: Arc<dyn MessageTexts>,
+    pub(crate) owed: Arc<dyn RunOwed>,
+    pub(crate) texts: Arc<dyn MessageTexts>,
 }
 
 /// The attach key a request presents, as the gate's credential; none when
@@ -332,9 +380,9 @@ async fn moved(feeding: &Option<Feeding>, since: Option<u64>) {
 
 /// What the control stream acts with: the runner's own write path and its
 /// attach key, the credential its records are made under.
-struct Acting {
-    writes: Arc<dyn RunnerWrites>,
-    credential: Credential,
+pub(crate) struct Acting {
+    pub(crate) writes: Arc<dyn RunnerWrites>,
+    pub(crate) credential: Credential,
 }
 
 /// Tell the runner of `run` what its run owes after `told` (0: nothing
@@ -343,7 +391,7 @@ struct Acting {
 /// does not know as terminal is told nothing. A runner whose control stream
 /// is backed up is told the rest at the feed's next move; one that is gone
 /// is an error, and ends the task.
-async fn tell_owed(
+pub(crate) async fn tell_owed(
     feeding: &Feeding,
     acting: &Acting,
     registry: &Registry,
@@ -388,6 +436,15 @@ async fn tell_owed(
                     *told = sequence;
                     continue;
                 };
+                // A place on the control stream first: a clear recorded handed
+                // and then not told is lost, its retry answered DUPLICATE, and
+                // the messages held behind it would be fed into the
+                // conversation that was not cleared.
+                let slot = match registry.reserve(run) {
+                    Ok(slot) => slot,
+                    Err(Unsent::Backlogged(_)) => return Ok(()),
+                    Err(Unsent::NotAttached(_)) => return Err(()),
+                };
                 let Ok(answered) = acting.writes.record(&acting.credential, handed).await else {
                     return Ok(());
                 };
@@ -399,7 +456,7 @@ async fn tell_owed(
                         clear_id: clear_id.clone(),
                         cause: Some(cause),
                     });
-                    let _ = registry.send(run, clear);
+                    slot.send(registry, clear);
                 }
                 if let Some(fed) = turn::clear_fed_record(run, &clear_id) {
                     let _ = acting.writes.record(&acting.credential, fed).await;

@@ -135,6 +135,8 @@ test-support = [
 
 [dev-dependencies]
 fixture-program.workspace = true
+# `hook_run`: the run the hook is told its facts go to (`CTXLOOM_RUN`).
+runs.workspace = true
 # `english_for!`: a diagnostic rendered by its own catalog, for the steps that
 # assert what init said by the catalog's words.
 presentation = { workspace = true, features = ["test-support"] }

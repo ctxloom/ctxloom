@@ -418,9 +418,13 @@ impl Harness<'_> {
             )
             .await?;
         }
-        if seed.transcript {
-            // The transcript is the run's (ruling "Capture"): the session's
-            // first run enqueued, then the prompt its hooks would deliver.
+        // What the engine's hooks observe is the run's (ruling "Capture"): a
+        // session that ended, or has a transcript, has its first run to tell it
+        // on, enqueued and over (left open, the daemon's start would end it
+        // launch-orphaned and make the session's lock), with the first prompt
+        // when its fixture has one. A live session with none keeps its
+        // incarnation open, for the children it orchestrates.
+        if seed.transcript || seed.ended_ago.is_some() {
             let at = before(seed.started_ago.saturating_sub(1));
             let session = uuid::Uuid::from_bytes(id).to_string();
             let mut runs = angzarr_embedded::Registry::new();
@@ -446,16 +450,23 @@ impl Harness<'_> {
                     ..CommandPage::default()
                 }),
             };
-            let prompt = first_prompt(&run_cover, &session, &seed.harp)?;
-            // A run that was is over: left open, the daemon's start would end
-            // it launch-orphaned and make the session's lock.
-            let exited = exit_book(&run_cover, &session)?;
-            for book in [enqueue, prompt, exited] {
+            let mut books = vec![enqueue];
+            if seed.transcript {
+                books.push(first_prompt(&run_cover, &session, &seed.harp)?);
+            }
+            books.push(exit_book(&run_cover, &session)?);
+            for book in books {
                 Kernel::new(&runs)
                     .handle::<runs::RunAggregate, _>(store, book, &sampled)
                     .await
                     .map(drop)
                     .map_err(|failure| seed_error(format!("{failure:?}")))?;
+            }
+            // Its end told to the session as the daemon tells it (keyed so), at
+            // the session's own end: left to the daemon, the session would end
+            // at its start.
+            if let Some(ago) = seed.ended_ago {
+                run_book(before(ago), incarnation_ended(&session_cover)).await?;
             }
         }
         if seed.keep {

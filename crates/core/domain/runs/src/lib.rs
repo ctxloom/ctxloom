@@ -75,6 +75,14 @@ pub fn run_root(session: &str, incarnation: u32) -> angzarr_embedded::v1::Uuid {
     angzarr_embedded::v1::Uuid::from_bytes(*root.as_bytes())
 }
 
+/// The root of the run stream for `session`'s `incarnation`, as the text a
+/// run is named by in an environment (`CTXLOOM_RUN`).
+pub fn run_text(session: &str, incarnation: u32) -> String {
+    uuid::Uuid::from_slice(&run_root(session, incarnation).value)
+        .map(|run| run.to_string())
+        .unwrap_or_default()
+}
+
 /// How many incarnations of a session [`incarnation_of`] looks through.
 const INCARNATION_REACH: u32 = 1024;
 

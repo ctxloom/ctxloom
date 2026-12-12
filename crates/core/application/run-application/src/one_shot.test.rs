@@ -754,6 +754,43 @@ async fn a_terminal_sessions_run_journals_its_grant_too() {
     assert_eq!(grant.mcp_servers, ["ctxloom"]);
 }
 
+/// A run journals where it is (ruling D-locations, L2): the project it works in and the readable
+/// outputs folder of its session, a terminal's and a one-shot's alike.
+#[tokio::test]
+async fn a_runs_enqueue_journals_its_cwd_and_outputs_folder() {
+    for terminal in [false, true] {
+        let mut rig = rig(Script::answering());
+        match terminal {
+            true => rig
+                .runs
+                .interactive(&Flags::default(), &ask())
+                .await
+                .result
+                .map(drop),
+            false => rig
+                .runs
+                .one_shot(&Flags::default(), &ask())
+                .await
+                .result
+                .map(drop),
+        }
+        .unwrap();
+        let enqueued = rig.runs.core.0.enqueued.lock().unwrap().clone().unwrap();
+        let location = enqueued.location.expect("the run carries its location");
+        assert_eq!(location.cwd, "/work/proj", "terminal: {terminal}");
+        assert!(
+            location
+                .output_dir
+                .starts_with("/home/u/Documents/ctxloom/proj/"),
+            "{location:?}"
+        );
+        assert_eq!(
+            location.transcript_path, "",
+            "the engine tells it when it binds"
+        );
+    }
+}
+
 /// Step 8 (D7): a one-shot's engine asks through ctxloom's approval prompt,
 /// so the daemon that hosts it is told, with where it was placed, the agent it
 /// was planned for and how long its asks wait; the terminal's is told it is

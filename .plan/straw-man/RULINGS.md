@@ -111,3 +111,4 @@ Straw man being built with the owner, 2026-12-11 (decisions so far):
   - Accepted cost: a CLI write can race a runner's pending write on the same path. The runner's step then fails at compare-and-swap and replans.
   - It works with the daemon down: the facts spool.
   - D-pending-paths still serialises intent-based writers (runners, and the janitor where relevant).
+- **D-cli-commit: the CLI commits its library edits only in repos ctxloom owns (the home library).** In a project's `.ctxloom/` it leaves the change uncommitted in the working tree, observed exactly as a hand edit is.

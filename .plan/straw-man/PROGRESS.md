@@ -139,6 +139,7 @@ Noted, no action tonight: MintChild is a quiet no-op without an admission, so un
 | conformance-fixes (anemic) | ABA redelivery, record-before-tell, distill write logging, small cleanups |
 
 ## Log
+- **GREEN and PUSHED: straw-man fb02956c0** (gate w18, load about 8). Build, lint and test (workspace) are all ok, and origin/straw-man = fb02956c0.
 - WHAT I GOT WRONG (coordinator, 2026-12-12 ~08:35-08:45): my taskloom marker probe set a scratch HOME, but the session environment has TASKLOOM_HOME and CTXLOOM_DATA_DIR pointing at the real ~/.ctxloom. So the probe wrote to the real store:
   - it added a junk task "probe real" (avid-lurch) to taskloom's real project; now archived, with a note;
   - it created 8 junk project directories under ~/.ctxloom/projects: crazed-unenvied-flip, paternal-angelic-liver, scarce-untouched-scuba, viewable-authentic-pointing, canon, legacy-a, legacy-b, marital-exceeding-sanctity. These are left in place for the Captain to decide on.

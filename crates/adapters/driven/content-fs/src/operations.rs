@@ -184,6 +184,24 @@ impl TreeOperations {
         }
     }
 
+    /// The requests' directories in `dir`, each but those named in `live`
+    /// removed; `dir` itself removed when nothing is left in it. None there
+    /// is done.
+    fn remove_requests(&self, dir: &Path, live: &[String]) -> Result<(), Failure> {
+        let entries = match self.fs.read_dir(dir) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(failed_at(ContentError::list_dir, dir, &e)),
+        };
+        for entry in entries {
+            let name = entry.name.to_string_lossy().into_owned();
+            if !live.contains(&name) {
+                self.remove_all(&dir.join(&entry.name))?;
+            }
+        }
+        self.drop_if_empty(dir)
+    }
+
     /// `dir` made afresh: what an earlier try left there dropped.
     fn fresh(&self, dir: &Path) -> Result<PathBuf, Failure> {
         self.remove_all(dir)?;
@@ -633,12 +651,12 @@ impl Operations for TreeOperations {
         }
     }
 
-    fn sweep_staging(&self, tree: &str) -> Result<(), Failure> {
+    fn sweep_staging(&self, tree: &str, live: &[String]) -> Result<(), Failure> {
         let tree = Path::new(tree);
         self.state_clear(tree, STAGING_DIR)?;
         self.beside_clear(tree)?;
-        self.remove_all(&join_rel(tree, STAGING_DIR))?;
-        self.remove_all(&beside(tree))
+        self.remove_requests(&join_rel(tree, STAGING_DIR), live)?;
+        self.remove_requests(&beside(tree), live)
     }
 
     fn purge_slot(&self, tree: &str, request_id: &str) -> Result<(), Failure> {

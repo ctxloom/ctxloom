@@ -449,7 +449,7 @@ impl ctxloom_ports::Operations for Sweeps {
         unreachable!("an observation operates nothing")
     }
 
-    fn sweep_staging(&self, tree: &str) -> Result<(), ctxloom_ports::Failure> {
+    fn sweep_staging(&self, tree: &str, _: &[String]) -> Result<(), ctxloom_ports::Failure> {
         self.0.lock().unwrap().push(tree.to_string());
         Ok(())
     }
@@ -499,7 +499,7 @@ impl ctxloom_ports::Operations for Purges {
         unreachable!("an observation operates nothing")
     }
 
-    fn sweep_staging(&self, _: &str) -> Result<(), ctxloom_ports::Failure> {
+    fn sweep_staging(&self, _: &str, _: &[String]) -> Result<(), ctxloom_ports::Failure> {
         Ok(())
     }
 

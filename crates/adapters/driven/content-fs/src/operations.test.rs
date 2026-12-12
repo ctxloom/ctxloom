@@ -352,7 +352,7 @@ fn test_the_sweep_drops_the_staging_and_leaves_the_trash() {
         "state/trash/b/content/bundles/v2/demo/bundle.yaml",
         b"d\n",
     );
-    ops.sweep_staging(&tree())
+    ops.sweep_staging(&tree(), &[])
         .map_err(|e| e.to_string())
         .unwrap();
     assert!(files(&fs, "state/staging").is_empty());
@@ -360,9 +360,35 @@ fn test_the_sweep_drops_the_staging_and_leaves_the_trash() {
         files(&fs, "state/trash"),
         vec!["b/content/bundles/v2/demo/bundle.yaml"]
     );
-    ops.sweep_staging(&tree())
+    ops.sweep_staging(&tree(), &[])
         .map_err(|e| e.to_string())
         .expect("a sweep of nothing is done");
+}
+
+/// A sweep scoped by request id drops the staging of every request not named live, in the tree and
+/// beside it, and leaves a live write's staging whole: a write in flight is no one's leftover.
+#[test]
+fn test_the_sweep_leaves_the_staging_of_a_live_request() {
+    let (fs, ops) = setup();
+    put(&fs, "state/staging/live/notes/bundle.yaml", b"x\n");
+    put(&fs, "state/staging/dead/notes/bundle.yaml", b"y\n");
+    let live_beside = beside("live/config.yaml");
+    let dead_beside = beside("dead/config.yaml");
+    for left in [&live_beside, &dead_beside] {
+        fs.create_dir_all(left.parent().unwrap(), Mode::from_bits(0o755))
+            .unwrap();
+        fs.write_atomic(left, b"x\n", Perms::Exact(Mode::from_bits(0o644)))
+            .unwrap();
+    }
+    ops.sweep_staging(&tree(), &["live".to_string()])
+        .map_err(|e| e.to_string())
+        .unwrap();
+    assert_eq!(files(&fs, "state/staging"), vec!["live/notes/bundle.yaml"]);
+    assert!(
+        fs.exists(&live_beside).unwrap(),
+        "the live staging beside the tree"
+    );
+    assert!(!fs.exists(&dead_beside).unwrap(), "a dead one is dropped");
 }
 
 /// Purging a trash slot removes only that slot, and purging a slot that is gone succeeds.
@@ -989,7 +1015,7 @@ fn test_the_sweep_drops_a_new_tree_s_staging_beside_it() {
         .unwrap();
     fs.write_atomic(&left, b"x\n", Perms::Exact(Mode::from_bits(0o644)))
         .unwrap();
-    ops.sweep_staging(&tree())
+    ops.sweep_staging(&tree(), &[])
         .map_err(|e| e.to_string())
         .unwrap();
     assert!(!fs.exists(&beside("")).unwrap());
@@ -1074,7 +1100,7 @@ fn test_a_link_at_state_is_refused_by_every_operation_that_uses_it() {
             assert!(refused.to_string().contains(link), "{refused}");
         }
         if link != "state/trash" {
-            let swept = ops.sweep_staging(&tree()).expect_err(link);
+            let swept = ops.sweep_staging(&tree(), &[]).expect_err(link);
             assert_eq!(swept.code(), "content-fs-state-link");
         }
         if link != "state/staging" {
@@ -1116,7 +1142,7 @@ fn test_a_link_at_the_staging_beside_the_tree_is_refused() {
         .operate(&tree(), REQUEST, &whole, &|_| {})
         .expect_err("a made whole tree stages beside it");
     assert_eq!(refused.code(), "content-fs-state-link");
-    let swept = ops.sweep_staging(&tree()).expect_err("sweeping it");
+    let swept = ops.sweep_staging(&tree(), &[]).expect_err("sweeping it");
     assert_eq!(swept.code(), "content-fs-state-link");
     assert_eq!(fs.read(&elsewhere.join("keep.txt")).unwrap(), b"theirs");
     assert_eq!(fs.read_dir(&elsewhere).unwrap().len(), 1);

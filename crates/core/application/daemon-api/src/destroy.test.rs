@@ -148,7 +148,7 @@ impl ctxloom_ports::Operations for Operations {
         Ok(ctxloom_ports::Operated::Done)
     }
 
-    fn sweep_staging(&self, _tree: &str) -> Result<(), ctxloom_ports::Failure> {
+    fn sweep_staging(&self, _tree: &str, _: &[String]) -> Result<(), ctxloom_ports::Failure> {
         Ok(())
     }
 

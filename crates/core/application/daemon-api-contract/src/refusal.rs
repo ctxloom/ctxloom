@@ -431,8 +431,10 @@ pub enum Rejection {
     Api(ApiRejection),
     /// The sessions domain's (a name's claim, a session command).
     Sessions(sessions::SessionRejection),
-    /// The projects domain's (a project's registration, a harp's claim).
-    Projects(projects::ProjectRejection),
+    /// The projects domain's (a project's registration, a harp's claim), as
+    /// its diagnostic: its code and args, told in the catalog's words. The
+    /// client names no daemon-side crate for it.
+    Projects(Report),
     /// A removal's (`DeleteSession`'s `RemovalRefusal`), in the words of
     /// the use case that refused it.
     Removal(RemovalRejection),
@@ -459,12 +461,13 @@ impl Rejection {
         match self {
             Rejection::Api(api) => Report::of(api),
             Rejection::Sessions(sessions) => Report::of(sessions),
-            Rejection::Projects(projects) => Report::of(projects),
             Rejection::Removal(removal) => Report::of(removal),
             Rejection::Runs(runs) => Report::of(runs),
             Rejection::Trust(trust) => Report::of(trust),
             Rejection::Library(library) => Report::of(library),
-            Rejection::LibraryRead(read) | Rejection::FatalFindings(read) => read.clone(),
+            Rejection::LibraryRead(read)
+            | Rejection::FatalFindings(read)
+            | Rejection::Projects(read) => read.clone(),
         }
     }
 }
@@ -679,7 +682,13 @@ pub fn rejection_of_parts(type_url: &str, value: &[u8]) -> Option<Rejection> {
 pub fn rejection_of(refusal: &Any) -> Option<Rejection> {
     use projects_proto::v1 as wire;
     let api = |rejection| Some(Rejection::Api(rejection));
-    let ours = |rejection| Some(Rejection::Projects(rejection));
+    // The projects domain's rejections, by the code and args its catalog
+    // tells them in (the daemon-side crate is not named here).
+    let ours = |code: &str, args: &[(&str, &str)]| {
+        Some(Rejection::Projects(daemon_ports::report_of_pairs(
+            code, args,
+        )))
+    };
     let name = refusal.type_url.rsplit('/').next().unwrap_or_default();
     match name {
         "ctxloom.v1.NameInvalid" => decode::<v1::NameInvalid>(refusal).and_then(|r| {
@@ -723,28 +732,26 @@ pub fn rejection_of(refusal: &Any) -> Option<Rejection> {
         }),
         "ctxloom.projects.v1.ProjectIdentityMismatch" => {
             decode::<wire::ProjectIdentityMismatch>(refusal).and_then(|r| {
-                ours(projects::ProjectRejection::IdentityChanged {
-                    project: r.project,
-                    root: r.root,
-                    registered_commit: r.registered_commit,
-                    found_commit: r.found_commit,
-                })
+                ours(
+                    "projects-identity-changed",
+                    &[
+                        ("project", &r.project),
+                        ("root", &r.root),
+                        ("registered_commit", &r.registered_commit),
+                        ("found_commit", &r.found_commit),
+                    ],
+                )
             })
         }
         "ctxloom.projects.v1.ProjectHarpMismatch" => decode::<wire::ProjectHarpMismatch>(refusal)
             .and_then(|r| {
-                ours(projects::ProjectRejection::HarpMismatch {
-                    project: r.project,
-                    expected: r.expected,
-                })
+                ours(
+                    "projects-harp-mismatch",
+                    &[("project", &r.project), ("expected", &r.expected)],
+                )
             }),
-        "ctxloom.projects.v1.UnnamedProject" => {
-            decode::<wire::UnnamedProject>(refusal).and_then(|r| {
-                ours(projects::ProjectRejection::NotNamed {
-                    project_id: r.project_id,
-                })
-            })
-        }
+        "ctxloom.projects.v1.UnnamedProject" => decode::<wire::UnnamedProject>(refusal)
+            .and_then(|r| ours("projects-not-named", &[("project_id", &r.project_id)])),
         // A setup use case's (step 10c U10): its own diagnostic, by its
         // code and args.
         "ctxloom.v1.SetupDeclined" => decode::<v1::SetupDeclined>(refusal)

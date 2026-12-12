@@ -1475,6 +1475,7 @@ name = "ctxloom-policies"
 version = "0.1.0"
 dependencies = [
  "angzarr-embedded",
+ "library-tree",
  "runs",
  "scheduler",
  "sessions",
@@ -1756,7 +1757,6 @@ dependencies = [
  "angzarr-embedded",
  "angzarr-yaml",
  "approvals",
- "approvals-proto",
  "coded-diagnostic",
  "daemon-api-contract",
  "daemon-ports",
@@ -1798,7 +1798,6 @@ dependencies = [
  "library-application",
  "library-tree",
  "mutants",
- "projects",
  "projects-proto",
  "prost",
  "prost-types",

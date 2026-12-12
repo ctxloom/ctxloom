@@ -178,9 +178,10 @@ fn an_unnamed_project_is_the_projects_domains() {
     .unwrap();
     assert_eq!(
         rejection_of(&unnamed),
-        Some(Rejection::Projects(projects::ProjectRejection::NotNamed {
-            project_id: "p-1".to_string(),
-        }))
+        Some(Rejection::Projects(daemon_ports::report_of_pairs(
+            "projects-not-named",
+            &[("project_id", "p-1")]
+        )))
     );
 }
 

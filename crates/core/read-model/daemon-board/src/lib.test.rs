@@ -828,6 +828,7 @@ fn distilling(answer: Option<&str>, written: bool) -> Board {
                 digest: "d".to_string(),
                 etag: "1".to_string(),
                 cwd: "/work".to_string(),
+                ..Default::default()
             }),
             ..Default::default()
         }),
@@ -860,6 +861,7 @@ fn distilling(answer: Option<&str>, written: bool) -> Board {
             RunEvent::DistillWritten(runs::DistillWritten {
                 end: Vec::new(),
                 notices: Vec::new(),
+                ..Default::default()
             })
             .to_any(),
         );

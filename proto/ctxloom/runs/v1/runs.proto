@@ -376,6 +376,16 @@ message DistillPurpose {
   // The project's root the write is planned in (the directory its ask was
   // made from), so a daemon that restarts can still make it.
   string cwd = 5;
+  // Where the answer is to be written: the library tree's name (its stream's
+  // identity), the distilled form's path in it, and the content id of the
+  // file there at the ask (empty: none), the base the write is judged
+  // fresh against.
+  string tree = 6;
+  string path = 7;
+  string base_oid = 8;
+  // How long the source was, in characters, as it was sent: an answer under
+  // a fiftieth of it is taken for a truncated one and is not written.
+  uint64 source_chars = 9;
 }
 
 message EnvEntry {
@@ -1026,6 +1036,47 @@ message DistillWritten {
 
   bytes end = 1;
   repeated bytes notices = 2;
+  // The run's session (the distill session), so a policy closes it.
+  string session = 3;
+}
+
+// A titler run's turn answered: the title it came to, addressed to the session
+// it is for (`TitlePurpose`), so a policy offers it there as a suggestion. Not
+// a decision about the target: whether the target takes it is its own.
+message TitleAnswered {
+  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+
+  // The titled session (its id) and its project.
+  string target = 1;
+  string project_id = 2;
+  // The retitle request answered (empty: the automatic title) and the attempt.
+  string retitle = 3;
+  uint32 attempt = 4;
+  // The titler's answer, uncleaned.
+  string answer = 5;
+}
+
+// A distill run's turn answered with a plausible distillation, addressed to
+// the file it replaces: the tree, the path, the content id the file had at the
+// ask (`base_oid`) and its etag, so a policy intends the replacement and a
+// form edited meanwhile is refused stale. The answer is trimmed and its
+// SHA-256 is `content_oid`; the runner client writes the file.
+message DistillAnswered {
+  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+
+  string reference = 1;
+  string kind = 2;
+  // The digest of the source the model was sent.
+  string digest = 3;
+  string tree = 4;
+  string path = 5;
+  string base_oid = 6;
+  string etag = 7;
+  string answer = 8;
+  string content_oid = 9;
+  // The project's root the write is planned in, and the run's session.
+  string cwd = 10;
+  string session = 11;
 }
 
 // What a titler run's answer came to: the policy on the recorded answer offered

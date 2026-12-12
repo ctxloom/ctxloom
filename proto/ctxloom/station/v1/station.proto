@@ -1,0 +1,286 @@
+syntax = "proto3";
+
+// The `station` aggregate (D-station, settled by the Captain 2026-12-12): one
+// small stream per SITE, keyed by a plain site id, deciding ONE thing: which
+// station process holds the site's attachment. Nothing else lives here:
+//   - no `SiteRegistered`: a site's kind and parent travel as EVIDENCE on
+//     `AttachStation` and ride on `StationAttached` for the `station-index`;
+//   - no checkouts, trees, runs, owed work or renewals, which are referenced
+//     by site id from their own streams.
+//
+// The attachment is EPOCH-FENCED: the epoch rises by one on each attach, and
+// every call a station makes carries its epoch, so a lapsed or taken-over
+// station is refused at the gate. It LAPSES like a run's lease: renewals are
+// the daemon's in-memory liveness and never an event (so the stream stays
+// bounded); the daemon's watch records `RecordStationLapsed` for a holder
+// silent past its ttl, measured from the later of the expiry and the
+// recording daemon's start plus the ttl (as `RecordLeaseLapsed` is). It
+// carries its CREDENTIAL, in the shape of a run's (`RecordRunCredential`):
+// a bootstrap digest the launcher records, spent once by the attach, and the
+// attach key's digest recorded once per epoch; both revoked on lapse,
+// release, takeover and retirement.
+//
+// Rule 5: this aggregate reads no projection. Whether the holder is still
+// alive is EVIDENCE on the command (`holder_silent`, from the daemon's
+// liveness map), or a recorded `StationLapsed`. The CLI never takes the
+// attachment, and a runner's attach is its run's own.
+package ctxloom.station.v1;
+
+import "google/protobuf/timestamp.proto";
+import "io/angzarr/v1/options.proto";
+
+// What the site is. Evidence on the attach, carried to the `station-index`;
+// no decision reads it.
+enum StationKind {
+  STATION_KIND_UNSPECIFIED = 0;
+  STATION_KIND_HOST = 1;
+  STATION_KIND_CONTAINER = 2;
+  STATION_KIND_REMOTE = 3;
+}
+
+// Which of a station's two credentials a digest is of. The bootstrap is
+// recorded by whoever launches the station and buys one attach; the attach
+// key is what the attach answers with and what the gate admits. Only the
+// digest is ever recorded.
+enum StationCredentialKind {
+  STATION_CREDENTIAL_KIND_UNSPECIFIED = 0;
+  STATION_CREDENTIAL_KIND_BOOTSTRAP = 1;
+  STATION_CREDENTIAL_KIND_ATTACH = 2;
+}
+
+message StationState {
+  option (io.angzarr.v1.component) = {
+    component_name: "station"
+    aggregate: {domain: "station"}
+  };
+
+  // The site's id, as the first command named it.
+  string site = 1;
+  // The last attach's epoch; 0 before any.
+  uint32 epoch = 2;
+  // A station holds the attachment at `epoch`: attached, and not lapsed,
+  // released, taken over, revoked or retired since.
+  bool attached = 3;
+  // The attachment's time from the instant its attach was recorded.
+  uint32 ttl_seconds = 4;
+  // That instant plus the ttl, while attached.
+  optional google.protobuf.Timestamp expires = 5;
+  // The bootstrap digest the launcher recorded, and whether an attach spent
+  // it.
+  bytes bootstrap_digest = 6;
+  bool bootstrap_spent = 7;
+  // The attach key's digest for `epoch`; empty before it is recorded and
+  // after it is revoked.
+  bytes attach_digest = 8;
+  // The site ended (a container that is gone): nothing attaches again.
+  bool retired = 9;
+}
+
+// region commands
+
+// A station asks to hold the site's attachment. `proof` is the digest of the
+// bootstrap it was launched with. `seen_epoch` is the epoch its caller read
+// (0: none yet), so a decision made on a stale view is refused. Refused while
+// another station holds the attachment, unless `take_over` (the human's
+// explicit takeover; the gate refuses the flag to anyone else) or the daemon
+// found the holder silent past its ttl (`holder_silent`, evidence from its
+// liveness map): both end the old attachment in the same decision. Two
+// attaches racing for one site are decided in the stream's order: exactly one
+// wins, and the loser finds it held.
+message AttachStation {
+  option (io.angzarr.v1.command) = {
+    component: "ctxloom.station.v1.StationState"
+    emits: [
+      "ctxloom.station.v1.StationAttached",
+      "ctxloom.station.v1.StationTakenOver",
+      "ctxloom.station.v1.StationLapsed",
+      "ctxloom.station.v1.StationCredentialRevoked"
+    ]
+    refuses: "ctxloom.station.v1.StationHeld"
+    refuses: "ctxloom.station.v1.StaleEpoch"
+    refuses: "ctxloom.station.v1.BootstrapInvalid"
+    refuses: "ctxloom.station.v1.TtlInvalid"
+    refuses: "ctxloom.station.v1.SiteRetired"
+  };
+
+  string site = 1;
+  bytes proof = 2;
+  uint32 ttl_seconds = 3;
+  StationKind kind = 4;
+  // The parent site's id (a container's host); empty for a host.
+  string parent = 5;
+  uint32 seen_epoch = 6;
+  bool holder_silent = 7;
+  bool take_over = 8;
+}
+
+// The site is gone (its container ended): its attachment, if any, is
+// revoked, and nothing attaches again. Retiring a retired site records
+// nothing. The launcher's evidence is the command itself.
+message RetireStation {
+  option (io.angzarr.v1.command) = {
+    component: "ctxloom.station.v1.StationState"
+    emits: [
+      "ctxloom.station.v1.StationCredentialRevoked",
+      "ctxloom.station.v1.StationRetired"
+    ]
+  };
+
+  string site = 1;
+}
+
+// endregion
+
+// region facts
+
+// A credential of `kind` was issued for the site's station: the SHA-256
+// digest of it. A bootstrap is recorded while none is unspent, keyed
+// `station:<site>:<epoch it buys>:bootstrap`; the attach key once per epoch
+// while that epoch's attachment is held, keyed `station:<site>:<epoch>:attach`,
+// so a second issue is a DUPLICATE.
+message RecordStationCredential {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.station.v1.StationState"
+    emits: ["ctxloom.station.v1.StationCredentialIssued"]
+  };
+
+  string site = 1;
+  StationCredentialKind kind = 2;
+  bytes digest = 3;
+}
+
+// The daemon's liveness watch found the holder of `epoch` silent for longer
+// than its ttl. Keyed `station:<site>:<epoch>:lapsed`. Recorded by the daemon
+// only. Records nothing for an epoch that is not the current attachment's,
+// for an attachment already lapsed, released or revoked, or for a lapse
+// recorded before the attachment's expiry or before the recording daemon's
+// start plus the ttl.
+message RecordStationLapsed {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.station.v1.StationState"
+    emits: [
+      "ctxloom.station.v1.StationLapsed",
+      "ctxloom.station.v1.StationCredentialRevoked"
+    ]
+  };
+
+  string site = 1;
+  uint32 epoch = 2;
+  // When the daemon that records this lapse started (evidence): a restarted
+  // daemon has heard no renewals and gives the holder a full ttl.
+  optional google.protobuf.Timestamp daemon_started = 3;
+}
+
+// The station's clean exit. Keyed `station:<site>:<epoch>:released`. Records
+// nothing for an epoch that is not the current attachment's.
+message RecordStationReleased {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.station.v1.StationState"
+    emits: [
+      "ctxloom.station.v1.StationReleased",
+      "ctxloom.station.v1.StationCredentialRevoked"
+    ]
+  };
+
+  string site = 1;
+  uint32 epoch = 2;
+}
+
+// endregion
+
+// region events
+
+message StationAttached {
+  option (io.angzarr.v1.event) = {component: "ctxloom.station.v1.StationState"};
+
+  string site = 1;
+  uint32 epoch = 2;
+  uint32 ttl_seconds = 3;
+  StationKind kind = 4;
+  string parent = 5;
+}
+
+// The human took the attachment of `epoch` from its holder.
+message StationTakenOver {
+  option (io.angzarr.v1.event) = {component: "ctxloom.station.v1.StationState"};
+
+  string site = 1;
+  uint32 epoch = 2;
+}
+
+message StationLapsed {
+  option (io.angzarr.v1.event) = {component: "ctxloom.station.v1.StationState"};
+
+  string site = 1;
+  uint32 epoch = 2;
+}
+
+message StationReleased {
+  option (io.angzarr.v1.event) = {component: "ctxloom.station.v1.StationState"};
+
+  string site = 1;
+  uint32 epoch = 2;
+}
+
+// The attach key of `epoch` no longer admits its station.
+message StationCredentialRevoked {
+  option (io.angzarr.v1.event) = {component: "ctxloom.station.v1.StationState"};
+
+  string site = 1;
+  uint32 epoch = 2;
+}
+
+message StationCredentialIssued {
+  option (io.angzarr.v1.event) = {component: "ctxloom.station.v1.StationState"};
+
+  string site = 1;
+  // The epoch the credential is for: a bootstrap's is the one its attach
+  // will take.
+  uint32 epoch = 2;
+  StationCredentialKind kind = 3;
+  bytes digest = 4;
+}
+
+message StationRetired {
+  option (io.angzarr.v1.event) = {component: "ctxloom.station.v1.StationState"};
+
+  string site = 1;
+}
+
+// endregion
+
+// region refusals
+
+// Another station holds the attachment at `epoch`.
+message StationHeld {
+  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+
+  uint32 epoch = 1;
+}
+
+// The attach was decided on epoch `seen`, and the site is at `current`.
+message StaleEpoch {
+  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+
+  uint32 seen = 1;
+  uint32 current = 2;
+}
+
+// The proof is not the digest of an unspent bootstrap.
+message BootstrapInvalid {
+  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+}
+
+// An attachment with no time to live would lapse as it is made.
+message TtlInvalid {
+  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
+}
+
+// The site is retired: nothing attaches to it again.
+message SiteRetired {
+  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+
+  string site = 1;
+}
+
+// endregion

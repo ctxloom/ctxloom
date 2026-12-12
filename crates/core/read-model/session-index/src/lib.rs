@@ -722,6 +722,9 @@ impl SessionIndex {
             RunEvent::RunnerStartedRecorded(started) => {
                 place.workspace_dir.clone_from(&started.workspace);
             }
+            RunEvent::TranscriptLocated(located) => {
+                place.transcript_path.clone_from(&located.path);
+            }
             _ => return None,
         }
         Some(session)
@@ -755,7 +758,7 @@ impl SessionIndex {
                     }
                     touched.extend(self.locate(&run, &event));
                 }
-                RunEvent::RunnerStartedRecorded(_) => {
+                RunEvent::RunnerStartedRecorded(_) | RunEvent::TranscriptLocated(_) => {
                     touched.extend(self.locate(&run, &event));
                 }
                 RunEvent::LoadoutRecorded(recorded) => {

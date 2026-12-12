@@ -828,6 +828,23 @@ fn runner_started(id: u8, incarnation: u32, workspace: &str) -> CommandBook {
     )
 }
 
+/// The engine located the transcript of `native` of session `id`'s run of `incarnation` at `path`.
+fn transcript_located(id: u8, incarnation: u32, native: &str, path: &str) -> CommandBook {
+    let cover = Cover {
+        domain: runs::RUN_DOMAIN.to_string(),
+        root: Some(runs::run_root(&id_text_of(id), incarnation)),
+        edition: None,
+    };
+    fact_on(
+        cover,
+        wire(&runs::RecordTranscriptLocated {
+            native_id: native.to_string(),
+            path: path.to_string(),
+        }),
+        &format!("transcript:{id}:{native}"),
+    )
+}
+
 /// A session's `last_location` is its latest run's, whichever stream a catch-up folds first, and an
 /// index rebuilt from the store agrees: the project and outputs its enqueue resolved, and the
 /// directory its runner started in (the checkout of a worktree child, which readers that want where
@@ -861,8 +878,27 @@ fn a_sessions_last_location_is_its_latest_runs_whatever_order_they_are_folded_in
     project.run_on_run(&mut index, runner_started(FIRST, 2, "/second/checkout"));
     project.run_on_run(&mut index, enqueue_run_at(FIRST, 1, Some(at("/first"))));
     project.run_on_run(&mut index, runner_started(FIRST, 1, "/first/checkout"));
+    project.run_on_run(
+        &mut index,
+        transcript_located(FIRST, 1, "n1", "/t/n1.jsonl"),
+    );
+    project.run_on_run(
+        &mut index,
+        transcript_located(FIRST, 2, "n2", "/t/n2.jsonl"),
+    );
+    project.run_on_run(
+        &mut index,
+        transcript_located(FIRST, 2, "n3", "/t/n3.jsonl"),
+    );
     let last = found(&index, FIRST).expect("a location");
-    assert_eq!(last, placed("/second", "/second/checkout"));
+    assert_eq!(
+        last,
+        crate::Location {
+            transcript_path: "/t/n3.jsonl".to_string(),
+            ..placed("/second", "/second/checkout")
+        },
+        "the latest run's latest conversation"
+    );
     assert_eq!(last.works_in(), "/second/checkout");
     assert_eq!(found(&project.rebuilt(), FIRST), Some(last));
     assert_eq!(

@@ -9,7 +9,7 @@ publish.workspace = true
 
 [dependencies]
 angzarr-embedded.workspace = true
-approvals.workspace = true
+runs.workspace = true
 # The resource message the model answers as its view (S32), and its fold on
 # the projector port.
 daemon-proto.workspace = true

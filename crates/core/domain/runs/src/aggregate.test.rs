@@ -822,6 +822,26 @@ fn facts() -> Vec<(CommandBook, &'static str)> {
         (fact_book(summary(1, 0), "summary"), "summary"),
         (fact_book(final_claim(1), "final"), "final"),
         (fact_book(fed(1, &["m-1"]), "fed"), "fed"),
+        (
+            fact_book(
+                crate::RecordRunAsked {
+                    request_id: "toolu_1".to_string(),
+                    ..Default::default()
+                },
+                "ask",
+            ),
+            "ask",
+        ),
+        (
+            fact_book(
+                crate::RecordRunAskWithdrawn {
+                    request_id: "toolu_1".to_string(),
+                    reason: String::new(),
+                },
+                "ask-withdrawn",
+            ),
+            "ask-withdrawn",
+        ),
     ]
 }
 
@@ -831,7 +851,7 @@ fn facts() -> Vec<(CommandBook, &'static str)> {
 fn every_fact_applies_in_every_state() {
     // The domain's facts are not an enum the compiler can match on; the count
     // is the guard: a new fact in runs.proto fails here until it is added above.
-    assert_eq!(facts().len(), 10, "one case per fact of the runs proto");
+    assert_eq!(facts().len(), 12, "one case per fact of the runs proto");
     let states: [State; 5] = [
         ("never enqueued", Run::new),
         ("enqueued", Run::enqueued),
@@ -1753,6 +1773,37 @@ fn full_run() -> RunState {
         title_written: true,
         native_bound: true,
         noticed: true,
+        asks: vec![
+            crate::RunAsk {
+                request_id: "toolu_1".to_string(),
+                ask_id: "ask-tidy-wren".to_string(),
+                engine: "claude-code".to_string(),
+                tool_name: "Bash".to_string(),
+                options: vec![crate::ApprovalOption {
+                    id: "allow-once".to_string(),
+                    kind: crate::OptionKind::AllowOnce,
+                    label: "Allow".to_string(),
+                    rule: "Bash(ls)".to_string(),
+                    engine_option_id: String::new(),
+                }],
+                status: crate::AskStatus::Answered("allow-once".to_string()),
+                alarm_id: "run-ask-expiry:r:toolu_1".to_string(),
+                expires: Some(angzarr_embedded::Timestamp {
+                    seconds: 402,
+                    nanos: 5,
+                }),
+            },
+            crate::RunAsk {
+                request_id: "toolu_2".to_string(),
+                ask_id: "ask-calm-fox".to_string(),
+                engine: "opencode".to_string(),
+                tool_name: "Edit".to_string(),
+                options: Vec::new(),
+                status: crate::AskStatus::Withdrawn,
+                alarm_id: String::new(),
+                expires: None,
+            },
+        ],
     }
 }
 

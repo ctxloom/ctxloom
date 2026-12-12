@@ -11,7 +11,7 @@
 use std::sync::Arc;
 
 use angzarr_embedded::v1::{CommandBook, Cover, DeliveryOutcome, Uuid};
-use approvals::{AnswerApproval, ApprovalName, APPROVALS_DOMAIN};
+use approvals::ApprovalName;
 use daemon_proto::v1;
 use run_ports::Edge;
 use sessions::{CloseSession, Delivery, SendMessage, SessionName, SessionRef};
@@ -260,8 +260,8 @@ impl<E: Edge + 'static> Api<E> {
         Ok(v1::RenewLeaseResponse {})
     }
 
-    /// `AnswerApproval`: the approvals domain's `AnswerApproval` to the ask's
-    /// own stream, keyed by the answer's id (the client's, else minted), so
+    /// `AnswerApproval`: the runs domain's `AnswerRunAsk` to the run that
+    /// holds the ask, keyed by the answer's id (the client's, else minted), so
     /// the same id sent again is one answer. A settled ask or an option it
     /// does not offer is the domain's refusal.
     pub async fn answer_approval(
@@ -273,20 +273,24 @@ impl<E: Edge + 'static> Api<E> {
                 name: request.name.clone(),
             })
             .await?;
-        let name = ApprovalName::parse(&request.name).ok_or_else(|| {
+        ApprovalName::parse(&request.name).ok_or_else(|| {
             ApiError::from(ApiRefusal::of(&v1::NameInvalid {
                 name: request.name.clone(),
                 reason: "shape".to_string(),
             }))
         })?;
-        let root = uuid::Uuid::parse_str(&ask.uid).map_err(ApiError::failed)?;
+        let (run, request_id) = runs::parse_ask_uid(&ask.uid).ok_or_else(|| {
+            ApiError::stream_id_invalid(sessions::IdInvalid {
+                id: ask.uid.clone(),
+            })
+        })?;
         let cover = Cover {
-            domain: APPROVALS_DOMAIN.to_string(),
-            root: Some(Uuid::from_bytes(*root.as_bytes())),
+            domain: runs::RUN_DOMAIN.to_string(),
+            root: Some(Uuid::from_bytes(*run.as_bytes())),
             edition: None,
         };
-        let command = AnswerApproval {
-            ask_id: name.ask,
+        let command = runs::AnswerRunAsk {
+            request_id: request_id.to_string(),
             option: request.option,
             message: request.message,
         };

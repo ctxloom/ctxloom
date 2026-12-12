@@ -215,15 +215,15 @@ fn the_user_may_grant_and_revoke_a_projects_trust_as_commands() {
 #[test]
 fn the_user_may_answer_an_ask_and_withdraw_one_and_never_ask_or_claim() {
     let list = user_allowlist();
-    let answer = url::<approvals::AnswerApproval>();
+    let answer = url::<runs::AnswerRunAsk>();
     assert!(list.permits_body(BodyKind::Command, &answer).is_ok());
     assert!(list.permits_body(BodyKind::Fact, &answer).is_err());
-    let withdrawn = url::<approvals::RecordApprovalWithdrawn>();
+    let withdrawn = url::<runs::RecordRunAskWithdrawn>();
     assert!(list.permits_body(BodyKind::Fact, &withdrawn).is_ok());
     assert!(list.permits_body(BodyKind::Command, &withdrawn).is_err());
     for kind in [BodyKind::Command, BodyKind::Fact] {
         for type_url in [
-            url::<approvals::RecordApprovalAsked>(),
+            url::<runs::RecordRunAsked>(),
             url::<approvals::ClaimApprovalName>(),
         ] {
             assert!(list.permits_body(kind, &type_url).is_err(), "{type_url}");

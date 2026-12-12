@@ -148,7 +148,7 @@ impl<
         match self.runtime.block_on(answers.answer(ask, option, "")) {
             Ok(_) => Ok(format!("{ask_id}: answered {option}")),
             Err(error) => Err(match daemon_api_client::settled_of(&error) {
-                Some((ask_id, how)) => format!("{ask_id} was already settled, {how}"),
+                Some(how) => format!("{ask_id} was already settled, {how}"),
                 None => self.catalog.message(&error),
             }),
         }

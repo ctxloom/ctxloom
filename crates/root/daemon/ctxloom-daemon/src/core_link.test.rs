@@ -12,7 +12,7 @@ use embedded_edge::EmbeddedEdge;
 use run_ports::{Arrival, Edge, Unserved};
 use runs_application::{EnqueueRequest, Enqueuer, Facts, Identity, Recorded, RunnerFact};
 
-use crate::{run_id, InProcessCore, Projectors};
+use crate::{run_asks_support, run_id, InProcessCore, Projectors};
 
 const SESSION: &str = "5f0c7a52-1111-5111-8111-000000000001";
 
@@ -864,34 +864,9 @@ async fn an_observation_through_the_edge_is_answered_by_the_library_checkout() {
     assert!(matches!(hidden, Unserved::Hidden { .. }), "{hidden:?}");
 }
 
-/// An ask of the session `c` under the root `o`.
-fn an_ask() -> approvals::RecordApprovalAsked {
-    let reference = |session: &str| approvals::SessionRef {
-        project_id: "calm-otter".to_string(),
-        session: session.to_string(),
-    };
-    approvals::RecordApprovalAsked {
-        ask_id: "ask-tidy-wren".to_string(),
-        child: reference("c"),
-        run: "r".to_string(),
-        engine: "claude-code".to_string(),
-        root: reference("o"),
-        tool_name: "Bash".to_string(),
-        input_excerpt: "{}".to_string(),
-        input_bytes: 2,
-        input_sha256: "x".to_string(),
-        timeout_seconds: 300,
-        engine_request_id: "toolu_1".to_string(),
-        options: approvals::claude_options("Bash", r#"{"command":"ls"}"#),
-        name: "projects/calm-quiet-heron/approvals/ask-tidy-wren".to_string(),
-        child_name: "projects/calm-quiet-heron/sessions/c".to_string(),
-        root_name: "projects/calm-quiet-heron/sessions/o".to_string(),
-    }
-}
-
-/// An approval ask is recorded in process and projected into the pending approvals, its answer is a
-/// loopback SIMPLE request answered as the pending approvals hold it, and the network reaches no
-/// ask nor outside caller a name (step 8 U4).
+/// An approval ask is recorded in process on its run and projected into the pending approvals, its
+/// answer is a loopback SIMPLE request answered as the pending approvals hold it, and no outside
+/// caller reaches a name's claim (step 8 U4).
 #[tokio::test]
 async fn an_ask_recorded_in_process_is_answered_over_loopback_and_projected() {
     use prost::Message as _;
@@ -901,30 +876,22 @@ async fn an_ask_recorded_in_process_is_answered_over_loopback_and_projected() {
         kept.clone()
     })
     .await;
-    let asked = an_ask();
-    let cover = Cover {
-        domain: approvals::APPROVALS_DOMAIN.to_string(),
-        root: Some(angzarr_embedded::v1::Uuid::from_bytes([5; 16])),
-        edition: None,
-    };
+    let cover = run_asks_support::run_cover();
     core.edge()
-        .handle(approvals::fact_book(
-            cover.clone(),
-            &asked,
-            "approval:r:toolu_1",
-        ))
+        .handle(run_asks_support::enqueue_book())
+        .await
+        .unwrap();
+    core.edge()
+        .handle(run_asks_support::ask_book(1, 300))
         .await
         .unwrap();
     let pending = kept.approvals.clone().unwrap();
     assert_eq!(
-        pending
-            .index()
-            .listed("projects/calm-quiet-heron", None, true)
-            .len(),
+        pending.index().listed("projects/amber", None, true).len(),
         1
     );
-    let answer = approvals::AnswerApproval {
-        ask_id: "ask-tidy-wren".to_string(),
+    let answer = runs::AnswerRunAsk {
+        request_id: run_asks_support::request_id(1),
         option: "allow-once".to_string(),
         message: String::new(),
     };
@@ -949,12 +916,9 @@ async fn an_ask_recorded_in_process_is_answered_over_loopback_and_projected() {
     .unwrap();
     assert_eq!(answered.state, "answered");
     assert_eq!(answered.option, "allow-once");
-    let hidden = core
-        .edge()
-        .serve_sync(book, vec!["pending-approvals".to_string()], Arrival::Ip)
-        .await
-        .unwrap_err();
-    assert!(matches!(hidden, Unserved::Hidden { .. }), "{hidden:?}");
+    // The runs domain is exposed on the network (its runners report there), so an
+    // answer is kept from a network caller by the run gate's allowlist, which names
+    // no `AnswerRunAsk` (`run_gate.test.rs`), not by this core.
     let claim = approvals::ClaimApprovalName {
         project_id: "calm-otter".to_string(),
         ask_id: "ask-pale-moth".to_string(),
@@ -995,7 +959,7 @@ mod resume_at_start {
     use angzarr_embedded::EventStore;
     use run_ports::Edge as _;
 
-    use super::an_ask;
+    use crate::run_asks_support;
     use crate::{InProcessCore, Projectors};
 
     /// What a start asked of the store that only a resume asks: every
@@ -1090,28 +1054,18 @@ mod resume_at_start {
         }
     }
 
-    fn ask_cover() -> Cover {
-        Cover {
-            domain: approvals::APPROVALS_DOMAIN.to_string(),
-            root: Some(Uuid::from_bytes([5; 16])),
-            edition: None,
-        }
-    }
-
     /// A store holding one ask whose arming is owed: recorded by a core
     /// with no alarm consumer, so no policy has handled it yet.
     async fn an_owed_arming() -> Counting {
         let store = Counting::default();
         let core =
             InProcessCore::start_consuming(store.clone(), |_| Projectors::default(), &[]).await;
-        core.edge()
-            .handle(approvals::fact_book(
-                ask_cover(),
-                &an_ask(),
-                "approval:r:toolu_1",
-            ))
-            .await
-            .unwrap();
+        for book in [
+            run_asks_support::enqueue_book(),
+            run_asks_support::ask_book(1, 300),
+        ] {
+            core.edge().handle(book).await.unwrap();
+        }
         drop(core);
         assert!(
             store
@@ -1166,7 +1120,7 @@ mod resume_at_start {
         drop(daemon);
     }
 
-    /// The daemon's core resumes at start by scanning each policy source's covers (the approvals'
+    /// The daemon's core resumes at start by scanning each policy source's covers (the runs'
     /// and the scheduler's) without listing every stream of the store (owner ruling 2026-11-16).
     #[tokio::test]
     async fn the_daemons_core_start_scans_every_policy_source() {
@@ -1175,9 +1129,7 @@ mod resume_at_start {
         let asked = store.asked();
         assert_eq!(asked.listed, 0, "the resume asks each source's covers");
         assert!(
-            asked
-                .covered
-                .contains(&approvals::APPROVALS_DOMAIN.to_string()),
+            asked.covered.contains(&runs::RUN_DOMAIN.to_string()),
             "{asked:?}"
         );
         assert!(
@@ -1196,14 +1148,12 @@ mod resume_at_start {
     async fn a_command_core_registers_no_alarm_consumer() {
         let store = Counting::default();
         let core = InProcessCore::start(store.clone()).await;
-        core.edge()
-            .handle(approvals::fact_book(
-                ask_cover(),
-                &an_ask(),
-                "approval:r:toolu_1",
-            ))
-            .await
-            .unwrap();
+        for book in [
+            run_asks_support::enqueue_book(),
+            run_asks_support::ask_book(1, 300),
+        ] {
+            core.edge().handle(book).await.unwrap();
+        }
         assert!(store
             .covers(scheduler::SCHEDULER_DOMAIN)
             .await

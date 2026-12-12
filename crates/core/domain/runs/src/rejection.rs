@@ -151,6 +151,21 @@ pub enum RunRejection {
     /// project's own config says and the user has not trusted (step 8 U2,
     /// ruling 142): `paths`, their dotted paths, comma separated, sorted.
     UntrustedProjectSettings { paths: String },
+    /// An answer to an ask the run does not hold.
+    AskUnknown { request_id: String },
+    /// An answer to an ask answered, expired or withdrawn already; `how` says
+    /// which (`answered (<option>)`, `expired`, `withdrawn`).
+    AskSettled { request_id: String, how: String },
+    /// An answer naming an option the ask does not offer; `offered` is the
+    /// ask's option ids, comma separated, in order.
+    AskOptionNotOffered {
+        request_id: String,
+        option: String,
+        offered: String,
+    },
+    /// A message given with the answer to an ask whose engine's answer carries
+    /// none (ACP, Q6).
+    AskMessageNotRelayed { request_id: String, engine: String },
     /// A launch refused for more than one reason, or for one beside the plan's
     /// fatal findings (rulings 73, 73b, 73c): each refusal, in check order;
     /// `fatal_findings`, how many fatal findings the plan had too (the library says
@@ -206,6 +221,10 @@ impl Diagnostic for RunRejection {
             RunRejection::UntrustedProjectSettings { .. } => {
                 code!("untrusted-project-settings")
             }
+            RunRejection::AskUnknown { .. } => code!("ask-unknown"),
+            RunRejection::AskSettled { .. } => code!("ask-settled"),
+            RunRejection::AskOptionNotOffered { .. } => code!("ask-option-not-offered"),
+            RunRejection::AskMessageNotRelayed { .. } => code!("ask-message-not-relayed"),
             RunRejection::LaunchRefused { .. } => code!("launch-refused"),
         }
     }
@@ -225,6 +244,26 @@ impl Diagnostic for RunRejection {
             RunRejection::UntrustedProjectSettings { paths } => {
                 vec![("paths", paths.as_str().into())]
             }
+            RunRejection::AskUnknown { request_id } => {
+                vec![("request_id", request_id.as_str().into())]
+            }
+            RunRejection::AskSettled { request_id, how } => vec![
+                ("request_id", request_id.as_str().into()),
+                ("how", how.as_str().into()),
+            ],
+            RunRejection::AskOptionNotOffered {
+                request_id,
+                option,
+                offered,
+            } => vec![
+                ("request_id", request_id.as_str().into()),
+                ("option", option.as_str().into()),
+                ("offered", offered.as_str().into()),
+            ],
+            RunRejection::AskMessageNotRelayed { request_id, engine } => vec![
+                ("request_id", request_id.as_str().into()),
+                ("engine", engine.as_str().into()),
+            ],
             RunRejection::LaunchRefused {
                 refusals,
                 fatal_findings,
@@ -274,6 +313,22 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(RunRejection::UntrustedProjectSettings {
             paths: "engines.claude-code.command".to_string(),
+        }),
+        Box::new(RunRejection::AskUnknown {
+            request_id: "toolu_01".to_string(),
+        }),
+        Box::new(RunRejection::AskSettled {
+            request_id: "toolu_01".to_string(),
+            how: "answered (allow-once)".to_string(),
+        }),
+        Box::new(RunRejection::AskOptionNotOffered {
+            request_id: "toolu_01".to_string(),
+            option: "deny-always".to_string(),
+            offered: "allow-once, deny".to_string(),
+        }),
+        Box::new(RunRejection::AskMessageNotRelayed {
+            request_id: "toolu_01".to_string(),
+            engine: "opencode".to_string(),
         }),
         Box::new(RunRejection::LaunchRefused {
             refusals: vec![RunRejection::NoPrompt],

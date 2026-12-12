@@ -887,6 +887,10 @@ where
             // A one-shot's session has no owner to tell of its turns.
             owner: None,
             harp: String::new(),
+            footprint: runs_application::FootprintEvidence {
+                project: self.place.project_harp.clone(),
+                ..runs_application::FootprintEvidence::default()
+            },
         };
         // This process enqueues the run, so it launches it: it takes the
         // run's lease, which says so (P5), and renews it while it hosts it.

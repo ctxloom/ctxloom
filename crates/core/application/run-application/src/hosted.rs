@@ -16,7 +16,7 @@ use std::sync::Arc;
 use library_application::Previewed;
 use run_ports::{ChildError, Credentials, Edge, EngineSettings};
 use runs::RunRejection;
-use runs_application::{EnqueueError, EnqueueRequest, Enqueuer, Evidence};
+use runs_application::{EnqueueError, EnqueueRequest, Enqueuer, Evidence, FootprintEvidence};
 
 use crate::credential::credential_evidence;
 use crate::one_shot::settings_of;
@@ -257,6 +257,7 @@ where
                 spec: Some(gathered.spec),
                 owner: owed.owner.clone(),
                 harp: owed.harp.clone(),
+                footprint: FootprintEvidence::default(),
             })
             .await;
         let run = match enqueued {

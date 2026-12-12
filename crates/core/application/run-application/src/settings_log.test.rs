@@ -108,9 +108,10 @@ async fn recorded(edge: &SettingsEdge) -> Vec<String> {
             Some(event_page::Body::Event(any)) => Some(any),
             _ => None,
         })
-        .map(
+        .filter_map(
             |any| match user_settings::SettingsEvent::from_any(any).unwrap() {
-                user_settings::SettingsEvent::SettingsObserved(seen) => seen.content_id,
+                user_settings::SettingsEvent::SettingsObserved(seen) => Some(seen.content_id),
+                user_settings::SettingsEvent::HomeWriteNarrowed(_) => None,
             },
         )
         .collect()

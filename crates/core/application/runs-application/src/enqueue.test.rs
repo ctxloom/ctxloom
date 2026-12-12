@@ -377,3 +377,30 @@ async fn a_disabled_home_write_is_left_out_of_the_footprint() {
         .iter()
         .all(|g| g.access != runs::GrantAccess::Write));
 }
+
+/// A distill run's own purpose, recorded on its spec, is the evidence its one predefined home write resolves from.
+#[tokio::test]
+async fn a_distill_purpose_on_the_spec_resolves_the_predefined_write() {
+    let edge = Arc::new(KernelEdge::new());
+    minted(&edge).await;
+    let spec = runs::LaunchSpec {
+        distill: Some(runs::DistillPurpose {
+            tree: "users/me/library".to_string(),
+            path: "content/bundles/v2/notes.md".to_string(),
+            base_oid: "b1".to_string(),
+            ..runs::DistillPurpose::default()
+        }),
+        ..runs::LaunchSpec::default()
+    };
+    let enqueued = Enqueuer::new(Arc::clone(&edge))
+        .enqueue(EnqueueRequest {
+            spec: Some(spec),
+            ..request()
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        footprint_of(&edge, &enqueued.run).await,
+        footprint_for(&distilling(), &[])
+    );
+}

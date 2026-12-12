@@ -131,8 +131,22 @@ impl<E: Edge> Enqueuer<E> {
         // user's narrowing read from its own store, whatever a caller put in
         // its own grant.
         let disabled = self.disabled_home_writes().await;
+        let mut evidence = request.footprint;
+        // A distill run's one target is the evidence its own purpose
+        // records on the run.
+        if evidence.distill.is_none() {
+            evidence.distill = request
+                .spec
+                .as_ref()
+                .and_then(|spec| spec.distill.as_ref())
+                .map(|purpose| crate::DistillTarget {
+                    tree: purpose.tree.clone(),
+                    path: purpose.path.clone(),
+                    base_oid: purpose.base_oid.clone(),
+                });
+        }
         let grant = runs::Grant {
-            footprint: Some(crate::footprint_for(&request.footprint, &disabled)),
+            footprint: Some(crate::footprint_for(&evidence, &disabled)),
             ..request.grant.unwrap_or_default()
         };
         let enqueue = runs::EnqueueRun {

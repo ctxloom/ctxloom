@@ -450,12 +450,24 @@ impl<E: Edge + 'static> Api<E> {
             return Err(why);
         }
         self.dies_at("renamed");
+        // Recorded as a revision before the step is recorded done, so the
+        // record carries it: by the tree's own version control, adding only
+        // this step's paths (none where the tree is under none).
+        let commit = match observations.vcs() {
+            Some(vcs) => vcs
+                .commit(made.dir, &commit_of(request_id, step))
+                .map_err(|failure| ApiError::diagnosed(failure.as_ref()))?
+                .map(|revision| revision.as_str().to_string())
+                .unwrap_or_default(),
+            None => String::new(),
+        };
         let observed = writes::left_by(scanner, made.dir, &writes::expected_step(step, shape))
             .map_err(|failure| ApiError::diagnosed(failure.as_ref()))?;
         let fact = RecordStepDone {
             request_id: request_id.to_string(),
             step: at,
             observed,
+            commit,
         };
         let key = format!("done:{request_id}:{at}");
         observations
@@ -661,6 +673,43 @@ pub(crate) fn not_made(operated: ctxloom_ports::Operated) -> Option<ApiError> {
 /// manifest path the export answered, the directory joined segment by
 /// segment, so the platform's separator throughout (AIP-155: a retry answers
 /// what the export answered, on Windows too).
+/// The change `step` of the write `request_id` is, for the version control: its verb and the paths
+/// it wrote, took away or moved, below the tree.
+fn commit_of(request_id: &str, step: &library_tree::Step) -> ctxloom_ports::Commit {
+    let mut paths = Vec::new();
+    let mut verb = String::new();
+    if let Some(replace) = &step.replace {
+        verb.clone_from(&replace.verb);
+        paths.push(replace.path.clone());
+    }
+    if let Some(create) = &step.create {
+        verb.clone_from(&create.verb);
+        paths.extend(
+            create
+                .entries
+                .iter()
+                .map(|entry| format!("{}/{}", create.path.trim_end_matches('/'), entry.path)),
+        );
+    }
+    if let Some(trash) = &step.trash {
+        verb.clone_from(&trash.verb);
+        paths.push(trash.path.clone());
+    }
+    if let Some(moved) = &step.r#move {
+        verb.clone_from(&moved.verb);
+        paths.push(moved.from.clone());
+        if moved.to_tree.is_empty() {
+            paths.push(moved.to.clone());
+        }
+    }
+    ctxloom_ports::Commit {
+        request_id: request_id.to_string(),
+        run: None,
+        subject: verb,
+        paths,
+    }
+}
+
 fn export_source(tree: &str, manifest: &str) -> String {
     manifest
         .split('/')

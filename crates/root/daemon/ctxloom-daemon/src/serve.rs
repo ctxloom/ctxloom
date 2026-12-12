@@ -1115,7 +1115,7 @@ async fn start(
     move_split_projects(fs, home, env, (core, kept), &api, say).await;
     let calls = served(
         api,
-        (fs, files, trash_clock(env)?),
+        (fs, files, trash_clock(env)?, env),
         (home, temp, &stamp),
         (&engines, terminals, kept, sealing),
     );
@@ -1566,7 +1566,12 @@ fn sweeps_seal_key_temps(fs: &Arc<dyn Fs>, home: &Path, say: &Say) {
 /// (step 8 U1).
 fn served(
     api: daemon_api::Api<CoreEdge>,
-    (fs, files, clock): (&Arc<dyn Fs>, &DaemonFiles, library_api::Clock),
+    (fs, files, clock, env): (
+        &Arc<dyn Fs>,
+        &DaemonFiles,
+        library_api::Clock,
+        &Arc<process_env::EnvSnapshot>,
+    ),
     (home, temp, stamp): (&Path, &Path, &str),
     (engines, terminals, kept, sealing): (
         &[daemon_application::HostedEngine],
@@ -1641,6 +1646,12 @@ fn served(
                 }),
                 // A write's change is one atomic operation (step 10b U8).
                 operations: Arc::new(content_fs::TreeOperations::new(Arc::clone(fs))),
+                // Each change recorded as a revision where the tree is a
+                // repository ctxloom owns.
+                versioning: Some(Arc::new(worktree_git::GitLibraryVcs::new(
+                    Arc::clone(fs),
+                    worktree_git::Git::on(Arc::clone(fs), Arc::clone(env)),
+                ))),
                 // A kept trash slot's age is told by it (G12).
                 clock,
                 // `clean` measures a tree's cache (step 10b U9).

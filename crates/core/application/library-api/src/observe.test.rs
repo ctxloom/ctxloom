@@ -555,6 +555,7 @@ async fn with_a_slot(
         request_id: REMOVAL.to_string(),
         step: 0,
         observed: Vec::new(),
+        commit: String::new(),
     };
     world
         .handle(crate::writes::step_book(&tree(), &done, "done:r:0"))

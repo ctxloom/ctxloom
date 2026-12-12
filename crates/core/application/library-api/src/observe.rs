@@ -218,6 +218,9 @@ pub struct Observations<E> {
     /// The atomic operations, whose staging of a tree is swept at the
     /// tree's first observation (S50); none, nothing is swept.
     operations: Option<Arc<dyn Operations>>,
+    /// The version control a write's change is recorded in as a revision;
+    /// none, no revision is recorded.
+    versioning: Option<Arc<dyn ctxloom_ports::LibraryVcs>>,
     /// The trees whose staging this daemon has swept.
     swept: Mutex<BTreeSet<String>>,
     /// The daemon's clock, in seconds since the epoch, by which a kept
@@ -283,6 +286,7 @@ impl<E: Edge> Observations<E> {
             checkouts,
             harps,
             operations: None,
+            versioning: None,
             swept: Mutex::new(BTreeSet::new()),
             clock: None,
             scanned: Mutex::new(std::collections::BTreeMap::new()),
@@ -308,6 +312,21 @@ impl<E: Edge> Observations<E> {
             operations: Some(operations),
             ..self
         }
+    }
+
+    /// These observations, each write's change recorded as a revision of its
+    /// tree by `versioning`.
+    #[must_use]
+    pub fn versioning(self, versioning: Arc<dyn ctxloom_ports::LibraryVcs>) -> Observations<E> {
+        Observations {
+            versioning: Some(versioning),
+            ..self
+        }
+    }
+
+    /// The version control a write's change is recorded in, if any.
+    pub fn vcs(&self) -> Option<&Arc<dyn ctxloom_ports::LibraryVcs>> {
+        self.versioning.as_ref()
     }
 
     /// These observations, each tree's kept trash slots
@@ -396,6 +415,7 @@ impl<E: Edge> Observations<E> {
                 request_id: purger.clone(),
                 step: 0,
                 observed: Vec::new(),
+                commit: String::new(),
             };
             self.edge
                 .handle(crate::writes::step_book(

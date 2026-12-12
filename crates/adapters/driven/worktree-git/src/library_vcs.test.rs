@@ -102,7 +102,7 @@ fn test_a_commit_records_only_the_steps_paths_with_its_trailers() {
 fn test_a_removed_path_is_recorded_by_a_commit() {
     let root = root();
     let tree = library(root.root());
-    std::fs::remove_file(tree.join(FILE)).unwrap();
+    fs().remove_file(&tree.join(FILE)).unwrap();
     let revision = vcs()
         .commit(&dir(&tree), &change("req-2", &[FILE]))
         .unwrap();

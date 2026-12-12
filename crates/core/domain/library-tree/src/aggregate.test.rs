@@ -1063,6 +1063,7 @@ fn done(request: &str, step: u32, observed: &[(&str, &str)]) -> RecordStepDone {
         request_id: request.to_string(),
         step,
         observed: dirty(observed),
+        commit: String::new(),
     }
 }
 

@@ -1046,3 +1046,73 @@ async fn test_an_operation_that_made_nothing_fails_its_step_and_is_refused() {
     );
     assert!(!w.points.lock().unwrap().iter().any(|p| p == "done"));
 }
+
+/// The `StepApplied` events of the write `request`'s tree, read from the stream the kernel holds.
+async fn applied(w: &super::harness::Writing, request: &str) -> Vec<library_tree::StepApplied> {
+    use angzarr_embedded::v1::{event_page, Cover};
+    let (observations, _) = w.api.observing.as_ref().unwrap();
+    let root = observations.known(request).expect("the intent").root;
+    let cover = Cover {
+        domain: library_tree::LIBRARY_DOMAIN.to_string(),
+        root: Some(angzarr_embedded::v1::Uuid::from_bytes(
+            root.try_into().expect("a uuid"),
+        )),
+        edition: None,
+    };
+    w.events(&cover)
+        .await
+        .into_iter()
+        .filter_map(|page| match page.body {
+            Some(event_page::Body::Event(any)) => {
+                <library_tree::LibraryEvent as angzarr_embedded::Payload>::from_any(&any).ok()
+            }
+            _ => None,
+        })
+        .filter_map(|event| match event {
+            library_tree::LibraryEvent::StepApplied(applied) => Some(applied),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A step's change is recorded as a revision after its operation and before the step is recorded
+/// done: the revision adds the step's own paths, names the request, and lands on `StepApplied`.
+#[tokio::test]
+async fn test_a_step_is_recorded_as_a_revision_after_its_operation() {
+    use crate::Calls;
+    let w = super::harness::writing_versioned().await;
+    let id = "7a1f3c52-0d4e-4b6a-9f10-0123456789ab";
+    w.api
+        .update_config(config_set(id, false, ""))
+        .await
+        .unwrap();
+    let vcs = w.versioned.as_ref().expect("versioned");
+    let commits = vcs.commits.lock().unwrap().clone();
+    assert_eq!(commits.len(), 1, "{commits:?}");
+    assert_eq!(commits[0].1.request_id, id);
+    assert_eq!(commits[0].1.paths, ["config.yaml"]);
+    let log = w.operations.log.lock().unwrap().clone();
+    assert!(
+        log[0].contains(id) && log[1].starts_with("commit|"),
+        "{log:?}"
+    );
+    let steps = applied(&w, id).await;
+    assert_eq!(steps.len(), 1);
+    assert_eq!(steps[0].commit, "rev-1");
+}
+
+/// A daemon whose trees are under no version control records no revision: the step is done as it
+/// always was.
+#[tokio::test]
+async fn test_a_step_records_no_revision_without_version_control() {
+    use crate::Calls;
+    let w = super::harness::writing().await;
+    let id = "7a1f3c52-0d4e-4b6a-9f10-0123456789ac";
+    w.api
+        .update_config(config_set(id, false, ""))
+        .await
+        .unwrap();
+    let steps = applied(&w, id).await;
+    assert_eq!(steps.len(), 1);
+    assert_eq!(steps[0].commit, "");
+}

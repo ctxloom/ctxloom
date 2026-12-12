@@ -148,6 +148,7 @@ fn an_intent_and_its_steps_print_their_request() {
             path: "content/bundles/v2/b/bundle.yaml".to_string(),
             oid: "o".to_string(),
         }],
+        commit: "c0ffee".to_string(),
         ..Default::default()
     });
     let failed = LibraryEvent::ChangeFailed(ChangeFailed {
@@ -177,7 +178,8 @@ fn an_intent_and_its_steps_print_their_request() {
                  "steps": [{"kind": "move", "path": "content/bundles/v2/a",
                             "from": "content/bundles/v2/a", "to": "content/bundles/v2/b"}]},
                 {"type": "StepApplied", "sequence": 2, "request_id": "r-1", "step": 2,
-                 "observed": [{"path": "content/bundles/v2/b/bundle.yaml", "oid": "o"}]},
+                 "observed": [{"path": "content/bundles/v2/b/bundle.yaml", "oid": "o"}],
+                 "commit": "c0ffee"},
                 {"type": "ChangeFailed", "sequence": 3, "request_id": "r-2", "step": 1},
                 {"type": "IntentSuperseded", "sequence": 4, "request_id": "r-3"},
             ],

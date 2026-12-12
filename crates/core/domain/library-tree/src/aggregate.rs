@@ -569,6 +569,7 @@ impl LibraryAggregate {
                 step,
                 observed: seen,
                 name: self.library.name.clone(),
+                commit: String::new(),
             }));
         }
         observed.external = None;
@@ -1009,6 +1010,7 @@ impl LibraryAggregate {
             step: fact.step,
             observed: fact.observed,
             name: self.library.name.clone(),
+            commit: fact.commit,
         }))
     }
 

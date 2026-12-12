@@ -1609,29 +1609,20 @@ fn a_client_of_another_version_stops_an_idle_daemon_and_starts_its_own() {
     let world = World::new();
     let (mut daemon, bytes) = served(&world);
     let old = run_ports::Discovery::decode(&bytes).unwrap();
-    // A client that cannot ask the daemon within the call's bound (a machine
-    // loaded past its cores) goes on with the daemon it found, as every call
-    // does whatever its stamp (`Reach::reach`: the versions are negotiated per
-    // call), and the next command asks again: so the stop is waited for across
-    // a few commands, never one.
-    let mut stopped = None;
-    let mut said = String::new();
-    for _ in 0..4 {
-        let ran = world.run_also(
-            &[("CTXLOOM_TEST_STAMP", "0.0.0-another+build")],
-            &["daemon", "resolve"],
-        );
-        assert_eq!(ran.code, 0, "{}\n{}", ran.said(), world.log());
-        said = ran.said();
-        stopped = exited_within(&mut daemon, Duration::from_secs(20));
-        if stopped.is_some() {
-            break;
-        }
-    }
+    // The answer is prompt: the first command stops the old daemon. (That a
+    // daemon that cannot be asked in the call's bound is gone on with, and
+    // stopped by the next command, is forced in daemon-api-client's and
+    // ctxloom-compose's tests.)
+    let ran = world.run_also(
+        &[("CTXLOOM_TEST_STAMP", "0.0.0-another+build")],
+        &["daemon", "resolve"],
+    );
+    assert_eq!(ran.code, 0, "{}\n{}", ran.said(), world.log());
     assert_eq!(
-        stopped,
+        exited_within(&mut daemon, Duration::from_secs(20)),
         Some(0),
-        "the old daemon was stopped; the last client said:\n{said}\nits log:\n{}",
+        "the old daemon was stopped; the client said:\n{}\nits log:\n{}",
+        ran.said(),
         world.log()
     );
     let path = world

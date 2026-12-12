@@ -842,6 +842,7 @@ async fn test_start_up_says_how_long_each_step_took() {
             "start-up: the agent launches' migration took 5 ms",
             "start-up: the sweep took 5 ms",
             "start-up: the unrun titles' record took 5 ms",
+            "start-up: the owed distills' write took 5 ms",
         ]
     );
 }

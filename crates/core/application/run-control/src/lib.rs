@@ -16,7 +16,7 @@ mod request;
 #[cfg(any(test, feature = "test-support"))]
 pub use error::diagnostic_samples;
 pub use error::{EndedBy, HostedEnd, RunControlError, EN_US};
-pub use request::{Answer, Done, Ended, OneShot, RunService};
+pub use request::{Answer, DistillDue, Done, Ended, OneShot, RunService};
 // The notice type `Done` carries, so a client crate can collapse its stale
 // notices without depending on library-application.
 pub use library_application::Notice;

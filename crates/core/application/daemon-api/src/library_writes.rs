@@ -233,6 +233,7 @@ impl<E: Edge + 'static> Api<E> {
         let Some(shaped) = shaped else {
             // A preview, or a write that changes nothing: nothing to intend.
             return Ok(Wrote {
+                tree: String::new(),
                 answer: Some(answer),
                 applied: false,
                 etag: String::new(),
@@ -249,6 +250,7 @@ impl<E: Edge + 'static> Api<E> {
         let at = format!("{}/{path}", landing.site.tree());
         if !apply {
             return Ok(Wrote {
+                tree: landing.observed.tree.to_string(),
                 answer: Some(answer),
                 applied: false,
                 etag: shaped.shape.etag(),
@@ -272,6 +274,7 @@ impl<E: Edge + 'static> Api<E> {
             .await?;
         notices.extend(trashed);
         Ok(Wrote {
+            tree: landing.observed.tree.to_string(),
             answer: Some(answer),
             applied: true,
             etag,
@@ -515,6 +518,7 @@ impl<E: Edge + 'static> Api<E> {
             self.write_outside(site, &dir, &files)?;
         }
         Ok(Wrote {
+            tree: String::new(),
             answer: Some(answer),
             applied: apply,
             etag: String::new(),
@@ -677,6 +681,7 @@ fn answered_before<T>(
     notices: &mut Vec<v1::Notice>,
 ) -> Option<Result<Wrote<T>, ApiError>> {
     let done = |etag: String, at: String, source: String, notices: Vec<v1::Notice>| Wrote {
+        tree: String::new(),
         answer: None,
         applied: true,
         etag,

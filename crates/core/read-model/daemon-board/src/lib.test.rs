@@ -880,10 +880,10 @@ fn distilling(answer: Option<&str>, written: bool) -> Board {
 #[test]
 fn a_distill_run_is_due_its_write_once_answered_and_until_its_outcome_is_recorded() {
     assert!(
-        distilling(None, false).distills_due().is_empty(),
+        distilling(None, false).distills_owed().is_empty(),
         "no answer"
     );
-    let due = distilling(Some("SHORT"), false).distills_due();
+    let due = distilling(Some("SHORT"), false).distills_owed();
     let [one] = due.as_slice() else {
         panic!("one due: {due:?}");
     };
@@ -891,14 +891,14 @@ fn a_distill_run_is_due_its_write_once_answered_and_until_its_outcome_is_recorde
     assert_eq!(one.purpose.reference, "demo#fragments/x");
     assert_eq!(one.session, ID);
     assert!(
-        distilling(Some("SHORT"), true).distills_due().is_empty(),
+        distilling(Some("SHORT"), true).distills_owed().is_empty(),
         "written"
     );
     let mut plain = Board::new();
     plain
         .project(&book(RUN_DOMAIN, run_root(ID, 1), 0, run_events()))
         .unwrap();
-    assert!(plain.distills_due().is_empty());
+    assert!(plain.distills_owed().is_empty());
 }
 
 /// The live runs of a mode are those enqueued and not ended, each as its

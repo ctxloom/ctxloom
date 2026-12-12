@@ -675,8 +675,6 @@ pub(crate) struct World {
     said: Arc<Mutex<Vec<String>>>,
     /// What each child launched through [`World::mint`] is launched with.
     inputs: Inputs,
-    /// The distill writes the loop made, in order.
-    distilled: Arc<Mutex<Vec<daemon_board::DistillDue>>>,
 }
 
 /// A clock a test moves by hand: never the time of day.
@@ -723,7 +721,6 @@ impl World {
         let clock = Moving::default();
         let said = Arc::new(Mutex::new(Vec::new()));
         let log = Arc::clone(&said);
-        let distilled = Arc::new(Mutex::new(Vec::new()));
         let daemon = Daemon::new(Ports {
             edge: Arc::clone(&edge),
             engines: vec![HostedEngine {
@@ -750,11 +747,7 @@ impl World {
             },
             say: Box::new(move |line: &str| log.lock().unwrap().push(line.to_string())),
         })
-        .clocked(Arc::new(clock.clone()))
-        .distilling(Arc::new(Distilled {
-            edge: Arc::clone(&edge),
-            asked: Arc::clone(&distilled),
-        }));
+        .clocked(Arc::new(clock.clone()));
         let daemon = crate::hosted_runner::hosting_of(daemon, &edge);
         let daemon = match period {
             Some(period) => daemon.handing_over_within(period),
@@ -768,7 +761,6 @@ impl World {
             clock,
             said,
             inputs,
-            distilled,
         }
     }
 
@@ -4747,14 +4739,15 @@ async fn a_rehost_after_a_config_edit_records_its_own_plan_and_leaves_the_first(
 }
 
 /// The distill write as the root makes it, in its record alone: what it was
-/// asked is kept, and its outcome (a written one) recorded on the run.
+/// asked is kept, and its outcome (a written one) recorded on the run under the
+/// run's own key.
 struct Distilled {
     edge: Arc<TestEdge>,
-    asked: Arc<Mutex<Vec<daemon_board::DistillDue>>>,
+    asked: Arc<Mutex<Vec<run_control::DistillDue>>>,
 }
 
 impl crate::Distilling for Distilled {
-    fn write(&self, due: daemon_board::DistillDue) -> run_ports::BoxFuture<'_, Result<(), String>> {
+    fn write(&self, due: run_control::DistillDue) -> run_ports::BoxFuture<'_, Result<(), String>> {
         Box::pin(async move {
             let root = uuid::Uuid::parse_str(&due.run).map_err(|e| e.to_string())?;
             let cover = Cover {
@@ -4793,8 +4786,8 @@ async fn distill_run(world: &World, answer: Option<&str>) -> Cover {
         incarnation: 1,
         mode: runs::RunMode::Structured,
         prompt_given: true,
-        engine: engine().to_string(),
-        drivable_engines: vec![engine().to_string()],
+        engine: "claude-code".to_string(),
+        drivable_engines: vec!["claude-code".to_string()],
         credential: runs::CredentialEvidence::default(),
         fatal_findings: 0,
         fatal: Vec::new(),
@@ -4852,52 +4845,60 @@ async fn distill_run(world: &World, answer: Option<&str>) -> Cover {
     cover
 }
 
-/// Owner 2026-11-28: the loop writes a distill run once its answer is
-/// recorded, and what it came to is recorded on the run's stream; a run with
-/// no answer yet is not due, and one written is never written again.
+/// A distill's write owed across a restart (its host died between the answer and the write) is
+/// made at the next start, once: a later start finds it written and makes none.
 #[tokio::test]
-async fn a_distill_runs_recorded_answer_is_written_once_and_its_outcome_recorded() {
-    let mut world = World::new(Box::new(Plans));
-    let unanswered = distill_run(&world, None).await;
-    world.tick().await;
-    assert!(world.distilled.lock().unwrap().is_empty(), "no answer yet");
-    let completed = runs::RecordTurnCompleted {
-        turn: 1,
-        answer: "SHORT".to_string(),
-        ..Default::default()
+async fn a_distill_write_owed_across_a_restart_is_made_exactly_once() {
+    let world = World::new(Box::new(Plans));
+    let run = distill_run(&world, Some("SHORT")).await;
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let distilling = || {
+        Arc::new(Distilled {
+            edge: Arc::clone(&world.edge),
+            asked: Arc::clone(&asked),
+        })
     };
-    world
-        .edge
-        .handle(sessions::fact_book(
-            unanswered.clone(),
-            &completed,
-            "turn:d:1:completed",
-        ))
+    let written = |events: &[angzarr_embedded::Any]| {
+        events
+            .iter()
+            .filter(|any| matches!(RunEvent::from_any(any), Ok(RunEvent::DistillWritten(_))))
+            .count()
+    };
+    assert_eq!(
+        written(&events(&world.edge, &run).await),
+        0,
+        "owed: nothing was written"
+    );
+    restarted(&world)
+        .distilling(distilling())
+        .start_up(&world.edge.store, world.edge.catalog())
         .await
         .unwrap();
-    world.tick().await;
     {
-        let asked = world.distilled.lock().unwrap();
+        let asked = asked.lock().unwrap();
         let [due] = asked.as_slice() else {
             panic!("one write asked: {asked:?}");
         };
         assert_eq!(due.answer, "SHORT");
         assert_eq!(due.purpose.digest, "d1");
-        assert_eq!(due.purpose.etag, "3");
+        assert_eq!(due.session, DISTILLER);
     }
-    let recorded: Vec<RunEvent> = events(&world.edge, &unanswered)
-        .await
-        .iter()
-        .map(|any| RunEvent::from_any(any).unwrap())
-        .collect();
-    assert!(
-        recorded
-            .iter()
-            .any(|event| matches!(event, RunEvent::DistillWritten(_))),
-        "its outcome is on the run's stream: {recorded:?}"
+    assert_eq!(
+        written(&events(&world.edge, &run).await),
+        1,
+        "its outcome is recorded"
     );
-    world.tick().await;
-    assert_eq!(world.distilled.lock().unwrap().len(), 1, "written once");
+    restarted(&world)
+        .distilling(distilling())
+        .start_up(&world.edge.store, world.edge.catalog())
+        .await
+        .unwrap();
+    assert_eq!(asked.lock().unwrap().len(), 1, "a second start writes none");
+    assert_eq!(
+        written(&events(&world.edge, &run).await),
+        1,
+        "and records none"
+    );
 }
 
 // ------------------------------------------------------------ generated titles

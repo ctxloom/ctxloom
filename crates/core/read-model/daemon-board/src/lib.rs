@@ -104,9 +104,11 @@ pub struct Lapsed {
     pub started: bool,
 }
 
-/// A distill run whose answer waits to be written as the item's form.
+/// A distill run whose answer is recorded and waits to be written as the
+/// item's form: the write its host owes, found again at a daemon's start when
+/// the host died before it was made.
 #[derive(Clone, Debug, PartialEq)]
-pub struct DistillDue {
+pub struct DistillOwed {
     /// The run's stream root, as text.
     pub run: String,
     /// The session's id.
@@ -523,16 +525,16 @@ impl Board {
         self.sessions().find(|(_, state)| state.harp == harp)
     }
 
-    /// The distill runs whose answer is recorded and whose outcome is not: a
-    /// policy writes each (owner 2026-11-28), and a daemon that restarts
-    /// mid-write finds it here again.
-    pub fn distills_due(&self) -> Vec<DistillDue> {
+    /// The distill runs whose answer is recorded and whose outcome is not: the
+    /// effect that hosts a run writes it once the run has ended, and a daemon
+    /// that restarts before that finds it here again.
+    pub fn distills_owed(&self) -> Vec<DistillOwed> {
         self.runs
             .iter()
             .filter_map(|(run, fold)| {
                 let state = &fold.state;
                 match (&state.distill, &state.answer, state.distill_written) {
-                    (Some(purpose), Some(answer), false) => Some(DistillDue {
+                    (Some(purpose), Some(answer), false) => Some(DistillOwed {
                         run: run.clone(),
                         session: state.session.clone(),
                         purpose: purpose.clone(),

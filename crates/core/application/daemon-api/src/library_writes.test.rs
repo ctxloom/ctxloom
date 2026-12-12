@@ -5,7 +5,8 @@ use library_station::{Observed, Site};
 use library_tree::TreeName;
 use sessions::ProjectName;
 
-use super::{answered_before, export_source};
+use super::answered_before;
+use library_station::{done_before, export_source};
 
 fn observed(tree: TreeName) -> Observed {
     Observed {
@@ -77,36 +78,6 @@ fn test_a_bundle_edit_writes_the_bundle_it_names_against_its_etag() {
     assert_eq!(edit.target(), "projects/p/bundles/demo");
     assert_eq!(edit.bundle.unwrap().name, "projects/p/bundles/demo");
     assert_eq!(edit.etag, "5");
-}
-
-/// Step 10b (D2's EXCEPTION): a tree written outside ctxloom's trees is
-/// taken aside, the write itself, no step of any tree; beside a tree's
-/// change it is more than one change, refused.
-#[test]
-fn test_a_tree_outside_is_taken_aside_alone_and_refused_beside_a_change() {
-    use library_application::write::recording::Planned;
-    let outside = Planned::Outside {
-        dir: "/work/exported/demo".to_string(),
-        files: vec![ctxloom_ports::Put::file("bundle.yaml", "x")],
-    };
-    let (rest, taken) = super::outside_of(vec![outside.clone()]);
-    assert!(rest.is_empty());
-    let (dir, files) = taken.unwrap().expect("taken aside");
-    assert_eq!(dir, "/work/exported/demo");
-    assert_eq!(files.len(), 1);
-    let layer = Planned::Layer {
-        scope: ctxloom_ports::Scope::Project,
-        text: "a: b\n".to_string(),
-        base_oid: String::new(),
-    };
-    let (rest, taken) = super::outside_of(vec![layer.clone()]);
-    assert_eq!(rest, std::slice::from_ref(&layer));
-    assert_eq!(taken.unwrap(), None);
-    let (_, taken) = super::outside_of(vec![outside, layer]);
-    assert!(matches!(
-        taken,
-        Err(library_tree::LibraryTreeRejection::OneChangePerCall { .. })
-    ));
 }
 
 fn evidence() -> library_tree::Evidence {
@@ -379,7 +350,7 @@ fn test_a_write_done_before_answers_its_trees_etag_and_place() {
         end: library_checkout::End::Done,
     };
     assert_eq!(
-        super::done_before(&seen, &known, observations),
+        done_before(&seen, &known, observations),
         (
             library_tree::etag_of(&[]),
             "/home/alice/.ctxloom/config.yaml".to_string()
@@ -390,7 +361,7 @@ fn test_a_write_done_before_answers_its_trees_etag_and_place() {
         ..known
     };
     assert_eq!(
-        super::done_before(&seen, &nowhere, observations),
+        done_before(&seen, &nowhere, observations),
         (String::new(), String::new())
     );
 }
@@ -1158,4 +1129,38 @@ async fn test_a_request_another_meets_while_it_is_resumed_is_refused_and_complet
         observations.known(a).unwrap().end,
         library_checkout::End::Done
     ));
+}
+
+/// An error the library read port gives crosses the station as the same error: a refusal keeps its status and its packed typed message, a diagnostic its code and args, a failure its detail, an unimplemented call its method, so nothing is lost where the station's errors cross a process.
+#[test]
+fn test_every_error_a_library_read_gives_round_trips_through_the_station() {
+    use daemon_api_contract::{ApiError, ApiRefusal};
+    let stale = library_tree::LibraryTreeRejection::PlanStale {
+        path: "config.yaml".to_string(),
+        expected: "a".to_string(),
+        found: "b".to_string(),
+    };
+    let shapes = [
+        ApiError::Refused(crate::library_refusal(&stale)),
+        ApiError::Refused(ApiRefusal::of(&daemon_proto::v1::RequestIdInvalid {
+            request_id: "nope".to_string(),
+        })),
+        ApiError::Failed {
+            detail: "the library does not read".to_string(),
+        },
+        ApiError::Diagnosed {
+            code: "library-application-config-unreadable".to_string(),
+            args: vec![daemon_proto::v1::NeedArg {
+                name: "path".to_string(),
+                value: "/w/config.yaml".to_string(),
+            }],
+        },
+        ApiError::Unimplemented {
+            method: "CreateRun".to_string(),
+        },
+    ];
+    for shape in shapes {
+        let through = super::api_error(super::station_error(shape.clone()));
+        assert_eq!(through, shape);
+    }
 }

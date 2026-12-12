@@ -3860,6 +3860,7 @@ dependencies = [
  "angzarr-embedded",
  "coded-diagnostic",
  "ctxloom-ports",
+ "daemon-proto",
  "library-application",
  "library-checkout",
  "library-tree",

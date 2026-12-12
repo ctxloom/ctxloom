@@ -182,6 +182,7 @@ fn a_feed_carries_its_message_its_delivery_and_its_cause() {
                 text: "text of m1".to_string(),
                 delivery: wired.into(),
                 cause: wire(&page(4)),
+                sequence: 4,
             }
         );
     }

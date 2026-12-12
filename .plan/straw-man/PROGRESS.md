@@ -50,10 +50,16 @@ SLICES.md by the planner child unrevised-baffling-savor (a5c48a2d9, ac2b43565). 
 | W2-1 policy-message-to-turn | dispatched (dorsal-skillful-douche) |
 | W2-3 terminal-runner-client | dispatched (sensitive-anemic-wise) |
 | W2-2 runner-service-on-feed | waits on W1-3 |
+| W1 landing | 4a02dcd6a build RED (Feed.sequence missing in ctxloom-compose runner_streams.rs), fixed in de9c5ad31; re-gating |
+| W4-1 run-ends-addressed | dispatched early (scraggly-accurate-boil) |
+| W8a-1 tree-viewers-domain | dispatched early (exuberant-squiggly-delicacy) |
+| W-us user-settings-per-data-dir | dispatched early (undying-askew-reactor); includes fixing shaky-refund |
 
 ## Log
 - Review page republished as version 1797050669-0cb5, with the late rulings.
 - Taskloom install fix merged to LOCAL main as 43832593c. `just install` refuses inside a session, so the owner must run `! just install` to prove the acceptance check.
+
+- angzarr (uneatable-scrubbed-paver), branch positions-overnight off 2c1f8d9: P1 one helper for position-mark writes, P2 doc fixes, P3 two-process SQLite tests; none change the consumer API. P4 (inline projectors fed from the bus with durable positions) is a public change, only if P1-P3 land.
 
 ## Environment
 - worktree ctxloom--straw-man (mine)

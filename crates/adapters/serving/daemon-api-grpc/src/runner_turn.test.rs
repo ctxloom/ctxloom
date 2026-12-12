@@ -25,6 +25,7 @@ const TURN: &str = "4";
 
 fn feed(id: &str) -> Feed {
     Feed {
+        sequence: 4,
         message_id: id.to_string(),
         text: format!("text of {id}"),
         delivery: Delivery::Wake.into(),

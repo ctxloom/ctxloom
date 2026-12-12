@@ -51,3 +51,24 @@ message SessionRef {
   string project_id = 1;
   string session = 2;
 }
+
+// One file a loadout was assembled from: the library tree it was read in
+// (`projects/{harp}/checkouts/{c}/library`, `users/me/library`), its path
+// relative to that tree and the content id of its bytes
+// (`library_tree::content_id`, the SHA-256 of them). The id is what says the
+// file the context holds is the file the tree holds now.
+message LoadedFile {
+  string tree = 1;
+  string path = 2;
+  string content_id = 3;
+}
+
+// What a run's context was assembled from: the trees it drew on, the bundles
+// it names whole (what a change must touch to matter) and each file it read,
+// by content id. Recorded on the run, so the session decides what a library
+// change owes it from this as evidence.
+message Loadout {
+  repeated string trees = 1;
+  repeated string bundles = 2;
+  repeated LoadedFile files = 3;
+}

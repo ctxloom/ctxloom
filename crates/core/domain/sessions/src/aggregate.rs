@@ -49,12 +49,12 @@ use crate::{
     WakeOutstanding, WakeRedeemed,
 };
 use crate::{
-    AssistantTextShown, CaptureGapped, Compacted, ContextOwed, ContextRedelivered,
+    AssistantTextShown, CaptureGapped, Compacted, ContentOwed, ContextOwed, ContextRedelivered,
     ConversationCleared, LoadoutRecorded, PromptSubmitted, RecordAssistantText, RecordCaptureGap,
-    RecordClearHanded, RecordCompaction, RecordContextRedelivered, RecordConversationCleared,
-    RecordLibraryChanged, RecordLoadout, RecordOneShotHanded, RecordPromptSubmitted,
-    RecordToolCall, RecordToolStarted, RecordTurnEnded, SessionEnded, SessionReopened, ToolCalled,
-    ToolStarted, TurnEnded,
+    RecordClearHanded, RecordCompaction, RecordContentChanged, RecordContextRedelivered,
+    RecordConversationCleared, RecordLibraryChanged, RecordLoadout, RecordOneShotHanded,
+    RecordPromptSubmitted, RecordToolCall, RecordToolStarted, RecordTurnEnded, SessionEnded,
+    SessionReopened, ToolCalled, ToolStarted, TurnEnded,
 };
 use crate::{ElicitationAnswered, RecordElicitationAnswered};
 use crate::{ElicitationAsked, RecordElicitationAsked};
@@ -1243,6 +1243,29 @@ impl SessionAggregate {
                 .ok()
                 .and_then(|held| crate::context::owed_by(held.context.as_ref(), &fact)),
         )
+    }
+
+    /// RecordContentChanged: a library change told by content id, with the
+    /// run's loadout as evidence; the session records what the ids owe it.
+    /// Nothing on a stream with no live session, or with no loadout on the
+    /// evidence.
+    #[handles_fact(RecordContentChanged)]
+    fn content_changed(
+        &self,
+        fact: RecordContentChanged,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        record(
+            live(&self.session)
+                .ok()
+                .and_then(|_| crate::content::owed_by_content(&fact)),
+        )
+    }
+
+    #[applies(ContentOwed)]
+    fn applied_contentowed(&mut self, event: ContentOwed, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
     }
 
     #[handles_fact(RecordConversationCleared)]

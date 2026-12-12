@@ -26,6 +26,9 @@ mod approval_types {
 mod aggregate;
 mod asks;
 mod lease;
+#[cfg(test)]
+#[path = "loadout.test.rs"]
+mod loadout_tests;
 mod options;
 mod refusal;
 mod rejection;
@@ -54,7 +57,9 @@ pub use refusal::NotOurs;
 pub use rejection::diagnostic_samples;
 pub use rejection::{LaunchFinding, RunRejection, EN_US};
 /// The runs code keeps the names it already uses for the shared types.
-pub use shared::{Delivery as TurnDelivery, SessionRef as Requester, TurnFailureClass};
+pub use shared::{
+    Delivery as TurnDelivery, LoadedFile, Loadout, SessionRef as Requester, TurnFailureClass,
+};
 pub use state::{apply, OpenTurn, RunState, RUN_DOMAIN};
 
 /// The root of the run stream for `session`'s `incarnation`: UUIDv5 of the

@@ -47,6 +47,8 @@ pub(crate) fn enqueue_book() -> CommandBook {
         grant: None,
         spec: None,
         session_runtime: String::new(),
+        harp: String::new(),
+        owner: None,
     }
     .into();
     CommandBook::command_of(run_cover(), &command)

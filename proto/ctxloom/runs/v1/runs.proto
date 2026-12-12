@@ -65,6 +65,10 @@ message RunState {
   // The session's owner and harp, as its `RunEnqueued` recorded them.
   optional ctxloom.type.v1.SessionRef owner = 30;
   string harp = 31;
+  // The loadout the run's context was last assembled from, and the epoch it
+  // was recorded at.
+  optional ctxloom.type.v1.Loadout loadout = 32;
+  uint32 loadout_epoch = 33;
 }
 
 // An ask the run holds, as `RunState` holds it, keyed by the engine's request
@@ -655,6 +659,22 @@ message RecordTurnFed {
   repeated string message_ids = 2;
 }
 
+// The loadout the run's context was assembled from, path → content id with
+// its trees (`ctxloom.type.v1.Loadout`), recorded on the run once its context
+// is assembled and AGAIN whenever the run's context is replaced (a clear, a
+// compaction, a redelivery): each recording is an `epoch` of the run, and the
+// latest epoch is the loadout the run holds. Only a live run records one.
+// Keyed `loadout:<run>:<epoch>`.
+message RecordLoadout {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.runs.v1.RunState"
+    emits: ["ctxloom.runs.v1.LoadoutRecorded"]
+  };
+
+  uint32 epoch = 1;
+  ctxloom.type.v1.Loadout loadout = 2;
+}
+
 message RecordTurnCompleted {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.runs.v1.RunState"
@@ -1130,6 +1150,13 @@ message TurnCompletedRecorded {
   string session = 8;
   optional ctxloom.type.v1.SessionRef owner = 9;
   string harp = 10;
+}
+
+message LoadoutRecorded {
+  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+
+  uint32 epoch = 1;
+  ctxloom.type.v1.Loadout loadout = 2;
 }
 
 message TurnFailedRecorded {

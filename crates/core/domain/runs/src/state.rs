@@ -13,6 +13,11 @@ pub struct RunState {
     /// the turn-end events copy for the policy that tells the owner.
     pub owner: Option<crate::Requester>,
     pub harp: String,
+    /// What the run's context was last assembled from, and the epoch of that
+    /// recording: path → content id, re-recorded within the run when its
+    /// context is replaced.
+    pub loadout: Option<crate::Loadout>,
+    pub loadout_epoch: u32,
     pub incarnation: u32,
     pub mode: Option<RunMode>,
     /// How the run is faced, as its enqueue recorded it; none reads as
@@ -176,6 +181,14 @@ fn fold(
         }
         // The buffer of unfed turns folds it; the run's own state does not.
         RunEvent::TurnStartedRecorded(_) | RunEvent::TurnFed(_) => {}
+        // A later epoch replaces the loadout; an earlier one (a recording
+        // that arrived late) leaves it.
+        RunEvent::LoadoutRecorded(recorded) => {
+            if state.loadout.is_none() || recorded.epoch >= state.loadout_epoch {
+                state.loadout = Some(recorded.loadout.clone());
+                state.loadout_epoch = recorded.epoch;
+            }
+        }
         RunEvent::TurnCompletedRecorded(completed) => {
             state.answer = Some(completed.answer.clone());
             state.native_bound |= !completed.native_key.is_empty();

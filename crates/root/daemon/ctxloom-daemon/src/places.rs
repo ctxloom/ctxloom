@@ -10,6 +10,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use crate::board_liveness::{BoardLiveness, RunRecord};
 #[cfg(feature = "purge")]
 use angzarr_embedded::angzarr_store_sqlite::SqliteStore;
 #[cfg(feature = "purge")]
@@ -25,7 +26,6 @@ use daemon_api::Answer;
 use daemon_api::ApiError;
 use file_system::Fs;
 use isolation_application::{WorktreeUse, Worktrees};
-use liveness::LockFiles;
 use process_env::EnvSnapshot;
 #[cfg(feature = "purge")]
 use reclaim_application::SweepConfig;
@@ -48,18 +48,24 @@ pub(crate) struct ProjectScratches {
     pub(crate) temp: PathBuf,
     /// Each project's directory, as taskloom names it now.
     pub(crate) dirs: Arc<dyn session_ports::ProjectDirs>,
+    /// The run record, which says whether a session's run is open.
+    pub(crate) board: Arc<dyn RunRecord>,
 }
 
 impl ProjectScratches {
     /// The scratch worktrees under `home`, git run with `temp` as its
     /// temporary root.
-    pub(crate) fn at(fs: &Arc<dyn Fs>, home: &std::path::Path, temp: &std::path::Path) -> Self {
-        ProjectScratches {
+    pub(crate) fn at(
+        (fs, home, temp): (&Arc<dyn Fs>, &std::path::Path, &std::path::Path),
+        board: Arc<dyn RunRecord>,
+    ) -> Arc<Self> {
+        Arc::new(ProjectScratches {
+            board,
             fs: Arc::clone(fs),
             home: home.to_path_buf(),
             temp: temp.to_path_buf(),
             dirs: Arc::new(super::project_dirs::RegistryDirs::new(Arc::clone(fs), home)),
-        }
+        })
     }
 
     /// The caller's environment `env` (S7), as a process at `dir` sees it.
@@ -92,7 +98,7 @@ impl daemon_api::Scratches for ProjectScratches {
                 Some(isolation_ports::worktrees_root(&self.home, &dir)),
                 self.snapshot(project_dir, env),
             ),
-            LockFiles::new(Arc::clone(&self.fs), self.home.clone(), dir.as_str()),
+            BoardLiveness::new(Arc::clone(&self.board), project_id),
         ))
     }
 }
@@ -106,18 +112,24 @@ pub(crate) struct ProjectPlaces {
     pub(crate) temp: PathBuf,
     /// Each project's directory, as taskloom names it now.
     pub(crate) dirs: Arc<dyn session_ports::ProjectDirs>,
+    /// The run record, which says whether a session's run is open.
+    pub(crate) board: Arc<dyn RunRecord>,
 }
 
 #[cfg(feature = "purge")]
 impl ProjectPlaces {
     /// The places under `home`, git run with `temp` as its temporary root.
-    pub(crate) fn at(fs: &Arc<dyn Fs>, home: &std::path::Path, temp: &std::path::Path) -> Self {
-        ProjectPlaces {
+    pub(crate) fn at(
+        (fs, home, temp): (&Arc<dyn Fs>, &std::path::Path, &std::path::Path),
+        board: Arc<dyn RunRecord>,
+    ) -> Arc<Self> {
+        Arc::new(ProjectPlaces {
+            board,
             fs: Arc::clone(fs),
             home: home.to_path_buf(),
             temp: temp.to_path_buf(),
             dirs: Arc::new(super::project_dirs::RegistryDirs::new(Arc::clone(fs), home)),
-        }
+        })
     }
 }
 
@@ -151,6 +163,7 @@ impl daemon_api::Places for ProjectPlaces {
             home: self.home.clone(),
             temp: self.temp.clone(),
             dirs: Arc::clone(&self.dirs),
+            board: Arc::clone(&self.board),
         }
         .worktrees(project_dir, project_id, env)
     }

@@ -224,6 +224,7 @@ impl World {
                     session: session.to_string(),
                     owner: None,
                     harp: String::new(),
+                    open_incarnation: None,
                     incarnation: 1,
                     mode: runs::RunMode::Interactive,
                     evidence: runs_application::Evidence::passing("claude-code"),

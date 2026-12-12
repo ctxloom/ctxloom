@@ -246,6 +246,7 @@ fn every_seed_flag_lands_in_the_seed() {
                 project: Some("other".to_string()),
                 started_ago: 5,
                 ended_ago: Some(3),
+                idle_ago: None,
                 lock: "free".to_string(),
                 transcript: true,
                 run: true,

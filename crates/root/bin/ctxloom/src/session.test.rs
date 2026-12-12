@@ -23,7 +23,6 @@
 //! - `--other-file <rel>` (repeatable): an authored file in the session
 //!   directory.
 
-use std::fs::File;
 use std::path::PathBuf;
 
 use serde_json::Value;
@@ -125,14 +124,6 @@ impl Home {
         let dir = self.output_dir(harp);
         let file = dir.join("essence.md");
         files::put(&file, "an older ctxloom's summary\n");
-        file
-    }
-
-    /// Hold `harp`'s lock as a running session does, until dropped.
-    fn running(&self, harp: &str) -> File {
-        let path = self.lock_file(harp);
-        let file = files::open_read(path).expect("a lock file: seed with --lock free");
-        file.lock().expect("the lock is free to take");
         file
     }
 }
@@ -278,21 +269,22 @@ fn test_showing_a_session_prints_its_record_titled_by_its_first_prompt() {
     );
 }
 
-/// session.feature: "The listing takes each session's state from its lock, not
-/// its end stamp": the index says ended; the lock says running.
+/// session.feature: "The listing takes each session's state from its run record, not its end
+/// stamp": an open terminal run reads live, an ended one ended, none and no end unknown.
 #[test]
-fn test_the_listing_takes_each_sessions_state_from_its_lock() {
+fn test_the_listing_takes_each_sessions_state_from_its_run_record() {
     let home = Home::new();
+    // A terminal run is open: its enqueued run holds a frontend's lease.
     home.seed(
         "amber-swift-owl",
-        &["--lock", "free", "--transcript", "--ended-ago", "7200"],
+        &["--lock", "free", "--transcript", "--started-ago", "86400"],
     );
     home.seed(
         "brisk-copper-moth",
         &["--lock", "free", "--transcript", "--ended-ago", "7200"],
     );
-    home.seed("calm-dusty-wren", &["--transcript", "--ended-ago", "7200"]);
-    let _running = home.running("amber-swift-owl");
+    // No run and no end on record: nothing proves it live or ended.
+    home.seed("calm-dusty-wren", &[]);
     let listed = rows(&home.run(&["session", "list", "--ended", "--all", "--format", "json"]));
     assert_eq!(row(&listed, "amber-swift-owl")["state"], state("live"));
     assert!(
@@ -304,7 +296,7 @@ fn test_the_listing_takes_each_sessions_state_from_its_lock() {
     assert_eq!(
         row(&listed, "calm-dusty-wren")["state"],
         state("unknown"),
-        "no lock file"
+        "no run and no end on record"
     );
     let text = home.run(&["session", "list", "--ended", "--all", "--format", "text"]);
     assert_eq!(text.code, 0, "{}", text.said());
@@ -316,16 +308,17 @@ fn test_the_listing_takes_each_sessions_state_from_its_lock() {
 #[test]
 fn test_state_keeps_only_the_sessions_in_that_state() {
     let home = Home::new();
+    // A terminal run is open: its enqueued run holds a frontend's lease.
     home.seed(
         "amber-swift-owl",
-        &["--lock", "free", "--transcript", "--ended-ago", "7200"],
+        &["--lock", "free", "--transcript", "--started-ago", "86400"],
     );
     home.seed(
         "brisk-copper-moth",
         &["--lock", "free", "--transcript", "--ended-ago", "7200"],
     );
-    home.seed("calm-dusty-wren", &["--transcript", "--ended-ago", "7200"]);
-    let _running = home.running("amber-swift-owl");
+    // No run and no end on record: nothing proves it live or ended.
+    home.seed("calm-dusty-wren", &[]);
     for (leaf, state, kept, dropped) in [
         (
             "list",
@@ -621,7 +614,7 @@ fn test_remove_within_the_retention_is_refused() {
 /// session.feature: "A session the lock cannot prove finished is refused, and
 /// the escape is named", and "--even-if-live sweeps it anyway".
 #[test]
-fn test_remove_of_a_session_the_lock_cannot_prove_dead_is_refused_and_the_escape_is_named() {
+fn test_remove_of_a_session_the_record_cannot_prove_dead_is_refused_and_the_escape_is_named() {
     if !crate::tests::files::needs_purge() {
         return;
     }
@@ -629,10 +622,9 @@ fn test_remove_of_a_session_the_lock_cannot_prove_dead_is_refused_and_the_escape
     home.seed(
         HARP,
         &[
-            "--transcript",
             "--started-ago",
             "6048000",
-            "--ended-ago",
+            "--idle-ago",
             "5184000",
             "--other-file",
             "native/history.jsonl",

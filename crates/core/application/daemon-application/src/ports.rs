@@ -5,9 +5,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use library_application::Previewed;
-use run_ports::{
-    ChildEngine, ChildObservation, ChildSpec, Engine, GitUser, HeldLock, SessionRecords,
-};
+use run_ports::{ChildEngine, ChildObservation, ChildSpec, Engine, GitUser, SessionRecords};
 
 /// Where an engine keeps a child's transcripts, from the child's spec.
 pub type Transcripts = Arc<dyn Fn(&ChildSpec) -> Option<String> + Send + Sync>;
@@ -219,21 +217,6 @@ pub trait ChildHomes: Send + Sync {
     /// The session directories of the project `project_id`
     /// (`<ctxloom home>/projects/<id>/sessions`).
     fn records(&self, project_id: &str) -> Box<dyn SessionRecords>;
-
-    /// Take the lock of session `harp` in the project `project_id`
-    /// (`<ctxloom home>/projects/<id>/locks/<harp>.lock`, the platform's file lock,
-    /// at once or not at all), held for the hosted child's life, so its
-    /// session reads live and no sweep (a one-shot's launcher's included)
-    /// takes it for lost while its host holds it. Why not, when it cannot
-    /// be had (another holds it: the session runs elsewhere).
-    fn hold_session(&self, project_id: &str, harp: &str) -> Result<HeldLock, String>;
-
-    /// Make sure the lock file of session `harp` in `project_id` exists,
-    /// unheld (taken by none, truncated never, one a live owner holds left
-    /// held): for a run ended before anything ran, whose session no owner
-    /// ever gave a lock, so it reads ended and not unknown. Why not, when
-    /// it cannot be made.
-    fn leave_session_lock(&self, project_id: &str, harp: &str) -> Result<(), String>;
 }
 
 /// Where a hosted child works (owner s4-Q11): its agent's `workspace`, the

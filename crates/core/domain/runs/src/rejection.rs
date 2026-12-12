@@ -127,6 +127,8 @@ pub enum RunRejection {
     NoRun,
     /// An enqueue on a stream whose stop was requested before it.
     StoppedBeforeEnqueue,
+    /// An enqueue for an incarnation the session does not have open.
+    NotTheOpenIncarnation { incarnation: u32, open: u32 },
     /// A turn queued while one is in flight.
     TurnInFlight { turn: u64 },
     /// A command to a run that has ended (the end fence).
@@ -211,6 +213,7 @@ impl Diagnostic for RunRejection {
             RunRejection::AlreadyEnqueued => code!("already-enqueued"),
             RunRejection::NoRun => code!("no-run"),
             RunRejection::StoppedBeforeEnqueue => code!("stopped-before-enqueue"),
+            RunRejection::NotTheOpenIncarnation { .. } => code!("not-the-open-incarnation"),
             RunRejection::TurnInFlight { .. } => code!("turn-in-flight"),
             RunRejection::Ended => code!("ended"),
             RunRejection::NotItsStream => code!("not-its-stream"),
@@ -232,6 +235,10 @@ impl Diagnostic for RunRejection {
     fn args(&self) -> Vec<(&str, Arg)> {
         match self {
             RunRejection::TurnInFlight { turn } => vec![("turn", (*turn).into())],
+            RunRejection::NotTheOpenIncarnation { incarnation, open } => vec![
+                ("incarnation", (*incarnation).into()),
+                ("open", (*open).into()),
+            ],
             RunRejection::NoCredential { engine, variables }
             | RunRejection::FileOnlyCredential { engine, variables } => vec![
                 ("engine", engine.as_str().into()),
@@ -295,6 +302,10 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(RunRejection::AlreadyEnqueued),
         Box::new(RunRejection::NoRun),
         Box::new(RunRejection::StoppedBeforeEnqueue),
+        Box::new(RunRejection::NotTheOpenIncarnation {
+            incarnation: 1,
+            open: 2,
+        }),
         Box::new(RunRejection::TurnInFlight { turn: 1 }),
         Box::new(RunRejection::Ended),
         Box::new(RunRejection::NotItsStream),

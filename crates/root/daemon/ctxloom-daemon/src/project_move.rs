@@ -27,11 +27,11 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::board_liveness::RunRecord;
 use coded_diagnostic::{code, Arg, Diagnostic, Report};
 use engine_claude::Relocation;
 use file_system::{Fs, Kind, Perms};
 use os::Mode;
-use session_ports::{Liveness, LockState};
 
 /// The directory of a session that is its engine's config dir (the launch
 /// prepares it as `<session dir>/home`).
@@ -65,8 +65,11 @@ pub(crate) struct Moved {
 /// Why a project was not moved.
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) enum MoveError {
-    /// One of its sessions is live: moved at a later start.
+    /// taskloom's own lock on the project is held: moved at a later start.
     Live { project: String, lock: String },
+    /// One of its sessions has a run open (the run record says so): moved
+    /// at a later start.
+    Running { project: String, session: String },
     /// taskloom refused or failed the rename (its store open, an id taken).
     Rename { project: String, report: Report },
     /// A directory could not be read, made or renamed.
@@ -89,6 +92,7 @@ impl Diagnostic for MoveError {
     fn code(&self) -> &str {
         match self {
             MoveError::Live { .. } => code!("project-move-live"),
+            MoveError::Running { .. } => code!("project-move-running"),
             MoveError::Rename { .. } => code!("project-move-rename"),
             MoveError::Io { .. } => code!("project-move-io"),
             MoveError::Repair { .. } => code!("project-move-repair"),
@@ -105,6 +109,10 @@ impl Diagnostic for MoveError {
                     ("lock", lock.as_str().into()),
                 ]
             }
+            MoveError::Running { project, session } => vec![
+                ("project", project.as_str().into()),
+                ("session", session.as_str().into()),
+            ],
             MoveError::Rename { project, report } => vec![
                 ("project", project.as_str().into()),
                 ("cause", report.code().into()),
@@ -139,6 +147,8 @@ pub(crate) struct Mover {
     home: PathBuf,
     git: worktree_git::Git,
     registry: project_registry::ProjectRegistry<harp_names::HarpNames>,
+    /// Which sessions of a project have a run open, from the run record.
+    open: Arc<dyn RunRecord>,
 }
 
 impl Mover {
@@ -149,6 +159,7 @@ impl Mover {
         fs: Arc<dyn Fs>,
         home: &Path,
         env: Arc<process_env::EnvSnapshot>,
+        open: Arc<dyn RunRecord>,
     ) -> Result<Mover, MoveError> {
         #[cfg(any(test, feature = "test-support"))]
         if let Some(own) = env.home().map(|h| Path::new(h).join(".ctxloom")) {
@@ -171,6 +182,7 @@ impl Mover {
             fs,
             home: home.to_path_buf(),
             registry,
+            open,
         })
     }
 
@@ -189,7 +201,7 @@ impl Mover {
             });
         }
         let now = if self.is_dir(&from) { &from } else { &to };
-        self.refuse_if_live(uid, now)?;
+        self.refuse_if_running(project)?;
         if rename {
             self.rename(uid, harp, false)?;
         }
@@ -266,19 +278,14 @@ impl Mover {
             && !self.is_dir(&legacy)
     }
 
-    /// Refused while any lock under `entry`'s `locks` is held.
-    fn refuse_if_live(&self, project: &str, entry: &Path) -> Result<(), MoveError> {
-        let id = entry.file_name().map(|n| n.to_string_lossy().into_owned());
-        let mut locks =
-            liveness::LockFiles::new(Arc::clone(&self.fs), &self.home, id.unwrap_or_default());
-        for lock in self.names(&entry.join("locks"))? {
-            let Some(harp) = lock.strip_suffix(".lock") else {
-                continue;
-            };
-            if locks.lock_state(harp) == LockState::Held {
-                return Err(MoveError::Live {
-                    project: project.to_string(),
-                    lock: locks.path(harp).display().to_string(),
+    /// Refused while a session of `project` has a run open, under its id
+    /// or its harp (the board keys it by either until the move is recorded).
+    fn refuse_if_running(&self, project: &Split) -> Result<(), MoveError> {
+        for id in [project.uid.as_str(), project.harp.as_str()] {
+            if let Some(session) = self.open.open_runs(id).into_iter().next() {
+                return Err(MoveError::Running {
+                    project: project.uid.clone(),
+                    session,
                 });
             }
         }
@@ -450,6 +457,10 @@ pub(crate) fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(MoveError::Live {
             project: "high-tight-gulf".to_string(),
             lock: "/h/projects/high-tight-gulf/locks/s.lock".to_string(),
+        }),
+        Box::new(MoveError::Running {
+            project: "high-tight-gulf".to_string(),
+            session: "calm-otter".to_string(),
         }),
         Box::new(MoveError::Rename {
             project: "high-tight-gulf".to_string(),

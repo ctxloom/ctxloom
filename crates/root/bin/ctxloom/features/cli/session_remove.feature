@@ -86,16 +86,16 @@ Feature: session remove — the one destroyer, and a removed session is gone
       When I run "ctxloom session list --ended --all"
       Then the output does not contain "amber-swift-owl"
 
-  Rule: Only a session whose lock proves it ended is removed, unless --even-if-live
+  Rule: Only a session whose record proves it ended is removed, unless --even-if-live
 
-    The session lock only ever refuses. A free lock proves the owner dead; a
-    held lock, or no lock at all, refuses: "cannot determine" is never
-    permission. The refusal names the exact command that removes it
+    The run record only ever refuses. An end on record proves the owner dead;
+    an open run, or neither a run nor an end (a session started by hand through
+    hooks has no run), refuses: "cannot determine" is never permission. The refusal names the exact command that removes it
     deliberately, `--even-if-live`.
 
-    Scenario: A session the lock cannot prove finished is refused, and the escape is named
+    Scenario: A session the record cannot prove finished is refused, and the escape is named
       # new: the built refusal; `--even-if-live` is the one override (owner ruling 104).
-      Given a finished session "amber-swift-owl" with a transcript but no session lock
+      Given a session "amber-swift-owl" with no run and no end on record
       When I run "ctxloom session remove --session amber-swift-owl --yes --format text"
       Then the command exits with code 48
       And the output contains "cannot be proven dead"
@@ -105,14 +105,14 @@ Feature: session remove — the one destroyer, and a removed session is gone
 
     Scenario: --even-if-live removes it anyway
       # new: the override, applied.
-      Given a finished session "amber-swift-owl" with a transcript but no session lock
+      Given a session "amber-swift-owl" with no run and no end on record
       When I run "ctxloom session remove --session amber-swift-owl --yes --even-if-live"
       Then the command succeeds
       When I run "ctxloom session list --ended --all"
       Then the output does not contain "amber-swift-owl"
 
     Scenario: A session running again is refused
-      # new: the index says ended; the lock says running, and the lock wins.
+      # new: the index says ended; the run record says running, and the record wins.
       Given a session "amber-swift-owl" with a transcript that is running again
       When I run "ctxloom session remove --session amber-swift-owl --yes --format text"
       Then the command exits with code 48
@@ -175,7 +175,7 @@ Feature: session remove — the one destroyer, and a removed session is gone
 
     Scenario: --even-if-live warns the same before it destroys them
       # new: owner ruling 104: the override does not silence the warning.
-      Given a finished session "amber-quiet-heron" with a transcript but no session lock
+      Given a session "amber-quiet-heron" with no run and no end on record
       And session "amber-quiet-heron" holds a file "design-notes.md" a person wrote
       When I run "ctxloom session remove --session amber-quiet-heron --yes --even-if-live"
       Then the command succeeds

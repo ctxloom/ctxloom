@@ -124,6 +124,7 @@ impl Project {
                 face: None,
                 owner: None,
                 harp: String::new(),
+                open_incarnation: None,
             };
             let cover = Cover {
                 domain: RUN_DOMAIN.to_string(),
@@ -242,6 +243,7 @@ fn enqueue_run(id: u8, incarnation: u32) -> CommandBook {
         session_runtime: String::new(),
         owner: None,
         harp: String::new(),
+        open_incarnation: None,
     });
     CommandBook {
         cover: Some(Cover {

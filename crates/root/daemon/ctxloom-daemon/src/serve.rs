@@ -107,6 +107,15 @@ impl From<String> for Unserved {
 /// The instance lock, then the home config: one that does not read blocks
 /// the start, as the supervisor's own check does (owner, 2026-12-05). After
 /// the lock (a lost one still means "wait for the holder") and before
+/// The daemon's files, under `instance_lock`; under test-support the kernel's clock is moved on
+/// by what they hold in `test-clock-skew`.
+fn daemon_files(fs: &Arc<dyn Fs>, home: &Path, instance_lock: PathBuf) -> DaemonFiles {
+    let files = DaemonFiles::with_instance(Arc::clone(fs), home, instance_lock);
+    #[cfg(feature = "test-support")]
+    crate::core_link::skew_clock_by(&files);
+    files
+}
+
 /// anything is opened or advertised.
 fn admitted(fs: &Arc<dyn Fs>, files: &DaemonFiles, home: &Path) -> Result<Instance, Unserved> {
     let held = instance(files)?;
@@ -155,9 +164,7 @@ pub(crate) fn serve(
         env,
     } = place;
     let home = home.as_path();
-    let files = DaemonFiles::with_instance(Arc::clone(&fs), home, instance_lock);
-    #[cfg(feature = "test-support")]
-    crate::core_link::skew_clock_by(&files);
+    let files = daemon_files(&fs, home, instance_lock);
     let held = admitted(&fs, &files, home)?;
     let say: Say = Arc::new(Mutex::new(say));
     // Watched from its own thread from the start, so a start-up or a loop

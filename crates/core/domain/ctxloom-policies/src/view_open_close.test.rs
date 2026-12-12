@@ -142,6 +142,8 @@ impl World {
                     trees,
                     bundles: vec!["demo".to_string()],
                     files,
+                    agent: String::new(),
+                    profiles: Vec::new(),
                 },
             },
             &format!("loadout:r:{epoch}"),

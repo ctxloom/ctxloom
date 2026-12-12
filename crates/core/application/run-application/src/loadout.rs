@@ -2,7 +2,7 @@
 //! loadout, recorded on its session once it is planned, so a change to a
 //! bundle it names is told the session.
 
-use sessions::Loadout;
+use runs::Loadout;
 
 /// `names` each once, in the order first named.
 fn once(names: impl IntoIterator<Item = String>) -> Vec<String> {

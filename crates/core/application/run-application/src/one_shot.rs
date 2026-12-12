@@ -661,7 +661,7 @@ where
             Ok(harp) => harp,
             Err(error) => return Err(self.abandon(&enqueued.run, (error, notices)).await),
         };
-        // What its plan draws on, recorded on its session (step 10c U13).
+        // What its plan draws on, recorded on its run.
         if let Err(error) = self
             .record_loadout(&session, incarnation, &previewed.plan)
             .await
@@ -1436,27 +1436,23 @@ where
             .map_err(|failure| RunError::Session(CoreError::from_failure(failure)))
     }
 
-    /// The loadout of `plan` recorded as the incarnation `incarnation`'s of
-    /// the session `session` (step 10c U13; keyed by both, so it is
-    /// recorded once). The launcher acts only once it is recorded, so a
-    /// loadout that cannot be fails the launch.
+    /// The loadout of `plan` recorded on the run of the incarnation
+    /// `incarnation` of the session `session` (keyed by the run, the epoch
+    /// and the ids, so it is recorded once). The launcher acts only once it
+    /// is recorded, so a loadout that cannot be fails the launch. It names
+    /// the agent, profiles and bundles; the files it was assembled from are
+    /// the run's own re-recording to give.
     async fn record_loadout(
         &self,
         session: &str,
         incarnation: u32,
         plan: &library_application::DryRun,
     ) -> Result<(), RunError> {
-        let cover = session_cover(session)?;
         let agent = planned_agent(plan);
-        let fact = sessions::RecordLoadout {
-            loadout: crate::loadout_of_plan(&agent, &plan.profiles, &plan.fragments),
-            incarnation,
-            covered: Vec::new(),
-        };
-        let key = sessions::loadout_key(session, incarnation);
+        let loadout = crate::loadout_of_plan(&agent, &plan.profiles, &plan.fragments);
         self.core
             .edge()
-            .handle(sessions::fact_book(cover, &fact, &key))
+            .handle(runs::loadout_book(session, incarnation, 0, loadout))
             .await
             .map(|_| ())
             .map_err(|e| {

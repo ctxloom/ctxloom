@@ -141,6 +141,9 @@ pub struct Pending {
     runs: BTreeMap<Key, Stage>,
     /// A run stream's root to its key, for the events that do not name it.
     keys: BTreeMap<Vec<u8>, Key>,
+    /// The agent of a loadout a run recorded, by run root, until the
+    /// enqueue (or the loadout) that says whose it is has been met.
+    unplaced: BTreeMap<Vec<u8>, String>,
     /// The incarnations owed, by key, with the session stream that owes it.
     owed: BTreeMap<Key, Vec<u8>>,
     /// Each session's place, by its id text.
@@ -201,7 +204,24 @@ impl Pending {
         Ok(())
     }
 
+    /// The loadout the run `root` recorded, set on its session's place once
+    /// both it and the run's key are known.
+    fn place_loadout(&mut self, root: &[u8]) {
+        let Some((session, incarnation)) = self.keys.get(root).cloned() else {
+            return;
+        };
+        let Some(agent) = self.unplaced.remove(root) else {
+            return;
+        };
+        self.places
+            .entry(session)
+            .or_default()
+            .loadouts
+            .insert(incarnation, agent);
+    }
+
     fn forget_run(&mut self, root: &[u8]) {
+        self.unplaced.remove(root);
         if let Some(key) = self.keys.remove(root) {
             self.runs.remove(&key);
         }
@@ -221,6 +241,14 @@ impl Pending {
                         grant: enqueued.grant,
                     })),
                 );
+                self.place_loadout(root);
+            }
+            // The loadout the run records is the one its session launches
+            // with: placed once the enqueue says which session and
+            // incarnation the run is, whichever the model meets first.
+            RunEvent::LoadoutRecorded(recorded) => {
+                self.unplaced.insert(root.to_vec(), recorded.loadout.agent);
+                self.place_loadout(root);
             }
             RunEvent::RunnerStartedRecorded(_) => {
                 if let Some(key) = self.keys.get(root) {
@@ -254,13 +282,6 @@ impl Pending {
                 place.engine = minted.engine;
                 place.workspace = Some(minted.workspace);
                 place.minted = true;
-            }
-            SessionEvent::LoadoutRecorded(recorded) => {
-                self.places
-                    .entry(text_of(root))
-                    .or_default()
-                    .loadouts
-                    .insert(recorded.incarnation, recorded.loadout.agent);
             }
             SessionEvent::EngineSessionBound(bound) => {
                 self.places.entry(text_of(root)).or_default().native_id = bound.native_id;

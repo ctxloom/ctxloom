@@ -76,6 +76,8 @@ fn told(announced: &Announced, viewer: &Viewer) -> RecordContentChanged {
                 .iter()
                 .map(|loaded| file(&loaded.path, &loaded.content_id))
                 .collect(),
+            agent: String::new(),
+            profiles: Vec::new(),
         }),
     }
 }

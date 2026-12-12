@@ -82,6 +82,23 @@ SLICES.md by the planner child unrevised-baffling-savor (a5c48a2d9, ac2b43565). 
 | landing w5 (4c1a4bc90) | merged W3-1 wiring (0d78a1ac7), W6-1 child-mint (17a0adbff); fixed the run-feed literal conflict and a unix-only socket test (lint-os); gate running |
 | W6-1 policy-child-mint | DONE 17a0adbff: RecordChildAdmission on the child; claim then mint by policies; an internal child is minted in the admission fact's own decision (angzarr refuses a policy targeting its own trigger stream); MintChild is a quiet no-op without launch+admission. Hand-off for W6-5: register a ChildPlans/ChildOutputs impl |
 
+| W6-4b turn-end notice + closed_by | DONE 70c4d7c11: OwnerTurnNotice keyed notice:<child>:<run>:<turn>; the owner notice is skipped when closed_by == owner. GAP: production EnqueueRun callers pass owner None / harp empty, so no turn notice fires until the wire-in (W6-5 or a follow-up) fills EnqueueRequest from the session |
+| landing w6 (e73904f09) | + W6-4b; fixed W3-1 seam lints (temp dir, Fs::exists), serve::start too_many_lines, a duplicate literal; gate running |
+| W8c-1 project-k4 + removal + marker + remint | committed through 2c35aceb8; merging the straw-man tip |
+
+| W7 approvals on the run | DONE 88c9007f1 (W7-3 69409a63e): ask uid = <run uuid>:<request id>; the approvals aggregate and its expiry are deleted (name claims and option types stay); options builders in runs; approval_expiry registered in core_link as an alarm consumer (daemon arms alarms, 2026-11-16); AnswerRunAsk's network refusal is now the run gate's allowlist. Scenarios unconfirmed: left to the integrated gate |
+| landing w7 (660f23145) | + W7, hand_off too_many_lines fix. EXPECTED RED on daemon-application (94: W6-1's mint policy vs. the loop's imperative launch double-mint) until W6-5 lands |
+
+| W8c-1 project-k4 | DONE 8d66c4668: projects crate split (codes projects-*), root UUIDv5(projects/{harp}), committed .ctxloom/project, removal on the session aggregate (purge last and unrecorded; the tombstone records it), `ctxloom project remint`. Legacy markers still read via taskloom's registry |
+| W8a-3 library-announces | squishy-woozy-powwow |
+| W8a-2 loadout-by-content-id (Q1: on the run) | anemic-unmanned-caviar |
+| W9-1..4 titler/distill as runs (Q2 runner client writes; Q4 derived names) | unlucky-oblivious-atom |
+
+## Decisions waiting on the Captain (from tonight)
+1. **Sandbox can rewrite the project marker.** W8c-1 made `.ctxloom/project` an ordinary committed file, per K4. It used to be a read-only private-state mount in the container sandbox, so a sandboxed child can now rewrite it and change the project's identity. Recommendation: mount that one file read-only in the sandbox. It is a small change, and the marker should change only through `ctxloom project remint`.
+2. **"Behind purge" in the session domain.** Session removal's decide and fold in sessions are ungated. The generated command enum names `RemoveSession` regardless of features, so gating needs angzarr-build support. The destructive purge stays gated in sessions-application and daemon-api. Recommendation: accept for now, and ask angzarr for feature-gated commands in the generator.
+3. **Legacy project markers.** taskloom's ProjectRegistry still reads `.project-id` and `.ctxloom/project-id`. Dropping them needs a taskloom option.
+
 ## Log
 - /tmp outage resolved ~01:00: the backup was moved to ~/workspace/backups/taskloom-crossing-20261211-scratchpad-187cbbfa/ by uneatable-scrubbed-paver.
 - 2026-12-12 ~00:30: /tmp (tmpfs) ran out of inodes: 1M files in the taskloom store-crossing session's (obsessive-nervous-gatherer) scratchpad tl-backup. uneatable-scrubbed-paver is MOVING it (rsync --remove-source-files) to ~/workspace/backups/taskloom-crossing-20261211-scratchpad-187cbbfa/. Agents stalled until then.

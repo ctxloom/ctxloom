@@ -128,3 +128,4 @@ Straw man being built with the owner, 2026-12-11 (decisions so far):
 - **R-angzarr-bump: after the current wave lands** (S1–S5, S3, S22), as a slice of its own.
 - **R-polling-pass: queue it for the next free agent.** Replace polling waits in the gherkin suite with forced events, feature by feature, starting with cli::daemon and cli::run.
 - **R-lost-report: file it, plus a straw-man test.** Task thumping-carol covers the main-build defect. The acceptance scenario goes into the feed-only delivery slice.
+- **R-old-bytes: leave them** (Captain, 2026-12-12). After S4, older library events still hold file bytes, and secrets sealed to the daemon's key, on disk. The upcaster reads them as ids, and nothing reads the bytes. There is no purge and no compaction verb. Accepted cost: the store is larger than needed, and a stolen store together with the daemon's key would reveal old secret values.

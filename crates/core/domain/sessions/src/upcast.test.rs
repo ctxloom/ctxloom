@@ -290,6 +290,8 @@ fn current_versions_come_back_byte_identical() {
     let mut minted = any_of(&sessions_proto::v1::SessionMinted {
         harp: "s".to_string(),
         project_id: "p".to_string(),
+        project_dir: "/proj".to_string(),
+        output_dir: "/out".to_string(),
         engine: "claude".to_string(),
         origin: 2,
         started_at: Some(angzarr_embedded::Timestamp {
@@ -301,95 +303,9 @@ fn current_versions_come_back_byte_identical() {
         workspace: "worktree".to_string(),
         title: Some("a title".to_string()),
         runtime: "host".to_string(),
-        legacy_project_dir: String::new(),
-        legacy_output_dir: String::new(),
     });
     minted.value.extend_from_slice(&[0x78, 0x01]);
     assert_eq!(super::session_minted().recast(&minted).unwrap(), minted);
-}
-
-/// A mint recorded before locations were the runs' (it names the project directory and the
-/// outputs folder) is read with them as the session's legacy pair, which `last_location` falls
-/// back to while no run has recorded one; the event holds no path of its own.
-#[test]
-fn a_mint_recorded_with_paths_is_read_with_them_as_its_legacy_pair() {
-    let stored = Any {
-        type_url: <sessions_proto::v1::SessionMinted as prost::Name>::type_url(),
-        value: super::SessionMintedV0 {
-            harp: "s".to_string(),
-            project_id: "p".to_string(),
-            project_dir: "/work/proj".to_string(),
-            output_dir: "/home/Documents/ctxloom/proj/s".to_string(),
-            engine: "claude-code".to_string(),
-            origin: 1,
-            started_at: None,
-            depth: 0,
-            owner: None,
-            workspace: Some("none".to_string()),
-            title: None,
-            runtime: String::new(),
-        }
-        .encode_to_vec(),
-    };
-    let read = session_upcaster().upcast_event(&stored).unwrap();
-    let read = sessions_proto::v1::SessionMinted::decode(&read.value[..]).unwrap();
-    assert_eq!(read.legacy_project_dir, "/work/proj");
-    assert_eq!(read.legacy_output_dir, "/home/Documents/ctxloom/proj/s");
-    assert_eq!(read.harp, "s");
-    assert_eq!(read.engine, "claude-code");
-}
-
-/// Events and a snapshot that named a path the session no longer holds (a bind's transcript, an
-/// admission's directories) are still read: protobuf skips the fields reserved since, and what is
-/// left folds as it did.
-#[test]
-fn what_named_a_path_before_is_still_read() {
-    #[derive(Clone, PartialEq, prost::Message)]
-    struct BoundV0 {
-        #[prost(string, tag = "1")]
-        native_id: String,
-        #[prost(string, tag = "2")]
-        transcript_path: String,
-        #[prost(string, tag = "3")]
-        engine_version: String,
-    }
-    let bound = BoundV0 {
-        native_id: "n1".to_string(),
-        transcript_path: "/t/n1.jsonl".to_string(),
-        engine_version: "2.1".to_string(),
-    }
-    .encode_to_vec();
-    let read = sessions_proto::v1::EngineSessionBound::decode(&bound[..]).unwrap();
-    assert_eq!(
-        (read.native_id.as_str(), read.engine_version.as_str()),
-        ("n1", "2.1")
-    );
-    #[derive(Clone, PartialEq, prost::Message)]
-    struct AdmissionV0 {
-        #[prost(string, tag = "1")]
-        project_id: String,
-        #[prost(string, tag = "2")]
-        project_dir: String,
-        #[prost(string, tag = "3")]
-        output_dir: String,
-        #[prost(uint32, tag = "4")]
-        depth: u32,
-        #[prost(bool, tag = "5")]
-        internal: bool,
-    }
-    let admission = AdmissionV0 {
-        project_id: "p".to_string(),
-        project_dir: "/work".to_string(),
-        output_dir: "/out".to_string(),
-        depth: 2,
-        internal: true,
-    }
-    .encode_to_vec();
-    let read = sessions_proto::v1::ChildAdmissionRecorded::decode(&admission[..]).unwrap();
-    assert_eq!(
-        (read.project_id.as_str(), read.depth, read.internal),
-        ("p", 2, true)
-    );
 }
 
 /// A stamp-less payload of the typed shape keeps what it holds: read as version

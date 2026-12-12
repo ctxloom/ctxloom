@@ -160,10 +160,7 @@ message LaunchChild {
   // its readable outputs go (from its project's config, which a policy
   // cannot read).
   string harp = 17;
-  // Where its readable outputs go is no longer said: the run's enqueue
-  // resolves it (ruling D-locations, L2).
-  reserved 18;
-  reserved "output_dir";
+  string output_dir = 18;
 }
 
 // The launching client's program: file name and directory.
@@ -228,8 +225,7 @@ message AdmitInternalChild {
   string child_root = 3;
   // The child's derived name, under this session.
   string harp = 4;
-  reserved 5;
-  reserved "output_dir";
+  string output_dir = 5;
   optional ctxloom.type.v1.SessionRef requester = 6;
 }
 
@@ -264,8 +260,8 @@ message RecordChildAdmission {
   };
 
   string project_id = 1;
-  reserved 2, 3;
-  reserved "project_dir", "output_dir";
+  string project_dir = 2;
+  string output_dir = 3;
   // The owner's depth plus one.
   uint32 depth = 4;
   // An internal child takes no project-wide name claim.
@@ -600,8 +596,7 @@ message ChildAdmitted {
   // the owner (its own address), so a policy can claim the child's name,
   // mint it, and tell the owner when either fails.
   string harp = 4;
-  reserved 5;
-  reserved "output_dir";
+  string output_dir = 5;
   optional ctxloom.type.v1.SessionRef owner = 6;
   // An internal child (`AdmitInternalChild`): no project-wide name claim,
   // its mint follows at once.
@@ -612,8 +607,8 @@ message ChildAdmissionRecorded {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
 
   string project_id = 1;
-  reserved 2, 3;
-  reserved "project_dir", "output_dir";
+  string project_dir = 2;
+  string output_dir = 3;
   uint32 depth = 4;
   bool internal = 5;
 }

@@ -88,6 +88,7 @@ fn launch(child: &str, requester: Option<&str>) -> LaunchChild {
         runtime: "host".to_string(),
         workspace: "none".to_string(),
         harp: "brisk-wren".to_string(),
+        output_dir: "/out".to_string(),
     }
 }
 
@@ -739,6 +740,7 @@ fn a_launch_records_the_child_on_the_owner() {
             child_root: format!("/work/proj/wt-{CHILD}"),
             depth: 1,
             harp: "brisk-wren".to_string(),
+            output_dir: "/out".to_string(),
             owner: Some(at(ME)),
             internal: false,
         })]
@@ -1060,6 +1062,7 @@ fn admit_internal(child: &str, requester: Option<&str>) -> AdmitInternalChild {
         child_session: child.to_string(),
         child_root: "/work/proj".to_string(),
         harp: "titler-of-amber".to_string(),
+        output_dir: "/out".to_string(),
         requester: requester.map(at),
     }
 }
@@ -1091,6 +1094,8 @@ fn mint_child() -> MintChild {
 fn admission() -> RecordChildAdmission {
     RecordChildAdmission {
         project_id: "calm-otter".to_string(),
+        project_dir: "/work/proj".to_string(),
+        output_dir: "/out".to_string(),
         depth: 1,
         internal: false,
     }
@@ -1139,6 +1144,7 @@ fn an_admitted_child_carries_its_name_outputs_and_owner() {
         panic!("expected one admission, got {events:?}");
     };
     assert_eq!(admitted.harp, "brisk-wren");
+    assert_eq!(admitted.output_dir, "/out");
     assert_eq!(admitted.owner, Some(at(ME)));
     assert!(!admitted.internal);
 }
@@ -1158,7 +1164,7 @@ fn a_child_is_minted_from_its_own_recorded_launch() {
     assert_eq!(minted.engine, "claude-code");
     assert_eq!(minted.owner, Some(at(OWNER)));
     assert_eq!(minted.title.as_deref(), Some("port it"));
-    assert_eq!(minted.depth, 1);
+    assert_eq!((minted.depth, minted.output_dir.as_str()), (1, "/out"));
     assert_eq!((owed.incarnation, owed.reason.as_str()), (1, "first"));
 }
 
@@ -1278,7 +1284,7 @@ fn a_child_admission_is_recorded_once_on_the_childs_stream() {
     let [SessionEvent::ChildAdmissionRecorded(recorded)] = events.as_slice() else {
         panic!("expected one recorded admission, got {events:?}");
     };
-    assert_eq!(recorded.depth, 1);
+    assert_eq!((recorded.depth, recorded.output_dir.as_str()), (1, "/out"));
     assert_eq!(child.state().admission.as_ref(), Some(recorded));
     assert!(child.fact(admission(), "admission:child").is_empty());
 }

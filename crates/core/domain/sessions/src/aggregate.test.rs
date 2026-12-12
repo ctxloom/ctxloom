@@ -241,6 +241,8 @@ pub(crate) fn mint(harp: &str) -> MintSession {
     MintSession {
         harp: harp.to_string(),
         project_id: "calm-otter".to_string(),
+        project_dir: "/work/proj".to_string(),
+        output_dir: format!("/home/Documents/ctxloom/proj/{harp}"),
         engine: "claude-code".to_string(),
         origin: Origin::Session,
         started_at: None,
@@ -289,13 +291,10 @@ fn a_mint_records_the_session_at_the_sampled_instant() {
     let state = session.state();
     assert_eq!(state.harp, HARP);
     assert_eq!(state.project_id, "calm-otter");
+    assert_eq!(state.project_dir, "/work/proj");
     assert_eq!(
-        (
-            state.legacy_project_dir.as_str(),
-            state.legacy_output_dir.as_str()
-        ),
-        ("", ""),
-        "a session minted since holds no path"
+        state.output_dir,
+        "/home/Documents/ctxloom/proj/amber-swift-owl"
     );
     assert_eq!(state.engine, "claude-code");
     assert_eq!(state.origin, Some(Origin::Session));

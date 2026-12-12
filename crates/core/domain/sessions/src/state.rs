@@ -17,11 +17,8 @@ pub const NAMES_DOMAIN: &str = "session-names";
 pub struct SessionState {
     pub harp: String,
     pub project_id: String,
-    /// What a mint recorded before locations were the runs' (ruling
-    /// D-locations, L2): the project directory and outputs folder it named,
-    /// empty for a session minted since. The session holds no path of its own.
-    pub legacy_project_dir: String,
-    pub legacy_output_dir: String,
+    pub project_dir: String,
+    pub output_dir: String,
     pub engine: String,
     pub origin: Option<Origin>,
     pub native_id: String,
@@ -126,8 +123,8 @@ impl From<SessionState> for sessions_proto::v1::SessionState {
         sessions_proto::v1::SessionState {
             harp: value.harp,
             project_id: value.project_id,
-            legacy_project_dir: value.legacy_project_dir,
-            legacy_output_dir: value.legacy_output_dir,
+            project_dir: value.project_dir,
+            output_dir: value.output_dir,
             engine: value.engine,
             origin: value.origin.map_or(0, i32::from),
             native_id: value.native_id,
@@ -204,8 +201,8 @@ impl TryFrom<sessions_proto::v1::SessionState> for SessionState {
         Ok(SessionState {
             harp: value.harp,
             project_id: value.project_id,
-            legacy_project_dir: value.legacy_project_dir,
-            legacy_output_dir: value.legacy_output_dir,
+            project_dir: value.project_dir,
+            output_dir: value.output_dir,
             engine: value.engine,
             origin,
             native_id: value.native_id,

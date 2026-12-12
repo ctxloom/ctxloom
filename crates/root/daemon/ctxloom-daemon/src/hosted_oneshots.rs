@@ -99,20 +99,39 @@ pub(crate) struct HostedOneShots {
 /// that hold this, so a strong binding is a reference cycle that keeps every
 /// holder of the store alive past the daemon's exit, and its store unclosed.
 /// The launcher owns the write; once it is dropped nothing is bound.
-#[derive(Clone, Default)]
-pub(crate) struct HostedDistilling(
-    Arc<std::sync::OnceLock<std::sync::Weak<dyn daemon_application::Distilling>>>,
-);
+///
+/// What cannot be written is SAID in the daemon's log (`said`), never passed
+/// over: a distill's answer that is not written is a loss someone must see.
+#[derive(Clone)]
+pub(crate) struct HostedDistilling {
+    write: Arc<std::sync::OnceLock<std::sync::Weak<dyn daemon_application::Distilling>>>,
+    said: Said,
+}
+
+/// A line for the daemon's log.
+pub(crate) type Said = Arc<dyn Fn(&str) + Send + Sync>;
 
 impl HostedDistilling {
+    /// A slot with no write bound, whose lines go to `said`.
+    pub(crate) fn new(said: Said) -> HostedDistilling {
+        HostedDistilling {
+            write: Arc::default(),
+            said,
+        }
+    }
+
     /// Bind the write; a second binding changes nothing.
     pub(crate) fn set(&self, distilling: &Arc<dyn daemon_application::Distilling>) {
-        let _ = self.0.set(Arc::downgrade(distilling));
+        let _ = self.write.set(Arc::downgrade(distilling));
+    }
+
+    fn say(&self, line: &str) {
+        (self.said)(line);
     }
 
     /// The write, while its owner still holds it.
     fn bound(&self) -> Option<Arc<dyn daemon_application::Distilling>> {
-        self.0.get().and_then(std::sync::Weak::upgrade)
+        self.write.get().and_then(std::sync::Weak::upgrade)
     }
 }
 
@@ -391,22 +410,37 @@ async fn write_distillation(
     run: Option<String>,
     done: &Done<Answer>,
 ) {
-    let (Some(purpose), Some(write), Some(run), Ok(answer)) = (
-        request.distill.clone(),
-        distilling.bound(),
-        run,
-        &done.result,
-    ) else {
+    let Some(purpose) = request.distill.clone() else {
         return;
     };
-    let _ = write
-        .write(run_control::DistillDue {
-            run,
-            session: answer.session.clone(),
-            purpose,
-            answer: answer.answer.clone(),
-        })
-        .await;
+    let Some(run) = run else {
+        distilling.say("a distill run was not placed: its answer was not written");
+        return;
+    };
+    let answer = match &done.result {
+        Ok(answer) => answer,
+        Err(error) => {
+            distilling.say(&format!(
+                "distill run {run} ended without an answer ({error}): nothing was written"
+            ));
+            return;
+        }
+    };
+    let Some(write) = distilling.bound() else {
+        distilling.say(&format!(
+            "the distill write is not bound (the daemon is leaving): the answer of run {run} was not written"
+        ));
+        return;
+    };
+    let due = run_control::DistillDue {
+        run: run.clone(),
+        session: answer.session.clone(),
+        purpose,
+        answer: answer.answer.clone(),
+    };
+    if let Err(error) = write.write(due).await {
+        distilling.say(&format!("the distill write of run {run} failed: {error}"));
+    }
 }
 
 /// How a stop follower treats a failing read: SQLite's busy and locked errors

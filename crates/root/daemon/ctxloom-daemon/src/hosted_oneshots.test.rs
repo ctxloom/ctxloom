@@ -177,7 +177,7 @@ mod distilling {
 
     type Done<T> = run_control::Done<T, RunError>;
 
-    use super::super::{write_distillation, HostedDistilling};
+    use super::super::{write_distillation, HostedDistilling, Said};
 
     /// A write that keeps what it was asked.
     #[derive(Default)]
@@ -201,12 +201,26 @@ mod distilling {
         HostedDistilling,
         Arc<Kept>,
         Arc<dyn daemon_application::Distilling>,
+        Lines,
     ) {
         let kept = Arc::new(Kept::default());
-        let slot = HostedDistilling::default();
+        let (slot, lines) = unbound();
         let owner: Arc<dyn daemon_application::Distilling> = Arc::new(Binding(Arc::clone(&kept)));
         slot.set(&owner);
-        (slot, kept, owner)
+        (slot, kept, owner, lines)
+    }
+
+    /// What the daemon's log was told.
+    type Lines = Arc<Mutex<Vec<String>>>;
+
+    /// A slot with no write bound, and the lines it says.
+    fn unbound() -> (HostedDistilling, Lines) {
+        let lines = Lines::default();
+        let said: Said = {
+            let lines = Arc::clone(&lines);
+            Arc::new(move |line: &str| lines.lock().unwrap().push(line.to_string()))
+        };
+        (HostedDistilling::new(said), lines)
     }
 
     fn asked(distill: bool) -> OneShot {
@@ -235,7 +249,7 @@ mod distilling {
     /// its session, its purpose and its answer.
     #[tokio::test]
     async fn a_distill_runs_answer_is_written_as_the_run_it_was() {
-        let (slot, kept, _owner) = bound();
+        let (slot, kept, _owner, lines) = bound();
         write_distillation(
             &slot,
             &asked(true),
@@ -253,12 +267,20 @@ mod distilling {
         assert_eq!(due.purpose.reference, "demo#fragments/x");
     }
 
-    /// A run that is no distill's, one placed as no run, and one that ended with no answer write
-    /// nothing.
+    /// A run that is no distill's writes nothing and says nothing: it was no distill's to write.
     #[tokio::test]
-    async fn a_run_that_is_no_distill_or_has_no_answer_writes_nothing() {
-        let (slot, kept, _owner) = bound();
+    async fn a_run_that_is_no_distill_writes_nothing_and_says_nothing() {
+        let (slot, kept, _owner, lines) = bound();
         write_distillation(&slot, &asked(false), Some("r".to_string()), &answered("A")).await;
+        assert!(kept.0.lock().unwrap().is_empty());
+        assert!(lines.lock().unwrap().is_empty());
+    }
+
+    /// A distill run placed as no run, and one that ended with no answer, write nothing and SAY
+    /// so: the answer they were to write is not lost in silence.
+    #[tokio::test]
+    async fn a_distill_that_was_not_placed_or_has_no_answer_says_it_wrote_nothing() {
+        let (slot, kept, _owner, lines) = bound();
         write_distillation(&slot, &asked(true), None, &answered("A")).await;
         let failed = Done {
             result: Err(RunError::NotStarted {
@@ -268,6 +290,11 @@ mod distilling {
         };
         write_distillation(&slot, &asked(true), Some("r".to_string()), &failed).await;
         assert!(kept.0.lock().unwrap().is_empty());
+        let lines = lines.lock().unwrap();
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert!(lines[0].contains("not placed"), "{}", lines[0]);
+        assert!(lines[1].contains("without an answer"), "{}", lines[1]);
+        assert!(lines[1].contains('r'), "it names the run: {}", lines[1]);
     }
 
     /// The slot holds the write weakly: once its owner is gone nothing is bound, so the write the
@@ -275,16 +302,39 @@ mod distilling {
     /// store held at the daemon's exit).
     #[tokio::test]
     async fn a_write_whose_owner_is_gone_writes_nothing() {
-        let (slot, kept, owner) = bound();
+        let (slot, kept, owner, _lines) = bound();
         drop(owner);
         write_distillation(&slot, &asked(true), Some("r".to_string()), &answered("A")).await;
         assert!(kept.0.lock().unwrap().is_empty());
     }
 
-    /// A daemon that bound no write writes nothing, and says nothing of it.
+    /// A daemon that bound no write (or whose write's owner is gone) writes nothing and says so,
+    /// naming the run whose answer was not written.
     #[tokio::test]
-    async fn a_daemon_with_no_write_bound_writes_nothing() {
-        let slot = HostedDistilling::default();
-        write_distillation(&slot, &asked(true), Some("r".to_string()), &answered("A")).await;
+    async fn a_daemon_with_no_write_bound_says_the_answer_was_not_written() {
+        let (slot, lines) = unbound();
+        write_distillation(&slot, &asked(true), Some("r-9".to_string()), &answered("A")).await;
+        let lines = lines.lock().unwrap();
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(lines[0].contains("r-9"), "{}", lines[0]);
+        assert!(lines[0].contains("not bound"), "{}", lines[0]);
+    }
+
+    /// A write that fails is said, not dropped.
+    #[tokio::test]
+    async fn a_write_that_fails_is_said() {
+        struct Failing;
+        impl daemon_application::Distilling for Failing {
+            fn write(&self, _: DistillDue) -> run_ports::BoxFuture<'_, Result<(), String>> {
+                Box::pin(async { Err("the library refused".to_string()) })
+            }
+        }
+        let (slot, lines) = unbound();
+        let owner: Arc<dyn daemon_application::Distilling> = Arc::new(Failing);
+        slot.set(&owner);
+        write_distillation(&slot, &asked(true), Some("r-9".to_string()), &answered("A")).await;
+        let lines = lines.lock().unwrap();
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(lines[0].contains("the library refused"), "{}", lines[0]);
     }
 }

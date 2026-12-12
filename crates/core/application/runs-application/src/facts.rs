@@ -156,10 +156,14 @@ pub fn credential_book(run: &Uuid, kind: runs::CredentialKind, digest: &[u8]) ->
 
 /// The lapse of `holder`'s lease on `run`, which the daemon's liveness watch
 /// found silent (`lease:<run>:<holder>:lapsed`).
-pub fn lease_lapsed_book(run: &Uuid, holder: &str) -> CommandBook {
+pub fn lease_lapsed_book(
+    run: &Uuid,
+    holder: &str,
+    daemon_started: Option<angzarr_embedded::Timestamp>,
+) -> CommandBook {
     let fact = runs::RecordLeaseLapsed {
         holder: holder.to_string(),
-        daemon_started: None,
+        daemon_started,
     };
     lease_book(run, &fact, &format!("{holder}:lapsed"))
 }

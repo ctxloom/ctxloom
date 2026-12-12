@@ -799,10 +799,10 @@ impl<E: Edge + 'static> Daemon<E> {
 
     /// The daemon, ending the run of each frontend `liveness` has not heard
     /// from within its lease's time, and recording the lapse of each station
-    /// attachment it has not heard from within its time (the holders are
-    /// keyed apart, so one liveness serves both).
+    /// attachment it has not heard from within its time (by a liveness of
+    /// its own on the same clock: each forgets what it is not handed).
     pub fn keeping_liveness(mut self, liveness: Arc<crate::Liveness>) -> Daemon<E> {
-        self.station_liveness = Some(Arc::clone(&liveness));
+        self.station_liveness = Some(Arc::new(liveness.sibling()));
         self.liveness = Some(liveness);
         self
     }

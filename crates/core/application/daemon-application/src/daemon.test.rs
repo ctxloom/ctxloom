@@ -1945,3 +1945,48 @@ async fn a_daemon_with_no_station_liveness_lapses_nothing() {
     daemon.tick(&edge.store, edge.catalog(), false).await;
     assert_eq!(station_lapses(&edge).await, 0);
 }
+
+/// A frontend's lease and a station's attachment are judged apart by the one `keeping_liveness`:
+/// the frontend that renews keeps its run while the silent station lapses, and the lapse of one
+/// kind forgets nothing of the other.
+#[tokio::test]
+async fn a_station_and_a_frontend_are_judged_apart() {
+    {
+        let edge = Arc::new(TestEdge::new());
+        a_run(&edge, true).await;
+        a_station_attached(&edge).await;
+        let folds = Folds {
+            stations: edge.stations(),
+            ..Folds::default()
+        };
+        let clock = Passing::default();
+        let liveness = Arc::new(crate::Liveness::new(Arc::new(clock.clone())));
+        let mut daemon = Daemon::new(Ports {
+            folds: folds.clone(),
+            ..ports(&edge, Vec::new(), Plans::default(), Box::new(|_| {}))
+        })
+        .clocked(Arc::new(clock.clone()))
+        .dated(Arc::new(StoreClock(Arc::clone(&edge))))
+        .keeping_liveness(Arc::clone(&liveness));
+        folded_by_the_kernel(&folds.launches, &edge, session_cover(CHILD)).await;
+        folded_by_the_kernel(&folds.launches, &edge, run_cover()).await;
+        daemon.tick(&edge.store, edge.catalog(), false).await;
+        // The station's renewals reach the station liveness, which the daemon keeps beside the
+        // frontends': renew the frontend alone, as the API's `RenewLease` does.
+        for _ in 0..3 {
+            *clock.0.lock().unwrap() += std::time::Duration::from_secs(20);
+            edge.advance(20);
+            liveness.renewed(&run_text(), FRONTEND);
+            daemon.tick(&edge.store, edge.catalog(), false).await;
+        }
+        assert!(
+            run_ends(&edge).await.is_empty(),
+            "the renewing frontend's run stands"
+        );
+        assert_eq!(
+            station_lapses(&edge).await,
+            1,
+            "the station nobody renewed lapsed"
+        );
+    }
+}

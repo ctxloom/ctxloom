@@ -39,6 +39,13 @@ impl Liveness {
         }
     }
 
+    /// A liveness that knows no lease, on this one's clock: the stations'
+    /// beside the frontends'. Each `lapsed` forgets every lease it was not
+    /// handed, so the two kinds are kept apart.
+    pub fn sibling(&self) -> Liveness {
+        Liveness::new(Arc::clone(&self.clock))
+    }
+
     /// `holder` of the lease on `run` (its root as text) renewed it now. A
     /// renewal by one that does not hold the lease keeps nothing alive.
     pub fn renewed(&self, run: &str, holder: &str) {

@@ -78,6 +78,18 @@ fn a_registrations_refusals_are_the_projects_domains() {
     assert_eq!(code_of(&changed), "projects-identity-changed");
     let mismatch = Any::from_msg(&projects_proto::v1::ProjectHarpMismatch::default()).unwrap();
     assert_eq!(code_of(&mismatch), "projects-harp-mismatch");
+    assert_eq!(
+        rejection_of(&changed),
+        Some(Rejection::Projects(
+            crate::ProjectRefusal::IdentityChanged {
+                project: "projects/calm-quiet-heron".to_string(),
+                root: "/work/calm".to_string(),
+                registered_commit: "a".to_string(),
+                found_commit: "b".to_string(),
+            }
+        )),
+        "typed, with the fields the catalog's words use"
+    );
 }
 
 /// A refusal of a type no crate here knows is none of these.
@@ -178,10 +190,9 @@ fn an_unnamed_project_is_the_projects_domains() {
     .unwrap();
     assert_eq!(
         rejection_of(&unnamed),
-        Some(Rejection::Projects(daemon_ports::report_of_pairs(
-            "projects-not-named",
-            &[("project_id", "p-1")]
-        )))
+        Some(Rejection::Projects(crate::ProjectRefusal::NotNamed {
+            project_id: "p-1".to_string(),
+        }))
     );
 }
 

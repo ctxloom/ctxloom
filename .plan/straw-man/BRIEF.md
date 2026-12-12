@@ -54,3 +54,7 @@ Where only part is blocked, finish the rest.
 
 ## Gate timing (measured)
 A first `just test-pkg` in a fresh worktree took 448 s, nearly all of it compiling, because other builds share the machine. If one times out at 600 s, run the SAME command again in the foreground: compiled artifacts persist, so the rerun is faster. Never background it.
+
+## Before you report (added 2026-12-12 overnight)
+- Run `just lint` once, in the foreground, before your final report (5–8 min). The landing gate's clippy denies `too_many_lines` (100) and the disallowed-methods seams (`std::env::temp_dir`, `Path::exists`, …); four landings tonight went red on exactly these in slices whose narrow lints were green.
+- Never wait on a backgrounded command: its completion notification does not reach you. Run in the foreground with a narrower filter instead.

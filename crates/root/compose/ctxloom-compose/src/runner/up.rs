@@ -6,7 +6,10 @@
 
 use angzarr_embedded::v1::{command_page, CommandBook};
 use daemon_proto::google::protobuf::Any;
-use daemon_proto::runner::{OwnStream, RecordRequest};
+use daemon_proto::runner::{
+    self as v1, turn_request, Hello, OwnStream, RecordRequest, TurnRequest,
+};
+use run_control::frontend::{Fed, Taken};
 use runner_core::Written;
 use runs_application::Identity;
 
@@ -44,6 +47,47 @@ fn request_of(book: &CommandBook) -> RecordRequest {
                 value: payload.value.clone(),
             }),
     }
+}
+
+/// A feed down a Turn stream as the run client reads it.
+pub(crate) fn fed_of(feed: &v1::Feed) -> Fed {
+    Fed {
+        sequence: feed.sequence,
+        message_id: feed.message_id.clone(),
+        text: feed.text.clone(),
+    }
+}
+
+/// The run client's first message up: its session, and the last sequence it
+/// handled, so the daemon feeds only what came after.
+pub(crate) fn hello_of(session: &str, resume_after: u64) -> Hello {
+    Hello {
+        session: session.to_string(),
+        pid: std::process::id(),
+        resume_after,
+        ..Hello::default()
+    }
+}
+
+/// How the client answers message `id` up the Turn stream. An already
+/// handled feed is answered `Already`, so the daemon's keyed record of it is
+/// a duplicate and nothing is posted twice.
+pub(crate) fn took_of(id: &str, taken: &Taken) -> TurnRequest {
+    let kind = match taken {
+        Taken::Posted | Taken::Already => turn_request::Kind::Took(v1::Took {
+            message_id: id.to_string(),
+            queued: match taken {
+                Taken::Already => v1::Queued::Already,
+                _ => v1::Queued::Written,
+            }
+            .into(),
+        }),
+        Taken::Refused { why } => turn_request::Kind::Refused(v1::Refused {
+            message_id: id.to_string(),
+            why: why.clone(),
+        }),
+    };
+    TurnRequest { kind: Some(kind) }
 }
 
 #[cfg(test)]

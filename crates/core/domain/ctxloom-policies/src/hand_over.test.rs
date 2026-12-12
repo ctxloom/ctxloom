@@ -138,6 +138,7 @@ fn test_a_run_enqueued_tells_the_session_to_hand_over() {
             harp: String::new(),
             owner: None,
             engine: engine.to_string(),
+            location: None,
         })
     };
     assert!(super::told(&enqueued("claude-code")).is_some());

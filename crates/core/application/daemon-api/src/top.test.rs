@@ -1201,13 +1201,7 @@ fn woken(stream: &mut crate::TopStream) -> bool {
 /// any row shows.
 async fn prompt_again(f: &Fixture, harp: &str) {
     use run_ports::Edge as _;
-    let name = session_name(harp);
-    let root = sessions::SessionName::parse(&name).unwrap().root();
-    let cover = angzarr_embedded::v1::Cover {
-        domain: sessions::SESSION_DOMAIN.to_string(),
-        root: Some(root),
-        edition: None,
-    };
+    let cover = f.first_run(harp).await;
     let prompt = runs::RecordPromptSubmitted {
         prompt_id: "p2".to_string(),
         prompt: "and the tests".to_string(),

@@ -529,15 +529,55 @@ impl Fixture {
         .reading(libraries)
     }
 
-    /// The session `harp` is told its first prompt, as its hooks tell it.
-    pub(crate) async fn prompt(&self, harp: &str) {
-        let name = format!("projects/calm-quiet-heron/sessions/{harp}");
-        let root = sessions::SessionName::parse(&name).unwrap().root();
+    /// The run stream of the session `harp`'s first run, which is enqueued
+    /// here when it is not yet: what its hooks observe is the run's.
+    pub(crate) async fn first_run(&self, harp: &str) -> Cover {
+        let name =
+            sessions::SessionName::parse(&format!("projects/calm-quiet-heron/sessions/{harp}"))
+                .unwrap();
         let cover = Cover {
-            domain: sessions::SESSION_DOMAIN.to_string(),
-            root: Some(root),
+            domain: runs::RUN_DOMAIN.to_string(),
+            root: Some(runs::run_root(&name.uid(), 1)),
             edition: None,
         };
+        let enqueue = runs::EnqueueRun {
+            face: None,
+            session: name.uid(),
+            incarnation: 1,
+            mode: runs::RunMode::Interactive,
+            prompt_given: true,
+            engine: "claude-code".to_string(),
+            drivable_engines: vec!["claude-code".to_string()],
+            credential: runs::CredentialEvidence {
+                file_only: false,
+                builtin_variables: Vec::new(),
+                accepted_variables: Vec::new(),
+                accepted_set: false,
+            },
+            fatal_findings: 0,
+            fatal: Vec::new(),
+            grant: None,
+            untrusted_settings: Vec::new(),
+            spec: None,
+            session_runtime: String::new(),
+            owner: None,
+            harp: String::new(),
+        };
+        // A second call finds it enqueued, and refused: no matter.
+        use angzarr_embedded::CommandBookExt as _;
+        let _ = self
+            .world
+            .handle(angzarr_embedded::v1::CommandBook::command_of(
+                cover.clone(),
+                &runs::RunCommand::from(enqueue),
+            ))
+            .await;
+        cover
+    }
+
+    /// The session `harp` is told its first prompt, as its hooks tell it.
+    pub(crate) async fn prompt(&self, harp: &str) {
+        let cover = self.first_run(harp).await;
         let prompt = runs::RecordPromptSubmitted {
             prompt_id: "p1".to_string(),
             prompt: "fix the build".to_string(),
@@ -2036,13 +2076,7 @@ async fn get_transcript_refuses_what_has_no_lines() {
 async fn prompted(f: &Fixture, harp: &str, prompt_id: &str, prompt: &str) {
     use angzarr_embedded::markup::DomainMessage;
     use angzarr_embedded::v1::{command_page, CommandPage, Fact, FactOrigin};
-    let name = format!("projects/calm-quiet-heron/sessions/{harp}");
-    let root = sessions::SessionName::parse(&name).unwrap().root();
-    let cover = Cover {
-        domain: sessions::SESSION_DOMAIN.to_string(),
-        root: Some(root),
-        edition: None,
-    };
+    let cover = f.first_run(harp).await;
     let fact = runs::RecordPromptSubmitted {
         prompt_id: prompt_id.to_string(),
         prompt: prompt.to_string(),

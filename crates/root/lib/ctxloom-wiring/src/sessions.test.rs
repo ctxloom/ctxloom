@@ -319,6 +319,10 @@ fn test_the_hud_hook_says_nothing_of_an_outbox_that_holds_nothing() {
 fn test_a_hook_that_cannot_record_still_answers_and_says_so_on_stderr() {
     let mut world = World::new("hook-not-recorded");
     world.set("CTXLOOM_SESSION", NAMED);
+    // The run its observations are told on, as the engine's environment names it.
+    let uid = sessions::SessionName::parse(NAMED).unwrap().uid();
+    let run = uuid::Uuid::from_slice(&runs::run_root(&uid, 1).value).unwrap();
+    world.set("CTXLOOM_RUN", run.to_string());
     let payload = r#"{"session_id":"s1","prompt_id":"p1","prompt":"echo hi"}"#;
     let (code, out, err) = run_with(
         &mut world.commands(),

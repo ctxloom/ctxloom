@@ -998,10 +998,6 @@ impl<E: Edge + 'static> Daemon<E> {
             .await
             .map_err(|e| format!("the pending launches' catch-up: {e:?}"))?;
         lap.said(&mut self.say, "the pending launches' catch-up");
-        self.migrate_feed_buffer().await?;
-        lap.said(&mut self.say, "the feed buffer's migration");
-        self.migrate_agent_launches().await?;
-        lap.said(&mut self.say, "the agent launches' migration");
         self.close_stale_watches().await;
         let swept = self.sweep().await?;
         lap.said(&mut self.say, "the sweep");

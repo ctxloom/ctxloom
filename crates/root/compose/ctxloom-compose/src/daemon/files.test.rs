@@ -348,6 +348,16 @@ fn the_switch_files_say_what_they_hold_and_nothing_when_absent() {
     put("test-hold-alarms", "soon");
     assert_eq!(files.alarms_held_at(), None, "no number holds nothing");
 
+    assert_eq!(files.clock_skew(), Duration::ZERO);
+    put("test-clock-skew", "3600\n");
+    assert_eq!(files.clock_skew(), Duration::from_secs(3600));
+    put("test-clock-skew", "later");
+    assert_eq!(
+        files.clock_skew(),
+        Duration::ZERO,
+        "no number skews nothing"
+    );
+
     put("test-idle-seconds", "0");
     assert_eq!(files.idle_override(), Some(Duration::ZERO));
     put("test-idle-seconds", "42");

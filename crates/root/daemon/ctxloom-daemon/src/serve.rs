@@ -156,6 +156,8 @@ pub(crate) fn serve(
     } = place;
     let home = home.as_path();
     let files = DaemonFiles::with_instance(Arc::clone(&fs), home, instance_lock);
+    #[cfg(feature = "test-support")]
+    crate::core_link::skew_clock_by(&files);
     let held = admitted(&fs, &files, home)?;
     let say: Say = Arc::new(Mutex::new(say));
     // Watched from its own thread from the start, so a start-up or a loop
@@ -641,12 +643,34 @@ fn shared_over(kept: &Projectors, (fs, home): (&Arc<dyn Fs>, &Path), pace: Pace)
     )
 }
 
-/// The daemon's monotonic clock (OD-54): the time since its process made it.
-struct ProcessClock(Instant);
+/// The daemon's monotonic clock (OD-54): the time since its process made it;
+/// under test-support, ahead by what the `test-clock-skew` file holds
+/// ([`DaemonFiles::clock_skew`]), so a test makes a lease's time pass without
+/// waiting. The shipped build reads no such file.
+struct ProcessClock {
+    began: Instant,
+    #[cfg(feature = "test-support")]
+    files: DaemonFiles,
+}
+
+impl ProcessClock {
+    fn new(files: &DaemonFiles) -> ProcessClock {
+        #[cfg(not(feature = "test-support"))]
+        let _ = files;
+        ProcessClock {
+            began: Instant::now(),
+            #[cfg(feature = "test-support")]
+            files: files.clone(),
+        }
+    }
+}
 
 impl daemon_application::Monotonic for ProcessClock {
     fn now(&self) -> Duration {
-        self.0.elapsed()
+        let elapsed = self.began.elapsed();
+        #[cfg(feature = "test-support")]
+        let elapsed = elapsed + self.files.clock_skew();
+        elapsed
     }
 }
 
@@ -871,9 +895,12 @@ fn about(stamp: &str, started_at: i64, pace: Pace) -> daemon_api::About {
 
 /// The launcher, its drain's period `pace.hand_over` timed by this process's
 /// clock (OD-54).
-fn timed<E: run_ports::Edge + 'static>(launcher: Daemon<E>, pace: Pace) -> Daemon<E> {
+fn timed<E: run_ports::Edge + 'static>(
+    launcher: Daemon<E>,
+    (pace, files): (Pace, &DaemonFiles),
+) -> Daemon<E> {
     launcher
-        .clocked(Arc::new(ProcessClock(Instant::now())))
+        .clocked(Arc::new(ProcessClock::new(files)))
         .handing_over_within(pace.hand_over)
 }
 
@@ -1043,9 +1070,9 @@ async fn start(
     // Which frontends are alive: their renewals reach it over the API and
     // the loop ends the run of one that went silent. It is the loop's own
     // state, kept in memory and never recorded.
-    let liveness = Arc::new(daemon_application::Liveness::new(Arc::new(ProcessClock(
-        Instant::now(),
-    ))));
+    let liveness = Arc::new(daemon_application::Liveness::new(Arc::new(
+        ProcessClock::new(files),
+    )));
     let api = daemon_api::Api::new(daemon_api::Parts {
         edge: Arc::clone(&edge),
         index: kept.index.clone().unwrap_or_default(),
@@ -1131,7 +1158,7 @@ async fn start(
         (fs, files, env),
         (&*endpoint, &identity),
     );
-    let launcher = timed(launcher, pace)
+    let launcher = timed(launcher, (pace, files))
         // OD-59 (2), the ONE named exception to "the daemon never reads a
         // hold": its start delivers a judged run's session's hold first.
         .flushing_at_start(start_flush(fs, home, &edge, &stamp));

@@ -133,6 +133,10 @@ pub struct Owed {
     /// The session's owner and its own name, as its fold holds them.
     pub owner: Option<runs::Requester>,
     pub harp: String,
+    /// The incarnation the session has open, as the same fold holds it (0:
+    /// none), stated on the enqueue so a run is never enqueued for an
+    /// incarnation that ended since it was owed.
+    pub open_incarnation: u32,
 }
 
 /// What the environment says an owed run is judged and started on. `handoff`
@@ -179,7 +183,8 @@ pub trait RecordRefusal: Send + Sync {
 pub enum Launched {
     /// Enqueued, and its runner spawned.
     Spawned { run: String, pid: u32 },
-    /// Its run was enqueued already (a redelivery, a restart): nothing done.
+    /// Its run was enqueued already (a redelivery, a restart), or its
+    /// incarnation is no longer the open one: nothing done.
     Duplicate,
     /// An engine the daemon loop hosts: nothing done.
     Left,
@@ -255,14 +260,16 @@ where
                 spec: Some(gathered.spec),
                 owner: owed.owner.clone(),
                 harp: owed.harp.clone(),
-                open_incarnation: None,
+                open_incarnation: Some(owed.open_incarnation),
             })
             .await;
         let run = match enqueued {
             Ok(enqueued) => run_text(&enqueued.run),
-            Err(EnqueueError::Refused(RunRejection::AlreadyEnqueued)) => {
-                return Launched::Duplicate
-            }
+            // Opened by another already, or no longer the incarnation the session
+            // has open: not this launch's to make, and no failed launch.
+            Err(EnqueueError::Refused(
+                RunRejection::AlreadyEnqueued | RunRejection::NotTheOpenIncarnation { .. },
+            )) => return Launched::Duplicate,
             Err(EnqueueError::Refused(rejection)) => {
                 let code = coded_diagnostic::Diagnostic::code(&rejection).to_string();
                 return self.refused(owed, code).await;

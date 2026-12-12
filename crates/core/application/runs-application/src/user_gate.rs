@@ -122,11 +122,39 @@ impl UserGate {
 /// `RecordTreeObserved`, `RecordStepDone`, `RecordStepFailed`; the daemon
 /// records them in process, and the coordinator's admission lists every
 /// message the user may send).
+///
+/// A removal intent is the destroy build's alone (R-purge-plain): its
+/// `RemoveSession` command and `RecordRemovalStepDone` fact are on the list
+/// only under the `purge` feature, so a default-build client cannot record a
+/// removal whose `PurgeStreams` step no default-build code would ever resume.
+/// Generated commands are not feature-gated (angzarr's generator names them
+/// whatever the features), so this is where the default build leaves them out.
 pub fn user_allowlist() -> Allowlist {
+    allowlist_for(DESTRUCTIVE)
+}
+
+/// Whether this build is the destroy build.
+#[cfg(feature = "purge")]
+pub(crate) const DESTRUCTIVE: bool = true;
+/// Whether this build is the destroy build.
+#[cfg(not(feature = "purge"))]
+pub(crate) const DESTRUCTIVE: bool = false;
+
+/// [`user_allowlist`] for the destroy build (`destructive`) or the default
+/// one, whatever this crate was built with: what the tests of both read.
+pub(crate) fn allowlist_for(destructive: bool) -> Allowlist {
+    let removal_command = url::<sessions::RemoveSession>();
+    let removal_fact = url::<sessions::RecordRemovalStepDone>();
     let commands = <sessions::SessionAggregate as Domain>::Command::type_urls();
     let facts = <sessions::SessionAggregate as Domain>::Fact::type_urls();
-    let commands = commands.into_iter().map(|url| (BodyKind::Command, url));
-    let facts = facts.into_iter().map(|url| (BodyKind::Fact, url));
+    let commands = commands
+        .into_iter()
+        .filter(|url| destructive || *url != removal_command)
+        .map(|url| (BodyKind::Command, url));
+    let facts = facts
+        .into_iter()
+        .filter(|url| destructive || *url != removal_fact)
+        .map(|url| (BodyKind::Fact, url));
     let stop = (BodyKind::Command, url::<runs::RequestStop>());
     // U5: a frontend's reports of the terminal session it started, keyed
     // by their run (a stray one is a DUPLICATE, or names no run).

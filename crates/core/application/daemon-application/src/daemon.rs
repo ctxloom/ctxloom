@@ -159,7 +159,7 @@ struct Planned {
     agent: String,
     /// What its plan draws on (step 10c U13): recorded on its session once
     /// its run is enqueued.
-    loadout: sessions::SessionLoadout,
+    loadout: sessions::Loadout,
 }
 
 impl std::ops::Deref for Planned {
@@ -2183,7 +2183,7 @@ impl<E: Edge + 'static> Daemon<E> {
     async fn record_loadout(
         &mut self,
         at: &RunAt,
-        loadout: &sessions::SessionLoadout,
+        loadout: &sessions::Loadout,
         covered: Vec<sessions::TreePosition>,
     ) {
         let Ok(root) = uuid::Uuid::parse_str(&at.session) else {

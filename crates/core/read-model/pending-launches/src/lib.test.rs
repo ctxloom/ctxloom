@@ -504,7 +504,7 @@ mod bus;
 fn loadout(n: u8, incarnation: u32, sequence: u64) -> EventBook {
     let (root, _) = session_root(n);
     let event = SessionEvent::LoadoutRecorded(sessions::LoadoutRecorded {
-        loadout: sessions::SessionLoadout {
+        loadout: sessions::Loadout {
             agent: "reviewer".to_string(),
             ..Default::default()
         },

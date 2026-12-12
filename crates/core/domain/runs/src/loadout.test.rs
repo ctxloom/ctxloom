@@ -17,6 +17,8 @@ fn loadout(files: Vec<LoadedFile>) -> Loadout {
         trees: vec!["projects/p/checkouts/c/library".to_string()],
         bundles: vec!["alpha".to_string()],
         files,
+        agent: String::new(),
+        profiles: Vec::new(),
     }
 }
 
@@ -125,6 +127,8 @@ fn test_run_end_names_every_tree_a_recorded_loadout_drew_on() {
             trees: trees.iter().map(|t| t.to_string()).collect(),
             bundles: Vec::new(),
             files: Vec::new(),
+            agent: String::new(),
+            profiles: Vec::new(),
         },
     };
     run.fact(two(&["t-b", "t-a"]), "loadout:r:0");

@@ -195,7 +195,7 @@ async fn test_a_change_recorded_while_a_context_is_handed_stays_owed() {
     let f = crate::server::tests::fixture(vec![]);
     f.mint("amber-swift-owl").await;
     let loadout = sessions::RecordLoadout {
-        loadout: sessions::SessionLoadout {
+        loadout: sessions::Loadout {
             agent: "dev".to_string(),
             profiles: Vec::new(),
             bundles: vec!["demo".to_string()],
@@ -296,7 +296,7 @@ async fn test_a_duplicate_delivery_never_reaches_the_engines_feed() {
     let f = crate::server::tests::fixture(vec![]);
     f.mint("amber-swift-owl").await;
     let loadout = sessions::RecordLoadout {
-        loadout: sessions::SessionLoadout {
+        loadout: sessions::Loadout {
             agent: "dev".to_string(),
             profiles: Vec::new(),
             bundles: vec!["demo".to_string()],
@@ -335,7 +335,7 @@ async fn test_a_delivery_over_its_budget_gives_the_changed_fragments_alone() {
     let f = crate::server::tests::fixture(vec![]);
     f.mint("amber-swift-owl").await;
     let loadout = sessions::RecordLoadout {
-        loadout: sessions::SessionLoadout {
+        loadout: sessions::Loadout {
             agent: "dev".to_string(),
             profiles: Vec::new(),
             bundles: vec!["demo".to_string()],

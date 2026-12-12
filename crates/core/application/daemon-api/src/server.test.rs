@@ -590,7 +590,7 @@ impl Fixture {
             edition: None,
         };
         let loadout = sessions::RecordLoadout {
-            loadout: sessions::SessionLoadout {
+            loadout: sessions::Loadout {
                 agent: agent.to_string(),
                 ..Default::default()
             },

@@ -2,7 +2,7 @@
 //! loadout, recorded on its session once it is planned, so a change to a
 //! bundle it names is told the session.
 
-use sessions::SessionLoadout;
+use sessions::Loadout;
 
 /// `names` each once, in the order first named.
 fn once(names: impl IntoIterator<Item = String>) -> Vec<String> {
@@ -30,16 +30,17 @@ fn loadout_bundle(bundle: &str) -> String {
 /// The loadout of a plan of `agent` over `profiles` whose fragments are
 /// `fragments` (references, `<bundle>#fragments/<name>`), each bundle
 /// named as [`loadout_bundle`] names it.
-pub fn loadout_of_plan(agent: &str, profiles: &[String], fragments: &[String]) -> SessionLoadout {
+pub fn loadout_of_plan(agent: &str, profiles: &[String], fragments: &[String]) -> Loadout {
     let bundles = fragments.iter().filter_map(|reference| {
         reference
             .split_once('#')
             .map(|(bundle, _)| loadout_bundle(bundle))
     });
-    SessionLoadout {
+    Loadout {
         agent: agent.to_string(),
         profiles: profiles.to_vec(),
         bundles: once(bundles),
+        ..Loadout::default()
     }
 }
 

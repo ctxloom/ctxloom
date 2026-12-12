@@ -9,7 +9,7 @@ use std::sync::Arc;
 use angzarr_embedded::{CatchUp, Payload, Timestamp};
 use run_launcher::fakes::{session_cover, session_events, TestEdge};
 use run_ports::Edge;
-use sessions::{SessionEvent, SessionLoadout};
+use sessions::{Loadout, SessionEvent};
 
 use super::{caught_up, change_of, OwedContexts, SessionTrees};
 
@@ -18,8 +18,8 @@ const OTHER: &str = "projects/p/checkouts/d/library";
 const DEMO: &str = "content/bundles/v2/demo/fragments/example.md";
 const SESSION: &str = "6e6f7765-6400-4000-8000-000000000001";
 
-fn loadout() -> SessionLoadout {
-    SessionLoadout {
+fn loadout() -> Loadout {
+    Loadout {
         agent: "dev".to_string(),
         profiles: vec!["dev".to_string()],
         bundles: vec!["demo".to_string()],

@@ -56,7 +56,7 @@ pub struct Seed {
     pub resumable: bool,
     /// What its run was planned to draw on (step 10c U13's harness: a
     /// session on a profile), recorded as its loadout once it is minted.
-    pub loadout: Option<sessions::SessionLoadout>,
+    pub loadout: Option<sessions::Loadout>,
 }
 
 impl From<SeedArgs> for Seed {
@@ -170,7 +170,7 @@ fn seed_error(detail: impl ToString) -> TestError {
 /// session `id` (its stream `cover`), keyed as a run's would be: recorded
 /// at the seed's now (step 10c U13), so a change recorded since is one its
 /// context has not been given.
-fn loadout_book(cover: &Cover, id: [u8; 16], loadout: &sessions::SessionLoadout) -> CommandBook {
+fn loadout_book(cover: &Cover, id: [u8; 16], loadout: &sessions::Loadout) -> CommandBook {
     let session = uuid::Uuid::from_bytes(id).to_string();
     let fact = sessions::RecordLoadout {
         loadout: loadout.clone(),

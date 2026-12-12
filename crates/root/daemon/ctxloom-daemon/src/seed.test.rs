@@ -125,7 +125,7 @@ fn a_name_already_claimed_is_refused_as_a_seed_error() {
 fn a_seed_with_a_loadout_records_it_on_the_session() {
     let world = World::new("seed-profile");
     let wiring = world.wiring();
-    let loadout = sessions::SessionLoadout {
+    let loadout = sessions::Loadout {
         agent: String::new(),
         profiles: vec!["dev".to_string()],
         bundles: vec!["demo".to_string()],

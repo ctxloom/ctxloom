@@ -149,7 +149,7 @@ async fn record_run_of(
         .await
         .unwrap();
     let loadout = sessions::RecordLoadout {
-        loadout: sessions::SessionLoadout {
+        loadout: sessions::Loadout {
             agent: agent.to_string(),
             ..Default::default()
         },

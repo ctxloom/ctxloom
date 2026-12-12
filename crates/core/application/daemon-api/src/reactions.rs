@@ -394,7 +394,7 @@ impl<E: Edge + 'static> Api<E> {
     /// for a launch.
     async fn reassembled(
         &self,
-        loadout: &sessions::SessionLoadout,
+        loadout: &sessions::Loadout,
         (parent, cwd): (String, String),
         env: Option<v1::EnvVars>,
     ) -> Result<String, ApiError> {

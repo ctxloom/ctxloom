@@ -272,7 +272,7 @@ async fn session_recorded(edge: &TestEdge, session: &str, harp: &str, order: Opt
         .unwrap();
     if let Some(order) = order {
         let loadout = sessions::RecordLoadout {
-            loadout: sessions::SessionLoadout {
+            loadout: sessions::Loadout {
                 agent: order.workspace.agent.clone(),
                 ..Default::default()
             },

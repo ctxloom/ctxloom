@@ -46,6 +46,7 @@ use angzarr_embedded::{
 };
 use held_projection::{Fill, Held, Lock, Model};
 use projects::{ProjectEvent, PROJECTS_DOMAIN};
+use runs::{RunEvent, RUN_DOMAIN};
 use sessions::{
     Child, Origin, Rotation, SessionAggregate, SessionEvent, SessionRef, SESSION_DOMAIN,
 };
@@ -99,7 +100,7 @@ pub struct SessionRecord {
     pub name: String,
     /// What its run was last planned to draw on (step 10c U13): none until
     /// one is recorded.
-    pub loadout: Option<sessions::SessionLoadout>,
+    pub loadout: Option<sessions::Loadout>,
     /// What its context covers and what it is owed (step 10c U13
     /// rework): none until a loadout is recorded.
     pub context: Option<Handed>,
@@ -111,58 +112,50 @@ pub struct SessionRecord {
     pub context_epoch: u32,
 }
 
-/// The context a session was handed and what it is owed since (step 10c
-/// U13 rework, owner 2026-11-18: "the projection updates the worker
-/// agents"): its loadout's, re-assemblies' and owed changes' events folded.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// What a session is owed since its context was assembled (owner
+/// 2026-11-18: "the projection updates the worker agents"): the changes
+/// the session recorded as owed (`ContentOwed`), less what a delivery or a
+/// re-recorded loadout has since given it.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Handed {
-    /// When its loadout was recorded: a tree it covers no position of is
-    /// owed the changes recorded after it.
-    pub loaded_at: Timestamp,
-    /// Per tree, the last sequence its context covers.
-    pub covered: BTreeMap<String, u64>,
-    /// The changes owed past `covered`, in the order recorded, one per tree
-    /// and sequence (bundles merged).
+    /// The changes owed, in the order recorded.
     pub owed: Vec<OwedChange>,
 }
 
-/// One library change a session is owed (`ContextOwed`).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// One library change a session is owed (`ContentOwed`): the files of a
+/// tree, each with the content id it holds now.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct OwedChange {
     pub tree: String,
-    pub sequence: u64,
     /// The loadout's bundles (and `config`) it touched, sorted.
     pub bundles: Vec<String>,
-    /// The paths of it the loadout draws on, sorted.
-    pub paths: Vec<String>,
+    /// The owed files with their ids, sorted by path.
+    pub changed: Vec<sessions::LoadedFile>,
 }
 
 impl Handed {
-    /// Whether a change of `tree` at `sequence`, recorded at `recorded`, is
-    /// one this context has not been given: past its covered position on
-    /// that tree, or, covering none there, recorded after its loadout.
-    pub fn owes(&self, tree: &str, sequence: u64, recorded: Timestamp) -> bool {
-        sessions::owes(
-            self.covered.get(tree).copied(),
-            self.loaded_at,
-            sequence,
-            recorded,
-        )
-    }
-
-    /// The positions a delivery of everything owed now covers: each owed
-    /// tree's latest sequence; empty when nothing is owed.
-    pub fn owed_positions(&self) -> Vec<sessions::TreePosition> {
-        let mut latest: BTreeMap<&str, u64> = BTreeMap::new();
-        for owed in &self.owed {
-            let at = latest.entry(owed.tree.as_str()).or_default();
-            *at = (*at).max(owed.sequence);
-        }
-        latest
+    /// Every file owed with the id it now holds, sorted, each once: what a
+    /// delivery covers.
+    pub fn owed_files(&self) -> Vec<sessions::LoadedFile> {
+        let named: std::collections::BTreeSet<(String, String, String)> = self
+            .owed
+            .iter()
+            .flat_map(|owed| {
+                owed.changed.iter().map(|file| {
+                    (
+                        file.tree.clone(),
+                        file.path.clone(),
+                        file.content_id.clone(),
+                    )
+                })
+            })
+            .collect();
+        named
             .into_iter()
-            .map(|(tree, sequence)| sessions::TreePosition {
-                tree: tree.to_string(),
-                sequence,
+            .map(|(tree, path, content_id)| sessions::LoadedFile {
+                tree,
+                path,
+                content_id,
             })
             .collect()
     }
@@ -173,9 +166,9 @@ impl Handed {
             .owed
             .iter()
             .flat_map(|owed| {
-                owed.paths
+                owed.changed
                     .iter()
-                    .map(|path| (owed.tree.clone(), path.clone()))
+                    .map(|file| (owed.tree.clone(), file.path.clone()))
             })
             .collect();
         named.into_iter().collect()
@@ -188,16 +181,40 @@ impl Handed {
         named.into_iter().cloned().collect()
     }
 
-    /// `positions` covered: each one's tree moved up to it, and every
-    /// change owed at or below it given.
-    fn cover(&mut self, positions: &[sessions::TreePosition]) {
-        for position in positions {
-            let at = self.covered.entry(position.tree.clone()).or_default();
-            *at = (*at).max(position.sequence);
+    /// `files` given: each owed file whose id is the one given is no longer
+    /// owed, and a change with no file left is gone. A file owed at another
+    /// id (it changed again) stays.
+    fn cover(&mut self, files: &[sessions::LoadedFile]) {
+        for owed in &mut self.owed {
+            owed.changed.retain(|file| {
+                !files.iter().any(|given| {
+                    given.tree == file.tree
+                        && given.path == file.path
+                        && given.content_id == file.content_id
+                })
+            });
         }
-        let covered = &self.covered;
-        self.owed
-            .retain(|owed| covered.get(&owed.tree).is_none_or(|at| owed.sequence > *at));
+        self.owed.retain(|owed| !owed.changed.is_empty());
+    }
+}
+
+/// The run's loadout as the sessions domain's copy of the shared type, which
+/// a session's record names.
+fn session_loadout(loadout: &runs::Loadout) -> sessions::Loadout {
+    sessions::Loadout {
+        trees: loadout.trees.clone(),
+        bundles: loadout.bundles.clone(),
+        files: loadout
+            .files
+            .iter()
+            .map(|file| sessions::LoadedFile {
+                tree: file.tree.clone(),
+                path: file.path.clone(),
+                content_id: file.content_id.clone(),
+            })
+            .collect(),
+        agent: loadout.agent.clone(),
+        profiles: loadout.profiles.clone(),
     }
 }
 
@@ -252,7 +269,7 @@ pub struct SessionIndex {
     projects: BTreeMap<Vec<u8>, ProjectRow>,
     /// Each session's last recorded loadout (step 10c U13), by root, and
     /// what its context covers and is owed.
-    loadouts: BTreeMap<Vec<u8>, (sessions::SessionLoadout, Handed)>,
+    loadouts: BTreeMap<Vec<u8>, (sessions::Loadout, Handed)>,
     /// Every session's row, rebuilt for the sessions a fold touched.
     rows: SessionRows,
     /// Moved each time a fold changes a row ([`Model::revision`]).
@@ -359,6 +376,9 @@ impl SessionIndex {
     /// sessions domain cannot read folds nothing and is the fold's error.
     pub fn project(&mut self, book: &EventBook) -> Result<(), PayloadError> {
         let root = root(book.cover.as_ref());
+        if book.cover.as_ref().is_some_and(|c| c.domain == RUN_DOMAIN) {
+            return self.project_run(book);
+        }
         if book
             .cover
             .as_ref()
@@ -412,7 +432,7 @@ impl SessionIndex {
                 .as_ref()
                 .and_then(|meta| meta.recorded_at)
                 .unwrap_or_default();
-            self.handed(&root, &event, recorded);
+            self.handed(&root, &event);
             self.transcribe(&root, page.sequence, recorded, &event);
         }
         let id = uuid_text(&root);
@@ -426,62 +446,71 @@ impl SessionIndex {
         Ok(())
     }
 
-    /// What `event`, recorded at `recorded` on the stream rooted at `root`,
-    /// says of the context the session was handed (step 10c U13): a loadout
-    /// is its plan's, a re-assembly is handed since.
-    fn handed(&mut self, root: &[u8], event: &SessionEvent, recorded: Timestamp) {
+    /// What `event` on the stream rooted at `root` says of what the session
+    /// is owed: a change told by content id, and a delivery of the files it
+    /// covers. The loadout is the run's ([`SessionIndex::project_run`]).
+    fn handed(&mut self, root: &[u8], event: &SessionEvent) {
         match event {
-            // A loadout is a fresh assembly: owed only what is past it.
-            SessionEvent::LoadoutRecorded(loadout) => {
-                let mut handed = Handed {
-                    loaded_at: recorded,
-                    ..Handed::default()
-                };
-                handed.cover(&loadout.covered);
-                self.loadouts
-                    .insert(root.to_vec(), (loadout.loadout.clone(), handed));
-            }
-            SessionEvent::ContextOwed(owed) => {
+            SessionEvent::ContentOwed(owed) => {
                 let Some((_, handed)) = self.loadouts.get_mut(root) else {
                     return;
                 };
-                if handed
-                    .covered
-                    .get(&owed.tree)
-                    .is_some_and(|at| owed.sequence <= *at)
-                {
-                    return;
-                }
+                let mut changed = owed.changed.clone();
+                changed.sort_by(|a, b| a.path.cmp(&b.path));
                 let known = handed
                     .owed
                     .iter_mut()
-                    .find(|o| o.tree == owed.tree && o.sequence == owed.sequence);
+                    .find(|o| o.tree == owed.tree && o.changed == changed);
                 match known {
                     Some(known) => {
                         let mut bundles: std::collections::BTreeSet<String> =
                             known.bundles.drain(..).collect();
                         bundles.extend(owed.bundles.iter().cloned());
                         known.bundles = bundles.into_iter().collect();
-                        let mut paths: std::collections::BTreeSet<String> =
-                            known.paths.drain(..).collect();
-                        paths.extend(owed.paths.iter().cloned());
-                        known.paths = paths.into_iter().collect();
                     }
                     None => handed.owed.push(OwedChange {
                         tree: owed.tree.clone(),
-                        sequence: owed.sequence,
                         bundles: owed.bundles.clone(),
-                        paths: owed.paths.clone(),
+                        changed,
                     }),
                 }
             }
             SessionEvent::ContextRedelivered(redelivered) => {
                 if let Some((_, handed)) = self.loadouts.get_mut(root) {
-                    handed.cover(&redelivered.covered);
+                    handed.cover(&redelivered.files);
                 }
             }
             _ => {}
         }
+    }
+
+    /// Fold `book`, one run stream's events: the loadout a run records is the
+    /// session's (`loadouts`), which a re-record replaces, giving the files
+    /// it now holds; the session's owed changes are the ones it has not.
+    pub fn project_run(&mut self, book: &EventBook) -> Result<(), PayloadError> {
+        for page in &book.pages {
+            let Some(event_page::Body::Event(event)) = &page.body else {
+                continue;
+            };
+            let RunEvent::LoadoutRecorded(recorded) = RunEvent::from_any(event)? else {
+                continue;
+            };
+            let Ok(session) = sessions::parse_id(&recorded.session) else {
+                continue;
+            };
+            let root = session.as_bytes().to_vec();
+            let handed = self
+                .loadouts
+                .remove(&root)
+                .map(|(_, handed)| handed)
+                .unwrap_or_default();
+            let mut handed = handed;
+            let loadout = session_loadout(&recorded.loadout);
+            handed.cover(&loadout.files);
+            self.loadouts.insert(root.clone(), (loadout, handed));
+            self.refresh_session(&uuid_text(&root));
+        }
+        Ok(())
     }
 
     /// Fold `event`, page `sequence` of the stream rooted at `root` recorded
@@ -690,9 +719,9 @@ impl SessionIndex {
     }
 }
 
-/// The domains the index folds: the sessions, and the projects for their
-/// harps (S54).
-pub const SOURCES: [&str; 2] = [SESSION_DOMAIN, PROJECTS_DOMAIN];
+/// The domains the index folds: the sessions, the projects for their harps
+/// (S54) and the runs, whose recorded loadout is the session's.
+pub const SOURCES: [&str; 3] = [SESSION_DOMAIN, PROJECTS_DOMAIN, RUN_DOMAIN];
 
 impl SessionIndex {
     /// The resource name of `record` (S42): its project's harp and its own,

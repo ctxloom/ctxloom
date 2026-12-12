@@ -1718,6 +1718,8 @@ fn full_run() -> RunState {
                 path: "p".to_string(),
                 content_id: "id".to_string(),
             }],
+            agent: String::new(),
+            profiles: Vec::new(),
         }),
         loadout_epoch: 4,
         runner_attached: true,

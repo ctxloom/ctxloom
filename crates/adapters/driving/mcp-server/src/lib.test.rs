@@ -379,15 +379,14 @@ impl daemon_api_client::DaemonApi for Asking {
             Some(angzarr_embedded::v1::command_page::Body::Fact(fact)) => fact,
             other => panic!("not a fact: {other:?}"),
         };
-        let withdrawn = approvals_proto::v1::RecordApprovalWithdrawn::decode(
-            fact.payload.unwrap().value.as_slice(),
-        )
-        .unwrap();
+        let withdrawn =
+            runs_proto::v1::RecordRunAskWithdrawn::decode(fact.payload.unwrap().value.as_slice())
+                .unwrap();
         self.seen
             .lock()
             .unwrap()
             .withdrawn
-            .push(format!("{} {}", withdrawn.ask_id, withdrawn.reason));
+            .push(format!("{} {}", withdrawn.request_id, withdrawn.reason));
         Ok(true)
     }
 }
@@ -408,7 +407,7 @@ fn approval(state: &str, kind: &str, option: &str) -> daemon_proto::v1::Approval
             seconds: 1300,
             nanos: 0,
         }),
-        uid: "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b".to_string(),
+        uid: "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b:toolu_1".to_string(),
         options: vec![daemon_proto::v1::ApprovalOption {
             id: "allow-session".to_string(),
             rule: "Bash(rm -rf build/)".to_string(),
@@ -666,7 +665,7 @@ async fn a_cancelled_call_withdraws_its_ask_and_is_answered_nothing() {
     }
     assert_eq!(
         seen.lock().unwrap().withdrawn,
-        ["ask-tidy-wren AbortError: remote-cancel"]
+        ["toolu_1 AbortError: remote-cancel"]
     );
     engine
         .send(r#"{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{}}"#)

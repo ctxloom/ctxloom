@@ -390,7 +390,6 @@ impl<E: Edge + 'static> Api<E> {
             base_oid: base_oid_of(&previewed.etag, &model.done.path),
             path: model.done.path.clone(),
             source_chars: model.request.chars().count() as u64,
-            ..Default::default()
         });
         // Recorded BEFORE the run is launched (rule 6, D28): a resend of this
         // request, or a daemon that restarts, launches no second distiller.

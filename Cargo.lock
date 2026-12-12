@@ -4026,7 +4026,6 @@ name = "mcp-server"
 version = "0.1.0"
 dependencies = [
  "angzarr-embedded",
- "approvals-proto",
  "clap",
  "coded-diagnostic",
  "daemon-api-client",
@@ -4037,6 +4036,7 @@ dependencies = [
  "prost",
  "prost-types",
  "rmcp",
+ "runs-proto",
  "serde",
  "serde_json",
  "tokio",

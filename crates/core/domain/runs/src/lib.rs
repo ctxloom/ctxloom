@@ -18,8 +18,15 @@ mod shared {
     include!(concat!(env!("OUT_DIR"), "/ctxloom.type.v1.domain.rs"));
 }
 // The approvals' option and status types a run's asks carry: this crate's own
-// generated copy, of which the asks use the option types alone.
-#[allow(dead_code, clippy::large_enum_variant, clippy::too_many_lines)]
+// generated copy, of which the asks use the option types alone. The package
+// holds types and no component, so the layer's component imports go unused
+// (generated code, not ours to prune).
+#[allow(
+    dead_code,
+    unused_imports,
+    clippy::large_enum_variant,
+    clippy::too_many_lines
+)]
 mod approval_types {
     include!(concat!(env!("OUT_DIR"), "/ctxloom.approvals.v1.domain.rs"));
 }

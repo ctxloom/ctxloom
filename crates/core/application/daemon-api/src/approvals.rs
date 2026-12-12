@@ -259,7 +259,7 @@ impl<E: Edge + 'static> Api<E> {
         let mut folded = pending_approvals::ApprovalIndex::new();
         folded.project(&book).map_err(ApiError::failed)?;
         folded
-            .by_uid(&uid)
+            .by_uid(uid)
             .map(|row| row.resource())
             .ok_or_else(|| ApiError::Failed {
                 detail: format!("the run holds no ask {uid} (it may have ended)"),

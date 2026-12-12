@@ -176,8 +176,7 @@ pub(crate) fn serve(
         // one key set per project.
         sweeps_seal_key_temps(&fs, home, &say);
         let sealing = project_sealing(&fs, (&kept, &core.edge()), home);
-        let distilling = HostedDistilling::default();
-        let one_shots = one_shots_over(&core, (home, &temp), &sealing, &distilling);
+        let (one_shots, distilling) = one_shots_over(&core, (home, &temp), &sealing);
         let shared = shared_over(&kept, (&fs, home), pace);
         let terminals = terminals_over(&core, home, &temp, &sealing);
         // Everything detached that holds the store: the exit ends it and waits.
@@ -906,14 +905,14 @@ fn one_shots_over(
     core: &InProcessCore<SqliteStore>,
     (home, temp): (&Path, &Path),
     sealing: &Arc<dyn run_ports::Sealing>,
-    distilling: &HostedDistilling,
-) -> Arc<daemon_application::OneShots> {
+) -> (Arc<daemon_application::OneShots>, HostedDistilling) {
+    let distilling = HostedDistilling::default();
     let runtime = tokio::runtime::Handle::current();
     let log = Arc::new(daemon_api::StreamRunLog::new(
         core.edge(),
         core.store_handle(),
     ));
-    Arc::new(daemon_application::OneShots::new(Box::new(
+    let shots = Arc::new(daemon_application::OneShots::new(Box::new(
         crate::hosted_oneshots::HostedOneShots {
             core: core.share(),
             runtime,
@@ -923,7 +922,20 @@ fn one_shots_over(
             log,
             distilling: distilling.clone(),
         },
-    )))
+    )));
+    (shots, distilling)
+}
+
+impl HostedDistilling {
+    /// INTERIM (owner ruling Q2: the runner client writes the file): a distill
+    /// run's answer is written host-side, by the effect that hosts the run,
+    /// through the daemon's own API.
+    fn write_through(&self, calls: &Arc<dyn daemon_api::Calls>, say: &Say) {
+        self.set(Arc::new(DistillWrites {
+            calls: Arc::clone(calls),
+            say: Arc::clone(say),
+        }));
+    }
 }
 
 /// What a daemon's start shares with its loop and its API: its files, the
@@ -1061,12 +1073,7 @@ async fn start(
         (home, temp, &stamp),
         (&engines, terminals, kept, sealing),
     );
-    // INTERIM (Q2): a distill run's answer is written host-side, by the effect
-    // that hosts the run, through the API; the runner client will write it.
-    hosted_distilling.set(Arc::new(DistillWrites {
-        calls: Arc::clone(&calls),
-        say: Arc::clone(say),
-    }));
+    hosted_distilling.write_through(&calls, say);
     let titling = Arc::clone(&calls);
     let runners = crate::runner_hosting::Runners::switched(env, &edge, kept);
     let minted = (&bearer, &identity, Some(&runners));

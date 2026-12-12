@@ -1695,6 +1695,41 @@ fn what_is_said_after_the_end_is_recorded_once_and_apart_from_the_end() {
     );
 }
 
+/// The asks of the full run: one answered with its alarm, one withdrawn.
+fn full_asks() -> Vec<crate::RunAsk> {
+    vec![
+        crate::RunAsk {
+            request_id: "toolu_1".to_string(),
+            ask_id: "ask-tidy-wren".to_string(),
+            engine: "claude-code".to_string(),
+            tool_name: "Bash".to_string(),
+            options: vec![crate::ApprovalOption {
+                id: "allow-once".to_string(),
+                kind: crate::OptionKind::AllowOnce,
+                label: "Allow".to_string(),
+                rule: "Bash(ls)".to_string(),
+                engine_option_id: String::new(),
+            }],
+            status: crate::AskStatus::Answered("allow-once".to_string()),
+            alarm_id: "run-ask-expiry:r:toolu_1".to_string(),
+            expires: Some(angzarr_embedded::Timestamp {
+                seconds: 402,
+                nanos: 5,
+            }),
+        },
+        crate::RunAsk {
+            request_id: "toolu_2".to_string(),
+            ask_id: "ask-calm-fox".to_string(),
+            engine: "opencode".to_string(),
+            tool_name: "Edit".to_string(),
+            options: Vec::new(),
+            status: crate::AskStatus::Withdrawn,
+            alarm_id: String::new(),
+            expires: None,
+        },
+    ]
+}
+
 /// A run with every field of its state set to something its default is not.
 fn full_run() -> RunState {
     let requester = || crate::Requester {
@@ -1785,37 +1820,7 @@ fn full_run() -> RunState {
         title_written: true,
         native_bound: true,
         noticed: true,
-        asks: vec![
-            crate::RunAsk {
-                request_id: "toolu_1".to_string(),
-                ask_id: "ask-tidy-wren".to_string(),
-                engine: "claude-code".to_string(),
-                tool_name: "Bash".to_string(),
-                options: vec![crate::ApprovalOption {
-                    id: "allow-once".to_string(),
-                    kind: crate::OptionKind::AllowOnce,
-                    label: "Allow".to_string(),
-                    rule: "Bash(ls)".to_string(),
-                    engine_option_id: String::new(),
-                }],
-                status: crate::AskStatus::Answered("allow-once".to_string()),
-                alarm_id: "run-ask-expiry:r:toolu_1".to_string(),
-                expires: Some(angzarr_embedded::Timestamp {
-                    seconds: 402,
-                    nanos: 5,
-                }),
-            },
-            crate::RunAsk {
-                request_id: "toolu_2".to_string(),
-                ask_id: "ask-calm-fox".to_string(),
-                engine: "opencode".to_string(),
-                tool_name: "Edit".to_string(),
-                options: Vec::new(),
-                status: crate::AskStatus::Withdrawn,
-                alarm_id: String::new(),
-                expires: None,
-            },
-        ],
+        asks: full_asks(),
     }
 }
 

@@ -58,3 +58,4 @@ A first `just test-pkg` in a fresh worktree took 448 s, nearly all of it compili
 ## Before you report (added 2026-12-12 overnight)
 - Run `just lint` once, in the foreground, before your final report (5–8 min). The landing gate's clippy denies `too_many_lines` (100) and the disallowed-methods seams (`std::env::temp_dir`, `Path::exists`, …); four landings tonight went red on exactly these in slices whose narrow lints were green.
 - Never wait on a backgrounded command: its completion notification does not reach you. Run in the foreground with a narrower filter instead.
+- Questions go to the coordinator with `message_send` (to `parent`). AskUserQuestion from a child session reaches nobody: two slices tonight stalled on unanswered prompts.

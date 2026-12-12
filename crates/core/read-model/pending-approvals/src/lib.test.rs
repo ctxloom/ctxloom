@@ -1,4 +1,4 @@
-//! The pending approvals (step 8 U4): an ask folded from its stream, listed
+//! The pending approvals (step 8 U4): an ask folded from its run, listed
 //! under its root's project while it waits, and answered as its resource.
 
 use angzarr_embedded::angzarr_proto::v1::EventMeta;
@@ -6,9 +6,9 @@ use angzarr_embedded::angzarr_router::hpb::ProjectRequest;
 use angzarr_embedded::testing::block_on_ready as ready;
 use angzarr_embedded::v1::{event_page, Cover, EventBook, EventPage, Uuid};
 use angzarr_embedded::{Payload, ProjectorHandler, Timestamp};
-use approvals::{
-    claude_options, ApprovalAnswered, ApprovalAsked, ApprovalEvent, ApprovalExpired,
-    ApprovalWithdrawn, OptionKind, SessionRef, APPROVALS_DOMAIN,
+use runs::{
+    claude_options, OptionKind, Requester as SessionRef, RunAskAnswered, RunAskExpired,
+    RunAskWithdrawn, RunAsked, RunEvent, RUN_DOMAIN as APPROVALS_DOMAIN,
 };
 
 use crate::{caught_up, ApprovalIndex, PendingApprovals, State};
@@ -20,11 +20,11 @@ fn reference(session: &str) -> SessionRef {
     }
 }
 
-fn asked(ask: &str, root: &str, timeout: u32) -> ApprovalEvent {
-    ApprovalEvent::ApprovalAsked(ApprovalAsked {
+fn asked(ask: &str, root: &str, timeout: u32) -> RunEvent {
+    RunEvent::RunAsked(RunAsked {
+        request_id: format!("toolu-{ask}"),
         ask_id: ask.to_string(),
         child: reference("c-1"),
-        run: "r-1".to_string(),
         engine: "claude-code".to_string(),
         root: reference("root-1"),
         tool_name: "Bash".to_string(),
@@ -32,7 +32,6 @@ fn asked(ask: &str, root: &str, timeout: u32) -> ApprovalEvent {
         input_bytes: 26,
         input_sha256: "abc".to_string(),
         timeout_seconds: timeout,
-        engine_request_id: format!("toolu-{ask}"),
         options: claude_options("Bash", r#"{"command":"rm -rf build/"}"#),
         name: format!("projects/amber/approvals/{ask}"),
         child_name: "projects/amber/sessions/brisk".to_string(),
@@ -43,7 +42,7 @@ fn asked(ask: &str, root: &str, timeout: u32) -> ApprovalEvent {
 /// The stream `n`: `events` from `first` on, each recorded at 1000 plus its
 /// sequence plus `n`.
 /// A book a purge's tombstone at `at` opens, then `events` after it.
-fn after_tombstone(n: u8, domain: &str, at: u64, events: Vec<ApprovalEvent>) -> EventBook {
+fn after_tombstone(n: u8, domain: &str, at: u64, events: Vec<RunEvent>) -> EventBook {
     let mut after = on(n, domain, at + 1, events);
     after
         .pages
@@ -52,7 +51,7 @@ fn after_tombstone(n: u8, domain: &str, at: u64, events: Vec<ApprovalEvent>) -> 
     after
 }
 
-fn on(n: u8, domain: &str, first: u64, events: Vec<ApprovalEvent>) -> EventBook {
+fn on(n: u8, domain: &str, first: u64, events: Vec<RunEvent>) -> EventBook {
     let pages: Vec<EventPage> = (first..)
         .zip(events)
         .map(|(sequence, event)| EventPage {
@@ -85,8 +84,35 @@ fn cover(n: u8, domain: &str) -> Cover {
     }
 }
 
-fn uid(n: u8) -> String {
-    uuid::Uuid::from_bytes([n; 16]).hyphenated().to_string()
+/// The uid of the ask `ask` of the run `n`: its run's root and its request id.
+fn uid(n: u8, ask: &str) -> String {
+    format!(
+        "{}:toolu-{ask}",
+        uuid::Uuid::from_bytes([n; 16]).hyphenated()
+    )
+}
+
+/// What settles the ask `ask`.
+fn answered(ask: &str, option: &str, kind: OptionKind, message: &str) -> RunEvent {
+    RunEvent::RunAskAnswered(RunAskAnswered {
+        request_id: format!("toolu-{ask}"),
+        option: option.to_string(),
+        kind,
+        message: message.to_string(),
+    })
+}
+
+fn expired(ask: &str) -> RunEvent {
+    RunEvent::RunAskExpired(RunAskExpired {
+        request_id: format!("toolu-{ask}"),
+    })
+}
+
+fn withdrawn(ask: &str) -> RunEvent {
+    RunEvent::RunAskWithdrawn(RunAskWithdrawn {
+        request_id: format!("toolu-{ask}"),
+        reason: "r".to_string(),
+    })
 }
 
 /// A fresh ask is listed as waiting with its tool, input, options, ask time and the expiry its timeout implies, and is found by uid and by the child's engine request id.
@@ -104,7 +130,7 @@ fn an_ask_is_listed_waiting_with_what_it_asks_and_when_it_runs_out() {
     let row = index
         .named("projects/amber/approvals/ask-a")
         .expect("the ask");
-    assert_eq!(row.uid, uid(1));
+    assert_eq!(row.uid, uid(1, "ask-a"));
     assert_eq!(row.state, State::Waiting);
     assert_eq!(
         row.ask_time,
@@ -128,7 +154,7 @@ fn an_ask_is_listed_waiting_with_what_it_asks_and_when_it_runs_out() {
     assert_eq!(resource.tool_name, "Bash");
     assert!(resource.input_excerpt.contains("rm -rf build/"));
     assert_eq!(resource.state, "waiting");
-    assert_eq!(resource.uid, uid(1));
+    assert_eq!(resource.uid, uid(1, "ask-a"));
     assert_eq!(resource.timeout_seconds, 300);
     assert_eq!(resource.ask_time.map(|t| t.seconds), Some(1001));
     assert_eq!(resource.expire_time.map(|t| t.seconds), Some(1301));
@@ -146,7 +172,7 @@ fn an_ask_is_listed_waiting_with_what_it_asks_and_when_it_runs_out() {
             ("deny", "reject_once", ""),
         ]
     );
-    assert_eq!(index.by_uid(&uid(1)), Some(row.clone()));
+    assert_eq!(index.by_uid(&uid(1, "ask-a")), Some(row.clone()));
     assert_eq!(index.asked_by("c-1", "toolu-ask-a"), Some(row));
     assert_eq!(index.asked_by("c-2", "toolu-ask-a"), None);
     assert_eq!(index.asked_by("c-1", "toolu-other"), None);
@@ -163,15 +189,11 @@ fn an_answered_ask_says_its_option_and_message_and_waits_no_more() {
             0,
             vec![
                 asked("ask-a", "root", 300),
-                ApprovalEvent::ApprovalAnswered(ApprovalAnswered {
-                    option: "deny".to_string(),
-                    kind: OptionKind::RejectOnce,
-                    message: "not yet".to_string(),
-                }),
+                answered("ask-a", "deny", OptionKind::RejectOnce, "not yet"),
             ],
         ))
         .unwrap();
-    let row = index.by_uid(&uid(1)).unwrap();
+    let row = index.by_uid(&uid(1, "ask-a")).unwrap();
     assert_eq!(row.state, State::Answered);
     assert_eq!(row.option, "deny");
     assert_eq!(row.option_kind, "reject_once");
@@ -194,10 +216,7 @@ fn an_expired_or_withdrawn_ask_is_settled_so() {
             1,
             APPROVALS_DOMAIN,
             0,
-            vec![
-                asked("ask-a", "root", 0),
-                ApprovalEvent::ApprovalExpired(ApprovalExpired {}),
-            ],
+            vec![asked("ask-a", "root", 0), expired("ask-a")],
         ))
         .unwrap();
     index
@@ -209,19 +228,24 @@ fn an_expired_or_withdrawn_ask_is_settled_so() {
         ))
         .unwrap();
     index
-        .project(&on(
-            2,
-            APPROVALS_DOMAIN,
-            1,
-            vec![ApprovalEvent::ApprovalWithdrawn(ApprovalWithdrawn {
-                reason: "r".to_string(),
-            })],
-        ))
+        .project(&on(2, APPROVALS_DOMAIN, 1, vec![withdrawn("ask-b")]))
         .unwrap();
-    assert_eq!(index.by_uid(&uid(1)).unwrap().state, State::Expired);
-    assert_eq!(index.by_uid(&uid(2)).unwrap().state, State::Withdrawn);
-    assert_eq!(index.by_uid(&uid(1)).unwrap().resource().state, "expired");
-    assert_eq!(index.by_uid(&uid(2)).unwrap().resource().state, "withdrawn");
+    assert_eq!(
+        index.by_uid(&uid(1, "ask-a")).unwrap().state,
+        State::Expired
+    );
+    assert_eq!(
+        index.by_uid(&uid(2, "ask-b")).unwrap().state,
+        State::Withdrawn
+    );
+    assert_eq!(
+        index.by_uid(&uid(1, "ask-a")).unwrap().resource().state,
+        "expired"
+    );
+    assert_eq!(
+        index.by_uid(&uid(2, "ask-b")).unwrap().resource().state,
+        "withdrawn"
+    );
     assert_eq!(index.listed("projects/amber", None, true), vec![]);
 }
 
@@ -246,7 +270,7 @@ fn the_listing_is_a_projects_asks_oldest_first_and_narrows_to_a_root() {
         ))
         .unwrap();
     let mut elsewhere = asked("ask-z", "root", 300);
-    if let ApprovalEvent::ApprovalAsked(a) = &mut elsewhere {
+    if let RunEvent::RunAsked(a) = &mut elsewhere {
         a.name = "projects/birch/approvals/ask-z".to_string();
     }
     let other = on(2, APPROVALS_DOMAIN, 0, vec![elsewhere]);
@@ -317,11 +341,11 @@ fn a_tombstone_closes_the_stream_and_another_domains_is_ignored() {
     index
         .project(&after_tombstone(1, APPROVALS_DOMAIN, 1, vec![]))
         .unwrap();
-    assert_eq!(index.by_uid(&uid(1)), None);
+    assert_eq!(index.by_uid(&uid(1, "ask-a")), None);
     index
         .project(&on(1, "sessions", 0, vec![asked("ask-a", "root", 300)]))
         .unwrap();
-    assert_eq!(index.by_uid(&uid(1)), None);
+    assert_eq!(index.by_uid(&uid(1, "ask-a")), None);
     // A settling event on a stream it holds no ask of changes nothing.
     index
         .project(&on(
@@ -329,19 +353,13 @@ fn a_tombstone_closes_the_stream_and_another_domains_is_ignored() {
             APPROVALS_DOMAIN,
             1,
             vec![
-                ApprovalEvent::ApprovalExpired(ApprovalExpired {}),
-                ApprovalEvent::ApprovalWithdrawn(ApprovalWithdrawn {
-                    reason: String::new(),
-                }),
-                ApprovalEvent::ApprovalAnswered(ApprovalAnswered {
-                    option: "deny".to_string(),
-                    kind: OptionKind::RejectOnce,
-                    message: String::new(),
-                }),
+                expired("ask-a"),
+                withdrawn("ask-a"),
+                answered("ask-a", "deny", OptionKind::RejectOnce, ""),
             ],
         ))
         .unwrap();
-    assert_eq!(index.by_uid(&uid(4)), None);
+    assert_eq!(index.by_uid(&uid(4, "ask-a")), None);
 }
 
 /// Each ask state is worded exactly as the API's resource states it.
@@ -382,4 +400,45 @@ fn the_projection_is_the_streams_ask_as_its_resource() {
         .view(&cover(1, APPROVALS_DOMAIN))
         .is_none());
     let _ = caught_up(model);
+}
+
+/// One run holds several asks, each its own row by its request id; settling one leaves the
+/// other waiting, and the stream's view is the ask it last changed.
+#[test]
+fn a_run_holds_many_asks_and_its_view_is_the_one_it_last_changed() {
+    use held_projection::Model as _;
+    let mut index = ApprovalIndex::new();
+    index
+        .project(&on(
+            1,
+            APPROVALS_DOMAIN,
+            0,
+            vec![
+                asked("ask-a", "root", 300),
+                asked("ask-b", "root", 300),
+                answered("ask-a", "allow-once", OptionKind::AllowOnce, ""),
+            ],
+        ))
+        .unwrap();
+    assert_eq!(
+        index.by_uid(&uid(1, "ask-a")).unwrap().state,
+        State::Answered
+    );
+    assert_eq!(
+        index.by_uid(&uid(1, "ask-b")).unwrap().state,
+        State::Waiting
+    );
+    let view = index.view(&cover(1, APPROVALS_DOMAIN)).expect("a view");
+    let approval =
+        <daemon_proto::v1::Approval as prost::Message>::decode(view.value.as_slice()).unwrap();
+    assert_eq!(approval.name, "projects/amber/approvals/ask-a");
+    index
+        .project(&after_tombstone(1, APPROVALS_DOMAIN, 3, vec![]))
+        .unwrap();
+    assert_eq!(
+        index.by_uid(&uid(1, "ask-b")),
+        None,
+        "a tombstone drops all its asks"
+    );
+    assert!(index.view(&cover(1, APPROVALS_DOMAIN)).is_none());
 }

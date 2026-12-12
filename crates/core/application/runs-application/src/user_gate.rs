@@ -147,8 +147,8 @@ pub fn user_allowlist() -> Allowlist {
     // its ask (`mcp serve`, on `notifications/cancelled`). The ask itself
     // is the daemon's own (`CreateApproval`, D10), never sent.
     let approvals = [
-        (BodyKind::Command, url::<approvals::AnswerApproval>()),
-        (BodyKind::Fact, url::<approvals::RecordApprovalWithdrawn>()),
+        (BodyKind::Command, url::<runs::AnswerRunAsk>()),
+        (BodyKind::Fact, url::<runs::RecordRunAskWithdrawn>()),
     ];
     // Step 10a U0: the library domain, read from its aggregate.
     let library = <library_tree::LibraryAggregate as Domain>::Command::type_urls()

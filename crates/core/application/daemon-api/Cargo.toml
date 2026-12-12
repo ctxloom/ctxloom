@@ -106,7 +106,7 @@ prost-types.workspace = true
 # The trust commands' wire form, which a test decodes a sent book's into.
 trust-proto.workspace = true
 # The approvals commands' and facts' wire form, decoded from a sent book.
-approvals-proto.workspace = true
+runs-proto.workspace = true
 
 [features]
 # The destroy: `DeleteSession` and `SweepSessions`, the `Places` and `Purges`

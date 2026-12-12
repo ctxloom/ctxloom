@@ -309,7 +309,6 @@ impl Diagnostic for CallError {
             CallError::Refused(daemon_api_contract::Rejection::Removal(removal)) => removal.code(),
             CallError::Refused(daemon_api_contract::Rejection::Runs(ran)) => ran.code(),
             CallError::Refused(daemon_api_contract::Rejection::Trust(trust)) => trust.code(),
-            CallError::Refused(daemon_api_contract::Rejection::Approvals(asked)) => asked.code(),
             CallError::Refused(daemon_api_contract::Rejection::Library(library)) => library.code(),
             CallError::Refused(
                 daemon_api_contract::Rejection::LibraryRead(read)
@@ -328,7 +327,6 @@ impl Diagnostic for CallError {
             CallError::Refused(daemon_api_contract::Rejection::Removal(removal)) => removal.args(),
             CallError::Refused(daemon_api_contract::Rejection::Runs(ran)) => ran.args(),
             CallError::Refused(daemon_api_contract::Rejection::Trust(trust)) => trust.args(),
-            CallError::Refused(daemon_api_contract::Rejection::Approvals(asked)) => asked.args(),
             CallError::Refused(daemon_api_contract::Rejection::Library(library)) => library.args(),
             CallError::Refused(
                 daemon_api_contract::Rejection::LibraryRead(read)

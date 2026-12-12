@@ -441,8 +441,6 @@ pub enum Rejection {
     Runs(runs::RunRejection),
     /// The trust domain's (a grant whose preview is stale, step 8 U1).
     Trust(trust::TrustRejection),
-    /// The approvals domain's (an answer refused, step 8 U4).
-    Approvals(approvals::ApprovalsRejection),
     /// The library domain's (a read of a tree outside git, or one git
     /// ignores: step 10a U2).
     Library(library_tree::LibraryTreeRejection),
@@ -465,7 +463,6 @@ impl Rejection {
             Rejection::Removal(removal) => Report::of(removal),
             Rejection::Runs(runs) => Report::of(runs),
             Rejection::Trust(trust) => Report::of(trust),
-            Rejection::Approvals(approvals) => Report::of(approvals),
             Rejection::Library(library) => Report::of(library),
             Rejection::LibraryRead(read) | Rejection::FatalFindings(read) => read.clone(),
         }
@@ -833,6 +830,11 @@ fn domain_rejection(refusal: &Any) -> Option<Rejection> {
             runs::UnknownEngine,
             runs::UntrustedProjectSettings,
             runs::LaunchRefusals,
+            // An answer to an ask the run holds, refused (step 8 U4).
+            runs::AskUnknown,
+            runs::AskIsSettled,
+            runs::AskOptionNotOffered,
+            runs::AskMessageNotRelayed,
         ]
     );
     if let Some(ran) = ran.and_then(|typed| runs::RunRejection::try_from(&typed).ok()) {
@@ -842,20 +844,6 @@ fn domain_rejection(refusal: &Any) -> Option<Rejection> {
         typed_as!(refusal, [trust::PlanStale]);
     if let Some(trusted) = trusted.and_then(|typed| trust::TrustRejection::try_from(&typed).ok()) {
         return Some(Rejection::Trust(trusted));
-    }
-    let answered: Option<angzarr_embedded::markup::TypedRefusal> = typed_as!(
-        refusal,
-        [
-            approvals::ApprovalUnknown,
-            approvals::ApprovalIsSettled,
-            approvals::OptionNotOffered,
-            approvals::MessageNotRelayed,
-        ]
-    );
-    if let Some(answered) =
-        answered.and_then(|typed| approvals::ApprovalsRejection::try_from(&typed).ok())
-    {
-        return Some(Rejection::Approvals(answered));
     }
     let library: Option<angzarr_embedded::markup::TypedRefusal> = typed_as!(
         refusal,

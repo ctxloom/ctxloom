@@ -277,6 +277,7 @@ impl Extension for Commands {
         nouns.push(project_noun());
         nouns.extend(sessions::nouns());
         nouns.push(crate::daemon::cli::noun());
+        nouns.push(crate::library_migrate::noun());
         #[cfg(feature = "test-support")]
         nouns.push(crate::test_commands::noun());
         nouns
@@ -444,6 +445,9 @@ impl Commands {
                 speaker,
                 out,
             ));
+        }
+        if noun == crate::library_migrate::NOUN {
+            return Some(crate::library_migrate::run(&self.env, speaker, out));
         }
         if noun == crate::daemon::NOUN {
             return Some(crate::daemon::cli::run(

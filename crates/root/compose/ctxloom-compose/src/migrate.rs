@@ -120,9 +120,9 @@ pub fn migrate_home(
     // renamed into the backup.
     fs.rename_noreplace(&staging, &library)
         .map_err(|e| failed("library", e))?;
-    fs.create_dir_all(&backup, Mode::PRIVATE_DIR)
+    fs.create_dir_all(&backup, Mode::from_bits(0o700))
         .map_err(|e| failed("backup", e))?;
-    fs.set_permissions(&backup, Mode::PRIVATE_DIR)
+    fs.set_permissions(&backup, Mode::from_bits(0o700))
         .map_err(|e| failed("backup", e))?;
     for name in &present {
         fs.rename(&home.join(name), &backup.join(name))
@@ -141,6 +141,18 @@ pub fn migrate_home(
         backup,
         repository,
     }))
+}
+
+/// `ctxloom library migrate`: this process's home migrated, its library made
+/// a repository ctxloom owns through the version control (git, as the
+/// caller's environment finds it; none, no repository, said).
+pub fn run(wiring: &crate::Wiring) -> Result<Migration, LibError> {
+    let fs = wiring.fs();
+    let vcs = worktree_git::GitLibraryVcs::new(
+        Arc::clone(&fs),
+        worktree_git::Git::on(Arc::clone(&fs), Arc::clone(wiring.env())),
+    );
+    migrate_home(&fs, wiring.home(), &|tree| vcs.create_owned(tree))
 }
 
 /// `from` copied to `to` (a file, or a directory whole), where `rel` is its
@@ -250,9 +262,9 @@ fn write_overlays(
         return Ok(());
     }
     let dir = staging.join(SECRETS_DIR);
-    fs.create_dir_all(&dir, Mode::PRIVATE_DIR)
+    fs.create_dir_all(&dir, Mode::from_bits(0o700))
         .map_err(|e| failed("secrets", e))?;
-    fs.set_permissions(&dir, Mode::PRIVATE_DIR)
+    fs.set_permissions(&dir, Mode::from_bits(0o700))
         .map_err(|e| failed("secrets", e))?;
     for (server, overlay) in secrets {
         fs.write_atomic(

@@ -1484,6 +1484,10 @@ async fn started_up_again<E: run_ports::Edge + 'static>(
     (files, shared): (&DaemonFiles, &Shared),
     say: &Say,
 ) {
+    // Each round's first act, before it folds anything: a test holds the
+    // daemon here (`test-hold-at` naming `round`, test-support), so what it
+    // seeds meanwhile is folded whole.
+    held_at(files, "round", say);
     if daemon_api::Hosting::start_up_failed(shared).is_none() {
         return;
     }

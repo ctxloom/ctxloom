@@ -95,6 +95,9 @@ pub struct SessionState {
     /// The ids of the messages sent and not yet delivered, in the order
     /// sent: what a `DeliverMessages` may still record (the lean hook RPC).
     pub pending_messages: Vec<String>,
+    /// The ids of every message recorded, in the order sent, kept after
+    /// delivery: a send naming one records nothing.
+    pub sent_messages: Vec<String>,
     /// The watchers with a watch of the session open, in the order opened
     /// (P5): the session is wakeable while one is.
     pub watchers: Vec<String>,
@@ -172,6 +175,7 @@ impl From<SessionState> for sessions_proto::v1::SessionState {
             wake_unanswered: value.wake_unanswered,
             woken: value.woken,
             pending_messages: value.pending_messages,
+            sent_messages: value.sent_messages,
             watchers: value.watchers,
             restart_owed: value
                 .restart_owed
@@ -250,6 +254,7 @@ impl TryFrom<sessions_proto::v1::SessionState> for SessionState {
             wake_unanswered: value.wake_unanswered,
             woken: value.woken,
             pending_messages: value.pending_messages,
+            sent_messages: value.sent_messages,
             watchers: value.watchers,
             restart_owed: value
                 .restart_owed

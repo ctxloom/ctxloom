@@ -70,7 +70,9 @@ use crate::{RecordTaskCreated, TaskCreated};
 use crate::{RecordToolDenied, ToolDenied};
 use crate::{RecordToolFailed, ToolFailed};
 use crate::{RecordTurnFailed, TurnFailed};
-use crate::{RecordWatchClosed, RecordWatchOpened, WatchClosed, WatchOpened};
+use crate::{
+    RecordTurnRefused, RecordWatchClosed, RecordWatchOpened, TurnRefused, WatchClosed, WatchOpened,
+};
 
 /// The session aggregate: one session, folded from its stream.
 #[derive(Clone, Debug, Default)]
@@ -336,7 +338,7 @@ impl SessionAggregate {
         ctx: &Context,
     ) -> Result<Emit<Self>, Failed<Refuses<Self, SendMessage>>> {
         let _ = ctx;
-        let (sent, owed) = daemon::message_sent(&self.session, &cmd).map_err(|rejection| {
+        let sent = daemon::message_sent(&self.session, &cmd).map_err(|rejection| {
             refuse!(
                 SessionRejection,
                 rejection,
@@ -344,6 +346,9 @@ impl SessionAggregate {
                 [NoSession => NoSession, SessionClosed{harp} => SessionIsClosed, NotOwner{requester} => NotOwner, DeliveryUnsupported{delivery, engine, takes} => DeliveryUnsupported, NotWakeable{harp} => SessionNotWakeable]
             )
         })?;
+        let Some((sent, owed)) = sent else {
+            return Ok(Emit::of(None::<MessageSent>));
+        };
         let emit = Emit::of(sent);
         Ok(match owed {
             Some(owed) => emit.then(move |_: &Self, _: &Context| {
@@ -1077,6 +1082,22 @@ impl SessionAggregate {
     ) -> Result<FactEmit<Self>, Bug> {
         let _ = ctx;
         record(wake::watch_closed(&self.session, &fact))
+    }
+
+    /// A run refused the turn a pending message was queued as.
+    #[handles_fact(RecordTurnRefused)]
+    fn turn_refused_fact(
+        &self,
+        fact: RecordTurnRefused,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        record(wake::turn_refused(&self.session, &fact))
+    }
+
+    #[applies(TurnRefused)]
+    fn applied_turnrefused(&mut self, event: TurnRefused, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
     }
 
     #[applies(WatchOpened)]

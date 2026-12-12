@@ -9,8 +9,8 @@ use crate::{
     AgentLaunch, AgentLaunched, Child, ChildAdmitted, ChildEnded, ChildForgotten,
     ChildLaunchFailed, ChildLaunched, ClearChild, ClearRequested, CloseSession, Delivery, EndChild,
     ForgetChild, IncarnationOwed, LaunchChild, MessageSent, MintSession, RecordAgentLaunch,
-    RecordChildLaunchFailed, RecordIncarnationEnded, SendMessage, SessionClosed, SessionEvent,
-    SessionRef, TargetTrust,
+    RecordChildLaunchFailed, RecordIncarnationEnded, RecordTurnRefused, SendMessage, SessionClosed,
+    SessionEvent, SessionRef, TargetTrust, TurnRefused,
 };
 
 /// The stream the harness addresses: root `[7; 16]`, as text.
@@ -534,6 +534,107 @@ fn a_message_redelivered_under_its_id_is_a_duplicate() {
         session.keyed(&other, "m2").unwrap().map(|e| e.len()),
         Some(1)
     );
+}
+
+/// A message id the session already recorded is one message: a second send
+/// under a NEW command id records nothing, whether the first is still pending
+/// or was delivered since. (An idempotent receiver: the repeat is ignored,
+/// not refused, so a retrying sender sees success.)
+#[test]
+fn test_message_id_sent_twice_under_new_command_ids_is_one_message() {
+    let mut session = child();
+    let first = session.run(send("m1", Delivery::Wake, None)).unwrap();
+    assert!(
+        matches!(first[0], SessionEvent::MessageSent(_)),
+        "{first:?}"
+    );
+    assert!(
+        session
+            .run(send("m1", Delivery::Wake, None))
+            .unwrap()
+            .is_empty(),
+        "a repeat while pending"
+    );
+    session
+        .run(crate::DeliverMessages {
+            message_ids: vec!["m1".to_string()],
+            wake_nonce: String::new(),
+        })
+        .unwrap();
+    assert!(session.state().pending_messages.is_empty());
+    assert!(
+        session
+            .run(send("m1", Delivery::Steer, Some(OWNER)))
+            .unwrap()
+            .is_empty(),
+        "a repeat after delivery, even by another delivery"
+    );
+    assert_eq!(session.state().sent_messages, ["m1"]);
+    assert!(session.state().pending_messages.is_empty());
+}
+
+/// A repeated message id owes no second incarnation either: the first send to
+/// a session with none open owed one, and the repeat records neither event.
+#[test]
+fn test_repeated_message_id_owes_no_second_incarnation() {
+    let mut session = child();
+    session.fact(ended(1), "end:s:1");
+    let first = session.run(send("m1", Delivery::Wake, None)).unwrap();
+    assert!(first
+        .iter()
+        .any(|e| matches!(e, SessionEvent::IncarnationOwed(_))));
+    assert!(session
+        .run(send("m1", Delivery::Wake, None))
+        .unwrap()
+        .is_empty());
+}
+
+const RUN: &str = "0d0d0d0d-0d0d-0d0d-0d0d-0d0d0d0d0d0d";
+
+fn refused(id: &str, run: &str) -> RecordTurnRefused {
+    RecordTurnRefused {
+        message_id: id.to_string(),
+        run: run.to_string(),
+        reason: "RunIsEnded".to_string(),
+    }
+}
+
+/// A run's refusal of a message's turn is recorded against the message, which
+/// stays pending: it is not lost, and the next delivery still has it.
+#[test]
+fn test_turn_refused_is_recorded_and_the_message_stays_pending() {
+    let mut session = child();
+    session.run(send("m1", Delivery::Wake, None)).unwrap();
+    let events = session.fact(refused("m1", RUN), "turn-refused:s:m1:1");
+    assert_eq!(
+        events,
+        vec![SessionEvent::TurnRefused(TurnRefused {
+            message_id: "m1".to_string(),
+            run: RUN.to_string(),
+            reason: "RunIsEnded".to_string(),
+        })]
+    );
+    assert_eq!(session.state().pending_messages, ["m1"]);
+}
+
+/// A refusal of a message that is not pending (never sent, or delivered
+/// already) means nothing, and records nothing.
+#[test]
+fn test_turn_refused_for_a_message_not_pending_records_nothing() {
+    let mut session = child();
+    assert!(session
+        .fact(refused("ghost", RUN), "turn-refused:s:ghost:1")
+        .is_empty());
+    session.run(send("m1", Delivery::Wake, None)).unwrap();
+    session
+        .run(crate::DeliverMessages {
+            message_ids: vec!["m1".to_string()],
+            wake_nonce: String::new(),
+        })
+        .unwrap();
+    assert!(session
+        .fact(refused("m1", RUN), "turn-refused:s:m1:1")
+        .is_empty());
 }
 
 /// The command id is a pure function of its key: equal keys give equal ids and

@@ -40,6 +40,7 @@ prost-types.workspace = true
 trust-proto.workspace = true
 approvals-proto.workspace = true
 projects-proto.workspace = true
+runs-proto.workspace = true
 [features]
 test-support = []
 

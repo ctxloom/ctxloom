@@ -8,7 +8,7 @@
 //!
 //! `handle` and `handle_sync` are served (the trait's other operations
 //! answer UNIMPLEMENTED by its defaults), and only the session, run,
-//! trust and approvals domains are reachable. `handle_sync` (angzarr's SIMPLE mode, T16) is the kernel's:
+//! trust and library domains are reachable. `handle_sync` (angzarr's SIMPLE mode, T16) is the kernel's:
 //! answered once the projectors it names (the read models registered in the
 //! kernel, S32) have projected its events, with what each answered.
 
@@ -46,7 +46,6 @@ impl<E: Edge> Served for EdgeCommands<E> {
             sessions::SESSION_DOMAIN,
             runs::RUN_DOMAIN,
             trust::TRUST_DOMAIN,
-            approvals::APPROVALS_DOMAIN,
             library_tree::LIBRARY_DOMAIN,
         ];
         match reached.contains(&domain) {

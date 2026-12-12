@@ -18,6 +18,12 @@ mod viewers_fanout;
 
 use angzarr_embedded::Registry;
 
+/// Registers the ask-expiry policy, which arms and cancels an ask's alarm with
+/// the scheduler. It is the daemon's alone (owner ruling 2026-11-16: the daemon
+/// commits every alarm's trigger), so [`register`] leaves it out and the
+/// daemon's alarm consumers register it.
+pub use approval_expiry::register as register_ask_expiry;
+
 /// Registers every cross-domain policy on `registry`.
 pub fn register(registry: &mut Registry) {
     message_turn::register(registry);
@@ -26,7 +32,6 @@ pub fn register(registry: &mut Registry) {
     child_mint::register(registry);
     owner_notice::register(registry);
     run_stop::register(registry);
-    approval_expiry::register(registry);
     view_open_close::register(registry);
     tree_announce::register(registry);
     viewers_fanout::register(registry);

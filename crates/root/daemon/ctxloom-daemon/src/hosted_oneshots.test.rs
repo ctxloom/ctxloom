@@ -166,3 +166,107 @@ fn a_titlers_failure_kind_is_taken_from_the_variant_of_its_error() {
         "a stop is no failure of the titler"
     );
 }
+
+// INTERIM (owner ruling Q2): a distill run's answer is written by the effect that hosts
+// the run, once the run has ended with it.
+mod distilling {
+    use std::sync::{Arc, Mutex};
+
+    use run_application::RunError;
+    use run_control::{Answer, DistillDue, OneShot};
+
+    type Done<T> = run_control::Done<T, RunError>;
+
+    use super::super::{write_distillation, HostedDistilling};
+
+    /// A write that keeps what it was asked.
+    #[derive(Default)]
+    struct Kept(Mutex<Vec<DistillDue>>);
+
+    /// What the slot binds: the keeper, shared with the test.
+    struct Binding(Arc<Kept>);
+
+    impl daemon_application::Distilling for Binding {
+        fn write(&self, due: DistillDue) -> run_ports::BoxFuture<'_, Result<(), String>> {
+            Box::pin(async move {
+                self.0 .0.lock().unwrap().push(due);
+                Ok(())
+            })
+        }
+    }
+
+    fn bound() -> (HostedDistilling, Arc<Kept>) {
+        let kept = Arc::new(Kept::default());
+        let slot = HostedDistilling::default();
+        slot.set(Arc::new(Binding(Arc::clone(&kept))));
+        (slot, kept)
+    }
+
+    fn asked(distill: bool) -> OneShot {
+        OneShot {
+            distill: distill.then(|| runs::DistillPurpose {
+                reference: "demo#fragments/x".to_string(),
+                ..Default::default()
+            }),
+            ..OneShot::default()
+        }
+    }
+
+    fn answered(text: &str) -> Done<Answer> {
+        Done {
+            result: Ok(Answer {
+                harp: "h".to_string(),
+                session: "s-1".to_string(),
+                engine: "claude-code".to_string(),
+                answer: text.to_string(),
+            }),
+            notices: Vec::new(),
+        }
+    }
+
+    /// A distill run that ended with an answer has it written, once, as the run's own: its id,
+    /// its session, its purpose and its answer.
+    #[tokio::test]
+    async fn a_distill_runs_answer_is_written_as_the_run_it_was() {
+        let (slot, kept) = bound();
+        write_distillation(
+            &slot,
+            &asked(true),
+            Some("r-1".to_string()),
+            &answered("SHORT"),
+        )
+        .await;
+        let kept = kept.0.lock().unwrap();
+        let [due] = kept.as_slice() else {
+            panic!("one write: {kept:?}");
+        };
+        assert_eq!(due.run, "r-1");
+        assert_eq!(due.session, "s-1");
+        assert_eq!(due.answer, "SHORT");
+        assert_eq!(due.purpose.reference, "demo#fragments/x");
+    }
+
+    /// A run that is no distill's, one placed as no run, and one that ended with no answer write
+    /// nothing.
+    #[tokio::test]
+    async fn a_run_that_is_no_distill_or_has_no_answer_writes_nothing() {
+        let (slot, kept) = bound();
+        write_distillation(&slot, &asked(false), Some("r".to_string()), &answered("A")).await;
+        write_distillation(&slot, &asked(true), None, &answered("A")).await;
+        let failed = Done {
+            result: Err(RunError::NotStarted {
+                detail: "no".to_string(),
+            }),
+            notices: Vec::new(),
+        };
+        write_distillation(&slot, &asked(true), Some("r".to_string()), &failed).await;
+        assert!(kept.0.lock().unwrap().is_empty());
+    }
+
+    /// A daemon that bound no write writes nothing, and says nothing of it.
+    #[tokio::test]
+    async fn a_daemon_with_no_write_bound_writes_nothing() {
+        let slot = HostedDistilling::default();
+        write_distillation(&slot, &asked(true), Some("r".to_string()), &answered("A")).await;
+    }
+}

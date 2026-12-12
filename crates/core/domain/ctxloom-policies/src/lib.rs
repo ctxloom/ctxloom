@@ -5,7 +5,6 @@
 mod approval_expiry;
 mod child_mint;
 mod close_cascade;
-mod distill_answer;
 mod internal_close;
 mod message_turn;
 mod owner_notice;
@@ -36,7 +35,6 @@ pub fn register(registry: &mut Registry) {
     tree_announce::register(registry);
     viewers_fanout::register(registry);
     title_answer::register(registry);
-    distill_answer::register(registry);
     internal_close::register(registry);
 }
 

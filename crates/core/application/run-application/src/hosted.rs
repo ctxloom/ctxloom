@@ -124,12 +124,15 @@ pub(crate) fn grant_of(surfaces: &surface_ports::Inputs, permissions: Option<&st
 
 /// An incarnation a session owes (`IncarnationOwed`), as the launch runner
 /// folds it: the session, the incarnation, and the engine the session runs.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Owed {
     /// The session's stable id, as UUID text.
     pub session: String,
     pub incarnation: u32,
     pub engine: String,
+    /// The session's owner and its own name, as its fold holds them.
+    pub owner: Option<runs::Requester>,
+    pub harp: String,
 }
 
 /// What the environment says an owed run is judged and started on. `handoff`
@@ -250,6 +253,8 @@ where
                 evidence: gathered.evidence,
                 grant: Some(gathered.grant),
                 spec: Some(gathered.spec),
+                owner: owed.owner.clone(),
+                harp: owed.harp.clone(),
             })
             .await;
         let run = match enqueued {

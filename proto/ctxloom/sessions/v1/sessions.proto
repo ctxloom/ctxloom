@@ -688,6 +688,9 @@ message IncarnationEnded {
   // it was closed at this end; absent for an open session or a close by the
   // user. An owner that closed its child is not told of the end.
   optional ctxloom.type.v1.SessionRef closed_by = 6;
+  // The session's engine, so the policy that tells the owner knows whether a
+  // runner hosts the child without reading the session.
+  string engine = 7;
 }
 
 // RETIRED (owner 2026-11-15: the stop latch is removed): never emitted;

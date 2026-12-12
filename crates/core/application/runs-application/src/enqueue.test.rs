@@ -16,6 +16,8 @@ fn request() -> EnqueueRequest {
         evidence: Evidence::passing("claude-code"),
         grant: None,
         spec: None,
+        owner: None,
+        harp: String::new(),
     }
 }
 
@@ -224,4 +226,44 @@ async fn the_fatal_findings_of_the_evidence_come_back_in_the_refusal() {
             }],
         })
     );
+}
+
+/// An enqueue carries the session's owner and its own name from its caller, and the run's journal
+/// holds them: what the turn-end events are stamped from.
+#[tokio::test]
+async fn the_enqueue_journals_the_sessions_owner_and_its_own_name() {
+    let edge = Arc::new(KernelEdge::new());
+    minted(&edge).await;
+    let owner = runs::Requester {
+        project_id: "calm-otter".to_string(),
+        session: "owner-session".to_string(),
+    };
+    Enqueuer::new(Arc::clone(&edge))
+        .enqueue(EnqueueRequest {
+            owner: Some(owner.clone()),
+            harp: "amber-swift-owl".to_string(),
+            ..request()
+        })
+        .await
+        .unwrap();
+    let cover = angzarr_embedded::v1::Cover {
+        domain: runs::RUN_DOMAIN.to_string(),
+        root: Some(runs::run_root(SESSION_ME, 1)),
+        edition: None,
+    };
+    let pages = edge.events(&cover, 0).await.unwrap();
+    let enqueued = pages
+        .iter()
+        .find_map(|page| match &page.body {
+            Some(angzarr_embedded::v1::event_page::Body::Event(any)) => {
+                match runs::RunEvent::from_any(any) {
+                    Ok(runs::RunEvent::RunEnqueued(enqueued)) => Some(enqueued),
+                    _ => None,
+                }
+            }
+            _ => None,
+        })
+        .expect("the run is enqueued");
+    assert_eq!(enqueued.owner, Some(owner));
+    assert_eq!(enqueued.harp, "amber-swift-owl");
 }

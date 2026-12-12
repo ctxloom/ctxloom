@@ -46,6 +46,21 @@ pub fn owned_child_grant() -> Grant {
 /// stay on the daemon's own loop.
 pub const RUNNER_HOSTED_ENGINES: &[&str] = &["claude-code"];
 
+/// The engine a child runs on when its launch names none.
+const DEFAULT_CHILD_ENGINE: &str = "claude-code";
+
+/// Whether the children of `engine` (empty: the default engine) are hosted
+/// by runner processes, minted and driven by the policies; those of any other
+/// engine stay on the daemon loop.
+pub fn runner_hosts(engine: &str) -> bool {
+    let engine = if engine.is_empty() {
+        DEFAULT_CHILD_ENGINE
+    } else {
+        engine
+    };
+    RUNNER_HOSTED_ENGINES.contains(&engine)
+}
+
 /// The key of the fact recording `session`'s launch: once per session.
 pub fn agent_launched_key(session: &str) -> String {
     format!("agent-launched:{session}")

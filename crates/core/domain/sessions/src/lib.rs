@@ -76,8 +76,8 @@ pub use generated::*;
 pub use harp::{validate, validate_session_name, RESERVED_PREFIX, RESERVED_REASON};
 pub use ids::{parse_id, request_id, IdInvalid};
 pub use launch::{
-    agent_launch_book, agent_launched_key, owned_child_grant, DEFAULT_DELEGATION_LIMIT,
-    RUNNER_HOSTED_ENGINES,
+    agent_launch_book, agent_launched_key, owned_child_grant, runner_hosts,
+    DEFAULT_DELEGATION_LIMIT, RUNNER_HOSTED_ENGINES,
 };
 pub use lifeline::{DRAINED, REHOSTED, REHOST_BUDGET, RESTARTED};
 pub use name::{project_id_root, root_of, ProjectName, SessionName, NAMESPACE};

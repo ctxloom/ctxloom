@@ -72,24 +72,12 @@ pub const CHILD_ENGINES: &[&str] = &["claude-code", "opencode"];
 /// one.
 pub const CHILD_ENGINE: &str = "claude-code";
 
-/// Whether the children of `engine` (empty: the default engine) are hosted by
-/// runner processes, their launch, deliveries, close cascade and run-end
-/// notices the policies' (`ctxloom-policies`), not this plan's.
-fn runner_hosted(engine: &str) -> bool {
-    let engine = if engine.is_empty() {
-        CHILD_ENGINE
-    } else {
-        engine
-    };
-    sessions::RUNNER_HOSTED_ENGINES.contains(&engine)
-}
-
 /// Whether the session `id` on `board` is a runner-hosted child; one the
 /// board does not hold is not.
 fn hosted_by_runner(board: &Board, id: &str) -> bool {
     board
         .session(id)
-        .is_some_and(|session| runner_hosted(&session.engine))
+        .is_some_and(|session| sessions::runner_hosts(&session.engine))
 }
 
 /// A command (or a fact) to send to `project_id`'s store, under `key`.
@@ -343,7 +331,7 @@ fn launches(scene: &Scene<'_>, steps: &mut Vec<Step>) {
             };
             match scene.board.session(&child.session) {
                 // A runner-hosted child is claimed and minted by the policies.
-                None if held && runner_hosted(&launched.engine) => {}
+                None if held && sessions::runner_hosts(&launched.engine) => {}
                 None if held => {
                     let (Some(mint), Some(failed)) = (
                         launch(&owner_ref, admitted, &launched),
@@ -491,7 +479,7 @@ fn notices(scene: &Scene<'_>, steps: &mut Vec<Step>) {
                 continue;
             }
             // A runner-hosted child's end is told by the owner-notice policy.
-            if runner_hosted(&child.engine) {
+            if sessions::runner_hosts(&child.engine) {
                 continue;
             }
             if let Some(told) = crate::notice(&me, &child.harp, owner_ref, ended, &owner_takes) {
@@ -781,7 +769,7 @@ fn runs(scene: &Scene<'_>, steps: &mut Vec<Step>) {
             .collect();
         // A runner-hosted child's turns are queued by the message-to-turn
         // policy and fed by its runner client from the run feed.
-        let by_policy = runner_hosted(&session.engine);
+        let by_policy = sessions::runner_hosts(&session.engine);
         if let Some(first) = unfed.first().filter(|_| !by_policy) {
             steps.push(Step::Feed {
                 key: fed_key(&at, first),

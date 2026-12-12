@@ -680,6 +680,9 @@ message IncarnationEnded {
   // session.
   string harp = 4;
   optional ctxloom.type.v1.SessionRef owner = 5;
+  // The session's engine, so the policy that tells the owner knows whether a
+  // runner hosts the child without reading the session.
+  string engine = 6;
 }
 
 // RETIRED (owner 2026-11-15: the stop latch is removed): never emitted;

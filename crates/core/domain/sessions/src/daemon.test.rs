@@ -1400,3 +1400,29 @@ fn a_second_admission_under_another_key_records_nothing() {
     child.fact(admission(), "admission:one");
     assert!(child.fact(admission(), "admission:two").is_empty());
 }
+
+/// A child of an engine no runner hosts is minted by the daemon loop, not by `MintChild` or by
+/// its admission, even with its launch and admission recorded.
+#[test]
+fn a_child_of_an_engine_no_runner_hosts_is_not_minted_by_the_policies() {
+    let mut session = Session::new();
+    session.fact(
+        RecordAgentLaunch {
+            launch: Some(AgentLaunch {
+                harp: "brisk-wren".to_string(),
+                engine: "opencode".to_string(),
+                ..AgentLaunch::default()
+            }),
+        },
+        &crate::agent_launched_key(ME),
+    );
+    let events = session.fact(
+        RecordChildAdmission {
+            internal: true,
+            ..admission()
+        },
+        "admission:child",
+    );
+    assert_eq!(events.len(), 1, "the admission alone: {events:?}");
+    assert!(session.run(mint_child()).unwrap().is_empty());
+}

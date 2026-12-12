@@ -348,10 +348,11 @@ pub(crate) fn internal_admitted(
 /// stream recorded before it (`AgentLaunched`) and the owner's admission
 /// recorded beside it (`ChildAdmissionRecorded`). None while the stream holds
 /// either: a name's claim answered by a stream that is no child's (a
-/// primary's own mint follows its claim) mints nothing.
+/// primary's own mint follows its claim) mints nothing, and neither does one
+/// of an engine no runner hosts: the daemon loop mints it.
 pub(crate) fn child_minted(held: &SessionState) -> Option<MintSession> {
     let (launch, admission) = held.launch.as_ref().zip(held.admission.as_ref())?;
-    Some(mint_of(launch, admission))
+    crate::runner_hosts(&launch.engine).then(|| mint_of(launch, admission))
 }
 
 /// The mint of the child `launch` describes, at the place and depth

@@ -44,6 +44,7 @@ fn ended(cause: &str, notice_parent: bool, owner: Option<SessionRef>) -> Incarna
         notice_parent,
         harp: "amber-swift-owl".to_string(),
         owner,
+        engine: "claude-code".to_string(),
     }
 }
 
@@ -242,4 +243,12 @@ fn test_child_run_end_tells_the_owner_once_even_when_resent() {
         }),
     ));
     assert_eq!(world.notices().len(), 1);
+}
+
+/// A child on an engine no runner hosts is told to its owner by the daemon loop, not the policy.
+#[test]
+fn test_end_of_a_child_no_runner_hosts_tells_nobody() {
+    let mut other = ended("runner-exit", true, Some(owner_ref()));
+    other.engine = "opencode".to_string();
+    assert!(super::notice("child-1", &other).is_none());
 }

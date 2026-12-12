@@ -30,7 +30,18 @@ pub(crate) const CHILD: &str = "5f0c7a52-2222-5222-8222-000000000002";
 /// The child's resource name: its project's harp (named in `hosting`) and
 /// its own.
 const CHILD_NAME: &str = "projects/calm-quiet-heron/sessions/kid";
-const ENGINE: &str = "claude-code";
+/// The engine the loop's own tests host children on: one no runner hosts, so the loop plans its children.
+const ENGINE: &str = "opencode";
+
+/// The engine a test host hosts its children on: [`ENGINE`], one no runner
+/// hosts, so the loop plans them; the runner suite's children run on the
+/// engine a runner hosts.
+fn engine() -> &'static str {
+    match crate::hosted_runner::runner_suite() {
+        true => "claude-code",
+        false => ENGINE,
+    }
+}
 
 /// What the child's control was asked.
 #[derive(Default)]
@@ -143,7 +154,7 @@ pub(crate) struct Scripted {
 
 impl Engine for Scripted {
     fn name(&self) -> &str {
-        ENGINE
+        engine()
     }
 
     /// Its settings (the context), a merge into what its home holds of
@@ -412,7 +423,7 @@ impl Inputs {
         sessions::AgentLaunch {
             owner: None,
             harp: harp.to_string(),
-            engine: ENGINE.to_string(),
+            engine: engine().to_string(),
             agent: self.agent.clone(),
             prompt: String::new(),
             env: self.env.iter().map(|(n, v)| sealed(n, v)).collect(),
@@ -824,6 +835,30 @@ impl World {
     async fn mint(&mut self, session: &str, harp: &str, owner: Option<&str>) {
         if let Some(owner) = owner {
             self.launch(owner, session, harp).await;
+            if crate::hosted_runner::runner_suite() {
+                // A runner-hosted child is minted by the child-mint policies,
+                // which claim only a harp that is a name (these tests' `kid`
+                // is not one): the owner's admission is held as the policies
+                // leave it, and the child is minted as they would.
+                self.handle(
+                    session,
+                    sessions::MintSession {
+                        harp: harp.to_string(),
+                        project_id: "calm-otter".to_string(),
+                        project_dir: "/work".to_string(),
+                        output_dir: "/work/out".to_string(),
+                        engine: engine().to_string(),
+                        origin: sessions::Origin::Agent,
+                        started_at: None,
+                        depth: 1,
+                        owner: Some(here(owner)),
+                        workspace: String::new(),
+                        title: None,
+                        runtime: String::new(),
+                    },
+                )
+                .await;
+            }
             // The launch policy mints the child on the daemon's next round.
             self.tick().await;
             return;
@@ -835,7 +870,7 @@ impl World {
                 project_id: "calm-otter".to_string(),
                 project_dir: "/work".to_string(),
                 output_dir: "/work/out".to_string(),
-                engine: ENGINE.to_string(),
+                engine: engine().to_string(),
                 origin: sessions::Origin::Agent,
                 started_at: None,
                 depth: u32::from(owner.is_some()),
@@ -3811,7 +3846,7 @@ async fn a_hosted_one_shot(world: &mut World) -> String {
             session: ONE_SHOT_SESSION.to_string(),
             incarnation: 1,
             mode: runs::RunMode::OneShot,
-            evidence: runs_application::Evidence::passing(ENGINE),
+            evidence: runs_application::Evidence::passing(engine()),
             grant: None,
             spec: None,
         })
@@ -4563,7 +4598,7 @@ async fn a_restart_owed_to_an_engine_this_daemon_does_not_host_ends_no_other() {
             session: PRIMARY.to_string(),
             incarnation: 1,
             mode: runs::RunMode::Interactive,
-            evidence: runs_application::Evidence::passing(ENGINE),
+            evidence: runs_application::Evidence::passing(engine()),
             grant: None,
             spec: None,
         })
@@ -4752,8 +4787,8 @@ async fn distill_run(world: &World, answer: Option<&str>) -> Cover {
         incarnation: 1,
         mode: runs::RunMode::Structured,
         prompt_given: true,
-        engine: "claude-code".to_string(),
-        drivable_engines: vec!["claude-code".to_string()],
+        engine: engine().to_string(),
+        drivable_engines: vec![engine().to_string()],
         credential: runs::CredentialEvidence::default(),
         fatal_findings: 0,
         fatal: Vec::new(),
@@ -5022,7 +5057,7 @@ async fn titling_as(reply: Reply) -> Titles {
                 project_id: "calm-otter".to_string(),
                 project_dir: "/work".to_string(),
                 output_dir: "/work/out".to_string(),
-                engine: ENGINE.to_string(),
+                engine: engine().to_string(),
                 origin: sessions::Origin::Session,
                 started_at: None,
                 depth: 0,
@@ -5189,8 +5224,8 @@ async fn lost_titler_run(world: &World, attempt: u32) {
         incarnation: 1,
         mode: runs::RunMode::Structured,
         prompt_given: true,
-        engine: "claude-code".to_string(),
-        drivable_engines: vec!["claude-code".to_string()],
+        engine: engine().to_string(),
+        drivable_engines: vec![engine().to_string()],
         credential: runs::CredentialEvidence::default(),
         fatal_findings: 0,
         fatal: Vec::new(),
@@ -5396,8 +5431,8 @@ async fn titler_run(world: &World, answer: &str) -> Cover {
         incarnation: 1,
         mode: runs::RunMode::Structured,
         prompt_given: true,
-        engine: "claude-code".to_string(),
-        drivable_engines: vec!["claude-code".to_string()],
+        engine: engine().to_string(),
+        drivable_engines: vec![engine().to_string()],
         credential: runs::CredentialEvidence::default(),
         fatal_findings: 0,
         fatal: Vec::new(),
@@ -5781,7 +5816,7 @@ fn legacy_child_launched() -> sessions::ChildLaunched {
         child: Some(here(CHILD)),
         child_root: "/work".to_string(),
         harp: "kid".to_string(),
-        engine: ENGINE.to_string(),
+        engine: engine().to_string(),
         depth: 1,
         prompt: "port the parser".to_string(),
         agent: "reviewer".to_string(),
@@ -5836,7 +5871,7 @@ async fn legacy_store() -> World {
                 project_id: "calm-otter".to_string(),
                 project_dir: "/work".to_string(),
                 output_dir: "/work/out".to_string(),
-                engine: ENGINE.to_string(),
+                engine: engine().to_string(),
                 origin: sessions::Origin::Agent,
                 started_at: None,
                 depth: 1,

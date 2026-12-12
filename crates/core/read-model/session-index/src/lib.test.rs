@@ -646,6 +646,8 @@ fn a_record_carries_its_owner_its_close_and_the_children_it_holds() {
     };
     let launch = |n: u8| sessions::LaunchChild {
         child_project_id: "calm-otter".to_string(),
+        harp: String::new(),
+        output_dir: String::new(),
         child_session: id_text(n),
         child_root: format!("/w/{n}"),
         trust: sessions::TargetTrust {
@@ -697,6 +699,7 @@ fn a_record_carries_its_owner_its_close_and_the_children_it_holds() {
         vec![sessions::Child {
             session: Some(child(SECOND)),
             root: "/w/2".to_string(),
+            internal: false,
         }]
     );
     let kid = found("kid-2");
@@ -828,6 +831,8 @@ fn a_session_is_its_resource_with_its_owner_and_children_named() {
         FIRST,
         sessions::LaunchChild {
             child_project_id: "calm-otter".to_string(),
+            harp: String::new(),
+            output_dir: String::new(),
             child_session: id_text(SECOND),
             child_root: "/work/proj".to_string(),
             trust: sessions::TargetTrust {
@@ -1438,6 +1443,8 @@ fn owned_sessions_in(n: u8) -> (Project, Index) {
             FIRST,
             sessions::LaunchChild {
                 child_project_id: "calm-otter".to_string(),
+                harp: String::new(),
+                output_dir: String::new(),
                 child_session: id_text(kid),
                 child_root: format!("/w/{kid}"),
                 trust: sessions::TargetTrust {
@@ -1567,6 +1574,8 @@ fn every_row_is_its_sessions_fresh_derivation_after_each_change() {
         FIRST,
         sessions::LaunchChild {
             child_project_id: "calm-otter".to_string(),
+            harp: String::new(),
+            output_dir: String::new(),
             child_session: id_text(SECOND),
             child_root: "/work/proj".to_string(),
             trust: sessions::TargetTrust {

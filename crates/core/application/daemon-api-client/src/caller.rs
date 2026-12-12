@@ -1294,6 +1294,10 @@ impl<D: Daemons> Caller<D> {
             requester: self.requester(api).await?,
             runtime: into.runtime.to_string(),
             workspace: into.workspace.to_string(),
+            harp: child.harp().to_string(),
+            // The project's outputs folder is its config's, which this client
+            // does not read.
+            output_dir: String::new(),
         };
         let key = format!("launch:{}:{}", owner.uid(), child.uid());
         Ok(self.write(api, owner, &command, &key).await?.1)

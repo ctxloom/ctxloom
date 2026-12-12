@@ -165,6 +165,7 @@ fn a_later_book_continues_the_stream_and_one_after_a_tombstone_starts_it_afresh(
     let closed = SessionEvent::SessionClosed(SessionClosed {
         cause: "done".to_string(),
         requester: None,
+        ..Default::default()
     })
     .to_any();
     board
@@ -426,6 +427,7 @@ fn a_session_keeps_its_admissions_and_clears() {
         }),
         child_root: "/work".to_string(),
         depth: 1,
+        ..Default::default()
     };
     let legacy = ChildLaunched {
         child: Some(SessionRef {
@@ -1229,6 +1231,7 @@ fn an_ended_session_is_not_owed() {
         vec![SessionEvent::SessionClosed(SessionClosed {
             cause: "done".to_string(),
             requester: None,
+            ..Default::default()
         })],
     );
     assert!(board.titles_owed(NOW).is_empty());

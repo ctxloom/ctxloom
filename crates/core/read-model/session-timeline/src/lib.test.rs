@@ -324,6 +324,7 @@ fn after_gives_what_arrived_since_the_last_told_entry() {
                 SessionEvent::SessionClosed(SessionClosed {
                     cause: "user".to_string(),
                     requester: None,
+                    ..Default::default()
                 }),
             )],
         ))
@@ -413,6 +414,7 @@ fn the_other_lifecycle_events_are_typed_with_their_run_and_cause() {
                     SessionEvent::SessionClosed(SessionClosed {
                         cause: "user".to_string(),
                         requester: None,
+                        ..Default::default()
                     }),
                 ),
                 (

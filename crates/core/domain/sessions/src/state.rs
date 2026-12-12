@@ -121,6 +121,8 @@ pub struct SessionState {
     pub driven: bool,
     /// What its launch granted it; none: the defaults of its kind.
     pub grant: Option<crate::Grant>,
+    /// The launch recorded before its mint, which `MintChild` mints from.
+    pub launch: Option<crate::AgentLaunch>,
     /// How many times the engine's conversation was reset (a clear, a
     /// compaction's AFTER): the context epoch a hook's delivery of messages
     /// is keyed by.
@@ -186,6 +188,7 @@ impl From<SessionState> for sessions_proto::v1::SessionState {
             outbox: value.outbox.map(sessions_proto::v1::OutboxState::from),
             driven: value.driven,
             grant: value.grant.map(sessions_proto::v1::Grant::from),
+            launch: value.launch.map(sessions_proto::v1::AgentLaunch::from),
             context_epoch: value.context_epoch,
         }
     }
@@ -269,6 +272,7 @@ impl TryFrom<sessions_proto::v1::SessionState> for SessionState {
             outbox: value.outbox.map(crate::OutboxState::try_from).transpose()?,
             driven: value.driven,
             grant: value.grant.map(crate::Grant::try_from).transpose()?,
+            launch: value.launch.map(crate::AgentLaunch::try_from).transpose()?,
             context_epoch: value.context_epoch,
         })
     }
@@ -281,6 +285,8 @@ impl TryFrom<sessions_proto::v1::SessionState> for SessionState {
 pub struct Child {
     pub session: Option<SessionRef>,
     pub root: String,
+    /// Held but never counted toward the delegation limit.
+    pub internal: bool,
 }
 
 impl From<Child> for sessions_proto::v1::Child {
@@ -288,6 +294,7 @@ impl From<Child> for sessions_proto::v1::Child {
         sessions_proto::v1::Child {
             session: value.session.map(sessions_proto::v1::SessionRef::from),
             root: value.root,
+            internal: value.internal,
         }
     }
 }
@@ -299,6 +306,7 @@ impl TryFrom<sessions_proto::v1::Child> for Child {
         Ok(Child {
             session: value.session.map(SessionRef::try_from).transpose()?,
             root: value.root,
+            internal: value.internal,
         })
     }
 }

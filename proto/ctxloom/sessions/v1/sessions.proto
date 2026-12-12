@@ -164,6 +164,9 @@ message SessionState {
   // kept after delivery: a `SendMessage` naming one records nothing, so a
   // message id sent twice is one message. Additive.
   repeated string sent_messages = 52;
+  // The launch recorded on its own stream before its mint (`AgentLaunched`),
+  // which `MintChild` mints from; absent: none was recorded.
+  optional AgentLaunch launch = 53;
 }
 
 // What a titler failure says about trying again.

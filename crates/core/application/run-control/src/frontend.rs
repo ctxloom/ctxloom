@@ -287,6 +287,97 @@ fn undelivered(report: &Report, delivery: &Delivery) -> Notice {
     }
 }
 
+// ------------------------------------------------------ the run's feeds
+
+/// One message the daemon feeds the run's client: the run-stream sequence of
+/// the `TurnQueued` it belongs to (what the client's answer is keyed by), its
+/// id and its text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Fed {
+    pub sequence: u64,
+    pub message_id: String,
+    pub text: String,
+}
+
+/// What the daemon says down the run's link.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Inbound {
+    Feed(Fed),
+    /// The run is to end: the TUI is asked to stop, as a `WatchRun` stop does.
+    Stop,
+}
+
+/// How the client answers one feed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Taken {
+    /// Posted to the engine now.
+    Posted,
+    /// At or below what the client already handled: nothing was posted.
+    Already,
+    /// The engine's socket would not take it.
+    Refused { why: String },
+}
+
+/// The client's end of a run's link to its host side in the daemon.
+pub trait RunLink: Send {
+    /// The next thing the daemon says; none once the link is lost.
+    fn next(&mut self) -> BoxFuture<'_, Option<Inbound>>;
+    /// Answer `fed` (keyed by its sequence on the daemon's side).
+    fn took<'a>(&'a self, fed: &'a Fed, taken: Taken) -> BoxFuture<'a, ()>;
+}
+
+/// The engine's way in: a turn started in the idle TUI, carrying the wake.
+pub trait WakePoster: Send + Sync {
+    fn post(&self, fed: &Fed) -> Result<(), String>;
+}
+
+/// The last run-stream sequence the client handled, kept on disk beside the
+/// session's fact hold so a re-attach resumes after it.
+pub trait ResumeHold: Send + Sync {
+    fn after(&self) -> u64;
+    fn advance(&self, sequence: u64);
+}
+
+/// Why the feeds stopped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FeedsEnd {
+    /// The daemon said stop.
+    Stopped,
+    /// The link ended without a stop: the caller re-attaches from the hold.
+    LinkLost,
+}
+
+/// Post what the daemon feeds, once each, until it says stop or the link is
+/// lost. A feed at or below the hold was handled before and is only answered.
+/// The hold moves after the answer, so a crash between the post and the hold
+/// feeds it again (at-least-once, as a recorded turn's feed is).
+pub async fn follow_feeds(
+    link: &mut dyn RunLink,
+    poster: &dyn WakePoster,
+    hold: &dyn ResumeHold,
+) -> FeedsEnd {
+    while let Some(inbound) = link.next().await {
+        let fed = match inbound {
+            Inbound::Stop => return FeedsEnd::Stopped,
+            Inbound::Feed(fed) => fed,
+        };
+        let taken = if fed.sequence <= hold.after() {
+            Taken::Already
+        } else {
+            match poster.post(&fed) {
+                Ok(()) => Taken::Posted,
+                Err(why) => Taken::Refused { why },
+            }
+        };
+        let handled = !matches!(taken, Taken::Refused { .. });
+        link.took(&fed, taken).await;
+        if handled {
+            hold.advance(fed.sequence.max(hold.after()));
+        }
+    }
+    FeedsEnd::LinkLost
+}
+
 #[cfg(test)]
 #[path = "frontend.test.rs"]
 mod tests;

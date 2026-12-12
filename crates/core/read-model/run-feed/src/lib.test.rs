@@ -49,6 +49,7 @@ fn enqueued(face: Option<Face>) -> RunEvent {
         spec: None,
         owner: None,
         harp: String::new(),
+        engine: String::new(),
     })
 }
 

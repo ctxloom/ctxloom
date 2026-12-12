@@ -336,7 +336,11 @@ fn a_message_to_a_stream_holding_no_session_is_refused() {
 
 /// A primary with a watch of it open: it takes a wake.
 fn watched() -> Session {
-    let mut session = Session::minted();
+    watched_on("claude-code")
+}
+
+fn watched_on(engine: &str) -> Session {
+    let mut session = Session::minted_on(engine);
     session.fact(
         crate::RecordWatchOpened {
             watcher: "mcp:1".to_string(),
@@ -400,6 +404,12 @@ fn the_deliveries_a_session_takes() {
         engine: "claude-code".to_string(),
         ..SessionState::default()
     };
+    assert_eq!(
+        takes(&primary),
+        [Delivery::Wake],
+        "a runner-hosted engine's"
+    );
+    primary.engine = "opencode".to_string();
     assert!(takes(&primary).is_empty(), "unwatched");
     primary.watchers.push("mcp:1".to_string());
     assert_eq!(takes(&primary), [Delivery::Wake], "watched");
@@ -428,21 +438,51 @@ fn a_daemons_notice_is_told_to_every_primary_and_to_a_child_that_takes_a_wake() 
     assert!(told_by_the_daemon(&child).is_empty(), "no child adapter");
 }
 
-/// A primary takes a wake only while a watch of it is open, and then nothing
-/// but a wake.
+/// A primary on an engine no runner hosts takes a wake only while a watch of
+/// it is open, and then nothing but a wake.
 #[test]
 fn a_primary_takes_a_wake_only_while_a_watch_of_it_is_open() {
-    let mut unwatched = Session::minted();
+    let mut unwatched = Session::minted_on("opencode");
     for delivery in every_delivery() {
         let (code, args) = unwatched.run(send("m1", delivery, None)).unwrap_err();
         assert_eq!(code, "sessions-not-wakeable", "{delivery:?}");
         assert_eq!(args["harp"], HARP);
     }
-    let mut watched = watched();
+    let mut watched = watched_on("opencode");
     watched.run(send("m1", Delivery::Wake, None)).unwrap();
     let (code, args) = watched.run(send("m2", Delivery::Steer, None)).unwrap_err();
     assert_eq!(code, "sessions-delivery-unsupported");
     assert_eq!(args["takes"], "wake");
+}
+
+/// A primary on a runner-hosted engine takes a wake with no watch open: its
+/// run's feed holds the turn until a client attaches, so acceptance does not
+/// wait on one. It takes nothing but a wake.
+#[test]
+fn a_runner_hosted_primary_takes_a_wake_with_no_watch_open() {
+    let mut unwatched = Session::minted_on("claude-code");
+    let events = unwatched.run(send("m1", Delivery::Wake, None)).unwrap();
+    assert!(
+        events
+            .iter()
+            .any(|event| matches!(event, SessionEvent::MessageSent(m) if m.message_id == "m1")),
+        "{events:?}"
+    );
+    let (code, args) = unwatched
+        .run(send("m2", Delivery::Steer, None))
+        .unwrap_err();
+    assert_eq!(code, "sessions-delivery-unsupported");
+    assert_eq!(args["takes"], "wake");
+}
+
+/// A primary of an engine no runner hosts, with no watch open, is still not
+/// wakeable.
+#[test]
+fn an_opencode_primary_with_no_watch_is_still_not_wakeable() {
+    let mut unwatched = Session::minted_on("opencode");
+    let (code, args) = unwatched.run(send("m1", Delivery::Wake, None)).unwrap_err();
+    assert_eq!(code, "sessions-not-wakeable");
+    assert_eq!(args["harp"], HARP);
 }
 
 /// A daemon's notice (`record_unwakeable`) to a primary no watch of which is
@@ -450,7 +490,7 @@ fn a_primary_takes_a_wake_only_while_a_watch_of_it_is_open() {
 /// prompt hook delivers it at its next turn.
 #[test]
 fn a_daemon_notice_to_an_unwatched_primary_is_recorded_without_a_wake() {
-    let mut unwatched = Session::minted();
+    let mut unwatched = Session::minted_on("opencode");
     let notice = SendMessage {
         record_unwakeable: true,
         ..send("notice:1", Delivery::Wake, None)
@@ -464,7 +504,7 @@ fn a_daemon_notice_to_an_unwatched_primary_is_recorded_without_a_wake() {
 /// flag on any other delivery, or its absence, leaves the refusal.
 #[test]
 fn record_unwakeable_reaches_only_a_wake_and_only_when_set() {
-    let mut unwatched = Session::minted();
+    let mut unwatched = Session::minted_on("opencode");
     for delivery in [Delivery::Steer, Delivery::Urgent, Delivery::Interrupt] {
         let flagged = SendMessage {
             record_unwakeable: true,
@@ -954,7 +994,7 @@ fn an_agent_launch_records_the_requested_agent_the_program_the_places_and_the_se
 /// it is given what its engine takes, not the nothing of an unwatched primary.
 #[test]
 fn an_ownerless_driven_session_takes_its_engines_deliveries() {
-    let mut session = Session::minted();
+    let mut session = Session::minted_on("opencode");
     assert!(
         crate::takes(&session.state()).is_empty(),
         "an unwatched primary takes none"

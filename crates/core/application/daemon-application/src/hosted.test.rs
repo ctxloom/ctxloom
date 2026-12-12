@@ -465,6 +465,8 @@ impl Inputs {
             requester: None,
             runtime: self.axis_runtime(),
             workspace: self.axis_workspace(),
+            harp: String::new(),
+            output_dir: String::new(),
         }
     }
 }
@@ -5969,6 +5971,8 @@ async fn two_concurrent_launches_at_the_limit_admit_exactly_one() {
                 requester: None,
                 runtime: "host".to_string(),
                 workspace: "none".to_string(),
+                harp: String::new(),
+                output_dir: String::new(),
             }),
         );
         world.edge.handle(book)

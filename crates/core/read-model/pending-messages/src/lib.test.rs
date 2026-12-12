@@ -266,6 +266,7 @@ fn a_closed_session_has_nothing_pending() {
                 SessionEvent::SessionClosed(SessionClosed {
                     cause: "done".to_string(),
                     requester: None,
+                    ..Default::default()
                 }),
             ],
         ))
@@ -291,6 +292,7 @@ fn a_reopened_session_has_its_later_messages_pending() {
                 SessionEvent::SessionClosed(SessionClosed {
                     cause: "done".to_string(),
                     requester: None,
+                    ..Default::default()
                 }),
                 SessionEvent::SessionReopened(SessionReopened {
                     cause: "resumed".to_string(),
@@ -800,6 +802,7 @@ fn a_closed_session_or_a_tombstoned_run_has_nothing_unfed() {
             vec![SessionEvent::SessionClosed(SessionClosed {
                 cause: "done".to_string(),
                 requester: None,
+                ..Default::default()
             })],
         ))
         .unwrap();

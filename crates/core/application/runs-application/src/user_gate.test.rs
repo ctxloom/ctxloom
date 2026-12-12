@@ -282,6 +282,8 @@ fn launch_book(limit: u32) -> angzarr_embedded::v1::CommandBook {
     use angzarr_embedded::v1::{command_page, Command, CommandBook, CommandPage};
     let command: sessions::SessionCommand = sessions::LaunchChild {
         child_project_id: "calm-otter".to_string(),
+        harp: String::new(),
+        output_dir: String::new(),
         child_session: "child".to_string(),
         child_root: "/work".to_string(),
         trust: sessions::TargetTrust::default(),

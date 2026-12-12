@@ -25,20 +25,21 @@ use crate::{
     adopted, end_recorded, engine_bound, kept_changed, lifeline, live, record, retitle_requested,
     session_minted, title_failed, title_set, title_suggested, AdoptRotations, BindEngineSession,
     EndRecorded, EngineMismatch, EngineSessionBound, HarpInvalid, IncarnationEnded,
-    IncarnationOwed, KeptChanged, MessagesRequeued, MintSession, NoNativeSession, NoRunToRestart,
-    NoSession, RecordEnd, RecordIncarnationEnded, RecordTitleFailed, RehostBudgetSpent,
-    RehostSession, RequestRestart, RequestRetitle, RestartOwed, ResumeSession, RetitleRequested,
-    SessionAdopted, SessionCommand, SessionEvent, SessionExists, SessionIsDestroyed, SessionMinted,
-    SessionRejection, SessionRunning, SessionState, SessionUnknown, SetKept, SetSessionTitle,
-    StopOrdered, SuggestTitle, TitleFailed, TitleSet, WorkspaceMismatch,
+    IncarnationOwed, KeptChanged, MessagesRequeued, MintChild, MintSession, NoNativeSession,
+    NoRunToRestart, NoSession, RecordEnd, RecordIncarnationEnded, RecordTitleFailed,
+    RehostBudgetSpent, RehostSession, RequestRestart, RequestRetitle, RestartOwed, ResumeSession,
+    RetitleRequested, SessionAdopted, SessionCommand, SessionEvent, SessionExists,
+    SessionIsDestroyed, SessionMinted, SessionRejection, SessionRunning, SessionState,
+    SessionUnknown, SetKept, SetSessionTitle, StopOrdered, SuggestTitle, TitleFailed, TitleSet,
+    WorkspaceMismatch,
 };
 use crate::{
-    daemon, AgentLaunched, ChildAdmitted, ChildEnded, ChildForgotten, ChildLaunchFailed,
-    ChildLaunched, ChildTargetMissing, ClearChild, ClearHanded, ClearRequested, CloseSession,
-    DelegationLimit, DeliveryUnsupported, EndChild, ForgetChild, IsolationAxisInvalid, LaunchChild,
-    LessContainedChild, MessageSent, NoOpenIncarnation, NotOwner, OneShotHanded, OwnerIsClosed,
-    RecordAgentLaunch, RecordChildLaunchFailed, SendMessage, SessionClosed, SessionIsClosed,
-    SessionNotWakeable, UntrustedTarget,
+    daemon, AdmitInternalChild, AgentLaunched, ChildAdmitted, ChildEnded, ChildForgotten,
+    ChildLaunchFailed, ChildLaunched, ChildTargetMissing, ClearChild, ClearHanded, ClearRequested,
+    CloseSession, DelegationLimit, DeliveryUnsupported, EndChild, ForgetChild,
+    IsolationAxisInvalid, LaunchChild, LessContainedChild, MessageSent, NoOpenIncarnation,
+    NotOwner, OneShotHanded, OwnerIsClosed, RecordAgentLaunch, RecordChildLaunchFailed,
+    SendMessage, SessionClosed, SessionIsClosed, SessionNotWakeable, UntrustedTarget,
 };
 use crate::{title_retry_due, TitleRetryDue};
 use crate::{
@@ -467,6 +468,53 @@ impl SessionAggregate {
                 [NoSession => NoSession, OwnerClosed{harp} => OwnerIsClosed, NoOpenIncarnation{harp} => NoOpenIncarnation, DelegationLimit{limit, open} => DelegationLimit, UntrustedTarget{root} => UntrustedTarget, NotOwner{requester} => NotOwner, ChildTargetMissing{field} => ChildTargetMissing, IsolationAxisInvalid{axis, value} => IsolationAxisInvalid, LessContainedChild{owner, child} => LessContainedChild]
             )
         })
+    }
+
+    /// Admit an internal child of this session: no open run, no count.
+    #[handles_cmd(
+        AdmitInternalChild,
+        refuses(NoSession, OwnerIsClosed, NotOwner, ChildTargetMissing)
+    )]
+    fn admit_internal_child(
+        &self,
+        cmd: AdmitInternalChild,
+        ctx: &Context,
+    ) -> Result<ChildAdmitted, Failed<Refuses<Self, AdmitInternalChild>>> {
+        let me = ctx
+            .root()
+            .and_then(|root| uuid::Uuid::from_slice(&root.value).ok())
+            .map(|id| id.hyphenated().to_string())
+            .unwrap_or_default();
+        daemon::internal_admitted(&self.session, &me, &cmd).map_err(|rejection| {
+            refuse!(
+                SessionRejection,
+                rejection,
+                Refuses<Self, AdmitInternalChild>,
+                [NoSession => NoSession, OwnerClosed{harp} => OwnerIsClosed, NotOwner{requester} => NotOwner, ChildTargetMissing{field} => ChildTargetMissing]
+            )
+        })
+    }
+
+    /// Mint the child this stream holds the launch of, from that launch.
+    #[handles_cmd(MintChild, refuses(SessionExists, HarpInvalid, ChildTargetMissing))]
+    fn mint_child(
+        &self,
+        cmd: MintChild,
+        ctx: &Context,
+    ) -> Result<(SessionMinted, IncarnationOwed), Failed<Refuses<Self, MintChild>>> {
+        let _ = ctx;
+        let taken = !self.session.harp.is_empty();
+        let minted = daemon::child_minted(&self.session, &cmd)
+            .and_then(|mint| session_minted(&self.session, taken, &mint).map(|m| (m, mint.runtime)))
+            .map_err(|rejection| {
+                refuse!(
+                    SessionRejection,
+                    rejection,
+                    Refuses<Self, MintChild>,
+                    [SessionExists{harp} => SessionExists, HarpInvalid{harp, reason} => HarpInvalid, ChildTargetMissing{field} => ChildTargetMissing]
+                )
+            })?;
+        Ok((minted.0, lifeline::first_owed(&minted.1)))
     }
 
     /// Resume the session (owner ruling 115): owe its next incarnation.

@@ -389,6 +389,7 @@ fn closes(scene: &Scene<'_>, steps: &mut Vec<Step>) {
         let closed = sessions::SessionClosed {
             cause: session.closed_cause.clone(),
             requester: session.closed_by.clone(),
+            ..Default::default()
         };
         // Its owner, in this project or another (step 8 U2b).
         if holds {

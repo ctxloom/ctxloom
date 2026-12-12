@@ -400,6 +400,8 @@ fn pre_launch_checks(child: &str, planned: &Planned) -> runs::EnqueueRun {
         session_runtime: String::new(),
         owner: None,
         harp: String::new(),
+        // Only the pre-launch checks read this command: it is never sent, so no run is
+        // enqueued from it and no incarnation is open to state.
         open_incarnation: None,
         location: None,
     }

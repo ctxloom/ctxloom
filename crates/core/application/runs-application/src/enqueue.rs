@@ -148,6 +148,8 @@ impl<E: Edge> Enqueuer<E> {
             spec: request.spec,
             // Evidence no caller gathers yet: empty is "not stated".
             session_runtime: String::new(),
+            owner: None,
+            harp: String::new(),
         };
         let book = CommandBook::command_of(cover, &runs::RunCommand::from(enqueue));
         self.edge.handle(book).await.map_err(refused)?;

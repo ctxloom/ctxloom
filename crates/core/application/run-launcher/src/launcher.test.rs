@@ -1658,6 +1658,8 @@ async fn owed_unminted(edge: &TestEdge, session: &str) {
         untrusted_settings: Vec::new(),
         spec: None,
         session_runtime: String::new(),
+        owner: None,
+        harp: String::new(),
     }
     .into();
     edge.handle(angzarr_embedded::v1::CommandBook::command_of(

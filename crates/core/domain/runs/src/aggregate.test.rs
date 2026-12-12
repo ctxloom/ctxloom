@@ -159,6 +159,8 @@ pub(crate) fn enqueue() -> EnqueueRun {
         spec: None,
         session_runtime: String::new(),
         face: None,
+        owner: None,
+        harp: String::new(),
     }
 }
 
@@ -1683,6 +1685,8 @@ fn full_run() -> RunState {
         incarnation: 3,
         mode: Some(RunMode::OneShot),
         face: Some(crate::Face::Terminal),
+        owner: Some(requester()),
+        harp: "amber-swift-owl".to_string(),
         runner_attached: true,
         bootstrap_digest: Some(vec![5; 32]),
         attach_digest: Some(vec![6; 32]),

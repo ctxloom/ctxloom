@@ -287,6 +287,8 @@ async fn a_run_of_the_record(f: &crate::server::tests::Fixture) -> String {
         grant: None,
         spec: None,
         session_runtime: String::new(),
+        owner: None,
+        harp: String::new(),
     };
     let queue = runs::QueueTurn {
         session: String::new(),

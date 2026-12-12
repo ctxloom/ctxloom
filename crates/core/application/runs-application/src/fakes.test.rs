@@ -299,6 +299,8 @@ impl World {
                 untrusted_settings: Vec::new(),
                 spec: None,
                 session_runtime: String::new(),
+                owner: None,
+                harp: String::new(),
             },
         ))
         .await

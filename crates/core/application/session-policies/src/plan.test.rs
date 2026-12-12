@@ -148,6 +148,8 @@ fn enqueued() -> RunEvent {
         mode: RunMode::Structured,
         grant: None,
         spec: None,
+        harp: String::new(),
+        owner: None,
     })
 }
 
@@ -832,6 +834,9 @@ fn each_turn_a_child_ended_is_told_to_its_owner() {
             class: TurnFailureClass::EngineError,
             detail: String::new(),
             message_ids: vec!["m2".to_string()],
+            harp: String::new(),
+            owner: None,
+            session: String::new(),
         }),
     ]);
     let steps = world.plan();
@@ -867,6 +872,9 @@ fn failed_run(class: TurnFailureClass) -> Vec<RunEvent> {
         class,
         detail: "boom".to_string(),
         message_ids: vec!["m1".to_string()],
+        harp: String::new(),
+        owner: None,
+        session: String::new(),
     }));
     run
 }
@@ -882,6 +890,9 @@ fn cut_run(cause: &str, requester: Option<&str>) -> Vec<RunEvent> {
         }),
         cause: cause.to_string(),
         output: "[Request interrupted by user]".to_string(),
+        harp: String::new(),
+        owner: None,
+        session: String::new(),
     }));
     run
 }
@@ -1807,6 +1818,9 @@ fn a_turn_its_owner_interrupted_releases_the_report_at_its_end() {
             session: OWNER.to_string(),
         }),
         output: String::new(),
+        harp: String::new(),
+        owner: None,
+        session: String::new(),
     });
     let mut world =
         World::with_child().hosting(vec![enqueued(), queued(&["m1"], TurnDelivery::Wake), cut]);
@@ -1834,6 +1848,9 @@ fn an_abnormal_end_still_delivers_the_held_reports() {
         class: TurnFailureClass::EngineError,
         detail: "boom".to_string(),
         message_ids: ids_of(&["m1"]),
+        harp: String::new(),
+        owner: None,
+        session: String::new(),
     });
     let mut world = World::with_child().hosting(vec![
         enqueued(),

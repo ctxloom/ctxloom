@@ -102,6 +102,9 @@ fn test_a_cut_turns_output_is_never_a_reply_a_watcher_or_the_distiller_is_told()
         requester: None,
         cause: "interrupted".to_string(),
         output: "STOP what you are doing".to_string(),
+        harp: String::new(),
+        owner: None,
+        session: String::new(),
     };
     let pages = [page(0, cut), page(1, reported(&[], None))];
     let told = derive(&pages);
@@ -164,6 +167,8 @@ fn test_a_terminal_sessions_end_is_told_with_what_was_said_after_its_exit() {
         mode: runs::RunMode::Interactive,
         grant: None,
         spec: None,
+        harp: String::new(),
+        owner: None,
     };
     let noticed = runs::RunNoticed {
         notices: vec![runs::RunDiagnostic {
@@ -439,6 +444,8 @@ async fn test_a_watch_tells_what_the_whole_stream_derive_tells_however_pages_arr
         mode,
         grant: None,
         spec: None,
+        harp: String::new(),
+        owner: None,
     };
     let noticed = runs::RunNoticed {
         notices: vec![runs::RunDiagnostic {

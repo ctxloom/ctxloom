@@ -58,6 +58,9 @@ message RunState {
   // A completed turn named a native session: the run's engine session was
   // bound.
   bool native_bound = 27;
+  // The session's owner and harp, as its `RunEnqueued` recorded them.
+  optional ctxloom.type.v1.SessionRef owner = 30;
+  string harp = 31;
 }
 
 // A turn queued and not yet ended, as `RunState` holds it.
@@ -212,6 +215,11 @@ message EnqueueRun {
   string session_runtime = 18;
   // How the run is faced; recorded on `RunEnqueued`.
   optional Face face = 19;
+  // The run's session's owner and own name (harp), as the session knew them
+  // at the enqueue: journaled on `RunEnqueued`, so the run's turn-end events
+  // can say whom to tell without a read of the session.
+  optional ctxloom.type.v1.SessionRef owner = 20;
+  string harp = 21;
 }
 
 // region the launch spec (P3, owner rulings 2026-11-25)
@@ -835,6 +843,9 @@ message RunEnqueued {
   optional LaunchSpec spec = 17;
   // How the run is faced (`EnqueueRun.face`).
   optional Face face = 18;
+  // The session's owner and harp (`EnqueueRun.owner`, `EnqueueRun.harp`).
+  optional ctxloom.type.v1.SessionRef owner = 19;
+  string harp = 20;
 }
 
 message RunCredentialIssued {
@@ -1019,6 +1030,11 @@ message TurnCompletedRecorded {
   // What the turn said besides its answer (additive), each a notice as the
   // run's watchers are told it, so a watch tails them from the stream.
   repeated RunDiagnostic notices = 7;
+  // The run's session, and that session's owner and harp as the enqueue
+  // recorded them: what a policy tells the owner of the turn's end by.
+  string session = 8;
+  optional ctxloom.type.v1.SessionRef owner = 9;
+  string harp = 10;
 }
 
 message TurnFailedRecorded {
@@ -1028,6 +1044,10 @@ message TurnFailedRecorded {
   ctxloom.type.v1.TurnFailureClass class = 2;
   string detail = 3;
   repeated string message_ids = 4;
+  // The run's session, owner and harp, as on `TurnCompletedRecorded`.
+  string session = 5;
+  optional ctxloom.type.v1.SessionRef owner = 6;
+  string harp = 7;
 }
 
 message StopRequested {
@@ -1050,6 +1070,10 @@ message TurnInterrupted {
   optional ctxloom.type.v1.SessionRef requester = 3;
   string cause = 4;
   string output = 5;
+  // The run's session, owner and harp, as on `TurnCompletedRecorded`.
+  string session = 6;
+  optional ctxloom.type.v1.SessionRef owner = 7;
+  string harp = 8;
 }
 
 message SummaryReportedRecorded {

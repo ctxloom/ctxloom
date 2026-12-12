@@ -9,6 +9,10 @@ pub const RUN_DOMAIN: &str = "runs";
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RunState {
     pub session: String,
+    /// The session's owner and own name, as the enqueue recorded them: what
+    /// the turn-end events copy for the policy that tells the owner.
+    pub owner: Option<crate::Requester>,
+    pub harp: String,
     pub incarnation: u32,
     pub mode: Option<RunMode>,
     /// How the run is faced, as its enqueue recorded it; none reads as
@@ -132,6 +136,8 @@ fn fold(
             state.incarnation = enqueued.incarnation;
             state.mode = Some(enqueued.mode);
             state.face = enqueued.face;
+            state.owner = enqueued.owner.clone();
+            state.harp = enqueued.harp.clone();
             state.grant = enqueued.grant.clone();
             state.distill = enqueued.spec.as_ref().and_then(|spec| spec.distill.clone());
             state.title = enqueued.spec.as_ref().and_then(|spec| spec.title.clone());

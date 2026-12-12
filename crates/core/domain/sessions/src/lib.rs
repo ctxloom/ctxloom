@@ -98,8 +98,8 @@ pub use wake::wakeable;
 fn minted_applied(state: &mut SessionState, minted: &SessionMinted, recorded_at: Timestamp) {
     state.harp = minted.harp.clone();
     state.project_id = minted.project_id.clone();
-    state.project_dir = minted.project_dir.clone();
-    state.output_dir = minted.output_dir.clone();
+    state.legacy_project_dir = minted.legacy_project_dir.clone();
+    state.legacy_output_dir = minted.legacy_output_dir.clone();
     state.engine = minted.engine.clone();
     state.origin = Some(minted.origin);
     state.started_at = minted.started_at.unwrap_or(recorded_at);
@@ -252,8 +252,6 @@ fn session_minted(
     Ok(SessionMinted {
         harp: mint.harp.clone(),
         project_id: mint.project_id.clone(),
-        project_dir: mint.project_dir.clone(),
-        output_dir: mint.output_dir.clone(),
         engine: mint.engine.clone(),
         origin: mint.origin,
         started_at: mint.started_at,
@@ -262,6 +260,8 @@ fn session_minted(
         workspace: minted_workspace(&mint.workspace),
         title: mint.title.clone(),
         runtime: mint.runtime.clone(),
+        legacy_project_dir: String::new(),
+        legacy_output_dir: String::new(),
     })
 }
 

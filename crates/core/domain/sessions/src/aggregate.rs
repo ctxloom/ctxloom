@@ -1045,8 +1045,6 @@ impl SessionAggregate {
         }
         let recorded = ChildAdmissionRecorded {
             project_id: fact.project_id,
-            project_dir: fact.project_dir,
-            output_dir: fact.output_dir,
             depth: fact.depth,
             internal: fact.internal,
         };

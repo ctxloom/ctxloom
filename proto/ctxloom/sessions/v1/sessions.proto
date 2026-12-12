@@ -31,10 +31,11 @@ message SessionState {
   // The harp: the session's own name, minted once and never changed.
   string harp = 1;
   string project_id = 2;
-  // The project directory that launched it (Go's project_dir).
-  string project_dir = 3;
-  // Where its readable outputs go, recorded absolute at the mint.
-  string output_dir = 4;
+  // The session holds no path (ruling D-locations, L2): where it is, is its
+  // runs' (`RunEnqueued.location`). What a session minted before then said is
+  // kept in the `legacy_` pair below, for `last_location` to fall back to.
+  reserved 3, 4;
+  reserved "project_dir", "output_dir";
   string engine = 5;
   Origin origin = 6;
   // The engine's own session key and transcript for the current binding;
@@ -172,6 +173,10 @@ message SessionState {
   // The removal intended and not yet done (`removal.proto`); none when none
   // is. Additive.
   optional OpenRemoval removal = 55;
+  // The project directory and outputs folder an old mint recorded, carried
+  // from `SessionMinted.legacy_*`; empty for a session minted since.
+  string legacy_project_dir = 56;
+  string legacy_output_dir = 57;
 }
 
 // What a titler failure says about trying again.
@@ -230,8 +235,9 @@ message MintSession {
 
   string harp = 1;
   string project_id = 2;
-  string project_dir = 3;
-  string output_dir = 4;
+  // The mint holds no path (ruling D-locations, L2): the run records where.
+  reserved 3, 4;
+  reserved "project_dir", "output_dir";
   string engine = 5;
   Origin origin = 6;
   // Left out: the page's `recorded_at`. The importer gives Go's started_at.
@@ -405,8 +411,10 @@ message SessionMinted {
 
   string harp = 1;
   string project_id = 2;
-  string project_dir = 3;
-  string output_dir = 4;
+  // The event holds no path (ruling D-locations, L2). The pair below is
+  // written only by the upcaster, from a mint recorded before then.
+  reserved 3, 4;
+  reserved "project_dir", "output_dir";
   string engine = 5;
   Origin origin = 6;
   // Written only when the command gave one (the importer): else the
@@ -423,6 +431,8 @@ message SessionMinted {
   optional string title = 11;
   // The runtime axis the session was minted on (`MintSession.runtime`).
   string runtime = 12;
+  string legacy_project_dir = 13;
+  string legacy_output_dir = 14;
 }
 
 // The binding the session holds after a bind. A bind that displaced an

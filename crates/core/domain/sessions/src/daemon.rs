@@ -285,7 +285,6 @@ pub(crate) fn child_launched(
         child_root: launch.child_root.clone(),
         depth: held.depth + 1,
         harp: launch.harp.clone(),
-        output_dir: launch.output_dir.clone(),
         owner: Some(SessionRef {
             project_id: held.project_id.clone(),
             session: me.to_string(),
@@ -336,7 +335,6 @@ pub(crate) fn internal_admitted(
         child_root: admit.child_root.clone(),
         depth: held.depth + 1,
         harp: admit.harp.clone(),
-        output_dir: admit.output_dir.clone(),
         owner: Some(SessionRef {
             project_id: held.project_id.clone(),
             session: me.to_string(),
@@ -362,8 +360,6 @@ pub(crate) fn mint_of(launch: &AgentLaunch, admission: &ChildAdmissionRecorded) 
     MintSession {
         harp: launch.harp.clone(),
         project_id: admission.project_id.clone(),
-        project_dir: admission.project_dir.clone(),
-        output_dir: admission.output_dir.clone(),
         engine: launch.engine.clone(),
         origin: Origin::Agent,
         started_at: None,

@@ -37,7 +37,6 @@ fn launch(runtime: &str, workspace: &str) -> LaunchChild {
         runtime: runtime.to_string(),
         workspace: workspace.to_string(),
         harp: String::new(),
-        output_dir: String::new(),
     }
 }
 

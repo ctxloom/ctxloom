@@ -239,13 +239,17 @@ struct SessionMintedV0 {
 }
 
 /// 0 to 1: a session with no recorded workspace axis was minted on `none`.
+/// The paths the mint named (the project directory and the outputs folder)
+/// are no longer the session's (ruling D-locations, L2: they are the run's):
+/// they ride on as `legacy_project_dir` and `legacy_output_dir`, which the
+/// index's `last_location` falls back to while no run has recorded one.
 impl From<SessionMintedV0> for sessions_proto::v1::SessionMinted {
     fn from(old: SessionMintedV0) -> Self {
         Self {
             harp: old.harp,
             project_id: old.project_id,
-            project_dir: old.project_dir,
-            output_dir: old.output_dir,
+            legacy_project_dir: old.project_dir,
+            legacy_output_dir: old.output_dir,
             engine: old.engine,
             origin: old.origin,
             started_at: old.started_at,

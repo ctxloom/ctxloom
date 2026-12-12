@@ -267,7 +267,7 @@ impl World {
             prompt_id: id.to_string(),
             ..Default::default()
         })
-        .book(&self.session)
+        .book(&self.session, &self.run)
     }
 
     /// How many pages each stream the tests watch holds.
@@ -290,10 +290,10 @@ impl World {
     }
 }
 
-/// A capture fact presented with the user's bearer is applied: it adds one page to the session's
+/// A capture fact presented with the user's bearer is applied: it adds one page to the run's
 /// stream, the TurnEnded event, answers the events it caused, and touches no other watched stream.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_capture_fact_with_the_user_bearer_is_applied_to_the_session_stream() {
+async fn a_capture_fact_with_the_user_bearer_is_applied_to_the_run_stream() {
     let world = World::new().await;
     let listener = world.serve().await;
     let before = world.watched().await;
@@ -307,14 +307,14 @@ async fn a_capture_fact_with_the_user_bearer_is_applied_to_the_session_stream() 
         .expect("applied")
         .into_inner();
     assert_eq!(answered.delivery(), DeliveryOutcome::Applied);
-    // Read back through the kernel: the session stream holds the new page, and
+    // Read back through the kernel: the run stream holds the new page, and
     // it is the capture fact's event.
     let pages = world
         .edge
-        .events(&cover(sessions::SESSION_DOMAIN, &world.session), 0)
+        .events(&cover(runs::RUN_DOMAIN, &world.run), 0)
         .await
         .unwrap();
-    assert_eq!(pages.len(), before[0] + 1);
+    assert_eq!(pages.len(), before[2] + 1);
     let last = pages.last().unwrap();
     let url = match last.body.as_ref().unwrap() {
         angzarr_embedded::v1::event_page::Body::Event(any) => any.type_url.clone(),
@@ -324,7 +324,7 @@ async fn a_capture_fact_with_the_user_bearer_is_applied_to_the_session_stream() 
     // The answer carries the events the fact caused.
     assert_eq!(answered.events.unwrap().pages.len(), 1);
     let after = world.watched().await;
-    assert_eq!(after, [before[0] + 1, before[1], before[2], before[3]]);
+    assert_eq!(after, [before[0], before[1], before[2] + 1, before[3]]);
     listener.stop().await.unwrap();
 }
 
@@ -514,12 +514,12 @@ async fn what_the_gate_forbids_is_answered_as_an_unknown_domain_and_writes_nothi
     listener.stop().await.unwrap();
 }
 
-fn world_fact(session: &Uuid, id: &str) -> CommandBook {
+fn world_fact(session: &Uuid, run: &Uuid, id: &str) -> CommandBook {
     Observation::TurnEnded(runs::RecordTurnEnded {
         prompt_id: id.to_string(),
         ..Default::default()
     })
-    .book(session)
+    .book(session, run)
 }
 
 /// The listener answers a hook's fact while the thread that drives the run is blocked waiting for
@@ -569,9 +569,9 @@ async fn tcp_client(addr: SocketAddr) -> CommandHandlerCoordinatorServiceClient<
 }
 
 /// The listener serves over loopback TCP on the port it was given in place of port 0, and a capture
-/// fact sent to it adds one page to the session stream.
+/// fact sent to it adds one page to the run's stream.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_capture_fact_over_tcp_is_applied_to_the_session_stream() {
+async fn a_capture_fact_over_tcp_is_applied_to_the_run_stream() {
     let world = World::new().await;
     let listener = serve_tcp(Arc::clone(&world.edge), LOOPBACK_ANY_PORT, identity())
         .await
@@ -590,7 +590,7 @@ async fn a_capture_fact_over_tcp_is_applied_to_the_session_stream() {
         .into_inner();
     assert_eq!(answered.delivery(), DeliveryOutcome::Applied);
     let after = world.watched().await;
-    assert_eq!(after, [before[0] + 1, before[1], before[2], before[3]]);
+    assert_eq!(after, [before[0], before[1], before[2] + 1, before[3]]);
     listener.stop().await.unwrap();
 }
 
@@ -684,7 +684,7 @@ fn fact_of_encoded_size(world: &World, size: usize) -> CommandBook {
     use prost::Message as _;
     let build = |text: usize, id: usize| {
         fact(
-            cover(sessions::SESSION_DOMAIN, &world.session),
+            cover(runs::RUN_DOMAIN, &world.run),
             &runs::RecordAssistantText {
                 prompt_id: "p".to_string(),
                 turn_id: "t".to_string(),
@@ -762,7 +762,7 @@ async fn the_daemons_listener_admits_the_user_bearer_alone() {
     assert_eq!(mine.delivery(), DeliveryOutcome::Applied);
     let elsewhere = client
         .handle(request(
-            world_fact(&world.other_session, "p2"),
+            world_fact(&world.other_session, &world.other_run, "p2"),
             Some(&theirs),
         ))
         .await

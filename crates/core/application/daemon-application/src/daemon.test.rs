@@ -1560,8 +1560,24 @@ async fn a_fresh_daemon_catches_every_read_model_up_before_its_first_round() {
     // a message to it, and a project's trust (step 8 U1).
     mint(&edge, CHILD, "kid", "claude-code", None).await;
     trusted(&edge, "projects/calm-quiet-heron/trust").await;
+    // Its first run (the transcript is the run's), enqueued and never started.
+    runs_application::Enqueuer::new(Arc::clone(&edge))
+        .enqueue(runs_application::EnqueueRequest {
+            session: CHILD.to_string(),
+            incarnation: 1,
+            mode: runs::RunMode::Structured,
+            evidence: runs_application::Evidence::passing("claude-code"),
+            grant: None,
+            spec: None,
+        })
+        .await
+        .unwrap();
     let prompt = CommandBook {
-        cover: Some(session_cover(CHILD)),
+        cover: Some(Cover {
+            domain: runs::RUN_DOMAIN.to_string(),
+            root: Some(runs::run_root(CHILD, 1)),
+            edition: None,
+        }),
         page: Some(angzarr_embedded::v1::CommandPage {
             body: Some(angzarr_embedded::v1::command_page::Body::Fact(
                 angzarr_embedded::v1::Fact {

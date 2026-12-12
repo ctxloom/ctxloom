@@ -170,6 +170,8 @@ struct World {
     owner: Vec<SessionEvent>,
     child: Vec<SessionEvent>,
     run: Vec<RunEvent>,
+    /// The owner's first run's events: what its hooks observed is the run's.
+    owner_run: Vec<RunEvent>,
     hosted: bool,
     done: BTreeSet<String>,
 }
@@ -271,6 +273,14 @@ impl World {
             );
             board.project(&b).unwrap();
             pending.project(&b).unwrap();
+        }
+        if !self.owner_run.is_empty() {
+            let b = book(
+                RUN_DOMAIN,
+                run_root(OWNER, 1),
+                self.owner_run.iter().map(Payload::to_any).collect(),
+            );
+            board.project(&b).unwrap();
         }
         (board, pending)
     }
@@ -1653,14 +1663,24 @@ fn a_drain_of_an_earlier_incarnation_does_not_rehost_the_child() {
 // ---------------------------------------------------------------- titles
 
 fn prompted_owner() -> World {
-    let mut owner = minted("boss", None);
-    owner.push(SessionEvent::PromptSubmitted(runs::PromptSubmitted {
-        prompt_id: "p1".to_string(),
-        prompt: "fix the build".to_string(),
-        extra: Default::default(),
-    }));
+    let owner = minted("boss", None);
+    let owner_run = vec![
+        RunEvent::RunEnqueued(RunEnqueued {
+            session: OWNER.to_string(),
+            ..match enqueued() {
+                RunEvent::RunEnqueued(enqueued) => enqueued,
+                _ => unreachable!("an enqueue"),
+            }
+        }),
+        RunEvent::PromptSubmitted(runs::PromptSubmitted {
+            prompt_id: "p1".to_string(),
+            prompt: "fix the build".to_string(),
+            extra: Default::default(),
+        }),
+    ];
     World {
         owner,
+        owner_run,
         ..World::default()
     }
 }

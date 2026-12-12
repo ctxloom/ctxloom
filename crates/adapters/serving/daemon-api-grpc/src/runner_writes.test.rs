@@ -87,6 +87,7 @@ fn records(attach: Option<run_ports::TokenDigest>) -> Arc<MemoryRunRecords> {
             fact_urls: vec![
                 message_url::<runs::RecordRunnerStarted>(),
                 message_url::<runs::RecordTurnEnded>(),
+                message_url::<sessions::BindEngineSession>(),
                 message_url::<runs::RecordTurnFed>(),
             ],
             bootstrap: bootstrap().digest(),
@@ -228,19 +229,21 @@ async fn a_fact_on_its_own_run_is_applied_then_a_duplicate() {
     assert_eq!(world.run_pages().await, before + 1, "nothing more written");
 }
 
-/// A fact the runner records for its session goes on the session's stream and not on the run's.
+/// A fact the runner records for its session (the bind of the engine's conversation) goes on the
+/// session's stream and not on the run's.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_fact_on_its_own_session_lands_on_the_session_stream() {
     let world = World::new().await;
     let (runs_before, before) = (world.run_pages().await, world.session_pages().await);
-    let ended = runs::RecordTurnEnded {
-        prompt_id: "p".to_string(),
-        ..Default::default()
+    let bound = sessions::BindEngineSession {
+        native_id: "n-1".to_string(),
+        transcript_path: String::new(),
+        engine_version: None,
     };
     let answered = world
         .client()
         .record(presenting(
-            record(OwnStream::Session, "ended:1", any_of(&ended)),
+            record(OwnStream::Session, "bind:1", any_of(&bound)),
             &key(),
         ))
         .await

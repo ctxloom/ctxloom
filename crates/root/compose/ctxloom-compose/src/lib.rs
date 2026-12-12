@@ -91,15 +91,13 @@ pub use test_error::TestError;
 /// COMMITTED, not private state (ruling K4): a clone, a shallow clone and a
 /// linked worktree all carry it, so they are one project, and a fork shares
 /// it until it is re-minted. It holds the project's harp. taskloom's registry
-/// still reads its older markers (`.project-id`, `.ctxloom/project`) and
-/// refuses ones that disagree (`marker-conflict`); ctxloom writes neither.
-pub const PROJECT_MARKER: &str = ".ctxloom/project";
+/// reads and writes this marker alone: a retired marker (`.project-id`,
+/// `.ctxloom/project-id`) is adopted once into it, keeping its id.
+pub const PROJECT_MARKER: &str = project_registry::MARKER;
 
 /// The project registry, its marker at [`PROJECT_MARKER`].
 pub fn registry<N>(fs: Arc<dyn Fs>, environment: Environment, names: N) -> ProjectRegistry<N> {
     ProjectRegistry::new(fs, environment, names)
-        .with_marker(PROJECT_MARKER)
-        .expect("PROJECT_MARKER is a relative path of plain names")
 }
 
 /// The names a first init's project is minted with (step 10c U6): its id

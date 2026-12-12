@@ -560,16 +560,37 @@ fn test_an_init_on_a_root_with_only_a_legacy_project_id_keeps_and_adopts_it() {
     );
 }
 
-/// Markers that disagree are refused (`marker-conflict`), as the registry
-/// refuses them; init does not pick one.
+/// Retired markers that disagree with each other are refused (`marker-conflict`), as the registry
+/// refuses them when no `.ctxloom/project` stands; init does not pick one.
 #[test]
-fn test_an_init_where_the_legacy_and_ctxloom_markers_disagree_is_refused() {
+fn test_an_init_where_the_retired_markers_disagree_is_refused() {
+    let project = Project::bare_in_git();
+    project.write(".project-id", "calm-otter\n");
+    project.write(".ctxloom/project-id", "bold-heron\n");
+    let init = project.run_in(project.dir(), &["init", "--bare", "--format", "json"]);
+    assert_ne!(init.code, 0, "init must refuse: {}", init.said());
+    assert!(init.said().contains("marker-conflict"), "{}", init.said());
+}
+
+/// A retired marker that differs from `.ctxloom/project` is not the project: init keeps the
+/// marker's id and leaves the retired file alone.
+#[test]
+fn test_an_init_where_a_retired_marker_differs_from_the_marker_keeps_the_markers_id() {
     let project = Project::bare_in_git();
     project.write(".project-id", "calm-otter\n");
     project.write(".ctxloom/project", "bold-heron\n");
     let init = project.run_in(project.dir(), &["init", "--bare", "--format", "json"]);
-    assert_ne!(init.code, 0, "init must refuse: {}", init.said());
-    assert!(init.said().contains("marker-conflict"), "{}", init.said());
+    assert_eq!(init.code, 0, "init: {}", init.said());
+    assert_eq!(
+        project
+            .read(".ctxloom/project")
+            .map(|id| id.trim().to_string()),
+        Some("bold-heron".to_string())
+    );
+    assert_eq!(
+        project.read(".project-id").map(|id| id.trim().to_string()),
+        Some("calm-otter".to_string())
+    );
 }
 
 /// Owner ruling 2026-11-19 (init answers one message): a `.ctxloom` that is

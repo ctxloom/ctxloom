@@ -2876,7 +2876,7 @@ dependencies = [
 [[package]]
 name = "harp-names"
 version = "0.1.0"
-source = "git+https://github.com/ctxloom/taskloom?rev=96911c1fbe2ce1c47696f01aeffa7d38007acc06#96911c1fbe2ce1c47696f01aeffa7d38007acc06"
+source = "git+https://github.com/ctxloom/taskloom?rev=9aec7f76e01b676751f7541b30245b8480a88134#9aec7f76e01b676751f7541b30245b8480a88134"
 dependencies = [
  "harp-core",
  "ports",
@@ -4567,7 +4567,7 @@ dependencies = [
 [[package]]
 name = "ports"
 version = "0.1.0"
-source = "git+https://github.com/ctxloom/taskloom?rev=96911c1fbe2ce1c47696f01aeffa7d38007acc06#96911c1fbe2ce1c47696f01aeffa7d38007acc06"
+source = "git+https://github.com/ctxloom/taskloom?rev=9aec7f76e01b676751f7541b30245b8480a88134#9aec7f76e01b676751f7541b30245b8480a88134"
 dependencies = [
  "angzarr-ports",
  "coded-diagnostic",
@@ -4677,13 +4677,14 @@ dependencies = [
 [[package]]
 name = "project-registry"
 version = "0.1.0"
-source = "git+https://github.com/ctxloom/taskloom?rev=96911c1fbe2ce1c47696f01aeffa7d38007acc06#96911c1fbe2ce1c47696f01aeffa7d38007acc06"
+source = "git+https://github.com/ctxloom/taskloom?rev=9aec7f76e01b676751f7541b30245b8480a88134#9aec7f76e01b676751f7541b30245b8480a88134"
 dependencies = [
  "coded-diagnostic",
  "file-lock",
  "file-system",
  "os",
  "ports",
+ "project-dir",
  "serde",
  "tidemark",
  "tidemark-files",
@@ -6623,7 +6624,7 @@ dependencies = [
 [[package]]
 name = "system"
 version = "0.1.0"
-source = "git+https://github.com/ctxloom/taskloom?rev=96911c1fbe2ce1c47696f01aeffa7d38007acc06#96911c1fbe2ce1c47696f01aeffa7d38007acc06"
+source = "git+https://github.com/ctxloom/taskloom?rev=9aec7f76e01b676751f7541b30245b8480a88134#9aec7f76e01b676751f7541b30245b8480a88134"
 dependencies = [
  "ports",
  "prost-types",

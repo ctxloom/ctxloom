@@ -70,6 +70,54 @@ fn text_of(found: &Value) -> String {
     }
 }
 
+/// The root of the session `harp`, as its stream names it: the one whose `SessionMinted` says the
+/// harp.
+fn session_root(record: &[Value], harp: &str) -> Option<String> {
+    streams(record, "sessions")
+        .into_iter()
+        .find(|(_, events)| {
+            events
+                .iter()
+                .any(|e| e["type"] == "SessionMinted" && e["harp"] == harp)
+        })
+        .map(|(root, _)| root.to_string())
+}
+
+/// The event of type `kind` of the run of the session `harp`: a scenario with several sessions (an
+/// owner whose own run is enqueued beside its child's) names the one it speaks of, and does not
+/// read whichever run stream the store lists last.
+fn run_event_of(record: &[Value], harp: &str, kind: &str) -> Value {
+    let session =
+        session_root(record, harp).unwrap_or_else(|| panic!("the record holds no session {harp}"));
+    streams(record, "runs")
+        .into_iter()
+        .flat_map(|(_, events)| events.iter())
+        .find(|e| e["type"] == kind && e["session"] == session.as_str())
+        .cloned()
+        .unwrap_or_else(|| panic!("no run of {harp} ({session}) recorded a {kind}"))
+}
+
+#[then(expr = "the record's {word} event of {string} says {string} is {string}")]
+fn event_of_says(w: &mut World, kind: String, harp: String, path: String, expected: String) {
+    let record = record(w);
+    let event = run_event_of(&record, &harp, &kind);
+    let found =
+        at(&event, &path).unwrap_or_else(|| panic!("the {kind} row says no {path}: {event}"));
+    assert_eq!(text_of(found), expected, "{kind} {path}: {event}");
+}
+
+#[then(expr = "the record's RunEnqueued event of {string} names the environment variable {string}")]
+fn event_of_names_variable(w: &mut World, harp: String, name: String) {
+    let record = record(w);
+    let event = run_event_of(&record, &harp, "RunEnqueued");
+    let names: Vec<&str> = at(&event, "spec.env")
+        .and_then(Value::as_array)
+        .map_or(Vec::new(), |env| {
+            env.iter().filter_map(|e| e["name"].as_str()).collect()
+        });
+    assert!(names.contains(&name.as_str()), "{names:?}: {event}");
+}
+
 #[then(expr = "the record's {word} event says {string} is {string}")]
 fn event_says(w: &mut World, kind: String, path: String, expected: String) {
     let record = record(w);

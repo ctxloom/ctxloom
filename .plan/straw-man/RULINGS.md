@@ -130,3 +130,54 @@ Straw man being built with the owner, 2026-12-11 (decisions so far):
 - **R-polling-pass: queue it for the next free agent.** Replace polling waits in the gherkin suite with forced events, feature by feature, starting with cli::daemon and cli::run.
 - **R-lost-report: file it, plus a straw-man test.** Task thumping-carol covers the main-build defect. The acceptance scenario goes into the feed-only delivery slice.
 - **R-old-bytes: leave them** (Captain, 2026-12-12). After S4, older library events still hold file bytes, and secrets sealed to the daemon's key, on disk. The upcaster reads them as ids, and nothing reads the bytes. There is no purge and no compaction verb. Accepted cost: the store is larger than needed, and a stolen store together with the daemon's key would reveal old secret values.
+
+## Rulings of 2026-12-12 (evening, Captain)
+
+- **R-purge-gate: KEEP `RemoveSession` and `RecordRemovalStepDone` on the purge build's user allowlist**, for purge-build clients. This went against the coordinator's recommendation, which was to drop them from both builds and leave destroy's CLI as the only path.
+  - The plain build has neither: since purge-plain-2, the list is built without the pair and adds it back only under `cfg(feature = "purge")`.
+  - Accepted cost: in a purge build, a raw gRPC client can book a removal intent without the CLI's checks. The aggregate still decides it, so R-liveness's UNPROVEN refusal holds.
+  - Related ask to angzarr's agent (2026-12-12): feature-gated generated commands, so the plain build does not even carry the variant.
+- **R-s2-footprint: the design's shape.** The footprint rides the enqueue's Grant (`RunEnqueued.grant.footprint`), and the test-stack overflow that pushed S2 to a separate `FootprintStamped` event is fixed at its cause (oversized daemon futures, boxed). `StampFootprint`, `FootprintStamped` and the heal path are deleted. They never left a branch, so no upcaster is needed. Rejected: the separate event (more code, a window with no footprint, a trap left for the next field).
+- **R-loop-path: planning delivery for loop-path engines (opencode) from the session's own unhanded list goes with the opencode work** (task angelic-theater, Deferred until it starts). Until then, opencode plans from the pending-messages read model. Claude Code is fed from its run feed.
+- **Coordinator calls, same evening:**
+  - S8a: a station's release also revokes its credential. The fact names are `RecordStationCredential`, `RecordLapse` and `ReportRelease`.
+  - The S8a review's K3 gate half (old-epoch refusal, take-over from the user only) belongs to S7's holder gate, not S8b.
+  - The writer-generation review's G2 is an acceptance item on S9 and S13. "Abandoned = not my generation" is safe only while the daemon is the sole writer. Once a station holds intents, the evidence must be the set of LIVE writer generations.
+  - Feed-only: the `CTXLOOM_TEST_HOSTING=runner` whole-suite mode is retired. It no longer simulated anything and was in no gate.
+  - Polling pass: measured, so the premise changed. Polling is a small share of the time; give-up bounds and load dominate. The pass now targets the give-up waits (`@gives-up-fast`), the 2 s rounds and the fixed sleeps.
+- **R-interactive-runs (Captain, 2026-12-12, reaffirming the Runners ruling above):** the runs system controls interactive agents as it does hosted ones. A terminal or primary session is a run, and its runner plans it, records it and launches it.
+  - Its LOADOUT is recorded before the agent launches.
+  - The loadout's context is on the engine's system prompt (Claude Code's `--append-system-prompt-file`, opencode's session-home `AGENTS.md`), so it is persistent and NOT lost on clear or compaction.
+  - VERIFIED against 47009a03e: `Runs::interactive` → `Runs::ready` already enqueues with the spec, records the loadout, then launches. The daemon's child path does the same.
+  - A session ctxloom did not launch (hooks only, S20) cannot have it on its system prompt, so SessionStart re-delivers it on clear and compact, each as a new delivery under rule 6.
+  - Written into the S14 and S20 rows as acceptance.
+- **R-loadout-separate (Captain, 2026-12-12): the loadout stays its own event (`LoadoutRecorded`), not part of the launch plan.**
+  - Interactive runs are launched like runs. Their terminal cooperation is in the plan: mode INTERACTIVE on the enqueue, and the spec's `surfaces`, `context` and sign-in.
+  - Both the plan and the loadout are recorded before the engine starts.
+  - Rejected: putting the initial loadout inside the plan.
+  - Accepted cost: one launch writes two events, and a crash between them leaves a run with a plan but no loadout.
+  - The loadout is separate so a refresh can re-record it at a new epoch while the plan stays fixed at enqueue.
+- **R-hooks-only-context (Captain, 2026-12-12):** a session ctxloom did not launch (hooks only, S20) gets its LOADOUT ("loadout, not context"), in whatever form hooks can carry it, which today is the context assembled from it. The Captain presumes the first hook launches a runner; S20's design agrees: the station enqueues a HOOKS-face run for the session, and that run records the loadout before delivering it. It is delivered in three cases:
+  - at its initial startup or connection, meaning the first time ctxloom sees it;
+  - after a clear;
+  - after a compaction.
+
+  It must NOT be delivered repeatedly. Each delivery is keyed by the session and the conversation context it fills (startup or connection, then each clear and each compaction), so:
+  - a resume, a hook that fires again, a daemon restart or a replay delivers nothing;
+  - a DUPLICATE answer does nothing (rule 6).
+
+  S20's tests pin both halves: it arrives once in each of the three cases, and never twice in one context.
+- **R-hand-started-paused (Captain, 2026-12-12): the whole hand-started (hooks-only) session line is PAUSED and left for a future situation.** A hand-started session is one ctxloom did not launch: the user typed `claude` directly.
+  - Until then, ctxloom's hooks in such a session silently no-op. Whether today's hook client already does that is being checked; if it doesn't, making it do so is a small fix.
+  - Paused, and kept as the spec for when the line resumes:
+    - §7.5 (the station enqueues a HOOKS-face run);
+    - §7.4's host-wide `hook` token;
+    - S9's "started by the first hook of a hand-started session";
+    - S20's HOOKS-face run for hand-started sessions and its `station-lost` end;
+    - R-hooks-only-context above.
+  - The Captain's notes for that future: the first hook launches a runner only if none is already serving the session's hooks, and ctxloom's MCP server in such a session will also need a runner.
+  - Still in S20, for sessions ctxloom LAUNCHED:
+    - the thin hook client over loopback with its per-run token;
+    - the spool owned by the station;
+    - SessionStart assembling and recording the loadout, replacing `rerecord_loadout`'s reconstruction;
+    - `CTXLOOM_BEARER` and the per-fact TLS path removed from hooks.

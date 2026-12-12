@@ -46,3 +46,20 @@ Straw man being built with the owner, 2026-12-11 (decisions so far):
 
 **Why:** Part 1 of the review (artifact "ctxloom structure: today and proposed", notes in `.plan/architecture-review-2026-12-11/`) found sessions holds ten concerns and cross-aggregate flows run outside policies.
 **How to apply:** treat these as decided when extending the straw man; open items: slimming the library aggregate (saga → PM, trash → alarm).
+
+## Rulings of 2026-12-12 (morning, Captain)
+
+- **R-routing: routing ids may ride on events.** Identifiers and routing a stateless policy needs (session, owner, harp, engine, run, face, project, children, viewer evidence) may be copied onto the triggering event. Content may not. The rule "an event carries the change, not folded state" is amended to this extent. Tonight's events conform.
+- **R-runner-io (amends Q2 and widens it): runners are the file-I/O ports.** Runners own file I/O for the library and for anything that belongs to a session or a runner, because they are the ones with access to the file system they run on. A daemon or an external library will not necessarily see library files inside a container or VM. The logic may live elsewhere (decisions, policies, the host); the file I/O is the runner's.
+  - Consequence: the distill write moves to the runner, and the host-side HostedDistilling stays only as an interim. Library-tree writes for files a runner's run touches go through the runner, which needs a wider runner authority scoped to its own run, a runner-feed revision, and a runner-side write port.
+  - This is a design session before any slice. It is to be reviewed together with R-hosted, because both move host duties onto the runner.
+- **R-hosted: design session before the hosted-child table moves.** The daemon loop keeps spawning claude-code runners until then. The proposed shape is for review, not a decision:
+  - the lease is the run's;
+  - the lock and the checkout belong to the runner client;
+  - drain is a command to the run;
+  - then the table is retired.
+- **R-purge-plain: close the allowlist now, then ask angzarr.** Drop RemoveSession and RecordRemovalStepDone from the default build's allowlist, and add that to plain-destroy-check. Then ask angzarr for feature-gated generated commands.
+- **R-gate-load: re-run quiet, then push.** The landing gate stays strict. Load-only reds (nextest slow-timeouts at high load, a podman daemon that doesn't answer) are settled by re-running the gate when the machine is quiet, never by raising limits.
+- **R-at-most-once: the loss is accepted.** A message is recorded fed before the engine is handed it. A refused message, or one held by an engine that exited, goes to the next run as a new delivery. A message recorded fed but never taken because the daemon was killed outright is lost, and that is accepted.
+- **R-sandbox-marker: mount `.ctxloom/project` read-only in the sandbox.** Only `ctxloom project remint` changes a project's identity.
+- **R-clear-loadout: the runner-I/O redesign comes first.** No hook API. Re-recording the loadout after a clear or compaction is designed inside R-runner-io; until then the run over-owes.

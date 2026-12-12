@@ -993,7 +993,11 @@ async fn start(
     // The user bearer (T12): minted at each start, advertised in the
     // discovery file alone.
     let bearer = OsTokenSource.mint();
-    let identity = daemon_identity()?;
+    let kept_identity = daemon_identity(fs.as_ref(), home)?;
+    if let Some(why) = &kept_identity.reminted {
+        said(say, why);
+    }
+    let identity = kept_identity.identity;
     // The sessions their ctxloom MCP server watches (the terminal wake):
     // the API's `WatchSession` watches, the loop publishes each round.
     let watches = daemon_application::WatchPace::new(daemon_application::KEEPALIVE);
@@ -2783,17 +2787,12 @@ impl daemon_api::Hosting for Shared {
     }
 }
 
-/// The daemon's listener identity, minted at each start for the loopback
-/// addresses its clients dial, lasting the daemon's lifetime cap.
-fn daemon_identity() -> Result<local_record::TlsIdentity, String> {
+/// The daemon's listener identity for the loopback addresses its clients
+/// dial: the one kept in the data directory, minted when none is kept.
+fn daemon_identity(fs: &dyn Fs, home: &Path) -> Result<super::key_files::KeptIdentity, String> {
     let names = local_tls::CertNames::dialing(IpAddr::V4(Ipv4Addr::LOCALHOST))
         .with_ip(IpAddr::V6(Ipv6Addr::LOCALHOST));
-    local_tls::mint(
-        &names,
-        std::time::SystemTime::now(),
-        Duration::from_secs(run_ports::DAEMON_CERT_LIFETIME_SECONDS as u64),
-    )
-    .map_err(|e| coded_diagnostic::Diagnostic::code(&e).to_string())
+    super::key_files::load_or_mint_identity(fs, home, &names, std::time::SystemTime::now())
 }
 
 /// A session's state, from its liveness lock in its project, in the ctxloom

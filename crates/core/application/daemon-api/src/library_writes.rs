@@ -89,52 +89,18 @@ fn refused(rejection: &library_tree::LibraryTreeRejection) -> ApiError {
     ApiError::Refused(crate::library_refusal(rejection))
 }
 
-/// What a use case planned: its outcome, its recorded writes shaped, and
-/// a tree it writes outside ctxloom's trees, if any (D2's EXCEPTION:
-/// `bundle export`).
-pub(crate) struct Planned<T> {
-    pub(crate) outcome: Outcome<T>,
-    pub(crate) shaped: Result<Option<writes::Shaped>, library_tree::LibraryTreeRejection>,
-    outside: Option<Outside>,
-}
+/// The daemon's `Libraries` as the station's port: its errors cross the
+/// station unchanged.
+struct Opens<'a>(&'a dyn crate::library_reads::Libraries);
 
-/// A tree written outside ctxloom's trees: its directory and its files.
-type Outside = (String, Vec<ctxloom_ports::Put>);
-
-/// A use case's recorded writes.
-type Recorded = Vec<library_application::write::recording::Planned>;
-
-/// A use case's recorded writes, a tree it writes outside ctxloom's trees
-/// taken aside: one such tree alone is the write (no step, no intent);
-/// beside anything else it is more than one change, refused
-/// `OneChangePerCall`.
-fn outside_of(
-    written: Recorded,
-) -> (
-    Recorded,
-    Result<Option<Outside>, library_tree::LibraryTreeRejection>,
-) {
-    use library_application::write::recording::Planned as Wrote;
-    let (outside, inside): (Vec<_>, Vec<_>) = written
-        .into_iter()
-        .partition(|planned| matches!(planned, Wrote::Outside { .. }));
-    let mut trees: Vec<Outside> = outside
-        .into_iter()
-        .filter_map(|planned| match planned {
-            Wrote::Outside { dir, files } => Some((dir, files)),
-            _ => None,
-        })
-        .collect();
-    match (trees.len(), inside.is_empty()) {
-        (0, _) => (inside, Ok(None)),
-        (1, true) => (inside, Ok(trees.pop())),
-        _ => {
-            let paths = trees.into_iter().map(|(dir, _)| dir).collect();
-            (
-                Vec::new(),
-                Err(library_tree::LibraryTreeRejection::OneChangePerCall { paths }),
-            )
-        }
+impl library_station::LibraryAccess for Opens<'_> {
+    fn read(
+        &self,
+        dir: &str,
+        env: &[(String, String)],
+        read: &mut dyn FnMut(&Library),
+    ) -> Result<(), library_station::StationError> {
+        self.0.read(dir, env, read).map_err(station_error)
     }
 }
 
@@ -424,34 +390,14 @@ impl<E: Edge + 'static> Api<E> {
         site: &crate::library_reads::ReadSite<'_>,
         apply: bool,
         plan: &impl Fn(&Library, &Flags, bool) -> Outcome<T>,
-    ) -> Result<Planned<T>, ApiError> {
-        let mut planned = None;
-        site.libraries.read(&site.at, &site.env, &mut |library| {
-            if planned.is_some() {
-                return;
-            }
-            let (recording, recorder) = library.clone().recording();
-            let outcome = plan(&recording, &site.flags, apply);
-            let mut written = recorder.take();
-            if !apply && outcome.result.is_ok() {
-                let (recording, recorder) = library.clone().recording();
-                let _ = plan(&recording, &site.flags, true);
-                written = recorder.take();
-            }
-            let (written, outside) = outside_of(written);
-            let (shaped, outside) = match outside {
-                Ok(outside) => (writes::shape(written), outside),
-                Err(rejection) => (Err(rejection), None),
-            };
-            planned = Some(Planned {
-                outcome,
-                shaped,
-                outside,
-            });
-        })?;
-        planned.ok_or_else(|| ApiError::Failed {
-            detail: "the library was not read".to_string(),
-        })
+    ) -> Result<library_station::Planned<T>, ApiError> {
+        let access = Opens(site.libraries);
+        let reading = library_station::Reading {
+            access: &access,
+            at: &site.at,
+            env: &site.env,
+        };
+        library_station::planned(reading, &site.flags, apply, plan).map_err(api_error)
     }
 
     /// A write that is a tree outside ctxloom's trees (D2's EXCEPTION): no
@@ -461,7 +407,7 @@ impl<E: Edge + 'static> Api<E> {
         &self,
         site: &crate::library_reads::ReadSite<'_>,
         apply: bool,
-        (dir, files): Outside,
+        (dir, files): library_station::Outside,
         (answer, notices): (T, Vec<v1::Notice>),
     ) -> Result<Wrote<T>, ApiError> {
         if apply {
@@ -496,12 +442,8 @@ impl<E: Edge + 'static> Api<E> {
             .unwrap_or_else(|| request.target().to_string());
         let manifest = format!("{}/{bundle}/bundle.yaml", writes::BUNDLES);
         let scanner = observers.scanner();
-        let holds = |dir: &str| {
-            scanner
-                .content_ids(dir, &[manifest.as_str()])
-                .is_ok_and(|ids| ids.contains_key(&manifest))
-        };
-        let Some((source, observed)) = trees.seen.iter().find(|(seen, _)| holds(seen.tree()))
+        let Some((source, observed)) =
+            library_station::tree_holding(trees, scanner.as_ref(), &manifest)
         else {
             return Ok(());
         };
@@ -531,19 +473,15 @@ impl<E: Edge + 'static> Api<E> {
         dir: &str,
         files: &[ctxloom_ports::Put],
     ) -> Result<(), ApiError> {
-        let mut made = None;
-        site.libraries.read(&site.at, &site.env, &mut |library| {
-            if made.is_none() {
-                made = Some(library.write_outside(dir, files));
-            }
-        })?;
-        match made {
-            Some(Ok(())) => Ok(()),
-            Some(Err(error)) => Err(read_error(&error)),
-            None => Err(ApiError::Failed {
-                detail: "the library was not read".to_string(),
-            }),
-        }
+        let access = Opens(site.libraries);
+        let reading = library_station::Reading {
+            access: &access,
+            at: &site.at,
+            env: &site.env,
+        };
+        library_station::write_outside(reading, dir, files)
+            .map_err(api_error)?
+            .map_err(|error| read_error(&error))
     }
 
     /// The test-support kill point `point` of a write, when the wiring

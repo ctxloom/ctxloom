@@ -17,6 +17,7 @@ mod error;
 mod notice;
 mod observe;
 mod pipeline;
+mod plan;
 mod recording;
 pub mod writes;
 
@@ -31,6 +32,9 @@ pub use observe::{
 pub use pipeline::{
     landing_of, not_made, planned_on, request_bytes, step_path, trashed_notice, Landing, Made,
     Pipeline,
+};
+pub use plan::{
+    outside_of, planned, tree_holding, write_outside, LibraryAccess, Outside, Planned, Reading,
 };
 pub use recording::Recording;
 

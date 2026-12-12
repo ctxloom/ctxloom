@@ -209,6 +209,7 @@ fn ended(notice_parent: bool) -> IncarnationEnded {
         incarnation: 3,
         cause: "runner-exit".to_string(),
         notice_parent,
+        ..Default::default()
     }
 }
 

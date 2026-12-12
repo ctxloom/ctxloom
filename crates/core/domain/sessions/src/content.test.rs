@@ -119,7 +119,7 @@ fn test_the_redelivery_key_is_a_function_of_the_content_ids_and_the_count() {
         crate::content_redelivery_key("s", 0, &[b.clone(), a.clone()])
     );
     assert_ne!(
-        crate::content_redelivery_key("s", 0, &[a.clone()]),
+        crate::content_redelivery_key("s", 0, std::slice::from_ref(&a)),
         crate::content_redelivery_key("s", 1, &[a]),
         "the same files after another delivery are a delivery of their own"
     );

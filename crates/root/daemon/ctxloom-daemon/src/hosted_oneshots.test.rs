@@ -265,6 +265,10 @@ mod distilling {
         assert_eq!(due.session, "s-1");
         assert_eq!(due.answer, "SHORT");
         assert_eq!(due.purpose.reference, "demo#fragments/x");
+        assert!(
+            lines.lock().unwrap().is_empty(),
+            "a write that worked says nothing"
+        );
     }
 
     /// A run that is no distill's writes nothing and says nothing: it was no distill's to write.

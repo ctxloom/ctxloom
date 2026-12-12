@@ -3048,6 +3048,104 @@ fn test_a_prompt_hook_prints_the_contained_message_then_acknowledges_it() {
     });
 }
 
+/// A hand-started owner (a terminal session a frontend watches) is told each report its child
+/// sends it exactly once, as message text its prompt hook delivers, and not only as the notice of
+/// the child's turn end: the report and the notice are both pending, both reach the owner's next
+/// prompt, and neither comes again at the one after.
+#[test]
+fn a_hand_started_owner_receives_each_child_report_exactly_once_as_message_text() {
+    if !files::runs_scripts() {
+        return;
+    }
+    let world = World::new();
+    let seeded = world.run(&["test", "seed-session", OWNER]);
+    assert_eq!(seeded.code, 0, "{}", seeded.said());
+    crate::tests::await_known_by(|a| world.run(a), OWNER);
+    world.watch(OWNER);
+    let launched = world.run_also(
+        &[("ANTHROPIC_API_KEY", "launchers-key")], // gitleaks:allow
+        &[
+            "session",
+            "launch",
+            OWNER,
+            "--runtime",
+            "host",
+            "--workspace",
+            "none",
+            "--name",
+            CHILD,
+            "first task",
+            "--format",
+            "json",
+        ],
+    );
+    assert_eq!(launched.code, 0, "{}\n{}", launched.said(), world.log());
+    let child_name = launched.json()["session"]["name"]
+        .as_str()
+        .expect("a name")
+        .to_string();
+    // The child's turn end is told to its owner.
+    world.until("the child's turn-end notice", |w| {
+        (!w.notices().is_empty()).then_some(())
+    });
+
+    // The child reports to its owner.
+    let reported = world.run_also(
+        &[("CTXLOOM_SESSION", child_name.as_str())],
+        &[
+            "session",
+            "send",
+            "--session",
+            OWNER,
+            "wake",
+            "REPORT-FROM-CHILD",
+            "--id",
+            "report-1",
+            "--format",
+            "json",
+        ],
+    );
+    assert_eq!(reported.code, 0, "{}\n{}", reported.said(), world.log());
+    world.until("the report pending on the owner", |w| {
+        w.show(OWNER)["pending"]
+            .as_array()
+            .is_some_and(|pending| pending.iter().any(|m| m["message_id"] == "report-1"))
+            .then_some(())
+    });
+
+    let owner_name = world.show(OWNER)["name"].as_str().unwrap().to_string();
+    let prompt = |text: &str| {
+        let mut hook = world.project.start_talking(
+            &[
+                ("CTXLOOM_DAEMON_IDLE_SECONDS", "60"),
+                ("CTXLOOM_SESSION", owner_name.as_str()),
+            ],
+            &["hook", "claude-code", "execute", "UserPromptSubmit"],
+        );
+        crate::tests::feed(hook.stdin.take().unwrap(), text);
+        let ran = super::Ran::of(hook.wait_with_output().unwrap());
+        assert_eq!(ran.code, 0, "{}\n{}", ran.said(), world.log());
+        super::parse_one(&ran.stdout)["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string()
+    };
+    let first = prompt(r#"{"prompt":"go on"}"#);
+    assert_eq!(first.matches("REPORT-FROM-CHILD").count(), 1, "{first}");
+    assert!(
+        first.contains("finished its turn"),
+        "the notice too: {first}"
+    );
+    world.until("the owner's messages acknowledged", |w| {
+        w.show(OWNER)["pending"]
+            .as_array()
+            .is_none_or(Vec::is_empty)
+            .then_some(())
+    });
+    let second = prompt(r#"{"prompt":"and then"}"#);
+    assert_eq!(second.matches("REPORT-FROM-CHILD").count(), 0, "{second}");
+}
+
 // ------------------------------------------------ readiness across the lifecycle
 //
 // The daemon advertises itself when it is bound, not when its read models

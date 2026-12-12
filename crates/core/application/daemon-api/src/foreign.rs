@@ -17,7 +17,7 @@
 
 use daemon_proto::v1;
 use library_checkout::End;
-use library_station::writes::{command_book, step_book, Intended, Lands};
+use library_station::writes::{step_book, Intended, Lands};
 use library_tree::{Evidence, ForeignFile, RecordStepDone, ReplaceFile, RunSequence, Step};
 use run_ports::Edge;
 

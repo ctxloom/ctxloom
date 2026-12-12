@@ -523,6 +523,7 @@ fn test_integrate_refuses_a_primary_ctxloom_does_not_own() {
     let bare = root.root().join("mirror.git");
     mkdirs(&bare);
     git(&bare, &["init", "-q", "--bare"]);
+    git(&bare, &["config", "--local", "ctxloom.owned", "true"]);
     let seed = library(root.root());
     git(&seed, &["push", "-q", &dir(&bare), "main"]);
     let run = root.root().join("run-checkout");

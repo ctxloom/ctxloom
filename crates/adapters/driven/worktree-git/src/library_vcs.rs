@@ -1,12 +1,17 @@
 //! The `LibraryVcs` port over the git command line (D-vcs): the library's
-//! history in a git repository ctxloom owns, one whose root is the tree's own
-//! directory. A tree inside the human's repository (a project's `.ctxloom`)
-//! is left alone: ctxloom adds no commit to their branch (D-cli-commit).
+//! history in a git repository ctxloom owns: one ctxloom made, marked in its own
+//! git config, whose root is the tree's own directory. A repository a human
+//! made, at the tree's root or around it (a project's `.ctxloom`), is left
+//! alone: ctxloom adds no commit to their branch (D-cli-commit).
 //!
 //! A change is recorded as ONE commit that adds only the paths of its step
 //! (`git add` and `git commit --only` of those pathspecs, taken literally),
 //! with the request and the run as trailers, inside the tree's lock so two
-//! steps never run git's index at once; hooks and signing are not run for it.
+//! steps never run git's index at once; no hook runs and nothing is signed for
+//! it (`--no-verify`, an empty `core.hooksPath`, `commit.gpgsign=false`): a
+//! signing prompt or a slow hook would stall a daemon write. That is a policy
+//! for repositories ctxloom owns, which carry its mark (see
+//! [`GitLibraryVcs::own`]); a repository a human made is never committed to.
 //! Content ids are ctxloom's (the SHA-256 of the bytes), never git's object
 //! ids, so what is listed here is comparable with what the aggregate folded.
 
@@ -16,6 +21,7 @@ use std::time::Duration;
 
 use ctxloom_ports::{
     Base, Checkout, Commit, Failure, Integrated, LibraryVcs, Revision, LIBRARY_PATHS, LOCK_DIR,
+    STATE_DIR,
 };
 use file_system::Fs;
 use sha2::{Digest, Sha256};
@@ -26,6 +32,9 @@ use crate::git::{Git, GitError};
 /// The tree's own lock, a file of its own below [`LOCK_DIR`] (the per-path
 /// locks there are named by an id of their path, which cannot be this).
 const TREE_LOCK: &str = "tree.lock";
+
+/// The git config key that marks a repository as ctxloom's own.
+const OWNED_KEY: &str = "ctxloom.owned";
 
 /// Who a commit is made as when git knows none.
 const FALLBACK_NAME: &str = "ctxloom";
@@ -58,8 +67,25 @@ impl GitLibraryVcs {
         }
     }
 
-    /// Whether `tree` is the root of a repository: the one case ctxloom owns.
+    /// Whether ctxloom owns the repository at `tree`: it made it (its own git
+    /// config says `ctxloom.owned`, set by [`GitLibraryVcs::own`] when ctxloom
+    /// itself inits the repository) and the tree is its root. A repository a
+    /// human made, even at the tree's root, is theirs. A tree with no `.git`
+    /// is decided without running git.
     fn owned(&self, tree: &Path) -> bool {
+        if self.fs.symlink_metadata(&tree.join(".git")).is_err() {
+            return false;
+        }
+        let marked = self
+            .git
+            .run(
+                tree,
+                &["config", "--local", "--type=bool", "--get", OWNED_KEY],
+            )
+            .is_ok_and(|value| value.trim() == "true");
+        if !marked {
+            return false;
+        }
         let Ok(top) = self.git.run(tree, &["rev-parse", "--show-toplevel"]) else {
             return false;
         };
@@ -70,6 +96,19 @@ impl GitLibraryVcs {
             return false;
         };
         top == tree
+    }
+
+    /// The repository at `tree` marked as ctxloom's own: one key in its own
+    /// git config (`ctxloom.owned`), written by whoever inits the library's
+    /// repository and by no one else, so ctxloom never commits into one a
+    /// human made.
+    pub fn own(&self, tree: &str) -> Result<(), Failure> {
+        self.run(
+            "own",
+            Path::new(tree),
+            &["config", "--local", OWNED_KEY, "true"],
+        )
+        .map(drop)
     }
 
     /// `git args` in `tree`, git's words as the operation's failure.
@@ -132,6 +171,17 @@ impl GitLibraryVcs {
     fn content_id(&self, tree: &Path, object: &str) -> Result<String, Failure> {
         let bytes = self.run_bytes("list", tree, &["cat-file", "blob", object])?;
         Ok(hex::encode(Sha256::digest(bytes)))
+    }
+
+    /// An empty directory ctxloom owns, below the tree's own `state/`, for
+    /// `core.hooksPath`: no hook of any kind (the repository's, `post-commit`,
+    /// or a global one) runs inside a daemon's write.
+    fn no_hooks(&self, tree: &Path) -> Result<String, Failure> {
+        let dir = tree.join(STATE_DIR).join("no-hooks");
+        self.fs
+            .create_dir_all(&dir, os::Mode::from_bits(0o755))
+            .map_err(|e| locked_failure(tree, &e.to_string()))?;
+        Ok(dir.display().to_string())
     }
 
     /// The identity a commit is made as: git's own, else ctxloom's.
@@ -233,8 +283,12 @@ impl LibraryVcs for GitLibraryVcs {
             message.push_str(&format!("\nCtxloom-Run: {run}"));
         }
         let identity = self.identity(dir);
+        let no_hooks = self.no_hooks(dir)?;
+        let hooks = format!("core.hooksPath={no_hooks}");
         let mut commit: Vec<&str> = identity.iter().map(String::as_str).collect();
         commit.extend([
+            "-c",
+            hooks.as_str(),
             "-c",
             "commit.gpgsign=false",
             "commit",

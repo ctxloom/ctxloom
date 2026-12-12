@@ -1788,7 +1788,6 @@ version = "0.1.0"
 dependencies = [
  "angzarr-embedded",
  "angzarr-yaml",
- "approvals",
  "coded-diagnostic",
  "daemon-ports",
  "daemon-proto",

@@ -158,6 +158,8 @@ fn sent(session: &mut Session, ids: &[&str]) {
             text: format!("text of {id}"),
             sender: None,
             in_reply_to: None,
+            run: 0,
+            face: crate::Face::Driven,
         })]);
     }
 }

@@ -14,7 +14,7 @@ use isolation_axes::{no_less_contained, Runtime, Workspace};
 use crate::wake::wakeable;
 use crate::{
     live, takes, Child, ChildAdmitted, ChildEnded, ChildForgotten, ChildLaunchFailed,
-    ChildLaunched, ClearChild, ClearRequested, CloseSession, Delivery, EndChild, ForgetChild,
+    ChildLaunched, ClearChild, ClearRequested, CloseSession, Delivery, EndChild, Face, ForgetChild,
     IncarnationOwed, LaunchChild, MessageSent, RecordChildLaunchFailed, SendMessage, SessionClosed,
     SessionEvent, SessionRef, SessionRejection, SessionState,
 };
@@ -123,7 +123,7 @@ pub(crate) fn message_sent(
     // delivers it at its next turn.
     let unwatched_primary = held.owner.is_none() && !wakeable(held);
     if unwatched_primary && send.record_unwakeable && send.delivery == Delivery::Wake {
-        return Ok((sent(send), None));
+        return Ok((sent(held, send), None));
     }
     if unwatched_primary {
         return Err(SessionRejection::NotWakeable {
@@ -147,17 +147,25 @@ pub(crate) fn message_sent(
         reason: "wake".to_string(),
         runtime: held.runtime.clone(),
     });
-    Ok((sent(send), owed))
+    Ok((sent(held, send), owed))
 }
 
-/// The message `send` records.
-fn sent(send: &SendMessage) -> MessageSent {
+/// The message `send` records, addressed with what its policy cannot read
+/// from the session: the incarnation open when it was decided (0: none, the
+/// message owes the next) and how the session is faced.
+fn sent(held: &SessionState, send: &SendMessage) -> MessageSent {
     MessageSent {
         message_id: send.message_id.clone(),
         delivery: send.delivery,
         text: send.text.clone(),
         sender: send.requester.clone(),
         in_reply_to: send.in_reply_to.clone(),
+        run: held.open_incarnation.unwrap_or(0),
+        face: if held.owner.is_some() {
+            Face::Driven
+        } else {
+            Face::Terminal
+        },
     }
 }
 

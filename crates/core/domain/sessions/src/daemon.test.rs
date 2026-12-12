@@ -4,6 +4,7 @@
 //! order the race would, never by waiting.
 
 use crate::aggregate::tests::{mint, Session, HARP};
+use crate::Face;
 use crate::{
     AgentLaunch, AgentLaunched, Child, ChildAdmitted, ChildEnded, ChildForgotten,
     ChildLaunchFailed, ChildLaunched, ClearChild, ClearRequested, CloseSession, Delivery, EndChild,
@@ -211,7 +212,58 @@ fn a_message_records_its_id_delivery_text_and_sender() {
             text: "text of m1".to_string(),
             sender: Some(at(OWNER)),
             in_reply_to: None,
+            // A minted child has its first incarnation open.
+            run: 1,
+            face: Face::Driven,
         })]
+    );
+}
+
+/// A message to a session whose incarnation 3 is open records `run: 3`; one
+/// to an idle session records `run: 0` and owes the next incarnation.
+#[test]
+fn a_message_records_the_incarnation_open_when_it_was_decided() {
+    let mut session = child();
+    session.fact(ended(1), "end:s:1");
+    let events = session.run(send("m1", Delivery::Wake, None)).unwrap();
+    assert!(
+        matches!(&events[0], SessionEvent::MessageSent(m) if m.run == 0),
+        "{events:?}"
+    );
+    assert!(
+        matches!(&events[1], SessionEvent::IncarnationOwed(_)),
+        "{events:?}"
+    );
+    // Incarnations 2 and 3 are owed in turn; message each time one is open.
+    session.fact(ended(2), "end:s:2");
+    session.run(send("m2", Delivery::Wake, None)).unwrap();
+    session.fact(ended(3), "end:s:3");
+    let events = session.run(send("m3", Delivery::Wake, None)).unwrap();
+    assert_eq!(session.state().open_incarnation, Some(4));
+    assert!(
+        matches!(&events[0], SessionEvent::MessageSent(m) if m.run == 0),
+        "{events:?}"
+    );
+    let events = session.run(send("m4", Delivery::Wake, None)).unwrap();
+    assert!(
+        matches!(&events[0], SessionEvent::MessageSent(m) if m.run == 4),
+        "{events:?}"
+    );
+}
+
+/// A primary records `TERMINAL`; a session with an owner records `DRIVEN`.
+#[test]
+fn a_message_records_the_face_of_its_addressee() {
+    let mut primary = watched();
+    let events = primary.run(send("m1", Delivery::Wake, None)).unwrap();
+    assert!(
+        matches!(&events[0], SessionEvent::MessageSent(m) if m.face == Face::Terminal),
+        "{events:?}"
+    );
+    let events = child().run(send("m1", Delivery::Wake, None)).unwrap();
+    assert!(
+        matches!(&events[0], SessionEvent::MessageSent(m) if m.face == Face::Driven),
+        "{events:?}"
     );
 }
 

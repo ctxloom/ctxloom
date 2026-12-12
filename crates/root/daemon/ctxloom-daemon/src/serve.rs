@@ -1046,6 +1046,11 @@ async fn broker_link(
 /// composed, the discovery file published): the listener, the launcher and
 /// its own advertisement. On a failure what it started is let go (the
 /// listener stopped) before it answers, so its caller can close the store.
+/// The run record the liveness readers ask: the board the daemon folds.
+fn liveness_record(kept: &Projectors) -> Arc<daemon_board::Boards> {
+    Arc::new(kept.board.clone().unwrap_or_default())
+}
+
 async fn start(
     fs: &Arc<dyn Fs>,
     (home, temp): (&Path, &Path),
@@ -1077,9 +1082,8 @@ async fn start(
     // Which frontends are alive: their renewals reach it over the API and
     // the loop ends the run of one that went silent. It is the loop's own
     // state, kept in memory and never recorded.
-    let liveness = Arc::new(daemon_application::Liveness::new(Arc::new(
-        ProcessClock::new(files),
-    )));
+    let clock = Arc::new(ProcessClock::new(files));
+    let liveness = Arc::new(daemon_application::Liveness::new(clock));
     let api = daemon_api::Api::new(daemon_api::Parts {
         edge: Arc::clone(&edge),
         index: kept.index.clone().unwrap_or_default(),
@@ -1087,7 +1091,7 @@ async fn start(
         board: kept.board.clone().unwrap_or_default(),
         commits: core.store_handle(),
         hosting: Arc::clone(shared) as Arc<dyn daemon_api::Hosting>,
-        states: Arc::new(Locks::new(fs, home)),
+        states: Arc::new(Locks::new(fs, home, liveness_record(kept))),
         harps: Arc::new(FreshHarps),
         about: about(&stamp, seconds_now(), pace),
         broker: broker_link(fs, home, files).await,
@@ -1104,10 +1108,13 @@ async fn start(
     .logging(Arc::new(DaemonSays(Arc::clone(say))))
     .running_containers(super::container_work::workers(home, temp, env))
     // `session worktrees`, in every build (a listing removes nothing).
-    .scratching(Arc::new(ProjectScratches::at(fs, home, temp)));
+    .scratching(ProjectScratches::at(
+        (fs, home, temp),
+        liveness_record(kept),
+    ));
     #[cfg(feature = "purge")]
     let api = api.destroying(
-        Arc::new(super::places::ProjectPlaces::at(fs, home, temp)),
+        super::places::ProjectPlaces::at((fs, home, temp), liveness_record(kept)),
         Arc::new(super::places::StorePurges(core.share())),
     );
     // Before anything is served, so no session of this daemon starts
@@ -1292,6 +1299,18 @@ async fn move_split_projects<E: run_ports::Edge + 'static>(
             &format!("no project moved: the session index's catch-up: {failed:?}"),
         );
     }
+    // The board is read for open runs; it is as empty as the index until caught up.
+    if let Some(board) = &kept.board {
+        if let Err(failed) = daemon_board::caught_up(board.clone())
+            .step(core.store(), core.catalog())
+            .await
+        {
+            return said(
+                say,
+                &format!("no project moved: the board's catch-up: {failed:?}"),
+            );
+        }
+    }
     let projects: Vec<Split> = index
         .index()
         .projects()
@@ -1302,7 +1321,7 @@ async fn move_split_projects<E: run_ports::Edge + 'static>(
             root: row.root,
         })
         .collect();
-    let mover = match Mover::new(Arc::clone(fs), home, Arc::clone(env)) {
+    let mover = match Mover::new(Arc::clone(fs), home, Arc::clone(env), liveness_record(kept)) {
         Ok(mover) => mover,
         Err(refused) => return said(say, &format!("no project moved: {refused}")),
     };
@@ -3008,42 +3027,48 @@ fn daemon_identity(fs: &dyn Fs, home: &Path) -> Result<super::key_files::KeptIde
     super::key_files::load_or_mint_identity(fs, home, &names, std::time::SystemTime::now())
 }
 
-/// A session's state, from its liveness lock in its project, in the ctxloom
-/// home.
+/// A session's state, from the run record: its project's lock path is only
+/// where a terminal frontend's advisory lock lives.
 struct Locks {
     fs: Arc<dyn Fs>,
     home: PathBuf,
     /// Each project's directory, as taskloom names it now.
     dirs: Arc<dyn session_ports::ProjectDirs>,
+    board: Arc<dyn super::board_liveness::RunRecord>,
 }
 
 impl Locks {
-    fn new(fs: &Arc<dyn Fs>, home: &Path) -> Locks {
+    fn new(
+        fs: &Arc<dyn Fs>,
+        home: &Path,
+        board: Arc<dyn super::board_liveness::RunRecord>,
+    ) -> Locks {
         Locks {
             fs: Arc::clone(fs),
             home: home.to_path_buf(),
             dirs: Arc::new(super::project_dirs::RegistryDirs::new(Arc::clone(fs), home)),
+            board,
         }
-    }
-
-    fn files(&self, project_id: &str) -> liveness::LockFiles {
-        liveness::LockFiles::new(
-            Arc::clone(&self.fs),
-            &self.home,
-            self.dirs.dir_of(project_id),
-        )
     }
 }
 
 impl daemon_api::SessionStates for Locks {
     fn lock(&self, project_id: &str, harp: &str) -> String {
-        self.files(project_id).path(harp).display().to_string()
+        liveness::LockFiles::new(
+            Arc::clone(&self.fs),
+            &self.home,
+            self.dirs.dir_of(project_id),
+        )
+        .path(harp)
+        .display()
+        .to_string()
     }
 
     fn state(&self, project_id: &str, harp: &str) -> session_index::State {
         use session_ports::{Liveness, LockState};
-        let mut locks = self.files(project_id);
-        match locks.lock_state(harp) {
+        let mut live =
+            super::board_liveness::BoardLiveness::new(Arc::clone(&self.board), project_id);
+        match live.lock_state(harp) {
             LockState::Held => session_index::State::Live,
             LockState::Free => session_index::State::Ended,
             LockState::Unproven => session_index::State::Unknown,
@@ -3250,36 +3275,6 @@ impl ChildHomes for Homes {
             self.home.clone(),
             self.dirs.dir_of(project_id),
         ))
-    }
-
-    /// Its session's lock, `liveness`' (the platform's file lock), the
-    /// sessions directory made first.
-    fn hold_session(&self, project_id: &str, harp: &str) -> Result<run_ports::HeldLock, String> {
-        use session_ports::SessionLock;
-        let mut locks = liveness::LockFiles::new(
-            Arc::clone(&self.fs),
-            &self.home,
-            self.dirs.dir_of(project_id),
-        );
-        let path = locks.path(harp);
-        if let Some(dir) = path.parent() {
-            self.fs
-                .create_dir_all(dir, os::Mode::from_bits(0o755))
-                .map_err(|e| e.to_string())?;
-        }
-        let held = locks.hold(harp).map_err(|e| e.report().to_string())?;
-        Ok(run_ports::HeldLock::new(path.display().to_string(), held))
-    }
-
-    /// Its session's lock file made if missing, `liveness`': held by none.
-    fn leave_session_lock(&self, project_id: &str, harp: &str) -> Result<(), String> {
-        liveness::LockFiles::new(
-            Arc::clone(&self.fs),
-            &self.home,
-            self.dirs.dir_of(project_id),
-        )
-        .leave(harp)
-        .map_err(|e| e.to_string())
     }
 }
 

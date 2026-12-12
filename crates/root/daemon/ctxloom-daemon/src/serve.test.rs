@@ -170,30 +170,6 @@ fn a_daemon_whose_discovery_file_is_gone_exits_and_makes_it_nothing_again() {
     assert!(!fixtures::exists(&discovery), "advertised again");
 }
 
-/// A hosted child's session lock is the platform's file lock under the project's locks directory,
-/// which is made: while held a second hold is refused and once dropped it is free again (U6).
-#[test]
-fn a_childs_session_lock_is_held_once_and_let_go_when_dropped() {
-    let root = fixtures::root();
-    let project = root.root().join("work");
-    fixtures::mkdirs(&project);
-    let homes = Homes::new(&fixtures::fs(), &project);
-    let held = homes.hold_session("p-1", "kid").unwrap();
-    assert_eq!(
-        held.path(),
-        project
-            .join("projects")
-            .join("p-1")
-            .join("locks")
-            .join("kid.lock")
-            .display()
-            .to_string()
-    );
-    assert!(homes.hold_session("p-1", "kid").is_err(), "held already");
-    drop(held);
-    assert!(homes.hold_session("p-1", "kid").is_ok(), "free again");
-}
-
 /// Each step of the kill switch is named by the type of the book applied: enqueued, minted,
 /// started, turn or hook, and none for any other or an empty book (U6).
 #[test]
@@ -2009,7 +1985,12 @@ fn a_moved_projects_session_paths_are_under_its_harp() {
     let home = fs.canonicalize(root.root()).unwrap().join(".ctxloom");
     fixtures::mkdirs(home.join("projects/high-tight-gulf/locks"));
     let lock = |locks: &super::Locks| locks.lock("high-tight-gulf", "kid");
-    assert!(lock(&super::Locks::new(&fs, &home)).contains("/projects/high-tight-gulf/locks/"));
+    assert!(lock(&super::Locks::new(
+        &fs,
+        &home,
+        Arc::new(daemon_board::Boards::default())
+    ))
+    .contains("/projects/high-tight-gulf/locks/"));
     let environment = project_registry::Environment {
         home: None,
         data_dir: Some(home.clone()),
@@ -2019,17 +2000,15 @@ fn a_moved_projects_session_paths_are_under_its_harp() {
     ctxloom_compose::registry(Arc::clone(&fs), environment, harp_names::HarpNames)
         .rename_project("high-tight-gulf", "crushing-unhappy-switch", true)
         .unwrap();
-    let after = lock(&super::Locks::new(&fs, &home));
+    let after = lock(&super::Locks::new(
+        &fs,
+        &home,
+        Arc::new(daemon_board::Boards::default()),
+    ));
     assert!(
         after.contains("/projects/crushing-unhappy-switch/locks/kid.lock"),
         "{after}"
     );
-    use daemon_application::ChildHomes as _;
-    super::Homes::new(&fs, &home)
-        .leave_session_lock("high-tight-gulf", "kid")
-        .unwrap();
-    let left = home.join("projects/crushing-unhappy-switch/locks/kid.lock");
-    assert!(fs.exists(&left).unwrap(), "the lock left is under the harp");
     assert!(!fs.exists(&home.join("projects/high-tight-gulf")).unwrap());
 }
 
@@ -2093,6 +2072,7 @@ fn a_daemon_start_moves_a_project_the_store_already_names_apart_from_its_id() {
     let seed = crate::seed::Seed {
         harp: "jolly-mute-magma".to_string(),
         lock_free: true,
+        ended_ago: Some(60),
         ..crate::seed::Seed::default()
     };
     // Split by hand: a project is born named by its own id, so the one this

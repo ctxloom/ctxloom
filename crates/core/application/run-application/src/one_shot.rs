@@ -887,6 +887,7 @@ where
             // A one-shot's session has no owner to tell of its turns.
             owner: None,
             harp: String::new(),
+            open_incarnation: None,
         };
         // This process enqueues the run, so it launches it: it takes the
         // run's lease, which says so (P5), and renews it while it hosts it.

@@ -82,7 +82,7 @@ Feature: session worktrees - the scratch checkouts a session left behind
       When I run "ctxloom session remove --session teal-running-wren --yes"
       Then no worktree of "teal-running-wren" is removed, and ctxloom says it could prove nothing safe
 
-    # A missing lock never reads as a free one.
+    # A session with no run and no end on record never reads as an ended one.
     @purge
     Scenario: Purging a session nothing can prove the liveness of removes nothing
       # substitution: the verb is `session remove` (`session worktrees purge` is retired).

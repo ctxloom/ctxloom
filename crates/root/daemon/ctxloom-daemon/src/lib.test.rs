@@ -339,7 +339,7 @@ fn the_daemons_catalog_renders_every_move_sample_it_hands_the_binary() {
         .iter()
         .filter(|sample| sample.code().starts_with("ctxloom-daemon-project-move-"))
         .collect();
-    assert_eq!(moves.len(), 5, "one sample of each move error");
+    assert_eq!(moves.len(), 6, "one sample of each move error");
     for sample in moves {
         if let Err(unrendered) = catalog.render(sample.as_ref()) {
             panic!("{} does not render: {unrendered:?}", sample.code());

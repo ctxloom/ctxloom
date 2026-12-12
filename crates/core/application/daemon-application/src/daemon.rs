@@ -798,14 +798,18 @@ impl<E: Edge + 'static> Daemon<E> {
     }
 
     /// The daemon, ending the run of each frontend `liveness` has not heard
-    /// from within its lease's time.
+    /// from within its lease's time, and recording the lapse of each station
+    /// attachment it has not heard from within its time (the holders are
+    /// keyed apart, so one liveness serves both).
     pub fn keeping_liveness(mut self, liveness: Arc<crate::Liveness>) -> Daemon<E> {
+        self.station_liveness = Some(Arc::clone(&liveness));
         self.liveness = Some(liveness);
         self
     }
 
     /// The daemon, recording the lapse of each station attachment
-    /// `liveness` has not heard from within its time.
+    /// `liveness` has not heard from within its time, and judging no
+    /// frontend's lease by it.
     pub fn keeping_station_liveness(mut self, liveness: Arc<crate::Liveness>) -> Daemon<E> {
         self.station_liveness = Some(liveness);
         self

@@ -373,6 +373,7 @@ message ReplaceFile {
     refuses: "ctxloom.library.v1.BuiltinReadOnly"
     refuses: "ctxloom.library.v1.PlanRejected"
     refuses: "ctxloom.library.v1.OneChangePerCall"
+    refuses: "ctxloom.library.v1.PathPending"
   };
 
   string name = 1;
@@ -402,6 +403,7 @@ message CreateDirectory {
     refuses: "ctxloom.library.v1.ResourceExists"
     refuses: "ctxloom.library.v1.BuiltinReadOnly"
     refuses: "ctxloom.library.v1.PlanRejected"
+    refuses: "ctxloom.library.v1.PathPending"
   };
 
   string name = 1;
@@ -419,6 +421,7 @@ message TrashPath {
     refuses: "ctxloom.library.v1.NoSuchResource"
     refuses: "ctxloom.library.v1.PlanStale"
     refuses: "ctxloom.library.v1.BuiltinReadOnly"
+    refuses: "ctxloom.library.v1.PathPending"
   };
 
   string name = 1;
@@ -464,6 +467,7 @@ message MovePath {
     refuses: "ctxloom.library.v1.NoSuchResource"
     refuses: "ctxloom.library.v1.ResourceExists"
     refuses: "ctxloom.library.v1.PlanStale"
+    refuses: "ctxloom.library.v1.PathPending"
   };
 
   string name = 1;
@@ -494,6 +498,7 @@ message RunSequence {
     emits: ["ctxloom.library.v1.ChangeIntended"]
     refuses: "ctxloom.library.v1.PlanStale"
     refuses: "ctxloom.library.v1.PlanRejected"
+    refuses: "ctxloom.library.v1.PathPending"
   };
 
   string name = 1;
@@ -555,6 +560,11 @@ message Intent {
   // (materialize, manage uninstall, bundle move --to
   // <remote>). Additive.
   repeated ForeignFile foreign = 6;
+  // When the intent was recorded: the recorded time of its `ChangeIntended`
+  // page, set by the fold, never carried by the event. Absent on an intent
+  // an earlier build recorded: its age is unknown, and an intent of unknown
+  // age covers no path (`PathPending`). Additive.
+  google.protobuf.Timestamp intended_at = 7;
 }
 
 // 10c (U10, L15, T26): a file of another tool's that a command writes (an
@@ -664,6 +674,16 @@ message PlanStale {
   // files' ids.
   string expected = 4;
   string found = 5;
+}
+
+// `library-tree-path-pending`: another intent not yet applied covers the
+// path (or a path above or below it), recorded within the bound; retry
+// once it settles. ABORTED, as `PlanStale`: the caller looks again.
+message PathPending {
+  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_ABORTED;
+  string path = 1;
+  // The pending intent that covers it.
+  string request_id = 2;
 }
 
 // `library-tree-resource-exists`.

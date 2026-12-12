@@ -35,7 +35,10 @@ pub type LibraryCommand = LibraryStateCommand;
 /// The library aggregate's events, one variant per event type.
 pub type LibraryEvent = LibraryStateEvent;
 
-pub use aggregate::{LibraryAggregate, FOREIGN_OUTSIDE_WRITER, FOREIGN_WRITERS, TREE_UNREADABLE};
+pub use aggregate::{
+    LibraryAggregate, FOREIGN_OUTSIDE_WRITER, FOREIGN_WRITERS, PENDING_BOUND_SECONDS,
+    TREE_UNREADABLE,
+};
 pub use announce::{announced, Announcement};
 pub use generated::*;
 pub use key::{

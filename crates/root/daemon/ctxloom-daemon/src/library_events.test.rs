@@ -114,6 +114,7 @@ fn an_observation_of_no_outside_cause_prints_empty_commits() {
 fn an_intent_and_its_steps_print_their_request() {
     let intended = LibraryEvent::ChangeIntended(ChangeIntended {
         intent: Intent {
+            intended_at: Default::default(),
             foreign: Vec::new(),
             request_id: "r-1".to_string(),
             verb: "fragment edit".to_string(),
@@ -234,6 +235,7 @@ fn a_purge_s_step_prints_the_slot_it_removes() {
 fn a_foreign_writers_files_and_an_installed_tree_print_what_they_name() {
     let intended = LibraryEvent::ChangeIntended(ChangeIntended {
         intent: Intent {
+            intended_at: Default::default(),
             request_id: "r-1".to_string(),
             verb: "project materialize".to_string(),
             steps: Vec::new(),

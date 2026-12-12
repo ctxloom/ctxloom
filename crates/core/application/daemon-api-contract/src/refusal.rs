@@ -857,6 +857,7 @@ fn domain_rejection(refusal: &Any) -> Option<Rejection> {
         [
             library_tree::PlanRejected,
             // A write's (step 10b U3).
+            library_tree::PathPending,
             library_tree::ResourceExists,
             library_tree::NoSuchResource,
             library_tree::BuiltinReadOnly,
@@ -891,6 +892,9 @@ pub fn library_refusal(rejection: &library_tree::LibraryTreeRejection) -> ApiRef
             expected,
             found,
         }),
+        Why::PathPending { path, request_id } => {
+            typed(&library_tree::PathPending { path, request_id })
+        }
         Why::ResourceExists { path } => typed(&library_tree::ResourceExists { path }),
         Why::NoSuchResource { path } => typed(&library_tree::NoSuchResource { path }),
         Why::BuiltinReadOnly { bundle } => typed(&library_tree::BuiltinReadOnly { bundle }),

@@ -327,9 +327,10 @@ impl<E: Edge> Observations<E> {
     }
 
     /// `tree`'s staging swept, the first time this daemon observes it: what
-    /// a write killed before its rename left there (S50). The trash is
-    /// never swept.
-    fn sweep_once(&self, tree: &str) -> Result<(), ReadError> {
+    /// a write killed before its rename left there (S50), but not the staging
+    /// of a request the record still holds pending, which is a write in
+    /// flight. The trash is never swept.
+    fn sweep_once(&self, tree: &str, name: &TreeName) -> Result<(), ReadError> {
         let Some(operations) = &self.operations else {
             return Ok(());
         };
@@ -340,7 +341,10 @@ impl<E: Edge> Observations<E> {
         if swept.contains(tree) {
             return Ok(());
         }
-        operations.sweep_staging(tree).map_err(ReadError::Failed)?;
+        let live: Vec<String> = self.held(name).pending.keys().cloned().collect();
+        operations
+            .sweep_staging(tree, &live)
+            .map_err(ReadError::Failed)?;
         swept.insert(tree.to_string());
         Ok(())
     }
@@ -428,8 +432,8 @@ impl<E: Edge> Observations<E> {
         scanner: &dyn LibraryScanner,
         site: &Site,
     ) -> Result<Observed, ReadError> {
-        self.sweep_once(site.tree())?;
         let tree = self.tree_name(site)?;
+        self.sweep_once(site.tree(), &tree)?;
         let held = {
             let checkouts = self.checkouts.checkouts();
             checkouts.tree(&tree.root()).cloned().unwrap_or_default()

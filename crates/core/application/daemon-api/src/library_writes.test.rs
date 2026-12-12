@@ -418,6 +418,7 @@ async fn test_a_retry_of_a_superseded_write_is_refused_stale() {
             steps: vec![step.clone()],
             base_cause: String::new(),
             done: 0,
+            intended_at: Default::default(),
         },
         end,
     };
@@ -550,6 +551,7 @@ fn test_a_write_done_before_answers_its_trees_etag_and_place() {
             steps: vec![replaced("config.yaml")],
             base_cause: String::new(),
             done: 0,
+            intended_at: Default::default(),
         },
         end: library_checkout::End::Done,
     };

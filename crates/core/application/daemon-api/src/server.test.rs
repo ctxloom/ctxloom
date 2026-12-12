@@ -2289,7 +2289,7 @@ impl ctxloom_ports::Operations for NoOperations {
         Ok(ctxloom_ports::Operated::Done)
     }
 
-    fn sweep_staging(&self, _: &str) -> Result<(), ctxloom_ports::Failure> {
+    fn sweep_staging(&self, _: &str, _: &[String]) -> Result<(), ctxloom_ports::Failure> {
         Ok(())
     }
 

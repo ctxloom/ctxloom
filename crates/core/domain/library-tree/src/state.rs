@@ -256,8 +256,14 @@ impl Library {
                 });
             slot.paths.push(trash.path.clone());
         }
-        self.pending
-            .insert(intent.request_id.clone(), intent.clone());
+        // The intent's own time is the page's: the event carries none, and
+        // a page with no time leaves it 0, unknown (it then covers no path).
+        let mut held = intent.clone();
+        held.intended_at = angzarr_embedded::Timestamp {
+            seconds: at,
+            nanos: 0,
+        };
+        self.pending.insert(intent.request_id.clone(), held);
     }
 
     fn applied(&mut self, applied: &StepApplied, sequence: u64) {

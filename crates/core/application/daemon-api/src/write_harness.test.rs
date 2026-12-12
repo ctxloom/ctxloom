@@ -431,7 +431,6 @@ async fn built(
         operations: Arc::clone(&operations) as Arc<dyn Operations>,
         clock: Arc::new(|| 0),
         caches: caches(&operations.files),
-        sealing: None,
     };
     let api = f
         .restarted()

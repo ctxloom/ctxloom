@@ -43,7 +43,6 @@ fn observed(changes: Vec<Change>) -> LibraryEvent {
         dirty_after: Vec::new(),
         tree_after: "t".to_string(),
         baseline: false,
-        contents: Vec::new(),
     })
 }
 
@@ -99,7 +98,7 @@ fn an_observation_of_no_outside_cause_prints_empty_commits() {
     ours.external = None;
     ours.intended = Some("r-1".to_string());
     ours.baseline = true;
-    let row = event_row(&page(0, LibraryEvent::TreeObserved(ours))).unwrap();
+    let row = event_row(&page(0, LibraryEvent::TreeObserved(ours)), None).unwrap();
     assert!(row.get("in_motion").is_none());
     assert_eq!(row["head_before"], json!(""));
     assert_eq!(row["head_after"], json!(""));
@@ -196,7 +195,7 @@ fn a_page_with_no_event_is_not_printed_and_another_domains_is_its_type_alone() {
         body: None,
         meta: None,
     };
-    assert!(event_row(&empty).is_none());
+    assert!(event_row(&empty, None).is_none());
     let other = EventPage {
         sequence: 5,
         body: Some(event_page::Body::Event(angzarr_embedded::Any {
@@ -206,7 +205,7 @@ fn a_page_with_no_event_is_not_printed_and_another_domains_is_its_type_alone() {
         meta: None,
     };
     assert_eq!(
-        event_row(&other),
+        event_row(&other, None),
         Some(json!({"type": "TrustGranted", "sequence": 5}))
     );
 }
@@ -271,5 +270,132 @@ fn a_foreign_writers_files_and_an_installed_tree_print_what_they_name() {
             {"type": "TreeInstalled", "sequence": 2, "request_id": "r-2", "step": 1,
              "identity": "ctxloom+git://h/r//bundles/demo", "sha": "0123", "tree": "t1"},
         ])
+    );
+}
+
+// D-ids-only: the reader prints ids. `--content` asks the version control
+// for the bytes of the revision a change was made as.
+
+/// The revisions a fake version control holds: `(revision, path)` to bytes.
+struct Revisions(std::collections::BTreeMap<(String, String), Vec<u8>>);
+
+impl Revisions {
+    fn holding(revision: &str, path: &str, bytes: &[u8]) -> Revisions {
+        Revisions(
+            [((revision.to_string(), path.to_string()), bytes.to_vec())]
+                .into_iter()
+                .collect(),
+        )
+    }
+}
+
+impl Showing for Revisions {
+    fn show(&self, revision: &str, path: &str) -> Option<Vec<u8>> {
+        self.0
+            .get(&(revision.to_string(), path.to_string()))
+            .cloned()
+    }
+}
+
+fn row_of(events: &Value) -> &Value {
+    &events["events"][0]
+}
+
+/// Without `--content` the reader prints no bytes, whatever the version control holds.
+#[test]
+fn an_observation_prints_no_bytes_unless_asked() {
+    let id = library_tree::content_id(b"body");
+    let doc = document(
+        None,
+        &[page(
+            0,
+            observed(vec![change(FILE, ChangeStatus::Added, &id, "")]),
+        )],
+    );
+    assert!(row_of(&doc).get("contents").is_none(), "{doc}");
+}
+
+/// Asked for content, the reader prints the bytes of each added or modified file as the revision observed held them.
+#[test]
+fn content_asked_prints_the_bytes_of_the_revision_observed() {
+    let id = library_tree::content_id(b"body");
+    let revisions = Revisions::holding("h-1", FILE, b"body");
+    let doc = document_showing(
+        None,
+        &[page(
+            0,
+            observed(vec![change(FILE, ChangeStatus::Added, &id, "")]),
+        )],
+        &revisions,
+    );
+    assert_eq!(
+        row_of(&doc)["contents"],
+        json!([{"path": FILE, "content_id": id, "content": "body"}])
+    );
+}
+
+/// A revision that holds other bytes than the change's id names is not printed as that change's content.
+#[test]
+fn content_is_left_out_where_the_revision_holds_other_bytes() {
+    let id = library_tree::content_id(b"body");
+    let revisions = Revisions::holding("h-1", FILE, b"something else");
+    let doc = document_showing(
+        None,
+        &[page(
+            0,
+            observed(vec![change(FILE, ChangeStatus::Modified, &id, "")]),
+        )],
+        &revisions,
+    );
+    assert!(row_of(&doc).get("contents").is_none(), "{doc}");
+}
+
+/// A deleted file has no bytes, and an observation that names no revision has none to ask.
+#[test]
+fn content_is_left_out_for_a_deleted_file_and_where_no_revision_was_recorded() {
+    let revisions = Revisions::holding("h-1", FILE, b"body");
+    let deleted = document_showing(
+        None,
+        &[page(
+            0,
+            observed(vec![change(FILE, ChangeStatus::Deleted, "", "")]),
+        )],
+        &revisions,
+    );
+    assert!(row_of(&deleted).get("contents").is_none(), "{deleted}");
+    let id = library_tree::content_id(b"body");
+    let LibraryEvent::TreeObserved(mut headless) =
+        observed(vec![change(FILE, ChangeStatus::Added, &id, "")])
+    else {
+        unreachable!()
+    };
+    headless.external = Some(External::default());
+    let doc = document_showing(
+        None,
+        &[page(0, LibraryEvent::TreeObserved(headless))],
+        &revisions,
+    );
+    assert!(row_of(&doc).get("contents").is_none(), "{doc}");
+}
+
+/// A step the daemon applied prints the bytes of the commit it was recorded as.
+#[test]
+fn a_step_applied_prints_the_bytes_of_its_commit() {
+    let id = library_tree::content_id(b"body");
+    let revisions = Revisions::holding("c-9", FILE, b"body");
+    let applied = LibraryEvent::StepApplied(StepApplied {
+        request_id: "r1".to_string(),
+        step: 0,
+        observed: vec![library_tree::DirtyPath {
+            path: FILE.to_string(),
+            oid: id.clone(),
+        }],
+        name: "users/me/library".to_string(),
+        commit: "c-9".to_string(),
+    });
+    let doc = document_showing(None, &[page(0, applied)], &revisions);
+    assert_eq!(
+        row_of(&doc)["contents"],
+        json!([{"path": FILE, "content_id": id, "content": "body"}])
     );
 }

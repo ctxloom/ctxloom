@@ -1656,8 +1656,6 @@ fn served(
                 clock,
                 // `clean` measures a tree's cache (step 10b U9).
                 caches: Arc::new(super::places::TreeCaches(Arc::clone(fs))),
-                // An MCP server's secrets are sealed in the record.
-                sealing: Some(Arc::clone(sealing)),
             }),
     )
 }

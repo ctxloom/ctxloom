@@ -31,6 +31,7 @@ pub enum StoreVerb {
     },
     LibraryEvents {
         home: bool,
+        content: bool,
     },
     Record,
     SeedRehosts {

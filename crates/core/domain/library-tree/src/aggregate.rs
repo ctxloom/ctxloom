@@ -336,11 +336,7 @@ impl LibraryAggregate {
     /// record already holds at the same oid (an observation made against
     /// an older state, whose base another has recorded since, or one that
     /// says again what was said). None when it adds nothing.
-    fn observation(
-        &self,
-        fact: RecordTreeObserved,
-        contents: Vec<crate::FileContent>,
-    ) -> Option<TreeObserved> {
+    fn observation(&self, fact: RecordTreeObserved) -> Option<TreeObserved> {
         let library = &self.library;
         if !library.name.is_empty() && fact.name != library.name {
             return None;
@@ -385,7 +381,6 @@ impl LibraryAggregate {
                 head_after: fact.head_after,
             }),
             intended: None,
-            contents: contents_of(&changes, contents),
             changes,
             dirty_after: fact.dirty_after,
             tree_after: fact.tree_after,
@@ -531,16 +526,10 @@ impl LibraryAggregate {
         })
     }
 
-    /// The observation of `fact`, with the bytes of the files the scanner
-    /// read anew (`contents`): those of the paths it records as added or
-    /// changed, never an unchanged file's or a deleted one's.
-    fn observe(
-        &self,
-        fact: RecordTreeObserved,
-        contents: Vec<crate::FileContent>,
-        ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
-        let Some(mut observed) = self.observation(fact, contents) else {
+    /// The observation of `fact`: the paths it records as added, changed or
+    /// gone, by content id (the stream holds no bytes).
+    fn observe(&self, fact: RecordTreeObserved, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
+        let Some(mut observed) = self.observation(fact) else {
             return recorded(None::<TreeObserved>);
         };
         // A baseline, or a sight past a moved HEAD (a commit, a checkout),
@@ -634,25 +623,6 @@ pub fn listing_changes(held: &BTreeMap<String, String>, found: &[DirtyPath]) -> 
 /// An event a fact records, or none.
 fn recorded<E: DomainMessage>(event: Option<E>) -> Result<FactEmit<LibraryAggregate>, Bug> {
     Ok(FactEmit::of(event.map(|event| pack_message(&event))))
-}
-
-/// The bytes the scanner read for the paths `changes` records as present
-/// after it (added, modified or the destination of a rename), each only when
-/// its content id is the change's: a deleted path has none.
-fn contents_of(
-    changes: &[crate::Change],
-    contents: Vec<crate::FileContent>,
-) -> Vec<crate::FileContent> {
-    contents
-        .into_iter()
-        .filter(|content| {
-            changes.iter().any(|change| {
-                change.path == content.path
-                    && change.status != ChangeStatus::Deleted
-                    && change.to_oid == content.content_id
-            })
-        })
-        .collect()
 }
 
 /// Snapshots the folded tree as its anchor, which holds every field of it
@@ -964,7 +934,7 @@ impl LibraryAggregate {
     /// else a `TreeObserved` caused by the intent.
     #[handles_fact(RecordTreeObserved)]
     fn observed(&self, fact: RecordTreeObserved, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
-        self.observe(fact, Vec::new(), ctx)
+        self.observe(fact, ctx)
     }
 
     /// RecordTreeListed (step 10c U13 rework, the scanner): every file the
@@ -992,7 +962,7 @@ impl LibraryAggregate {
             dirty_after: fact.files,
             baseline: false,
         };
-        self.observe(observed, fact.contents, ctx)
+        self.observe(observed, ctx)
     }
 
     /// A pending intent's next step done: what it left becomes its paths'

@@ -2242,7 +2242,6 @@ pub(crate) fn observing(world: &World, gits: &Arc<Gits>) -> crate::Observing {
         versioning: None,
         clock: Arc::new(|| 0),
         caches: Arc::new(NoCaches),
-        sealing: None,
     }
 }
 

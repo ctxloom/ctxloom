@@ -64,14 +64,15 @@ fn the_private_state_list_reaches_the_mount_table_from_compose() {
     }
 }
 
-/// The masked set is built from the store file and keys directory compose is given plus the home's config and daemon entries, and the sensitive set includes the keys directory.
+/// The masked set is built from the store file and keys directory compose is given plus the home library's config and secrets and the daemon's entries, and the sensitive set includes the keys directory.
 #[test]
 fn the_mask_set_is_built_from_the_owners_constants_in_compose() {
     let tree = project(FakeTree::new(), "/h")
         .file(&format!("{HOME}/renamed.db"), "x")
         .file(&format!("{HOME}/renamed.db-wal"), "x")
         .file(&format!("{HOME}/renamed.db-shm"), "x")
-        .file(&format!("{HOME}/config.yaml"), "x")
+        .file(&format!("{HOME}/library/config.yaml"), "x")
+        .dir(&format!("{HOME}/library/secrets"))
         .file(&format!("{HOME}/ctxloom.db"), "x")
         .dir(&format!("{HOME}/seals"))
         .dir(&format!("{HOME}/keys"))
@@ -90,8 +91,9 @@ fn the_mask_set_is_built_from_the_owners_constants_in_compose() {
     assert_eq!(
         masked,
         [
-            format!("{HOME}/config.yaml"),
             format!("{HOME}/daemon"),
+            format!("{HOME}/library/config.yaml"),
+            format!("{HOME}/library/secrets"),
             format!("{HOME}/renamed.db"),
             format!("{HOME}/renamed.db-shm"),
             format!("{HOME}/renamed.db-wal"),

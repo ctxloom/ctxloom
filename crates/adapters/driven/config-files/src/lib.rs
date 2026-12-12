@@ -51,6 +51,11 @@ pub const CONFIG_FILE_NAME: &str = "config.yaml";
 /// are its siblings and are never in it.
 pub const HOME_LIBRARY_DIR: &str = "library";
 
+/// The home library's secrets overlay (D-secrets): an MCP server's secret
+/// values, `secrets/<server>.yaml`, mode 0600, untracked, never mounted into a
+/// run that does not read servers.
+pub const SECRETS_DIR: &str = "secrets";
+
 /// What the data directory's root held of the library before D-layout moved
 /// it into [`HOME_LIBRARY_DIR`].
 const OLD_LAYOUT: [&str; 4] = ["config.yaml", "remotes.yaml", "lock.yaml", "content"];

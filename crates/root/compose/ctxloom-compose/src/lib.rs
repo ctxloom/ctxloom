@@ -377,8 +377,14 @@ impl Wiring {
     /// it is `<home>/projects/<project id>/sessions/<harp>`.
     pub fn project_dir(&self) -> PathBuf {
         let app = self.locate().1;
-        app.path
-            .parent()
+        // The home library is `<data dir>/library`: the directory that holds
+        // the home's app dir is the data directory's own parent, as it was
+        // when the app dir was the data directory.
+        let held = match app.source {
+            ctxloom_ports::Source::Home => self.home.as_path(),
+            ctxloom_ports::Source::Project => app.path.as_path(),
+        };
+        held.parent()
             .map_or_else(|| self.home.clone(), std::path::Path::to_path_buf)
     }
 

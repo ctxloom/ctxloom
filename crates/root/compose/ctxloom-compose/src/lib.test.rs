@@ -412,7 +412,7 @@ fn test_locating_with_no_root_and_no_app_dir_is_the_homes() {
     let env = Env::new("locate-home");
     let wiring = from_process().ok().unwrap();
     let (_, app) = wiring.locate();
-    assert_eq!(app.path, env.home().join(".ctxloom"));
+    assert_eq!(app.path, env.home().join(".ctxloom").join("library"));
     assert_eq!(app.source, Source::Home);
     assert_eq!(app.ignored_root, None);
 }

@@ -242,7 +242,7 @@ impl library_station::Observers for CallerGits {
     }
 
     fn home_tree(&self) -> Option<String> {
-        let app = self.home.clone();
+        let app = config_files::home_library(&self.home);
         let is_dir = self
             .fs
             .metadata(&app)

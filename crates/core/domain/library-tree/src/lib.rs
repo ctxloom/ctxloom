@@ -29,6 +29,7 @@ mod name;
 mod refusal;
 mod rejection;
 mod state;
+mod upcast;
 
 /// The library aggregate's commands, one variant per command type.
 pub type LibraryCommand = LibraryStateCommand;
@@ -50,6 +51,9 @@ pub use refusal::NotOurs;
 pub use rejection::diagnostic_samples;
 pub use rejection::{LibraryTreeRejection, EN_US};
 pub use state::{cause_of, Library, Resource, Slot, KEEP_DAYS, LIBRARY_DOMAIN};
+pub use upcast::library_upcaster;
+#[cfg(any(test, feature = "test-support"))]
+pub use upcast::recorded_with_bytes;
 
 #[cfg(test)]
 #[path = "lib.test.rs"]

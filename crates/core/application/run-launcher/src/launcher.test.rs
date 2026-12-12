@@ -1582,7 +1582,7 @@ async fn a_run_the_lease_ended_is_followed_up_without_ending_it_again() {
     started_run(&edge).await;
     let mut lost = lost_runs(&edge).await;
     runs_application::Facts::new(Arc::clone(&edge))
-        .runner_lost(&runs::run_root(SESSION, 1))
+        .runner_lost(&runs::run_root(SESSION, 1), Vec::new())
         .await
         .unwrap();
     for run in &mut lost {

@@ -52,6 +52,10 @@ pub struct RunState {
     /// How many summary claims the model has recorded: advisory evidence, no
     /// transition (owner ruling 2026-11-04, item 16).
     pub summaries: u32,
+    /// The ids of the clears queued on the run, so one is queued once.
+    pub clears: Vec<String>,
+    /// How many times in a row the engine refused each message, by id.
+    pub refusals: std::collections::BTreeMap<String, u32>,
     /// The turn of the model's final claim, if it made one. A CLAIM: the run
     /// stays live and its next turn queueable.
     pub final_reported: Option<u64>,
@@ -92,20 +96,43 @@ pub struct RunState {
 }
 
 impl RunState {
-    /// The ids of the messages in the turns queued and not ended, oldest
-    /// first, each turn's own then the steers taken into it, once each.
+    /// The ids of the messages the run's end owes a run again: those of the
+    /// turns queued and not ended, oldest first, each turn's own then the
+    /// steers taken into it, once each, that were never fed. A message
+    /// recorded fed was handed to the engine (rule 6: recorded before the
+    /// hand), so it is consumed and never owed again; the own messages of a
+    /// turn the engine started are taken too.
     pub fn unfinished(&self) -> Vec<String> {
         let mut ids: Vec<String> = Vec::new();
-        for id in self
-            .turns
-            .iter()
-            .flat_map(|open| open.message_ids.iter().chain(open.joined.iter()))
-        {
-            if !ids.contains(id) {
-                ids.push(id.clone());
+        for open in &self.turns {
+            let own: &[String] = if open.started { &[] } else { &open.message_ids };
+            for id in own.iter().chain(open.joined.iter()) {
+                if !open.fed.contains(id) && !ids.contains(id) {
+                    ids.push(id.clone());
+                }
             }
         }
         ids
+    }
+
+    /// [`RunState::unfinished`] with the delivery and requester each message
+    /// came with, so what the run's end owes is handed back as it was sent.
+    pub fn unfinished_messages(&self) -> Vec<crate::OwedMessage> {
+        self.unfinished()
+            .into_iter()
+            .map(|id| {
+                self.turns
+                    .iter()
+                    .flat_map(|open| open.messages.iter())
+                    .find(|message| message.message_id == id)
+                    .cloned()
+                    .unwrap_or(crate::OwedMessage {
+                        message_id: id,
+                        delivery: crate::TurnDelivery::Wake,
+                        requester: None,
+                    })
+            })
+            .collect()
     }
 }
 
@@ -124,6 +151,106 @@ pub struct OpenTurn {
     pub interrupt_requested: bool,
     /// Whose message asked it (absent, the user).
     pub interrupted_by: Option<crate::Requester>,
+    /// Whether the engine started it: its own messages are taken.
+    pub started: bool,
+    /// The messages of it (its own and its joined steers) recorded fed: handed
+    /// to the engine, so consumed.
+    pub fed: Vec<String>,
+    /// Each message of it (its own and its joined steers) with the delivery
+    /// and requester it came with: what the run's end owes again keeps both.
+    pub messages: Vec<crate::OwedMessage>,
+}
+
+/// The turn `queued` opens, queued at `sequence`.
+fn opened(sequence: u64, queued: &crate::TurnQueued) -> OpenTurn {
+    OpenTurn {
+        turn: sequence,
+        message_ids: queued.message_ids.clone(),
+        joined: Vec::new(),
+        delivery: queued.delivery,
+        interrupt_requested: false,
+        interrupted_by: None,
+        started: false,
+        fed: Vec::new(),
+        messages: queued
+            .message_ids
+            .iter()
+            .map(|id| crate::OwedMessage {
+                message_id: id.clone(),
+                delivery: queued.delivery,
+                requester: queued.requester.clone(),
+            })
+            .collect(),
+    }
+}
+
+/// A steer joins the open turn it names: its messages ride that turn, and
+/// are kept with the delivery and requester they came with.
+fn join(state: &mut RunState, joined: &crate::MessagesJoined) {
+    let Some(open) = state.turns.iter_mut().find(|t| t.turn == joined.turn) else {
+        return;
+    };
+    open.joined.extend(joined.message_ids.iter().cloned());
+    open.messages
+        .extend(joined.message_ids.iter().map(|id| crate::OwedMessage {
+            message_id: id.clone(),
+            delivery: crate::TurnDelivery::Steer,
+            requester: joined.requester.clone(),
+        }));
+}
+
+/// The messages `refused` names were not handed to the engine after all: each
+/// is fed no more, so a run's end owes it again.
+fn mark_refused(state: &mut RunState, refused: &crate::FeedRefused) {
+    for open in &mut state.turns {
+        open.fed.retain(|id| !refused.message_ids.contains(id));
+    }
+    for id in &refused.message_ids {
+        *state.refusals.entry(id.clone()).or_insert(0) += 1;
+    }
+}
+
+/// The messages `fed` names were handed to the engine: each is consumed by
+/// the open turn that holds it.
+fn mark_fed(state: &mut RunState, fed: &crate::TurnFed) {
+    for id in &fed.message_ids {
+        state.refusals.remove(id);
+    }
+    for open in &mut state.turns {
+        let held: Vec<String> = fed
+            .message_ids
+            .iter()
+            .filter(|id| open.message_ids.contains(id) || open.joined.contains(id))
+            .filter(|id| !open.fed.contains(id))
+            .cloned()
+            .collect();
+        open.fed.extend(held);
+    }
+}
+
+/// The engine took the turn's own messages: the turn named by its number,
+/// else by them, is started.
+fn mark_started(state: &mut RunState, started: &crate::TurnStartedRecorded) {
+    for open in &mut state.turns {
+        if (started.turn != 0 && open.turn == started.turn)
+            || open
+                .message_ids
+                .iter()
+                .any(|id| started.message_ids.contains(id))
+        {
+            open.started = true;
+        }
+        // Whatever message the start names, own or a steer once held, is
+        // taken: consumed, never owed again.
+        let taken: Vec<String> = started
+            .message_ids
+            .iter()
+            .filter(|id| open.message_ids.contains(id) || open.joined.contains(id))
+            .filter(|id| !open.fed.contains(id))
+            .cloned()
+            .collect();
+        open.fed.extend(taken);
+    }
 }
 
 /// Fold `event`, the page at `sequence` of the run's stream, into `state`:
@@ -168,14 +295,7 @@ fn fold(
         RunEvent::LaunchPrepared(_) => state.launch_prepared = true,
         RunEvent::RunnerStartedRecorded(started) => state.runner_started = Some(started.clone()),
         // The turn in flight is the sequence of its `TurnQueued` event (plan 4.3).
-        RunEvent::TurnQueued(queued) => state.turns.push(OpenTurn {
-            turn: sequence,
-            message_ids: queued.message_ids.clone(),
-            joined: Vec::new(),
-            delivery: queued.delivery,
-            interrupt_requested: false,
-            interrupted_by: None,
-        }),
+        RunEvent::TurnQueued(queued) => state.turns.push(opened(sequence, queued)),
         RunEvent::InterruptRequested(interrupt) => {
             if let Some(open) = state.turns.iter_mut().find(|t| t.turn == interrupt.turn) {
                 open.interrupt_requested = true;
@@ -183,13 +303,19 @@ fn fold(
             }
         }
         // A joined message rides the turn it joined: the turn's end names it.
-        RunEvent::MessagesJoined(joined) => {
-            if let Some(open) = state.turns.iter_mut().find(|t| t.turn == joined.turn) {
-                open.joined.extend(joined.message_ids.iter().cloned());
+        RunEvent::MessagesJoined(joined) => join(state, joined),
+        // The buffer of unfed turns folds it; the run's own state does not.
+        RunEvent::TurnStartedRecorded(started) => mark_started(state, started),
+        RunEvent::TurnFed(fed) => mark_fed(state, fed),
+        RunEvent::ClearQueued(queued) => state.clears.push(queued.clear_id.clone()),
+        RunEvent::ClearFed(_) => {}
+        // Given up: the run owes them no more, and the count starts again.
+        RunEvent::FeedGaveUp(gave) => {
+            for id in &gave.message_ids {
+                state.refusals.remove(id);
             }
         }
-        // The buffer of unfed turns folds it; the run's own state does not.
-        RunEvent::TurnStartedRecorded(_) | RunEvent::TurnFed(_) => {}
+        RunEvent::FeedRefused(refused) => mark_refused(state, refused),
         // A later epoch replaces the loadout; an earlier one (a recording
         // that arrived late) leaves it.
         RunEvent::LoadoutRecorded(recorded) => {

@@ -50,6 +50,9 @@ struct Read {
     started: Option<String>,
     /// Its end's cause, once ended.
     ended: Option<runs::EndCause>,
+    /// Whether it is a terminal session's run (an interactive one): its end
+    /// is told to a watch only once its daemon has spoken (`RunNoticed`).
+    terminal: bool,
 }
 
 fn text(root: &Uuid) -> String {
@@ -65,6 +68,9 @@ fn read(pages: &[EventPage]) -> Read {
             continue;
         };
         match runs::RunEvent::from_any(any) {
+            Ok(runs::RunEvent::RunEnqueued(enqueued)) => {
+                read.terminal = enqueued.mode == runs::RunMode::Interactive;
+            }
             Ok(runs::RunEvent::RunnerStartedRecorded(started)) => {
                 read.started = Some(started.workspace);
             }
@@ -155,7 +161,38 @@ impl<E: Edge + 'static> Daemon<E> {
             return false;
         };
         self.ended(run, adopted, &read, cause).await;
+        if read.terminal {
+            // Boxed: this is inside every round's future, which a test runs
+            // on a thread of 2 MiB.
+            Box::pin(self.speak_after_the_exit(adopted)).await;
+        }
         true
+    }
+
+    /// What a terminal session's daemon says of its run after the exit,
+    /// which its watch waits for to tell the end: the hosting thread of the
+    /// daemon that prepared it records it as its last act, and that thread
+    /// died with its daemon, so the daemon that adopted the run says it.
+    /// Nothing to say but the word: what the adopted run says of itself is
+    /// unchanged, it arrives. Keyed by the run, as the hosting thread keys
+    /// it, so the two speaking is once.
+    async fn speak_after_the_exit(&mut self, adopted: &Adopted) {
+        let run = text(&adopted.run);
+        let cover = angzarr_embedded::v1::Cover {
+            domain: runs::RUN_DOMAIN.to_string(),
+            root: Some(adopted.run.clone()),
+            edition: None,
+        };
+        let fact = runs::RecordRunNoticed {
+            notices: Vec::new(),
+        };
+        let book = sessions::fact_book(cover, &fact, &format!("noticed:{run}"));
+        if let Err(error) = self.edge.handle(book).await {
+            (self.say)(&format!(
+                "{}: its end not told to its watch: {error:?}",
+                adopted.session
+            ));
+        }
     }
 
     /// `adopted`'s run stream, as its end path reads it; none (said) when it

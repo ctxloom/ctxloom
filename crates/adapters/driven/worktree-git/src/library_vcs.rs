@@ -23,7 +23,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ctxloom_ports::{
-    Base, Checkout, Commit, Failure, Integrated, LibraryVcs, Recorded, Revision, Step,
+    Base, Checkout, Commit, Failure, Integrated, Left, LibraryVcs, Recorded, Revision, Step,
     LIBRARY_PATHS, LOCK_DIR,
 };
 use file_system::Fs;
@@ -176,15 +176,37 @@ impl GitLibraryVcs {
         Ok(hex::encode(Sha256::digest(bytes)))
     }
 
-    /// The `core.hooksPath` of a commit: the host's null device, a directory
-    /// that holds no hook and that no one can write one into, so no hook of any
-    /// kind (the repository's, `post-commit`, or a global one) runs inside a
-    /// daemon's write.
+    /// The `core.hooksPath` of a mutating call: the host's null device, a
+    /// directory that holds no hook and that no one can write one into, so no
+    /// hook of any kind (the repository's, `post-commit`, `post-merge`, or a
+    /// global one) runs inside a daemon's write.
     fn no_hooks() -> &'static str {
         match os::host().flavor() {
             os::Flavor::Unix => "/dev/null",
             _ => "NUL",
         }
+    }
+
+    /// `git args` in `tree` for a call that CHANGES the repository (a commit,
+    /// a merge, an add): the ONE place the no-hooks policy is applied, so no
+    /// mutating call can run without it. No hook of any kind runs (an
+    /// unreachable `core.hooksPath`, which `--no-verify` does not stand in
+    /// for) and nothing is signed, because a hook or a signing prompt would
+    /// stall or run the human's code inside a daemon's write. `config` is
+    /// further `-c key=value` pairs, `args` the subcommand and its own
+    /// arguments (`--no-verify` among them where the subcommand takes it).
+    fn mutating(
+        &self,
+        operation: &str,
+        tree: &Path,
+        config: &[String],
+        args: &[&str],
+    ) -> Result<String, Failure> {
+        let hooks = format!("core.hooksPath={}", GitLibraryVcs::no_hooks());
+        let mut full: Vec<&str> = vec!["-c", hooks.as_str(), "-c", "commit.gpgsign=false"];
+        full.extend(config.iter().map(String::as_str));
+        full.extend(args);
+        self.run(operation, tree, &full)
     }
 
     fn commit_live(&self, dir: &Path, change: &Commit) -> Result<Option<Revision>, Failure> {
@@ -200,16 +222,10 @@ impl GitLibraryVcs {
         }
         let mut add = vec!["add", "-A", "--"];
         add.extend(specs.iter().map(String::as_str));
-        self.run("commit", dir, &add)?;
+        self.mutating("commit", dir, &[], &add)?;
         let message = message_of(change);
         let identity = self.identity(dir);
-        let hooks = format!("core.hooksPath={}", GitLibraryVcs::no_hooks());
-        let mut commit: Vec<&str> = identity.iter().map(String::as_str).collect();
-        commit.extend([
-            "-c",
-            hooks.as_str(),
-            "-c",
-            "commit.gpgsign=false",
+        let mut commit = vec![
             "commit",
             "--quiet",
             "--no-verify",
@@ -217,9 +233,9 @@ impl GitLibraryVcs {
             "-m",
             message.as_str(),
             "--",
-        ]);
+        ];
         commit.extend(specs.iter().map(String::as_str));
-        self.run("commit", dir, &commit)?;
+        self.mutating("commit", dir, &identity, &commit)?;
         Ok(self.head(dir))
     }
 
@@ -235,13 +251,13 @@ impl GitLibraryVcs {
         &self,
         dir: &Path,
         change: &Commit,
-        left: &[Base],
+        left: &[Left],
     ) -> Result<Option<Revision>, Failure> {
         if !self.owned(dir) || left.is_empty() {
             return Ok(None);
         }
         let _locked = self.locked(dir)?;
-        let mut wrote: Vec<(&Base, Option<Vec<u8>>)> = Vec::new();
+        let mut wrote: Vec<(&Left, Option<Vec<u8>>)> = Vec::new();
         for entry in left {
             let bytes = self.file_bytes(dir, &entry.path);
             let id = bytes
@@ -265,7 +281,7 @@ impl GitLibraryVcs {
         let specs: Vec<String> = left.iter().map(|entry| literal(&entry.path)).collect();
         let mut reset = vec!["reset", "--quiet", "--"];
         reset.extend(specs.iter().map(String::as_str));
-        let _ = self.git.run(dir, &reset);
+        let _ = self.mutating("commit", dir, &[], &reset);
         Ok(Some(revision))
     }
 
@@ -284,7 +300,7 @@ impl GitLibraryVcs {
         &self,
         dir: &Path,
         change: &Commit,
-        wrote: &[(&Base, Option<Vec<u8>>)],
+        wrote: &[(&Left, Option<Vec<u8>>)],
         old: Option<&Revision>,
         index: &Path,
     ) -> Result<Option<Revision>, Failure> {
@@ -310,11 +326,9 @@ impl GitLibraryVcs {
                         &["hash-object", "-w", "--stdin"],
                         Some(bytes.as_slice()),
                     )?;
-                    let cacheinfo = format!(
-                        "{},{blob},{}",
-                        self.mode_of(dir, &env, &entry.path),
-                        entry.path
-                    );
+                    // The mode is the plan's, never the file's or HEAD's.
+                    let mode = if entry.executable { "100755" } else { "100644" };
+                    let cacheinfo = format!("{mode},{blob},{}", entry.path);
                     on(
                         "commit",
                         &["update-index", "--add", "--cacheinfo", &cacheinfo],
@@ -344,47 +358,37 @@ impl GitLibraryVcs {
         }
         let message = message_of(change);
         let identity = self.identity(dir);
-        let mut commit: Vec<&str> = identity.iter().map(String::as_str).collect();
-        commit.extend(["commit-tree", tree.as_str()]);
+        let mut commit = vec!["commit-tree", "--no-gpg-sign", tree.as_str()];
         if let Some(old) = old {
             commit.extend(["-p", old.as_str()]);
         }
         commit.extend(["-m", message.as_str()]);
-        let made = on("commit", &commit, None)?;
-        let hooks = format!("core.hooksPath={}", GitLibraryVcs::no_hooks());
+        let made = self
+            .mutating("commit", dir, &identity, &commit)?
+            .trim()
+            .to_string();
         let reflog = format!("ctxloom: {}", change.subject);
-        let mut update = vec![
-            "-c",
-            hooks.as_str(),
+        // HEAD moves only from where this began: the old value is the
+        // compare-and-swap (empty: HEAD must not exist yet).
+        let update = [
             "update-ref",
             "-m",
             reflog.as_str(),
             "HEAD",
             made.as_str(),
+            old.map_or("", Revision::as_str),
         ];
-        update.push(old.map_or("", Revision::as_str));
-        on("commit", &update, None)?;
+        if let Err(failure) = self.mutating("commit", dir, &[], &update) {
+            // A lost compare-and-swap (HEAD is not where this began) is its own
+            // refusal; the made commit is unreferenced and harmless.
+            if self.head(dir).as_ref() != old {
+                return Err(Box::new(WorktreeError::HeadMoved {
+                    tree: dir.display().to_string(),
+                }));
+            }
+            return Err(failure);
+        }
         Ok(Some(Revision::new(made)))
-    }
-
-    /// The git mode the file at `path` has in the private index (an executable stays one), else a
-    /// plain file's.
-    fn mode_of(
-        &self,
-        dir: &Path,
-        env: &[(std::ffi::OsString, std::ffi::OsString)],
-        path: &str,
-    ) -> String {
-        self.git
-            .run_with(dir, &["ls-files", "--stage", "--", path], None, env)
-            .ok()
-            .and_then(|out| {
-                String::from_utf8_lossy(&out)
-                    .split_whitespace()
-                    .next()
-                    .map(str::to_string)
-            })
-            .unwrap_or_else(|| "100644".to_string())
     }
 
     /// The bytes of the regular file `path` of `tree` as they are now; none where there is no such
@@ -466,7 +470,15 @@ impl LibraryVcs for GitLibraryVcs {
             return Ok(None);
         }
         if let Some(base) = base {
-            self.run("open", dir, &["merge", "--ff-only", base.as_str()])?;
+            // Moving to the base rewrites the tree's files: under its lock,
+            // as a commit is.
+            let _locked = self.locked(dir)?;
+            self.mutating(
+                "open",
+                dir,
+                &[],
+                &["merge", "--ff-only", "--no-verify", base.as_str()],
+            )?;
         }
         Ok(Some(Checkout {
             dir: tree.to_string(),
@@ -526,6 +538,23 @@ impl LibraryVcs for GitLibraryVcs {
         else {
             return Ok(Integrated::Unreachable);
         };
+        // The fast-forward rewrites the PRIMARY checkout's files, which may
+        // be a human's: only a repository ctxloom owns is ever moved. The
+        // locks are the run's tree's, then the primary's (a fixed order; a
+        // run's tree is never another's primary).
+        if !self.owned(&primary) {
+            return Ok(Integrated::Unreachable);
+        }
+        let _own = self.locked(dir)?;
+        let same = matches!(
+            (self.fs.canonicalize(dir), self.fs.canonicalize(&primary)),
+            (Ok(own), Ok(primary)) if own == primary
+        );
+        let _primary = if same {
+            None
+        } else {
+            Some(self.locked(&primary)?)
+        };
         let canonical = match self.git.run(&primary, &["rev-parse", "--verify", "HEAD"]) {
             Ok(head) => head.trim().to_string(),
             Err(_) => return Ok(Integrated::Unreachable),
@@ -554,10 +583,11 @@ impl LibraryVcs for GitLibraryVcs {
             both.sort();
             return Ok(Integrated::Conflict(both));
         }
-        self.run(
+        self.mutating(
             "integrate",
             &primary,
-            &["merge", "--ff-only", "--quiet", rev],
+            &[],
+            &["merge", "--ff-only", "--quiet", "--no-verify", rev],
         )?;
         Ok(self
             .head(&primary)
@@ -566,10 +596,18 @@ impl LibraryVcs for GitLibraryVcs {
 
     fn advance(&self, tree: &str, to: &Revision) -> Result<Revision, Failure> {
         let dir = Path::new(tree);
-        self.run(
+        if !self.owned(dir) {
+            return Err(failed(
+                "advance",
+                &GitError::Said("not a repository ctxloom owns".to_string()),
+            ));
+        }
+        let _locked = self.locked(dir)?;
+        self.mutating(
             "advance",
             dir,
-            &["merge", "--ff-only", "--quiet", to.as_str()],
+            &[],
+            &["merge", "--ff-only", "--quiet", "--no-verify", to.as_str()],
         )?;
         self.head(dir)
             .ok_or_else(|| failed("advance", &GitError::Said("no revision".to_string())))
@@ -608,7 +646,14 @@ impl LibraryVcs for GitLibraryVcs {
         path: &str,
     ) -> Result<Option<Vec<u8>>, Failure> {
         let dir = Path::new(tree);
-        let spec = format!("{}:{path}", revision.as_str());
+        // `./` makes git resolve the path from the tree's own directory,
+        // which is the repository's root only where ctxloom owns the
+        // repository; a project's library is the `.ctxloom` of the human's.
+        // A path that leaves the tree is none of the tree's files.
+        if path.starts_with('/') || path.split('/').any(|part| part == "..") {
+            return Ok(None);
+        }
+        let spec = format!("{}:./{path}", revision.as_str());
         if self.git.run(dir, &["cat-file", "-e", &spec]).is_err() {
             return Ok(None);
         }

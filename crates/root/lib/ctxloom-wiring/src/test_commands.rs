@@ -76,11 +76,15 @@ enum TestVerb {
     },
     /// Print the events of the cwd's checkout's library stream (or, with
     /// `--home`, the home's), as json: each event's type, cause, commits,
-    /// motion and changes
+    /// motion and changes, by content id. The stream holds no bytes
     LibraryEvents {
         /// The home's library stream instead
         #[arg(long)]
         home: bool,
+        /// Also print the bytes of each change, read from the version
+        /// control's revision the change was made as
+        #[arg(long)]
+        content: bool,
     },
     /// Watch the cwd's project's library (or, with --home, the home's)
     /// through the daemon's WatchLibrary, printing each change as json,
@@ -196,7 +200,7 @@ fn store_verb(verb: TestVerb) -> StoreVerb {
     match verb {
         TestVerb::SessionName { harp } => StoreVerb::SessionName { harp },
         TestVerb::SessionEvents { harp, run } => StoreVerb::SessionEvents { harp, run },
-        TestVerb::LibraryEvents { home } => StoreVerb::LibraryEvents { home },
+        TestVerb::LibraryEvents { home, content } => StoreVerb::LibraryEvents { home, content },
         TestVerb::Record => StoreVerb::Record,
         TestVerb::SeedRehosts { harp, count } => StoreVerb::SeedRehosts { harp, count },
         TestVerb::OpenStore { project } => StoreVerb::OpenStore { project },

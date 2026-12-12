@@ -175,6 +175,17 @@ pub fn lease_lapsed_book(
 /// The book of the daemon's fact that `message_ids` of `run` were fed to the
 /// child's LLM (`runs::turn_fed_key`), from the queueing page `turn`.
 pub fn turn_fed_book(run: &Uuid, turn: u64, message_ids: &[String]) -> CommandBook {
+    turn_fed_book_attempt(run, turn, message_ids, 0)
+}
+
+/// [`turn_fed_book`] for the `attempt`th hand-over of the messages
+/// (`runs::turn_fed_key_attempt`).
+pub fn turn_fed_book_attempt(
+    run: &Uuid,
+    turn: u64,
+    message_ids: &[String],
+    attempt: u32,
+) -> CommandBook {
     let cover = Cover {
         domain: runs::RUN_DOMAIN.to_string(),
         root: Some(run.clone()),
@@ -187,7 +198,89 @@ pub fn turn_fed_book(run: &Uuid, turn: u64, message_ids: &[String]) -> CommandBo
     book_of(
         cover,
         any_of(&fact),
-        runs::turn_fed_key(&text(run), turn, message_ids),
+        runs::turn_fed_key_attempt(&text(run), turn, message_ids, attempt),
+    )
+}
+
+/// The book of the daemon's fact that `message_ids` of `run`, recorded fed and
+/// then refused, were handed to the child after all (`runs::turn_refed_key`).
+pub fn turn_refed_book(run: &Uuid, turn: u64, message_ids: &[String]) -> CommandBook {
+    let cover = Cover {
+        domain: runs::RUN_DOMAIN.to_string(),
+        root: Some(run.clone()),
+        edition: None,
+    };
+    let fact = runs::RecordTurnFed {
+        turn,
+        message_ids: message_ids.to_vec(),
+    };
+    book_of(
+        cover,
+        any_of(&fact),
+        runs::turn_refed_key(&text(run), turn, message_ids),
+    )
+}
+
+/// The book of the daemon's fact that the clear `clear_id` was handed to the
+/// runner of `run` and its feed owes it no more (`runs::clear_fed_key`).
+pub fn clear_fed_book(run: &Uuid, clear_id: &str) -> CommandBook {
+    let cover = Cover {
+        domain: runs::RUN_DOMAIN.to_string(),
+        root: Some(run.clone()),
+        edition: None,
+    };
+    let fact = runs::RecordClearFed {
+        clear_id: clear_id.to_string(),
+    };
+    book_of(
+        cover,
+        any_of(&fact),
+        runs::clear_fed_key(&text(run), clear_id),
+    )
+}
+
+/// The book of the fact that the clear `clear_id` is about to be handed to the
+/// engine of `session` (rule 6: recorded before the hand, keyed
+/// `sessions::clear_handed_key`): a DUPLICATE answer means it was handed
+/// already, and nothing is handed.
+pub fn clear_handed_book(session: &Uuid, session_text: &str, clear_id: &str) -> CommandBook {
+    let cover = Cover {
+        domain: sessions::SESSION_DOMAIN.to_string(),
+        root: Some(session.clone()),
+        edition: None,
+    };
+    let fact = sessions::RecordClearHanded {
+        clear_id: clear_id.to_string(),
+    };
+    book_of(
+        cover,
+        any_of(&fact),
+        sessions::clear_handed_key(session_text, clear_id),
+    )
+}
+
+/// The book of the daemon's fact that the engine of `run` refused
+/// `message_ids` of the turn `turn` the feed gave it
+/// (`runs::feed_refused_key`).
+pub fn feed_refused_book(
+    run: &Uuid,
+    turn: u64,
+    message_ids: &[String],
+    attempt: u32,
+) -> CommandBook {
+    let cover = Cover {
+        domain: runs::RUN_DOMAIN.to_string(),
+        root: Some(run.clone()),
+        edition: None,
+    };
+    let fact = runs::RecordFeedRefused {
+        turn,
+        message_ids: message_ids.to_vec(),
+    };
+    book_of(
+        cover,
+        any_of(&fact),
+        runs::feed_refused_key(&text(run), turn, message_ids, attempt),
     )
 }
 
@@ -405,6 +498,9 @@ pub fn runner_fact_urls() -> Vec<String> {
         url::<runs::RecordLaunchFailed>(),
         url::<sessions::BindEngineSession>(),
         url::<runs::RecordTurnFed>(),
+        url::<runs::RecordFeedRefused>(),
+        url::<runs::RecordClearFed>(),
+        url::<sessions::RecordClearHanded>(),
         url::<runs::RecordConversationCleared>(),
     ]
 }
@@ -520,8 +616,12 @@ impl<E: Edge> Facts<E> {
     /// free, rulings 93, 95), as a sweeping process found it: runner loss.
     /// The core's fact, the unexposed path; keyed `runner-lost:<run>`, so a
     /// second sweeper's is a DUPLICATE.
-    pub async fn runner_lost(&self, run: &Uuid) -> Result<Recorded, AppError> {
-        self.of_the_core(run, &runs::RecordRunnerLost {}, "runner-lost")
+    pub async fn runner_lost(
+        &self,
+        run: &Uuid,
+        unfinished: Vec<runs::OwedMessage>,
+    ) -> Result<Recorded, AppError> {
+        self.of_the_core(run, &runs::RecordRunnerLost { unfinished }, "runner-lost")
             .await
     }
 
@@ -598,6 +698,20 @@ impl<E: Edge> Facts<E> {
         incarnation: u32,
         cause: &str,
     ) -> Result<Recorded, AppError> {
+        self.incarnation_ended_owing(session, incarnation, cause, Vec::new())
+            .await
+    }
+
+    /// [`Facts::incarnation_ended`] for a run's end the run-end policy does not
+    /// tell (a lease's lapse): `unfinished` is what the run's turns left, the
+    /// messages the session owes a run again.
+    pub async fn incarnation_ended_owing(
+        &self,
+        session: &str,
+        incarnation: u32,
+        cause: &str,
+        unfinished: Vec<runs::OwedMessage>,
+    ) -> Result<Recorded, AppError> {
         let root = uuid::Uuid::parse_str(session).map_err(|e| AppError::Failed {
             reason: e.to_string(),
         })?;
@@ -609,7 +723,23 @@ impl<E: Edge> Facts<E> {
         let fact = sessions::RecordIncarnationEnded {
             incarnation,
             cause: cause.to_string(),
-            unfinished: Vec::new(),
+            unfinished: unfinished.iter().map(|m| m.message_id.clone()).collect(),
+            unfinished_messages: unfinished
+                .iter()
+                .map(|m| sessions::UnhandedMessage {
+                    message_id: m.message_id.clone(),
+                    delivery: match m.delivery {
+                        runs::TurnDelivery::Wake => sessions::Delivery::Wake,
+                        runs::TurnDelivery::Steer => sessions::Delivery::Steer,
+                        runs::TurnDelivery::Interrupt => sessions::Delivery::Interrupt,
+                        runs::TurnDelivery::Urgent => sessions::Delivery::Urgent,
+                    },
+                    sender: m.requester.as_ref().map(|r| sessions::SessionRef {
+                        project_id: r.project_id.clone(),
+                        session: r.session.clone(),
+                    }),
+                })
+                .collect(),
         };
         let book = book_of(
             cover,

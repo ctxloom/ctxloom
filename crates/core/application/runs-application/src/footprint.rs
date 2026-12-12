@@ -210,6 +210,18 @@ fn judged(footprint: Option<&Footprint>, touched: &Intent) -> Result<(), Denied>
     Ok(())
 }
 
+/// The tree `command` is for, by its name: the stream its cover must name.
+pub(crate) fn tree_of(command: &LibraryCommand) -> Option<&str> {
+    match command {
+        LibraryCommand::ReplaceFile(c) => Some(&c.name),
+        LibraryCommand::CreateDirectory(c) => Some(&c.name),
+        LibraryCommand::TrashPath(c) => Some(&c.name),
+        LibraryCommand::MovePath(c) => Some(&c.name),
+        LibraryCommand::RunSequence(c) => Some(&c.name),
+        _ => None,
+    }
+}
+
 /// Whether `footprint` allows `command`: every place it touches is judged,
 /// and one refused refuses the command whole.
 pub fn judge(footprint: Option<&Footprint>, command: &LibraryCommand) -> Result<(), Denied> {

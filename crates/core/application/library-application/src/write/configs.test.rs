@@ -35,8 +35,10 @@ fn test_init_writes_the_files_a_project_starts_with() {
         ]
     );
     // Hand-test 2026-11-10: the private state is out of git from the start.
+    // The project marker is committed (ruling K4), so it is not among them.
     let ignored = mem.scaffold_text(".gitignore").unwrap();
-    for pattern in ["/cache", "/project-id", "/state", "*.lock"] {
+    assert!(!ignored.lines().any(|line| line == "/project"), "{ignored}");
+    for pattern in ["/cache", "/state", "*.lock"] {
         assert!(
             ignored.lines().any(|line| line == pattern),
             "{pattern}: {ignored}"

@@ -436,13 +436,7 @@ fn test_a_station_owns_its_own_streams_only() {
     let owned = |cover: &Cover| gate.owns(station.identity(), cover);
     let site_cover = |site: &str| Cover {
         domain: station::STATION_DOMAIN.to_string(),
-        root: Some(Uuid {
-            value: uuid::Uuid::parse_str(site)
-                .unwrap()
-                .as_bytes()
-                .to_vec()
-                .into(),
-        }),
+        root: Some(station::station_root(site)),
         edition: None,
     };
     let tree_cover = |tree: &str| Cover {
@@ -886,4 +880,61 @@ fn test_the_attach_url_is_the_one_a_station_command_carries() {
     assert!(
         <station::StationAggregate as Domain>::Command::type_urls().contains(&station_attach_url())
     );
+}
+
+/// A station presenting the run it acts for is admitted as that run's own view, allowed the library's commands alone: never the session commands of a run's own list, and never a station's facts.
+#[test]
+fn test_a_station_acting_for_a_run_is_admitted_as_its_footprint_alone() {
+    let (_, gate) = world();
+    let station_key = credential(&site(), &key());
+    let admitted =
+        block(gate.admit(Arrival::Loopback, Some(&station_key), Some(RUN))).expect("acting");
+    let Holder::Run(runner) = admitted.identity() else {
+        panic!("a run's view")
+    };
+    assert_eq!(runner.identity().run, Uuid::from_bytes([1; 16]));
+    assert!(allows(
+        &admitted,
+        BodyKind::Command,
+        &url::<library_tree::ReplaceFile>()
+    ));
+    assert!(!allows(&admitted, BodyKind::Command, &url::<LaunchChild>()));
+    assert!(!allows(
+        &admitted,
+        BodyKind::Fact,
+        &url::<runs::RecordRunnerStarted>()
+    ));
+    let holder = admitted.identity();
+    let stamped = gate.stamp(holder, replace_book(OWN, "content/a.md"));
+    assert!(gate.owns(holder, &stamped.cover.expect("addressed")));
+    let stamped = gate.stamp(holder, replace_book(OWN, "elsewhere/a.md"));
+    assert!(!gate.owns(holder, &stamped.cover.expect("addressed")));
+}
+
+/// Acting for is refused whole, as unauthenticated, when the run is not this station's, and when it is asked by a run, whose request field is never read.
+#[test]
+fn test_acting_for_is_unauthenticated_unless_a_current_station_asks_for_its_own_run() {
+    let (records, gate) = world();
+    let station_key = credential(&site(), &key());
+    let run_key = credential(&run(), &key());
+    assert!(block(gate.admit(Arrival::Loopback, Some(&station_key), Some(OTHER_SITE))).is_err());
+    assert!(
+        block(gate.admit(Arrival::Loopback, Some(&run_key), Some(RUN))).is_err(),
+        "a run does not act for a run"
+    );
+    records.set(run(), run_record(run_principal(fronted(1), true)));
+    assert!(block(gate.admit(Arrival::Loopback, Some(&station_key), Some(RUN))).is_err());
+}
+
+/// With no run named, a holder is admitted as itself, exactly as `identify` says.
+#[test]
+fn test_admit_without_acting_for_is_identify() {
+    let (_, gate) = world();
+    for holder in [site(), run()] {
+        let presented = credential(&holder, &key());
+        let admitted = block(gate.admit(Arrival::Loopback, Some(&presented), None)).expect("in");
+        let identified = identify(&gate, &presented).expect("in");
+        assert_eq!(admitted.identity(), identified.identity());
+        assert_eq!(admitted.allowlist(), identified.allowlist());
+    }
 }

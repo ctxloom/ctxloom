@@ -512,3 +512,45 @@ async fn a_second_took_for_the_same_sequence_is_a_duplicate() {
         "the second Took is a duplicate"
     );
 }
+
+/// A library command a runner sends outside its footprint is refused with the refusal's own stable
+/// code and class, so the runner can tell "ask for a grant", "plan again" and "never" apart; the
+/// status code is the one an unowned stream already answered, and nothing is written.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_library_command_outside_the_footprint_is_refused_with_its_code_and_class() {
+    use library_tree::{LibraryCommand, ReplaceFile};
+    let world = World::new().await;
+    let before = world.run_pages().await;
+    let replace: LibraryCommand = ReplaceFile {
+        name: "users/me/library".to_string(),
+        path: "content/a.md".to_string(),
+        base_oid: "b".to_string(),
+        new_oid: "n".to_string(),
+        ..ReplaceFile::default()
+    }
+    .into();
+    let packed = replace.to_any();
+    let command = Any {
+        type_url: packed.type_url,
+        value: packed.value,
+    };
+    let refused = world
+        .client()
+        .send(presenting(
+            SendRequest {
+                session: String::new(),
+                command_id: String::new(),
+                command: Some(command),
+            },
+            &key(),
+        ))
+        .await
+        .expect_err("refused");
+    let info = angzarr_coordinator_grpc::error_info(&refused).expect("an ErrorInfo");
+    assert_eq!(info.reason, "runs-application-footprint-wrong-stream");
+    assert_eq!(
+        info.metadata.get("class").map(String::as_str),
+        Some("never")
+    );
+    assert_eq!(world.run_pages().await, before, "nothing was written");
+}

@@ -147,6 +147,19 @@ pub fn site_allowlist(extra: &[String]) -> Allowlist {
         .send(BodyKind::Command, url::<runs::EnqueueRun>())
 }
 
+/// The request metadata that names the run a station acts for.
+pub const ACTING_FOR_METADATA: &str = "ctxloom-acting-for";
+
+/// What a station acting for a run may send: the library's commands the run's
+/// footprint judges, and nothing else a run's list holds.
+fn acting_allowlist() -> Allowlist {
+    <library_tree::LibraryAggregate as angzarr_embedded::Domain>::Command::type_urls()
+        .into_iter()
+        .fold(Allowlist::none(), |list, command| {
+            list.send(BodyKind::Command, command)
+        })
+}
+
 /// The user's list as it is cut once stations send the library's work
 /// (applied by the daemon's gate when stations land): today's list without
 /// the library's commands and the step facts, and with `station_commands`,
@@ -317,6 +330,39 @@ impl HolderGate {
         ))
     }
 
+    /// The run gate over the same records: what the run-facing listeners
+    /// are given, so a run is admitted by the very code the holder gate
+    /// runs for it.
+    pub fn run_gate(&self) -> RunGate {
+        self.runs.clone()
+    }
+
+    /// The holder `credential` admits, as `identify` says; or, when
+    /// `acting_for` names a run (the request field [`ACTING_FOR_METADATA`]
+    /// carries, never read from a body), the run's own view if the holder is
+    /// a current station that fronts that run ([`HolderGate::acting_for`]),
+    /// allowed the library's commands alone. A run asking to act for a run,
+    /// or a station not entitled to, is the same bare UNAUTHENTICATED.
+    pub async fn admit(
+        &self,
+        arrival: Arrival,
+        credential: Option<&Credential>,
+        acting_for: Option<&str>,
+    ) -> Result<Principal<Holder>, Unauthenticated> {
+        let admitted = self.identify(arrival, credential).await?;
+        let Some(run) = acting_for else {
+            return Ok(admitted);
+        };
+        let Holder::Site(station) = admitted.identity() else {
+            return Err(Unauthenticated);
+        };
+        let runner = self
+            .acting_for(station, run)
+            .await
+            .map_err(|_| Unauthenticated)?;
+        Ok(Principal::new(Holder::Run(runner), acting_allowlist()))
+    }
+
     /// Why `holder` may not send the library command `book` carries, or
     /// none: the same stable code and args ([`Denied`]) whichever kind
     /// asks. A station reaches a run's trees only as that run's runner view
@@ -388,10 +434,9 @@ impl Gate for HolderGate {
             Holder::Run(runner) => self.runs.owns(runner, cover),
             Holder::Site(station) => {
                 let named = cover.domain == station::STATION_DOMAIN
-                    && cover
-                        .root
-                        .as_ref()
-                        .is_some_and(|root| uuid_text(&root.value) == station.site);
+                    && cover.root.as_ref().is_some_and(|root| {
+                        root.value == station::station_root(&station.site).value
+                    });
                 named
                     || (cover.domain == library_tree::LIBRARY_DOMAIN
                         && cover.root.as_ref().is_some_and(|root| {
@@ -452,12 +497,6 @@ fn without_footprint(mut book: CommandBook) -> CommandBook {
     }
     command.payload = Some(runs::RunCommand::from(enqueue).to_any());
     book
-}
-
-fn uuid_text(bytes: &[u8]) -> String {
-    uuid::Uuid::from_slice(bytes)
-        .map(|id| id.hyphenated().to_string())
-        .unwrap_or_default()
 }
 
 #[cfg(test)]

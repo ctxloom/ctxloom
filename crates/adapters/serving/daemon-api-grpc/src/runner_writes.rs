@@ -11,14 +11,14 @@
 
 use std::sync::Arc;
 
-use angzarr_coordinator::angzarr_coordinator_base::{Answered, Refusal as _};
+use angzarr_coordinator::angzarr_coordinator_base::{Answered, Code, Coded, Refusal as _};
 use angzarr_coordinator::angzarr_ports::BoxFuture;
 use angzarr_coordinator::angzarr_proto::v1::{
     command_page, Command, CommandBook, CommandPage, Cover, DeliveryOutcome, Fact, FactOrigin, Uuid,
 };
 use angzarr_coordinator::{Arrival, Credential, Unauthenticated};
-use angzarr_coordinator_grpc::status_of;
-use coded_diagnostic::Diagnostic;
+use angzarr_coordinator_grpc::{status, status_of};
+use coded_diagnostic::{Arg, Diagnostic};
 use daemon_api::{IdMalformed, Infrastructure, StreamMissing, WriteEmpty};
 use daemon_proto::google::protobuf::Any;
 use daemon_proto::runner::{
@@ -26,7 +26,7 @@ use daemon_proto::runner::{
     SendResponse, WriteDelivery,
 };
 use run_ports::Edge;
-use runs_application::{EdgeCommands, RunGate, Runner};
+use runs_application::{DenialClass, Denied, EdgeCommands, RunGate, Runner};
 use tonic::Status;
 
 /// What the runner service writes through: one fact or one command of the
@@ -48,13 +48,20 @@ pub trait RunnerWrites: Send + Sync {
 /// [`RunnerWrites`] through today's coordinator over the kernel's edge,
 /// behind the runner gate.
 pub struct CoordinatedWrites<E: Edge> {
+    /// The gate, asked why a library command was refused.
+    gate: RunGate,
     coordinator: angzarr_coordinator::Coordinator<EdgeCommands<E>, (), RunGate>,
 }
 
 impl<E: Edge + 'static> CoordinatedWrites<E> {
     pub fn new(edge: Arc<E>, gate: RunGate) -> CoordinatedWrites<E> {
         CoordinatedWrites {
-            coordinator: angzarr_coordinator::Coordinator::new(EdgeCommands::new(edge), (), gate),
+            coordinator: angzarr_coordinator::Coordinator::new(
+                EdgeCommands::new(edge),
+                (),
+                gate.clone(),
+            ),
+            gate,
         }
     }
 }
@@ -133,6 +140,12 @@ impl<E: Edge + 'static> RunnerWrites for CoordinatedWrites<E> {
                     handling: None,
                 }),
             );
+            // A library command outside the footprint is refused with the
+            // refusal's own stable code and class, ahead of the coordinator's
+            // blank "unknown domain".
+            if let Some(denied) = self.gate.denial(runner, &book) {
+                return Err(denied_status(&denied));
+            }
             // A failure that carries a typed refusal is the session's
             // decision; any other is the write not being made.
             let answer = match session.handle(book).await {
@@ -162,6 +175,27 @@ impl<E: Edge + 'static> CoordinatedWrites<E> {
             .await
             .map_err(|_| status_of(&Unauthenticated.coded()))
     }
+}
+
+/// A refused library command as the status it answers: invalid argument, as
+/// the coordinator's unknown-domain refusal it replaces, the refusal's stable
+/// code as the `ErrorInfo`'s reason and its args as the metadata, with the
+/// `class` a runner acts on (`ask`, `replan` or `never`).
+fn denied_status(denied: &Denied) -> Status {
+    let class = match denied.class() {
+        DenialClass::Ask => "ask",
+        DenialClass::Replan => "replan",
+        DenialClass::Never => "never",
+    };
+    let args = denied
+        .args()
+        .into_iter()
+        .map(|(name, value)| match value {
+            Arg::Str(text) => (name.to_string(), text.to_string()),
+            other => (name.to_string(), format!("{other:?}")),
+        })
+        .chain([("class".to_string(), class.to_string())]);
+    status(&Coded::new(Code::InvalidArgument, denied.code(), args))
 }
 
 /// The book of one page, `body`, for the stream `cover`.

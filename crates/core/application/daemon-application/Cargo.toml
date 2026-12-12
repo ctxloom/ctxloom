@@ -53,6 +53,8 @@ sessions.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+# The holder records' tests admit a station through the gate.
+angzarr-coordinator.workspace = true
 # The hosted suite's switch to runner hosting, read from the test's environment.
 process-env.workspace = true
 angzarr-embedded = { workspace = true, features = ["test-support"] }

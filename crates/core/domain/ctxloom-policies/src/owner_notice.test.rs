@@ -388,6 +388,10 @@ fn test_interrupted_turn_is_told_only_when_someone_else_cut_it() {
 }
 
 impl World {
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "a test kernel or store of its own"
+    )]
     fn run_cmd(&mut self, command: impl Into<RunCommand>) {
         let sampled = self.samples.next_sample();
         let kernel = Kernel::new(&self.registry).on_retryable(OnRetryable {
@@ -399,6 +403,10 @@ impl World {
             .unwrap_or_else(|failure| panic!("{failure:?}"));
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "a test kernel or store of its own"
+    )]
     fn run_fact(&mut self, fact: impl DomainMessage, external_id: &str) {
         let sampled = self.samples.next_sample();
         let kernel = Kernel::new(&self.registry).on_retryable(OnRetryable {

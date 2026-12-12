@@ -67,8 +67,8 @@ pub(crate) struct Moved {
 pub(crate) enum MoveError {
     /// taskloom's own lock on the project is held: moved at a later start.
     Live { project: String, lock: String },
-    /// One of its sessions has a run open (the run record says so): moved
-    /// at a later start.
+    /// One of its sessions has a run open, owed or ended unconfirmed (the run
+    /// record says so): moved at a later start.
     Running { project: String, session: String },
     /// taskloom refused or failed the rename (its store open, an id taken).
     Rename { project: String, report: Report },
@@ -278,11 +278,11 @@ impl Mover {
             && !self.is_dir(&legacy)
     }
 
-    /// Refused while a session of `project` has a run open, under its id
+    /// Refused while a session of `project` is unsettled, under its id
     /// or its harp (the board keys it by either until the move is recorded).
     fn refuse_if_running(&self, project: &Split) -> Result<(), MoveError> {
         for id in [project.uid.as_str(), project.harp.as_str()] {
-            if let Some(session) = self.open.open_runs(id).into_iter().next() {
+            if let Some(session) = self.open.unsettled(id).into_iter().next() {
                 return Err(MoveError::Running {
                     project: project.uid.clone(),
                     session,

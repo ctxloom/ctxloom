@@ -14,7 +14,7 @@ impl crate::board_liveness::RunRecord for Unproven {
         None
     }
 
-    fn open_runs(&self, _: &str) -> Vec<String> {
+    fn unsettled(&self, _: &str) -> Vec<String> {
         Vec::new()
     }
 }
@@ -27,7 +27,7 @@ impl crate::board_liveness::RunRecord for Idle {
         Some(false)
     }
 
-    fn open_runs(&self, _: &str) -> Vec<String> {
+    fn unsettled(&self, _: &str) -> Vec<String> {
         Vec::new()
     }
 }

@@ -10,10 +10,10 @@ use angzarr_embedded_macros::{aggregate, applies, handles_cmd, handles_fact};
 use crate::refusal::refuse;
 use crate::state::apply;
 use crate::{
-    AttachStation, BootstrapInvalid, RecordLapse, RecordStationCredential, ReportRelease,
-    RetireStation, SiteRetired, StaleEpoch, Station, StationAttached, StationCommand,
-    StationCredentialIssued, StationCredentialKind, StationCredentialRevoked, StationEvent,
-    StationHeld, StationLapsed, StationRejection, StationReleased, StationRetired,
+    AttachStation, BootstrapInvalid, DaemonStartMissing, RecordLapse, RecordStationCredential,
+    ReportRelease, RetireStation, SiteRetired, StaleEpoch, Station, StationAttached,
+    StationCommand, StationCredentialIssued, StationCredentialKind, StationCredentialRevoked,
+    StationEvent, StationHeld, StationLapsed, StationRejection, StationReleased, StationRetired,
     StationTakenOver, TtlInvalid, DIGEST_LEN,
 };
 
@@ -98,14 +98,20 @@ impl StationAggregate {
     /// stream's order, so the second finds the first's attachment held.
     #[handles_cmd(
         AttachStation,
-        refuses(StationHeld, StaleEpoch, BootstrapInvalid, TtlInvalid, SiteRetired)
+        refuses(
+            StationHeld,
+            StaleEpoch,
+            BootstrapInvalid,
+            TtlInvalid,
+            SiteRetired,
+            DaemonStartMissing
+        )
     )]
     fn attach(
         &self,
         cmd: AttachStation,
         ctx: &Context,
     ) -> Result<Emit<Self>, Failed<Refuses<Self, AttachStation>>> {
-        let _ = ctx;
         let held = &self.station;
         let refused = |rejection| {
             refuse!(
@@ -118,16 +124,31 @@ impl StationAggregate {
                     BootstrapInvalid => BootstrapInvalid,
                     TtlInvalid => TtlInvalid,
                     SiteRetired{site} => SiteRetired,
+                    DaemonStartMissing => DaemonStartMissing,
                 ]
             )
         };
         if held.retired {
             return Err(refused(StationRejection::SiteRetired { site: cmd.site }));
         }
+        // Renewals never move the attachment's expiry, so silence is judged only
+        // against the daemon's start: evidence of it without the start is refused.
+        if cmd.holder_silent && cmd.daemon_started.is_none() {
+            return Err(refused(StationRejection::DaemonStartMissing));
+        }
         // A held site refuses first, so the loser of two racing attaches (both
         // decided on the same view) finds it held, as it is; a takeover or an
         // attach over a silent holder is decided on the epoch its caller saw.
-        let ends_old = held.attached && (cmd.take_over || cmd.holder_silent);
+        // A holder is silent by the daemon's evidence only once the later of its
+        // expiry and the daemon's start plus its time has passed (`RecordLapse`'s
+        // fence): a restarted daemon has heard no renewal and sees every holder
+        // silent. The human's takeover needs no such wait.
+        let at = ctx.recorded_at();
+        let silent = cmd.holder_silent
+            && held
+                .lapse_due(cmd.daemon_started)
+                .is_none_or(|due| (at.seconds, at.nanos) >= (due.seconds, due.nanos));
+        let ends_old = held.attached && (cmd.take_over || silent);
         if held.attached && !ends_old {
             return Err(refused(StationRejection::StationHeld { epoch: held.epoch }));
         }
@@ -200,8 +221,8 @@ impl StationAggregate {
     }
 
     /// The digest of a credential issued for the site's station, once. A
-    /// bootstrap is recorded while none is unspent, for the epoch the attach
-    /// will take; an attach key once per epoch while that attachment is held.
+    /// bootstrap is recorded for the epoch the attach will take, replacing an
+    /// unspent one; an attach key once per epoch while that attachment is held.
     /// A digest is a SHA-256, never a token.
     #[handles_fact(RecordStationCredential)]
     fn credential(
@@ -212,7 +233,12 @@ impl StationAggregate {
         let _ = ctx;
         let held = &self.station;
         let (due, epoch) = match fact.kind {
-            StationCredentialKind::Bootstrap => (!held.bootstrap_unspent(), held.epoch + 1),
+            // A bootstrap replaces an unspent one (a launch that died before attaching
+            // leaves the relaunch its own); the unspent one again records nothing.
+            StationCredentialKind::Bootstrap => (
+                !(held.bootstrap_unspent() && held.bootstrap_digest == fact.digest),
+                held.epoch + 1,
+            ),
             StationCredentialKind::Attach => {
                 (held.attached && held.attach_digest.is_empty(), held.epoch)
             }

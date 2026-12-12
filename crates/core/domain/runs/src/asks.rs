@@ -69,6 +69,8 @@ pub struct RunAsk {
     pub alarm_id: String,
     /// When it runs out: recorded plus its time; none with no time.
     pub expires: Option<Timestamp>,
+    /// The grant the ask is for, when it is a `RequestGrant`'s.
+    pub grant: Option<crate::GrantRequest>,
 }
 
 /// The external id of the fact that the engine asked `request_id` in `run`
@@ -165,6 +167,7 @@ pub(crate) fn decide_asked(state: &RunState, live: bool, fact: RecordRunAsked) -
         child_name: fact.child_name,
         root_name: fact.root_name,
         child: fact.child,
+        grant: None,
     };
     let mut events = vec![pack_message(&asked)];
     if at_once {
@@ -313,6 +316,7 @@ pub(crate) fn anchor_of(ask: &RunAsk) -> crate::generated::RunAskState {
         answered_option,
         alarm_id: ask.alarm_id.clone(),
         expires: ask.expires,
+        grant: ask.grant.clone(),
     }
 }
 
@@ -333,6 +337,7 @@ pub(crate) fn ask_of(anchor: crate::generated::RunAskState) -> RunAsk {
         status,
         alarm_id: anchor.alarm_id,
         expires: anchor.expires,
+        grant: anchor.grant,
     }
 }
 
@@ -360,6 +365,7 @@ pub(crate) fn fold(state: &mut RunState, event: &crate::RunEvent, recorded: Opti
                 expires: recorded
                     .filter(|_| timed)
                     .map(|at| ask_expiry_at(at, asked.timeout_seconds)),
+                grant: asked.grant.clone(),
             });
         }
         RunEvent::RunAskAnswered(answered) => {

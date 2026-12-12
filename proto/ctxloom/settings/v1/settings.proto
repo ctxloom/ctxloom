@@ -29,6 +29,9 @@ message UserSettingsState {
   // Each settings file as the stream last observed it, one per kind, in kind
   // order.
   repeated ObservedFileState files = 2;
+  // The predefined home write entries the user disabled, by name, sorted.
+  // Additive.
+  repeated string home_writes_disabled = 3;
 }
 
 // One settings file as `UserSettingsState` holds it.
@@ -88,4 +91,26 @@ message SettingsObserved {
   string content_id = 4;
   bytes content = 5;
   repeated SealedSetting sealed = 6;
+}
+
+// The user narrows (or restores) one entry of the predefined home write set a
+// run is enqueued with, by its name (D-home-footprint): a disabled entry is
+// left out of every footprint enqueued after. Only the user records it. Keyed
+// `home-write:{entry}:{disabled}:{n}` by the caller; recorded only when it
+// changes what the stream holds.
+message RecordHomeWriteNarrowed {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.settings.v1.UserSettingsState"
+    emits: ["ctxloom.settings.v1.HomeWriteNarrowed"]
+  };
+
+  string entry = 1;
+  bool disabled = 2;
+}
+
+message HomeWriteNarrowed {
+  option (io.angzarr.v1.event) = {component: "ctxloom.settings.v1.UserSettingsState"};
+
+  string entry = 1;
+  bool disabled = 2;
 }

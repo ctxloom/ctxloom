@@ -260,3 +260,25 @@ Noted, no action tonight: MintChild is a quiet no-op without an admission, so un
 - **Reviews in** (unrevised): writer-generation (G1–G4), S8a (K1–K4), S3 fix (P1–P3), S5 (T1–T4) and S2 (F1–F4). All say merge with follow-ups, and each follow-up is routed to its author.
 - **Captain's rulings:** R-s2-footprint (the design's shape) and R-loop-path (task angelic-theater). R-purge-gate is recorded.
 - **Next gate, w23:** the w22 fixes, feed-only (9cadd4038 or later), purge-plain-2 (194a42291), S23-vcs, then S5 once sensitive's binary run is green.
+
+## 2026-12-12 night: w23 GREEN, pushed 1b4bb1462
+
+- w23 carried:
+  - the w22 fixes (unsocial 11df328ea: launch_spec's step read the owner's seeded run; anemic fc3ee8723: station family accepted but never offered; j002700's step asserts the record; P1 run_open_of);
+  - purge-plain-2 (194a42291);
+  - S23-vcs with V1–V4 (1a25c83f7: verified-blob commit).
+- Result: 9704 tests run, 9704 passed, 4 skipped.
+- Captain's rulings this evening:
+  - R-interactive-runs;
+  - R-loadout-separate;
+  - R-hooks-only-context, then R-hand-started-paused, which pauses the whole hand-started line;
+  - R-s2-footprint;
+  - R-loop-path (task angelic-theater).
+- Next, w24: S8b (e9efee46e), S3 liveness-2 (b889f353d; M1: keep both run_open_of arms), polling pass (57f71f620), S2 rework (2c91b6b8f; daemon.rs merge per willed: S22's enqueue_child plus `footprint: Box::default()`).
+- Then w25:
+  - S5, via anemic's merge with S23 plus the X1 mode bit;
+  - feed-only, blocked on R1 (attempt-keyed fed records) and the held-steer re-send;
+  - the hand-started no-op.
+- For the Captain, when back:
+  - S2's home-write narrowing has no sender (a CLI surface, dormant, or delete);
+  - S6 gap 1: MCP secrets inline in project trees.

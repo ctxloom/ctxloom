@@ -25,6 +25,7 @@ fn every_message_is_in_the_station_package() {
         v1::BootstrapInvalid::type_url(),
         v1::TtlInvalid::type_url(),
         v1::SiteRetired::type_url(),
+        v1::DaemonStartMissing::type_url(),
         v1::StationState::type_url(),
     ] {
         assert!(url.starts_with("/ctxloom.station.v1."), "{url}");

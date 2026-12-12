@@ -7,8 +7,8 @@ use angzarr_embedded::v1::{command_page, CommandBook, CommandPage, Cover, Fact, 
 use angzarr_embedded::{Any, Registry};
 
 use crate::{
-    settings_root, RecordSettingsObserved, SettingsAggregate, SettingsEvent, SettingsKind,
-    SETTINGS_DOMAIN,
+    settings_root, RecordHomeWriteNarrowed, RecordSettingsObserved, SettingsAggregate,
+    SettingsEvent, SettingsKind, SETTINGS_DOMAIN,
 };
 
 const CLAUDE: SettingsKind = SettingsKind::ClaudeSettings;
@@ -190,6 +190,7 @@ fn settings_with_files_present_and_gone_are_the_settings_their_anchor_restores()
             ),
         ]
         .into(),
+        home_writes_disabled: ["distill-target".to_string()].into(),
     };
     let restored = crate::aggregate::settings_of(crate::aggregate::anchor_of(&settings));
     assert_eq!(restored, settings);
@@ -209,4 +210,52 @@ fn settings_restored_from_their_snapshot_are_the_settings_the_fold_made() {
     let mut restored = SettingsAggregate::default();
     restored.restore(anchor).unwrap();
     assert_eq!(restored.state(), folded.state());
+}
+
+fn narrow(settings: &mut Settings, entry: &str, disabled: bool) -> Vec<SettingsEvent> {
+    settings.deliveries += 1;
+    let fact = RecordHomeWriteNarrowed {
+        entry: entry.to_string(),
+        disabled,
+    };
+    let book = CommandBook {
+        cover: Some(settings.cover()),
+        page: Some(CommandPage {
+            body: Some(command_page::Body::Fact(Fact {
+                payload: Some(Any::from_msg(&fact.to_wire()).unwrap()),
+                origin: Some(FactOrigin {
+                    external_id: format!("home-write:{entry}:{disabled}:{}", settings.deliveries),
+                    description: String::new(),
+                }),
+            })),
+            ..CommandPage::default()
+        }),
+    };
+    settings.harness.when_book(book).events()
+}
+
+/// The user disabling a predefined home write entry is recorded and held; the same again records nothing.
+#[test]
+fn a_disabled_home_write_is_recorded_once() {
+    let mut settings = Settings::new();
+    let events = narrow(&mut settings, "distill-target", true);
+    assert!(matches!(events.as_slice(), [SettingsEvent::HomeWriteNarrowed(n)] if n.disabled));
+    assert!(narrow(&mut settings, "distill-target", true).is_empty());
+    let state = settings.harness.state();
+    assert!(state
+        .state()
+        .home_writes_disabled
+        .contains("distill-target"));
+}
+
+/// Restoring an entry removes it from the disabled set; restoring one never disabled records nothing.
+#[test]
+fn a_restored_home_write_leaves_the_disabled_set() {
+    let mut settings = Settings::new();
+    assert!(narrow(&mut settings, "distill-target", false).is_empty());
+    narrow(&mut settings, "distill-target", true);
+    let events = narrow(&mut settings, "distill-target", false);
+    assert!(matches!(events.as_slice(), [SettingsEvent::HomeWriteNarrowed(n)] if !n.disabled));
+    let state = settings.harness.state();
+    assert!(state.state().home_writes_disabled.is_empty());
 }

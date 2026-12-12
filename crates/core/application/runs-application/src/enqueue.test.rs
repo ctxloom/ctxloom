@@ -6,7 +6,10 @@ use angzarr_embedded::Payload;
 use run_ports::Edge;
 
 use crate::fakes::{command_book, uuid, KernelEdge, SESSION_ME};
-use crate::{CredentialEvidence, EnqueueError, EnqueueRequest, Enqueuer, Evidence};
+use crate::{
+    footprint_for, CredentialEvidence, DistillTarget, EnqueueError, EnqueueRequest, Enqueuer,
+    Evidence, FootprintEvidence,
+};
 
 fn request() -> EnqueueRequest {
     EnqueueRequest {
@@ -18,6 +21,7 @@ fn request() -> EnqueueRequest {
         spec: None,
         owner: None,
         harp: String::new(),
+        footprint: Box::default(),
         open_incarnation: None,
         location: None,
     }
@@ -171,6 +175,18 @@ async fn the_enqueue_journals_what_the_run_was_given() {
     let grant = runs::Grant {
         mcp_servers: vec!["ctxloom".to_string(), "review-tools".to_string()],
         permissions: r#"{"defaultMode":"plan"}"#.to_string(),
+        // A caller's own footprint is never kept.
+        footprint: Some(runs::Footprint {
+            trees: vec![runs::TreeGrant {
+                tree: "users/me/library".to_string(),
+                paths: vec!["content/".to_string()],
+                access: runs::GrantAccess::Write,
+                ops: vec![runs::GrantOp::ReplaceFile],
+                etag_required: false,
+                max_changes: 0,
+                origin: "forged".to_string(),
+            }],
+        }),
     };
     let enqueued = enqueuer
         .enqueue(EnqueueRequest {
@@ -194,7 +210,13 @@ async fn the_enqueue_journals_what_the_run_was_given() {
         }
         _ => None,
     });
-    assert_eq!(journaled, Some(Some(grant)));
+    // What the caller named is journaled, its footprint stamped by the
+    // daemon: the default one, whatever the caller put in its own.
+    let stamped = runs::Grant {
+        footprint: Some(footprint_for(&FootprintEvidence::default(), &[])),
+        ..grant
+    };
+    assert_eq!(journaled, Some(Some(stamped)));
 }
 
 /// Fatal findings in the evidence come back in the refusal beside their count, as the hand-off pre-
@@ -269,4 +291,118 @@ async fn the_enqueue_journals_the_sessions_owner_and_its_own_name() {
         .expect("the run is enqueued");
     assert_eq!(enqueued.owner, Some(owner));
     assert_eq!(enqueued.harp, "amber-swift-owl");
+}
+
+/// The footprint journaled on a run's enqueue.
+async fn footprint_of(edge: &KernelEdge, run: &angzarr_embedded::v1::Uuid) -> runs::Footprint {
+    let cover = angzarr_embedded::v1::Cover {
+        domain: runs::RUN_DOMAIN.to_string(),
+        root: Some(run.clone()),
+        edition: None,
+    };
+    let pages = edge.events(&cover, 0).await.unwrap();
+    pages
+        .iter()
+        .find_map(|page| match &page.body {
+            Some(angzarr_embedded::v1::event_page::Body::Event(any)) => {
+                match runs::RunEvent::from_any(any) {
+                    Ok(runs::RunEvent::RunEnqueued(enqueued)) => enqueued.grant,
+                    _ => None,
+                }
+            }
+            _ => None,
+        })
+        .and_then(|grant| grant.footprint)
+        .expect("a footprint")
+}
+
+fn distilling() -> FootprintEvidence {
+    FootprintEvidence {
+        distill: Some(DistillTarget {
+            tree: "users/me/library".to_string(),
+            path: "content/bundles/v2/notes.md".to_string(),
+            base_oid: "b1".to_string(),
+        }),
+        ..FootprintEvidence::default()
+    }
+}
+
+/// Every enqueue stamps the footprint its evidence resolves to, even for a run with no grant of its own, and a footprint a caller put in its grant is replaced by it.
+#[tokio::test]
+async fn the_enqueue_stamps_the_footprint_from_its_evidence() {
+    let edge = Arc::new(KernelEdge::new());
+    minted(&edge).await;
+    let enqueued = Enqueuer::new(Arc::clone(&edge))
+        .enqueue(EnqueueRequest {
+            footprint: Box::new(distilling()),
+            ..request()
+        })
+        .await
+        .unwrap();
+    let footprint = footprint_of(&edge, &enqueued.run).await;
+    assert_eq!(footprint, footprint_for(&distilling(), &[]));
+    assert!(footprint
+        .trees
+        .iter()
+        .any(|g| g.origin == "predefined:distill-target"));
+}
+
+/// An entry the user disabled is left out of the footprint of every run enqueued after.
+#[tokio::test]
+async fn a_disabled_home_write_is_left_out_of_the_footprint() {
+    let edge = Arc::new(KernelEdge::new());
+    minted(&edge).await;
+    edge.handle(crate::fakes::fact_book(
+        angzarr_embedded::v1::Cover {
+            domain: user_settings::SETTINGS_DOMAIN.to_string(),
+            root: Some(user_settings::settings_root()),
+            edition: None,
+        },
+        user_settings::RecordHomeWriteNarrowed {
+            entry: "distill-target".to_string(),
+            disabled: true,
+        },
+        "home-write:distill-target:true:1",
+    ))
+    .await
+    .unwrap();
+    let enqueued = Enqueuer::new(Arc::clone(&edge))
+        .enqueue(EnqueueRequest {
+            footprint: Box::new(distilling()),
+            ..request()
+        })
+        .await
+        .unwrap();
+    let footprint = footprint_of(&edge, &enqueued.run).await;
+    assert!(footprint
+        .trees
+        .iter()
+        .all(|g| g.access != runs::GrantAccess::Write));
+}
+
+/// A distill run's own purpose, recorded on its spec, is the evidence its one predefined home write resolves from.
+#[tokio::test]
+async fn a_distill_purpose_on_the_spec_resolves_the_predefined_write() {
+    let edge = Arc::new(KernelEdge::new());
+    minted(&edge).await;
+    let spec = runs::LaunchSpec {
+        distill: Some(runs::DistillPurpose {
+            tree: "users/me/library".to_string(),
+            path: "content/bundles/v2/notes.md".to_string(),
+            base_oid: "b1".to_string(),
+            ..runs::DistillPurpose::default()
+        }),
+        ..runs::LaunchSpec::default()
+    };
+    let enqueued = Enqueuer::new(Arc::clone(&edge))
+        .enqueue(EnqueueRequest {
+            spec: Some(spec),
+            ..request()
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        footprint_of(&edge, &enqueued.run).await,
+        footprint_for(&distilling(), &[])
+    );
 }

@@ -61,6 +61,11 @@ impl KernelEdge {
         registry
             .aggregate::<runs::RunAggregate>(runs::RunAggregate::default)
             .unwrap();
+        registry
+            .aggregate::<user_settings::SettingsAggregate>(
+                user_settings::SettingsAggregate::default,
+            )
+            .unwrap();
         KernelEdge {
             registry,
             store: FaultyStore::default(),
@@ -68,6 +73,7 @@ impl KernelEdge {
             reach: BTreeMap::from([
                 (runs::RUN_DOMAIN, Reach::Ip),
                 (sessions::SESSION_DOMAIN, Reach::Ip),
+                (user_settings::SETTINGS_DOMAIN, Reach::Ip),
             ]),
             served: AtomicU32::new(0),
         }

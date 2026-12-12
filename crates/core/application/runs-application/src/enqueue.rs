@@ -7,8 +7,8 @@
 use std::sync::Arc;
 
 use angzarr_embedded::markup::TypedRefusal;
-use angzarr_embedded::v1::{CommandBook, Cover, Uuid};
-use angzarr_embedded::{CommandBookExt, Failure, Rejected};
+use angzarr_embedded::v1::{event_page, CommandBook, Cover, Uuid};
+use angzarr_embedded::{CommandBookExt, Failure, Payload as _, Rejected};
 use run_ports::Edge;
 
 use runs::RunRejection;
@@ -34,6 +34,11 @@ pub struct EnqueueRequest {
     /// events carry, so the policy that tells the owner reads no session.
     pub owner: Option<runs::Requester>,
     pub harp: String,
+    /// What the enqueuing station evidences of the run's footprint: its own
+    /// tree, its checkout, its project and a distill's target. The daemon
+    /// resolves it into the footprint it stamps (the user's narrowing read
+    /// from its own store), and keeps no footprint a caller put in `grant`.
+    pub footprint: Box<crate::FootprintEvidence>,
     /// The incarnation the session has open, as its caller's fold of the
     /// session holds it: the run aggregate refuses an enqueue for another
     /// (the one-open-run rule). None: not stated.
@@ -130,6 +135,29 @@ impl<E: Edge> Enqueuer<E> {
             root: Some(run.clone()),
             edition: None,
         };
+        // The footprint is the daemon's to stamp: the evidence resolved, the
+        // user's narrowing read from its own store, whatever a caller put in
+        // its own grant. Boxed: the enqueue sits under callers whose futures
+        // are nested deep.
+        let disabled = Box::pin(self.disabled_home_writes()).await;
+        let mut evidence = *request.footprint;
+        // A distill run's one target is the evidence its own purpose
+        // records on the run.
+        if evidence.distill.is_none() {
+            evidence.distill = request
+                .spec
+                .as_ref()
+                .and_then(|spec| spec.distill.as_ref())
+                .map(|purpose| crate::DistillTarget {
+                    tree: purpose.tree.clone(),
+                    path: purpose.path.clone(),
+                    base_oid: purpose.base_oid.clone(),
+                });
+        }
+        let grant = runs::Grant {
+            footprint: Some(crate::footprint_for(&evidence, &disabled)),
+            ..request.grant.unwrap_or_default()
+        };
         let enqueue = runs::EnqueueRun {
             // An interactive run is the human's own TUI: its turns are
             // observed, and its client is fed what the run owes it.
@@ -159,7 +187,7 @@ impl<E: Edge> Enqueuer<E> {
                 )
                 .collect(),
             untrusted_settings: request.evidence.untrusted_settings,
-            grant: request.grant,
+            grant: Some(grant),
             spec: request.spec,
             // Evidence no caller gathers yet: empty is "not stated".
             session_runtime: String::new(),
@@ -169,8 +197,40 @@ impl<E: Edge> Enqueuer<E> {
             location: request.location,
         };
         let book = CommandBook::command_of(cover, &runs::RunCommand::from(enqueue));
-        self.edge.handle(book).await.map_err(refused)?;
+        // Boxed: this future is held by value in every caller up the daemon's
+        // call chain, and the kernel's is a large one.
+        Box::pin(self.edge.handle(book)).await.map_err(refused)?;
         Ok(Enqueued { run })
+    }
+}
+
+impl<E: Edge> Enqueuer<E> {
+    /// The predefined home write entries the user disabled, by name, read from
+    /// the settings stream; every entry when it cannot be read, so a store that
+    /// fails closes the set rather than opening it.
+    async fn disabled_home_writes(&self) -> Vec<String> {
+        let cover = Cover {
+            domain: user_settings::SETTINGS_DOMAIN.to_string(),
+            root: Some(user_settings::settings_root()),
+            edition: None,
+        };
+        let Ok(pages) = self.edge.events(&cover, 0).await else {
+            return crate::HOME_WRITE_SET
+                .iter()
+                .map(|entry| entry.name.to_string())
+                .collect();
+        };
+        let mut settings = user_settings::UserSettings::default();
+        for page in &pages {
+            if let Some(event_page::Body::Event(any)) = &page.body {
+                if let Ok(user_settings::SettingsEvent::HomeWriteNarrowed(narrowed)) =
+                    user_settings::SettingsEvent::from_any(any)
+                {
+                    settings.narrow(&narrowed.entry, narrowed.disabled);
+                }
+            }
+        }
+        settings.home_writes_disabled.into_iter().collect()
     }
 }
 

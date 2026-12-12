@@ -41,7 +41,7 @@ fn an_error_displays_its_code_and_the_samples_are_not_empty() {
         failed.to_string(),
         "runs-application-failed reason=unavailable"
     );
-    assert_eq!(diagnostic_samples().len(), 3);
+    assert_eq!(diagnostic_samples().len(), 10);
 }
 
 // The refusals of every domain the edge serves are told by their stable code

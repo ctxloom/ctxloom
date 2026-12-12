@@ -49,7 +49,8 @@ pub(crate) fn enqueue_book() -> CommandBook {
         session_runtime: String::new(),
         harp: String::new(),
         owner: None,
-        open_incarnation: None,
+        // The fixture's own first run: its incarnation 1 is the one open.
+        open_incarnation: Some(1),
         location: None,
     }
     .into();

@@ -66,7 +66,16 @@ SLICES.md by the planner child unrevised-baffling-savor (a5c48a2d9, ac2b43565). 
 | W8a-1 tree-viewers-domain | dispatched early (exuberant-squiggly-delicacy) |
 | W-us user-settings-per-data-dir | dispatched early (undying-askew-reactor); includes fixing shaky-refund |
 
+| W5-3 launch-runner-effect | DONE caab76c67 (merged into 8510a651b) |
+| W5-1 session-children-contract | DONE 571fb36db: SessionClosed carries children, open_incarnation, harp and owner; MintChild on the child's stream; AdmitInternalChild |
+| W6-1 policy-child-mint | revivable-vehicular-scrambler; design: RecordChildAdmission on the child's stream (approved); output_dir stamped by the gates |
+| W6-2 policy-close-cascade | DONE a7be0056e. Follow-up: SessionClosed should carry the closed session's project_id so cross-project (D19) children's closes aren't refused NotOwner |
+| W6-3 policy-run-stop | lukewarm-sensuous-setting |
+| W6-4 policy-owner-notice | anemic-unmanned-caviar |
+| landing w2b (8510a651b) | build ok; lint RED: lint-os, a unix PermissionsExt in W4-4's key_files.test.rs. Fixed via the fs port; re-test pending (/tmp outage) |
+
 ## Log
+- 2026-12-12 ~00:30: /tmp (tmpfs) ran out of inodes: 1M files in the taskloom store-crossing session's (obsessive-nervous-gatherer) scratchpad tl-backup. uneatable-scrubbed-paver is MOVING it (rsync --remove-source-files) to ~/workspace/backups/taskloom-crossing-20261211-scratchpad-187cbbfa/. Agents stalled until then.
 - Review page republished as version 1797050669-0cb5, with the late rulings.
 - Taskloom install fix merged to LOCAL main as 43832593c. `just install` refuses inside a session, so the owner must run `! just install` to prove the acceptance check.
 

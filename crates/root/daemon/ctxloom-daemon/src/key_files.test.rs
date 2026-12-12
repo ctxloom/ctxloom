@@ -316,13 +316,14 @@ fn two_starts_on_one_data_directory_publish_the_same_certificate() {
 /// A kept key file is private to the daemon's user.
 #[test]
 fn the_kept_identity_file_is_private_to_its_owner() {
-    use std::os::unix::fs::PermissionsExt;
     let home = fixtures::root();
     kept_in(home.root(), at(0));
-    let mode = std::fs::metadata(super::identity_path(home.root()))
-        .unwrap()
-        .permissions()
-        .mode();
+    let mode = fixtures::fs()
+        .metadata(&super::identity_path(home.root()))
+        .expect("the kept identity file")
+        .mode
+        .expect("unix modes")
+        .bits();
     assert_eq!(mode & 0o077, 0, "{mode:o}");
 }
 

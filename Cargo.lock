@@ -1463,6 +1463,7 @@ dependencies = [
  "system",
  "thread-cpu",
  "tokio",
+ "tree-viewers",
  "trust",
  "trust-index",
  "user-settings",
@@ -5287,6 +5288,7 @@ dependencies = [
  "store-migrations",
  "surface-ports",
  "tokio",
+ "tree-viewers",
  "trust",
  "uuid",
 ]

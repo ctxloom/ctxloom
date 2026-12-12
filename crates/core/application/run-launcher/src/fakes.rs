@@ -83,6 +83,13 @@ impl TestEdge {
         registry
             .aggregate::<library_tree::LibraryAggregate>(library_tree::LibraryAggregate::default)
             .unwrap();
+        // Who views a library tree: opened and closed by policies on the
+        // runs' events, announced to by policies on the library's.
+        registry
+            .aggregate::<tree_viewers::TreeViewersAggregate>(
+                tree_viewers::TreeViewersAggregate::default,
+            )
+            .unwrap();
         // The once-markers of the store's migrations, which the daemon's
         // start-up reads and records.
         registry

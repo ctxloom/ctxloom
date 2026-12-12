@@ -5,7 +5,7 @@ use std::sync::Arc;
 use run_launcher::fakes::TestEdge;
 use run_ports::Edge;
 
-use super::positions;
+use super::Snapshot;
 
 const TREE: &str = "projects/p/checkouts/c/library";
 
@@ -49,23 +49,35 @@ async fn last_cause(edge: &TestEdge) -> String {
         .unwrap_or_default()
 }
 
-/// A loadout's positions: each wanted tree at its latest sequence that
-/// changed a path; a tree not wanted is left out.
+/// A loadout's files: each wanted tree, and in it each file a bundle of the
+/// loadout (or the config) draws on, at the content id the record holds now;
+/// a file of no bundle of it, a file gone and a tree not wanted are left out.
 #[tokio::test]
-async fn a_tree_s_position_is_its_latest_change() {
+async fn a_loadouts_files_are_the_drawn_on_files_at_their_ids() {
+    const DEMO: &str = "content/bundles/v2/demo/fragments/a.md";
+    const OTHER: &str = "content/bundles/v2/other/fragments/b.md";
     let edge = Arc::new(TestEdge::new());
     observe(&edge, "", "config.yaml", "o0").await;
-    observe(&edge, &last_cause(&edge).await, "a.md", "o1").await;
-    observe(&edge, &last_cause(&edge).await, "config.yaml", "o2").await;
+    observe(&edge, &last_cause(&edge).await, DEMO, "o1").await;
+    observe(&edge, &last_cause(&edge).await, OTHER, "o2").await;
+    observe(&edge, &last_cause(&edge).await, "config.yaml", "o3").await;
     let mut checkouts = library_checkout::caught_up(library_checkout::LibraryCheckouts::default());
     checkouts.step(&edge.store, edge.catalog()).await.unwrap();
     let held = checkouts.projector().checkouts();
-    assert_eq!(
-        positions(&held, |tree| tree == TREE),
-        [sessions::TreePosition {
-            tree: TREE.to_string(),
-            sequence: 2,
-        }]
-    );
-    assert!(positions(&held, |_| false).is_empty());
+    let plan = runs::Loadout {
+        agent: "a".to_string(),
+        bundles: vec!["demo".to_string()],
+        ..runs::Loadout::default()
+    };
+    let loaded = Snapshot::of(&held, |tree| tree == TREE).loaded(plan.clone());
+    assert_eq!(loaded.trees, [TREE]);
+    assert_eq!(loaded.agent, "a", "the plan's own names are kept");
+    let ids: Vec<(&str, &str)> = loaded
+        .files
+        .iter()
+        .map(|file| (file.path.as_str(), file.content_id.as_str()))
+        .collect();
+    assert_eq!(ids, [("config.yaml", "o3"), (DEMO, "o1")]);
+    let none = Snapshot::of(&held, |_| false).loaded(plan);
+    assert!(none.trees.is_empty() && none.files.is_empty());
 }

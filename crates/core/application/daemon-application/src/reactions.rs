@@ -19,7 +19,7 @@
 //! what follows decided purely, made by the daemon.
 
 use daemon_proto::v1;
-use sessions::Loadout;
+use runs::Loadout;
 
 /// Where a bundle's directory is in its tree.
 const BUNDLES: &str = "content/bundles/v2/";
@@ -60,6 +60,7 @@ pub fn loadout_of_assembled(
         agent: agent.to_string(),
         profiles: profiles.to_vec(),
         bundles: once(used.chain(held).filter_map(bundle_of_name)),
+        ..Loadout::default()
     }
 }
 

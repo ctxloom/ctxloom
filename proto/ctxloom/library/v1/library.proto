@@ -287,6 +287,10 @@ message RecordStepDone {
   string request_id = 1;
   uint32 step = 2;
   repeated DirtyPath observed = 3;
+  // The revision the version control recorded the step's change as (git's
+  // commit id), by whoever made it; empty where none was made (a tree that
+  // is not a repository ctxloom owns). Never bytes (D-ids-only). Additive.
+  string commit = 4;
 }
 
 // 10b (U3): a step failed; final.
@@ -607,6 +611,9 @@ message StepApplied {
   // `users/me/library`): its stream's root does not say it back, and a
   // policy announcing the change needs it. Additive.
   string name = 4;
+  // `RecordStepDone.commit`: the revision the step's change was recorded as,
+  // empty where none was. Additive.
+  string commit = 5;
 }
 
 message ChangeFailed {

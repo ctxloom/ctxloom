@@ -1102,6 +1102,7 @@ fn prompted(origin: Origin, launch: Option<&str>, prompts: &[&str]) -> Board {
         spec: None,
         harp: String::new(),
         owner: None,
+        engine: String::new(),
     })
     .to_any()];
     for (n, prompt) in prompts.iter().enumerate() {

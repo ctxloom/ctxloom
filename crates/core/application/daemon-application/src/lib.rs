@@ -46,6 +46,7 @@ mod recorder;
 mod rehost;
 mod reports;
 mod runner_child;
+mod station_watch;
 mod tail;
 mod terminal;
 mod unlaunched;

@@ -392,6 +392,18 @@ impl Commands {
         out: &mut dyn Write,
         err: &mut dyn Write,
     ) -> Result<Exit, Failure> {
+        // A session ctxloom did not launch (the human typed the engine's command in a
+        // project whose settings carry ctxloom's hooks) has no launch environment, and its
+        // hooks do nothing, on every event: no output, no daemon started, no project id
+        // minted, nothing recorded, no prompt blocked (R-hand-started-paused). Decided once,
+        // here, before anything is read, built or started.
+        if self
+            .env
+            .utf8(run_ports::SESSION_VARIABLE)
+            .is_none_or(str::is_empty)
+        {
+            return Ok(Exit::OK);
+        }
         // The hook's bound (S16) runs from its start.
         let started = std::time::Instant::now();
         let hook = hook_cli::Hook::from_arg_matches(matches_of(call, "hook"))

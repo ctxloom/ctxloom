@@ -160,7 +160,7 @@ fn test_session_start_warning_is_an_envelope_under_json() {
             "SessionStart",
         ],
         "{}",
-        &[],
+        &[("CTXLOOM_SESSION", "has\"quote")],
     );
     assert_eq!(ran.code, 0, "{}", ran.said());
     assert_eq!(ran.stdout, "");
@@ -232,7 +232,7 @@ fn test_execute_statusline_on_garbage_is_the_sentinel_and_exit_0() {
     let ran = env.run_hook(
         &["hook", "claude-code", "execute", "statusline"],
         "not json",
-        &[],
+        &[("CTXLOOM_SESSION", RECORDED_SESSION)],
     );
     assert_eq!(ran.code, 0, "{}", ran.said());
     assert_eq!(ran.stdout, "ctxloom");
@@ -252,7 +252,7 @@ fn test_execute_under_an_unknown_engine_is_refused_listing_the_known_ones() {
             "Stop",
         ],
         "{}",
-        &[],
+        &[("CTXLOOM_SESSION", RECORDED_SESSION)],
     );
     assert_eq!(ran.code, 48, "{}", ran.said());
     assert_eq!(ran.stdout, "");
@@ -546,10 +546,10 @@ fn test_a_hook_with_a_plaintext_endpoint_is_refused_and_says_so() {
     assert!(!ran.stderr.contains(A_BEARER), "{}", ran.stderr);
 }
 
-/// A hook with no harp has no session to address: it attempts no observation
-/// and warns of none (not a warning with an empty name).
+/// A hook with no harp is in a session ctxloom did not launch: it does nothing (R-hand-started-
+/// paused), so it attempts no observation, warns of none and answers nothing.
 #[test]
-fn test_a_hook_with_no_harp_attempts_no_recording() {
+fn test_a_hook_with_no_harp_does_nothing() {
     let env = Env::new();
     let ran = env.run_hook(
         &["hook", "claude-code", "execute", "Stop"],
@@ -557,19 +557,34 @@ fn test_a_hook_with_no_harp_attempts_no_recording() {
         &[],
     );
     assert_eq!(ran.code, 0, "{}", ran.said());
-    assert_eq!(ran.stdout.trim(), "{}");
+    assert_eq!(ran.stdout, "");
     assert_eq!(ran.stderr, "", "{}", ran.said());
 }
 
-/// session_hooks.feature: "With no active harp the hook stays silent on stdout
-/// and warns instead", now as SessionStart.
+/// A session start in a session ctxloom did not launch is silent on both streams (it once warned
+/// of no usable harp: R-hand-started-paused).
 #[test]
-fn test_execute_session_start_with_no_harp_is_silent_on_stdout_and_warns() {
+fn test_execute_session_start_with_no_harp_is_silent_on_both_streams() {
     let env = Env::new();
     let ran = env.run_hook(
         &["hook", "claude-code", "execute", "SessionStart"],
         r#"{"session_id":"vendor-session-42","hook_event_name":"SessionStart"}"#,
         &[],
+    );
+    assert_eq!(ran.code, 0, "{}", ran.said());
+    assert_eq!(ran.stdout, "", "nothing truthful to emit");
+    assert_eq!(ran.stderr, "", "and nothing to warn of: {}", ran.said());
+}
+
+/// A launched session whose `CTXLOOM_SESSION` names a harp that cannot be a marker (it holds a
+/// quote) still warns of no usable harp, and emits nothing.
+#[test]
+fn test_execute_session_start_with_an_unusable_harp_warns() {
+    let env = Env::new();
+    let ran = env.run_hook(
+        &["hook", "claude-code", "execute", "SessionStart"],
+        r#"{"session_id":"vendor-session-42","hook_event_name":"SessionStart"}"#,
+        &[("CTXLOOM_SESSION", "has\"quote")],
     );
     assert_eq!(ran.code, 0, "{}", ran.said());
     assert_eq!(ran.stdout, "", "nothing truthful to emit");
@@ -647,7 +662,7 @@ fn test_a_hook_process_with_no_home_at_all_is_refused_naming_both_variables() {
     let ran = env.run_hook_without_home(
         &["--format", "json", "hook", "claude-code", "execute", "Stop"],
         "{}",
-        &[],
+        &[("CTXLOOM_SESSION", RECORDED_SESSION)],
     );
     assert_eq!(ran.code, 32, "{}", ran.said());
     let err = ran.envelope();

@@ -12,7 +12,6 @@ syntax = "proto3";
 package ctxloom.sessions.v1;
 
 import "google/protobuf/timestamp.proto";
-import "ctxloom/sessions/v1/capture.proto";
 import "ctxloom/sessions/v1/daemon.proto";
 import "ctxloom/sessions/v1/outbox.proto";
 import "ctxloom/sessions/v1/removal.proto";

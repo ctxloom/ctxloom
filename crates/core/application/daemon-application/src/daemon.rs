@@ -998,10 +998,6 @@ impl<E: Edge + 'static> Daemon<E> {
             .await
             .map_err(|e| format!("the pending launches' catch-up: {e:?}"))?;
         lap.said(&mut self.say, "the pending launches' catch-up");
-        self.migrate_feed_buffer().await?;
-        lap.said(&mut self.say, "the feed buffer's migration");
-        self.migrate_agent_launches().await?;
-        lap.said(&mut self.say, "the agent launches' migration");
         self.close_stale_watches().await;
         let swept = self.sweep().await?;
         lap.said(&mut self.say, "the sweep");
@@ -2291,10 +2287,7 @@ impl<E: Edge + 'static> Daemon<E> {
         // any call (no read waits for a round to keep them apart).
         let (launched, project) = {
             let board = self.board.projector().board();
-            let launched = match owner {
-                Some(owner) => board.launch_from(owner, session),
-                None => board.launch_of(session),
-            };
+            let launched = board.launch_of(session);
             // Whose seal key opened the environment: the project the child
             // is minted in, or, before its mint, the one its owner admitted
             // it into.

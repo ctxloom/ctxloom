@@ -320,6 +320,7 @@ fn what_the_daemon_hosts_is_the_children_of_the_round_and_the_live_one_shots_of_
             harp: String::new(),
             owner: None,
             engine: String::new(),
+            location: None,
         }),
     )]);
     // The round, as the loop tells it: its children.

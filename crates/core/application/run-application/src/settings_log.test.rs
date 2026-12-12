@@ -1,0 +1,148 @@
+//! The settings log over the real settings aggregate in an in-memory store.
+
+use angzarr_embedded::testing::{MemoryStore, Samples};
+use angzarr_embedded::v1::{event_page, CommandBook, Cover, EventPage};
+use angzarr_embedded::{
+    Answered, Failure, Kernel, OnRetryable, Payload, Registry, Rejected, Sampled, StoreError,
+    StreamRef,
+};
+use run_ports::{Edge, SettingsFile, SettingsFileKind, TestSealing, Unserved};
+use std::sync::Mutex;
+
+use super::observed;
+
+/// An edge over the kernel and an in-memory store with only the settings
+/// aggregate registered.
+struct SettingsEdge {
+    registry: Registry,
+    store: MemoryStore,
+    samples: Mutex<Samples>,
+}
+
+impl SettingsEdge {
+    fn new() -> SettingsEdge {
+        let mut registry = Registry::new();
+        registry
+            .aggregate::<user_settings::SettingsAggregate>(
+                user_settings::SettingsAggregate::default,
+            )
+            .unwrap();
+        SettingsEdge {
+            registry,
+            store: MemoryStore::default(),
+            samples: Mutex::new(Samples::starting_at(1_000)),
+        }
+    }
+}
+
+impl Edge for SettingsEdge {
+    async fn serve(&self, book: CommandBook, _: run_ports::Arrival) -> Result<Answered, Unserved> {
+        self.handle(book).await.map_err(Unserved::Failed)
+    }
+
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a test fake's own in-memory kernel, never the store"
+    )]
+    async fn handle(&self, book: CommandBook) -> Result<Answered, Failure<Rejected>> {
+        let sampled: Sampled = self.samples.lock().unwrap().next_sample();
+        let kernel = Kernel::new(&self.registry).on_retryable(OnRetryable {
+            max_retries: 0,
+            ..OnRetryable::default()
+        });
+        let cover = book.cover.clone();
+        let handled = kernel.handle_any(&self.store, book, &sampled).await?;
+        let events = handled
+            .books()
+            .into_iter()
+            .find(|book| book.cover == cover)
+            .unwrap_or(angzarr_embedded::v1::EventBook {
+                cover,
+                ..Default::default()
+            });
+        Ok(Answered {
+            events: Some(events),
+            delivery: handled.delivery(),
+        })
+    }
+
+    async fn events(&self, cover: &Cover, from: u64) -> Result<Vec<EventPage>, StoreError> {
+        let stream = StreamRef::try_from(cover)?;
+        Ok(
+            angzarr_embedded::angzarr_ports::EventStore::read(&self.store, stream, from, None)
+                .await?
+                .pages,
+        )
+    }
+
+    async fn head(&self, cover: &Cover) -> Result<u64, StoreError> {
+        let stream = StreamRef::try_from(cover)?;
+        Ok(
+            angzarr_embedded::angzarr_ports::EventStore::head(&self.store, stream)
+                .await?
+                .next_sequence,
+        )
+    }
+}
+
+fn claude(bytes: &str) -> SettingsFile {
+    SettingsFile {
+        kind: SettingsFileKind::Claude,
+        path: "/home/u/.claude/settings.json".to_string(),
+        bytes: Some(bytes.as_bytes().to_vec()),
+    }
+}
+
+/// The content ids the stream recorded, oldest first.
+async fn recorded(edge: &SettingsEdge) -> Vec<String> {
+    let cover = Cover {
+        domain: user_settings::SETTINGS_DOMAIN.to_string(),
+        root: Some(user_settings::settings_root()),
+        edition: None,
+    };
+    edge.events(&cover, 0)
+        .await
+        .unwrap()
+        .iter()
+        .filter_map(|page| match &page.body {
+            Some(event_page::Body::Event(any)) => Some(any),
+            _ => None,
+        })
+        .map(
+            |any| match user_settings::SettingsEvent::from_any(any).unwrap() {
+                user_settings::SettingsEvent::SettingsObserved(seen) => seen.content_id,
+            },
+        )
+        .collect()
+}
+
+async fn scan(edge: &SettingsEdge, bytes: &str) -> Option<u64> {
+    observed(edge, &[claude(bytes)], (&TestSealing, "p"))
+        .await
+        .unwrap()
+}
+
+/// A file reverted A→B→A is recorded again on its return, and the stream
+/// reads A back as the file's content.
+#[tokio::test]
+async fn a_file_reverted_to_earlier_content_is_recorded_again() {
+    let edge = SettingsEdge::new();
+    scan(&edge, r#"{"a":1}"#).await;
+    scan(&edge, r#"{"b":2}"#).await;
+    let last = scan(&edge, r#"{"a":1}"#).await;
+    let ids = recorded(&edge).await;
+    assert_eq!(ids.len(), 3, "A, B, A: {ids:?}");
+    assert_eq!(ids[0], ids[2]);
+    assert_ne!(ids[0], ids[1]);
+    assert_eq!(last, Some(2), "the sequence read is the return to A");
+}
+
+/// Scanning an unchanged file again adds nothing to the stream.
+#[tokio::test]
+async fn an_unchanged_file_scanned_again_adds_no_event() {
+    let edge = SettingsEdge::new();
+    scan(&edge, r#"{"a":1}"#).await;
+    let again = scan(&edge, r#"{"a":1}"#).await;
+    assert_eq!(recorded(&edge).await.len(), 1);
+    assert_eq!(again, Some(0));
+}

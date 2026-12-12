@@ -112,9 +112,17 @@ pub(crate) async fn observed<E: Edge>(
         root: Some(user_settings::settings_root()),
         edition: None,
     };
+    // The key names the stream's head the scan read, so content the stream
+    // once held and left (A, B, A) is a new fact on its return, while a
+    // re-scan of a file that has not changed since is a DUPLICATE.
+    let head = edge.head(&cover).await.map_err(|e| {
+        RunError::Session(CoreError::Failed {
+            reason: e.to_string(),
+        })
+    })?;
     for file in files.iter().filter(|file| file.bytes.is_some()) {
         let fact = fact_of(file, keyed).map_err(|e| RunError::Sealing(Box::new(e)))?;
-        let key = format!("settings:{}:{}", fact.kind as i32, fact.content_id);
+        let key = format!("settings:{}:{}:{head}", fact.kind as i32, fact.content_id);
         edge.handle(sessions::fact_book(cover.clone(), &fact, &key))
             .await
             .map_err(|e| {
@@ -130,3 +138,7 @@ pub(crate) async fn observed<E: Edge>(
     })?;
     Ok(pages.last().map(|page| page.sequence))
 }
+
+#[cfg(test)]
+#[path = "settings_log.test.rs"]
+mod tests;

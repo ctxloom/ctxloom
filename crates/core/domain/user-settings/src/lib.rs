@@ -1,7 +1,8 @@
-//! The user-settings domain (P3, owner ruling 2026-11-25): the user's own
+//! The user-settings domain: the user's own
 //! engine settings files (claude's `settings.json`, opencode's config and
 //! `model.json`) are one stream of their own, `users/me/settings`. A scan
-//! is a FACT (`RecordSettingsObserved`, keyed by kind and content id), and
+//! is a FACT (`RecordSettingsObserved`, keyed by kind, content id and the
+//! stream head the scan read), and
 //! the aggregate records a `SettingsObserved` only when a file's content
 //! differs from what the stream holds, so a launch reads the fold and says
 //! the sequence it read. A fact is never refused: this domain has no

@@ -12,6 +12,10 @@ angzarr-embedded.workspace = true
 coded-diagnostic.workspace = true
 angzarr-embedded-macros.workspace = true
 hex.workspace = true
+# A tree's kind (the home's) and the runtimes that are containers: what a
+# grant ask is judged by.
+isolation-axes.workspace = true
+library-tree.workspace = true
 prost.workspace = true
 # An ask's input is the engine's JSON text, read for the rule it implies and
 # masked before it is journaled (pure computation).

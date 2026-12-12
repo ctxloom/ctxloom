@@ -18,6 +18,7 @@ use angzarr_embedded::markup::{
 use angzarr_embedded_macros::{aggregate, applies, handles_cmd, handles_fact};
 
 use crate::asks;
+use crate::grants;
 use crate::refusal::refuse;
 use crate::DistillAnswered;
 use crate::{
@@ -54,8 +55,8 @@ use crate::{
 };
 use crate::{
     AnswerRunAsk, AskIsSettled, AskMessageNotRelayed, AskOptionNotOffered, AskUnknown,
-    RecordRunAskWithdrawn, RecordRunAsked, RunAskAnswered, RunAskExpired, RunAskWithdrawn,
-    RunAsked,
+    GrantExtended, GrantMalformed, NeedsRelaunch, RecordRunAskWithdrawn, RecordRunAsked,
+    RequestGrant, RunAskAnswered, RunAskExpired, RunAskWithdrawn, RunAsked,
 };
 use crate::{
     CredentialEvidence, FileOnlyCredential, LaunchRefusals, NoCredential, NoPrompt, Refusal,
@@ -1158,9 +1159,36 @@ impl RunAggregate {
         &self,
         cmd: AnswerRunAsk,
         ctx: &Context,
-    ) -> Result<RunAskAnswered, Failed<Refuses<Self, AnswerRunAsk>>> {
+    ) -> Result<Emit<Self>, Failed<Refuses<Self, AnswerRunAsk>>> {
         let _ = ctx;
-        asks::decide_answer(&self.run, cmd).map_err(asks::answer_refused)
+        let answered = asks::decide_answer(&self.run, cmd).map_err(asks::answer_refused)?;
+        // An allow of a grant ask extends the run's footprint in the same
+        // decision that settles it.
+        Ok(match grants::extended_by(&self.run, &answered) {
+            Some(extended) => Emit::of(answered).then(move |_: &Self, _: &Context| {
+                Ok::<_, Failed<Refuses<Self, AnswerRunAsk>>>(extended)
+            }),
+            None => Emit::of(answered),
+        })
+    }
+
+    /// The run asks for more than its footprint: held as an ask the user
+    /// answers (`grants`).
+    #[handles_cmd(RequestGrant, refuses(RunIsEnded, NeedsRelaunch, GrantMalformed))]
+    fn request_grant(
+        &self,
+        cmd: RequestGrant,
+        ctx: &Context,
+    ) -> Result<Option<RunAsked>, Failed<Refuses<Self, RequestGrant>>> {
+        let _ = ctx;
+        grants::decide_request(&self.run, self.live(), cmd).map_err(|rejection| {
+            refuse!(
+                RunRejection,
+                rejection,
+                Refuses<Self, RequestGrant>,
+                [Ended => RunIsEnded, NeedsRelaunch{tree} => NeedsRelaunch, GrantMalformed{why} => GrantMalformed]
+            )
+        })
     }
 
     /// The engine asked for permission: held by its request id (`asks`).
@@ -1387,6 +1415,16 @@ impl RunAggregate {
 
     #[applies(LeaseGraced)]
     fn lease_graced_applied(&mut self, event: LeaseGraced, page: &PageContext) {
+        apply(
+            &mut self.run,
+            &event.into(),
+            page.sequence,
+            recorded_of(page),
+        );
+    }
+
+    #[applies(GrantExtended)]
+    fn grant_extended_applied(&mut self, event: GrantExtended, page: &PageContext) {
         apply(
             &mut self.run,
             &event.into(),

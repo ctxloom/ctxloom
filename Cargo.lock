@@ -5352,6 +5352,8 @@ dependencies = [
  "angzarr-embedded-macros",
  "coded-diagnostic",
  "hex",
+ "isolation-axes",
+ "library-tree",
  "mutants",
  "prost",
  "runs-proto",
@@ -5382,6 +5384,7 @@ dependencies = [
  "surface-ports",
  "tokio",
  "trust",
+ "user-settings",
  "uuid",
 ]
 

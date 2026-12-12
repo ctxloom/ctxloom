@@ -19,6 +19,7 @@ fn the_grant_is_the_runs_journaled_one() {
     fold.state.grant = Some(Grant {
         mcp_servers: vec!["ctxloom".to_string(), "fix-tools".to_string()],
         permissions: r#"{"defaultMode":"plan"}"#.to_string(),
+        footprint: None,
     });
     assert_eq!(
         grant_of(&fold),

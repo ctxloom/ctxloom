@@ -6,6 +6,9 @@ use crate::{EndCause, Face, Grant, Lease, RunEvent, RunMode, RunnerStartedRecord
 pub const RUN_DOMAIN: &str = "runs";
 
 /// The run, folded from its events.
+///
+/// The footprint rides in `grant` (stamped at the enqueue, then extended in
+/// order by each `GrantExtended`), so the gate's record is this state's.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RunState {
     pub session: String,
@@ -200,11 +203,7 @@ fn fold(
                 state.loadout_epoch = recorded.epoch;
             }
         }
-        RunEvent::TurnCompletedRecorded(completed) => {
-            state.answer = Some(completed.answer.clone());
-            state.native_bound |= !completed.native_key.is_empty();
-            free_the_gate(state, completed.turn, &completed.message_ids);
-        }
+        RunEvent::TurnCompletedRecorded(completed) => turn_completed(state, completed),
         RunEvent::DistillWritten(_) => state.distill_written = true,
         // Addressed to the answer's target: no state of the run's own.
         RunEvent::TitleAnswered(_) | RunEvent::DistillAnswered(_) => {}
@@ -246,11 +245,20 @@ fn fold(
         RunEvent::LeaseReleased(_) => state.lease = None,
         RunEvent::HolderNotified(told) => state.told = Some(told.text.clone()),
         RunEvent::RunNoticed(_) => state.noticed = true,
+        RunEvent::GrantExtended(extended) => crate::grants::fold_extended(state, extended),
         RunEvent::RunAsked(_)
         | RunEvent::RunAskAnswered(_)
         | RunEvent::RunAskExpired(_)
         | RunEvent::RunAskWithdrawn(_) => crate::asks::fold(state, event, recorded),
     }
+}
+
+/// A turn completed: its answer, whether a native session was bound, and the
+/// gate it held freed.
+fn turn_completed(state: &mut RunState, completed: &crate::TurnCompletedRecorded) {
+    state.answer = Some(completed.answer.clone());
+    state.native_bound |= !completed.native_key.is_empty();
+    free_the_gate(state, completed.turn, &completed.message_ids);
 }
 
 /// A stop asked: why, and by whom (a stop with no cause is a plain one).

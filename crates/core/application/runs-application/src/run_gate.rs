@@ -29,9 +29,11 @@ use angzarr_coordinator::{
 };
 use angzarr_embedded::v1::{command_page, CommandBook, Cover};
 use angzarr_embedded::Payload;
+use library_tree::LibraryCommand;
 use run_ports::{Bearer, Token, TokenDigest, TokenSource};
 use sessions::{DeliverMessages, LaunchChild, SessionCommand, TargetTrust};
 
+use crate::footprint::Denied;
 use crate::gate::url;
 use crate::identity::Identity;
 use crate::stamp::stamped;
@@ -79,6 +81,14 @@ pub fn run_allowlist() -> Allowlist {
         url::<sessions::SetSessionTitle>(),
         url::<sessions::RequestRetitle>(),
         url::<sessions::DeliverMessages>(),
+        // A run's library intents, judged against its footprint by the stamp,
+        // and its ask for more than that footprint.
+        url::<library_tree::ReplaceFile>(),
+        url::<library_tree::CreateDirectory>(),
+        url::<library_tree::TrashPath>(),
+        url::<library_tree::MovePath>(),
+        url::<library_tree::RunSequence>(),
+        url::<runs::RequestGrant>(),
     ]
     .into_iter()
     .fold(Allowlist::none(), |list, url| {
@@ -104,6 +114,10 @@ pub struct RunRecord {
     pub bootstrap: TokenDigest,
     /// The attach key's digest, once the exchange has issued one.
     pub attach: Option<TokenDigest>,
+    /// What the run's runner may do to the library trees: the footprint its
+    /// enqueue recorded, with every grant an answered ask added. None for a
+    /// run enqueued without one: it may write no library tree.
+    pub footprint: Option<runs::Footprint>,
 }
 
 /// Whether an attach key's digest was recorded by this call or an earlier one.
@@ -133,6 +147,7 @@ pub trait RunRecords: Send + Sync {
 pub struct Runner {
     facts: RunFacts,
     delegation_limit: u32,
+    footprint: Option<runs::Footprint>,
 }
 
 impl Runner {
@@ -213,6 +228,7 @@ impl RunGate {
         Ok(Runner {
             facts: record.facts,
             delegation_limit: record.delegation_limit,
+            footprint: record.footprint,
         })
     }
 
@@ -230,6 +246,47 @@ impl RunGate {
             Issued::Recorded => Ok(Bearer::compose(&run, &key)),
             Issued::Already => Err(Unauthenticated),
         }
+    }
+
+    /// Whether `cover` is the library stream of a tree the run's footprint
+    /// names. A stamp that refused a command leaves its cover no root, which
+    /// names none.
+    fn footprint_tree(&self, runner: &Runner, cover: &Cover) -> bool {
+        cover.domain == library_tree::LIBRARY_DOMAIN
+            && cover.root.as_ref().is_some_and(|root| {
+                runner
+                    .footprint
+                    .iter()
+                    .flat_map(|f| &f.trees)
+                    .any(|grant| library_tree::tree_root(&grant.tree).value == root.value)
+            })
+    }
+
+    /// Why `runner` may not send the library command `book` carries, or none:
+    /// the book is no library command, or the footprint allows it. The stamp
+    /// leaves a refused command no stream; this says why, by a stable code
+    /// ([`Denied`]).
+    pub fn denial(&self, runner: &Runner, book: &CommandBook) -> Option<Denied> {
+        let Some(command_page::Body::Command(command)) =
+            book.page.as_ref().and_then(|page| page.body.as_ref())
+        else {
+            return None;
+        };
+        let library = LibraryCommand::from_any(command.payload.as_ref()?).ok()?;
+        let Some(tree) = crate::footprint::tree_of(&library) else {
+            return Some(Denied::NotARunsCommand);
+        };
+        let addressed = book
+            .cover
+            .as_ref()
+            .and_then(|cover| cover.root.as_ref())
+            .is_some_and(|root| root.value == library_tree::tree_root(tree).value);
+        if !addressed {
+            return Some(Denied::WrongStream {
+                tree: tree.to_string(),
+            });
+        }
+        crate::footprint::judge(runner.footprint.as_ref(), &library).err()
     }
 
     /// `asked` with its evidence replaced by what the daemon derives.
@@ -285,6 +342,7 @@ impl Gate for RunGate {
             let runner = Runner {
                 facts: record.facts,
                 delegation_limit: record.delegation_limit,
+                footprint: record.footprint,
             };
             Ok(Principal::new(runner, allowlist))
         })
@@ -300,9 +358,11 @@ impl Gate for RunGate {
         *cover == identity.run_cover()
             || *cover == identity.session_cover()
             || (cover.domain == sessions::SESSION_DOMAIN && cover.root.is_some())
+            || self.footprint_tree(runner, cover)
     }
 
     fn stamp(&self, runner: &Runner, mut book: CommandBook) -> CommandBook {
+        let refused = self.denial(runner, &book).is_some();
         let identity = runner.identity();
         let Some(page) = book.page.as_mut() else {
             return book;
@@ -315,6 +375,22 @@ impl Gate for RunGate {
             }
             None => return book,
         };
+        let is_library = command
+            .payload
+            .as_ref()
+            .is_some_and(|payload| LibraryCommand::from_any(payload).is_ok());
+        if is_library {
+            // A library command is judged against the footprint (`denial`): one
+            // refused is left no stream, which the re-check after the stamp
+            // refuses.
+            if refused {
+                book.cover = book.cover.take().map(|cover| Cover {
+                    root: None,
+                    ..cover
+                });
+            }
+            return book;
+        }
         let Some(Ok(decoded)) = command.payload.as_ref().map(SessionCommand::from_any) else {
             return book;
         };
@@ -360,3 +436,7 @@ fn refused_if_foreign(identity: &Identity, cover: Option<Cover>) -> Option<Cover
 #[cfg(test)]
 #[path = "run_gate.test.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "run_gate_footprint.test.rs"]
+mod footprint_tests;

@@ -154,6 +154,7 @@ fn launch(order: &Order, spec: Option<runs::LaunchSpec>) -> PendingLaunch {
         grant: Some(runs::Grant {
             mcp_servers: vec!["ctxloom".to_string()],
             permissions: order.permissions.clone().unwrap(),
+            footprint: None,
         }),
         engine: order.engine.clone(),
         workspace: Some("worktree".to_string()),

@@ -81,6 +81,7 @@ fn asked(timeout_seconds: u32) -> RunAsked {
         child_name: "projects/amber/sessions/brisk".to_string(),
         root_name: "projects/amber/sessions/root".to_string(),
         child: session("child"),
+        grant: None,
     }
 }
 

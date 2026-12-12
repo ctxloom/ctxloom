@@ -1715,6 +1715,7 @@ async fn get_session_says_what_its_latest_run_was_given_and_how_its_last_turn_fa
                 grant: Some(runs::Grant {
                     mcp_servers: vec!["ctxloom".to_string(), "review-tools".to_string()],
                     permissions: r#"{"defaultMode":"plan"}"#.to_string(),
+                    footprint: None,
                 }),
                 spec: None,
                 harp: String::new(),

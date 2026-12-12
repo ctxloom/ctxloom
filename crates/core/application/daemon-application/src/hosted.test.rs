@@ -1347,6 +1347,12 @@ async fn a_hosted_childs_run_journals_what_it_was_given() {
         Some(runs::Grant {
             mcp_servers: vec!["ctxloom".to_string()],
             permissions: child_document(Some(DOCUMENT)),
+            // Stamped by the daemon at the enqueue: a child with no checkout
+            // tree of its evidence reads the home library and writes none.
+            footprint: Some(runs_application::footprint_for(
+                &runs_application::FootprintEvidence::default(),
+                &[],
+            )),
         })
     );
 }
@@ -3750,6 +3756,7 @@ async fn a_start_planned_before_another_opener_enqueued_the_run_stands_down() {
             grant: None,
             spec: None,
             location: None,
+            footprint: Default::default(),
         })
         .await
         .unwrap();
@@ -3833,6 +3840,7 @@ async fn a_hosted_one_shot(world: &mut World) -> String {
             grant: None,
             spec: None,
             location: None,
+            footprint: Default::default(),
         })
         .await
         .unwrap();
@@ -4587,6 +4595,7 @@ async fn a_restart_owed_to_an_engine_this_daemon_does_not_host_ends_no_other() {
             grant: None,
             spec: None,
             location: None,
+            footprint: Default::default(),
         })
         .await
         .unwrap();
@@ -5096,6 +5105,7 @@ async fn prompt_the_person(world: &World, prompt: &str) {
             grant: None,
             spec: None,
             location: None,
+            footprint: Default::default(),
         })
         .await;
     world

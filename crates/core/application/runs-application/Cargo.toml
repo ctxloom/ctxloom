@@ -23,6 +23,9 @@ sessions.workspace = true
 trust.workspace = true
 # The user may send the library domain's operations and facts (step 10a U0).
 library-tree.workspace = true
+# The entries of the predefined home write set the user disabled, read from
+# the settings stream at each enqueue.
+user-settings.workspace = true
 sha2.workspace = true
 surface-ports.workspace = true
 uuid.workspace = true

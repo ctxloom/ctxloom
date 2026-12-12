@@ -39,6 +39,11 @@ async fn launched() -> Arc<KernelEdge> {
 
 /// [`launched`], its run enqueued with `face`.
 async fn launched_faced(face: Option<runs::Face>) -> Arc<KernelEdge> {
+    launched_with(face, None).await
+}
+
+/// [`launched_faced`], its run enqueued with `grant`.
+async fn launched_with(face: Option<runs::Face>, grant: Option<runs::Grant>) -> Arc<KernelEdge> {
     let edge = Arc::new(KernelEdge::new());
     let session_cover = Cover {
         domain: sessions::SESSION_DOMAIN.to_string(),
@@ -82,7 +87,7 @@ async fn launched_faced(face: Option<runs::Face>) -> Arc<KernelEdge> {
             },
             fatal_findings: 0,
             fatal: Vec::new(),
-            grant: None,
+            grant,
             untrusted_settings: Vec::new(),
             spec: Some(runs::LaunchSpec {
                 client_program: runs::ClientProgram {
@@ -286,4 +291,77 @@ async fn a_terminal_run_with_no_grant_may_record_only_its_fed_turns() {
     let driven = StoreRunRecords::new(bootstrapped_faced(Some(runs::Face::Driven)).await);
     let record = driven.record(&run_text()).await.expect("a record");
     assert!(record.fact_urls.is_empty());
+}
+
+fn footprint() -> runs::Footprint {
+    runs::Footprint {
+        trees: vec![runs::TreeGrant {
+            tree: "projects/calm-otter/checkouts/kid/library".to_string(),
+            paths: vec!["content/".to_string()],
+            access: runs::GrantAccess::Write,
+            ops: vec![runs::GrantOp::ReplaceFile],
+            etag_required: false,
+            max_changes: 0,
+            origin: "default".to_string(),
+        }],
+    }
+}
+
+/// The footprint a run was enqueued with is the record's, and a run enqueued without one has none.
+#[tokio::test]
+async fn a_runs_record_carries_the_footprint_its_enqueue_recorded() {
+    let granted = runs::Grant {
+        mcp_servers: Vec::new(),
+        permissions: String::new(),
+        footprint: Some(footprint()),
+    };
+    let edge = launched_with(None, Some(granted)).await;
+    edge.handle(credential_book(
+        &runs::run_root(SESSION, 1),
+        runs::CredentialKind::Bootstrap,
+        digest(7).as_bytes(),
+    ))
+    .await
+    .unwrap();
+    let record = StoreRunRecords::new(edge)
+        .record(&run_text())
+        .await
+        .unwrap();
+    assert_eq!(record.footprint, Some(footprint()));
+    let plain = StoreRunRecords::new(bootstrapped().await);
+    assert_eq!(plain.record(&run_text()).await.unwrap().footprint, None);
+}
+
+/// A grant ask the user answers allow widens the footprint the next read of the record holds; one answered deny does not.
+#[tokio::test]
+async fn an_answered_grant_ask_widens_the_record_and_a_denied_one_does_not() {
+    let edge = bootstrapped().await;
+    let ask = |id: &str| runs::RequestGrant {
+        request_id: id.to_string(),
+        grant: runs::GrantRequest {
+            want: footprint().trees[0].clone(),
+            reason: "to write".to_string(),
+        },
+        engine: "claude-code".to_string(),
+    };
+    let answer = |id: &str, option: &str| runs::AnswerRunAsk {
+        request_id: id.to_string(),
+        option: option.to_string(),
+        message: String::new(),
+    };
+    for (id, option) in [("g1", "allow-once"), ("g2", "deny")] {
+        edge.handle(command_book(run_cover(), ask(id)))
+            .await
+            .unwrap();
+        edge.handle(command_book(run_cover(), answer(id, option)))
+            .await
+            .unwrap();
+    }
+    let record = StoreRunRecords::new(edge)
+        .record(&run_text())
+        .await
+        .unwrap();
+    let trees = record.footprint.expect("extended").trees;
+    assert_eq!(trees.len(), 1, "only the allowed ask extends");
+    assert_eq!(trees[0].origin, "ask:g1");
 }

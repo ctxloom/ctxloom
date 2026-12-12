@@ -119,6 +119,8 @@ pub(crate) fn grant_of(surfaces: &surface_ports::Inputs, permissions: Option<&st
     runs::Grant {
         mcp_servers: mcp_servers.into_iter().collect(),
         permissions: permissions.unwrap_or_default().to_string(),
+        // Stamped at the enqueue, from what its enqueuer evidenced.
+        footprint: None,
     }
 }
 
@@ -262,6 +264,7 @@ where
                 harp: owed.harp.clone(),
                 open_incarnation: Some(owed.open_incarnation),
                 location: None,
+                footprint: Box::default(),
             })
             .await;
         let run = match enqueued {

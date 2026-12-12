@@ -92,6 +92,7 @@ fn records(attach: Option<run_ports::TokenDigest>) -> Arc<MemoryRunRecords> {
             ],
             bootstrap: bootstrap().digest(),
             attach,
+            footprint: None,
         },
     );
     records

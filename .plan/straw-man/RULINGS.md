@@ -168,7 +168,7 @@ Straw man being built with the owner, 2026-12-11 (decisions so far):
 
   S20's tests pin both halves: it arrives once in each of the three cases, and never twice in one context.
 - **R-hand-started-paused (Captain, 2026-12-12): the whole hand-started (hooks-only) session line is PAUSED and left for a future situation.** A hand-started session is one ctxloom did not launch: the user typed `claude` directly.
-  - Until then, ctxloom's hooks in such a session silently no-op. Whether today's hook client already does that is being checked; if it doesn't, making it do so is a small fix.
+  - Until then, ctxloom's hooks in such a session silently no-op. VERIFIED at fb02956c0 that it does NOT today. With no CTXLOOM_SESSION, SessionStart can start the daemon (hook_daemon starts unless in_session), can mint and write the project id (library_registration Minting::AtRoot), and warns NoUsableHarp on stderr; a skill's PostToolUse can start the daemon; a wake-line prompt is blocked. The fix (every hook event with no launch environment exits 0 with no output and no side effect, decided once at the entry) is with anemic.
   - Paused, and kept as the spec for when the line resumes:
     - §7.5 (the station enqueues a HOOKS-face run);
     - §7.4's host-wide `hook` token;
@@ -181,3 +181,4 @@ Straw man being built with the owner, 2026-12-11 (decisions so far):
     - the spool owned by the station;
     - SessionStart assembling and recording the loadout, replacing `rerecord_loadout`'s reconstruction;
     - `CTXLOOM_BEARER` and the per-fact TLS path removed from hooks.
+- **Coordinator call (S9): `ctxloom station` is a hidden verb of the one binary, like `ctxloom runner`.** §7.10's "the CLI does not link it" is enforced as an arch rule: no driving-CLI crate depends on `site-station`, with a violating fixture.

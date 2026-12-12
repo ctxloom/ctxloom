@@ -48,6 +48,7 @@ fn the_daemon_reads_the_start_then_the_end_as_the_exit() {
         native_bound: false,
         incarnation: 1,
         unfinished: Vec::new(),
+        viewed_trees: Vec::new(),
     }));
     let seen = seen_in(Seen::default(), std::slice::from_ref(&started), &[]);
     assert_eq!(seen.started, Some(7));

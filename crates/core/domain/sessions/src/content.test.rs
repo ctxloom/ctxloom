@@ -20,6 +20,8 @@ fn loaded(files: Vec<LoadedFile>) -> Loadout {
         trees: vec![TREE.to_string()],
         bundles: vec!["demo".to_string()],
         files,
+        agent: String::new(),
+        profiles: Vec::new(),
     }
 }
 
@@ -118,7 +120,7 @@ fn test_keys_are_a_function_of_the_content_ids() {
         crate::owed_content_key("s", TREE, &[b.clone(), a.clone()])
     );
     assert_ne!(
-        crate::owed_content_key("s", TREE, &[a.clone()]),
+        crate::owed_content_key("s", TREE, std::slice::from_ref(&a)),
         crate::owed_content_key("s", TREE, &[file(TREE, "a", "9")])
     );
     assert_eq!(

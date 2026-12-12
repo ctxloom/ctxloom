@@ -18,8 +18,15 @@ mod shared {
     include!(concat!(env!("OUT_DIR"), "/ctxloom.type.v1.domain.rs"));
 }
 // The approvals' option and status types a run's asks carry: this crate's own
-// generated copy, of which the asks use the option types alone.
-#[allow(dead_code, clippy::large_enum_variant, clippy::too_many_lines)]
+// generated copy, of which the asks use the option types alone: the
+// package's aggregate layer is generated with it and never registered here, so
+// its handler imports go unused in this copy.
+#[allow(
+    dead_code,
+    unused_imports,
+    clippy::large_enum_variant,
+    clippy::too_many_lines
+)]
 mod approval_types {
     include!(concat!(env!("OUT_DIR"), "/ctxloom.approvals.v1.domain.rs"));
 }
@@ -104,6 +111,40 @@ pub fn incarnation_of(session: &str, run: &str) -> Option<u32> {
 pub fn turn_fed_key(run: &str, turn: u64, message_ids: &[String]) -> String {
     let first = message_ids.first().map_or("", String::as_str);
     format!("fed:{run}:{turn}:{first}:{}", message_ids.len())
+}
+
+/// The external id of the fact that `run` (its root as text) holds `loadout`
+/// at `epoch`: `loadout:<run>:<epoch>:<H(files)>`, H the UUIDv5 of the sorted
+/// `<tree>:<path>@<content id>` text. A resend of one recording is a
+/// DUPLICATE, while a re-record at the same epoch over other ids (a
+/// redelivery) is another.
+pub fn loadout_key(run: &str, epoch: u32, loadout: &Loadout) -> String {
+    let mut named: Vec<String> = loadout
+        .files
+        .iter()
+        .map(|file| format!("{}:{}@{}", file.tree, file.path, file.content_id))
+        .collect();
+    named.sort();
+    let hashed = uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_URL, named.join(",").as_bytes());
+    format!("loadout:{run}:{epoch}:{hashed}")
+}
+
+/// The book that records `loadout` on the run of `session`'s `incarnation` at
+/// `epoch`, keyed ([`loadout_key`]).
+pub fn loadout_book(
+    session: &str,
+    incarnation: u32,
+    epoch: u32,
+    loadout: Loadout,
+) -> angzarr_embedded::v1::CommandBook {
+    let root = run_root(session, incarnation);
+    let key = loadout_key(&root.to_string(), epoch, &loadout);
+    let cover = angzarr_embedded::v1::Cover {
+        domain: RUN_DOMAIN.to_string(),
+        root: Some(root),
+        edition: None,
+    };
+    fact_book(cover, &RecordLoadout { epoch, loadout }, &key)
 }
 
 #[cfg(test)]

@@ -37,14 +37,3 @@ fn a_loadout_draws_on_the_paths_in_its_bundles_and_the_config() {
         ["config.yaml", demo]
     );
 }
-
-/// A change is owed past the covered position; with none covered, when it was
-/// recorded after the loadout.
-#[test]
-fn a_change_is_owed_past_the_covered_position_or_after_the_loadout() {
-    let at = |seconds| angzarr_embedded::Timestamp { seconds, nanos: 0 };
-    assert!(super::owes(Some(3), at(10), 4, at(1)));
-    assert!(!super::owes(Some(3), at(10), 3, at(99)));
-    assert!(super::owes(None, at(10), 1, at(11)));
-    assert!(!super::owes(None, at(10), 9, at(10)));
-}

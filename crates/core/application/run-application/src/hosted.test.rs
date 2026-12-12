@@ -336,6 +336,8 @@ mod launch_runner {
             session: SESSION.to_string(),
             incarnation: 1,
             engine: engine.to_string(),
+            owner: None,
+            harp: String::new(),
         }
     }
 

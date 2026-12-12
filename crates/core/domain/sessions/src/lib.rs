@@ -64,14 +64,15 @@ pub type NameClaimCommand = NameClaimStateCommand;
 /// The name-claim aggregate's events, one variant per event type.
 pub type NameClaimEvent = NameClaimStateEvent;
 pub use aggregate::SessionAggregate;
-pub use context::{drawn_on, owes, touched, CONFIG_CHANGED};
+pub use context::{drawn_on, touched, CONFIG_CHANGED};
 pub use daemon::{clear_handed_key, command_id, delivery_word, keyed_book, title_run_key};
 pub use deliveries::{engine_deliveries, takes, told_by_the_daemon};
 pub use generated::*;
 pub use harp::{validate, validate_session_name, RESERVED_PREFIX, RESERVED_REASON};
 pub use ids::{parse_id, request_id, IdInvalid};
 pub use launch::{
-    agent_launch_book, agent_launched_key, owned_child_grant, DEFAULT_DELEGATION_LIMIT,
+    agent_launch_book, agent_launched_key, owned_child_grant, runner_hosts,
+    DEFAULT_DELEGATION_LIMIT, RUNNER_HOSTED_ENGINES,
 };
 pub use lifeline::{DRAINED, REHOSTED, REHOST_BUDGET, RESTARTED};
 pub use name::{project_id_root, root_of, ProjectName, SessionName, NAMESPACE};
@@ -149,19 +150,8 @@ pub fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at: Timest
         // A retired observation (the transcript is the run's now) and the owed
         // context's records: no state of the session of their own.
         SessionEvent::SessionEnded(_)
-        | SessionEvent::ContextOwed(_)
-        | SessionEvent::ContentOwed(_) => {}
-        // What the session's context covers: its loadout, and each
-        // re-assembly's positions (the session decides what a library change
-        // owes it on these).
-        SessionEvent::LoadoutRecorded(loadout) => {
-            state.context = Some(context::handed_by(loadout, recorded_at));
-        }
-        SessionEvent::ContextRedelivered(redelivered) => {
-            if let Some(context) = state.context.as_mut() {
-                context.cover(&redelivered.covered);
-            }
-        }
+        | SessionEvent::ContentOwed(_)
+        | SessionEvent::ContextRedelivered(_) => {}
         // The watches of the session, and so whether a wake is offered it.
         SessionEvent::WatchOpened(_) | SessionEvent::WatchClosed(_) => wake::apply(state, event),
         SessionEvent::SessionRemovalIntended(_) | SessionEvent::RemovalStepDone(_) => {
@@ -542,24 +532,9 @@ pub(crate) fn live(state: &SessionState) -> Result<&SessionState, SessionRejecti
     Ok(state)
 }
 
-/// The external id of a session's loadout for its incarnation
-/// `incarnation` (step 10c U13): `loadout:<session>:<incarnation>`.
-pub fn loadout_key(session: &str, incarnation: u32) -> String {
-    format!("loadout:{session}:{incarnation}")
-}
-
-/// The external id of a context redelivered to `session` covering the tree
-/// positions `cause` names (step 10c U13 rework, [`positions_text`]):
-/// `reinject:<session>:<H(positions)>`, H the UUIDv5 of the text, so a
-/// batch handed again is a DUPLICATE.
-pub fn redelivery_key(session: &str, cause: &str) -> String {
-    let hashed = uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_URL, cause.as_bytes());
-    format!("reinject:{session}:{hashed}")
-}
-
 /// Files as one text, each `<tree>:<path>@<content id>`, sorted: what a
 /// content-id key hashes, so the key is the files' ids and nothing else.
-fn files_text(files: &[LoadedFile]) -> String {
+pub fn files_text(files: &[LoadedFile]) -> String {
     let mut named: Vec<String> = files
         .iter()
         .map(|file| format!("{}:{}@{}", file.tree, file.path, file.content_id))
@@ -592,26 +567,6 @@ pub fn content_redelivery_key(session: &str, files: &[LoadedFile]) -> String {
 /// epoch (a clear, a finished compaction) is a new delivery under a new key.
 pub fn hook_delivery_key(session: &str, epoch: u32, nonce: &str, ids: &[String]) -> String {
     format!("handed:{session}:{epoch}:{nonce}:{}", ids.join(","))
-}
-
-/// Tree positions as one text, each `<tree>@<sequence>`, sorted by tree,
-/// joined by `,` (step 10c U13 rework): what a redelivery's key hashes and
-/// its record names as its cause.
-pub fn positions_text(positions: &[TreePosition]) -> String {
-    let mut named: Vec<String> = positions
-        .iter()
-        .map(|position| format!("{}@{}", position.tree, position.sequence))
-        .collect();
-    named.sort();
-    named.join(",")
-}
-
-/// The external id of a change owed to `session` (step 10c U13 rework):
-/// `owed:<session>:<tree>@<sequence>`, so a change told again (a book handed
-/// again, the store replayed, a change found when a loadout was recorded) is
-/// recorded once.
-pub fn owed_key(session: &str, tree: &str, sequence: u64) -> String {
-    format!("owed:{session}:{tree}@{sequence}")
 }
 
 /// The book that records `fact` on the session stream `cover` names, keyed

@@ -53,6 +53,9 @@ const TYPES: &str = "ctxloom.type.v1";
 const STATUS_EXTENSION: u64 = 50104;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // Every proto of the tree, not only the ones named below: a message a
+    // listed proto imports (the shared `type.proto`) changing must rebuild this.
+    println!("cargo:rerun-if-changed=../../../../proto/ctxloom");
     angzarr_build::wire(
         &[
             "ctxloom/v1/daemon.proto",

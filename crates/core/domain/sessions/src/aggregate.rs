@@ -49,9 +49,8 @@ use crate::{
     WakeOutstanding, WakeRedeemed,
 };
 use crate::{
-    ContentOwed, ContextOwed, ContextRedelivered, LoadoutRecorded, RecordClearHanded,
-    RecordContentChanged, RecordContextRedelivered, RecordLibraryChanged, RecordLoadout,
-    RecordOneShotHanded, SessionEnded, SessionReopened,
+    ContentOwed, ContextRedelivered, RecordClearHanded, RecordContentChanged,
+    RecordContextRedelivered, RecordOneShotHanded, SessionEnded, SessionReopened,
 };
 
 use crate::{
@@ -786,19 +785,7 @@ impl SessionAggregate {
             size: fact.size,
             sha256: fact.sha256,
             carried_by: fact.carried_by,
-            covered: fact.covered,
-        }))
-    }
-
-    /// RecordLoadout (step 10c U13): what a live session's run was planned
-    /// to draw on; nothing on a stream with no session.
-    #[handles_fact(RecordLoadout)]
-    fn loadout(&self, fact: RecordLoadout, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
-        let _ = ctx;
-        record(live(&self.session).ok().map(|_| LoadoutRecorded {
-            loadout: fact.loadout,
-            incarnation: fact.incarnation,
-            covered: fact.covered,
+            files: fact.files,
         }))
     }
 
@@ -850,24 +837,6 @@ impl SessionAggregate {
         fold(&mut self.session, event.into(), page);
     }
 
-    /// RecordLibraryChanged (owner ruling 2026-11-27): a library change the
-    /// daemon tells the session; the session decides, on its own loadout and
-    /// handed positions, whether it owes it, and records it as owed. Nothing
-    /// on a stream with no live session, or none with a loadout.
-    #[handles_fact(RecordLibraryChanged)]
-    fn library_changed(
-        &self,
-        fact: RecordLibraryChanged,
-        ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
-        let _ = ctx;
-        record(
-            live(&self.session)
-                .ok()
-                .and_then(|held| crate::context::owed_by(held.context.as_ref(), &fact)),
-        )
-    }
-
     /// RecordContentChanged: a library change told by content id, with the
     /// run's loadout as evidence; the session records what the ids owe it.
     /// Nothing on a stream with no live session, or with no loadout on the
@@ -896,21 +865,8 @@ impl SessionAggregate {
         fold(&mut self.session, event.into(), page);
     }
 
-    // Equivalent: an owed change carries no aggregate state (step 10c U13
-    // rework; the session index folds it).
-    #[cfg_attr(test, mutants::skip)]
-    #[applies(ContextOwed)]
-    fn applied_contextowed(&mut self, event: ContextOwed, page: &PageContext) {
-        fold(&mut self.session, event.into(), page);
-    }
-
     #[applies(ContextRedelivered)]
     fn applied_contextredelivered(&mut self, event: ContextRedelivered, page: &PageContext) {
-        fold(&mut self.session, event.into(), page);
-    }
-
-    #[applies(LoadoutRecorded)]
-    fn applied_loadoutrecorded(&mut self, event: LoadoutRecorded, page: &PageContext) {
         fold(&mut self.session, event.into(), page);
     }
 
@@ -1098,7 +1054,11 @@ impl SessionAggregate {
             .session
             .launch
             .as_ref()
-            .filter(|_| recorded.internal && self.session.harp.is_empty())
+            .filter(|launch| {
+                recorded.internal
+                    && self.session.harp.is_empty()
+                    && crate::runner_hosts(&launch.engine)
+            })
             .map(|launch| daemon::mint_of(launch, &recorded))
             .and_then(|mint| {
                 session_minted(&self.session, false, &mint)

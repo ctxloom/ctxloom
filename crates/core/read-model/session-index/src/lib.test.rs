@@ -15,6 +15,7 @@ use sessions::{
 };
 
 use super::{OwedChange, SessionIndex, SessionIndexes, SessionRecord};
+use runs::{RunAggregate, RunCommand, RUN_DOMAIN};
 
 type Index = CatchUp<SessionIndexes>;
 
@@ -28,8 +29,8 @@ struct Project {
     store: MemoryStore,
     registry: Registry,
     seconds: i64,
-    /// The sessions whose first run is enqueued: a transcript is the run's.
-    enqueued: std::collections::BTreeSet<u8>,
+    /// The sessions whose first run was enqueued.
+    enqueued: Vec<u8>,
 }
 
 impl Project {
@@ -37,15 +38,14 @@ impl Project {
         let mut registry = Registry::new();
         registry
             .aggregate::<SessionAggregate>(SessionAggregate::default)
-            .unwrap();
-        registry
-            .aggregate::<runs::RunAggregate>(runs::RunAggregate::default)
+            .unwrap()
+            .aggregate::<RunAggregate>(RunAggregate::default)
             .unwrap();
         Project {
             store: MemoryStore::new(),
             registry,
             seconds: 100,
-            enqueued: std::collections::BTreeSet::new(),
+            enqueued: Vec::new(),
         }
     }
 
@@ -71,10 +71,11 @@ impl Project {
             .is_some_and(|cover| cover.domain == runs::RUN_DOMAIN);
         if on_run {
             let id = session_of_run(book.cover.as_ref().and_then(|c| c.root.as_ref()));
-            if self.enqueued.insert(id) {
-                self.send_to_run(index, enqueue_book(id));
+            if !self.enqueued.contains(&id) {
+                self.enqueued.push(id);
+                self.run_on_run(index, enqueue_book(id));
             }
-            return self.send_to_run(index, book);
+            return self.run_on_run(index, book);
         }
         self.seconds += 1;
         let sampled = Sampled {
@@ -96,12 +97,52 @@ impl Project {
         self.catch_up(index);
     }
 
-    /// `book` handled by the run aggregate, then `index` caught up.
+    /// Record `loadout` at `epoch` on the first run of session `id`, which is
+    /// enqueued first when it was not, then catch `index` up.
     #[allow(
         clippy::disallowed_methods,
         reason = "a test kernel or store of its own"
     )]
-    fn send_to_run(&mut self, index: &mut Index, book: CommandBook) {
+    fn loaded(&mut self, index: &mut Index, id: u8, epoch: u32, loadout: runs::Loadout) {
+        let session = Uuid::from_bytes([id; 16]).to_string();
+        if !self.enqueued.contains(&id) {
+            self.enqueued.push(id);
+            let enqueue = runs::EnqueueRun {
+                session: session.clone(),
+                incarnation: 1,
+                mode: runs::RunMode::Structured,
+                prompt_given: true,
+                engine: "claude-code".to_string(),
+                drivable_engines: vec!["claude-code".to_string()],
+                credential: runs::CredentialEvidence::default(),
+                fatal_findings: 0,
+                fatal: Vec::new(),
+                untrusted_settings: Vec::new(),
+                grant: None,
+                spec: None,
+                session_runtime: String::new(),
+                face: None,
+                owner: None,
+                harp: String::new(),
+            };
+            let cover = Cover {
+                domain: RUN_DOMAIN.to_string(),
+                root: Some(runs::run_root(&session, 1)),
+                edition: None,
+            };
+            self.run_on_run(
+                index,
+                angzarr_embedded::CommandBookExt::command_of(cover, &RunCommand::from(enqueue)),
+            );
+        }
+        self.run_on_run(index, runs::loadout_book(&session, 1, epoch, loadout));
+    }
+
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "a test kernel or store of its own"
+    )]
+    fn run_on_run(&mut self, index: &mut Index, book: CommandBook) {
         self.seconds += 1;
         let sampled = Sampled {
             now: Timestamp {
@@ -116,7 +157,7 @@ impl Project {
                     max_retries: 0,
                     ..OnRetryable::default()
                 })
-                .handle::<runs::RunAggregate, _>(&self.store, book, &sampled),
+                .handle::<RunAggregate, _>(&self.store, book, &sampled),
         )
         .unwrap_or_else(|failure| panic!("{failure:?}"));
         self.catch_up(index);
@@ -666,9 +707,9 @@ fn a_sessions_transcript_follows_its_runs_and_the_epoch_counts_their_clears() {
     project.run(&mut index, FIRST, mint("amber-swift-owl"));
     project.run_book(&mut index, prompt(FIRST, "p1", "Fix the build"));
     assert_eq!(records(&index)[0].context_epoch, 0);
-    project.send_to_run(&mut index, enqueue_run(FIRST, 2));
+    project.run_on_run(&mut index, enqueue_run(FIRST, 2));
     for line in second_runs_lines(FIRST, 2) {
-        project.send_to_run(&mut index, line);
+        project.run_on_run(&mut index, line);
     }
     let got = index
         .projector()
@@ -1362,21 +1403,33 @@ fn the_resource_carries_the_binding_places_and_rotations() {
     );
 }
 
-/// A record carries the loadout its stream last recorded (a later incarnation's replaces an earlier one's) and the context handed with it, none before one is recorded, none of another session's and none of a purged stream's.
-#[test]
-fn a_record_carries_the_loadout_its_session_last_recorded() {
-    let loadout = |profile: &str| sessions::SessionLoadout {
+/// The loadout of one bundle (named `<profile>-bundle`) and the files it holds.
+fn run_loadout(profile: &str, files: &[(&str, &str, &str)]) -> runs::Loadout {
+    runs::Loadout {
         agent: String::new(),
         profiles: vec![profile.to_string()],
         bundles: vec![format!("{profile}-bundle")],
-    };
-    let recorded = |id: u8, n: u32, profile: &str| {
-        let payload = wire(&sessions::RecordLoadout {
-            loadout: loadout(profile),
-            incarnation: n,
-            covered: Vec::new(),
-        });
-        fact(id, payload, &format!("loadout:{id}:{n}"))
+        trees: Vec::new(),
+        files: files
+            .iter()
+            .map(|(tree, path, id)| runs::LoadedFile {
+                tree: tree.to_string(),
+                path: path.to_string(),
+                content_id: id.to_string(),
+            })
+            .collect(),
+    }
+}
+
+/// A record carries the loadout its session's run last recorded (a later recording replaces an earlier one), none before one is recorded, none of another session's and none of a purged stream's.
+#[test]
+fn a_record_carries_the_loadout_its_sessions_run_last_recorded() {
+    let loadout = |profile: &str| sessions::Loadout {
+        agent: String::new(),
+        profiles: vec![profile.to_string()],
+        bundles: vec![format!("{profile}-bundle")],
+        trees: Vec::new(),
+        files: Vec::new(),
     };
     let mut project = Project::new();
     let mut index = SessionIndex::catch_up();
@@ -1390,9 +1443,9 @@ fn a_record_carries_the_loadout_its_session_last_recorded() {
             .and_then(|record| record.loadout)
     };
     assert_eq!(of(&index, "amber-swift-owl"), None);
-    project.run_book(&mut index, recorded(FIRST, 1, "dev"));
+    project.loaded(&mut index, FIRST, 0, run_loadout("dev", &[]));
     assert_eq!(of(&index, "amber-swift-owl"), Some(loadout("dev")));
-    project.run_book(&mut index, recorded(FIRST, 2, "review"));
+    project.loaded(&mut index, FIRST, 1, run_loadout("review", &[]));
     assert_eq!(of(&index, "amber-swift-owl"), Some(loadout("review")));
     assert_eq!(of(&index, "brisk-copper-moth"), None);
     assert_eq!(
@@ -1400,8 +1453,6 @@ fn a_record_carries_the_loadout_its_session_last_recorded() {
         Some(loadout("review")),
         "caught up afresh, as another process's index"
     );
-    // Its context, as of its last loadout: recorded at the Project's clock
-    // (the second loadout at 104), covering no position yet.
     let handed = |index: &Index, harp: &str| {
         index
             .projector()
@@ -1409,10 +1460,7 @@ fn a_record_carries_the_loadout_its_session_last_recorded() {
             .find(harp)
             .and_then(|record| record.context)
     };
-    assert_eq!(
-        handed(&index, "amber-swift-owl").map(|h| h.loaded_at.seconds),
-        Some(104)
-    );
+    assert!(handed(&index, "amber-swift-owl").is_some());
     assert_eq!(handed(&index, "brisk-copper-moth"), None);
     // Purged and minted again: nothing of the old stream's loadout is left.
     project.purge(FIRST);
@@ -1428,60 +1476,72 @@ fn a_record_carries_the_loadout_its_session_last_recorded() {
     );
 }
 
-/// A library change of `tree` at `sequence` touching each of `bundles`, as the
-/// daemon tells the session: the session decides what is owed, on its loadout
-/// (bundle `demo`) and the change's paths (a bundle's fragment, or the
-/// tree's config).
-fn owed(tree: &str, sequence: u64, bundles: &[&str]) -> CommandBook {
-    let payload = wire(&sessions::RecordLibraryChanged {
+/// A library change of `tree`, its files and the id each holds now, as the
+/// fan-out tells the session, with the loadout the run recorded as the
+/// evidence: the session decides what is owed.
+fn owed(tree: &str, loaded: &runs::Loadout, now: &[(&str, &str)]) -> CommandBook {
+    let session_file = |path: &str, id: &str| sessions::LoadedFile {
         tree: tree.to_string(),
-        sequence,
-        paths: bundles
+        path: path.to_string(),
+        content_id: id.to_string(),
+    };
+    let payload = wire(&sessions::RecordContentChanged {
+        tree: tree.to_string(),
+        changed: now
             .iter()
-            .map(|b| match *b {
-                "config" => "config.yaml".to_string(),
-                bundle => format!("content/bundles/v2/{bundle}/fragments/a.md"),
-            })
+            .map(|(path, id)| session_file(path, id))
             .collect(),
-        recorded: Timestamp {
-            seconds: 1_000_000,
-            nanos: 0,
-        },
+        loaded: Some(sessions::Loadout {
+            trees: vec![tree.to_string()],
+            bundles: loaded.bundles.clone(),
+            files: loaded
+                .files
+                .iter()
+                .filter(|file| file.tree == tree)
+                .map(|file| session_file(&file.path, &file.content_id))
+                .collect(),
+            agent: String::new(),
+            profiles: Vec::new(),
+        }),
     });
-    fact(
-        FIRST,
-        payload,
-        &format!("owed:{tree}@{sequence}:{}", bundles.join("+")),
-    )
+    let key = sessions::owed_content_key(
+        &Uuid::from_bytes([FIRST; 16]).to_string(),
+        tree,
+        &now.iter()
+            .map(|(path, id)| session_file(path, id))
+            .collect::<Vec<_>>(),
+    );
+    fact(FIRST, payload, &key)
 }
 
-/// A position of `tree` at `sequence`.
-fn at(tree: &str, sequence: u64) -> sessions::TreePosition {
-    sessions::TreePosition {
-        tree: tree.to_string(),
-        sequence,
-    }
-}
-
-/// A session's owed library changes are folded from its own stream past the positions its context covers; a redelivery covers only what it names, so a change recorded while it was being handed stays owed, and a new incarnation's loadout owes nothing.
+/// A session is owed each file whose id is not the one its run's loadout holds; a delivery covers only the files and ids it names, so a file changed again while it was being handed stays owed, and a loadout re-recorded over the new ids owes nothing.
 #[test]
-fn test_a_session_is_owed_each_change_past_what_its_context_covers() {
+fn test_a_session_is_owed_each_file_whose_id_its_loadout_does_not_hold() {
     const TREE: &str = "projects/p/checkouts/c/library";
     const HOME: &str = "users/me/library";
     const DEMO_PATH: &str = "content/bundles/v2/demo/fragments/a.md";
     let mut project = Project::new();
     let mut index = SessionIndex::catch_up();
     project.run(&mut index, FIRST, mint("amber-swift-owl"));
-    let loadout = wire(&sessions::RecordLoadout {
-        loadout: sessions::SessionLoadout {
-            agent: "a".to_string(),
-            profiles: Vec::new(),
-            bundles: vec!["demo".to_string()],
-        },
-        incarnation: 1,
-        covered: vec![at(TREE, 3)],
-    });
-    project.run_book(&mut index, fact(FIRST, loadout, "loadout:1:1"));
+    let loadout = runs::Loadout {
+        agent: "a".to_string(),
+        profiles: Vec::new(),
+        bundles: vec!["demo".to_string()],
+        trees: vec![TREE.to_string(), HOME.to_string()],
+        files: vec![
+            runs::LoadedFile {
+                tree: TREE.to_string(),
+                path: DEMO_PATH.to_string(),
+                content_id: "v1".to_string(),
+            },
+            runs::LoadedFile {
+                tree: HOME.to_string(),
+                path: DEMO_PATH.to_string(),
+                content_id: "h1".to_string(),
+            },
+        ],
+    };
+    project.loaded(&mut index, FIRST, 0, loadout.clone());
     let handed = |index: &Index| {
         index
             .projector()
@@ -1490,63 +1550,61 @@ fn test_a_session_is_owed_each_change_past_what_its_context_covers() {
             .and_then(|record| record.context)
             .expect("its context")
     };
-    assert_eq!(handed(&index).covered.get(TREE), Some(&3));
-    // At or below its covered position: not owed.
-    project.run_book(&mut index, owed(TREE, 3, &["demo"]));
+    assert!(handed(&index).owed.is_empty());
+    // The id it already holds: not owed.
+    project.run_book(&mut index, owed(TREE, &loadout, &[(DEMO_PATH, "v1")]));
     assert!(handed(&index).owed.is_empty(), "{:?}", handed(&index));
-    project.run_book(&mut index, owed(TREE, 4, &["demo"]));
-    project.run_book(&mut index, owed(TREE, 4, &["config"]));
-    project.run_book(&mut index, owed(HOME, 2, &["demo"]));
-    // Recorded out of order (two streams' books): the latest still counts.
-    project.run_book(&mut index, owed(HOME, 1, &["demo"]));
-    assert_eq!(
-        handed(&index).owed_positions(),
-        vec![at(TREE, 4), at(HOME, 2)],
-        "each tree's latest, sorted by tree"
-    );
+    // Changed ids, and the tree's config, which every loadout draws on.
+    project.run_book(&mut index, owed(TREE, &loadout, &[(DEMO_PATH, "v2")]));
+    project.run_book(&mut index, owed(TREE, &loadout, &[("config.yaml", "c2")]));
+    project.run_book(&mut index, owed(HOME, &loadout, &[(DEMO_PATH, "h2")]));
     assert_eq!(handed(&index).owed_bundles(), vec!["config", "demo"]);
     assert_eq!(
         handed(&index).owed_paths(),
-        [(TREE, "config.yaml"), (TREE, DEMO_PATH), (HOME, DEMO_PATH),]
+        [(TREE, "config.yaml"), (TREE, DEMO_PATH), (HOME, DEMO_PATH)]
             .map(|(t, p)| (t.to_string(), p.to_string()))
             .to_vec(),
-        "every path owed, with its tree, sorted, its merges included"
+        "every path owed, with its tree, sorted"
     );
-    // A delivery of the batch read so far: a change recorded meanwhile
-    // (sequence 5) is past what it covers, and stays owed.
-    project.run_book(&mut index, owed(TREE, 5, &["demo"]));
+    // A delivery of what was read: the file changed again meanwhile (v3) is
+    // past the id it names, and stays owed.
+    project.run_book(&mut index, owed(TREE, &loadout, &[(DEMO_PATH, "v3")]));
+    let file = |tree: &str, path: &str, id: &str| sessions::LoadedFile {
+        tree: tree.to_string(),
+        path: path.to_string(),
+        content_id: id.to_string(),
+    };
     let delivered = wire(&sessions::RecordContextRedelivered {
         bundles: vec!["config".to_string(), "demo".to_string()],
         cause: String::new(),
         size: 1,
         sha256: String::new(),
         carried_by: "UserPromptSubmit".to_string(),
-        covered: vec![at(TREE, 4), at(HOME, 2)],
+        files: vec![
+            file(TREE, DEMO_PATH, "v2"),
+            file(TREE, "config.yaml", "c2"),
+            file(HOME, DEMO_PATH, "h2"),
+        ],
     });
     project.run_book(&mut index, fact(FIRST, delivered, "reinject:1:a"));
-    let now = handed(&index);
-    assert_eq!(now.covered.get(TREE), Some(&4));
-    assert_eq!(now.covered.get(HOME), Some(&2));
     assert_eq!(
-        now.owed,
+        handed(&index).owed,
         vec![OwedChange {
             tree: TREE.to_string(),
-            sequence: 5,
             bundles: vec!["demo".to_string()],
-            paths: vec![DEMO_PATH.to_string()],
+            changed: vec![file(TREE, DEMO_PATH, "v3")],
         }]
     );
-    // A later incarnation's loadout is a fresh assembly: nothing owed.
-    let again = wire(&sessions::RecordLoadout {
-        loadout: sessions::SessionLoadout {
-            agent: "a".to_string(),
-            profiles: Vec::new(),
-            bundles: Vec::new(),
-        },
-        incarnation: 2,
-        covered: vec![at(TREE, 5)],
-    });
-    project.run_book(&mut index, fact(FIRST, again, "loadout:1:2"));
+    // The loadout re-recorded over the new ids is a fresh assembly: nothing owed.
+    let again = runs::Loadout {
+        files: vec![runs::LoadedFile {
+            tree: TREE.to_string(),
+            path: DEMO_PATH.to_string(),
+            content_id: "v3".to_string(),
+        }],
+        ..loadout
+    };
+    project.loaded(&mut index, FIRST, 1, again);
     assert!(handed(&index).owed.is_empty());
     assert_eq!(
         project
@@ -1555,28 +1613,10 @@ fn test_a_session_is_owed_each_change_past_what_its_context_covers() {
             .index()
             .find("amber-swift-owl")
             .and_then(|record| record.context)
-            .map(|h| h.covered),
-        Some([(TREE.to_string(), 5)].into_iter().collect()),
+            .map(|h| h.owed),
+        Some(Vec::new()),
         "caught up afresh, as another process's index"
     );
-}
-
-/// A context covering a position of a tree is owed what is past it there; covering none, it is owed what was recorded after its loadout.
-#[test]
-fn test_a_context_owes_past_its_position_else_after_its_loadout() {
-    let handed = super::Handed {
-        loaded_at: Timestamp {
-            seconds: 100,
-            nanos: 0,
-        },
-        covered: [("t".to_string(), 4)].into_iter().collect(),
-        owed: Vec::new(),
-    };
-    let at = |seconds| Timestamp { seconds, nanos: 0 };
-    assert!(handed.owes("other", 1, at(101)));
-    assert!(!handed.owes("other", 1, at(100)));
-    assert!(!handed.owes("t", 4, at(i64::MAX)));
-    assert!(handed.owes("t", 5, at(0)));
 }
 
 /// A session's resource carries the agent, profiles and bundles (its tags) of the loadout its run recorded, for `ctxloom top`'s columns.
@@ -1592,16 +1632,18 @@ fn test_a_session_resource_carries_the_agent_profiles_and_bundles_of_its_loadout
     };
     let before = bare(&index);
     assert!(before.agent.is_empty() && before.profiles.is_empty() && before.tags.is_empty());
-    let loadout = wire(&sessions::RecordLoadout {
-        loadout: sessions::SessionLoadout {
+    project.loaded(
+        &mut index,
+        FIRST,
+        0,
+        runs::Loadout {
             agent: "reviewer".to_string(),
             profiles: vec!["review".to_string()],
             bundles: vec!["team-rules".to_string(), "review-kit".to_string()],
+            trees: Vec::new(),
+            files: Vec::new(),
         },
-        incarnation: 1,
-        covered: Vec::new(),
-    });
-    project.run_book(&mut index, fact(FIRST, loadout, "loadout:1:1"));
+    );
     let after = bare(&index);
     assert_eq!(after.agent, "reviewer");
     assert_eq!(after.profiles, vec!["review"]);

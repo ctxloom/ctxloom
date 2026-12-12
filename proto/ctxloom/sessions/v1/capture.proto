@@ -62,10 +62,12 @@ message RecordContextRedelivered {
   string sha256 = 4;
   // The engine's hook it rode (`UserPromptSubmit`, `PostToolUse`).
   string carried_by = 5;
-  // 10c (U13 rework): the tree stream positions the delivery covers, read
-  // from the session's owed changes before it was re-assembled; a change
-  // recorded past them stays owed. Additive.
-  repeated TreePosition covered = 6;
+  reserved 6;
+  reserved "covered";
+  // The files the delivery covers, each with the content id it was
+  // re-assembled from, read from the session's owed changes before it was
+  // re-assembled; a change to a file past that id stays owed.
+  repeated ctxloom.type.v1.LoadedFile files = 7;
 }
 
 message ContextRedelivered {
@@ -76,42 +78,9 @@ message ContextRedelivered {
   uint64 size = 3;
   string sha256 = 4;
   string carried_by = 5;
-  repeated TreePosition covered = 6;
-}
-
-// 10c (U13 rework): a library tree stream's position, its name
-// (`projects/{p}/checkouts/{c}/library`, `users/me/library`) and a sequence
-// of it. Additive.
-message TreePosition {
-  string tree = 1;
-  uint64 sequence = 2;
-}
-
-// Owner ruling 2026-11-27: a library change the daemon's OwedContexts runner
-// tells a session that draws on its tree, as the change's event records it:
-// the tree, the event's sequence, every path it changed and the instant it
-// was recorded. The SESSION aggregate decides, on its own loadout and handed
-// positions (`SessionState.context`), whether it owes the session its
-// context: past the covered position of that tree (or, covering none there,
-// recorded after the loadout), and touching a bundle of the loadout (or the
-// tree's config). It then records `ContextOwed`; the runner decides nothing
-// and holds no read model. external_id
-// `owed:<session>:<tree>@<sequence>` (or, for a change found when a loadout
-// was handled, `owed-at-load:<session>:<tree>@<sequence>`), so a book
-// handed again is a DUPLICATE. Never refused: a stream with no live session,
-// or none with a loadout, records nothing. Additive.
-message RecordLibraryChanged {
-  option (io.angzarr.v1.fact) = {
-    component: "ctxloom.sessions.v1.SessionState"
-    emits: ["ctxloom.sessions.v1.ContextOwed"]
-  };
-
-  string tree = 1;
-  uint64 sequence = 2;
-  // Every path (relative to the tree) the change changed, a rename's both.
-  repeated string paths = 3;
-  // The instant the change's event was recorded.
-  google.protobuf.Timestamp recorded = 4;
+  reserved 6;
+  reserved "covered";
+  repeated ctxloom.type.v1.LoadedFile files = 7;
 }
 
 // A library change the session is told BY CONTENT ID: the files it changed
@@ -142,13 +111,4 @@ message ContentOwed {
   repeated string bundles = 2;
   // The owed files, with the id each now holds.
   repeated ctxloom.type.v1.LoadedFile changed = 3;
-}
-
-message ContextOwed {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
-
-  string tree = 1;
-  uint64 sequence = 2;
-  repeated string bundles = 3;
-  repeated string paths = 4;
 }

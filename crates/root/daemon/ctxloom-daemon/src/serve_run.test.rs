@@ -79,7 +79,11 @@ impl Loop {
         .await;
         let sealing: Arc<dyn run_ports::Sealing> = Arc::new(run_ports::TestSealing);
         let shared = super::shared_over(&kept, (&fs, &home), pace);
-        let terminals = super::terminals_over(&core, &home, &temp, &sealing);
+        let loadouts: Arc<dyn run_application::LoadoutSource> =
+            Arc::new(crate::loadouts::CheckoutLoadouts {
+                checkouts: kept.checkouts.clone().unwrap_or_default(),
+            });
+        let terminals = super::terminals_over(&core, &home, &temp, &sealing, &loadouts);
         let env = Arc::new(process_env::EnvSnapshot::of(Vec::<(&str, &str)>::new()));
         let launcher = super::launcher(
             &fs,

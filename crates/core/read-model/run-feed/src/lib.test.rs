@@ -92,6 +92,7 @@ fn ended() -> RunEvent {
         native_bound: false,
         incarnation: 0,
         unfinished: Vec::new(),
+        viewed_trees: Vec::new(),
     })
 }
 

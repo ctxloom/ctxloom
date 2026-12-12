@@ -235,6 +235,7 @@ pub(crate) fn ended(
         notice_parent: end.cause != CAUSE_IDLE_REAPED && !starts_fresh,
         harp: held.harp.clone(),
         owner: held.owner.clone(),
+        engine: held.engine.clone(),
         closed_by: held.closed.then(|| held.closed_by.clone()).flatten(),
     };
     let mut events = vec![pack_message(&ended)];

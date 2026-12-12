@@ -1088,6 +1088,88 @@ fn a_step_done_ties_what_it_left_to_its_events_sequence() {
     assert!(tree.library().pending.is_empty());
 }
 
+/// A step done names the tree it was applied to, which its stream's root does not say
+/// back: a policy announcing the change needs the name.
+#[test]
+fn a_step_applied_names_its_tree() {
+    let mut tree = Tree::baselined();
+    let request = with_intent(&mut tree, 1);
+    let events = tree.fact(
+        done(&request, 0, &[(FILE, "new")]),
+        &format!("done:{request}:0"),
+    );
+    let [LibraryEvent::StepApplied(applied)] = &events[..] else {
+        panic!("{events:?}")
+    };
+    assert_eq!(applied.name, TREE);
+}
+
+/// What a change announces is its paths and their content ids, the same for an observation
+/// and for a step done; a path that is gone has none.
+#[test]
+fn a_change_announces_its_paths_and_their_content_ids() {
+    let mut tree = Tree::baselined();
+    let events = tree.observe(observation(
+        "h-0",
+        "h-0",
+        vec![
+            change(FILE, ChangeStatus::Modified, "old", "new"),
+            change(YAML, ChangeStatus::Deleted, "gone", ""),
+        ],
+        &[(FILE, "new")],
+        false,
+    ));
+    let [observed] = &events[..] else {
+        panic!("{events:?}")
+    };
+    let announced = crate::announced(observed).expect("an observation announces");
+    assert_eq!(announced.tree, TREE);
+    assert_eq!(
+        announced.paths,
+        [
+            (FILE.to_string(), "new".to_string()),
+            (YAML.to_string(), String::new())
+        ]
+    );
+    let mut tree = Tree::baselined();
+    let request = with_intent(&mut tree, 1);
+    let events = tree.fact(
+        done(&request, 0, &[(FILE, "newer")]),
+        &format!("done:{request}:0"),
+    );
+    let announced = crate::announced(&events[0]).expect("a step done announces");
+    assert_eq!(announced.tree, TREE);
+    assert_eq!(announced.paths, [(FILE.to_string(), "newer".to_string())]);
+}
+
+/// A rename announces both its paths: the new one with its content id and the old one gone.
+#[test]
+fn a_rename_announces_the_new_path_and_the_old_one_gone() {
+    let mut renamed = change(FRAGMENT, ChangeStatus::Renamed, "o", "o");
+    renamed.from_path = FILE.to_string();
+    let event = LibraryEvent::TreeObserved(crate::TreeObserved {
+        name: TREE.to_string(),
+        changes: vec![renamed],
+        ..crate::TreeObserved::default()
+    });
+    assert_eq!(
+        crate::announced(&event)
+            .expect("an observation announces")
+            .paths,
+        [
+            (FRAGMENT.to_string(), "o".to_string()),
+            (FILE.to_string(), String::new())
+        ]
+    );
+}
+
+/// The other events of the tree announce nothing.
+#[test]
+fn an_event_that_changes_no_path_announces_nothing() {
+    let event = LibraryEvent::ChangeFailed(crate::ChangeFailed::default());
+    assert_eq!(crate::announced(&event), None);
+}
+
 /// A step that is not the intent's next, or belongs to no intent, or was already done
 /// records nothing.
 #[test]

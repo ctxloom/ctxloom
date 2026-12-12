@@ -175,9 +175,13 @@ pub(crate) fn serve(
         // one key set per project.
         sweeps_seal_key_temps(&fs, home, &say);
         let sealing = project_sealing(&fs, (&kept, &core.edge()), home);
-        let one_shots = one_shots_over(&core, (home, &temp), &sealing);
+        let loadouts: Arc<dyn run_application::LoadoutSource> =
+            Arc::new(crate::loadouts::CheckoutLoadouts {
+                checkouts: kept.checkouts.clone().unwrap_or_default(),
+            });
+        let one_shots = one_shots_over(&core, (home, &temp), &sealing, &loadouts);
         let shared = shared_over(&kept, (&fs, home), pace);
-        let terminals = terminals_over(&core, home, &temp, &sealing);
+        let terminals = terminals_over(&core, home, &temp, &sealing, &loadouts);
         // Everything detached that holds the store: the exit ends it and waits.
         let holders = daemon_api::Holders::default();
         // Listening for SIGTERM BEFORE it advertises: a signal sent as the
@@ -898,6 +902,7 @@ fn one_shots_over(
     core: &InProcessCore<SqliteStore>,
     (home, temp): (&Path, &Path),
     sealing: &Arc<dyn run_ports::Sealing>,
+    loadouts: &Arc<dyn run_application::LoadoutSource>,
 ) -> Arc<daemon_application::OneShots> {
     let runtime = tokio::runtime::Handle::current();
     let log = Arc::new(daemon_api::StreamRunLog::new(
@@ -912,6 +917,7 @@ fn one_shots_over(
             temp: temp.to_path_buf(),
             sealing: Arc::clone(sealing),
             log,
+            loadouts: Arc::clone(loadouts),
         },
     )))
 }
@@ -933,6 +939,7 @@ fn terminals_over(
     home: &Path,
     temp: &Path,
     sealing: &Arc<dyn run_ports::Sealing>,
+    loadouts: &Arc<dyn run_application::LoadoutSource>,
 ) -> Arc<daemon_application::Terminals> {
     let runtime = tokio::runtime::Handle::current();
     Arc::new(
@@ -943,6 +950,7 @@ fn terminals_over(
                 home: home.to_path_buf(),
                 temp: temp.to_path_buf(),
                 sealing: Arc::clone(sealing),
+                loadouts: Arc::clone(loadouts),
             }),
             Arc::new(crate::run_record::EdgeRunRecord {
                 edge: core.edge(),
@@ -1054,7 +1062,18 @@ async fn start(
     let (distilling, titling) = (Arc::clone(&calls), Arc::clone(&calls));
     let runners = crate::runner_hosting::Runners::switched(env, &edge, kept);
     let minted = (&bearer, &identity, Some(&runners));
-    let listener = listening(&edge, files, (&calls, holders, kept), minted, say).await?;
+    let outputs = Arc::new(ChildOutputRoots {
+        home: home.to_path_buf(),
+        temp: temp.to_path_buf(),
+    });
+    let listener = listening(
+        &edge,
+        files,
+        (&calls, holders, kept),
+        (minted, outputs),
+        say,
+    )
+    .await?;
     said(say, &phases.lap("the listener bound"));
     let readiness = Readiness::registered_on(&listener).await;
     let (listener, endpoint) = endpoint_of(listener).await?;
@@ -1090,19 +1109,52 @@ async fn start(
         // OD-59 (2), the ONE named exception to "the daemon never reads a
         // hold": its start delivers a judged run's session's hold first.
         .flushing_at_start(start_flush(fs, home, &edge, &stamp));
-    let own = Discovery {
+    let own = discovery(stamp, endpoint, &identity, bearer, home);
+    advertised_or_stopped(
+        listener,
+        launcher,
+        core,
+        (files, shared.as_ref()),
+        (own, &readiness),
+        (say, phases),
+    )
+    .await
+}
+
+/// What the daemon advertises in its discovery file: its build, process,
+/// endpoint, certificate, bearer and data directory.
+fn discovery(
+    stamp: String,
+    endpoint: String,
+    identity: &local_record::TlsIdentity,
+    bearer: run_ports::Token,
+    home: &Path,
+) -> Discovery {
+    Discovery {
         stamp,
         pid: std::process::id(),
         endpoint,
         cert: identity.public().clone(),
         bearer,
         home: home.display().to_string(),
-    };
+    }
+}
+
+/// The daemon advertised and swept, with its listener; on a failure the
+/// listener is stopped before the failure is answered.
+async fn advertised_or_stopped(
+    listener: HookListener,
+    launcher: Daemon<CoreEdge>,
+    core: &InProcessCore<SqliteStore>,
+    (files, shared): (&DaemonFiles, &Shared),
+    (own, readiness): (Discovery, &Readiness),
+    (say, phases): (&Say, &Phases),
+) -> Result<(HookListener, Daemon<CoreEdge>, Discovery), String> {
     match advertised_and_swept(
         launcher,
         core,
-        (files, shared.as_ref()),
-        (&own, &readiness),
+        (files, shared),
+        (&own, readiness),
         (say, phases),
     )
     .await
@@ -1521,6 +1573,30 @@ fn api_served<S>(service: S, say: &Say) -> daemon_api_grpc::Told<S> {
     )
 }
 
+/// Where each project keeps its sessions' outputs, as its config says: what
+/// the user gate stamps the outputs folder of a `LaunchChild` from (the
+/// project's output root, then the child's harp).
+struct ChildOutputRoots {
+    home: PathBuf,
+    temp: PathBuf,
+}
+
+impl runs_application::ChildOutputs for ChildOutputRoots {
+    /// The child's project is read as a ctxloom process there reads it, with
+    /// no launcher environment (the launch's own travels sealed, and a
+    /// config's `output.dir` is a path, not a template).
+    fn output_dir(
+        &self,
+        _owner: &angzarr_embedded::v1::Uuid,
+        launch: &sessions::LaunchChild,
+    ) -> Option<String> {
+        let root =
+            super::child_output_root(&self.home, &self.temp, &launch.child_root, &BTreeMap::new())
+                .ok()?;
+        Some(format!("{}/{}", root.trim_end_matches('/'), launch.harp))
+    }
+}
+
 /// The grants the board's sessions were launched with: where the gate reads
 /// the delegation limit a launch is decided on.
 struct BoardLimits(daemon_board::Boards);
@@ -1614,10 +1690,13 @@ async fn listening(
         &daemon_api::Holders,
         &Projectors,
     ),
-    (bearer, identity, runners): (
-        &run_ports::Token,
-        &local_record::TlsIdentity,
-        Option<&crate::runner_hosting::Runners>,
+    ((bearer, identity, runners), outputs): (
+        (
+            &run_ports::Token,
+            &local_record::TlsIdentity,
+            Option<&crate::runner_hosting::Runners>,
+        ),
+        Arc<dyn runs_application::ChildOutputs>,
     ),
     say: &Say,
 ) -> Result<HookListener, String> {
@@ -1632,13 +1711,17 @@ async fn listening(
         daemon_api_grpc::services(Arc::clone(calls), UserGate::new(bearer), holders.clone());
     HookListener::serve_tcp_beside(
         coordinated(edge, files),
-        UserGate::new(bearer).with_limits(Arc::clone(&limits)),
+        UserGate::new(bearer)
+            .with_limits(Arc::clone(&limits))
+            .with_outputs(Arc::clone(&outputs)),
         SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0),
         (identity.clone(), bearers),
         |coordinator| {
             daemon_api_grpc::gated(
                 daemon_api_grpc::negotiated(coordinator, Arc::clone(calls)),
-                UserGate::new(bearer).with_limits(Arc::clone(&limits)),
+                UserGate::new(bearer)
+                    .with_limits(Arc::clone(&limits))
+                    .with_outputs(Arc::clone(&outputs)),
             )
         },
         [
@@ -1919,9 +2002,6 @@ fn launcher(
         },
         say: Box::new(move |line: &str| said(&say, line)),
     })
-    // What each live session is owed, recorded as each round catches up
-    // (step 10c U13 rework).
-    .owing(Arc::new(super::places::LibraryTrees::at(fs, home)))
     // A child's program found on its own PATH, as every launch's (T10).
     .finding(Arc::new(
         host_launcher::HostLauncher::default().searching(Arc::clone(fs)),

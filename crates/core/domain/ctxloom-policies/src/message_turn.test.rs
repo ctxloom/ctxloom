@@ -102,12 +102,17 @@ impl World {
     /// A session of `owner` (a driven child) or none (a primary), watched when
     /// a primary so that it takes a wake.
     pub(crate) fn mint(&mut self, owner: Option<&str>) {
+        self.mint_on(owner, "claude-code");
+    }
+
+    /// As [`World::mint`], on the engine `engine`.
+    pub(crate) fn mint_on(&mut self, owner: Option<&str>, engine: &str) {
         let command = MintSession {
             harp: "amber-swift-owl".to_string(),
             project_id: "calm-otter".to_string(),
             project_dir: "/work/proj".to_string(),
             output_dir: "/home/Documents/ctxloom/proj/amber-swift-owl".to_string(),
-            engine: "claude-code".to_string(),
+            engine: engine.to_string(),
             origin: Origin::Session,
             started_at: None,
             depth: u32::from(owner.is_some()),
@@ -330,6 +335,17 @@ fn test_driven_message_queues_one_turn_on_its_run() {
     assert_eq!(turns.len(), 1, "{turns:?}");
     assert_eq!(turns[0].message_ids, ["m1"]);
     assert_eq!(turns[0].session, session_text());
+}
+
+/// A message to a driven child on an engine no runner hosts (opencode) queues no turn: its
+/// delivery stays on the daemon loop's, so a turn is never queued twice.
+#[test]
+fn test_message_to_a_driven_child_of_another_engine_queues_nothing() {
+    let mut world = World::new();
+    world.mint_on(Some(OWNER), "opencode");
+    world.enqueue_run();
+    world.send("m1");
+    assert!(world.turns(1).is_empty());
 }
 
 /// A message to a session with no open run owes the next run and queues

@@ -356,13 +356,15 @@ impl isolation_ports::ContainerReleases for AskedOf {
 /// and lost: the daemon `leg` removes containers for sweeps it at start-up.
 async fn sweep_of_a_lost_child_on(runtime: &str, leg: Arc<AskedOf>) -> Vec<Swept> {
     let edge = Arc::new(TestEdge::new());
-    mint_on(&edge, CHILD, "kid", "claude-code", None, runtime).await;
+    mint_on(&edge, CHILD, "kid", "opencode", None, runtime).await;
     runs_application::Enqueuer::new(Arc::clone(&edge))
         .enqueue(runs_application::EnqueueRequest {
             session: CHILD.to_string(),
+            owner: None,
+            harp: String::new(),
             incarnation: 1,
             mode: runs::RunMode::Structured,
-            evidence: runs_application::Evidence::passing("claude-code"),
+            evidence: runs_application::Evidence::passing("opencode"),
             grant: None,
             spec: None,
         })
@@ -387,7 +389,7 @@ async fn sweep_of_a_lost_child_on(runtime: &str, leg: Arc<AskedOf>) -> Vec<Swept
         )
         .await
         .unwrap();
-    let mut daemon = daemon(&edge, vec![hosted("claude-code")], Plans::default()).removing(leg);
+    let mut daemon = daemon(&edge, vec![hosted("opencode")], Plans::default()).removing(leg);
     daemon.start_up(&edge.store, edge.catalog()).await.unwrap()
 }
 
@@ -397,13 +399,15 @@ async fn sweep_of_a_lost_child_on(runtime: &str, leg: Arc<AskedOf>) -> Vec<Swept
 #[tokio::test]
 async fn a_swept_run_with_a_bad_session_id_is_said_skipped() {
     let edge = Arc::new(TestEdge::new());
-    mint_on(&edge, CHILD, "kid", "claude-code", None, "").await;
+    mint_on(&edge, CHILD, "kid", "opencode", None, "").await;
     runs_application::Enqueuer::new(Arc::clone(&edge))
         .enqueue(runs_application::EnqueueRequest {
             session: CHILD.to_string(),
+            owner: None,
+            harp: String::new(),
             incarnation: 1,
             mode: runs::RunMode::Structured,
-            evidence: runs_application::Evidence::passing("claude-code"),
+            evidence: runs_application::Evidence::passing("opencode"),
             grant: None,
             spec: None,
         })
@@ -413,7 +417,7 @@ async fn a_swept_run_with_a_bad_session_id_is_said_skipped() {
     let log = Arc::clone(&said);
     let mut daemon = daemon_saying(
         &edge,
-        vec![hosted("claude-code")],
+        vec![hosted("opencode")],
         Plans::default(),
         Box::new(move |line| log.lock().unwrap().push(line.to_string())),
     );
@@ -445,9 +449,11 @@ async fn a_lapsed_run_of_no_session(edge: &Arc<TestEdge>, daemon: &mut Daemon<Te
     runs_application::Enqueuer::new(Arc::clone(edge))
         .enqueue(runs_application::EnqueueRequest {
             session: NO_UUID.to_string(),
+            owner: None,
+            harp: String::new(),
             incarnation: 1,
             mode: runs::RunMode::Interactive,
-            evidence: runs_application::Evidence::passing("claude-code"),
+            evidence: runs_application::Evidence::passing("opencode"),
             grant: None,
             spec: None,
         })
@@ -487,9 +493,11 @@ async fn a_skipped_runs_checkout_release_is_said() {
     runs_application::Enqueuer::new(Arc::clone(&edge))
         .enqueue(runs_application::EnqueueRequest {
             session: NO_UUID.to_string(),
+            owner: None,
+            harp: String::new(),
             incarnation: 1,
             mode: runs::RunMode::Structured,
-            evidence: runs_application::Evidence::passing("claude-code"),
+            evidence: runs_application::Evidence::passing("opencode"),
             grant: None,
             spec: None,
         })
@@ -506,7 +514,7 @@ async fn a_skipped_runs_checkout_release_is_said() {
                 depth: 0,
             },
             runs_application::RunnerFact::RunnerStarted(runs::RecordRunnerStarted {
-                runtime: "claude-code".to_string(),
+                runtime: "opencode".to_string(),
                 workspace: checkout.to_string(),
                 pid: 7,
             }),
@@ -575,13 +583,15 @@ async fn the_sweep_of_a_container_childs_run_asks_the_container_leg_by_its_run()
 #[tokio::test]
 async fn the_start_sweeps_a_killed_daemons_child_and_ends_it_once() {
     let edge = Arc::new(TestEdge::new());
-    mint(&edge, CHILD, "kid", "claude-code", None).await;
+    mint(&edge, CHILD, "kid", "opencode", None).await;
     let enqueued = runs_application::Enqueuer::new(Arc::clone(&edge))
         .enqueue(runs_application::EnqueueRequest {
             session: CHILD.to_string(),
+            owner: None,
+            harp: String::new(),
             incarnation: 1,
             mode: runs::RunMode::Structured,
-            evidence: runs_application::Evidence::passing("claude-code"),
+            evidence: runs_application::Evidence::passing("opencode"),
             grant: None,
             spec: None,
         })
@@ -607,7 +617,7 @@ async fn the_start_sweeps_a_killed_daemons_child_and_ends_it_once() {
         )
         .await
         .unwrap();
-    let mut daemon = daemon(&edge, vec![hosted("claude-code")], Plans::default());
+    let mut daemon = daemon(&edge, vec![hosted("opencode")], Plans::default());
     let swept = daemon.start_up(&edge.store, edge.catalog()).await.unwrap();
     assert_eq!(
         swept,
@@ -655,13 +665,15 @@ async fn a_run(edge: &Arc<TestEdge>, started: bool) {
 
 /// `a_run` of the given mode.
 async fn a_run_in(edge: &Arc<TestEdge>, started: bool, mode: runs::RunMode) {
-    mint(edge, CHILD, "kid", "claude-code", None).await;
+    mint(edge, CHILD, "kid", "opencode", None).await;
     runs_application::Enqueuer::new(Arc::clone(edge))
         .enqueue(runs_application::EnqueueRequest {
             session: CHILD.to_string(),
+            owner: None,
+            harp: String::new(),
             incarnation: 1,
             mode,
-            evidence: runs_application::Evidence::passing("claude-code"),
+            evidence: runs_application::Evidence::passing("opencode"),
             grant: None,
             spec: None,
         })
@@ -802,7 +814,7 @@ async fn test_start_up_says_how_long_each_step_took() {
     let log = Arc::clone(&said);
     let mut daemon = daemon_saying(
         &edge,
-        vec![hosted("claude-code")],
+        vec![hosted("opencode")],
         Plans::default(),
         Box::new(move |line| log.lock().unwrap().push(line.to_string())),
     )
@@ -844,7 +856,7 @@ async fn test_the_first_round_says_how_long_it_took_and_no_other_does() {
     let log = Arc::clone(&said);
     let mut daemon = daemon_saying(
         &edge,
-        vec![hosted("claude-code")],
+        vec![hosted("opencode")],
         Plans::default(),
         Box::new(move |line| log.lock().unwrap().push(line.to_string())),
     )
@@ -876,7 +888,7 @@ async fn test_start_up_without_a_clock_says_no_timing() {
     let log = Arc::clone(&said);
     let mut daemon = daemon_saying(
         &edge,
-        vec![hosted("claude-code")],
+        vec![hosted("opencode")],
         Plans::default(),
         Box::new(move |line| log.lock().unwrap().push(line.to_string())),
     );
@@ -1144,13 +1156,15 @@ async fn test_a_renewing_frontend_stays_live_across_a_daemon_swap() {
 #[tokio::test]
 async fn test_the_start_ends_a_run_that_holds_no_lease() {
     let edge = Arc::new(TestEdge::new());
-    mint(&edge, CHILD, "kid", "claude-code", None).await;
+    mint(&edge, CHILD, "kid", "opencode", None).await;
     runs_application::Enqueuer::new(Arc::clone(&edge))
         .enqueue(runs_application::EnqueueRequest {
             session: CHILD.to_string(),
+            owner: None,
+            harp: String::new(),
             incarnation: 1,
             mode: runs::RunMode::Structured,
-            evidence: runs_application::Evidence::passing("claude-code"),
+            evidence: runs_application::Evidence::passing("opencode"),
             grant: None,
             spec: None,
         })
@@ -1169,15 +1183,15 @@ async fn test_the_start_ends_a_run_that_holds_no_lease() {
 #[tokio::test]
 async fn a_child_is_planned_on_its_own_engine_by_name() {
     let edge = Arc::new(TestEdge::new());
-    mint(&edge, OWNER, "boss", "claude-code", None).await;
+    mint(&edge, OWNER, "boss", "opencode", None).await;
     mint(&edge, CHILD, "kid", "opencode", Some(OWNER)).await;
     let plans = Plans::default();
     let mut daemon = daemon(
         &edge,
-        vec![hosted("claude-code"), hosted("opencode")],
+        vec![hosted("opencode"), hosted("opencode")],
         plans.clone(),
     );
-    assert_eq!(daemon.engines(), ["claude-code", "opencode"]);
+    assert_eq!(daemon.engines(), ["opencode", "opencode"]);
     assert!(daemon.tick(&edge.store, edge.catalog(), false).await);
     assert_eq!(*plans.0.lock().unwrap(), ["opencode"]);
     assert_eq!(
@@ -1192,10 +1206,10 @@ async fn a_child_is_planned_on_its_own_engine_by_name() {
 #[tokio::test]
 async fn a_child_on_an_engine_with_no_child_engine_ends_its_incarnation() {
     let edge = Arc::new(TestEdge::new());
-    mint(&edge, OWNER, "boss", "claude-code", None).await;
+    mint(&edge, OWNER, "boss", "opencode", None).await;
     mint(&edge, CHILD, "kid", "mock", Some(OWNER)).await;
     let plans = Plans::default();
-    let mut daemon = daemon(&edge, vec![hosted("claude-code")], plans.clone());
+    let mut daemon = daemon(&edge, vec![hosted("opencode")], plans.clone());
     daemon.tick(&edge.store, edge.catalog(), false).await;
     assert!(plans.0.lock().unwrap().is_empty(), "not planned");
     assert_eq!(
@@ -1208,10 +1222,10 @@ async fn a_child_on_an_engine_with_no_child_engine_ends_its_incarnation() {
 #[tokio::test]
 async fn a_draining_daemon_starts_no_child() {
     let edge = Arc::new(TestEdge::new());
-    mint(&edge, OWNER, "boss", "claude-code", None).await;
-    mint(&edge, CHILD, "kid", "claude-code", Some(OWNER)).await;
+    mint(&edge, OWNER, "boss", "opencode", None).await;
+    mint(&edge, CHILD, "kid", "opencode", Some(OWNER)).await;
     let plans = Plans::default();
-    let mut daemon = daemon(&edge, vec![hosted("claude-code")], plans.clone());
+    let mut daemon = daemon(&edge, vec![hosted("opencode")], plans.clone());
     daemon.tick(&edge.store, edge.catalog(), true).await;
     assert!(plans.0.lock().unwrap().is_empty());
     assert!(ended(&session_events(&edge, CHILD).await).is_empty());
@@ -1232,7 +1246,7 @@ const NO_CHILD_ADAPTER: &str = "mock";
 /// refuses it each time it is sent. What the daemon logs.
 async fn a_refused_first_task(edge: &Arc<TestEdge>) -> (Daemon<TestEdge>, Arc<Mutex<Vec<String>>>) {
     assert!(!session_policies::CHILD_ENGINES.contains(&NO_CHILD_ADAPTER));
-    mint(edge, OWNER, "boss", "claude-code", None).await;
+    mint(edge, OWNER, "boss", "opencode", None).await;
     mint(edge, CHILD, "kid", NO_CHILD_ADAPTER, Some(OWNER)).await;
     // Its first incarnation over, so none is started; an idle reap, which
     // tells its owner nothing (step 9 tells an owner of every other end).
@@ -1265,12 +1279,12 @@ fn refusals(said: &Mutex<Vec<String>>) -> usize {
 /// `OWNER` launches `child` (a child on a claude-code engine, its first
 /// incarnation over, so none is started) with a first task.
 async fn launched_with_a_task(edge: &Arc<TestEdge>, child: &str, harp: &str) {
-    mint(edge, child, harp, "claude-code", Some(OWNER)).await;
+    mint(edge, child, harp, "opencode", Some(OWNER)).await;
     runs_application::Facts::new(Arc::clone(edge))
         .incarnation_ended(child, 1, "idle-reaped")
         .await
         .unwrap();
-    admitted_with_a_task(edge, child, harp, "claude-code").await;
+    admitted_with_a_task(edge, child, harp, "opencode").await;
 }
 
 /// `child` records its own launch (a first task, its engine), then `OWNER`
@@ -1338,7 +1352,7 @@ fn sends(daemon: &Daemon<TestEdge>) -> Vec<String> {
 #[tokio::test]
 async fn a_restart_sends_nothing_already_sent_and_still_sends_what_is_owed() {
     let edge = Arc::new(TestEdge::new());
-    mint(&edge, OWNER, "boss", "claude-code", None).await;
+    mint(&edge, OWNER, "boss", "opencode", None).await;
     launched_with_a_task(&edge, CHILD, "kid").await;
     let task = format!("launch:{CHILD}");
     let mut first = daemon(&edge, Vec::new(), Plans::default());
@@ -1531,7 +1545,7 @@ async fn a_fresh_daemon_holds_the_library_trees_observed_before_its_first_round(
         folds: folds.clone(),
         ..ports(
             &edge,
-            vec![hosted("claude-code")],
+            vec![hosted("opencode")],
             Plans::default(),
             Box::new(|_| {}),
         )
@@ -1573,7 +1587,7 @@ async fn a_fresh_daemon_catches_every_read_model_up_before_its_first_round() {
     let edge = Arc::new(TestEdge::new());
     // What a previous daemon left: a session, a prompt its hook recorded,
     // a message to it, and a project's trust (step 8 U1).
-    mint(&edge, CHILD, "kid", "claude-code", None).await;
+    mint(&edge, CHILD, "kid", "opencode", None).await;
     trusted(&edge, "projects/calm-quiet-heron/trust").await;
     // Its first run (the transcript is the run's), enqueued and never started.
     enqueue_first_run(&edge, CHILD).await;
@@ -1633,7 +1647,7 @@ async fn a_fresh_daemon_catches_every_read_model_up_before_its_first_round() {
         folds: folds.clone(),
         ..ports(
             &edge,
-            vec![hosted("claude-code")],
+            vec![hosted("opencode")],
             Plans::default(),
             Box::new(|_| {}),
         )
@@ -1696,13 +1710,15 @@ fn a_run_id_that_is_no_uuid_has_no_stream_root() {
 #[tokio::test]
 async fn the_sweep_leaves_a_lock_for_a_run_it_ends_launch_orphaned() {
     let edge = Arc::new(TestEdge::new());
-    mint(&edge, CHILD, "kid", "claude-code", None).await;
+    mint(&edge, CHILD, "kid", "opencode", None).await;
     runs_application::Enqueuer::new(Arc::clone(&edge))
         .enqueue(runs_application::EnqueueRequest {
             session: CHILD.to_string(),
+            owner: None,
+            harp: String::new(),
             incarnation: 1,
             mode: runs::RunMode::Structured,
-            evidence: runs_application::Evidence::passing("claude-code"),
+            evidence: runs_application::Evidence::passing("opencode"),
             grant: None,
             spec: None,
         })
@@ -1740,12 +1756,12 @@ async fn the_sweep_leaves_no_lock_for_a_run_that_had_started() {
 #[tokio::test]
 async fn a_refused_launch_leaves_its_sessions_lock() {
     let edge = Arc::new(TestEdge::new());
-    mint(&edge, OWNER, "boss", "claude-code", None).await;
+    mint(&edge, OWNER, "boss", "opencode", None).await;
     mint(&edge, CHILD, "kid", "opencode", Some(OWNER)).await;
     let homes = LeavingHomes::default();
     let mut ports = ports(
         &edge,
-        vec![hosted("claude-code"), hosted("opencode")],
+        vec![hosted("opencode"), hosted("opencode")],
         Plans::default(),
         Box::new(|_| {}),
     );
@@ -1767,12 +1783,12 @@ async fn a_refused_launch_leaves_its_sessions_lock() {
 #[tokio::test]
 async fn a_launch_no_engine_hosts_leaves_its_sessions_lock() {
     let edge = Arc::new(TestEdge::new());
-    mint(&edge, OWNER, "boss", "claude-code", None).await;
+    mint(&edge, OWNER, "boss", "opencode", None).await;
     mint(&edge, CHILD, "kid", "mock", Some(OWNER)).await;
     let homes = LeavingHomes::default();
     let mut ports = ports(
         &edge,
-        vec![hosted("claude-code")],
+        vec![hosted("opencode")],
         Plans::default(),
         Box::new(|_| {}),
     );

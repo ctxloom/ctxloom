@@ -9,8 +9,8 @@ use angzarr_embedded::{
     CommandBookExt as _, Handled, Kernel, OnRetryable, Payload as _, Registry, Sampled, StreamRef,
 };
 use sessions::{
-    AdmitInternalChild, CloseSession, MintSession, Origin, SessionAggregate, SessionCommand,
-    SessionEvent, SessionRef, SESSION_DOMAIN,
+    AdmitInternalChild, CloseSession, MintSession, Origin, SessionAggregate, SessionClosed,
+    SessionCommand, SessionEvent, SessionRef, SESSION_DOMAIN,
 };
 
 const PROJECT: &str = "calm-otter";
@@ -242,4 +242,26 @@ fn test_owner_without_children_cascades_nothing() {
     world.mint(2, None);
     world.close(1);
     assert!(world.closes(2).is_empty());
+}
+
+/// A cascade's close names the closed owner as requester under the OWNER's project, whatever
+/// project the child is in: the child's owner check compares both.
+#[test]
+fn test_cascade_to_a_child_in_another_project_asks_as_the_owner_of_its_own_project() {
+    let closed = SessionClosed {
+        project_id: "owner-project".to_string(),
+        children: vec![SessionRef {
+            project_id: "child-project".to_string(),
+            session: "0c0c0c0c-0c0c-0c0c-0c0c-0c0c0c0c0c0c".to_string(),
+        }],
+        ..SessionClosed::default()
+    };
+    let commands = super::cascade(&closed, "0a0a0a0a-0a0a-0a0a-0a0a-0a0a0a0a0a0a").unwrap();
+    let [(_, order)] = commands.orders() else {
+        panic!("one close");
+    };
+    let SessionCommand::CloseSession(close) = SessionCommand::from_any(order).unwrap() else {
+        panic!("a close");
+    };
+    assert_eq!(close.requester.unwrap().project_id, "owner-project");
 }

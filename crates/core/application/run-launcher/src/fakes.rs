@@ -83,6 +83,13 @@ impl TestEdge {
         registry
             .aggregate::<library_tree::LibraryAggregate>(library_tree::LibraryAggregate::default)
             .unwrap();
+        // Who views a library tree: opened and closed by policies on the
+        // runs' events, announced to by policies on the library's.
+        registry
+            .aggregate::<tree_viewers::TreeViewersAggregate>(
+                tree_viewers::TreeViewersAggregate::default,
+            )
+            .unwrap();
         // The once-markers of the store's migrations, which the daemon's
         // start-up reads and records.
         registry
@@ -271,21 +278,6 @@ async fn session_recorded(edge: &TestEdge, session: &str, harp: &str, order: Opt
         .await
         .unwrap();
     if let Some(order) = order {
-        let loadout = sessions::RecordLoadout {
-            loadout: sessions::SessionLoadout {
-                agent: order.workspace.agent.clone(),
-                ..Default::default()
-            },
-            incarnation: 1,
-            covered: Vec::new(),
-        };
-        edge.handle(sessions::fact_book(
-            session_cover(session),
-            &loadout,
-            &sessions::loadout_key(session, 1),
-        ))
-        .await
-        .unwrap();
         if let Some(native) = &order.resume {
             let bind = sessions::BindEngineSession {
                 native_id: native.clone(),
@@ -357,6 +349,17 @@ pub async fn enqueued_by(edge: &TestEdge, session: &str, harp: &str, holder: &st
     edge.handle(command_book(run_cover(session), enqueue.to_any()))
         .await
         .unwrap();
+    // The run's loadout, recorded on the run once it is enqueued: what a
+    // launcher waits for.
+    if let Some(order) = &order {
+        let loadout = runs::Loadout {
+            agent: order.workspace.agent.clone(),
+            ..Default::default()
+        };
+        edge.handle(runs::loadout_book(session, 1, 0, loadout))
+            .await
+            .unwrap();
+    }
     let holder = match (holder.is_empty(), order.is_some()) {
         (false, _) => holder,
         (true, true) => HOLDER,
@@ -409,9 +412,14 @@ fn events_of(pages: Vec<EventPage>) -> Vec<angzarr_embedded::Any> {
 pub fn names(events: &[RunEvent]) -> Vec<&'static str> {
     events
         .iter()
-        // The lease is the rig's own setup and the exit's own release, not
-        // the launcher's doing.
-        .filter(|event| !matches!(event, RunEvent::LeaseTaken(_) | RunEvent::LeaseReleased(_)))
+        // The lease and the loadout are the rig's own setup, and the exit's
+        // own release, not the launcher's doing.
+        .filter(|event| {
+            !matches!(
+                event,
+                RunEvent::LeaseTaken(_) | RunEvent::LeaseReleased(_) | RunEvent::LoadoutRecorded(_)
+            )
+        })
         .map(|event| match event {
             RunEvent::RunEnqueued(_) => "RunEnqueued",
             RunEvent::RunnerAttachedRecorded(_) => "RunnerAttached",

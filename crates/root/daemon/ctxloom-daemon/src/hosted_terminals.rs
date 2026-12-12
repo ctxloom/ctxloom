@@ -37,6 +37,8 @@ pub(crate) struct HostedTerminals {
     pub(crate) temp: PathBuf,
     /// Seals the secrets of each run's record; the daemon's own key.
     pub(crate) sealing: Arc<dyn run_ports::Sealing>,
+    /// Where each run's loadout reads the files it names.
+    pub(crate) loadouts: Arc<dyn run_application::LoadoutSource>,
 }
 
 impl HostedTerminals {
@@ -66,6 +68,7 @@ impl TerminalHost for HostedTerminals {
         let runtime = self.runtime.clone();
         let (home, temp) = (self.home.clone(), self.temp.clone());
         let sealing = Arc::clone(&self.sealing);
+        let loadouts = Arc::clone(&self.loadouts);
         let spawned = std::thread::Builder::new()
             .name("ctxloom-terminal".to_string())
             // A session's whole run is driven on it (the plan, the set-up,
@@ -79,7 +82,7 @@ impl TerminalHost for HostedTerminals {
                             core,
                             (&home, &temp),
                             request,
-                            (told.clone(), sealing),
+                            (told.clone(), sealing, loadouts),
                         )))
                     }));
                     let done = hosted.unwrap_or_else(|_| Done {
@@ -122,7 +125,11 @@ async fn host_terminal(
     core: crate::SharedCore<SqliteStore>,
     places: (&Path, &Path),
     request: HostRequest,
-    (told, sealing): (TerminalTold, Arc<dyn run_ports::Sealing>),
+    (told, sealing, loadouts): (
+        TerminalTold,
+        Arc<dyn run_ports::Sealing>,
+        Arc<dyn run_application::LoadoutSource>,
+    ),
 ) -> Done<Ended> {
     let hosted = match hosted_setup(places, &request, &core.edge()).await {
         Ok(hosted) => hosted,
@@ -179,6 +186,7 @@ async fn host_terminal(
         project,
         &program,
     )
+    .sourcing(loadouts)
     .telling(Box::new(move |placement| {
         said.noticed(placement.notices.clone());
     }));

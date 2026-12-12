@@ -56,7 +56,7 @@ pub struct Seed {
     pub resumable: bool,
     /// What its run was planned to draw on (step 10c U13's harness: a
     /// session on a profile), recorded as its loadout once it is minted.
-    pub loadout: Option<sessions::SessionLoadout>,
+    pub loadout: Option<runs::Loadout>,
 }
 
 impl From<SeedArgs> for Seed {
@@ -152,6 +152,30 @@ impl Harness<'_> {
 }
 
 /// The origin a seeded session is minted with.
+/// The mint of a seeded session: a primary claude-code session of
+/// `project_id`, started at `started`.
+fn seed_mint(
+    seed: &Seed,
+    project_id: &str,
+    (cwd, output_dir): (&std::path::Path, &std::path::Path),
+    started: Timestamp,
+) -> MintSession {
+    MintSession {
+        harp: seed.harp.clone(),
+        project_id: project_id.to_string(),
+        project_dir: cwd.display().to_string(),
+        output_dir: output_dir.display().to_string(),
+        engine: "claude-code".to_string(),
+        origin: origin_of(seed),
+        started_at: Some(started),
+        depth: 0,
+        owner: None,
+        workspace: String::new(),
+        title: None,
+        runtime: String::new(),
+    }
+}
+
 fn origin_of(seed: &Seed) -> Origin {
     if seed.oneshot {
         Origin::Internal
@@ -166,18 +190,74 @@ fn seed_error(detail: impl ToString) -> TestError {
     }
 }
 
-/// The book that records `loadout` as the first incarnation's of the
-/// session `id` (its stream `cover`), keyed as a run's would be: recorded
-/// at the seed's now (step 10c U13), so a change recorded since is one its
-/// context has not been given.
-fn loadout_book(cover: &Cover, id: [u8; 16], loadout: &sessions::SessionLoadout) -> CommandBook {
-    let session = uuid::Uuid::from_bytes(id).to_string();
-    let fact = sessions::RecordLoadout {
-        loadout: loadout.clone(),
+/// The loadout `loadout` planted on the first run of the session `session` in
+/// `store`: the run and the views its loadout opens, with the policies that
+/// open them, as the daemon would write them.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the daemon crate's test-support seed plants before any daemon serves: it writes the store as the daemon's composition does"
+)]
+async fn plant_loadout<S: Store>(
+    store: &S,
+    (session, loadout): (&str, &runs::Loadout),
+    now: Timestamp,
+) -> Result<(), TestError> {
+    let mut registry = angzarr_embedded::Registry::new();
+    registry
+        .aggregate::<runs::RunAggregate>(runs::RunAggregate::default)
+        .and_then(|registry| {
+            registry.aggregate::<tree_viewers::TreeViewersAggregate>(
+                tree_viewers::TreeViewersAggregate::default,
+            )
+        })
+        .map_err(seed_error)?;
+    ctxloom_policies::register(&mut registry);
+    for book in loadout_books(session, loadout) {
+        let sampled = Sampled {
+            now,
+            command_id: System.command_id(),
+        };
+        Kernel::new(&registry)
+            .handle::<runs::RunAggregate, _>(store, book, &sampled)
+            .await
+            .map(drop)
+            .map_err(|failure| seed_error(format!("{failure:?}")))?;
+    }
+    Ok(())
+}
+
+/// The books that record `loadout` on the first run of the session `session`:
+/// the run's enqueue, which only a live run takes a loadout after, and the
+/// loadout (step 10c U13).
+fn loadout_books(session: &str, loadout: &runs::Loadout) -> [CommandBook; 2] {
+    use angzarr_embedded::CommandBookExt as _;
+    let enqueue = runs::EnqueueRun {
+        face: None,
+        session: session.to_string(),
         incarnation: 1,
-        covered: Vec::new(),
+        mode: runs::RunMode::Structured,
+        prompt_given: true,
+        engine: "claude-code".to_string(),
+        drivable_engines: vec!["claude-code".to_string()],
+        credential: runs::CredentialEvidence::default(),
+        fatal_findings: 0,
+        fatal: Vec::new(),
+        untrusted_settings: Vec::new(),
+        grant: None,
+        spec: None,
+        session_runtime: String::new(),
+        owner: None,
+        harp: String::new(),
     };
-    sessions::fact_book(cover.clone(), &fact, &sessions::loadout_key(&session, 1))
+    let cover = Cover {
+        domain: runs::RUN_DOMAIN.to_string(),
+        root: Some(runs::run_root(session, 1)),
+        edition: None,
+    };
+    [
+        CommandBook::command_of(cover, &runs::RunCommand::from(enqueue)),
+        runs::loadout_book(session, 1, 0, loadout.clone()),
+    ]
 }
 
 impl Harness<'_> {
@@ -246,19 +326,20 @@ impl Harness<'_> {
                 }
                 // What a re-assembly handed the engine, by size and digest
                 // (step 10c U13), and what a loadout names.
-                match <sessions::SessionEvent as Payload>::from_any(&event) {
-                    Ok(sessions::SessionEvent::ContextRedelivered(handed)) => {
-                        row["bundles"] = handed.bundles.into();
-                        row["cause"] = handed.cause.into();
-                        row["size"] = handed.size.into();
-                        row["sha256"] = handed.sha256.into();
-                        row["carried_by"] = handed.carried_by.into();
-                    }
-                    Ok(sessions::SessionEvent::LoadoutRecorded(recorded)) => {
-                        row["profiles"] = recorded.loadout.profiles.into();
-                        row["bundles"] = recorded.loadout.bundles.into();
-                    }
-                    _ => {}
+                if let Ok(sessions::SessionEvent::ContextRedelivered(handed)) =
+                    <sessions::SessionEvent as Payload>::from_any(&event)
+                {
+                    row["bundles"] = handed.bundles.into();
+                    row["cause"] = handed.cause.into();
+                    row["size"] = handed.size.into();
+                    row["sha256"] = handed.sha256.into();
+                    row["carried_by"] = handed.carried_by.into();
+                }
+                if let Ok(runs::RunEvent::LoadoutRecorded(recorded)) =
+                    <runs::RunEvent as Payload>::from_any(&event)
+                {
+                    row["profiles"] = recorded.loadout.profiles.into();
+                    row["bundles"] = recorded.loadout.bundles.into();
                 }
                 // Why an incarnation or a run ended (a daemon dying under a
                 // live TUI: the adoption's end path, as recorded).
@@ -384,25 +465,8 @@ impl Harness<'_> {
         let started = before(seed.started_ago);
         // The name first, as the real mint takes it (plan 3.1).
         claim_name(store, &project.id, seed, &name, started).await?;
-        run(
-            started,
-            MintSession {
-                harp: seed.harp.clone(),
-                project_id: project.id.clone(),
-                project_dir: cwd.display().to_string(),
-                output_dir: output_dir.display().to_string(),
-                engine: "claude-code".to_string(),
-                origin: origin_of(seed),
-                started_at: Some(started),
-                depth: 0,
-                owner: None,
-                workspace: String::new(),
-                title: None,
-                runtime: String::new(),
-            }
-            .into(),
-        )
-        .await?;
+        let mint = seed_mint(seed, &project.id, (&cwd, &output_dir), started);
+        run(started, mint.into()).await?;
         if let Some((native_id, transcript_path)) = &seed.native {
             // A bind is a fact (owner ruling 2026-11-04, S5 review item 8).
             run_book(
@@ -486,10 +550,42 @@ impl Harness<'_> {
             run_book(now, incarnation_ended(&session_cover)).await?;
         }
         if let Some(loadout) = &seed.loadout {
-            run_book(now, loadout_book(&session_cover, id, loadout)).await?;
+            let loadout = self.seeded_trees(loadout, &cwd, project_harp);
+            plant_loadout(
+                store,
+                (&uuid::Uuid::from_bytes(id).to_string(), &loadout),
+                now,
+            )
+            .await?;
         }
         self.plant_files(seed, &project.id)?;
         Ok(uuid::Uuid::from_bytes(id).to_string())
+    }
+
+    /// `loadout` drawing on the trees a seeded session's would: its project's
+    /// checkout (named by the harp its library was given, none yet and the
+    /// home's alone) and the home's, with no file named, so every change to
+    /// a bundle it draws on is owed (what the daemon's own source gives a run
+    /// it has read no trees for).
+    fn seeded_trees(
+        &self,
+        loadout: &runs::Loadout,
+        cwd: &Path,
+        project_harp: &str,
+    ) -> runs::Loadout {
+        let mut trees = Vec::new();
+        if let Ok(Some(checkout)) =
+            ctxloom_compose::checkout::checkout_harp(self.fs().as_ref(), &cwd.join(".ctxloom"))
+        {
+            trees.push(format!(
+                "projects/{project_harp}/checkouts/{checkout}/library"
+            ));
+        }
+        trees.push(library_tree::HOME_TREE.to_string());
+        runs::Loadout {
+            trees,
+            ..loadout.clone()
+        }
     }
 
     /// Where a seeded session's output goes: where a run's would

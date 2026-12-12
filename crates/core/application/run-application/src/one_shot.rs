@@ -191,6 +191,12 @@ pub struct Runs<K: Core, L: RunnerLauncher, R: SessionRecords> {
     /// What the host noticed before the run was planned (a pull's notices):
     /// said first, among the run's own, and recorded with its end.
     pub(crate) prior: Vec<Notice>,
+    /// Where the files a run's loadout names are read; none, the loadout
+    /// holds the plan's names alone.
+    pub(crate) loadouts: Option<Arc<dyn crate::LoadoutSource>>,
+    /// The trees as they stood when the run began to be planned, held until
+    /// its loadout is recorded.
+    pub(crate) snapshot: std::sync::Mutex<Option<crate::Snapshot>>,
 }
 
 /// What is told where each run was placed ([`Runs::telling`]).
@@ -368,6 +374,8 @@ where
             git_user: parts.git_user,
             told: None,
             prior: Vec::new(),
+            loadouts: None,
+            snapshot: std::sync::Mutex::new(None),
         }
     }
 
@@ -376,6 +384,14 @@ where
     #[must_use]
     pub fn observing_settings(mut self, files: Arc<dyn run_ports::SettingsFiles>) -> Runs<K, L, R> {
         self.settings = Some(files);
+        self
+    }
+
+    /// The use cases, the files each run's loadout names read through
+    /// `source`.
+    #[must_use]
+    pub fn sourcing(mut self, source: Arc<dyn crate::LoadoutSource>) -> Runs<K, L, R> {
+        self.loadouts = Some(source);
         self
     }
 
@@ -573,6 +589,14 @@ where
     /// findings and the prompt are still judged beside it: the run's enqueue
     /// refuses the engine itself.
     fn plan(&self, flags: &Flags, request: &OneShot) -> Outcome<Previewed> {
+        // The trees are read before anything is assembled.
+        *self
+            .snapshot
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = self
+            .loadouts
+            .as_ref()
+            .map(|source| source.snapshot(&self.place.project_harp));
         if request.engine.is_empty() || self.launcher.drives(&request.engine) {
             return self.planner.plan(flags, &request.run);
         }
@@ -661,7 +685,7 @@ where
             Ok(harp) => harp,
             Err(error) => return Err(self.abandon(&enqueued.run, (error, notices)).await),
         };
-        // What its plan draws on, recorded on its session (step 10c U13).
+        // What its plan draws on, recorded on its run.
         if let Err(error) = self
             .record_loadout(&session, incarnation, &previewed.plan)
             .await
@@ -855,6 +879,9 @@ where
                 previewed.plan.permissions.as_deref(),
             )),
             spec: Some(spec),
+            // A one-shot's session has no owner to tell of its turns.
+            owner: None,
+            harp: String::new(),
         };
         // This process enqueues the run, so it launches it: it takes the
         // run's lease, which says so (P5), and renews it while it hosts it.
@@ -1436,27 +1463,32 @@ where
             .map_err(|failure| RunError::Session(CoreError::from_failure(failure)))
     }
 
-    /// The loadout of `plan` recorded as the incarnation `incarnation`'s of
-    /// the session `session` (step 10c U13; keyed by both, so it is
-    /// recorded once). The launcher acts only once it is recorded, so a
-    /// loadout that cannot be fails the launch.
+    /// The loadout of `plan` recorded on the run of the incarnation
+    /// `incarnation` of the session `session` (keyed by the run, the epoch
+    /// and the ids, so it is recorded once). The launcher acts only once it
+    /// is recorded, so a loadout that cannot be fails the launch. It names
+    /// the agent, profiles and bundles; the files it was assembled from are
+    /// the run's own re-recording to give.
     async fn record_loadout(
         &self,
         session: &str,
         incarnation: u32,
         plan: &library_application::DryRun,
     ) -> Result<(), RunError> {
-        let cover = session_cover(session)?;
         let agent = planned_agent(plan);
-        let fact = sessions::RecordLoadout {
-            loadout: crate::loadout_of_plan(&agent, &plan.profiles, &plan.fragments),
-            incarnation,
-            covered: Vec::new(),
+        let named = crate::loadout_of_plan(&agent, &plan.profiles, &plan.fragments);
+        let taken = self
+            .snapshot
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        let loadout = match taken {
+            Some(snapshot) => snapshot(named),
+            None => named,
         };
-        let key = sessions::loadout_key(session, incarnation);
         self.core
             .edge()
-            .handle(sessions::fact_book(cover, &fact, &key))
+            .handle(runs::loadout_book(session, incarnation, 0, loadout))
             .await
             .map(|_| ())
             .map_err(|e| {

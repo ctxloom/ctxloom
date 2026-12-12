@@ -1464,6 +1464,7 @@ dependencies = [
  "system",
  "thread-cpu",
  "tokio",
+ "tree-viewers",
  "trust",
  "trust-index",
  "user-settings",
@@ -1480,6 +1481,7 @@ dependencies = [
  "runs",
  "scheduler",
  "sessions",
+ "tree-viewers",
  "uuid",
 ]
 
@@ -4028,7 +4030,6 @@ name = "mcp-server"
 version = "0.1.0"
 dependencies = [
  "angzarr-embedded",
- "approvals-proto",
  "clap",
  "coded-diagnostic",
  "daemon-api-client",
@@ -4039,6 +4040,7 @@ dependencies = [
  "prost",
  "prost-types",
  "rmcp",
+ "runs-proto",
  "serde",
  "serde_json",
  "tokio",
@@ -5287,6 +5289,7 @@ dependencies = [
  "store-migrations",
  "surface-ports",
  "tokio",
+ "tree-viewers",
  "trust",
  "uuid",
 ]

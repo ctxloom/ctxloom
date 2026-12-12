@@ -19,7 +19,7 @@
 //! what follows decided purely, made by the daemon.
 
 use daemon_proto::v1;
-use sessions::SessionLoadout;
+use runs::Loadout;
 
 /// Where a bundle's directory is in its tree.
 const BUNDLES: &str = "content/bundles/v2/";
@@ -53,13 +53,14 @@ pub fn loadout_of_assembled(
     agent: &str,
     profiles: &[String],
     assembled: &v1::AssembledContext,
-) -> SessionLoadout {
+) -> Loadout {
     let used = assembled.fragments.iter().map(|f| f.fragment.as_str());
     let held = assembled.premised.iter().map(|p| p.fragment.as_str());
-    SessionLoadout {
+    Loadout {
         agent: agent.to_string(),
         profiles: profiles.to_vec(),
         bundles: once(used.chain(held).filter_map(bundle_of_name)),
+        ..Loadout::default()
     }
 }
 

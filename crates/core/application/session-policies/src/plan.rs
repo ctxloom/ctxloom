@@ -439,7 +439,16 @@ fn notices(scene: &Scene<'_>, steps: &mut Vec<Step>) {
         // Each incarnation its run ended, but one a re-host continues.
         let me = here(scene.project_id, id);
         for ended in scene.board.ends(id) {
-            if [ORPHANED, ENDED_DRAINED, ENDED_RESTARTED].contains(&ended.cause.as_str()) {
+            // A lost child with a native session is re-hosted, and a drain or
+            // restart is continued: none is news. A lost child with none is
+            // started fresh, or, its budget spent, left ended and told once
+            // (its end says so in `notice_parent`).
+            let continued = match ended.cause.as_str() {
+                ORPHANED => !child.native_id.is_empty(),
+                ENDED_DRAINED | ENDED_RESTARTED => true,
+                _ => false,
+            };
+            if continued {
                 continue;
             }
             // A close its own owner asked for is no news to the owner.

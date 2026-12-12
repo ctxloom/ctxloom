@@ -1230,6 +1230,36 @@ fn each_incarnation_a_child_ended_is_told_to_its_owner() {
     );
 }
 
+/// An unbound child lost with its fresh-start budget spent (its end says to notice the owner) is
+/// reported to its owner once, though its cause is `orphaned`; one started fresh (its end does not
+/// notice the owner) reports nothing.
+#[test]
+fn a_spent_budget_unbound_loss_reaches_the_owner_and_a_fresh_start_does_not() {
+    let mut spent = World::with_child();
+    spent.child.push(incarnation_ended(1, "orphaned"));
+    let steps = spent.plan();
+    let found = steps
+        .iter()
+        .find(|s| s.key() == format!("notice:{CHILD}:1"))
+        .unwrap_or_else(|| panic!("{:?}", keys(&steps)));
+    let notice: SendMessage = command(found);
+    assert_eq!(notice.text, "child kid ended its run 1: orphaned");
+
+    let mut fresh = World::with_child();
+    fresh
+        .child
+        .push(SessionEvent::IncarnationEnded(sessions::IncarnationEnded {
+            incarnation: 1,
+            cause: "orphaned".to_string(),
+            notice_parent: false,
+            ..Default::default()
+        }));
+    assert!(
+        !keys(&fresh.plan()).contains(&format!("notice:{CHILD}:1").as_str()),
+        "a fresh start is no news"
+    );
+}
+
 /// A child that exited, closed, never bound a native session, owes its next incarnation already, or
 /// is a primary is not re-hosted, but a retired stop order does not stop a lost child's re-host.
 #[test]

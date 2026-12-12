@@ -137,7 +137,7 @@ message SessionState {
   // was recorded. Every incarnation owed records it.
   string runtime = 43;
   // When each re-host of the session was recorded (`IncarnationOwed` with
-  // reason `rehost`), oldest first: what the re-host budget counts.
+  // reason `rehost` or `fresh`), oldest first: what the re-host budget counts.
   repeated google.protobuf.Timestamp rehosted_at = 45;
   // When the last incarnation ended (the loss a re-host answers); absent
   // until one has. The budget's hour ends here.

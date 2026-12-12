@@ -67,6 +67,9 @@ pub struct SeedArgs {
     /// observe has a run to be recorded on
     #[arg(long)]
     pub run: bool,
+    /// The engine its session was minted on; left out, claude-code
+    #[arg(long)]
+    pub engine: Option<String>,
     /// Mark its transcript kept
     #[arg(long)]
     pub keep: bool,

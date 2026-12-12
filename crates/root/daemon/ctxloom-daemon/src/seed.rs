@@ -47,6 +47,8 @@ pub struct Seed {
     pub transcript: bool,
     /// Enqueue its first run (held by a frontend), whatever else it holds.
     pub run: bool,
+    /// The engine it was minted on; none: claude-code.
+    pub engine: Option<String>,
     pub keep: bool,
     pub oneshot: bool,
     /// The engine's session and transcript it is bound to.
@@ -75,6 +77,7 @@ impl From<SeedArgs> for Seed {
             lock_free: args.lock == "free",
             transcript: args.transcript,
             run: args.run,
+            engine: args.engine,
             keep: args.keep,
             oneshot: args.oneshot,
             native,
@@ -168,7 +171,10 @@ fn seed_mint(
         project_id: project_id.to_string(),
         project_dir: cwd.display().to_string(),
         output_dir: output_dir.display().to_string(),
-        engine: "claude-code".to_string(),
+        engine: seed
+            .engine
+            .clone()
+            .unwrap_or_else(|| "claude-code".to_string()),
         origin: origin_of(seed),
         started_at: Some(started),
         depth: 0,

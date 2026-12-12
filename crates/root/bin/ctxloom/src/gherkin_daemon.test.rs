@@ -1917,6 +1917,17 @@ const SLOW_ROUND_MS: u64 = 2000;
 
 #[given(regex = r#"^Alice's session "([^"]+)" is running$"#)]
 fn alices_session_running(w: &mut World, harp: String) {
+    running_on(w, harp, None);
+}
+
+/// A session of an engine no runner hosts: its wakeability rides on a recorded watch of it.
+#[given(regex = r#"^Alice's opencode session "([^"]+)" is running$"#)]
+fn alices_opencode_session_running(w: &mut World, harp: String) {
+    running_on(w, harp, Some("opencode"));
+}
+
+/// Alice's session `harp` on `engine` (none: claude-code), recorded and running.
+fn running_on(w: &mut World, harp: String, engine: Option<&str>) {
     // Her session: recorded and running; her daemon serves, and her
     // environment holds a credential a child of claude takes.
     // Her daemon looks at the store only once a round, and a slow round
@@ -1925,7 +1936,9 @@ fn alices_session_running(w: &mut World, harp: String) {
         w.daemon_spec.poll_ms = Some(SLOW_ROUND_MS);
     }
     hosting_daemon(w);
-    let seeded = run_now(w, &["test", "seed-session", &harp]);
+    let mut args = vec!["test", "seed-session", &harp];
+    args.extend(engine.into_iter().flat_map(|engine| ["--engine", engine]));
+    let seeded = run_now(w, &args);
     assert_eq!(seeded.code, 0, "{}", seeded.said());
     await_known(w, None, &harp);
     w.common.set_env("ANTHROPIC_API_KEY", "a-key".to_string()); // gitleaks:allow

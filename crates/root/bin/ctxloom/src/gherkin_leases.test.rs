@@ -299,6 +299,20 @@ fn watch_opened(w: &mut World) {
     });
 }
 
+/// A session no server watches has no watch recorded: its wakeability, where an engine's run is
+/// hosted by a runner, does not ride on one.
+#[then("the session's stream records no watch opened")]
+fn no_watch_opened(w: &mut World) {
+    let record = record(w);
+    let events = session_events(&record, &harp_of(&record));
+    assert_eq!(
+        position(&events, "WatchOpened"),
+        None,
+        "{:?}",
+        types(&events)
+    );
+}
+
 #[then("the session's stream records that watch closed")]
 fn watch_closed(w: &mut World) {
     eventually("the watch closed", WAIT, || {

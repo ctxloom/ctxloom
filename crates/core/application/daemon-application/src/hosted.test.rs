@@ -3723,6 +3723,7 @@ async fn a_start_planned_before_another_opener_enqueued_the_run_stands_down() {
             evidence: runs_application::Evidence::passing(engine()),
             grant: None,
             spec: None,
+            footprint: Default::default(),
         })
         .await
         .unwrap();

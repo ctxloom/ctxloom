@@ -381,6 +381,14 @@ impl Commands {
         said(ran)
     }
 
+    /// Whether this process was started by hand: no launch environment (`CTXLOOM_SESSION`
+    /// absent or empty), so a hook in it does nothing (R-hand-started-paused).
+    pub(crate) fn hand_started(&self) -> bool {
+        self.env
+            .utf8(run_ports::SESSION_VARIABLE)
+            .is_none_or(str::is_empty)
+    }
+
     /// `hook ...`: an engine's callback. Stdout is the engine's input and
     /// only that; what a hook can foresee going wrong it warns of on the
     /// diagnostic channel and still succeeds. `input` is its payload.
@@ -397,11 +405,7 @@ impl Commands {
         // hooks do nothing, on every event: no output, no daemon started, no project id
         // minted, nothing recorded, no prompt blocked (R-hand-started-paused). Decided once,
         // here, before anything is read, built or started.
-        if self
-            .env
-            .utf8(run_ports::SESSION_VARIABLE)
-            .is_none_or(str::is_empty)
-        {
+        if self.hand_started() {
             return Ok(Exit::OK);
         }
         // The hook's bound (S16) runs from its start.

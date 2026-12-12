@@ -591,6 +591,81 @@ fn test_execute_session_start_with_an_unusable_harp_warns() {
     assert!(ran.stderr.contains("no usable harp"), "{}", ran.said());
 }
 
+/// A hook process started by hand, as the engine runs it: `payload_bytes` of payload on a pipe
+/// it writes whole, `vars` and the home's `HOME` in its environment, working in `cwd`. What it
+/// ran as, and whether the whole payload was taken off the pipe (an engine that is refused
+/// its write reports the hook as failed).
+fn run_hand_started(
+    env: &Env,
+    cwd: &Path,
+    payload_bytes: usize,
+    vars: &[(&str, &Path)],
+) -> (Ran, bool) {
+    let mut command = Command::new(binary());
+    command
+        .args(["hook", "claude-code", "execute", "UserPromptSubmit"])
+        .env_clear()
+        .env("HOME", env.home())
+        .env("USERPROFILE", env.home())
+        .env("TMPDIR", crate::tests::temp_root())
+        .env(crate::tests::LIFELINE, crate::tests::lifeline())
+        .current_dir(cwd)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    for name in ["PATH", "SystemRoot"] {
+        if let Some(value) = crate::tests::host_var(name) {
+            command.env(name, value);
+        }
+    }
+    for (name, value) in vars {
+        command.env(name, value);
+    }
+    let mut child = command.spawn().expect("ctxloom runs");
+    let stdin = child.stdin.take().expect("stdin");
+    let writer = std::thread::spawn(move || crate::tests::feed(stdin, &"x".repeat(payload_bytes)));
+    let ran = Ran::of(child.wait_with_output().expect("ctxloom finishes"));
+    (ran, writer.join().expect("the writer finishes"))
+}
+
+/// A hand-started hook decides before it reads its payload: one over the hook's bound (16 MiB)
+/// is taken off the pipe whole and unbuffered, not refused, and the hook exits 0 with both
+/// streams empty and its home and its project untouched. The engine writing the payload is
+/// not left with a closed pipe (some engines report a hook failed when it is).
+#[test]
+fn test_a_hand_started_hook_with_an_oversized_payload_is_drained_and_does_nothing() {
+    let env = Env::new();
+    let project = env.home().join("project");
+    files::mkdirs(&project);
+    let before = tree(env.home());
+    let (ran, written) = run_hand_started(&env, &project, 17 * 1024 * 1024, &[]);
+    assert_eq!(ran.code, 0, "{}", ran.said());
+    assert_eq!((ran.stdout.as_str(), ran.stderr.as_str()), ("", ""));
+    assert!(written, "the whole payload was read off the pipe");
+    assert_eq!(
+        tree(env.home()),
+        before,
+        "its home and project are untouched"
+    );
+}
+
+/// A hand-started hook with `CTXLOOM_ROOT` exported to another repository than its working
+/// directory's says nothing of the override: the decision to do nothing comes before the note.
+#[test]
+fn test_a_hand_started_hook_says_nothing_of_an_overridden_root() {
+    let env = Env::new();
+    let (inherited, here) = (env.home().join("inherited"), env.home().join("here"));
+    for repository in [&inherited, &here] {
+        files::mkdirs(repository.join(".git"));
+        files::mkdirs(repository.join(".ctxloom"));
+    }
+    let before = tree(env.home());
+    let (ran, _) = run_hand_started(&env, &here, 16, &[("CTXLOOM_ROOT", &inherited)]);
+    assert_eq!(ran.code, 0, "{}", ran.said());
+    assert_eq!((ran.stdout.as_str(), ran.stderr.as_str()), ("", ""));
+    assert_eq!(tree(env.home()), before, "nothing is made");
+}
+
 /// The hook name is a verb of the engine, not of ctxloom: the old verbs and the
 /// `--engine` flag are not commands.
 #[test]

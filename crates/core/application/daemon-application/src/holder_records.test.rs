@@ -187,6 +187,8 @@ async fn a_lapsed_station_is_fenced_and_its_spent_bootstrap_stays_spent() {
         .identify(Arrival::Loopback, Some(&key))
         .await
         .expect("admitted");
+    // The attachment's time (30 s) passes with no renewal.
+    edge.advance(60);
     edge.handle(crate::station_watch::station_lapsed_book(SITE, 1, None))
         .await
         .unwrap();

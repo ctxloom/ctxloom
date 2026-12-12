@@ -620,8 +620,18 @@ fn an_owners_child_runs_its_turns_tells_its_owner_and_ends_with_the_owners_close
         refused.said()
     );
 
+    // The daemon refuses to stop while it hosts a live run, and the child's
+    // run is hosted until the daemon has recorded its end, which follows the
+    // engine's exit: wait for that, not only for the engine to be gone.
+    world.until("the child's run ended", |w| {
+        w.ok(&["daemon", "status", "--format", "json"])["daemons"][0]["runs"]
+            .as_array()
+            .is_none_or(Vec::is_empty)
+            .then_some(())
+    });
     // The daemon drains and exits when asked.
-    assert_eq!(world.run(&["daemon", "stop"]).code, 0);
+    let stop = world.run(&["daemon", "stop"]);
+    assert_eq!(stop.code, 0, "{}", stop.said());
     world.until("the daemon gone", |w| (!w.serving()).then_some(()));
 }
 

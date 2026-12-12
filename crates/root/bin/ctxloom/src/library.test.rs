@@ -112,6 +112,31 @@ pub(crate) struct Project {
     terminal: std::sync::atomic::AtomicBool,
 }
 
+/// `rel`, a path in the account's home, where the harness keeps it: the home
+/// library's files (`.ctxloom/config.yaml`, `remotes.yaml`, `lock.yaml`,
+/// `content/`, `state/`, `cache/`) are in the data directory's `library/`
+/// (D-layout), and a path already there, or anywhere else, is as it is.
+pub(crate) fn home_path(rel: &str) -> String {
+    const LIBRARY: [&str; 6] = [
+        "config.yaml",
+        "remotes.yaml",
+        "lock.yaml",
+        "content",
+        "state",
+        "cache",
+    ];
+    match rel.strip_prefix(".ctxloom/") {
+        Some(inner)
+            if LIBRARY
+                .iter()
+                .any(|name| inner == *name || inner.starts_with(&format!("{name}/"))) =>
+        {
+            format!(".ctxloom/library/{inner}")
+        }
+        _ => rel.to_string(),
+    }
+}
+
 impl Project {
     /// Go's "an initialized ctxloom project": a config at the current
     /// schema, in the project and (with a no-op editor) in the home, and the
@@ -382,7 +407,7 @@ impl Project {
 
     /// Put `content` at `rel` in the home.
     pub(crate) fn write_home(&self, rel: &str, content: &str) {
-        put(&self.home.join(rel), content);
+        put(&self.home.join(home_path(rel)), content);
     }
 
     /// Go's `ctxloom bundle create <name> -d "acceptance fixture bundle"`:
@@ -447,7 +472,7 @@ impl Project {
 
     /// The text of the file at `rel` in the home.
     pub(crate) fn read_home(&self, rel: &str) -> Option<String> {
-        files::read(self.home.join(rel)).ok()
+        files::read(self.home.join(home_path(rel))).ok()
     }
 
     /// Whether anything is at `rel` in the project.

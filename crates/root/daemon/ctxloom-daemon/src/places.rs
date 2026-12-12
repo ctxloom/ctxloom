@@ -242,12 +242,26 @@ impl library_station::Observers for CallerGits {
     }
 
     fn home_tree(&self) -> Option<String> {
-        let app = config_files::home_library(&self.home);
-        let is_dir = self
-            .fs
-            .metadata(&app)
-            .is_ok_and(|meta| meta.kind == file_system::Kind::Dir);
-        is_dir.then(|| app.display().to_string())
+        let is_dir = |path: &std::path::Path| {
+            self.fs
+                .metadata(path)
+                .is_ok_and(|meta| meta.kind == file_system::Kind::Dir)
+        };
+        if !is_dir(&self.home) {
+            return None;
+        }
+        let library = config_files::home_library(&self.home);
+        if !is_dir(&library) {
+            // A home that still holds its files at its root is migrated by
+            // the one who asks, not given a library beside them.
+            if config_files::holds_old_layout(self.fs.as_ref(), &self.home) {
+                return None;
+            }
+            self.fs
+                .create_dir_all(&library, os::Mode::from_bits(0o755))
+                .ok()?;
+        }
+        Some(library.display().to_string())
     }
 }
 

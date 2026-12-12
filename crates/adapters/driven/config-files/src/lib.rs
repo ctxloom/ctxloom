@@ -60,6 +60,16 @@ pub const SECRETS_DIR: &str = "secrets";
 /// it into [`HOME_LIBRARY_DIR`].
 const OLD_LAYOUT: [&str; 4] = ["config.yaml", "remotes.yaml", "lock.yaml", "content"];
 
+/// Whether the data directory `home` still holds files of its library at its
+/// root (the layout before D-layout) and has no library directory: the home
+/// that `ctxloom library migrate` moves.
+pub fn holds_old_layout(fs: &dyn Fs, home: &Path) -> bool {
+    fs.metadata(&home_library(home)).is_err()
+        && OLD_LAYOUT
+            .iter()
+            .any(|name| fs.metadata(&home.join(name)).is_ok())
+}
+
 /// The home library of the data directory `home`: where the home layer's
 /// config and the home's bundles are, and the app dir when there is no project.
 pub fn home_library(home: &Path) -> PathBuf {
@@ -285,19 +295,18 @@ impl ConfigFilesFs {
     /// move cannot leave a home's config unread and unsaid.
     fn refuse_old_layout(&self) -> Result<(), Failure> {
         let library = home_library(&self.home);
-        if self.fs.metadata(&library).is_ok() {
+        if !holds_old_layout(self.fs.as_ref(), &self.home) {
             return Ok(());
         }
-        for name in OLD_LAYOUT {
-            let at = self.home.join(name);
-            if self.fs.metadata(&at).is_ok() {
-                return Err(Box::new(ConfigFileError::HomeNotMigrated {
-                    path: at.display().to_string(),
-                    library: library.display().to_string(),
-                }));
-            }
-        }
-        Ok(())
+        let first = OLD_LAYOUT
+            .iter()
+            .map(|name| self.home.join(name))
+            .find(|at| self.fs.metadata(at).is_ok())
+            .unwrap_or_else(|| self.home.clone());
+        Err(Box::new(ConfigFileError::HomeNotMigrated {
+            path: first.display().to_string(),
+            library: library.display().to_string(),
+        }))
     }
 
     /// The file's text, or none where it is not there.

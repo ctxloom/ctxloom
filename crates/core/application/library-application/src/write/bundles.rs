@@ -297,9 +297,6 @@ impl Project {
         let ports = self.write_ports()?;
         let entry = self.bundle(name)?;
         let dest = format!("{}/{}", dest_dir.trim_end_matches('/'), entry.name);
-        if ports.user.exists(&dest).map_err(AppError::Cause)? {
-            return Err(WriteError::ExportDestinationExists { path: dest }.into());
-        }
         let plan = self.plan_to_read(&entry.name)?;
         let puts: Vec<Put> = plan
             .files()
@@ -310,6 +307,14 @@ impl Project {
                 executable: plan.is_executable(path),
             })
             .collect();
+        // A destination that is there is a collision, unless it holds exactly
+        // this tree: that is this export already made (a kill came between its
+        // put and its record), and asking again answers it.
+        if ports.user.exists(&dest).map_err(AppError::Cause)?
+            && !super::holds_tree(ports.user.as_ref(), &dest, &puts).map_err(AppError::Cause)?
+        {
+            return Err(WriteError::ExportDestinationExists { path: dest }.into());
+        }
         ports
             .user
             .write_tree(&dest, &puts)

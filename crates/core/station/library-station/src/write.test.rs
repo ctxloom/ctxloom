@@ -336,3 +336,44 @@ async fn test_an_export_under_no_request_id_is_made_and_not_recorded() {
     );
     assert!(record.sent.lock().unwrap().is_empty());
 }
+
+/// An export killed after its tree was put in and before it was recorded is answered on its retry as the export it made, not failed because the directory is there.
+#[tokio::test]
+async fn test_an_export_killed_before_it_was_recorded_answers_on_its_retry() {
+    let record = Record::new(true);
+    let library = exporting(&record);
+    // The first run put the tree in and was killed before it recorded: the record knows nothing.
+    export(&record, &library, (EXPORT, false)).await.unwrap();
+    let forgetful = Record::new(true);
+    let retried = export(
+        &forgetful,
+        &Exporting {
+            record: &forgetful,
+            ..library
+        },
+        (EXPORT, false),
+    )
+    .await
+    .expect("the retry answers");
+    assert!(retried.applied);
+    assert_eq!(retried.at, "/out/demo/demo");
+}
+
+/// An export asked again over a destination that holds something other than what it would put there is a real collision: it fails, and nothing is recorded.
+#[tokio::test]
+async fn test_an_export_over_a_different_tree_still_fails() {
+    let record = Record::new(true);
+    let library = exporting(&record);
+    export(&record, &library, (EXPORT, false)).await.unwrap();
+    library
+        .mem
+        .put_user("/out/demo/demo/extra.md", b"left over", false);
+    let other = Record::new(true);
+    let after = Exporting {
+        mem: Arc::clone(&library.mem),
+        record: &other,
+        sent_at_read: Mutex::default(),
+    };
+    assert!(export(&other, &after, (EXPORT, false)).await.is_err());
+    assert!(other.sent.lock().unwrap().is_empty());
+}

@@ -12,6 +12,9 @@
 //! signing prompt or a slow hook would stall a daemon write. That is a policy
 //! for repositories ctxloom owns, which carry its mark (see
 //! [`GitLibraryVcs::own`]); a repository a human made is never committed to.
+//! `record` makes its revision differently: from the bytes the step wrote, checked against their
+//! content ids and stored as objects, in a private index, so no later writer's bytes can enter it;
+//! only `commit`, which has no such bytes, reads the live tree.
 //! Content ids are ctxloom's (the SHA-256 of the bytes), never git's object
 //! ids, so what is listed here is comparable with what the aggregate folded.
 
@@ -20,7 +23,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ctxloom_ports::{
-    Base, Checkout, Commit, Failure, Integrated, LibraryVcs, Revision, LIBRARY_PATHS, LOCK_DIR,
+    Base, Checkout, Commit, Failure, Integrated, LibraryVcs, Recorded, Revision, Step,
+    LIBRARY_PATHS, LOCK_DIR,
 };
 use file_system::Fs;
 use sha2::{Digest, Sha256};
@@ -183,6 +187,216 @@ impl GitLibraryVcs {
         }
     }
 
+    fn commit_live(&self, dir: &Path, change: &Commit) -> Result<Option<Revision>, Failure> {
+        if !self.owned(dir) || change.paths.is_empty() {
+            return Ok(None);
+        }
+        let _locked = self.locked(dir)?;
+        let specs: Vec<String> = change.paths.iter().map(|path| literal(path)).collect();
+        let mut status = vec!["status", "--porcelain", "--untracked-files=all", "--"];
+        status.extend(specs.iter().map(String::as_str));
+        if self.run("commit", dir, &status)?.trim().is_empty() {
+            return Ok(None);
+        }
+        let mut add = vec!["add", "-A", "--"];
+        add.extend(specs.iter().map(String::as_str));
+        self.run("commit", dir, &add)?;
+        let message = message_of(change);
+        let identity = self.identity(dir);
+        let hooks = format!("core.hooksPath={}", GitLibraryVcs::no_hooks());
+        let mut commit: Vec<&str> = identity.iter().map(String::as_str).collect();
+        commit.extend([
+            "-c",
+            hooks.as_str(),
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "--quiet",
+            "--no-verify",
+            "--only",
+            "-m",
+            message.as_str(),
+            "--",
+        ]);
+        commit.extend(specs.iter().map(String::as_str));
+        self.run("commit", dir, &commit)?;
+        Ok(self.head(dir))
+    }
+
+    /// `change` recorded as one revision made from the bytes the step wrote: each path of `left`
+    /// is read once and its content id checked against the step's, those bytes are stored as
+    /// objects and placed in a private index built from `HEAD`, and the revision is made from
+    /// that index and moved onto `HEAD` only if `HEAD` is still where this began. The live tree
+    /// is never read by git here, so a writer that replaces a path afterwards cannot enter the
+    /// revision (its change stays in the tree for its own record); the real index is brought up
+    /// to the new `HEAD` at these paths alone. None where the revision would hold what `HEAD`
+    /// holds, or where the tree is no repository ctxloom owns.
+    fn commit_checked(
+        &self,
+        dir: &Path,
+        change: &Commit,
+        left: &[Base],
+    ) -> Result<Option<Revision>, Failure> {
+        if !self.owned(dir) || left.is_empty() {
+            return Ok(None);
+        }
+        let _locked = self.locked(dir)?;
+        let mut wrote: Vec<(&Base, Option<Vec<u8>>)> = Vec::new();
+        for entry in left {
+            let bytes = self.file_bytes(dir, &entry.path);
+            let id = bytes
+                .as_ref()
+                .map(|bytes| hex::encode(Sha256::digest(bytes)))
+                .unwrap_or_default();
+            if id != entry.oid {
+                return Err(changed(&entry.path));
+            }
+            wrote.push((entry, bytes));
+        }
+        let old = self.head(dir);
+        let index = self.private_index(dir)?;
+        let made = self.revision_from(dir, change, &wrote, old.as_ref(), &index);
+        let _ = self.fs.remove_file(&index);
+        let Some(revision) = made? else {
+            return Ok(None);
+        };
+        // The real index follows at these paths alone; a failure leaves it
+        // as it was, which is staged-and-different, never wrong history.
+        let specs: Vec<String> = left.iter().map(|entry| literal(&entry.path)).collect();
+        let mut reset = vec!["reset", "--quiet", "--"];
+        reset.extend(specs.iter().map(String::as_str));
+        let _ = self.git.run(dir, &reset);
+        Ok(Some(revision))
+    }
+
+    /// The private index file of a revision being made, below the repository's own git
+    /// directory, with nothing of an earlier try in it.
+    fn private_index(&self, dir: &Path) -> Result<PathBuf, Failure> {
+        let git_dir = self.run("commit", dir, &["rev-parse", "--absolute-git-dir"])?;
+        let index = Path::new(git_dir.trim()).join("ctxloom-record.index");
+        let _ = self.fs.remove_file(&index);
+        Ok(index)
+    }
+
+    /// The revision of `wrote` over `old` made in the private `index`, or none where it holds
+    /// what `old` holds.
+    fn revision_from(
+        &self,
+        dir: &Path,
+        change: &Commit,
+        wrote: &[(&Base, Option<Vec<u8>>)],
+        old: Option<&Revision>,
+        index: &Path,
+    ) -> Result<Option<Revision>, Failure> {
+        let env = [(
+            std::ffi::OsString::from("GIT_INDEX_FILE"),
+            index.as_os_str().to_os_string(),
+        )];
+        let on =
+            |operation: &str, args: &[&str], stdin: Option<&[u8]>| -> Result<String, Failure> {
+                self.git
+                    .run_with(dir, args, stdin, &env)
+                    .map(|out| String::from_utf8_lossy(&out).trim().to_string())
+                    .map_err(|e| failed(operation, &e))
+            };
+        if let Some(old) = old {
+            on("commit", &["read-tree", old.as_str()], None)?;
+        }
+        for (entry, bytes) in wrote {
+            match bytes {
+                Some(bytes) => {
+                    let blob = on(
+                        "commit",
+                        &["hash-object", "-w", "--stdin"],
+                        Some(bytes.as_slice()),
+                    )?;
+                    let cacheinfo = format!(
+                        "{},{blob},{}",
+                        self.mode_of(dir, &env, &entry.path),
+                        entry.path
+                    );
+                    on(
+                        "commit",
+                        &["update-index", "--add", "--cacheinfo", &cacheinfo],
+                        None,
+                    )?;
+                }
+                None => {
+                    on(
+                        "commit",
+                        &["update-index", "--force-remove", "--", &entry.path],
+                        None,
+                    )?;
+                }
+            }
+        }
+        let tree = on("commit", &["write-tree"], None)?;
+        let before = match old {
+            Some(old) => on(
+                "commit",
+                &["rev-parse", &format!("{}^{{tree}}", old.as_str())],
+                None,
+            )?,
+            None => String::new(),
+        };
+        if tree == before {
+            return Ok(None);
+        }
+        let message = message_of(change);
+        let identity = self.identity(dir);
+        let mut commit: Vec<&str> = identity.iter().map(String::as_str).collect();
+        commit.extend(["commit-tree", tree.as_str()]);
+        if let Some(old) = old {
+            commit.extend(["-p", old.as_str()]);
+        }
+        commit.extend(["-m", message.as_str()]);
+        let made = on("commit", &commit, None)?;
+        let hooks = format!("core.hooksPath={}", GitLibraryVcs::no_hooks());
+        let reflog = format!("ctxloom: {}", change.subject);
+        let mut update = vec![
+            "-c",
+            hooks.as_str(),
+            "update-ref",
+            "-m",
+            reflog.as_str(),
+            "HEAD",
+            made.as_str(),
+        ];
+        update.push(old.map_or("", Revision::as_str));
+        on("commit", &update, None)?;
+        Ok(Some(Revision::new(made)))
+    }
+
+    /// The git mode the file at `path` has in the private index (an executable stays one), else a
+    /// plain file's.
+    fn mode_of(
+        &self,
+        dir: &Path,
+        env: &[(std::ffi::OsString, std::ffi::OsString)],
+        path: &str,
+    ) -> String {
+        self.git
+            .run_with(dir, &["ls-files", "--stage", "--", path], None, env)
+            .ok()
+            .and_then(|out| {
+                String::from_utf8_lossy(&out)
+                    .split_whitespace()
+                    .next()
+                    .map(str::to_string)
+            })
+            .unwrap_or_else(|| "100644".to_string())
+    }
+
+    /// The bytes of the regular file `path` of `tree` as they are now; none where there is no such
+    /// file (a directory or a link at the path is none too).
+    fn file_bytes(&self, tree: &Path, path: &str) -> Option<Vec<u8>> {
+        let at = tree.join(path);
+        match self.fs.metadata(&at) {
+            Ok(meta) if meta.kind == file_system::Kind::File => self.fs.read(&at).ok(),
+            _ => None,
+        }
+    }
+
     /// The identity a commit is made as: git's own, else ctxloom's.
     fn identity(&self, tree: &Path) -> Vec<String> {
         let user = self.git.user(tree);
@@ -213,6 +427,24 @@ fn failed(operation: &str, why: &GitError) -> Failure {
             why: why.to_string(),
         }),
     }
+}
+
+/// The message of the revision `change` is: its subject, and the request and the run as trailers.
+fn message_of(change: &Commit) -> String {
+    let mut message = format!(
+        "{}\n\nCtxloom-Request: {}",
+        change.subject, change.request_id
+    );
+    if let Some(run) = &change.run {
+        message.push_str(&format!("\nCtxloom-Run: {run}"));
+    }
+    message
+}
+
+fn changed(path: &str) -> Failure {
+    Box::new(WorktreeError::StepChanged {
+        path: path.to_string(),
+    })
 }
 
 fn locked_failure(tree: &Path, why: &str) -> Failure {
@@ -260,46 +492,23 @@ impl LibraryVcs for GitLibraryVcs {
     }
 
     fn commit(&self, tree: &str, change: &Commit) -> Result<Option<Revision>, Failure> {
-        let dir = Path::new(tree);
-        if !self.owned(dir) || change.paths.is_empty() {
-            return Ok(None);
-        }
-        let _locked = self.locked(dir)?;
-        let specs: Vec<String> = change.paths.iter().map(|path| literal(path)).collect();
-        let mut status = vec!["status", "--porcelain", "--untracked-files=all", "--"];
-        status.extend(specs.iter().map(String::as_str));
-        if self.run("commit", dir, &status)?.trim().is_empty() {
-            return Ok(None);
-        }
-        let mut add = vec!["add", "-A", "--"];
-        add.extend(specs.iter().map(String::as_str));
-        self.run("commit", dir, &add)?;
-        let mut message = format!(
-            "{}\n\nCtxloom-Request: {}",
-            change.subject, change.request_id
-        );
-        if let Some(run) = &change.run {
-            message.push_str(&format!("\nCtxloom-Run: {run}"));
-        }
-        let identity = self.identity(dir);
-        let hooks = format!("core.hooksPath={}", GitLibraryVcs::no_hooks());
-        let mut commit: Vec<&str> = identity.iter().map(String::as_str).collect();
-        commit.extend([
-            "-c",
-            hooks.as_str(),
-            "-c",
-            "commit.gpgsign=false",
-            "commit",
-            "--quiet",
-            "--no-verify",
-            "--only",
-            "-m",
-            message.as_str(),
-            "--",
-        ]);
-        commit.extend(specs.iter().map(String::as_str));
-        self.run("commit", dir, &commit)?;
-        Ok(self.head(dir))
+        self.commit_live(Path::new(tree), change)
+    }
+
+    fn record(&self, tree: &str, step: &Step) -> Result<Recorded, Failure> {
+        let revision = self.commit_checked(Path::new(tree), &step.change, &step.left)?;
+        let destination = match &step.destination {
+            Some(destination) => self.commit_checked(
+                Path::new(&destination.tree),
+                &destination.change,
+                &destination.left,
+            ),
+            None => Ok(None),
+        };
+        Ok(Recorded {
+            revision,
+            destination,
+        })
     }
 
     fn integrate(&self, tree: &str, revision: &Revision) -> Result<Integrated, Failure> {

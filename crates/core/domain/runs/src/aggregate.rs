@@ -1429,7 +1429,7 @@ impl RunAggregate {
         ctx: &Context,
     ) -> Result<FactEmit<Self>, Bug> {
         let _ = ctx;
-        recorded(self.enqueued().then(|| PromptSubmitted {
+        recorded(self.enqueued().then_some(PromptSubmitted {
             prompt_id: fact.prompt_id,
             prompt: fact.prompt,
             extra: fact.extra,
@@ -1445,7 +1445,7 @@ impl RunAggregate {
         ctx: &Context,
     ) -> Result<FactEmit<Self>, Bug> {
         let _ = ctx;
-        recorded(self.enqueued().then(|| AssistantTextShown {
+        recorded(self.enqueued().then_some(AssistantTextShown {
             prompt_id: fact.prompt_id,
             turn_id: fact.turn_id,
             message_id: fact.message_id,
@@ -1461,7 +1461,7 @@ impl RunAggregate {
     #[handles_fact(RecordToolCall)]
     fn hook_tool_call(&self, fact: RecordToolCall, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
         let _ = ctx;
-        recorded(self.enqueued().then(|| ToolCalled {
+        recorded(self.enqueued().then_some(ToolCalled {
             prompt_id: fact.prompt_id,
             tool_use_id: fact.tool_use_id,
             tool: fact.tool,
@@ -1484,7 +1484,7 @@ impl RunAggregate {
         ctx: &Context,
     ) -> Result<FactEmit<Self>, Bug> {
         let _ = ctx;
-        recorded(self.enqueued().then(|| ToolStarted {
+        recorded(self.enqueued().then_some(ToolStarted {
             prompt_id: fact.prompt_id,
             tool_use_id: fact.tool_use_id,
             tool: fact.tool,
@@ -1497,7 +1497,7 @@ impl RunAggregate {
     #[handles_fact(RecordTurnEnded)]
     fn hook_turn_ended(&self, fact: RecordTurnEnded, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
         let _ = ctx;
-        recorded(self.enqueued().then(|| TurnEnded {
+        recorded(self.enqueued().then_some(TurnEnded {
             prompt_id: fact.prompt_id,
             extra: fact.extra,
         }))
@@ -1512,7 +1512,7 @@ impl RunAggregate {
         ctx: &Context,
     ) -> Result<FactEmit<Self>, Bug> {
         let _ = ctx;
-        recorded(self.enqueued().then(|| Compacted {
+        recorded(self.enqueued().then_some(Compacted {
             prompt_id: fact.prompt_id,
             phase: fact.phase,
             trigger: fact.trigger,
@@ -1531,7 +1531,7 @@ impl RunAggregate {
         ctx: &Context,
     ) -> Result<FactEmit<Self>, Bug> {
         let _ = ctx;
-        recorded(self.enqueued().then(|| CaptureGapped {
+        recorded(self.enqueued().then_some(CaptureGapped {
             dropped: fact.dropped,
             why: fact.why,
             dropped_at: fact.dropped_at,
@@ -1545,7 +1545,7 @@ impl RunAggregate {
         ctx: &Context,
     ) -> Result<FactEmit<Self>, Bug> {
         let _ = ctx;
-        recorded(self.enqueued().then(|| ConversationCleared {
+        recorded(self.enqueued().then_some(ConversationCleared {
             native_session: fact.native_session,
             trigger: fact.trigger,
             extra: fact.extra,
@@ -1561,7 +1561,7 @@ impl RunAggregate {
         ctx: &Context,
     ) -> Result<FactEmit<Self>, Bug> {
         let _ = ctx;
-        recorded(self.enqueued().then(|| ToolFailed {
+        recorded(self.enqueued().then_some(ToolFailed {
             prompt_id: fact.prompt_id,
             tool_use_id: fact.tool_use_id,
             tool: fact.tool,
@@ -1582,7 +1582,7 @@ impl RunAggregate {
         ctx: &Context,
     ) -> Result<FactEmit<Self>, Bug> {
         let _ = ctx;
-        recorded(self.enqueued().then(|| TurnFailed {
+        recorded(self.enqueued().then_some(TurnFailed {
             prompt_id: fact.prompt_id,
             error: fact.error,
             details_bytes: fact.details_bytes,
@@ -1600,7 +1600,7 @@ impl RunAggregate {
         ctx: &Context,
     ) -> Result<FactEmit<Self>, Bug> {
         let _ = ctx;
-        recorded(self.enqueued().then(|| SubagentStarted {
+        recorded(self.enqueued().then_some(SubagentStarted {
             prompt_id: fact.prompt_id,
             agent_id: fact.agent_id,
             agent_type: fact.agent_type,
@@ -1617,7 +1617,7 @@ impl RunAggregate {
         ctx: &Context,
     ) -> Result<FactEmit<Self>, Bug> {
         let _ = ctx;
-        recorded(self.enqueued().then(|| SubagentStopped {
+        recorded(self.enqueued().then_some(SubagentStopped {
             prompt_id: fact.prompt_id,
             agent_id: fact.agent_id,
             agent_type: fact.agent_type,
@@ -1632,7 +1632,7 @@ impl RunAggregate {
     #[handles_fact(RecordNotified)]
     fn hook_notified(&self, fact: RecordNotified, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
         let _ = ctx;
-        recorded(self.enqueued().then(|| Notified {
+        recorded(self.enqueued().then_some(Notified {
             prompt_id: fact.prompt_id,
             notification_type: fact.notification_type,
             title: fact.title,
@@ -1651,7 +1651,7 @@ impl RunAggregate {
         ctx: &Context,
     ) -> Result<FactEmit<Self>, Bug> {
         let _ = ctx;
-        recorded(self.enqueued().then(|| ToolDenied {
+        recorded(self.enqueued().then_some(ToolDenied {
             prompt_id: fact.prompt_id,
             tool_use_id: fact.tool_use_id,
             tool: fact.tool,
@@ -1669,7 +1669,7 @@ impl RunAggregate {
         ctx: &Context,
     ) -> Result<FactEmit<Self>, Bug> {
         let _ = ctx;
-        recorded(self.enqueued().then(|| EngineSessionEnded {
+        recorded(self.enqueued().then_some(EngineSessionEnded {
             native_session: fact.native_session,
             reason: fact.reason,
             extra: fact.extra,
@@ -1685,7 +1685,7 @@ impl RunAggregate {
         ctx: &Context,
     ) -> Result<FactEmit<Self>, Bug> {
         let _ = ctx;
-        recorded(self.enqueued().then(|| ElicitationAsked {
+        recorded(self.enqueued().then_some(ElicitationAsked {
             prompt_id: fact.prompt_id,
             mcp_server: fact.mcp_server,
             mode: fact.mode,
@@ -1705,7 +1705,7 @@ impl RunAggregate {
         ctx: &Context,
     ) -> Result<FactEmit<Self>, Bug> {
         let _ = ctx;
-        recorded(self.enqueued().then(|| ElicitationAnswered {
+        recorded(self.enqueued().then_some(ElicitationAnswered {
             prompt_id: fact.prompt_id,
             mcp_server: fact.mcp_server,
             mode: fact.mode,
@@ -1726,7 +1726,7 @@ impl RunAggregate {
         ctx: &Context,
     ) -> Result<FactEmit<Self>, Bug> {
         let _ = ctx;
-        recorded(self.enqueued().then(|| PromptExpanded {
+        recorded(self.enqueued().then_some(PromptExpanded {
             prompt_id: fact.prompt_id,
             expansion_type: fact.expansion_type,
             command_name: fact.command_name,
@@ -1748,7 +1748,7 @@ impl RunAggregate {
         ctx: &Context,
     ) -> Result<FactEmit<Self>, Bug> {
         let _ = ctx;
-        recorded(self.enqueued().then(|| InstructionsLoaded {
+        recorded(self.enqueued().then_some(InstructionsLoaded {
             prompt_id: fact.prompt_id,
             file_path: fact.file_path,
             memory_type: fact.memory_type,
@@ -1769,7 +1769,7 @@ impl RunAggregate {
         ctx: &Context,
     ) -> Result<FactEmit<Self>, Bug> {
         let _ = ctx;
-        recorded(self.enqueued().then(|| TaskCreated {
+        recorded(self.enqueued().then_some(TaskCreated {
             prompt_id: fact.prompt_id,
             task_id: fact.task_id,
             subject: fact.subject,
@@ -1787,7 +1787,7 @@ impl RunAggregate {
         ctx: &Context,
     ) -> Result<FactEmit<Self>, Bug> {
         let _ = ctx;
-        recorded(self.enqueued().then(|| TaskCompleted {
+        recorded(self.enqueued().then_some(TaskCompleted {
             prompt_id: fact.prompt_id,
             task_id: fact.task_id,
             subject: fact.subject,

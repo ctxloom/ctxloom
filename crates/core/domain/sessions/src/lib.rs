@@ -19,7 +19,10 @@
 //! a session's title is S55's (a harp never changes).
 
 // Generated code: the event enum's conversions grow a line per event.
-#[allow(dead_code, clippy::too_many_lines)]
+// `large_enum_variant`: the fact enum's biggest message (a loadout) dwarfs the
+// rest now that the engine's observations are the run's; boxing a generated
+// variant is not ours to do, as in the runs, approvals and library-tree layers.
+#[allow(dead_code, clippy::too_many_lines, clippy::large_enum_variant)]
 mod generated {
     include!(concat!(env!("OUT_DIR"), "/ctxloom.sessions.v1.domain.rs"));
 }

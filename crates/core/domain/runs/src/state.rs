@@ -223,26 +223,12 @@ fn fold(
         RunEvent::TurnFailedRecorded(failed) => {
             free_the_gate(state, failed.turn, &failed.message_ids);
         }
-        RunEvent::StopRequested(stop) => {
-            state.stop_requested = true;
-            state.stop_cause = if stop.cause.is_empty() {
-                "stopped".to_string()
-            } else {
-                stop.cause.clone()
-            };
-            state.stop_requester = stop.requester.clone();
-        }
+        RunEvent::StopRequested(stop) => stop_requested(state, stop),
         RunEvent::TurnInterrupted(cut) => free_the_gate(state, cut.turn, &cut.message_ids),
         RunEvent::SummaryReportedRecorded(_) => state.summaries += 1,
         RunEvent::FinalReportedRecorded(reported) => state.final_reported = Some(reported.turn),
         RunEvent::RunEnded(ended) => state.ended = Some(ended.cause),
-        RunEvent::LeaseTaken(taken) => {
-            state.lease = Some(Lease {
-                holder: taken.holder.clone(),
-                ttl_seconds: taken.ttl_seconds,
-                expires: recorded.map(|at| crate::lease_expires(at, taken.ttl_seconds)),
-            });
-        }
+        RunEvent::LeaseTaken(taken) => state.lease = Some(lease_taken(taken, recorded)),
         // A renewal and a grace are no longer recorded: stores written before
         // that hold them, and they move nothing (liveness is the daemon's).
         RunEvent::LeaseRenewed(_) | RunEvent::LeaseGraced(_) => {}
@@ -253,6 +239,26 @@ fn fold(
         | RunEvent::RunAskAnswered(_)
         | RunEvent::RunAskExpired(_)
         | RunEvent::RunAskWithdrawn(_) => crate::asks::fold(state, event, recorded),
+    }
+}
+
+/// A stop asked: why, and by whom (a stop with no cause is a plain one).
+fn stop_requested(state: &mut RunState, stop: &crate::StopRequested) {
+    state.stop_requested = true;
+    state.stop_cause = if stop.cause.is_empty() {
+        "stopped".to_string()
+    } else {
+        stop.cause.clone()
+    };
+    state.stop_requester = stop.requester.clone();
+}
+
+/// The lease a take records, expiring a time to live after the page's instant.
+fn lease_taken(taken: &crate::LeaseTaken, recorded: Option<angzarr_embedded::Timestamp>) -> Lease {
+    Lease {
+        holder: taken.holder.clone(),
+        ttl_seconds: taken.ttl_seconds,
+        expires: recorded.map(|at| crate::lease_expires(at, taken.ttl_seconds)),
     }
 }
 

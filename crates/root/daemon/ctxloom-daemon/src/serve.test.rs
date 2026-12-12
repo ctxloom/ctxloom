@@ -1086,7 +1086,7 @@ fn every_registered_read_model_is_asked_where_it_is_behind() {
         crate::core_link::Projectors::filled(&store)
             .behindness()
             .len(),
-        9
+        10
     );
     assert!(crate::core_link::Projectors::default()
         .behindness()

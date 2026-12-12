@@ -13,6 +13,9 @@ mod up;
 pub use process::{run, RunnerArgs, Unhosted};
 pub use up::record_of;
 
+pub(crate) use engine::post_cited;
+pub(crate) use link::{attach_run, Unlinked, DIAL_TIMEOUT};
+
 use std::ffi::OsString;
 use std::io::Write as _;
 use std::path::PathBuf;

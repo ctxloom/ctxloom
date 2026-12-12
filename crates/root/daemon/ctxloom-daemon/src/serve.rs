@@ -935,19 +935,28 @@ fn terminals_over(
     sealing: &Arc<dyn run_ports::Sealing>,
 ) -> Arc<daemon_application::Terminals> {
     let runtime = tokio::runtime::Handle::current();
-    Arc::new(daemon_application::Terminals::new(
-        Box::new(crate::hosted_terminals::HostedTerminals {
-            core: core.share(),
-            runtime: runtime.clone(),
-            home: home.to_path_buf(),
-            temp: temp.to_path_buf(),
-            sealing: Arc::clone(sealing),
-        }),
-        Arc::new(crate::run_record::EdgeRunRecord {
+    Arc::new(
+        daemon_application::Terminals::new(
+            Box::new(crate::hosted_terminals::HostedTerminals {
+                core: core.share(),
+                runtime: runtime.clone(),
+                home: home.to_path_buf(),
+                temp: temp.to_path_buf(),
+                sealing: Arc::clone(sealing),
+            }),
+            Arc::new(crate::run_record::EdgeRunRecord {
+                edge: core.edge(),
+                runtime: runtime.clone(),
+            }),
+        )
+        // Each terminal run's client is given its bootstrap bearer, to attach to
+        // the runner service and be fed what its run owes it.
+        .with_credentials(Arc::new(crate::run_record::EdgeCredentials {
             edge: core.edge(),
+            tokens: Arc::new(OsTokenSource),
             runtime,
-        }),
-    ))
+        })),
+    )
 }
 
 /// The link to the broker its supervisor runs: read once, at the daemon's
@@ -1052,8 +1061,8 @@ async fn start(
         (&engines, terminals, kept, sealing),
     );
     let (distilling, titling) = (Arc::clone(&calls), Arc::clone(&calls));
-    let runners = crate::runner_hosting::Runners::switched(env, &edge);
-    let minted = (&bearer, &identity, runners.as_ref());
+    let runners = crate::runner_hosting::Runners::switched(env, &edge, kept);
+    let minted = (&bearer, &identity, Some(&runners));
     let listener = listening(&edge, files, (&calls, holders, kept), minted, say).await?;
     said(say, &phases.lap("the listener bound"));
     let readiness = Readiness::registered_on(&listener).await;
@@ -1080,7 +1089,12 @@ async fn start(
     .distilling(Arc::new(DistillWrites(distilling)))
     .titling(Arc::new(TitleHostings { calls: titling }))
     .dated(Arc::new(SystemClock));
-    let launcher = under_runners(launcher, runners, (fs, files, env), (&*endpoint, &identity));
+    let launcher = under_runners(
+        launcher,
+        Some(runners).filter(crate::runner_hosting::Runners::hosting),
+        (fs, files, env),
+        (&*endpoint, &identity),
+    );
     let launcher = timed(launcher, pace)
         // OD-59 (2), the ONE named exception to "the daemon never reads a
         // hold": its start delivers a judged run's session's hold first.

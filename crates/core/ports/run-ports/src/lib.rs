@@ -78,9 +78,9 @@ pub use held::{
 };
 pub use hook::{
     endpoint_url, hook_environment, name_the_run, parse_endpoint, Bearer, BearerError, Dial,
-    EndpointError, RedactedEnv, BEARER_VARIABLE, DELEGATION_LIMIT_VARIABLE, ENDPOINT_VARIABLE,
-    HOOK_VARIABLES, INCARNATION_VARIABLE, LISTENER_VARIABLES, RUN_VARIABLE, SESSION_VARIABLE,
-    TLS_CERT_VARIABLE,
+    EndpointError, HolderId, HolderKind, RedactedEnv, BEARER_VARIABLE, DELEGATION_LIMIT_VARIABLE,
+    ENDPOINT_VARIABLE, HOOK_VARIABLES, INCARNATION_VARIABLE, LISTENER_VARIABLES, RUN_VARIABLE,
+    SESSION_VARIABLE, TLS_CERT_VARIABLE,
 };
 pub use host::{
     is_absolute, search_path_led_by, search_path_separator, session_profile, WINDOWS,

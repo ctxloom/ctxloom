@@ -2,7 +2,7 @@ use coded_diagnostic::Diagnostic;
 
 use crate::hook::{
     endpoint_url, hook_environment, name_the_run, parse_endpoint, Bearer, BearerError, Dial,
-    EndpointError, RedactedEnv, BEARER_VARIABLE, ENDPOINT_VARIABLE, HOOK_VARIABLES,
+    EndpointError, HolderId, RedactedEnv, BEARER_VARIABLE, ENDPOINT_VARIABLE, HOOK_VARIABLES,
     INCARNATION_VARIABLE, LISTENER_VARIABLES, RUN_VARIABLE, SESSION_VARIABLE, TLS_CERT_VARIABLE,
 };
 use crate::{cert_to_env_value, PublicCert, Token};
@@ -143,21 +143,37 @@ fn what_is_not_a_listener_url_is_refused() {
     );
 }
 
-/// The composite bearer is the run, a dot and the token in hex, and parses back
-/// to them.
+/// A run's bearer is its kind, its root and the token in hex, dot-joined, and parses back to a
+/// holder naming that run.
 #[test]
-fn the_bearer_is_the_run_and_the_token_and_parses_back() {
+fn the_bearer_is_the_kind_the_holder_and_the_token_and_parses_back() {
     let bearer = Bearer::compose(RUN_TEXT, &token());
     assert_eq!(
         bearer.expose(),
-        format!("{RUN_TEXT}.{}", *token().to_text())
+        format!("r.{RUN_TEXT}.{}", *token().to_text())
     );
-    let (run, parsed) = Bearer::parse(bearer.expose()).unwrap();
-    assert_eq!(run, RUN_TEXT);
+    let (holder, parsed) = Bearer::parse(bearer.expose()).unwrap();
+    assert_eq!(holder, HolderId::run(RUN_TEXT));
     assert_eq!(parsed, token());
 }
 
-/// The user bearer is the token alone, which a run's bearer parse does not take
+/// A site's bearer is the same shape under the kind `s`, and parses back to a site holder.
+#[test]
+fn a_sites_bearer_names_a_site_holder() {
+    let site = HolderId::site(SESSION_TEXT);
+    let bearer = Bearer::compose_for(&site, &token());
+    assert_eq!(
+        bearer.expose(),
+        format!("s.{SESSION_TEXT}.{}", *token().to_text())
+    );
+    assert_eq!(
+        Bearer::parse(bearer.expose()).unwrap(),
+        (site.clone(), token())
+    );
+    assert_ne!(site, HolderId::run(SESSION_TEXT), "the kind is part of who");
+}
+
+/// The user bearer is the token alone, which a holder's bearer parse does not take
 /// for one, and it renders as redacted.
 #[test]
 fn the_user_bearer_is_the_token_alone() {
@@ -169,16 +185,20 @@ fn the_user_bearer_is_the_token_alone() {
 }
 
 /// A malformed bearer is refused with only its length, never echoing the
-/// secret.
+/// secret: the old two-part form, an unknown kind, an empty holder, a bad token.
 #[test]
 fn a_malformed_bearer_is_refused_without_echoing_it() {
     let secret = token().to_text().to_string();
     let cases = [
         secret.clone(),
-        format!(".{secret}"),
-        format!("{RUN_TEXT}.{}", &secret[1..]),
-        format!("{RUN_TEXT}.{}", secret.replace('5', "g")),
-        format!("{RUN_TEXT}."),
+        format!("{RUN_TEXT}.{secret}"),
+        format!("x.{RUN_TEXT}.{secret}"),
+        format!("r..{secret}"),
+        format!(".{RUN_TEXT}.{secret}"),
+        format!("r.{RUN_TEXT}.{}", &secret[1..]),
+        format!("r.{RUN_TEXT}.{}", secret.replace('5', "g")),
+        format!("r.{RUN_TEXT}."),
+        format!("s.{RUN_TEXT}"),
         String::new(),
     ];
     for text in cases {

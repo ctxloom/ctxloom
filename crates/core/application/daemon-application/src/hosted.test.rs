@@ -1744,7 +1744,9 @@ async fn a_queued_turn_is_fed_its_first_message_then_the_rest_joined() {
 /// child it, so a daemon that dies between the two (here, the engine refusing
 /// the send, which leaves the same record behind) never records it again and
 /// the buffer no longer holds it. A refused message is not lost: the daemon
-/// sends it again once the engine takes it, and records nothing more.
+/// records it unhanded when the engine refuses it (so a run that ends first owes
+/// it again), sends it again once the engine takes it, and records it handed
+/// again, under another key, then.
 #[tokio::test]
 async fn a_message_is_recorded_fed_before_the_child_is_handed_it() {
     if crate::hosted_runner::under_runner() {
@@ -1770,7 +1772,11 @@ async fn a_message_is_recorded_fed_before_the_child_is_handed_it() {
         world.engine.asked.lock().unwrap().sent,
         [("m1".to_string(), ChildDelivery::Wake)]
     );
-    assert_eq!(fed_records(&world).await, [(queued[0], ids(&["m1"]))]);
+    assert_eq!(
+        fed_records(&world).await,
+        [(queued[0], ids(&["m1"])), (queued[0], ids(&["m1"]))],
+        "recorded fed, then handed again once taken"
+    );
 }
 
 /// Rule 6, R2 (owner rulings 2026-12-04): a feed that fails on the second of
@@ -2057,15 +2063,23 @@ async fn a_partial_feed_records_the_prefix_it_fed_and_later_the_rest() {
     for _ in 0..3 {
         world.tick().await;
     }
-    // Each message is recorded fed on its own, whoever records it.
-    assert_eq!(
-        fed_records(&world).await,
-        [
+    // Each message is recorded fed on its own, whoever records it; the refused
+    // m2 is recorded handed again once the engine takes it.
+    let expected = if crate::hosted_runner::under_runner() {
+        vec![
             (queued[0], ids(&["m1"])),
             (queued[0], ids(&["m2"])),
             (queued[0], ids(&["m3"])),
         ]
-    );
+    } else {
+        vec![
+            (queued[0], ids(&["m1"])),
+            (queued[0], ids(&["m2"])),
+            (queued[0], ids(&["m2"])),
+            (queued[0], ids(&["m3"])),
+        ]
+    };
+    assert_eq!(fed_records(&world).await, expected);
     assert_eq!(
         world.engine.asked.lock().unwrap().sent,
         [

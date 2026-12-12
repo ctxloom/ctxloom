@@ -73,6 +73,10 @@ message RunState {
   repeated string viewed_trees = 34;
   // The engine the run is for, as its `RunEnqueued` recorded it.
   string engine = 35;
+  // The shape of the anchor: a snapshot of an earlier shape (fewer fields of
+  // the open turns than the fold needs) is not restored, and the run refolds
+  // from its events. See `ANCHOR_SCHEMA`.
+  uint32 schema = 36;
 }
 
 // An ask the run holds, as `RunState` holds it, keyed by the engine's request
@@ -107,6 +111,9 @@ message OpenTurnState {
   // Whether the engine started the turn (`TurnStartedRecorded`): its own
   // messages are then taken, not owed again by a run's end.
   bool started = 7;
+  // The messages of the turn (its own and its joined steers) recorded fed
+  // (`TurnFed`): handed to the engine, consumed, never owed again.
+  repeated string fed = 8;
 }
 
 // The lease a run is held by, as `RunState` holds it.

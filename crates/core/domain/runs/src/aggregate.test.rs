@@ -349,17 +349,17 @@ fn fed(turn: u64, ids: &[&str]) -> RecordTurnFed {
     }
 }
 
-/// The record that a turn's messages were fed is a fact of the run, and no part of the
-/// run's own state moves by it.
+/// The record that a turn's messages were fed is a fact of the run, and the only part of the
+/// run's own state it moves is the fed set of the open turn that holds them.
 #[test]
-fn a_turn_fed_is_recorded_on_a_live_run_and_changes_its_state_not() {
+fn a_turn_fed_is_recorded_on_a_live_run_and_marks_its_messages_fed() {
     let mut run = Run::enqueued();
     run.command(QueueTurn {
         message_ids: vec!["m-1".to_string()],
         ..queue_turn()
     })
     .unwrap();
-    let before = run.state();
+    let mut before = run.state();
     let events = run.fact(fed(1, &["m-1"]), "fed:r:1:m-1:1");
     let [RunEvent::TurnFed(recorded)] = events.as_slice() else {
         panic!("one TurnFed, got {events:?}");
@@ -368,6 +368,7 @@ fn a_turn_fed_is_recorded_on_a_live_run_and_changes_its_state_not() {
         (recorded.turn, recorded.message_ids.clone()),
         (1, vec!["m-1".to_string()])
     );
+    before.turns[0].fed = vec!["m-1".to_string()];
     assert_eq!(run.state(), before);
 }
 
@@ -1813,6 +1814,7 @@ fn full_run() -> RunState {
                 interrupt_requested: true,
                 interrupted_by: Some(requester()),
                 started: true,
+                fed: vec!["m-2".to_string()],
             },
             crate::OpenTurn {
                 turn: 12,
@@ -1822,6 +1824,7 @@ fn full_run() -> RunState {
                 interrupt_requested: false,
                 interrupted_by: None,
                 started: false,
+                fed: Vec::new(),
             },
         ],
         stop_requested: true,
@@ -1898,6 +1901,20 @@ fn a_run_restored_from_its_snapshot_is_the_run_the_fold_made() {
     assert_eq!(restored.state(), folded.state());
 }
 
+/// A snapshot written before the open turns held `started` and `fed` is refused, so the run
+/// refolds from its events instead of owing again what an old snapshot forgot was consumed; a
+/// snapshot of this build restores.
+#[test]
+fn test_a_snapshot_of_an_earlier_shape_is_not_restored() {
+    use angzarr_embedded::markup::Snapshots;
+    let mut run = Run::enqueued();
+    run.command(queue_turn()).unwrap();
+    let mut anchor = run.harness.state().snapshot().expect("a snapshot");
+    assert!(RunAggregate::default().restore(anchor.clone()).is_ok());
+    anchor.schema = 0;
+    assert!(RunAggregate::default().restore(anchor).is_err());
+}
+
 /// A run's end owes again the messages of a turn recorded and not started (handed, not taken),
 /// and the steers joined to a started turn, but not the own messages of a turn the engine started.
 #[test]
@@ -1959,4 +1976,85 @@ fn test_a_lost_runs_end_owes_the_sweepers_unfinished_with_its_own() {
         panic!("one RunEnded, got {events:?}");
     };
     assert_eq!(ended.unfinished, ["held", "swept"]);
+}
+
+/// A steer joined to a turn and recorded fed (the runner handed it to the engine) is consumed:
+/// the run's end, whether the runner is lost or not, does not owe it again, so a re-host that
+/// resumes the same conversation is never handed it a second time.
+#[test]
+fn test_a_fed_steer_is_not_owed_again_when_the_run_ends() {
+    let mut run = Run::enqueued();
+    let turn = |id: &str, delivery| QueueTurn {
+        message_ids: vec![id.to_string()],
+        delivery,
+        ..queue_turn()
+    };
+    run.command(turn("head", crate::TurnDelivery::Wake))
+        .unwrap();
+    run.command(turn("steer", crate::TurnDelivery::Steer))
+        .unwrap();
+    run.command(turn("unfed-steer", crate::TurnDelivery::Steer))
+        .unwrap();
+    run.fact(
+        RecordTurnFed {
+            turn: 0,
+            message_ids: vec!["steer".to_string()],
+        },
+        "fed:steer",
+    );
+    let events = run.fact(
+        RecordRunnerLost {
+            unfinished: Vec::new(),
+        },
+        "runner-lost:r",
+    );
+    let [RunEvent::RunEnded(ended)] = events.as_slice() else {
+        panic!("one RunEnded, got {events:?}");
+    };
+    assert_eq!(ended.unfinished, ["head", "unfed-steer"]);
+}
+
+/// A turn recorded fed whose engine start never landed is "recorded fed but never taken": lost,
+/// not re-sent. Only what was never fed is owed again.
+#[test]
+fn test_a_turn_fed_but_not_started_is_not_owed_again_when_the_run_ends() {
+    let mut run = Run::enqueued();
+    run.command(QueueTurn {
+        message_ids: vec!["fed".to_string()],
+        ..queue_turn()
+    })
+    .unwrap();
+    run.fact(
+        RecordTurnFed {
+            turn: 0,
+            message_ids: vec!["fed".to_string()],
+        },
+        "fed:fed",
+    );
+    assert!(run.state().unfinished().is_empty());
+}
+
+/// A message recorded fed and then recorded refused (the engine would not take it, or only held it)
+/// was never handed over: the run's end owes it again, as a new delivery; a refused message later
+/// recorded fed again (the refusal was retried and taken) is consumed.
+#[test]
+fn test_a_fed_message_the_engine_refused_is_owed_again_until_it_is_fed_again() {
+    let mut run = Run::enqueued();
+    run.command(QueueTurn {
+        message_ids: vec!["m1".to_string()],
+        ..queue_turn()
+    })
+    .unwrap();
+    run.fact(fed(1, &["m1"]), "fed:r:1:m1:1");
+    assert!(run.state().unfinished().is_empty());
+    run.fact(
+        crate::RecordFeedRefused {
+            turn: 1,
+            message_ids: vec!["m1".to_string()],
+        },
+        "refused:r:1:m1:1",
+    );
+    assert_eq!(run.state().unfinished(), ["m1"]);
+    run.fact(fed(1, &["m1"]), "refed:r:1:m1");
+    assert!(run.state().unfinished().is_empty());
 }

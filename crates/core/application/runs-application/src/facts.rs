@@ -191,6 +191,25 @@ pub fn turn_fed_book(run: &Uuid, turn: u64, message_ids: &[String]) -> CommandBo
     )
 }
 
+/// The book of the daemon's fact that `message_ids` of `run`, recorded fed and
+/// then refused, were handed to the child after all (`runs::turn_refed_key`).
+pub fn turn_refed_book(run: &Uuid, turn: u64, message_ids: &[String]) -> CommandBook {
+    let cover = Cover {
+        domain: runs::RUN_DOMAIN.to_string(),
+        root: Some(run.clone()),
+        edition: None,
+    };
+    let fact = runs::RecordTurnFed {
+        turn,
+        message_ids: message_ids.to_vec(),
+    };
+    book_of(
+        cover,
+        any_of(&fact),
+        runs::turn_refed_key(&text(run), turn, message_ids),
+    )
+}
+
 /// The book of the daemon's fact that the engine of `run` refused
 /// `message_ids` of the turn `turn` the feed gave it
 /// (`runs::feed_refused_key`).

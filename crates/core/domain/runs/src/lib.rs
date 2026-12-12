@@ -100,6 +100,15 @@ pub fn turn_fed_key(run: &str, turn: u64, message_ids: &[String]) -> String {
     format!("fed:{run}:{turn}:{first}:{}", message_ids.len())
 }
 
+/// The external id of the fact that `message_ids` of `run`, recorded fed and
+/// then recorded refused, were handed to the engine after all: `refed:<run>:
+/// <turn>:<first message id>:<count>`. Another key than [`turn_fed_key`], whose
+/// record stands already.
+pub fn turn_refed_key(run: &str, turn: u64, message_ids: &[String]) -> String {
+    let first = message_ids.first().map_or("", String::as_str);
+    format!("refed:{run}:{turn}:{first}:{}", message_ids.len())
+}
+
 /// The external id of the fact that the engine of `run` (its root as text)
 /// refused `message_ids` of the turn `turn` the feed gave it: `refused:<run>:
 /// <turn>:<first message id>:<count>`. A resend of the same range is a

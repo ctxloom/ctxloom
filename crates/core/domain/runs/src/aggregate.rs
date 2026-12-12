@@ -418,6 +418,11 @@ fn launch_refused(
     }
     message
 }
+/// The shape of the anchor this build writes and restores: 2 holds each open
+/// turn's `started` and `fed`. An anchor of a lower one is refused, and the run
+/// refolds from its events.
+const ANCHOR_SCHEMA: u32 = 2;
+
 /// Snapshots the folded run as its anchor, which holds every field of it.
 impl Snapshots for RunAggregate {
     type Anchor = crate::generated::RunState;
@@ -427,6 +432,15 @@ impl Snapshots for RunAggregate {
     }
 
     fn restore(&mut self, anchor: Self::Anchor) -> Result<(), Report> {
+        if anchor.schema < ANCHOR_SCHEMA {
+            // A snapshot of an earlier shape lacks what the fold of the open
+            // turns now holds (`started`, `fed`): the run refolds from its
+            // events instead. A snapshot is derived data, so nothing is
+            // migrated.
+            return Err(Report::of(&angzarr_embedded::NotSnapshotted::of::<
+                <<Self as Snapshots>::Anchor as angzarr_embedded::markup::DomainMessage>::Wire,
+            >()));
+        }
         self.run = state_of(anchor);
         Ok(())
     }
@@ -442,6 +456,7 @@ pub(crate) fn anchor_of(run: &RunState) -> crate::generated::RunState {
         owner: run.owner.clone(),
         harp: run.harp.clone(),
         engine: run.engine.clone(),
+        schema: ANCHOR_SCHEMA,
         loadout: run.loadout.clone(),
         loadout_epoch: run.loadout_epoch,
         viewed_trees: run.viewed_trees.clone(),
@@ -460,6 +475,7 @@ pub(crate) fn anchor_of(run: &RunState) -> crate::generated::RunState {
                 interrupt_requested: open.interrupt_requested,
                 interrupted_by: open.interrupted_by.clone(),
                 started: open.started,
+                fed: open.fed.clone(),
             })
             .collect(),
         stop_requested: run.stop_requested,
@@ -519,6 +535,7 @@ pub(crate) fn state_of(anchor: crate::generated::RunState) -> RunState {
                 interrupt_requested: open.interrupt_requested,
                 interrupted_by: open.interrupted_by,
                 started: open.started,
+                fed: open.fed,
             })
             .collect(),
         stop_requested: anchor.stop_requested,

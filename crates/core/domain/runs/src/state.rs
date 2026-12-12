@@ -91,16 +91,18 @@ pub struct RunState {
 impl RunState {
     /// The ids of the messages the run's end owes a run again: those of the
     /// turns queued and not ended, oldest first, each turn's own then the
-    /// steers taken into it, once each. The own messages of a turn the engine
-    /// started are taken, so they are not owed.
+    /// steers taken into it, once each, that were never fed. A message
+    /// recorded fed was handed to the engine (rule 6: recorded before the
+    /// hand), so it is consumed and never owed again; the own messages of a
+    /// turn the engine started are taken too.
     pub fn unfinished(&self) -> Vec<String> {
         let mut ids: Vec<String> = Vec::new();
-        for id in self.turns.iter().flat_map(|open| {
+        for open in &self.turns {
             let own: &[String] = if open.started { &[] } else { &open.message_ids };
-            own.iter().chain(open.joined.iter())
-        }) {
-            if !ids.contains(id) {
-                ids.push(id.clone());
+            for id in own.iter().chain(open.joined.iter()) {
+                if !open.fed.contains(id) && !ids.contains(id) {
+                    ids.push(id.clone());
+                }
             }
         }
         ids
@@ -124,6 +126,9 @@ pub struct OpenTurn {
     pub interrupted_by: Option<crate::Requester>,
     /// Whether the engine started it: its own messages are taken.
     pub started: bool,
+    /// The messages of it (its own and its joined steers) recorded fed: handed
+    /// to the engine, so consumed.
+    pub fed: Vec<String>,
 }
 
 /// The turn `queued` opens, queued at `sequence`.
@@ -136,6 +141,22 @@ fn opened(sequence: u64, queued: &crate::TurnQueued) -> OpenTurn {
         interrupt_requested: false,
         interrupted_by: None,
         started: false,
+        fed: Vec::new(),
+    }
+}
+
+/// The messages `fed` names were handed to the engine: each is consumed by
+/// the open turn that holds it.
+fn mark_fed(state: &mut RunState, fed: &crate::TurnFed) {
+    for open in &mut state.turns {
+        let held: Vec<String> = fed
+            .message_ids
+            .iter()
+            .filter(|id| open.message_ids.contains(id) || open.joined.contains(id))
+            .filter(|id| !open.fed.contains(id))
+            .cloned()
+            .collect();
+        open.fed.extend(held);
     }
 }
 
@@ -210,7 +231,12 @@ fn fold(
         }
         // The buffer of unfed turns folds it; the run's own state does not.
         RunEvent::TurnStartedRecorded(started) => mark_started(state, started),
-        RunEvent::TurnFed(_) | RunEvent::FeedRefused(_) => {}
+        RunEvent::TurnFed(fed) => mark_fed(state, fed),
+        RunEvent::FeedRefused(refused) => {
+            for open in &mut state.turns {
+                open.fed.retain(|id| !refused.message_ids.contains(id));
+            }
+        }
         // A later epoch replaces the loadout; an earlier one (a recording
         // that arrived late) leaves it.
         RunEvent::LoadoutRecorded(recorded) => {

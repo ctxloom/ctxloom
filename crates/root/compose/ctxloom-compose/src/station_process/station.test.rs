@@ -8,7 +8,7 @@ use std::time::Duration;
 use file_system::Fs;
 use site_station::{EndpointFile, EndpointRecord, RefusesEveryone, Usage};
 
-use super::{drive, endpoint_path, status, FileEndpoint, Listener, NeverStopped};
+use super::{drive, endpoint_path, status, FileEndpoint, Listener, StopOnSignal};
 
 fn home() -> (file_system::Rooted, std::path::PathBuf) {
     let root = file_system::Rooted::temp().unwrap();
@@ -101,7 +101,11 @@ fn the_station_against_the_stub_link_exits_refused_and_publishes_nothing() {
             endpoint: EndpointRecord::loopback(listener.port()),
         },
     );
-    let exit = drive(&mut station, &NeverStopped, Duration::from_millis(1));
+    let exit = drive(
+        &mut station,
+        &StopOnSignal::never(),
+        Duration::from_millis(1),
+    );
     assert_eq!(
         exit,
         site_station::Exit::Failed(site_station::StationError::Unadmitted)
@@ -140,5 +144,89 @@ fn the_hosts_start_the_station_verb_with_its_site_home_and_bootstrap_file() {
             "--bootstrap",
             "/home/u/.ctxloom/station/bootstrap"
         ]
+    );
+}
+
+/// SIGTERM and SIGINT raise the stop flag; a signal outside the set does not, and nothing does
+/// before one arrives.
+#[test]
+fn sigterm_and_sigint_raise_the_stop_flag_and_other_signals_do_not() {
+    for (signal, raises) in [
+        (os::Signal::Terminate, true),
+        (os::Signal::Interrupt, true),
+        (os::Signal::Hangup, false),
+    ] {
+        let (raise, signals) = os::Signals::fake(&[
+            os::Signal::Terminate,
+            os::Signal::Interrupt,
+            os::Signal::Hangup,
+        ]);
+        let stop = StopOnSignal::listening(
+            move || Ok(signals),
+            &[os::Signal::Terminate, os::Signal::Interrupt],
+        )
+        .unwrap();
+        assert!(!stop.requested(), "nothing was raised");
+        raise.raise(signal);
+        let mut waited = 0;
+        while stop.requested() != raises && waited < 200 {
+            std::thread::sleep(Duration::from_millis(10));
+            waited += 1;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+        assert_eq!(stop.requested(), raises, "{signal:?}");
+    }
+}
+
+/// A station that holds an attachment and hears SIGTERM stops on its next look: it sends its
+/// release and takes its endpoint away, so the daemon is not left to lapse it.
+#[test]
+fn a_station_that_hears_a_signal_releases_its_attachment_and_retracts_its_endpoint() {
+    use site_station::{Attachment, Link, StationError};
+    struct Daemon(Arc<std::sync::Mutex<Vec<u32>>>);
+    impl Link for Daemon {
+        fn attach(&mut self) -> Result<Attachment, StationError> {
+            Ok(Attachment {
+                epoch: 4,
+                ttl_seconds: 30,
+            })
+        }
+        fn renew(&mut self, _: &Attachment) -> Result<(), StationError> {
+            Ok(())
+        }
+        fn release(&mut self, attachment: &Attachment) {
+            self.0.lock().unwrap().push(attachment.epoch);
+        }
+    }
+    let (root, home) = home();
+    let fs = fs_of(&root);
+    let released = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let listener = Listener::bind(Arc::new(RefusesEveryone)).unwrap();
+    let mut station = site_station::Station::new(
+        Daemon(Arc::clone(&released)),
+        FileEndpoint::new(Arc::clone(&fs), &home),
+        super::ProcessClock::new(),
+        listener.usage(),
+        site_station::Config {
+            idle_after: Duration::from_secs(900),
+            endpoint: EndpointRecord::loopback(listener.port()),
+        },
+    );
+    let (raise, signals) = os::Signals::fake(&[os::Signal::Terminate]);
+    let stop = StopOnSignal::listening(move || Ok(signals), &[os::Signal::Terminate]).unwrap();
+    assert_eq!(station.tick(stop.requested()), None, "attached");
+    assert!(fs.exists(&endpoint_path(&home)).unwrap());
+    raise.raise(os::Signal::Terminate);
+    // The loop's own look at the flag, as `drive` takes it.
+    let exit = drive(&mut station, &stop, Duration::from_millis(5));
+    assert_eq!(exit, site_station::Exit::Stopped);
+    assert_eq!(
+        *released.lock().unwrap(),
+        [4],
+        "released once, at its epoch"
+    );
+    assert!(
+        !fs.exists(&endpoint_path(&home)).unwrap(),
+        "its endpoint is gone"
     );
 }

@@ -291,3 +291,20 @@ fn a_stop_releases_what_it_holds_and_attaches_nothing_if_asked_first() {
     assert_eq!(early.station.tick(true), Some(Exit::Stopped));
     assert_eq!(early.daemon.0.borrow().attaches, 0);
 }
+
+/// A stop raised after the station has attached and renewed a while releases the attachment once,
+/// at its epoch, and takes the endpoint away: the signal's whole path through the machine.
+#[test]
+fn a_stop_raised_after_renewals_releases_once_at_its_epoch() {
+    let mut w = world();
+    w.station.tick(false);
+    w.busy.0.set(true);
+    for _ in 0..3 {
+        w.clock.by(10);
+        assert_eq!(w.station.tick(false), None);
+    }
+    assert_eq!(w.daemon.0.borrow().renewals, 3);
+    assert_eq!(w.station.tick(true), Some(Exit::Stopped));
+    assert_eq!(w.daemon.0.borrow().released, [3], "once, at epoch 3");
+    assert_eq!(*w.file.held.borrow(), None);
+}

@@ -81,13 +81,62 @@ impl Clock for ProcessClock {
     }
 }
 
-/// The stop the verb's loop is asked about: stub, named, until the process
-/// hears its signals (the runner's are async). Nothing sets it.
-pub struct NeverStopped;
+/// The stop the verb's loop is asked about: raised by the signals it was
+/// made to hear (SIGTERM and SIGINT in the verb), heard on a runtime of its
+/// own that lives as long as this does, as the supervisor's is.
+pub struct StopOnSignal {
+    flag: Arc<AtomicBool>,
+    _runtime: Option<tokio::runtime::Runtime>,
+}
 
-impl NeverStopped {
+impl StopOnSignal {
+    /// Hear the signals `signals` makes (called inside the listener's
+    /// runtime, so the process's default for each of `heard` is gone from now
+    /// on), raising the flag on the first of `heard`.
+    pub fn listening(
+        signals: impl FnOnce() -> std::io::Result<os::Signals>,
+        heard: &'static [os::Signal],
+    ) -> Result<StopOnSignal, String> {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .map_err(|e| e.to_string())?;
+        let flag = Arc::new(AtomicBool::new(false));
+        let signals = {
+            let _entered = runtime.enter();
+            signals().map_err(|e| e.to_string())?
+        };
+        runtime.spawn(hear_stop(signals, heard, Arc::clone(&flag)));
+        Ok(StopOnSignal {
+            flag,
+            _runtime: Some(runtime),
+        })
+    }
+
+    /// A stop nothing raises: what stands when the process cannot listen for
+    /// its signals (said), so a SIGTERM ends it as it would any process.
+    pub fn never() -> StopOnSignal {
+        StopOnSignal {
+            flag: Arc::new(AtomicBool::new(false)),
+            _runtime: None,
+        }
+    }
+
     pub fn requested(&self) -> bool {
-        false
+        self.flag.load(Ordering::SeqCst)
+    }
+}
+
+/// Wait for the first of `heard`, and raise `flag`. A signal the set holds
+/// but `heard` does not is let pass.
+async fn hear_stop(mut signals: os::Signals, heard: &'static [os::Signal], flag: Arc<AtomicBool>) {
+    loop {
+        let signal = signals.recv().await;
+        if heard.contains(&signal) {
+            flag.store(true, Ordering::SeqCst);
+            return;
+        }
     }
 }
 

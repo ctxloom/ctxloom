@@ -1316,6 +1316,7 @@ fn a_refused_or_failed_launch_is_recorded_as_an_end_with_its_cause() {
             RecordIncarnationEnded {
                 incarnation: 1,
                 cause: cause.to_string(),
+                unfinished: Vec::new(),
             },
             "end-1",
         );

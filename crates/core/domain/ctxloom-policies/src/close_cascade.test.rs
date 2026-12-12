@@ -47,6 +47,9 @@ impl World {
         registry
             .aggregate::<SessionAggregate>(SessionAggregate::default)
             .unwrap();
+        registry
+            .aggregate::<runs::RunAggregate>(runs::RunAggregate::default)
+            .unwrap();
         super::super::register(&mut registry);
         World {
             registry,

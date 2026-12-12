@@ -351,7 +351,17 @@ fn test_message_to_ended_run_is_recorded_refused_and_stays_pending() {
     let mut world = World::new();
     world.mint(None);
     world.enqueue_run();
+    // The run ends before the run-end policy has recorded the session's end
+    // (the window W4-3's policy closes): the incarnation is still open, so
+    // the message is addressed to an ended run, which refuses its turn.
+    let mut bare = Registry::new();
+    bare.aggregate::<SessionAggregate>(SessionAggregate::default)
+        .unwrap()
+        .aggregate::<RunAggregate>(RunAggregate::default)
+        .unwrap();
+    let full = std::mem::replace(&mut world.registry, bare);
     world.end_run();
+    world.registry = full;
     world.send("m1");
     assert!(world.turns(1).is_empty());
     let events = world.session_events();

@@ -166,6 +166,7 @@ impl World {
         let fact = RecordIncarnationEnded {
             incarnation: 1,
             cause: "runner-exit".to_string(),
+            unfinished: Vec::new(),
         };
         self.handle(CommandBook {
             cover: Some(cover(CHILD_BYTES)),

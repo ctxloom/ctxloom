@@ -5232,6 +5232,11 @@ dependencies = [
 [[package]]
 name = "run-feed"
 version = "0.1.0"
+dependencies = [
+ "angzarr-embedded",
+ "held-projection",
+ "runs",
+]
 
 [[package]]
 name = "run-launcher"

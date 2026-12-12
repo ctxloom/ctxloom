@@ -1,1 +1,247 @@
-//! The run feed read model (stub).
+//! The run feed: a read model a projector folds from the run streams. It
+//! answers, for one run, what its runner client is still owed after a
+//! sequence it has handled: the turns queued and not yet fed
+//! (`TurnQueued` without its `TurnFed`), a stop requested, and the run's end.
+//!
+//! The list is ordered by the sequence of the event that owes each item, and
+//! the client's own `resume_after` bounds it: an `after` of 0 means the
+//! client has handled none, so everything owed is listed; any other `after`
+//! lists the items past it. A client's answer to an item is keyed by the
+//! item's sequence, so a refold from the start of the run (the model is
+//! rebuilt at daemon start, as every held read model is) that lists an item
+//! the client already answered is a duplicate answer, not a second act.
+//!
+//! The fold has no side effect: it records what each page says and acts on
+//! nothing. RunEnded ends the list: a run that ended owes its client the end
+//! alone, and nothing past it.
+//!
+//! It is a held projection ([`RunFeed`]), driven by the kernel's inline fold
+//! and the daemon's catch-up as one instance.
+
+use std::collections::BTreeMap;
+
+use angzarr_embedded::angzarr_ports::tombstone;
+use angzarr_embedded::angzarr_router::error::CodedError;
+use angzarr_embedded::angzarr_router::hpb::{ProjectRequest, ProjectResponse};
+use angzarr_embedded::v1::{event_page, Cover, EventBook, Uuid};
+use angzarr_embedded::{Any, CatchUp, Payload, PayloadError, ProjectorHandler};
+use held_projection::{Held, Lock, Model};
+use runs::{EndCause, Face, Requester, RunEvent, TurnDelivery, RUN_DOMAIN};
+
+/// One thing a run's client is owed, and the sequence of the event that owes
+/// it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Owed {
+    pub sequence: u64,
+    pub item: Owing,
+}
+
+/// What is owed.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Owing {
+    /// A queued turn, not yet fed.
+    Turn(OwedTurn),
+    /// A stop the run was asked for.
+    Stop(OwedStop),
+    /// The run's end.
+    End(OwedEnd),
+}
+
+/// A turn as its `TurnQueued` recorded it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OwedTurn {
+    pub prompt_ref: String,
+    pub resume: bool,
+    pub message_ids: Vec<String>,
+    pub delivery: TurnDelivery,
+    /// The session the turn is addressed to.
+    pub session: String,
+}
+
+/// A stop as its `StopRequested` recorded it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OwedStop {
+    pub reason: String,
+    pub requester: Option<Requester>,
+    pub cause: String,
+}
+
+/// A run's end as its `RunEnded` recorded it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OwedEnd {
+    pub cause: EndCause,
+}
+
+/// One run's feed.
+#[derive(Default)]
+struct Run {
+    /// How the run is faced, once its enqueue is seen; an enqueue that
+    /// recorded none reads as driven.
+    face: Option<Face>,
+    /// Turns and stops owed, by the sequence that owes them.
+    owed: BTreeMap<u64, Owing>,
+    ended: Option<Owed>,
+}
+
+/// The feeds of every run, by run stream root.
+#[derive(Default)]
+pub struct Feed {
+    runs: BTreeMap<Vec<u8>, Run>,
+}
+
+impl Feed {
+    pub fn new() -> Feed {
+        Feed::default()
+    }
+
+    /// Fold `book`, one stream's events after the last projected of it. A
+    /// tombstone (a purge's `StreamClosed`) closes the stream: what the feed
+    /// held of the run leaves, and what follows starts afresh.
+    pub fn project(&mut self, book: &EventBook) -> Result<(), PayloadError> {
+        let cover = book.cover.clone().unwrap_or_default();
+        if cover.domain != RUN_DOMAIN {
+            return Ok(());
+        }
+        let root = cover
+            .root
+            .as_ref()
+            .map(|root| root.value.to_vec())
+            .unwrap_or_default();
+        for page in &book.pages {
+            if tombstone::is(page) {
+                self.runs.remove(&root);
+                continue;
+            }
+            if let Some(event_page::Body::Event(any)) = &page.body {
+                let event = RunEvent::from_any(any)?;
+                self.runs
+                    .entry(root.clone())
+                    .or_default()
+                    .fold(page.sequence, event);
+            }
+        }
+        Ok(())
+    }
+
+    /// What the run owes its client after `after`, the last sequence the
+    /// client handled (0: none), oldest first. Empty for a run never seen.
+    pub fn owed(&self, run: &Uuid, after: u64) -> Vec<Owed> {
+        let Some(run) = self.runs.get(&run.value[..]) else {
+            return Vec::new();
+        };
+        let past = |sequence: u64| after == 0 || sequence > after;
+        if let Some(end) = &run.ended {
+            return past(end.sequence)
+                .then(|| end.clone())
+                .into_iter()
+                .collect();
+        }
+        run.owed
+            .iter()
+            .filter(|(sequence, _)| past(**sequence))
+            .map(|(sequence, item)| Owed {
+                sequence: *sequence,
+                item: item.clone(),
+            })
+            .collect()
+    }
+
+    /// How the run is faced: its enqueue's, driven where it recorded none;
+    /// `None` until its enqueue is seen.
+    pub fn face(&self, run: &Uuid) -> Option<Face> {
+        self.runs.get(&run.value[..])?.face
+    }
+}
+
+impl Run {
+    fn fold(&mut self, sequence: u64, event: RunEvent) {
+        match event {
+            RunEvent::RunEnqueued(enqueued) => {
+                self.face = Some(enqueued.face.unwrap_or(Face::Driven));
+            }
+            RunEvent::TurnQueued(queued) => {
+                self.owed.insert(
+                    sequence,
+                    Owing::Turn(OwedTurn {
+                        prompt_ref: queued.prompt_ref,
+                        resume: queued.resume,
+                        message_ids: queued.message_ids,
+                        delivery: queued.delivery,
+                        session: queued.session,
+                    }),
+                );
+            }
+            RunEvent::TurnFed(fed) => {
+                if matches!(self.owed.get(&fed.turn), Some(Owing::Turn(_))) {
+                    self.owed.remove(&fed.turn);
+                }
+            }
+            RunEvent::StopRequested(stop) => {
+                self.owed.insert(
+                    sequence,
+                    Owing::Stop(OwedStop {
+                        reason: stop.reason,
+                        requester: stop.requester,
+                        cause: stop.cause,
+                    }),
+                );
+            }
+            RunEvent::RunEnded(ended) => {
+                self.ended = Some(Owed {
+                    sequence,
+                    item: Owing::End(OwedEnd { cause: ended.cause }),
+                });
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Model for Feed {
+    const NAME: &'static str = "run-feed";
+
+    fn project(&mut self, book: &EventBook) -> Result<(), PayloadError> {
+        Feed::project(self, book)
+    }
+
+    /// The model answers no resource for a stream: the runner service reads it.
+    fn view(&self, _: &Cover) -> Option<Any> {
+        None
+    }
+}
+
+/// The run feed as a held projection: every clone is the same fold
+/// ([`Held`]), so the kernel's inline fold and the daemon's start-up
+/// catch-up drive one instance.
+#[derive(Clone, Default)]
+pub struct RunFeed(Held<Feed>);
+
+impl RunFeed {
+    /// The feed, locked.
+    pub fn feed(&self) -> Lock<'_, Feed> {
+        self.0.lock()
+    }
+}
+
+impl ProjectorHandler for RunFeed {
+    fn name(&self) -> &str {
+        self.0.name()
+    }
+
+    async fn dispatch(&self, request: &ProjectRequest) -> Result<ProjectResponse, CodedError> {
+        self.0.dispatch(request).await
+    }
+}
+
+/// The domains the run feed folds.
+pub const SOURCES: [&str; 1] = [RUN_DOMAIN];
+
+/// An empty feed on the projector port, held in memory, to catch up from a
+/// store.
+pub fn catch_up() -> CatchUp<RunFeed> {
+    CatchUp::new(&SOURCES, RunFeed::default()).expect("the run feed reads the run domain")
+}
+
+#[cfg(test)]
+#[path = "lib.test.rs"]
+mod tests;

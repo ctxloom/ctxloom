@@ -8,6 +8,13 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+angzarr-embedded.workspace = true
+held-projection.workspace = true
+runs.workspace = true
+
+[dev-dependencies]
+# `block_on_ready` for dispatching a book to the projector in a test.
+angzarr-embedded = { workspace = true, features = ["test-support"] }
 
 [lints]
 workspace = true

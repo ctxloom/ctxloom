@@ -321,3 +321,129 @@ fn test_advance_moves_a_checkout_forward_only() {
         "worktree-git-library-vcs"
     );
 }
+
+/// Holds `tree`'s lock, for the length of the guard.
+fn held_lock(tree: &Path) -> file_lock::Locked {
+    let lock = tree.join("state/locks/tree.lock");
+    mkdirs(lock.parent().unwrap());
+    file_lock::lock_within(&*fs(), &lock, Duration::from_secs(5)).unwrap()
+}
+
+/// A primary checkout with a run's linked worktree beside it, the run's branch ahead of the primary by one revision.
+fn run_ahead(root: &Path) -> (PathBuf, PathBuf, Revision) {
+    let primary = library(root);
+    let run = root.join("run-checkout");
+    git(
+        &primary,
+        &["worktree", "add", "-q", "-b", "run", &dir(&run)],
+    );
+    put(run.join(FILE), "from the run\n");
+    let revision = vcs()
+        .commit(&dir(&run), &change("req-ahead", &[FILE]))
+        .unwrap()
+        .unwrap();
+    (primary, run, revision)
+}
+
+/// Entering a checkout at a base revision moves its files, so it waits for the tree's lock as a commit does and refuses after its time, changing nothing.
+#[test]
+fn test_open_at_a_base_takes_the_trees_lock() {
+    let root = root();
+    let (_primary, run, _) = run_ahead(root.root());
+    let base = Revision::new(git(&run, &["rev-parse", "HEAD~1"]).trim());
+    let held = held_lock(&run);
+    let refused = vcs()
+        .lock_waiting(Duration::from_millis(100))
+        .open(&dir(&run), Some(&base))
+        .unwrap_err();
+    assert_eq!(refused.code(), "worktree-git-tree-locked");
+    drop(held);
+    assert!(vcs().open(&dir(&run), Some(&base)).unwrap().is_some());
+}
+
+/// Advancing a checkout rewrites its files, so it takes the tree's lock first and, refused, moves nothing.
+#[test]
+fn test_advance_takes_the_trees_lock() {
+    let root = root();
+    let primary = library(root.root());
+    let run = root.root().join("run-checkout");
+    git(
+        &primary,
+        &["worktree", "add", "-q", "-b", "run", &dir(&run)],
+    );
+    put(primary.join(OTHER), "ahead\n");
+    git(&primary, &["add", "-A"]);
+    git(&primary, &["commit", "-q", "-m", "ahead"]);
+    let ahead = Revision::new(git(&primary, &["rev-parse", "main"]).trim());
+    let before = git(&run, &["rev-parse", "HEAD"]);
+    let held = held_lock(&run);
+    let refused = vcs()
+        .lock_waiting(Duration::from_millis(100))
+        .advance(&dir(&run), &ahead)
+        .unwrap_err();
+    assert_eq!(refused.code(), "worktree-git-tree-locked");
+    assert_eq!(git(&run, &["rev-parse", "HEAD"]), before);
+    drop(held);
+    assert_eq!(vcs().advance(&dir(&run), &ahead).unwrap(), ahead);
+}
+
+/// An integration rewrites the PRIMARY checkout's files, so it waits for the primary's lock too: a commit in the primary holds the index, and the integration must not meet git's own index.lock.
+#[test]
+fn test_integrate_takes_the_primarys_lock() {
+    let root = root();
+    let (primary, run, revision) = run_ahead(root.root());
+    let before = git(&primary, &["rev-parse", "main"]);
+    let held = held_lock(&primary);
+    let refused = vcs()
+        .lock_waiting(Duration::from_millis(100))
+        .integrate(&dir(&run), &revision)
+        .unwrap_err();
+    assert_eq!(refused.code(), "worktree-git-tree-locked");
+    assert_eq!(git(&primary, &["rev-parse", "main"]), before);
+    drop(held);
+    assert_eq!(
+        vcs().integrate(&dir(&run), &revision).unwrap(),
+        Integrated::Integrated(revision)
+    );
+}
+
+/// An integration also takes the lock of the run's own tree.
+#[test]
+fn test_integrate_takes_the_runs_own_lock() {
+    let root = root();
+    let (_primary, run, revision) = run_ahead(root.root());
+    let held = held_lock(&run);
+    let refused = vcs()
+        .lock_waiting(Duration::from_millis(100))
+        .integrate(&dir(&run), &revision)
+        .unwrap_err();
+    assert_eq!(refused.code(), "worktree-git-tree-locked");
+    drop(held);
+}
+
+/// A primary checkout ctxloom does not own is never fast-forwarded: the run's checkout is a worktree of a bare repository (no working files of ctxloom's), so the integration is unreachable and moves nothing.
+#[test]
+fn test_integrate_refuses_a_primary_ctxloom_does_not_own() {
+    let root = root();
+    let bare = root.root().join("mirror.git");
+    mkdirs(&bare);
+    git(&bare, &["init", "-q", "--bare"]);
+    let seed = library(root.root());
+    git(&seed, &["push", "-q", &dir(&bare), "main"]);
+    let run = root.root().join("run-checkout");
+    git(
+        &bare,
+        &["worktree", "add", "-q", "-b", "run", &dir(&run), "main"],
+    );
+    put(run.join(FILE), "from the run\n");
+    let revision = vcs()
+        .commit(&dir(&run), &change("req-bare", &[FILE]))
+        .unwrap()
+        .unwrap();
+    let before = git(&bare, &["rev-parse", "main"]);
+    assert_eq!(
+        vcs().integrate(&dir(&run), &revision).unwrap(),
+        Integrated::Unreachable
+    );
+    assert_eq!(git(&bare, &["rev-parse", "main"]), before);
+}

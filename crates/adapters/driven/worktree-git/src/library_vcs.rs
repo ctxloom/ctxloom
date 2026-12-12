@@ -185,6 +185,9 @@ impl LibraryVcs for GitLibraryVcs {
             return Ok(None);
         }
         if let Some(base) = base {
+            // Moving to the base rewrites the tree's files: under its lock,
+            // as a commit is.
+            let _locked = self.locked(dir)?;
             self.run("open", dir, &["merge", "--ff-only", base.as_str()])?;
         }
         Ok(Some(Checkout {
@@ -265,6 +268,23 @@ impl LibraryVcs for GitLibraryVcs {
         else {
             return Ok(Integrated::Unreachable);
         };
+        // The fast-forward rewrites the PRIMARY checkout's files, which may
+        // be a human's: only a repository ctxloom owns is ever moved. The
+        // locks are the run's tree's, then the primary's (a fixed order; a
+        // run's tree is never another's primary).
+        if !self.owned(&primary) {
+            return Ok(Integrated::Unreachable);
+        }
+        let _own = self.locked(dir)?;
+        let same = matches!(
+            (self.fs.canonicalize(dir), self.fs.canonicalize(&primary)),
+            (Ok(own), Ok(primary)) if own == primary
+        );
+        let _primary = if same {
+            None
+        } else {
+            Some(self.locked(&primary)?)
+        };
         let canonical = match self.git.run(&primary, &["rev-parse", "--verify", "HEAD"]) {
             Ok(head) => head.trim().to_string(),
             Err(_) => return Ok(Integrated::Unreachable),
@@ -305,6 +325,7 @@ impl LibraryVcs for GitLibraryVcs {
 
     fn advance(&self, tree: &str, to: &Revision) -> Result<Revision, Failure> {
         let dir = Path::new(tree);
+        let _locked = self.locked(dir)?;
         self.run(
             "advance",
             dir,

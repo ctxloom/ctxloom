@@ -76,7 +76,8 @@ pub enum Integrated {
 /// The library's version control.
 pub trait LibraryVcs: Send + Sync {
     /// The working checkout of `tree`, standing at `base` when one is named
-    /// (the same run's checkout, entered again on a re-host, is the same).
+    /// (the same run's checkout, entered again on a re-host, is the same;
+    /// moving to a base is under the tree's lock).
     /// None where the tree is not a repository ctxloom owns.
     fn open(&self, tree: &str, base: Option<&Revision>) -> Result<Option<Checkout>, Failure>;
 
@@ -92,12 +93,14 @@ pub trait LibraryVcs: Send + Sync {
     fn commit(&self, tree: &str, change: &Commit) -> Result<Option<Revision>, Failure>;
 
     /// The canonical branch fast-forwarded to `revision`: for a tree
-    /// several runs share (the home library). Never a merge.
+    /// several runs share (the home library). Never a merge. Under the locks
+    /// of `tree` and of the primary checkout it moves, and unreachable (and
+    /// nothing moved) where the primary is not a repository ctxloom owns.
     fn integrate(&self, tree: &str, revision: &Revision) -> Result<Integrated, Failure>;
 
     /// The checkout moved forward to `to`, a descendant of where it stands
-    /// (a station's replan after another's change was integrated); where it
-    /// then stands.
+    /// (a station's replan after another's change was integrated), under the
+    /// tree's lock; where it then stands.
     fn advance(&self, tree: &str, to: &Revision) -> Result<Revision, Failure>;
 
     /// The files that differ between `from` and `to`, each with its content

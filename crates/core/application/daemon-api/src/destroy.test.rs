@@ -629,6 +629,7 @@ async fn a_live_run(f: &Fixture) {
             evidence: runs_application::Evidence::passing("claude-code"),
             grant: None,
             spec: None,
+            footprint: Default::default(),
         })
         .await
         .unwrap();

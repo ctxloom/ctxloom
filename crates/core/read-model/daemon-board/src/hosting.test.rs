@@ -32,6 +32,8 @@ pub(super) fn started() -> Vec<Any> {
             mode: RunMode::Structured,
             grant: None,
             spec: None,
+            harp: String::new(),
+            owner: None,
         })),
         run_event(RunEvent::RunnerStartedRecorded(RunnerStartedRecorded {
             runtime: "host".to_string(),

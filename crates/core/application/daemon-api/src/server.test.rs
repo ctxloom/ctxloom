@@ -677,6 +677,8 @@ impl Fixture {
             grant: None,
             spec: None,
             session_runtime: String::new(),
+            owner: None,
+            harp: String::new(),
         };
         let queue = runs::QueueTurn {
             session: String::new(),
@@ -1598,6 +1600,8 @@ async fn get_session_says_what_its_latest_run_was_given_and_how_its_last_turn_fa
                     permissions: r#"{"defaultMode":"plan"}"#.to_string(),
                 }),
                 spec: None,
+                harp: String::new(),
+                owner: None,
             }),
             runs::RunEvent::TurnQueued(runs::TurnQueued {
                 session: String::new(),
@@ -1611,6 +1615,9 @@ async fn get_session_says_what_its_latest_run_was_given_and_how_its_last_turn_fa
                 class: runs::TurnFailureClass::RateLimited,
                 detail: "429".to_string(),
                 message_ids: vec!["m1".to_string()],
+                harp: String::new(),
+                owner: None,
+                session: String::new(),
             }),
         ],
     )

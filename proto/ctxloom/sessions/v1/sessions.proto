@@ -680,6 +680,10 @@ message IncarnationEnded {
   // session.
   string harp = 4;
   optional ctxloom.type.v1.SessionRef owner = 5;
+  // Who closed the session, as its `SessionClosed.requester` named them, when
+  // it was closed at this end; absent for an open session or a close by the
+  // user. An owner that closed its child is not told of the end.
+  optional ctxloom.type.v1.SessionRef closed_by = 6;
 }
 
 // RETIRED (owner 2026-11-15: the stop latch is removed): never emitted;

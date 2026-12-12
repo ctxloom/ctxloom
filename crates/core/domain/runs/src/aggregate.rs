@@ -206,6 +206,8 @@ fn decide_enqueue(
         grant: cmd.grant,
         spec: cmd.spec,
         face: cmd.face,
+        owner: cmd.owner,
+        harp: cmd.harp,
     })
 }
 
@@ -412,6 +414,8 @@ pub(crate) fn anchor_of(run: &RunState) -> crate::generated::RunState {
         incarnation: run.incarnation,
         mode: run.mode,
         face: run.face,
+        owner: run.owner.clone(),
+        harp: run.harp.clone(),
         runner_attached: run.runner_attached,
         runner_started: run.runner_started.clone(),
         launch_prepared: run.launch_prepared,
@@ -463,6 +467,8 @@ pub(crate) fn state_of(anchor: crate::generated::RunState) -> RunState {
         incarnation: anchor.incarnation,
         mode: anchor.mode,
         face: anchor.face,
+        owner: anchor.owner,
+        harp: anchor.harp,
         runner_attached: anchor.runner_attached,
         runner_started: anchor.runner_started,
         launch_prepared: anchor.launch_prepared,
@@ -788,6 +794,9 @@ impl RunAggregate {
             exit_code: fact.exit_code,
             message_ids: fact.message_ids,
             answer: fact.answer,
+            session: self.run.session.clone(),
+            owner: self.run.owner.clone(),
+            harp: self.run.harp.clone(),
             ..Default::default()
         }))
     }
@@ -801,6 +810,9 @@ impl RunAggregate {
             class: fact.class,
             detail: fact.detail,
             message_ids: fact.message_ids,
+            session: self.run.session.clone(),
+            owner: self.run.owner.clone(),
+            harp: self.run.harp.clone(),
         }))
     }
 
@@ -831,6 +843,9 @@ impl RunAggregate {
                 requester,
                 cause,
                 output: fact.output,
+                session: self.run.session.clone(),
+                owner: self.run.owner.clone(),
+                harp: self.run.harp.clone(),
             })),
             None => recorded(Some(TurnFailedRecorded {
                 turn,
@@ -841,6 +856,9 @@ impl RunAggregate {
                     UNASKED_CUT.to_string()
                 },
                 message_ids: fact.message_ids,
+                session: self.run.session.clone(),
+                owner: self.run.owner.clone(),
+                harp: self.run.harp.clone(),
             })),
         }
     }
@@ -1004,6 +1022,9 @@ impl RunAggregate {
                 class: crate::TurnFailureClass::RunnerLost,
                 detail: LOST_TURN.to_string(),
                 message_ids: open.message_ids.clone(),
+                session: self.run.session.clone(),
+                owner: self.run.owner.clone(),
+                harp: self.run.harp.clone(),
             })
         });
         Ok(FactEmit::of(

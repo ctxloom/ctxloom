@@ -282,6 +282,8 @@ fn enqueue() -> EnqueueRun {
         spec: None,
         session_runtime: String::new(),
         face: Some(RunFace::Terminal),
+        owner: None,
+        harp: String::new(),
     }
 }
 

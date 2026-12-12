@@ -92,6 +92,8 @@ async fn launched_faced(face: Option<runs::Face>) -> Arc<KernelEdge> {
                 ..Default::default()
             }),
             session_runtime: String::new(),
+            harp: String::new(),
+            owner: None,
         },
     ))
     .await

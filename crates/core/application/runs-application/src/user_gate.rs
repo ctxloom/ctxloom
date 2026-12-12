@@ -124,36 +124,60 @@ impl UserGate {
 /// message the user may send).
 ///
 /// A removal intent is the destroy build's alone (R-purge-plain): its
-/// `RemoveSession` command and `RecordRemovalStepDone` fact are on the list
-/// only under the `purge` feature, so a default-build client cannot record a
+/// `RemoveSession` command and `RecordRemovalStepDone` fact are admitted only
+/// under the `purge` feature, so a default-build client cannot record a
 /// removal whose `PurgeStreams` step no default-build code would ever resume.
 /// Generated commands are not feature-gated (angzarr's generator names them
-/// whatever the features), so this is where the default build leaves them out.
+/// whatever the features), so the list is built WITHOUT the pair, and only
+/// the destroy build adds it back: in the default build no code admits it.
 pub fn user_allowlist() -> Allowlist {
-    allowlist_for(DESTRUCTIVE)
+    let list = without_removal();
+    #[cfg(feature = "purge")]
+    let list = with_removal(list);
+    list
 }
 
 /// Whether this build is the destroy build.
-#[cfg(feature = "purge")]
+#[cfg(all(test, feature = "purge"))]
 pub(crate) const DESTRUCTIVE: bool = true;
 /// Whether this build is the destroy build.
-#[cfg(not(feature = "purge"))]
+#[cfg(all(test, not(feature = "purge")))]
 pub(crate) const DESTRUCTIVE: bool = false;
 
 /// [`user_allowlist`] for the destroy build (`destructive`) or the default
 /// one, whatever this crate was built with: what the tests of both read.
+#[cfg(test)]
 pub(crate) fn allowlist_for(destructive: bool) -> Allowlist {
+    let list = without_removal();
+    if destructive {
+        with_removal(list)
+    } else {
+        list
+    }
+}
+
+/// `list` with the removal pair the destroy build admits: a session's
+/// `RemoveSession` and `RecordRemovalStepDone`. Absent from the default
+/// build.
+#[cfg(any(test, feature = "purge"))]
+fn with_removal(list: Allowlist) -> Allowlist {
+    list.send(BodyKind::Command, url::<sessions::RemoveSession>())
+        .send(BodyKind::Fact, url::<sessions::RecordRemovalStepDone>())
+}
+
+/// What the user may send, but for a session's removal intent.
+fn without_removal() -> Allowlist {
     let removal_command = url::<sessions::RemoveSession>();
     let removal_fact = url::<sessions::RecordRemovalStepDone>();
     let commands = <sessions::SessionAggregate as Domain>::Command::type_urls();
     let facts = <sessions::SessionAggregate as Domain>::Fact::type_urls();
     let commands = commands
         .into_iter()
-        .filter(|url| destructive || *url != removal_command)
+        .filter(|url| *url != removal_command)
         .map(|url| (BodyKind::Command, url));
     let facts = facts
         .into_iter()
-        .filter(|url| destructive || *url != removal_fact)
+        .filter(|url| *url != removal_fact)
         .map(|url| (BodyKind::Fact, url));
     let stop = (BodyKind::Command, url::<runs::RequestStop>());
     // U5: a frontend's reports of the terminal session it started, keyed

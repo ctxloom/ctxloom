@@ -22,6 +22,7 @@ pub struct SessionState {
     pub engine: String,
     pub origin: Option<Origin>,
     pub native_id: String,
+    pub transcript_path: String,
     pub engine_version: String,
     /// Every binding displaced, oldest first.
     pub rotations: Vec<Rotation>,
@@ -128,6 +129,7 @@ impl From<SessionState> for sessions_proto::v1::SessionState {
             engine: value.engine,
             origin: value.origin.map_or(0, i32::from),
             native_id: value.native_id,
+            transcript_path: value.transcript_path,
             engine_version: value.engine_version,
             rotations: value
                 .rotations
@@ -206,6 +208,7 @@ impl TryFrom<sessions_proto::v1::SessionState> for SessionState {
             engine: value.engine,
             origin,
             native_id: value.native_id,
+            transcript_path: value.transcript_path,
             engine_version: value.engine_version,
             rotations: value
                 .rotations

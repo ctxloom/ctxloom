@@ -274,6 +274,7 @@ async fn session_recorded(edge: &TestEdge, session: &str, harp: &str, order: Opt
         if let Some(native) = &order.resume {
             let bind = sessions::BindEngineSession {
                 native_id: native.clone(),
+                transcript_path: String::new(),
                 engine_version: None,
             };
             edge.handle(sessions::fact_book(

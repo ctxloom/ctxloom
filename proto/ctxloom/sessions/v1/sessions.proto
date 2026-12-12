@@ -40,8 +40,7 @@ message SessionState {
   // The engine's own session key and transcript for the current binding;
   // empty until bound.
   string native_id = 7;
-  reserved 8;
-  reserved "transcript_path";
+  string transcript_path = 8;
   string engine_version = 9;
   // Every binding this session has displaced, oldest first.
   repeated Rotation rotations = 10;
@@ -203,10 +202,7 @@ enum Origin {
 // transcript it was bound to before a later bind replaced it.
 message Rotation {
   string native_id = 1;
-  // The transcript's path is the run's (`TranscriptLocated`, ruling
-  // D-locations, L2).
-  reserved 2;
-  reserved "transcript_path";
+  string transcript_path = 2;
   // Absent: the page's `recorded_at` is the instant. Present (an adopted or
   // imported rotation): the instant the binding really rotated.
   optional google.protobuf.Timestamp rotated_at = 3;
@@ -271,9 +267,7 @@ message BindEngineSession {
   };
 
   string native_id = 1;
-  // The transcript's path is the run's (`RecordTranscriptLocated`).
-  reserved 2;
-  reserved "transcript_path";
+  string transcript_path = 2;
   optional string engine_version = 3;
 }
 
@@ -435,9 +429,7 @@ message EngineSessionBound {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
 
   string native_id = 1;
-  // The transcript's path is the run's (`TranscriptLocated`).
-  reserved 2;
-  reserved "transcript_path";
+  string transcript_path = 2;
   string engine_version = 3;
   // The binding this one displaced; absent for the first bind.
   optional Rotation displaced = 4;

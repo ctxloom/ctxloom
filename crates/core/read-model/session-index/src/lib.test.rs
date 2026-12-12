@@ -296,9 +296,10 @@ fn mint(harp: &str) -> MintSession {
     }
 }
 
-fn bind(id: &str) -> BindEngineSession {
+fn bind(id: &str, path: &str) -> BindEngineSession {
     BindEngineSession {
         native_id: id.to_string(),
+        transcript_path: path.to_string(),
         engine_version: None,
     }
 }
@@ -341,8 +342,8 @@ fn a_record_is_the_session_its_events_fold() {
     let mut project = Project::new();
     let mut index = SessionIndex::catch_up();
     project.run(&mut index, FIRST, mint("amber-swift-owl"));
-    project.bound(&mut index, FIRST, bind("id-1"));
-    project.bound(&mut index, FIRST, bind("id-2"));
+    project.bound(&mut index, FIRST, bind("id-1", "/t1"));
+    project.bound(&mut index, FIRST, bind("id-2", "/t2"));
     project.run(&mut index, FIRST, SetKept { kept: true });
     project.run(
         &mut index,
@@ -362,6 +363,7 @@ fn a_record_is_the_session_its_events_fold() {
     assert_eq!(record.engine, "claude-code");
     assert_eq!(record.origin, Some(Origin::Session));
     assert_eq!(record.native_id, "id-2");
+    assert_eq!(record.transcript_path, "/t2");
     assert_eq!(record.rotations.len(), 1);
     assert_eq!(record.rotations[0].native_id, "id-1");
     assert!(record.kept);
@@ -450,8 +452,8 @@ fn a_native_id_resolves_through_the_current_binding_and_the_lineage() {
     let mut project = Project::new();
     let mut index = SessionIndex::catch_up();
     project.run(&mut index, FIRST, mint("amber-swift-owl"));
-    project.bound(&mut index, FIRST, bind("id-1"));
-    project.bound(&mut index, FIRST, bind("id-2"));
+    project.bound(&mut index, FIRST, bind("id-1", "/t1"));
+    project.bound(&mut index, FIRST, bind("id-2", "/t2"));
     project.run(&mut index, SECOND, mint("brisk-copper-moth"));
     let index = index.projector().index();
     assert_eq!(
@@ -482,6 +484,7 @@ fn an_adopted_rotation_is_in_the_lineage() {
         AdoptRotations {
             rotations: vec![Rotation {
                 native_id: "orphan-one".to_string(),
+                transcript_path: "/o".to_string(),
                 rotated_at: Some(Timestamp {
                     seconds: 5,
                     nanos: 0,
@@ -512,7 +515,7 @@ fn a_fresh_index_catches_up_from_the_store() {
     let mut project = Project::new();
     let mut index = SessionIndex::catch_up();
     project.run(&mut index, FIRST, mint("amber-swift-owl"));
-    project.bound(&mut index, FIRST, bind("id-1"));
+    project.bound(&mut index, FIRST, bind("id-1", "/t1"));
     assert_eq!(records(&project.rebuilt()), records(&index));
 }
 
@@ -555,7 +558,7 @@ fn a_stream_purged_and_minted_again_starts_afresh() {
     let mut project = Project::new();
     let mut index = SessionIndex::catch_up();
     project.run(&mut index, FIRST, mint("amber-swift-owl"));
-    project.bound(&mut index, FIRST, bind("id-1"));
+    project.bound(&mut index, FIRST, bind("id-1", "/t1"));
     project.purge(FIRST);
     project.run(&mut index, FIRST, mint("bright-keen-hawk"));
     let [record] = records(&index).try_into().unwrap();
@@ -1556,6 +1559,7 @@ fn the_resource_carries_the_binding_places_and_rotations() {
         output_dir: "/work/proj/ctxloom/amber-swift-owl".to_string(),
         rotations: vec![Rotation {
             native_id: "id-1".to_string(),
+            transcript_path: "/t/id-1.jsonl".to_string(),
             rotated_at: Some(Timestamp {
                 seconds: 5,
                 nanos: 0,
@@ -1571,7 +1575,7 @@ fn the_resource_carries_the_binding_places_and_rotations() {
         resource.rotations,
         [daemon_proto::v1::SessionRotation {
             native_id: "id-1".to_string(),
-            transcript_path: String::new(),
+            transcript_path: "/t/id-1.jsonl".to_string(),
             rotated_at: Some(daemon_proto::google::protobuf::Timestamp {
                 seconds: 5,
                 nanos: 0,

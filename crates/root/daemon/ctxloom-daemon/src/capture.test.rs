@@ -806,7 +806,7 @@ fn external_ids_of(pages: Vec<EventPage>) -> Vec<String> {
 
 /// A SessionStart's bind of the engine's conversation reaches the daemon as every capture fact
 /// does, and the session is bound to it, none written in the hook's own process (owner 2026-11-15,
-/// H-Q9); the transcript it names is the run's.
+/// H-Q9).
 #[tokio::test]
 async fn a_session_starts_bind_is_delivered_to_the_daemon_and_binds_the_session() {
     let (_, edge) = world().await;
@@ -827,11 +827,7 @@ async fn a_session_starts_bind_is_delivered_to_the_daemon_and_binds_the_session(
         signals(&edge).await,
         [format!("bind:{}:native-9", session_uid())]
     );
-    assert_eq!(
-        recorded(&edge).await,
-        [format!("transcript:{}:native-9", session_uid())],
-        "the run alone records where its transcript is"
-    );
+    assert!(recorded(&edge).await.is_empty(), "a bind is the session's");
 }
 
 /// A hook whose daemon is older than it holds its facts, delivers nothing, and says each is held,

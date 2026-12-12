@@ -152,6 +152,7 @@ fn bound_and_ended_in(workspace: Option<&str>) -> Session {
     session
         .bound(crate::BindEngineSession {
             native_id: "native-1".to_string(),
+            transcript_path: String::new(),
             engine_version: None,
         })
         .unwrap();
@@ -202,6 +203,7 @@ fn a_resume_while_an_incarnation_is_open_is_refused_as_running() {
     session
         .bound(crate::BindEngineSession {
             native_id: "native-1".to_string(),
+            transcript_path: String::new(),
             engine_version: None,
         })
         .unwrap();
@@ -294,6 +296,7 @@ fn lost_child() -> Session {
     session
         .bound(crate::BindEngineSession {
             native_id: "native-1".to_string(),
+            transcript_path: String::new(),
             engine_version: None,
         })
         .unwrap();
@@ -580,6 +583,7 @@ fn running_child() -> Session {
     session
         .bound(crate::BindEngineSession {
             native_id: "native-1".to_string(),
+            transcript_path: String::new(),
             engine_version: None,
         })
         .unwrap();
@@ -892,6 +896,7 @@ fn fresh_starts_spend_the_budget_a_rehost_checks() {
     session
         .bound(crate::BindEngineSession {
             native_id: "native-1".to_string(),
+            transcript_path: String::new(),
             engine_version: None,
         })
         .unwrap();
@@ -972,6 +977,7 @@ fn a_bound_loss_requeues_nothing() {
     session
         .bound(crate::BindEngineSession {
             native_id: "native-1".to_string(),
+            transcript_path: String::new(),
             engine_version: None,
         })
         .unwrap();

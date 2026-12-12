@@ -10,38 +10,25 @@ fn ids(of: &[&str]) -> Vec<String> {
     of.iter().map(|id| id.to_string()).collect()
 }
 
-fn bound(native_id: &str) -> Written {
+fn bound(native_id: &str, transcript_path: &str) -> Written {
     Written::Runner(RunnerFact::EngineSessionBound(
         sessions::BindEngineSession {
             native_id: native_id.to_string(),
+            transcript_path: transcript_path.to_string(),
             engine_version: None,
         },
     ))
 }
 
-/// The run's record of where the transcript of `native_id` is.
-fn located(native_id: &str, path: &str) -> Written {
-    Written::Observed(Observation::TranscriptLocated(
-        runs::RecordTranscriptLocated {
-            native_id: native_id.to_string(),
-            path: path.to_string(),
-        },
-    ))
-}
-
-/// The engine naming its conversation is written as the session's bind, then the run's record of
-/// the transcript path named after it where the engine writes one, and the bind alone where it does
-/// not.
+/// The engine naming its conversation is written as the session's bind, with the transcript path
+/// named after it where the engine writes one and empty where it does not.
 #[test]
-fn a_bound_conversation_is_the_sessions_bind_and_the_runs_transcript() {
+fn a_bound_conversation_is_the_sessions_bind_of_its_transcript() {
     let fact = Fact::EngineSessionBound {
         native_id: "n1".to_string(),
     };
-    assert_eq!(
-        written(&fact, Some("/t")),
-        [bound("n1"), located("n1", "/t/n1.jsonl")]
-    );
-    assert_eq!(written(&fact, None), [bound("n1")]);
+    assert_eq!(written(&fact, Some("/t")), [bound("n1", "/t/n1.jsonl")]);
+    assert_eq!(written(&fact, None), [bound("n1", "")]);
 }
 
 /// A clear is written as the session's cleared-conversation record keyed by the conversation after
@@ -59,8 +46,7 @@ fn a_clear_is_recorded_then_the_bind_of_the_conversation_after_it() {
                 trigger: "clear".to_string(),
                 ..Default::default()
             })),
-            bound("n2"),
-            located("n2", "/t/n2.jsonl"),
+            bound("n2", "/t/n2.jsonl"),
         ]
     );
     let unnamed = Fact::ConversationCleared { native_id: None };

@@ -363,9 +363,10 @@ fn session_start(event: &HookEvent) -> Vec<Observation> {
             extra: event.extra.clone(),
         }));
     }
-    if !event.native_session.is_empty() {
+    if !(event.native_session.is_empty() && event.transcript.is_empty()) {
         held.push(Observation::Bound(sessions::BindEngineSession {
             native_id: event.native_session.clone(),
+            transcript_path: event.transcript.clone(),
             engine_version: None,
         }));
     }
@@ -476,6 +477,9 @@ impl Observation {
             Observation::Cleared(f) => format!("hook:clear:{session}:{}", f.native_session),
             // As `sessions::bind_book` keys it, so the hook's bind and any
             // other's of the same conversation are one fact.
+            Observation::Bound(f) if f.native_id.is_empty() => {
+                format!("bind:{session}:path:{}", f.transcript_path)
+            }
             Observation::Bound(f) => format!("bind:{session}:{}", f.native_id),
             Observation::TranscriptLocated(f) if f.native_id.is_empty() => {
                 format!("transcript:{session}:path:{}", f.path)

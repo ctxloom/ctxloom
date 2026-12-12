@@ -267,18 +267,18 @@ fn session_minted(
 
 /// What a bind records: `None` when it changes nothing (Go's `BindSession`).
 ///
-/// The bind decides on the engine's session id alone (ruling D-locations,
-/// L2: where its transcript is belongs to the run). A bind naming no id
-/// records nothing. On a session already bound, the bound id again records
-/// nothing and another id is a rotation: the displaced binding is carried in
-/// the event. On a session not yet bound, the id named is set.
+/// A bind naming nothing records nothing. On a session already bound, the
+/// bound id again records nothing, an id that comes with no transcript never
+/// displaces the binding, and one that comes with a transcript is a
+/// rotation: the displaced binding is carried in the event. On a session not
+/// yet bound, the id and the transcript named are set.
 fn engine_bound(
     held: &SessionState,
     bind: &BindEngineSession,
 ) -> Result<Option<EngineSessionBound>, SessionRejection> {
     let held = live(held)?;
-    let id = bind.native_id.as_str();
-    if id.is_empty() {
+    let (id, path) = (bind.native_id.as_str(), bind.transcript_path.as_str());
+    if id.is_empty() && path.is_empty() {
         return Ok(None);
     }
     let engine_version = match bind.engine_version.as_deref() {
@@ -287,22 +287,34 @@ fn engine_bound(
     };
     if held.native_id.is_empty() {
         let bound = EngineSessionBound {
-            native_id: id.to_string(),
+            native_id: if id.is_empty() {
+                held.native_id.clone()
+            } else {
+                id.to_string()
+            },
+            transcript_path: if path.is_empty() {
+                held.transcript_path.clone()
+            } else {
+                path.to_string()
+            },
             engine_version,
             displaced: None,
         };
-        let unchanged =
-            bound.native_id == held.native_id && bound.engine_version == held.engine_version;
+        let unchanged = bound.native_id == held.native_id
+            && bound.transcript_path == held.transcript_path
+            && bound.engine_version == held.engine_version;
         return Ok((!unchanged).then_some(bound));
     }
-    if id == held.native_id {
+    if id == held.native_id || id.is_empty() || path.is_empty() {
         return Ok(None);
     }
     Ok(Some(EngineSessionBound {
         native_id: id.to_string(),
+        transcript_path: path.to_string(),
         engine_version,
         displaced: Some(Rotation {
             native_id: held.native_id.clone(),
+            transcript_path: held.transcript_path.clone(),
             rotated_at: None,
         }),
     }))
@@ -339,6 +351,7 @@ fn session_bound(state: &mut SessionState, bound: &EngineSessionBound, recorded_
         }
     }
     state.native_id = bound.native_id.clone();
+    state.transcript_path = bound.transcript_path.clone();
     state.engine_version = bound.engine_version.clone();
 }
 
@@ -636,7 +649,11 @@ pub fn bind_book(
         .and_then(|root| uuid::Uuid::from_slice(&root.value).ok())
         .map(|id| id.to_string())
         .unwrap_or_default();
-    let key = bind.native_id.clone();
+    let key = if bind.native_id.is_empty() {
+        format!("path:{}", bind.transcript_path)
+    } else {
+        bind.native_id.clone()
+    };
     CommandBook {
         cover: Some(cover),
         page: Some(CommandPage {

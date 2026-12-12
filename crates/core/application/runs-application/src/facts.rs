@@ -159,6 +159,7 @@ pub fn credential_book(run: &Uuid, kind: runs::CredentialKind, digest: &[u8]) ->
 pub fn lease_lapsed_book(run: &Uuid, holder: &str) -> CommandBook {
     let fact = runs::RecordLeaseLapsed {
         holder: holder.to_string(),
+        daemon_started: None,
     };
     lease_book(run, &fact, &format!("{holder}:lapsed"))
 }

@@ -41,6 +41,9 @@ fn reported(notices: &[&str], end: Option<v1::RunEnd>) -> runs::RunEnded {
             })
             .collect(),
         exit_status: end.exit,
+        session: String::new(),
+        stop_cause: String::new(),
+        native_bound: false,
     }
 }
 

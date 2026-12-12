@@ -648,6 +648,9 @@ fn a_run_keeps_how_its_last_turn_failed_until_one_completes_and_its_ends_words()
             refusals: Vec::new(),
             notices: Vec::new(),
             exit_status: 0,
+            session: String::new(),
+            stop_cause: String::new(),
+            native_bound: false,
         })
         .to_any(),
     ];
@@ -916,6 +919,9 @@ fn the_live_runs_of_a_mode_are_those_enqueued_and_not_ended() {
                 refusals: Vec::new(),
                 notices: Vec::new(),
                 exit_status: 0,
+                session: String::new(),
+                stop_cause: String::new(),
+                native_bound: false,
             })
             .to_any(),
         ],
@@ -940,6 +946,9 @@ fn lapse(cause: runs::EndCause, detail: &str) -> Vec<Any> {
             refusals: Vec::new(),
             notices: Vec::new(),
             exit_status: 0,
+            session: String::new(),
+            stop_cause: String::new(),
+            native_bound: false,
         })
         .to_any(),
     ]
@@ -1517,6 +1526,9 @@ fn attempt_run(attempt: u32, end: Option<runs::EndCause>, answered: bool) -> Vec
                 refusals: Vec::new(),
                 notices: Vec::new(),
                 exit_status: 0,
+                session: String::new(),
+                stop_cause: String::new(),
+                native_bound: false,
             })
             .to_any(),
         );

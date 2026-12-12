@@ -167,3 +167,17 @@ Straw man being built with the owner, 2026-12-11 (decisions so far):
   - a DUPLICATE answer does nothing (rule 6).
 
   S20's tests pin both halves: it arrives once in each of the three cases, and never twice in one context.
+- **R-hand-started-paused (Captain, 2026-12-12): the whole hand-started (hooks-only) session line is PAUSED and left for a future situation.** A hand-started session is one ctxloom did not launch: the user typed `claude` directly.
+  - Until then, ctxloom's hooks in such a session silently no-op. Whether today's hook client already does that is being checked; if it doesn't, making it do so is a small fix.
+  - Paused, and kept as the spec for when the line resumes:
+    - §7.5 (the station enqueues a HOOKS-face run);
+    - §7.4's host-wide `hook` token;
+    - S9's "started by the first hook of a hand-started session";
+    - S20's HOOKS-face run for hand-started sessions and its `station-lost` end;
+    - R-hooks-only-context above.
+  - The Captain's notes for that future: the first hook launches a runner only if none is already serving the session's hooks, and ctxloom's MCP server in such a session will also need a runner.
+  - Still in S20, for sessions ctxloom LAUNCHED:
+    - the thin hook client over loopback with its per-run token;
+    - the spool owned by the station;
+    - SessionStart assembling and recording the loadout, replacing `rerecord_loadout`'s reconstruction;
+    - `CTXLOOM_BEARER` and the per-fact TLS path removed from hooks.

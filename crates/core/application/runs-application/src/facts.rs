@@ -409,6 +409,19 @@ pub fn runner_fact_urls() -> Vec<String> {
     ]
 }
 
+/// The library facts a run with a footprint may record: the record of a step
+/// it made on a tree's files, its failure and the tree observed after a step (design 5, S13). Each is judged by the
+/// footprint (a WRITE grant on the tree it is for); the list adds no fact of
+/// the sessions or runs domains.
+pub fn library_fact_urls() -> Vec<String> {
+    use crate::gate::url;
+    vec![
+        url::<library_tree::RecordStepDone>(),
+        url::<library_tree::RecordStepFailed>(),
+        url::<library_tree::RecordTreeObserved>(),
+    ]
+}
+
 impl Fact for RunnerFact {
     fn book(&self, who: &Identity) -> CommandBook {
         RunnerFact::book(self, who)

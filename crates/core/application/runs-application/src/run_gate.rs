@@ -283,10 +283,10 @@ impl RunGate {
     /// leaves a refused command no stream; this says why, by a stable code
     /// ([`Denied`]).
     pub fn denial(&self, runner: &Runner, book: &CommandBook) -> Option<Denied> {
-        let Some(command_page::Body::Command(command)) =
-            book.page.as_ref().and_then(|page| page.body.as_ref())
-        else {
-            return None;
+        let command = match book.page.as_ref().and_then(|page| page.body.as_ref()) {
+            Some(command_page::Body::Command(command)) => command,
+            Some(command_page::Body::Fact(_)) => return self.fact_denial(runner, book),
+            None => return None,
         };
         let library = LibraryCommand::from_any(command.payload.as_ref()?).ok()?;
         let Some(tree) = crate::footprint::tree_of(&library) else {
@@ -303,6 +303,26 @@ impl RunGate {
             });
         }
         crate::footprint::judge(runner.footprint.as_ref(), &library).err()
+    }
+
+    /// Why `runner` may not record the library fact `book` carries, or none:
+    /// a library fact is the record of a step the runner made on a tree's
+    /// files, so it needs a WRITE grant on the tree whose stream it is for. A
+    /// tree the footprint only reads, or does not name, is refused as no
+    /// grant, which a runner answers by asking.
+    fn fact_denial(&self, runner: &Runner, book: &CommandBook) -> Option<Denied> {
+        let cover = book.cover.as_ref()?;
+        if cover.domain != library_tree::LIBRARY_DOMAIN {
+            return None;
+        }
+        let root = cover.root.as_ref()?;
+        let writable = runner.footprint.iter().flat_map(|f| &f.trees).any(|grant| {
+            grant.access == runs::GrantAccess::Write
+                && library_tree::tree_root(&grant.tree).value == root.value
+        });
+        (!writable).then(|| Denied::NoGrant {
+            tree: uuid_text(&root.value),
+        })
     }
 
     /// `asked` with its evidence replaced by what the daemon derives.
@@ -387,6 +407,14 @@ impl Gate for RunGate {
             Some(command_page::Body::Command(command)) => command,
             Some(command_page::Body::Fact(_)) => {
                 book.cover = refused_if_foreign(identity, book.cover.take());
+                // A library fact the footprint does not allow is left no
+                // stream, which the re-check after the stamp refuses.
+                if refused {
+                    book.cover = book.cover.take().map(|cover| Cover {
+                        root: None,
+                        ..cover
+                    });
+                }
                 return book;
             }
             None => return book,
@@ -456,3 +484,7 @@ mod tests;
 #[cfg(test)]
 #[path = "run_gate_footprint.test.rs"]
 mod footprint_tests;
+
+#[cfg(test)]
+#[path = "run_gate_facts.test.rs"]
+mod fact_tests;

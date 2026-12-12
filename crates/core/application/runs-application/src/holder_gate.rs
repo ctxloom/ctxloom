@@ -80,15 +80,15 @@ pub enum HolderPrincipal {
 }
 
 /// One holder's record: whom it is, the facts it may add to its kind's list,
-/// the digests of its two credentials, and the epoch its attach key was
-/// issued for (0 for a run).
+/// and the digests of its two credentials. A site's attach key is revoked
+/// when its epoch ends, so a record that holds a key holds the current
+/// epoch's.
 #[derive(Clone, Debug, PartialEq)]
 pub struct HolderRecord {
     pub principal: HolderPrincipal,
     pub urls: Vec<String>,
     pub bootstrap: TokenDigest,
     pub attach: Option<TokenDigest>,
-    pub epoch: u32,
 }
 
 /// The records a holder gate reads and the one it writes. Keeps no state of
@@ -114,6 +114,13 @@ pub struct Station {
 pub enum Holder {
     Run(Runner),
     Site(Station),
+    /// A station acting for a run it fronts: the run's own view, held by the
+    /// station and the epoch it was admitted at, so a stream open for it is
+    /// fenced when the station is.
+    Acting {
+        runner: Runner,
+        by: Station,
+    },
 }
 
 /// Why a station may not act for a run.
@@ -287,7 +294,7 @@ impl HolderGate {
     }
 
     /// Whether `station` is still its site's current attachment: the record
-    /// holds its attach key and its epoch is the one the station was
+    /// holds its attach key and its site's epoch is the one the station was
     /// admitted at.
     async fn current(&self, station: &Station) -> bool {
         let Some(record) = self.records.record(&HolderId::site(&station.site)).await else {
@@ -296,7 +303,7 @@ impl HolderGate {
         let HolderPrincipal::Site(site) = &record.principal else {
             return false;
         };
-        record.attach.is_some() && site.epoch == station.epoch && record.epoch == station.epoch
+        record.attach.is_some() && site.epoch == station.epoch
     }
 
     /// The runner view of the run `run` for `station`, to be judged by the
@@ -360,7 +367,13 @@ impl HolderGate {
             .acting_for(station, run)
             .await
             .map_err(|_| Unauthenticated)?;
-        Ok(Principal::new(Holder::Run(runner), acting_allowlist()))
+        Ok(Principal::new(
+            Holder::Acting {
+                runner,
+                by: station.clone(),
+            },
+            acting_allowlist(),
+        ))
     }
 
     /// Why `holder` may not send the library command `book` carries, or
@@ -369,7 +382,7 @@ impl HolderGate {
     /// ([`HolderGate::acting_for`]).
     pub fn refusal(&self, holder: &Holder, book: &CommandBook) -> Option<Denied> {
         match holder {
-            Holder::Run(runner) => self.runs.denial(runner, book),
+            Holder::Run(runner) | Holder::Acting { runner, .. } => self.runs.denial(runner, book),
             // A station fails closed: asked as itself, a library command is
             // refused, never answered "no refusal".
             Holder::Site(_) => library_command_of(book).then_some(Denied::ActingRequired),
@@ -412,14 +425,14 @@ impl Gate for HolderGate {
                     admitted.allowlist().clone(),
                 ));
             }
-            let HolderPrincipal::Site(site) = &record.principal else {
+            if !matches!(record.principal, HolderPrincipal::Site(_)) {
                 return Err(Unauthenticated);
-            };
+            }
             let keyed = record
                 .attach
                 .as_ref()
                 .is_some_and(|key| key.matches(&token));
-            if !keyed || record.epoch != site.epoch {
+            if !keyed {
                 return Err(Unauthenticated);
             }
             Ok(Principal::new(
@@ -431,7 +444,7 @@ impl Gate for HolderGate {
 
     fn owns(&self, holder: &Holder, cover: &Cover) -> bool {
         match holder {
-            Holder::Run(runner) => self.runs.owns(runner, cover),
+            Holder::Run(runner) | Holder::Acting { runner, .. } => self.runs.owns(runner, cover),
             Holder::Site(station) => {
                 let named = cover.domain == station::STATION_DOMAIN
                     && cover.root.as_ref().is_some_and(|root| {
@@ -451,7 +464,7 @@ impl Gate for HolderGate {
 
     fn stamp(&self, holder: &Holder, book: CommandBook) -> CommandBook {
         match holder {
-            Holder::Run(runner) => self.runs.stamp(runner, book),
+            Holder::Run(runner) | Holder::Acting { runner, .. } => self.runs.stamp(runner, book),
             Holder::Site(_) => without_footprint(book),
         }
     }
@@ -460,7 +473,9 @@ impl Gate for HolderGate {
         Box::pin(async move {
             match holder {
                 Holder::Run(_) => true,
-                Holder::Site(station) => self.current(station).await,
+                Holder::Site(station) | Holder::Acting { by: station, .. } => {
+                    self.current(station).await
+                }
             }
         })
     }

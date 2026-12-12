@@ -290,6 +290,7 @@ fn test_what_no_run_may_send_is_refused() {
         name: OWN.to_string(),
         request_id: "r".to_string(),
         age_days: 9,
+        writer: String::new(),
     }
     .into();
     assert_eq!(judge(f, &sweep), Err(Denied::NotARunsCommand));

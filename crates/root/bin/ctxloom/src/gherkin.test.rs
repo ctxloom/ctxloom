@@ -44,7 +44,6 @@ struct Planted {
     ended_ago: Option<u64>,
     keep: bool,
     summary: bool,
-    no_lock: bool,
     /// The profile its run was planned on (step 10c U13), so its loadout
     /// names that profile's bundles.
     profile: Option<String>,
@@ -222,15 +221,29 @@ impl World {
                 });
             let started = (ended + DAY).to_string();
             let ended = ended.to_string();
-            let mut flags: Vec<&str> = vec!["test", "seed-session", &session.harp, "--transcript"];
+            let mut flags: Vec<&str> = vec!["test", "seed-session", &session.harp];
             match session.kind {
-                "running" => flags.extend(["--lock", "free", "--started-ago", "86400"]),
-                _ => {
-                    if !session.no_lock {
-                        flags.extend(["--lock", "free"]);
-                    }
-                    flags.extend(["--started-ago", &started, "--ended-ago", &ended]);
+                "running" => {
+                    flags.extend(["--lock", "free", "--transcript", "--started-ago", "86400"])
                 }
+                // Nothing records its end, so its files' age is what retention has to go on.
+                "unproven" => flags.extend([
+                    "--started-ago",
+                    &started,
+                    "--idle-ago",
+                    &ended,
+                    "--other-file",
+                    "native/history.jsonl",
+                ]),
+                _ => flags.extend([
+                    "--lock",
+                    "free",
+                    "--transcript",
+                    "--started-ago",
+                    &started,
+                    "--ended-ago",
+                    &ended,
+                ]),
             }
             if session.kind == "oneshot" {
                 flags.push("--oneshot");
@@ -244,7 +257,7 @@ impl World {
             let ran = self.common.project.run(&flags);
             assert_eq!(ran.code, 0, "seeding {}: {}", session.harp, ran.said());
             daemon_spec::await_known(self, None, &session.harp);
-            if session.kind != "running" && !session.no_lock {
+            if !matches!(session.kind, "running" | "unproven") {
                 self.lock_free_dead.push(session.harp.clone());
             }
             if session.summary {
@@ -418,7 +431,6 @@ impl World {
             ended_ago: None,
             keep: false,
             summary: false,
-            no_lock: false,
             profile: None,
         });
         self.planted.last_mut().expect("just pushed")
@@ -556,11 +568,6 @@ fn finished_with_summary(w: &mut World, harp: String) {
     w.plant(&harp, "finished").summary = true;
 }
 
-#[given(expr = "a finished session {string} with a transcript but no session lock")]
-fn finished_unlocked(w: &mut World, harp: String) {
-    w.plant(&harp, "finished").no_lock = true;
-}
-
 #[given(expr = "a finished session {string} whose transcript retention has passed")]
 fn finished_retention_passed(w: &mut World, harp: String) {
     w.plant(&harp, "finished");
@@ -594,9 +601,12 @@ fn still_running_on(w: &mut World, harp: String, profile: String) {
     w.seed();
 }
 
+/// A session whose record shows neither an open run nor an end: started by hand through hooks,
+/// with no run ever enqueued. Nothing proves it live or ended.
 #[given(expr = "a session {string} nothing can prove the liveness of")]
+#[given(expr = "a session {string} with no run and no end on record")]
 fn unproven(w: &mut World, harp: String) {
-    w.plant(&harp, "unproven").no_lock = true;
+    w.plant(&harp, "unproven");
 }
 
 #[given(expr = "a session {string} with a transcript that finished an hour ago")]

@@ -16,6 +16,7 @@ fn seed() -> Seed {
         harp: HARP.to_string(),
         started_ago: 7200,
         ended_ago: Some(3600),
+        idle_ago: None,
         lock_free: true,
         transcript: true,
         native: Some(("native-1".to_string(), "/t/native-1.jsonl".to_string())),
@@ -97,6 +98,7 @@ fn a_session_that_never_ended_keeps_its_files_as_they_were_written() {
     let world = World::new("seed-live");
     let live = Seed {
         ended_ago: None,
+        idle_ago: None,
         ..seed()
     };
     Harness(&world.wiring()).seed_session(&live).unwrap();
@@ -116,6 +118,7 @@ fn a_live_seed_asked_for_a_run_has_its_first_run_enqueued_and_nothing_captured()
     let wiring = world.wiring();
     let live = Seed {
         ended_ago: None,
+        idle_ago: None,
         transcript: false,
         run: true,
         ..seed()

@@ -278,9 +278,12 @@ install profile="dev":
     # than the library refuses what it writes. Not one-time: every repin
     # needs it. Built here, before the daemon is stopped; put in place in the
     # stop window below, before the new daemon starts and writes the
-    # registry. A checkout missing or not at the rev fails the install, with
-    # nothing replaced (scripts/taskloom-install.sh, its self-test in
-    # `just selftest`).
+    # registry. Pinned by rev, it is built in a worktree of its own at the
+    # rev (target/taskloom-install-src), so where the taskloom checkout's
+    # HEAD stands does not matter; under a local pin it is built from the
+    # checkout the pin patches to, as it stands. A checkout missing or a rev
+    # it cannot fetch fails the install, with nothing replaced
+    # (scripts/taskloom-install.sh, its self-test in `just selftest`).
     taskloom_dest=${TASKLOOM_RS_ROOT:-$HOME/.local/share/taskloom-rs}
     taskloom_stage="$target/taskloom-install"
     "{{TOP}}/scripts/taskloom-install.sh" stage {{TOP}} "${TASKLOOM_CHECKOUT:-$HOME/workspace/ctxloom/taskloom}" "$taskloom_stage" "$taskloom_dest"

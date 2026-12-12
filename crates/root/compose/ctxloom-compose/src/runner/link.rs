@@ -6,7 +6,9 @@
 //! own, in the order it happened, under the key the daemon's recorder uses
 //! ([`super::record_of`]).
 
+use std::collections::HashMap;
 use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use daemon_proto::ctxloom::r#type::v1::Delivery as WireDelivery;
@@ -15,12 +17,15 @@ use daemon_proto::runner::{
     self as v1, attach_request, attach_response, turn_request, turn_response, AttachRequest,
     AttachResponse, Hello, TurnRequest,
 };
+use run_control::frontend::{Fed, Inbound, RunLink, Taken};
+use run_ports::BoxFuture;
 use runner_core::{Applied, Cause, Delivery, Message, Queued, Took};
 use runs_application::Identity;
 use tokio::sync::{mpsc, oneshot};
 use tonic::transport::Channel;
 
 use super::machine::{Input, Order, Upward};
+use super::up::{fed_of, hello_of, took_of};
 
 /// How long the daemon's listener is given to answer the dial.
 pub(crate) const DIAL_TIMEOUT: Duration = Duration::from_secs(10);
@@ -80,13 +85,23 @@ pub(crate) async fn attach(
     bootstrap: &str,
     session: &str,
 ) -> Result<Attached, Unlinked> {
-    let (up, receiver) = mpsc::channel(CONTROL_UP);
-    let hello = AttachRequest {
-        kind: Some(attach_request::Kind::Hello(Hello {
+    attach_as(
+        channel,
+        bootstrap,
+        Hello {
             session: session.to_string(),
             pid: std::process::id(),
             ..Hello::default()
-        })),
+        },
+    )
+    .await
+}
+
+/// Attach with `hello` as the first message up.
+async fn attach_as(channel: Channel, bootstrap: &str, hello: Hello) -> Result<Attached, Unlinked> {
+    let (up, receiver) = mpsc::channel(CONTROL_UP);
+    let hello = AttachRequest {
+        kind: Some(attach_request::Kind::Hello(hello)),
     };
     let _ = up.send(hello).await;
     let stream = tonic::codegen::tokio_stream::wrappers::ReceiverStream::new(receiver);
@@ -268,6 +283,130 @@ pub(crate) async fn upward(
                 let _ = control.send(applied).await;
             }
             Upward::Ended => return,
+        }
+    }
+}
+
+/// The terminal run client's end of its run's link: the daemon's feeds
+/// (each Turn stream a `TurnReady` opens) and its stop orders, as one
+/// stream of [`Inbound`], and each feed's answer routed up the Turn stream
+/// it came down.
+pub(crate) struct GrpcRunLink {
+    inbound: mpsc::Receiver<Inbound>,
+    /// The Turn stream each unanswered feed (by sequence) came down.
+    routes: Arc<Mutex<HashMap<u64, mpsc::Sender<TurnRequest>>>>,
+}
+
+impl RunLink for GrpcRunLink {
+    fn next(&mut self) -> BoxFuture<'_, Option<Inbound>> {
+        Box::pin(self.inbound.recv())
+    }
+
+    fn took<'a>(&'a self, fed: &'a Fed, taken: Taken) -> BoxFuture<'a, ()> {
+        let route = self
+            .routes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&fed.sequence);
+        Box::pin(async move {
+            if let Some(up) = route {
+                let _ = up.send(took_of(&fed.message_id, &taken)).await;
+            }
+        })
+    }
+}
+
+/// Attach the run client of `session` with the run's `credential`, resuming
+/// after `resume_after`: its link, fed from the control stream's stop orders
+/// and from each Turn stream the daemon opens for it.
+pub(crate) async fn attach_run(
+    channel: Channel,
+    credential: &str,
+    session: &str,
+    resume_after: u64,
+) -> Result<GrpcRunLink, Unlinked> {
+    let attached = attach_as(channel.clone(), credential, hello_of(session, resume_after)).await?;
+    let (to_client, inbound) = mpsc::channel(CONTROL_UP);
+    let routes = Arc::default();
+    tokio::spawn(run_orders(
+        channel,
+        attached.attach_key,
+        attached.down,
+        to_client,
+        Arc::clone(&routes),
+    ));
+    Ok(GrpcRunLink { inbound, routes })
+}
+
+/// The control stream of a run client: each `TurnReady` opens its Turn
+/// stream; a close, a stop or a dismissal is a [`Inbound::Stop`]. The
+/// stream's end drops the sender, which the client reads as a lost link.
+async fn run_orders(
+    channel: Channel,
+    attach_key: String,
+    mut down: tonic::Streaming<AttachResponse>,
+    to_client: mpsc::Sender<Inbound>,
+    routes: Arc<Mutex<HashMap<u64, mpsc::Sender<TurnRequest>>>>,
+) {
+    while let Ok(Some(message)) = down.message().await {
+        match message.kind {
+            Some(attach_response::Kind::TurnReady(ready)) => {
+                if let Some(turn) = ready.turn {
+                    tokio::spawn(run_feeds(
+                        channel.clone(),
+                        attach_key.clone(),
+                        turn,
+                        to_client.clone(),
+                        Arc::clone(&routes),
+                    ));
+                }
+            }
+            Some(
+                attach_response::Kind::Close(_)
+                | attach_response::Kind::Stop(_)
+                | attach_response::Kind::Dismiss(_),
+            ) => {
+                let _ = to_client.send(Inbound::Stop).await;
+                return;
+            }
+            _ => {}
+        }
+    }
+}
+
+/// One Turn stream: each feed forwarded to the client, its route kept for the
+/// answer.
+async fn run_feeds(
+    channel: Channel,
+    attach_key: String,
+    turn: v1::TurnRef,
+    to_client: mpsc::Sender<Inbound>,
+    routes: Arc<Mutex<HashMap<u64, mpsc::Sender<TurnRequest>>>>,
+) {
+    let (up, receiver) = mpsc::channel(CONTROL_UP);
+    let open = TurnRequest {
+        kind: Some(turn_request::Kind::Open(v1::Open { turn: Some(turn) })),
+    };
+    let _ = up.send(open).await;
+    let stream = tonic::codegen::tokio_stream::wrappers::ReceiverStream::new(receiver);
+    let Ok(response) = RunnerServiceClient::new(channel)
+        .turn(presenting(stream, &attach_key))
+        .await
+    else {
+        return;
+    };
+    let mut down = response.into_inner();
+    while let Ok(Some(message)) = down.message().await {
+        let Some(turn_response::Kind::Feed(feed)) = message.kind else {
+            continue;
+        };
+        let fed = fed_of(&feed);
+        routes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(fed.sequence, up.clone());
+        if to_client.send(Inbound::Feed(fed)).await.is_err() {
+            return;
         }
     }
 }

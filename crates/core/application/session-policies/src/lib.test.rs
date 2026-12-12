@@ -56,6 +56,7 @@ fn children(of: &[&str]) -> Vec<Child> {
         .map(|session| Child {
             session: Some(at(session)),
             root: format!("/w/{session}"),
+            internal: false,
         })
         .collect()
 }
@@ -193,6 +194,7 @@ fn a_childs_close_ends_it_on_its_owner() {
         &SessionClosed {
             cause: "owner-closed".to_string(),
             requester: None,
+            ..Default::default()
         },
     )
     .unwrap();

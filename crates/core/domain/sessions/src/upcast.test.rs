@@ -416,6 +416,8 @@ fn a_legacy_child_launched_on_an_owner_stream_still_holds_the_child() {
         requester: None,
         runtime: String::new(),
         workspace: String::new(),
+        harp: String::new(),
+        output_dir: String::new(),
     };
     let refused = harness.when(launch(OTHER)).result();
     assert!(

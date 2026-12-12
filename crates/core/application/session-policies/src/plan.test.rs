@@ -127,6 +127,7 @@ fn closed() -> SessionEvent {
     SessionEvent::SessionClosed(SessionClosed {
         cause: "done".to_string(),
         requester: None,
+        ..Default::default()
     })
 }
 
@@ -135,6 +136,7 @@ fn closed_by_owner() -> SessionEvent {
     SessionEvent::SessionClosed(SessionClosed {
         cause: "done".to_string(),
         requester: Some(at(OWNER)),
+        ..Default::default()
     })
 }
 
@@ -188,6 +190,7 @@ impl World {
             child: Some(at(CHILD)),
             child_root: "/work".to_string(),
             depth: 1,
+            ..Default::default()
         }));
         World {
             owner,

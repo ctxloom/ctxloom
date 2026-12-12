@@ -61,6 +61,7 @@ fn an_event_s_change_names_its_paths() {
             path: DEMO.to_string(),
             oid: String::new(),
         }],
+        ..Default::default()
     });
     assert_eq!(
         change_of(TREE, &applied, 2, at).map(|c| c.paths),

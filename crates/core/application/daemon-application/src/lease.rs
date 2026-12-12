@@ -77,7 +77,7 @@ impl<E: Edge + 'static> Daemon<E> {
         let facts = Facts::new(Arc::clone(&self.edge));
         for (run, holder) in &lapsed {
             let Ok(root) = root_of(run) else { continue };
-            let book = runs_application::lease_lapsed_book(&root, holder);
+            let book = runs_application::lease_lapsed_book(&root, holder, self.started);
             if let Err(error) = facts.lease(book).await {
                 (self.say)(&format!("{run}: its lapse not recorded: {error:?}"));
             }

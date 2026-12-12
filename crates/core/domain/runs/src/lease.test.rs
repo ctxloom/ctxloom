@@ -60,6 +60,14 @@ fn held(ttl: u32) -> Run {
 fn lapsed() -> RecordLeaseLapsed {
     RecordLeaseLapsed {
         holder: HOLDER.to_string(),
+        daemon_started: None,
+    }
+}
+
+fn lapsed_by_daemon_started(seconds: i64) -> RecordLeaseLapsed {
+    RecordLeaseLapsed {
+        daemon_started: Some(Timestamp { seconds, nanos: 0 }),
+        ..lapsed()
     }
 }
 
@@ -73,6 +81,9 @@ fn ended(cause: EndCause) -> Vec<RunEvent> {
         refusals: Vec::new(),
         notices: Vec::new(),
         exit_status: 0,
+        session: crate::aggregate::tests::SESSION.to_string(),
+        stop_cause: String::new(),
+        native_bound: false,
     })]
 }
 
@@ -130,6 +141,7 @@ fn a_take_by_another_holder_replaces_the_lease_and_the_old_holders_lapse_records
     );
     let old = RecordLeaseLapsed {
         holder: "daemon:17".to_string(),
+        daemon_started: None,
     };
     assert!(run.fact(old, "lease:r:daemon:17:lapsed").is_empty());
     let lease = run.state().lease.expect("held");
@@ -140,7 +152,7 @@ fn a_take_by_another_holder_replaces_the_lease_and_the_old_holders_lapse_records
 /// nothing.
 #[test]
 fn a_release_by_the_holder_ends_the_lease_and_a_later_lapse_ends_nothing() {
-    let mut run = held(30);
+    let mut run = held(1);
     let released = run.fact(
         RecordLeaseReleased {
             holder: HOLDER.to_string(),
@@ -157,7 +169,7 @@ fn a_release_by_the_holder_ends_the_lease_and_a_later_lapse_ends_nothing() {
 /// A lapsed lease on a started run ends it for runner loss exactly once.
 #[test]
 fn a_lapsed_lease_ends_a_started_run_for_runner_loss_once() {
-    let mut run = held(30);
+    let mut run = held(1);
     run.fact(started(), "started:r");
     let lapse = lapsed();
     assert_eq!(
@@ -170,7 +182,7 @@ fn a_lapsed_lease_ends_a_started_run_for_runner_loss_once() {
 /// A lapsed lease on a run still owed a runner ends it as an orphaned launch.
 #[test]
 fn a_lapsed_lease_ends_a_run_still_owed_a_runner_orphaned() {
-    let mut run = held(30);
+    let mut run = held(1);
     let lapse = lapsed();
     assert_eq!(
         run.fact(lapse, "lapse:r:1"),
@@ -182,12 +194,12 @@ fn a_lapsed_lease_ends_a_run_still_owed_a_runner_orphaned() {
 /// and a start reported after the end changes nothing.
 #[test]
 fn a_lapses_cause_is_the_start_recorded_before_the_lapse_not_after() {
-    let mut reported = held(30);
+    let mut reported = held(1);
     reported.fact(started(), "started:r");
     let lapse = lapsed();
     assert_eq!(reported.fact(lapse, "lapse:r"), ended(EndCause::RunnerLoss));
 
-    let mut unreported = held(30);
+    let mut unreported = held(1);
     let lapse = lapsed();
     assert_eq!(
         unreported.fact(lapse, "lapse:r"),
@@ -215,6 +227,7 @@ fn a_lapse_of_a_lease_the_daemon_holds_ends_nothing() {
     run.fact(started(), "started:r");
     let lapse = RecordLeaseLapsed {
         holder: "daemon:17".to_string(),
+        daemon_started: None,
     };
     assert_eq!(run.fact(lapse, "lapse:r:1"), Vec::<RunEvent>::new());
 }
@@ -223,10 +236,11 @@ fn a_lapse_of_a_lease_the_daemon_holds_ends_nothing() {
 /// ends nothing.
 #[test]
 fn a_lapse_of_another_holder_or_a_released_lease_ends_nothing() {
-    let mut run = held(30);
+    let mut run = held(1);
     run.fact(started(), "started:r");
     let foreign = RecordLeaseLapsed {
         holder: "frontend:1".to_string(),
+        daemon_started: None,
     };
     assert!(run.fact(foreign, "lapse:r:other").is_empty());
     run.fact(
@@ -242,7 +256,7 @@ fn a_lapse_of_another_holder_or_a_released_lease_ends_nothing() {
 /// A lapse recorded after the run has already ended records nothing.
 #[test]
 fn a_lapsed_lease_after_the_runs_own_end_records_nothing() {
-    let mut run = held(30);
+    let mut run = held(1);
     run.fact(started(), "started:r");
     let lapse = lapsed();
     run.fact(
@@ -260,7 +274,7 @@ fn a_lapsed_lease_after_the_runs_own_end_records_nothing() {
 /// owners are told and no turn end is needed after the run's end.
 #[test]
 fn a_lapsed_lease_fails_each_open_turn_before_it_ends_the_run() {
-    let mut run = held(30);
+    let mut run = held(1);
     run.fact(started(), "started:r");
     run.command(crate::QueueTurn {
         prompt_ref: "prompt:1".to_string(),
@@ -360,7 +374,7 @@ fn an_old_stores_renewals_and_graces_fold_as_no_ops() {
 /// An old store's lease alarm, reaching the run, records nothing and does not end it.
 #[test]
 fn an_alarm_an_old_store_armed_reaches_a_run_and_ends_nothing() {
-    let mut run = held(30);
+    let mut run = held(1);
     run.fact(started(), "started:r");
     let due = scheduler::RecordAlarmReached {
         alarm_id: format!(
@@ -374,4 +388,59 @@ fn an_alarm_an_old_store_armed_reaches_a_run_and_ends_nothing() {
     };
     assert!(run.fact(due, "alarm:r:old").is_empty());
     assert_eq!(run.state().ended, None);
+}
+
+// ----------------------------------------------------------- lease fencing
+//
+// The harness stamps the nth command at 100 + n seconds: the enqueue at 101,
+// the take at 102, so a one-second lease runs out at 103 and the lapse
+// recorded next is stamped 103, the one after it 104.
+
+/// A lapse recorded before the lease's own expiry records nothing: the holder
+/// is not yet overdue by the record's clock.
+#[test]
+fn a_lapse_before_the_leases_expiry_records_nothing() {
+    let mut run = held(30);
+    run.fact(started(), "started:r");
+    assert!(run.fact(lapsed(), "lapse:r:early").is_empty());
+    assert_eq!(run.state().ended, None);
+}
+
+/// A lapse before the daemon's start plus the lease's time records nothing, even
+/// when the lease itself has expired: a restarted daemon has heard no renewal,
+/// and gives every holder a full time.
+#[test]
+fn a_lapse_before_daemon_start_plus_ttl_records_nothing() {
+    let mut run = held(1);
+    // Daemon started at 103: bound 104; the lease expires at 103 and this lapse
+    // is stamped 103.
+    let early = run.fact(lapsed_by_daemon_started(103), "lapse:r:early");
+    assert!(early.is_empty());
+    assert_eq!(run.state().ended, None);
+}
+
+/// A lapse stamped at or after the later of the expiry and the daemon's start
+/// plus the time is recorded.
+#[test]
+fn a_lapse_at_the_later_bound_ends_the_run() {
+    let mut run = held(1);
+    assert!(run
+        .fact(lapsed_by_daemon_started(103), "lapse:r:early")
+        .is_empty());
+    // Stamped 104: the daemon's bound exactly.
+    assert_eq!(
+        run.fact(lapsed_by_daemon_started(103), "lapse:r:due"),
+        ended(EndCause::LaunchOrphaned)
+    );
+}
+
+/// A daemon that started long before the lease was taken is bound by the
+/// expiry alone.
+#[test]
+fn a_daemon_started_long_ago_is_bound_by_the_expiry_alone() {
+    let mut run = held(1);
+    assert_eq!(
+        run.fact(lapsed_by_daemon_started(0), "lapse:r:due"),
+        ended(EndCause::LaunchOrphaned)
+    );
 }

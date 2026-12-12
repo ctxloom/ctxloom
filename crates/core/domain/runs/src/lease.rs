@@ -6,7 +6,9 @@
 //! runner was started; [`LEASE_EXPIRED`] is the end's detail). That a holder
 //! is still alive is not a fact: it is the daemon's in-memory liveness, and no
 //! event holds it. A lease a daemon holds ([`DAEMON_HOLDERS`]) is never ended
-//! by a lapse. Nothing probes a lock, a process or a file.
+//! by a lapse. A lapse is fenced ([`Lease::lapse_due`]): recorded before the
+//! lease's expiry or before the recording daemon's start plus the lease's
+//! time, it records nothing. Nothing probes a lock, a process or a file.
 //!
 //! - [`Lease`], the folded claim: its holder, its time and the instant its
 //!   take was recorded plus its time.
@@ -45,6 +47,21 @@ pub fn lease_expires(recorded: Timestamp, ttl_seconds: u32) -> Timestamp {
     Timestamp {
         seconds: recorded.seconds + i64::from(ttl_seconds),
         nanos: recorded.nanos,
+    }
+}
+
+impl Lease {
+    /// The earliest instant a lapse of this lease may be recorded: the later
+    /// of its expiry and the daemon's start plus its time. A restarted daemon
+    /// has heard no renewal, so it gives every holder a full time from its
+    /// own start; `daemon_started` absent leaves the expiry alone. None when
+    /// neither bound is known.
+    pub fn lapse_due(&self, daemon_started: Option<Timestamp>) -> Option<Timestamp> {
+        let after_start = daemon_started.map(|at| lease_expires(at, self.ttl_seconds));
+        [self.expires, after_start]
+            .into_iter()
+            .flatten()
+            .max_by_key(|at| (at.seconds, at.nanos))
     }
 }
 

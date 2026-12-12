@@ -34,10 +34,20 @@ pub struct TestEdge {
     registry: Registry,
     pub store: MemoryStore,
     samples: Mutex<Samples>,
+    /// The store's clock: the seconds the kernel stamps its latest command
+    /// at, and how far [`TestEdge::advance`] moved every later one.
+    clock: Mutex<StoreClock>,
     /// The order the run [`enqueued_by`] records is of, as the plan of that
     /// run decided it: its mint's engine, its loadout, its spec.
     pub recorded: Mutex<Option<Order>>,
     launches: pending_launches::PendingLaunches,
+}
+
+/// What the edge's store clock has been moved by and last read.
+#[derive(Default)]
+struct StoreClock {
+    skew: i64,
+    at: i64,
 }
 
 impl Default for TestEdge {
@@ -91,7 +101,29 @@ impl TestEdge {
             launches,
             store: MemoryStore::default(),
             samples: Mutex::new(Samples::starting_at(1_000)),
+            clock: Mutex::new(StoreClock { skew: 0, at: 1_000 }),
             recorded: Mutex::new(None),
+        }
+    }
+
+    /// Move the store's clock on by `seconds`: every command after it is
+    /// recorded that much later, as a daemon whose lease's time passes records.
+    // A test double shipped for tests only; its tests are the callers', not its own.
+    #[cfg_attr(test, mutants::skip)]
+    pub fn advance(&self, seconds: u32) {
+        let mut clock = self.clock.lock().unwrap();
+        clock.skew += i64::from(seconds);
+        clock.at += i64::from(seconds);
+    }
+
+    /// The store's clock now: where the latest command was recorded, moved by
+    /// every [`advance`](TestEdge::advance) since.
+    // A test double shipped for tests only; its tests are the callers', not its own.
+    #[cfg_attr(test, mutants::skip)]
+    pub fn now(&self) -> angzarr_embedded::Timestamp {
+        angzarr_embedded::Timestamp {
+            seconds: self.clock.lock().unwrap().at,
+            nanos: 0,
         }
     }
 
@@ -121,7 +153,12 @@ impl Edge for TestEdge {
     )]
     #[cfg_attr(test, mutants::skip)]
     async fn handle(&self, book: CommandBook) -> Result<Answered, Failure<Rejected>> {
-        let sampled: Sampled = self.samples.lock().unwrap().next_sample();
+        let mut sampled: Sampled = self.samples.lock().unwrap().next_sample();
+        {
+            let mut clock = self.clock.lock().unwrap();
+            sampled.now.seconds += clock.skew;
+            clock.at = sampled.now.seconds;
+        }
         let kernel = Kernel::new(&self.registry).on_retryable(OnRetryable {
             max_retries: 0,
             ..OnRetryable::default()

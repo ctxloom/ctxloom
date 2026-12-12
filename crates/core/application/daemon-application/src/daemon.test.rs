@@ -255,9 +255,13 @@ pub(crate) async fn lapse(edge: &TestEdge, session: &str) {
             holder = Some(taken.holder);
         }
     }
+    // The lease's time passes on the store's clock too: a lapse is only
+    // recorded once the record's clock says the holder is overdue.
+    edge.advance(LEASE_SECONDS);
     edge.handle(runs_application::lease_lapsed_book(
         &root,
         &holder.expect("the run holds a lease"),
+        None,
     ))
     .await
     .unwrap();
@@ -931,7 +935,28 @@ async fn watching_a_frontend(
     edge: &Arc<TestEdge>,
     started: bool,
 ) -> (Daemon<TestEdge>, Passing, Arc<crate::Liveness>) {
+    watching_a_frontend_started_after(edge, started, 0).await
+}
+
+/// The store's clock, as the daemon's wall clock: a test moves it with
+/// [`TestEdge::advance`].
+struct StoreClock(Arc<TestEdge>);
+
+impl crate::WallClock for StoreClock {
+    fn now(&self) -> angzarr_embedded::Timestamp {
+        self.0.now()
+    }
+}
+
+/// As [`watching_a_frontend`], its daemon started `idle` seconds (on the
+/// store's clock) after the frontend took its lease.
+async fn watching_a_frontend_started_after(
+    edge: &Arc<TestEdge>,
+    started: bool,
+    idle: u32,
+) -> (Daemon<TestEdge>, Passing, Arc<crate::Liveness>) {
     a_run(edge, started).await;
+    edge.advance(idle);
     let folds = Folds::default();
     let clock = Passing::default();
     let liveness = Arc::new(crate::Liveness::new(Arc::new(clock.clone())));
@@ -940,6 +965,7 @@ async fn watching_a_frontend(
         ..ports(edge, Vec::new(), Plans::default(), Box::new(|_| {}))
     })
     .clocked(Arc::new(clock.clone()))
+    .dated(Arc::new(StoreClock(Arc::clone(edge))))
     .keeping_liveness(Arc::clone(&liveness));
     folded_by_the_kernel(&folds.launches, edge, session_cover(CHILD)).await;
     folded_by_the_kernel(&folds.launches, edge, run_cover()).await;
@@ -996,9 +1022,31 @@ async fn a_silent_frontends_run_is_ended_once_its_time_has_passed() {
     let edge = Arc::new(TestEdge::new());
     let (mut daemon, clock, _) = watching_a_frontend(&edge, true).await;
     *clock.0.lock().unwrap() += std::time::Duration::from_secs(u64::from(LEASE_SECONDS));
+    edge.advance(LEASE_SECONDS);
     daemon.tick(&edge.store, edge.catalog(), false).await;
     assert!(run_ends(&edge).await.is_empty(), "not before its time");
     *clock.0.lock().unwrap() += std::time::Duration::from_secs(1);
+    edge.advance(1);
+    daemon.tick(&edge.store, edge.catalog(), false).await;
+    assert_eq!(run_ends(&edge).await, [runs::EndCause::RunnerLoss]);
+}
+
+/// A restarted daemon gives a holder it has not heard from a full lease time
+/// from its own start: a lapse its liveness finds, stamped on the store's clock
+/// before the daemon's start plus the lease's time, records nothing, though the
+/// lease itself expired long before.
+#[tokio::test]
+async fn a_lapse_before_the_daemons_start_plus_the_lease_time_records_nothing() {
+    let edge = Arc::new(TestEdge::new());
+    let (mut daemon, clock, _) = watching_a_frontend_started_after(&edge, true, 100).await;
+    *clock.0.lock().unwrap() += std::time::Duration::from_secs(u64::from(LEASE_SECONDS) + 1);
+    edge.advance(10);
+    daemon.tick(&edge.store, edge.catalog(), false).await;
+    assert!(
+        run_ends(&edge).await.is_empty(),
+        "before the daemon's start plus the lease's time"
+    );
+    edge.advance(LEASE_SECONDS);
     daemon.tick(&edge.store, edge.catalog(), false).await;
     assert_eq!(run_ends(&edge).await, [runs::EndCause::RunnerLoss]);
 }

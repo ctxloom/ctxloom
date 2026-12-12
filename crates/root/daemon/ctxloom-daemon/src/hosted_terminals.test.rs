@@ -43,6 +43,9 @@ fn the_daemon_reads_the_start_then_the_end_as_the_exit() {
         refusals: Vec::new(),
         notices: Vec::new(),
         exit_status: 0,
+        session: String::new(),
+        stop_cause: String::new(),
+        native_bound: false,
     }));
     let seen = seen_in(Seen::default(), std::slice::from_ref(&started), &[]);
     assert_eq!(seen.started, Some(7));

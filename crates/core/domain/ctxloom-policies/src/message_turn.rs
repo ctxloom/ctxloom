@@ -15,6 +15,7 @@ use angzarr_embedded::{Any, Payload as _, Registry};
 use runs::{run_root, QueueTurn, Requester, RunAggregate, TurnDelivery};
 use sessions::{
     runner_hosts, Delivery, Face, MessageSent, RecordTurnRefused, SessionAggregate, SessionEvent,
+    SessionRef,
 };
 
 /// `MessageSent` on a session → `QueueTurn` on its run.
@@ -49,7 +50,7 @@ impl MessageToTurn {
     /// A refused turn answered as the session's `RecordTurnRefused`, naming
     /// the message, the run that refused and its typed refusal. `None` for a
     /// refusal of a command that is not a turn of one message.
-    fn refusal_answer(refused: &Refused) -> Option<Any> {
+    pub(crate) fn refusal_answer(refused: &Refused) -> Option<Any> {
         let turn = refused.command::<QueueTurn>()?;
         let message_id = turn.message_ids.first()?.clone();
         let run = refused
@@ -69,6 +70,11 @@ impl MessageToTurn {
             message_id,
             run,
             reason,
+            delivery: session_delivery(turn.delivery),
+            sender: turn.requester.as_ref().map(|requester| SessionRef {
+                project_id: requester.project_id.clone(),
+                session: requester.session.clone(),
+            }),
         }))
     }
 }
@@ -103,12 +109,23 @@ fn turn_for(sent: &MessageSent, session: &str) -> Option<(u32, QueueTurn)> {
 
 /// The runs domain's name for the delivery the sessions domain recorded: each
 /// domain keeps its own enum over the shared wire type.
-fn turn_delivery(delivery: Delivery) -> TurnDelivery {
+pub(crate) fn turn_delivery(delivery: Delivery) -> TurnDelivery {
     match delivery {
         Delivery::Wake => TurnDelivery::Wake,
         Delivery::Steer => TurnDelivery::Steer,
         Delivery::Interrupt => TurnDelivery::Interrupt,
         Delivery::Urgent => TurnDelivery::Urgent,
+    }
+}
+
+/// The sessions domain's name for the delivery a turn carries: the inverse of
+/// [`turn_delivery`].
+fn session_delivery(delivery: TurnDelivery) -> Delivery {
+    match delivery {
+        TurnDelivery::Wake => Delivery::Wake,
+        TurnDelivery::Steer => Delivery::Steer,
+        TurnDelivery::Interrupt => Delivery::Interrupt,
+        TurnDelivery::Urgent => Delivery::Urgent,
     }
 }
 

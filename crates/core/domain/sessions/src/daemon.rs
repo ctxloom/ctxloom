@@ -176,7 +176,12 @@ fn sent(held: &SessionState, send: &SendMessage) -> MessageSent {
         text: send.text.clone(),
         sender: send.requester.clone(),
         in_reply_to: send.in_reply_to.clone(),
-        run: held.open_incarnation.unwrap_or(0),
+        // None while a restart is owed: the message waits for the run the
+        // restart brings, and is handed to it.
+        run: match held.restart_owed {
+            Some(_) => 0,
+            None => held.open_incarnation.unwrap_or(0),
+        },
         face: if held.owner.is_some() {
             Face::Driven
         } else {

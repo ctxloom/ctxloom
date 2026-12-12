@@ -89,6 +89,10 @@ pub struct SessionState {
     /// The ids of the messages sent and not yet delivered, in the order
     /// sent: what a `DeliverMessages` may still record (the lean hook RPC).
     pub pending_messages: Vec<String>,
+    /// The messages not yet handed to a run, in the order they became so
+    /// (sent with no run to take them, given back by an ended run, refused by
+    /// the run they were queued on): `PendingHanded` hands and clears them.
+    pub unhanded: Vec<crate::UnhandedMessage>,
     /// The ids of every message recorded, in the order sent, kept after
     /// delivery: a send naming one records nothing.
     pub sent_messages: Vec<String>,
@@ -167,6 +171,7 @@ impl From<SessionState> for sessions_proto::v1::SessionState {
             wake_unanswered: value.wake_unanswered,
             woken: value.woken,
             pending_messages: value.pending_messages,
+            unhanded: value.unhanded.into_iter().map(Into::into).collect(),
             sent_messages: value.sent_messages,
             watchers: value.watchers,
             restart_owed: value
@@ -249,6 +254,11 @@ impl TryFrom<sessions_proto::v1::SessionState> for SessionState {
             wake_unanswered: value.wake_unanswered,
             woken: value.woken,
             pending_messages: value.pending_messages,
+            unhanded: value
+                .unhanded
+                .into_iter()
+                .map(crate::UnhandedMessage::try_from)
+                .collect::<Result<_, _>>()?,
             sent_messages: value.sent_messages,
             watchers: value.watchers,
             restart_owed: value

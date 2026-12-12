@@ -486,7 +486,7 @@ fn a_wake_to_a_session_with_no_run_open_owes_the_next_incarnation() {
     let mut session = child();
     session.fact(ended(1), "end:s:1");
     let events = session.run(send("m1", Delivery::Wake, None)).unwrap();
-    assert_eq!(events.len(), 2, "{events:?}");
+    assert_eq!(events.len(), 3, "{events:?}");
     assert!(matches!(&events[0], SessionEvent::MessageSent(m) if m.message_id == "m1"));
     assert_eq!(
         events[1],
@@ -496,7 +496,13 @@ fn a_wake_to_a_session_with_no_run_open_owes_the_next_incarnation() {
             runtime: String::new(),
         })
     );
+    assert!(
+        matches!(&events[2], SessionEvent::PendingHanded(h)
+            if h.run == 2 && h.messages.len() == 1 && h.messages[0].message_id == "m1"),
+        "the owed incarnation is handed the unhanded message: {events:?}"
+    );
     let state = session.state();
+    assert!(state.unhanded.is_empty(), "handing clears the list");
     assert_eq!((state.incarnation, state.open_incarnation), (2, Some(2)));
     // A second wake finds the incarnation owed: nothing more is owed.
     let events = session.run(send("m2", Delivery::Wake, None)).unwrap();
@@ -516,7 +522,7 @@ fn every_delivery_to_an_idle_session_owes_an_incarnation() {
         idle.fact(ended(1), "end:s:1");
         assert_eq!(
             idle.run(send("m1", delivery, None)).unwrap().len(),
-            2,
+            3,
             "{delivery:?} owes its next incarnation"
         );
     }
@@ -530,7 +536,7 @@ fn every_delivery_to_an_idle_session_owes_an_incarnation() {
     stopped.fact(ended(1), "end:s:1");
     assert_eq!(
         stopped.run(send("m1", Delivery::Wake, None)).unwrap().len(),
-        2,
+        3,
         "the wake owes its next incarnation"
     );
 }
@@ -611,6 +617,8 @@ fn refused(id: &str, run: &str) -> RecordTurnRefused {
         message_id: id.to_string(),
         run: run.to_string(),
         reason: "RunIsEnded".to_string(),
+        delivery: Delivery::Wake,
+        sender: None,
     }
 }
 
@@ -627,6 +635,8 @@ fn test_turn_refused_is_recorded_and_the_message_stays_pending() {
             message_id: "m1".to_string(),
             run: RUN.to_string(),
             reason: "RunIsEnded".to_string(),
+            delivery: Delivery::Wake,
+            sender: None,
         })]
     );
     assert_eq!(session.state().pending_messages, ["m1"]);
@@ -1317,4 +1327,54 @@ fn a_child_of_an_engine_no_runner_hosts_is_not_minted_by_the_policies() {
     );
     assert_eq!(events.len(), 1, "the admission alone: {events:?}");
     assert!(session.run(mint_child()).unwrap().is_empty());
+}
+
+/// A message sent to an open run is the run's own (its turn is queued by the
+/// message policy), so it is not unhanded; a refusal of that turn makes it
+/// unhanded, and the turn's end hands it back to the run.
+#[test]
+fn test_a_refused_message_is_handed_again_when_the_turn_ends() {
+    let mut session = child();
+    session.run(send("m1", Delivery::Wake, None)).unwrap();
+    assert!(session.state().unhanded.is_empty());
+    session.fact(refused("m1", RUN), "turn-refused:s:m1:1");
+
+    let events = session.fact(crate::RecordRunTurnEnded {}, "turn-end:s:1");
+    assert!(
+        matches!(&events[..], [SessionEvent::PendingHanded(h)]
+            if h.run == 1 && h.messages.len() == 1 && h.messages[0].message_id == "m1"),
+        "{events:?}"
+    );
+    assert!(session.state().unhanded.is_empty());
+}
+
+/// A turn's end with nothing unhanded hands nothing.
+#[test]
+fn test_a_turn_end_with_nothing_unhanded_hands_nothing() {
+    let mut session = child();
+    let events = session.fact(crate::RecordRunTurnEnded {}, "turn-end:s:1");
+    assert!(events.is_empty(), "{events:?}");
+}
+
+/// A turn a run refused returns its message to the unhanded list, with its
+/// delivery, so the next hand-over offers it again.
+#[test]
+fn test_a_refused_turn_returns_its_message_to_unhanded() {
+    let mut session = child();
+    session.run(send("m1", Delivery::Steer, None)).unwrap();
+    session.fact(crate::RecordRunTurnEnded {}, "turn-end:s:1");
+    assert!(session.state().unhanded.is_empty());
+    session.fact(
+        RecordTurnRefused {
+            message_id: "m1".to_string(),
+            run: RUN.to_string(),
+            reason: "TurnInFlight".to_string(),
+            delivery: Delivery::Steer,
+            sender: None,
+        },
+        "turn-refused:s:m1:1",
+    );
+    let held = &session.state().unhanded;
+    assert_eq!(held.len(), 1);
+    assert_eq!(held[0].delivery, Delivery::Steer);
 }

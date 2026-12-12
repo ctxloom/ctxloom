@@ -936,7 +936,12 @@ fn an_unbound_loss_mid_first_task_requeues_the_task_once() {
             message_ids: vec!["m1".to_string()],
         })
     );
-    assert_eq!(events.len(), 3, "{events:?}");
+    assert!(
+        matches!(&events[3], SessionEvent::PendingHanded(h)
+            if h.run == 2 && h.messages.len() == 1 && h.messages[0].message_id == "m1"),
+        "the fresh run is handed the task: {events:?}"
+    );
+    assert_eq!(events.len(), 4, "{events:?}");
     assert_eq!(session.state().open_incarnation, Some(2));
     assert_eq!(session.state().pending_messages, ["m1"]);
     let again = session.fact(ended(1, "orphaned"), "end:s:1:again");
@@ -953,7 +958,8 @@ fn a_fresh_start_with_nothing_unfinished_requeues_nothing() {
 }
 
 /// NEW-DESIGN: a spent budget leaves the child ended, so there is no fresh
-/// incarnation to carry the task and nothing is requeued.
+/// incarnation to carry the task: it is requeued unhanded and nothing is
+/// handed to a run.
 #[test]
 fn a_spent_budget_requeues_nothing() {
     let mut session = lost_fresh(crate::REHOST_BUDGET);
@@ -965,13 +971,15 @@ fn a_spent_budget_requeues_nothing() {
         },
         "end:s:last",
     );
-    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(events.len(), 2, "{events:?}");
+    assert!(matches!(events[1], SessionEvent::MessagesRequeued(_)));
+    assert_eq!(session.state().unhanded.len(), 1);
 }
 
-/// NEW-DESIGN: a bound child's loss requeues nothing: its re-host resumes the
-/// conversation, which already holds the unfinished messages.
+/// NEW-DESIGN: a bound child's loss requeues what the run left unfinished as
+/// unhanded, with no fresh incarnation: its re-host hands it to the resumed run.
 #[test]
-fn a_bound_loss_requeues_nothing() {
+fn a_bound_loss_requeues_the_unfinished_as_unhanded() {
     let mut session = Session::new();
     session.run(mint(crate::aggregate::tests::HARP)).unwrap();
     session
@@ -989,5 +997,7 @@ fn a_bound_loss_requeues_nothing() {
         },
         "end:s:1",
     );
-    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(events.len(), 2, "{events:?}");
+    assert!(matches!(events[1], SessionEvent::MessagesRequeued(_)));
+    assert_eq!(session.state().unhanded.len(), 1);
 }

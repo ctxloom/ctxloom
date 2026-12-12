@@ -120,6 +120,8 @@ fn enqueued() -> RunEvent {
         spec: None,
         harp: String::new(),
         owner: None,
+
+        engine: String::new(),
     })
 }
 

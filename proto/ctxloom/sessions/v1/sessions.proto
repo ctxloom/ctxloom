@@ -171,7 +171,13 @@ message SessionState {
   // The removal intended and not yet done (`removal.proto`); none when none
   // is. Additive.
   optional OpenRemoval removal = 55;
+  // The messages not yet handed to a run, in the order they became so: sent
+  // with no run to take them (none open, or a restart owed), given back by an
+  // ended run (`MessagesRequeued`), or refused by the run they were queued on
+  // (`TurnRefused`). Handed with `PendingHanded` once a run can take them.
+  repeated UnhandedMessage unhanded = 56;
 }
+
 
 // What a titler failure says about trying again.
 enum TitleFailureKind {

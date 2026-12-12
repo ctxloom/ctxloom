@@ -64,7 +64,8 @@ use crate::{
 };
 
 use crate::{
-    RecordTurnRefused, RecordWatchClosed, RecordWatchOpened, TurnRefused, WatchClosed, WatchOpened,
+    PendingHanded, RecordRunTurnEnded, RecordTurnRefused, RecordWatchClosed, RecordWatchOpened,
+    TurnRefused, WatchClosed, WatchOpened,
 };
 
 /// The session aggregate: one session, folded from its stream.
@@ -74,6 +75,14 @@ pub struct SessionAggregate {
 }
 
 impl SessionAggregate {
+    /// What the open incarnation is handed now, after the decision that owed
+    /// it was applied: what the session holds unhanded ([`wake::handed`]).
+    fn handed_now(&self) -> Option<crate::PendingHanded> {
+        self.session
+            .open_incarnation
+            .and_then(|run| wake::handed(&self.session, run))
+    }
+
     /// The folded session.
     pub fn state(&self) -> &SessionState {
         &self.session
@@ -344,9 +353,14 @@ impl SessionAggregate {
         };
         let emit = Emit::of(sent);
         Ok(match owed {
-            Some(owed) => emit.then(move |_: &Self, _: &Context| {
-                Ok::<_, Failed<Refuses<Self, SendMessage>>>(owed)
-            }),
+            // A run owed in the same decision takes what the session holds.
+            Some(owed) => emit
+                .then(move |_: &Self, _: &Context| {
+                    Ok::<_, Failed<Refuses<Self, SendMessage>>>(owed)
+                })
+                .then(|me: &Self, _: &Context| {
+                    Ok::<_, Failed<Refuses<Self, SendMessage>>>(me.handed_now())
+                }),
             None => emit,
         })
     }
@@ -598,12 +612,15 @@ impl SessionAggregate {
                 [SessionUnknown{harp} => SessionUnknown, SessionDestroyed{harp} => SessionIsDestroyed, SessionRunning{harp} => SessionRunning, NoNativeSession{harp} => NoNativeSession, EngineMismatch{harp, engine, asked} => EngineMismatch, WorkspaceMismatch{harp, workspace, asked} => WorkspaceMismatch]
             )
         })?;
-        Ok(match reopened {
+        let emit = match reopened {
             Some(reopened) => Emit::of(reopened).then(move |_: &Self, _: &Context| {
                 Ok::<_, Failed<Refuses<Self, ResumeSession>>>(owed)
             }),
             None => Emit::of(owed),
-        })
+        };
+        Ok(emit.then(|me: &Self, _: &Context| {
+            Ok::<_, Failed<Refuses<Self, ResumeSession>>>(me.handed_now())
+        }))
     }
 
     /// Re-host a lost child (T19, s4-Q9): owe its next incarnation.
@@ -621,16 +638,19 @@ impl SessionAggregate {
         &self,
         cmd: RehostSession,
         ctx: &Context,
-    ) -> Result<IncarnationOwed, Failed<Refuses<Self, RehostSession>>> {
+    ) -> Result<Emit<Self>, Failed<Refuses<Self, RehostSession>>> {
         let _ = ctx;
-        lifeline::rehosted(&self.session, &cmd).map_err(|rejection| {
+        let owed = lifeline::rehosted(&self.session, &cmd).map_err(|rejection| {
             refuse!(
                 SessionRejection,
                 rejection,
                 Refuses<Self, RehostSession>,
                 [NoSession => NoSession, SessionClosed{harp} => SessionIsClosed, SessionRunning{harp} => SessionRunning, NoNativeSession{harp} => NoNativeSession, RehostBudgetSpent{harp, limit, recent} => RehostBudgetSpent]
             )
-        })
+        })?;
+        Ok(Emit::of(owed).then(|me: &Self, _: &Context| {
+            Ok::<_, Failed<Refuses<Self, RehostSession>>>(me.handed_now())
+        }))
     }
 
     /// Restart the session's engine with resume (step 10e Stage 2a): owe a
@@ -824,6 +844,25 @@ impl SessionAggregate {
 
     #[applies(TurnRefused)]
     fn applied_turnrefused(&mut self, event: TurnRefused, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
+    }
+
+    /// A turn of the session's run ended: what it holds unhanded is handed to
+    /// the open incarnation, unless a restart is owed (the restart's run takes
+    /// it); nothing when nothing is held or no run is open.
+    #[handles_fact(RecordRunTurnEnded)]
+    fn run_turn_ended(
+        &self,
+        fact: RecordRunTurnEnded,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = (fact, ctx);
+        let live = live(&self.session).is_ok();
+        record(live.then(|| self.handed_now()).flatten())
+    }
+
+    #[applies(PendingHanded)]
+    fn applied_pendinghanded(&mut self, event: PendingHanded, page: &PageContext) {
         fold(&mut self.session, event.into(), page);
     }
 

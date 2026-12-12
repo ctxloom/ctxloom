@@ -139,7 +139,7 @@ impl World {
     }
 
     /// Send message `id` under a fresh command id.
-    fn send(&mut self, id: &str) {
+    pub(crate) fn send(&mut self, id: &str) {
         let sampled = self.samples.next_sample();
         self.send_as(id, &sampled);
     }
@@ -202,7 +202,7 @@ impl World {
     }
 
     /// The turns queued on the run of `incarnation`.
-    fn turns(&self, incarnation: u32) -> Vec<runs::TurnQueued> {
+    pub(crate) fn turns(&self, incarnation: u32) -> Vec<runs::TurnQueued> {
         self.run_events(incarnation)
             .into_iter()
             .filter_map(|event| match event {

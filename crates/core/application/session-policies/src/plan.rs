@@ -10,9 +10,10 @@
 //! The children of an engine a runner hosts (`sessions::runner_hosts`) are
 //! claimed, minted, closed by cascade and told to their owner at a run's end
 //! by the policies (`ctxloom-policies`): the plan skips those steps for them.
-//! It still starts their runs, hands them what their run recorded and the
-//! turns it plans (the runner reads its turns from the daemon's push), and
-//! ends and stops them. Every other engine's children keep every step.
+//! It still starts their runs, hands them their clears, and ends and stops
+//! them; their turns are the run feed's (the runner reads them from it), so
+//! it plans no feed and no delivery for them. Every other engine's children
+//! keep every step.
 //!
 //! The steps, in the order planned:
 //!
@@ -686,7 +687,8 @@ fn rehosts(scene: &Scene<'_>, steps: &mut Vec<Step>) {
     }
 }
 
-/// The steps on the children's runs: start, deliver, feed, clear, end.
+/// The steps on the children's runs: start, clear, end and stop; and, for a
+/// child no runner hosts, feed and deliver.
 fn runs(scene: &Scene<'_>, steps: &mut Vec<Step>) {
     for (id, session) in scene.sessions() {
         if session.owner.is_none() {
@@ -746,6 +748,12 @@ fn runs(scene: &Scene<'_>, steps: &mut Vec<Step>) {
                 at: at.clone(),
                 clear_id: clear.clone(),
             });
+        }
+        // A runner-hosted child reads its turns from the run feed: the run's
+        // queued turns are served to its runner, so there is nothing to feed
+        // or deliver from here.
+        if sessions::runner_hosts(&session.engine) {
+            continue;
         }
         let gate = RunGate {
             session: here(scene.project_id, id),

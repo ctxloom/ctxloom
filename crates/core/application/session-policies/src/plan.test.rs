@@ -501,6 +501,18 @@ fn a_run_enqueued_elsewhere_is_not_started_again() {
     assert!(world.plan().is_empty());
 }
 
+/// A runner-hosted child's turns are the run feed's: with a wake pending and a turn recorded and
+/// never fed, the plan feeds and delivers nothing to it.
+#[test]
+fn a_runner_hosted_child_is_planned_no_feed_and_no_delivery() {
+    let mut world = World::with_child()
+        .on_runner()
+        .hosting(vec![enqueued(), queued(&["m1"], TurnDelivery::Wake)]);
+    world.child.push(sent("m1", Delivery::Wake, "one"));
+    world.child.push(sent("m2", Delivery::Wake, "two"));
+    assert!(world.plan().is_empty(), "{:?}", world.plan());
+}
+
 /// A hosted child with a wake pending is given a turn keyed by that message on its own run,
 /// carrying the message and its text, and nothing is planned while nothing is pending.
 #[test]

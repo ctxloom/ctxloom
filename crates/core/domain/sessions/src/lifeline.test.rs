@@ -1001,3 +1001,79 @@ fn a_bound_loss_requeues_the_unfinished_as_unhanded() {
     assert!(matches!(events[1], SessionEvent::MessagesRequeued(_)));
     assert_eq!(session.state().unhanded.len(), 1);
 }
+
+fn wake(id: &str) -> crate::SendMessage {
+    crate::SendMessage {
+        message_id: id.to_string(),
+        delivery: crate::Delivery::Wake,
+        text: format!("text of {id}"),
+        requester: None,
+        in_reply_to: None,
+        record_unwakeable: false,
+    }
+}
+
+/// A message sent while a restart is owed waits for the run the restart
+/// brings: it is parked unhanded (no run), and the restart's incarnation is
+/// handed it, not the run being restarted.
+#[test]
+fn test_a_message_sent_while_a_restart_is_owed_is_handed_to_the_restarts_run() {
+    let mut session = Session::new();
+    session
+        .run(MintSession {
+            owner: Some(crate::SessionRef {
+                project_id: "calm-otter".to_string(),
+                session: "0a0a0a0a-0a0a-0a0a-0a0a-0a0a0a0a0a0a".to_string(),
+            }),
+            depth: 1,
+            ..mint(crate::aggregate::tests::HARP)
+        })
+        .unwrap();
+    session
+        .bound(crate::BindEngineSession {
+            native_id: "native-1".to_string(),
+            transcript_path: String::new(),
+            engine_version: None,
+        })
+        .unwrap();
+    session
+        .run(restart(crate::RestartReason::Operator))
+        .unwrap();
+    let sent = session.run(wake("m1")).unwrap();
+    assert!(
+        matches!(&sent[..], [SessionEvent::MessageSent(m)] if m.run == 0),
+        "parked, no run, nothing handed: {sent:?}"
+    );
+    assert_eq!(session.state().unhanded.len(), 1);
+
+    session.fact(ended(1, "restarted"), "end:s:1");
+    let events = session.run(rehost("restart")).unwrap();
+    assert!(
+        matches!(&events[..], [SessionEvent::IncarnationOwed(_), SessionEvent::PendingHanded(h)]
+            if h.run == 2 && h.messages.len() == 1 && h.messages[0].message_id == "m1"),
+        "{events:?}"
+    );
+    assert!(session.state().unhanded.is_empty());
+}
+
+/// What a bound child's lost run never answered is given back as unhanded, and
+/// the next incarnation (a re-host) is handed it.
+#[test]
+fn test_a_lost_runs_unfinished_message_is_handed_to_the_rehosted_run() {
+    let mut session = running_child();
+    session.fact(
+        RecordIncarnationEnded {
+            incarnation: 1,
+            cause: "orphaned".to_string(),
+            unfinished: vec!["m1".to_string()],
+        },
+        "end:s:1",
+    );
+    assert_eq!(session.state().unhanded.len(), 1);
+    let events = session.run(rehost("")).unwrap();
+    assert!(
+        matches!(&events[..], [SessionEvent::IncarnationOwed(_), SessionEvent::PendingHanded(h)]
+            if h.run == 2 && h.messages.len() == 1 && h.messages[0].message_id == "m1"),
+        "{events:?}"
+    );
+}

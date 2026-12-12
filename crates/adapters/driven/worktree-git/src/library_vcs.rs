@@ -347,7 +347,14 @@ impl LibraryVcs for GitLibraryVcs {
         path: &str,
     ) -> Result<Option<Vec<u8>>, Failure> {
         let dir = Path::new(tree);
-        let spec = format!("{}:{path}", revision.as_str());
+        // `./` makes git resolve the path from the tree's own directory,
+        // which is the repository's root only where ctxloom owns the
+        // repository; a project's library is the `.ctxloom` of the human's.
+        // A path that leaves the tree is none of the tree's files.
+        if path.starts_with('/') || path.split('/').any(|part| part == "..") {
+            return Ok(None);
+        }
+        let spec = format!("{}:./{path}", revision.as_str());
         if self.git.run(dir, &["cat-file", "-e", &spec]).is_err() {
             return Ok(None);
         }

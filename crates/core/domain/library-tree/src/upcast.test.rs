@@ -1,9 +1,10 @@
 //! A library stream recorded before the stream held ids only (D-ids-only)
 //! holds `TreeObserved` events whose field 9 carries file bytes and sealed
 //! secrets. Every reader of such a stream is handed the event as the current
-//! build knows it: the ids, the bytes unread. The rule is the contract; the
-//! wire alone would also skip a field it no longer names, but a stored shape
-//! that changed is read through a registry.
+//! build knows it: the ids, with the bytes neither decoded nor in the
+//! payload. The decoded tests below hold for the wire alone (prost skips a
+//! field it no longer names); the PAYLOAD tests at the end are the rule's
+//! own, since an outbox, a stream or a dump reads bytes, not events.
 
 use angzarr_embedded::v1::{Cover, Uuid};
 use angzarr_embedded::{Registry, Stream};
@@ -95,4 +96,76 @@ fn the_secret_is_nowhere_in_what_a_reader_is_given() {
         !format!("{:?}", stream.events()).contains(SECRET),
         "the replayed event holds no bytes"
     );
+}
+
+// What is HANDED ON is the payload, not only what the aggregate decodes: an
+// outbox, a gRPC stream, a store dump and a remote runner read the bytes. The
+// removed field must be gone from them, and an event this build wrote must
+// pass through untouched.
+
+/// The `Any` the page carries.
+fn payload_of(page: &angzarr_embedded::v1::EventPage) -> angzarr_embedded::Any {
+    match &page.body {
+        Some(angzarr_embedded::v1::event_page::Body::Event(any)) => any.clone(),
+        other => panic!("an event page: {other:?}"),
+    }
+}
+
+fn holds(haystack: &[u8], needle: &[u8]) -> bool {
+    haystack
+        .windows(needle.len())
+        .any(|window| window == needle)
+}
+
+/// The upcast payload holds neither the file's text nor the sealed blob that
+/// version 0 recorded beside it.
+#[test]
+fn the_upcast_payload_holds_no_byte_of_the_file_or_its_sealed_secret() {
+    let stored = payload_of(&recorded_with_bytes(
+        0,
+        TREE,
+        PATH,
+        "id-1",
+        SECRET.as_bytes(),
+    ));
+    assert!(
+        holds(&stored.value, SECRET.as_bytes()),
+        "the fixture carries the secret"
+    );
+    let upcast = library_upcaster().upcast_event(&stored).unwrap();
+    assert!(
+        !holds(&upcast.value, SECRET.as_bytes()),
+        "the file's text is in the upcast payload"
+    );
+    assert!(
+        !holds(&upcast.value, b"sealed"),
+        "the sealed blob is in the upcast payload"
+    );
+    assert_eq!(upcast.type_url, stored.type_url);
+}
+
+/// What the upcast payload names is what version 0 named, less the bytes.
+#[test]
+fn the_upcast_payload_is_the_event_less_its_bytes() {
+    use prost::Message;
+    let with = payload_of(&recorded_with_bytes(
+        0,
+        TREE,
+        PATH,
+        "id-1",
+        SECRET.as_bytes(),
+    ));
+    let without = payload_of(&recorded_with_bytes(0, TREE, PATH, "id-1", b""));
+    let upcast = library_upcaster().upcast_event(&with).unwrap();
+    assert_eq!(upcast.value, without.value);
+    let decoded = library_domain_proto::v1::TreeObserved::decode(&upcast.value[..]).unwrap();
+    assert_eq!(decoded.changes[0].to_oid, "id-1");
+}
+
+/// An event with no bytes in it, as this build writes it, is handed on byte for byte.
+#[test]
+fn an_event_this_build_wrote_is_handed_on_unchanged() {
+    let stored = payload_of(&recorded_with_bytes(0, TREE, PATH, "id-1", b""));
+    let upcast = library_upcaster().upcast_event(&stored).unwrap();
+    assert_eq!(upcast, stored);
 }

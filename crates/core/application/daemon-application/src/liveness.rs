@@ -49,6 +49,19 @@ impl Liveness {
             .insert((run.to_string(), holder.to_string()), now);
     }
 
+    /// Whether `holder` of the lease on `run` was last heard from more than
+    /// `ttl_seconds` ago, or never: the evidence that it is silent. A restarted
+    /// daemon has heard no one, so every holder is silent to it; whoever decides
+    /// on this fences it with the daemon's start.
+    pub fn is_silent(&self, run: &str, holder: &str, ttl_seconds: u32) -> bool {
+        let now = self.clock.now();
+        let seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+        seen.get(&(run.to_string(), holder.to_string()))
+            .is_none_or(|last| {
+                now.saturating_sub(*last) > Duration::from_secs(u64::from(ttl_seconds))
+            })
+    }
+
     /// Of the leases `open`, the run and holder of each whose holder was last
     /// heard from more than its time ago. An open lease not seen before is
     /// seen now (its time starts at its first sight); one no longer open is

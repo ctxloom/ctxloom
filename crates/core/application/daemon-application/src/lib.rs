@@ -46,6 +46,7 @@ mod recorder;
 mod rehost;
 mod reports;
 mod runner_child;
+mod station_attach;
 mod station_watch;
 mod tail;
 mod terminal;
@@ -66,6 +67,10 @@ pub use ports::{
 pub use reports::RunRecord;
 pub use run_launcher::{LostRun, Reaper, Swept};
 pub use runner_child::{Down, RunnerChild, RunnerHosts, RunnerLaunch, RunnerStreams};
+pub use station_attach::{
+    station_holder, AttachError, Attached, LaunchStation, Launched, Presented, StationAttach,
+    StationHosts,
+};
 pub use tail::{
     stop_requested, unreadable_reason, BoxFuture, Logged, Read, Retry, RunLog, RunTail, Sleeper,
 };

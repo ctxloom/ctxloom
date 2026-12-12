@@ -137,3 +137,21 @@ fn a_watch_of_one_kind_forgets_nothing_of_the_other() {
         [("h".to_string(), "station:h:1".to_string())]
     );
 }
+
+/// A holder is silent when it was last heard from more than its time ago, or never: the evidence
+/// an attach over a holder carries (fenced by the daemon's start where it is decided).
+#[test]
+fn a_holder_is_silent_past_its_time_or_when_never_heard() {
+    let (clock, live) = liveness();
+    assert!(live.is_silent("a", "frontend:7", 30), "never heard");
+    live.renewed("a", "frontend:7");
+    clock.by(30);
+    assert!(!live.is_silent("a", "frontend:7", 30), "exactly its time");
+    clock.by(1);
+    assert!(live.is_silent("a", "frontend:7", 30));
+    live.renewed("a", "frontend:7");
+    assert!(
+        !live.is_silent("a", "frontend:7", 30),
+        "a renewal makes it heard"
+    );
+}

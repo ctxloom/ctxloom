@@ -20,13 +20,10 @@ use run_ports::{ChildControl, ChildError, Edge, Token, TokenSource};
 use runner_core::Written;
 use runs::RunEvent;
 use runs_application::Facts;
-use sessions::Delivery;
 
 use crate::{Daemon, Down, Ears, RunnerHosts, RunnerLaunch, RunnerStreams};
 
-use crate::hosted::{
-    ask_clear, message_to_child, owner_notices, queued_turns, Listening, World, CHILD,
-};
+use crate::hosted::{ask_clear, owner_notices, Listening, World, CHILD};
 
 /// What the hosted suite's daemon hosts its children with: `runner`, under
 /// runners in this process; unset or anything else, the daemon itself.
@@ -66,14 +63,6 @@ struct Runners {
 impl Runners {
     fn of_this_test() -> Arc<Runners> {
         RUNNERS.with(|runners| runners.borrow().clone().expect("runners"))
-    }
-
-    fn detach(&self, run: &str) {
-        self.detached.lock().unwrap().insert(run.to_string());
-    }
-
-    fn attach(&self, run: &str) {
-        self.detached.lock().unwrap().remove(run);
     }
 
     fn spawned(&self) -> Vec<(String, Token)> {

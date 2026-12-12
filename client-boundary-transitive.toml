@@ -49,11 +49,6 @@ reason = "the client half of the daemon API reaches a daemon-side crate through 
 
 [[entry]]
 from = "daemon-api-contract"
-to = "approvals"
-reason = "the shared contract names a daemon-side crate for a type it carries; retires: the contract names only wire types (its daemon-side types move down to wire or up to the daemon)"
-
-[[entry]]
-from = "daemon-api-contract"
 to = "deps-application"
 reason = "the shared contract names a daemon-side crate for a type it carries; retires: the contract names only wire types (its daemon-side types move down to wire or up to the daemon)"
 

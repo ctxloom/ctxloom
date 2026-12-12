@@ -190,6 +190,31 @@ fn seed_error(detail: impl ToString) -> TestError {
     }
 }
 
+/// `books` written to the run stream through the seed's registry, as of `at`.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the daemon crate's test-support seed plants before any daemon serves: it writes the store as the daemon's composition does"
+)]
+async fn write_run_books<S: Store>(
+    store: &S,
+    books: Vec<CommandBook>,
+    at: Timestamp,
+) -> Result<(), TestError> {
+    let registry = run_registry()?;
+    let sampled = Sampled {
+        now: at,
+        command_id: System.command_id(),
+    };
+    for book in books {
+        Kernel::new(&registry)
+            .handle::<runs::RunAggregate, _>(store, book, &sampled)
+            .await
+            .map(drop)
+            .map_err(|failure| seed_error(format!("{failure:?}")))?;
+    }
+    Ok(())
+}
+
 /// The registry the seed's run stream is written through: the run, the
 /// session its end is told to, and the views and policies a loadout opens.
 fn run_registry() -> Result<angzarr_embedded::Registry, TestError> {
@@ -436,65 +461,15 @@ impl Harness<'_> {
         // when its fixture has one. A live session with none keeps its
         // incarnation open, for the children it orchestrates.
         if seed.transcript || seed.ended_ago.is_some() || seed.loadout.is_some() {
-            // Boxed: the block's future is large, and the seed runs on a
-            // test's own thread stack.
-            Box::pin(async {
-                let at = before(seed.started_ago.saturating_sub(1));
-                let session = uuid::Uuid::from_bytes(id).to_string();
-                let runs = run_registry()?;
-                let sampled = Sampled {
-                    now: at,
-                    command_id: System.command_id(),
-                };
-                let run_cover = Cover {
-                    domain: runs::RUN_DOMAIN.to_string(),
-                    root: Some(runs::run_root(&session, 1)),
-                    edition: None,
-                };
-                let enqueue = runs::RunCommand::from(first_run(&session));
-                let enqueue = CommandBook {
-                    cover: Some(run_cover.clone()),
-                    page: Some(CommandPage {
-                        body: Some(command_page::Body::Command(Command {
-                            payload: Some(enqueue.to_any()),
-                            handling: None,
-                        })),
-                        ..CommandPage::default()
-                    }),
-                };
-                let mut books = vec![enqueue];
-                // The loadout is taken by a live run: before its end.
-                if let Some(loadout) = &seed.loadout {
-                    let loadout = self.seeded_trees(loadout, &cwd, project_harp);
-                    books.push(runs::loadout_book(&session, 1, 0, loadout));
-                }
-                if seed.transcript {
-                    books.push(first_prompt(&run_cover, &session, &seed.harp)?);
-                }
-                // A session that ended has its run over: left open, the daemon's
-                // start would end it launch-orphaned and make the session's lock. A
-                // live one's is held as a live frontend holds a run, which the
-                // start adopts and leaves open: no daemon is told of its end.
-                books.push(match seed.ended_ago {
-                    Some(_) => exit_book(&run_cover, &session)?,
-                    None => lease_book(&run_cover, &session)?,
-                });
-                for book in books {
-                    Kernel::new(&runs)
-                        .handle::<runs::RunAggregate, _>(store, book, &sampled)
-                        .await
-                        .map(drop)
-                        .map_err(|failure| seed_error(format!("{failure:?}")))?;
-                }
-                // Its end told to the session as the daemon tells it (keyed so), at
-                // the session's own end: left to the daemon, the session would end
-                // at its start.
-                if let Some(ago) = seed.ended_ago {
-                    run_book(before(ago), incarnation_ended(&session_cover)).await?;
-                }
-                Ok::<(), TestError>(())
-            })
-            .await?;
+            let session = uuid::Uuid::from_bytes(id).to_string();
+            let books = self.first_run_books(seed, &session, (&cwd, project_harp))?;
+            write_run_books(store, books, before(seed.started_ago.saturating_sub(1))).await?;
+            // Its end told to the session as the daemon tells it (keyed so), at
+            // the session's own end: left to the daemon, the session would end
+            // at its start.
+            if let Some(ago) = seed.ended_ago {
+                run_book(before(ago), incarnation_ended(&session_cover)).await?;
+            }
         }
         if seed.keep {
             run(now, SetKept { kept: true }.into()).await?;
@@ -507,6 +482,49 @@ impl Harness<'_> {
         }
         self.plant_files(seed, &project.id)?;
         Ok(uuid::Uuid::from_bytes(id).to_string())
+    }
+
+    /// The books of the first run of the session `session`, in the order the
+    /// run takes them: its enqueue, its loadout (taken by a live run, so
+    /// before its end), the first prompt where the fixture has one, then its
+    /// end. A session that ended has its run over: left open, the daemon's
+    /// start would end it launch-orphaned and make the session's lock. A live
+    /// one's is held as a live frontend holds a run, which the start adopts
+    /// and leaves open: no daemon is told of its end.
+    fn first_run_books(
+        &self,
+        seed: &Seed,
+        session: &str,
+        (cwd, project_harp): (&Path, &str),
+    ) -> Result<Vec<CommandBook>, TestError> {
+        let run_cover = Cover {
+            domain: runs::RUN_DOMAIN.to_string(),
+            root: Some(runs::run_root(session, 1)),
+            edition: None,
+        };
+        let enqueue = runs::RunCommand::from(first_run(session));
+        let mut books = vec![CommandBook {
+            cover: Some(run_cover.clone()),
+            page: Some(CommandPage {
+                body: Some(command_page::Body::Command(Command {
+                    payload: Some(enqueue.to_any()),
+                    handling: None,
+                })),
+                ..CommandPage::default()
+            }),
+        }];
+        if let Some(loadout) = &seed.loadout {
+            let loadout = self.seeded_trees(loadout, cwd, project_harp);
+            books.push(runs::loadout_book(session, 1, 0, loadout));
+        }
+        if seed.transcript {
+            books.push(first_prompt(&run_cover, session, &seed.harp)?);
+        }
+        books.push(match seed.ended_ago {
+            Some(_) => exit_book(&run_cover, session)?,
+            None => lease_book(&run_cover, session)?,
+        });
+        Ok(books)
     }
 
     /// `loadout` drawing on the trees a seeded session's would: its project's

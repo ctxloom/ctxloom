@@ -35,9 +35,9 @@ fn is_recorded_once<F: DomainMessage + Clone>(fact: F, key: &str, is: fn(&RunEve
     );
 }
 
-/// Every one of the 21 capture facts is recorded once as its own event on an enqueued run.
+/// The first seven of the 21 capture facts are each recorded once as their own event on an enqueued run.
 #[test]
-fn test_every_capture_fact_is_recorded_once_as_its_event_on_a_run() {
+fn test_the_prompt_and_tool_capture_facts_are_each_recorded_once_as_their_event_on_a_run() {
     is_recorded_once(
         RecordPromptSubmitted {
             prompt_id: "p1".to_string(),
@@ -103,6 +103,11 @@ fn test_every_capture_fact_is_recorded_once_as_its_event_on_a_run() {
         "hook:gap:hook:turn-end:s:p1",
         |e| matches!(e, RunEvent::CaptureGapped(g) if g.why == "bound"),
     );
+}
+
+/// The middle seven of the 21 capture facts are each recorded once as their own event on an enqueued run.
+#[test]
+fn test_the_turn_and_session_capture_facts_are_each_recorded_once_as_their_event_on_a_run() {
     is_recorded_once(
         RecordConversationCleared {
             native_session: "n2".to_string(),
@@ -160,6 +165,11 @@ fn test_every_capture_fact_is_recorded_once_as_its_event_on_a_run() {
         "hook:tool-denied:s:t1",
         |e| matches!(e, RunEvent::ToolDenied(_)),
     );
+}
+
+/// The last seven of the 21 capture facts are each recorded once as their own event on an enqueued run.
+#[test]
+fn test_the_remaining_capture_facts_are_each_recorded_once_as_their_event_on_a_run() {
     is_recorded_once(
         RecordEngineSessionEnded {
             native_session: "n1".to_string(),

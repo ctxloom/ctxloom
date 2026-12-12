@@ -42,8 +42,9 @@ use crate::{
     RecordEngineSessionEnded, RecordEngineTurnFailed, RecordInstructionsLoaded, RecordNotified,
     RecordPromptExpanded, RecordPromptSubmitted, RecordSubagentStarted, RecordSubagentStopped,
     RecordTaskCompleted, RecordTaskCreated, RecordToolCall, RecordToolDenied, RecordToolFailed,
-    RecordToolStarted, RecordTurnEnded, SubagentStarted, SubagentStopped, TaskCompleted,
-    TaskCreated, ToolCalled, ToolDenied, ToolFailed, ToolStarted, TurnEnded, TurnFailed,
+    RecordToolStarted, RecordTranscriptLocated, RecordTurnEnded, SubagentStarted, SubagentStopped,
+    TaskCompleted, TaskCreated, ToolCalled, ToolDenied, ToolFailed, ToolStarted, TranscriptLocated,
+    TurnEnded, TurnFailed,
 };
 
 /// What a cut nobody asked for is told as: a failure of the engine.
@@ -1654,6 +1655,21 @@ impl RunAggregate {
             extra: fact.extra,
         }))
     }
+    /// RecordTranscriptLocated: a FACT (the engine said where its transcript is),
+    /// so never refused; recorded as its event on a run that was enqueued, ended or
+    /// not, nothing on a stream with none.
+    #[handles_fact(RecordTranscriptLocated)]
+    fn hook_transcript_located(
+        &self,
+        fact: RecordTranscriptLocated,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        recorded(self.enqueued().then_some(TranscriptLocated {
+            native_id: fact.native_id,
+            path: fact.path,
+        }))
+    }
     /// RecordToolDenied: a FACT (it already happened in the engine), so never refused;
     /// recorded as its event on a run that was enqueued, ended or not,
     /// nothing on a stream with none.
@@ -1868,6 +1884,11 @@ impl RunAggregate {
 
     #[applies(SubagentStopped)]
     fn captured_subagent_stopped(&mut self, event: SubagentStopped, page: &PageContext) {
+        let _ = (event, page);
+    }
+
+    #[applies(TranscriptLocated)]
+    fn captured_transcript_located(&mut self, event: TranscriptLocated, page: &PageContext) {
         let _ = (event, page);
     }
 

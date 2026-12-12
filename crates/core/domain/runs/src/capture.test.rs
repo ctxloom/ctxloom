@@ -258,6 +258,34 @@ fn test_a_run_that_has_ended_still_takes_a_capture_fact() {
     );
 }
 
+/// The engine's transcript of a conversation is located once a run: a resend of the same
+/// conversation is a DUPLICATE, a new conversation (a clear's rotation) records its own, and the
+/// run's state is as it was.
+#[test]
+fn test_a_located_transcript_is_recorded_once_per_conversation_and_changes_no_state() {
+    is_recorded_once(
+        crate::RecordTranscriptLocated {
+            native_id: "n1".to_string(),
+            path: "/h/.claude/projects/p/n1.jsonl".to_string(),
+        },
+        "transcript:s:n1",
+        |e| matches!(e, RunEvent::TranscriptLocated(t) if t.path.ends_with("n1.jsonl")),
+    );
+    let mut run = Run::enqueued();
+    let before = run.state();
+    for (id, key) in [("n1", "transcript:s:n1"), ("n2", "transcript:s:n2")] {
+        let events = run.fact(
+            crate::RecordTranscriptLocated {
+                native_id: id.to_string(),
+                path: format!("/t/{id}.jsonl"),
+            },
+            key,
+        );
+        assert_eq!(events.len(), 1, "{id}: a rotation records its own");
+    }
+    assert_eq!(run.state(), before);
+}
+
 /// What the hooks observed changes nothing of the run's own state, so its
 /// snapshot (the state's anchor) is the same with or without the transcript:
 /// a long transcript does not lengthen the replay.

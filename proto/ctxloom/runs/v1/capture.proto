@@ -683,3 +683,23 @@ message TaskCompleted {
   string teammate_name = 4;
   map<string, string> extra = 5;
 }
+
+// The engine said where it keeps the transcript of a conversation (ruling D-locations, L2: a session holds no path; the run does). One per conversation: a rotation (a clear) is another native id, so it records its own, and a resend is a DUPLICATE. external_id `transcript:<session>:<native_id>`.
+message RecordTranscriptLocated {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.runs.v1.RunState"
+    emits: ["ctxloom.runs.v1.TranscriptLocated"]
+  };
+
+  // The engine's own session key of the conversation.
+  string native_id = 1;
+  // Where its transcript is, on the run's site.
+  string path = 2;
+}
+
+message TranscriptLocated {
+  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+
+  string native_id = 1;
+  string path = 2;
+}

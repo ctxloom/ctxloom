@@ -11,3 +11,5 @@ library-station-failed = the library write failed: { $detail }
 library-station-refused = the library refused the write: { $why }
 library-station-rejected = the write was rejected: { $why }
 library-station-request-id-invalid = "{ $id }" is not a request id: it must be a UUID
+library-station-refusal = the write was refused: { $why }
+library-station-unimplemented = this station does not serve { $method }

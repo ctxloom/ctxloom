@@ -65,6 +65,15 @@ pub(crate) fn api_error(error: library_station::StationError) -> ApiError {
         StationError::Refused(rejection) => refused(&rejection),
         StationError::Rejected(rejected) => ApiError::Refused(ApiRefusal::rejected(&rejected)),
         StationError::RequestIdInvalid(invalid) => ApiError::request_id_invalid(invalid),
+        StationError::Refusal {
+            status,
+            type_url,
+            value,
+        } => ApiError::Refused(ApiRefusal {
+            code: status,
+            refusal: angzarr_embedded::Any { type_url, value },
+        }),
+        StationError::Unimplemented { method } => ApiError::Unimplemented { method },
     }
 }
 
@@ -126,6 +135,25 @@ fn outside_of(
                 Err(library_tree::LibraryTreeRejection::OneChangePerCall { paths }),
             )
         }
+    }
+}
+
+/// An API error as the station says it, losing nothing: a refusal keeps its
+/// status and its packed message, a diagnostic its code and args.
+pub(crate) fn station_error(error: ApiError) -> library_station::StationError {
+    use library_station::StationError;
+    match error {
+        ApiError::Refused(ApiRefusal { code, refusal }) => StationError::Refusal {
+            status: code,
+            type_url: refusal.type_url,
+            value: refusal.value,
+        },
+        ApiError::Failed { detail } => StationError::Failed { detail },
+        ApiError::Diagnosed { code, args } => StationError::Diagnosed {
+            code,
+            args: args.into_iter().map(|arg| (arg.name, arg.value)).collect(),
+        },
+        ApiError::Unimplemented { method } => StationError::Unimplemented { method },
     }
 }
 

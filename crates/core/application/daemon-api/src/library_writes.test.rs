@@ -1160,3 +1160,37 @@ async fn test_a_request_another_meets_while_it_is_resumed_is_refused_and_complet
         library_checkout::End::Done
     ));
 }
+
+/// An error the library read port gives crosses the station as the same error: a refusal keeps its status and its packed typed message, a diagnostic its code and args, a failure its detail, an unimplemented call its method, so nothing is lost where the station's errors cross a process.
+#[test]
+fn test_every_error_a_library_read_gives_round_trips_through_the_station() {
+    use daemon_api_contract::{ApiError, ApiRefusal};
+    let stale = library_tree::LibraryTreeRejection::PlanStale {
+        path: "config.yaml".to_string(),
+        expected: "a".to_string(),
+        found: "b".to_string(),
+    };
+    let shapes = [
+        ApiError::Refused(crate::library_refusal(&stale)),
+        ApiError::Refused(ApiRefusal::of(&daemon_proto::v1::RequestIdInvalid {
+            request_id: "nope".to_string(),
+        })),
+        ApiError::Failed {
+            detail: "the library does not read".to_string(),
+        },
+        ApiError::Diagnosed {
+            code: "library-application-config-unreadable".to_string(),
+            args: vec![daemon_proto::v1::NeedArg {
+                name: "path".to_string(),
+                value: "/w/config.yaml".to_string(),
+            }],
+        },
+        ApiError::Unimplemented {
+            method: "CreateRun".to_string(),
+        },
+    ];
+    for shape in shapes {
+        let through = super::api_error(super::station_error(shape.clone()));
+        assert_eq!(through, shape);
+    }
+}

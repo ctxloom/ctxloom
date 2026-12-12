@@ -29,6 +29,17 @@ pub enum StationError {
     Rejected(Box<Rejected>),
     /// A request id that is no UUID.
     RequestIdInvalid(IdInvalid),
+    /// A typed refusal made elsewhere (a library that would not open, a
+    /// write's own checks), as it crosses: the status class it is answered
+    /// under (a `google.rpc.Code` number) and the packed message, whose
+    /// bytes a client decodes by its type.
+    Refusal {
+        status: i32,
+        type_url: String,
+        value: Vec<u8>,
+    },
+    /// Not served here (yet): the method that is not.
+    Unimplemented { method: String },
 }
 
 impl StationError {
@@ -96,6 +107,8 @@ impl Diagnostic for StationError {
             StationError::Refused(_) => code!("refused"),
             StationError::Rejected(_) => code!("rejected"),
             StationError::RequestIdInvalid(_) => code!("request-id-invalid"),
+            StationError::Refusal { .. } => code!("refusal"),
+            StationError::Unimplemented { .. } => code!("unimplemented"),
         }
     }
 
@@ -112,6 +125,10 @@ impl Diagnostic for StationError {
                 refusal_name(&rejected.refusal_object().type_url).into(),
             )],
             StationError::RequestIdInvalid(invalid) => vec![("id", invalid.id.as_str().into())],
+            StationError::Refusal { type_url, .. } => {
+                vec![("why", refusal_name(type_url).into())]
+            }
+            StationError::Unimplemented { method } => vec![("method", method.as_str().into())],
         }
     }
 }
@@ -132,6 +149,14 @@ pub fn samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(StationError::RequestIdInvalid(IdInvalid {
             id: "nope".to_string(),
         })),
+        Box::new(StationError::Refusal {
+            status: 9,
+            type_url: "type.googleapis.com/ctxloom.v1.RequestIdInvalid".to_string(),
+            value: Vec::new(),
+        }),
+        Box::new(StationError::Unimplemented {
+            method: "CreateRun".to_string(),
+        }),
     ]
 }
 

@@ -68,6 +68,8 @@ fn an_end_closes_the_incarnation_and_notices_the_parent() {
             incarnation: 1,
             cause: "runner-exit".to_string(),
             notice_parent: true,
+            harp: crate::aggregate::tests::HARP.to_string(),
+            owner: None,
         })]
     );
     assert_eq!(session.state().open_incarnation, None);
@@ -112,6 +114,8 @@ fn no_end_owes_a_relaunch_and_an_idle_reap_notices_nobody() {
             incarnation: 1,
             cause: "idle-reaped".to_string(),
             notice_parent: false,
+            harp: crate::aggregate::tests::HARP.to_string(),
+            owner: None,
         })]
     );
 }
@@ -394,6 +398,8 @@ fn a_loss_forgets_the_rehosts_older_than_the_counting_window() {
         incarnation: 1,
         cause: "orphaned".to_string(),
         notice_parent: true,
+        harp: String::new(),
+        owner: None,
     });
     let counted_over_all = {
         let mut all = held.clone();
@@ -715,4 +721,155 @@ fn a_restart_before_the_engine_bound_a_session_is_refused() {
         .run(restart(crate::RestartReason::Operator))
         .unwrap_err();
     assert_eq!(code, "sessions-no-native-session");
+}
+
+const OWNER: &str = "0a0a0a0a-0a0a-0a0a-0a0a-0a0a0a0a0a0a";
+
+fn owner_ref() -> crate::SessionRef {
+    crate::SessionRef {
+        project_id: "calm-otter".to_string(),
+        session: OWNER.to_string(),
+    }
+}
+
+/// A child of `OWNER` whose engine never bound a native session, with its
+/// first incarnation open.
+fn unbound_child() -> Session {
+    let mut session = Session::new();
+    session
+        .run(MintSession {
+            owner: Some(owner_ref()),
+            depth: 1,
+            ..mint(crate::aggregate::tests::HARP)
+        })
+        .unwrap();
+    session
+}
+
+/// NEW-DESIGN (ruling "Unbound child loss"): an unbound child lost (its run
+/// ended `orphaned`) is started fresh: its end and its next incarnation owed
+/// are recorded together, the owner is not noticed, and the end names the
+/// session and its owner for the policies.
+#[test]
+fn an_unbound_childs_loss_starts_it_fresh_without_noticing_the_owner() {
+    let mut session = unbound_child();
+    let events = session.fact(ended(1, "orphaned"), "end:s:1");
+    assert_eq!(
+        events,
+        vec![
+            SessionEvent::IncarnationEnded(IncarnationEnded {
+                incarnation: 1,
+                cause: "orphaned".to_string(),
+                notice_parent: false,
+                harp: crate::aggregate::tests::HARP.to_string(),
+                owner: Some(owner_ref()),
+            }),
+            SessionEvent::IncarnationOwed(IncarnationOwed {
+                incarnation: 2,
+                reason: "fresh".to_string(),
+                runtime: String::new(),
+            }),
+        ]
+    );
+    assert_eq!(session.state().open_incarnation, Some(2));
+}
+
+/// NEW-DESIGN: a bound child's loss is the re-host's to answer, so the end
+/// alone is recorded (the policy re-hosts it, resuming its conversation).
+#[test]
+fn a_bound_childs_loss_records_only_the_end() {
+    let session = lost_child();
+    assert_eq!(session.state().open_incarnation, None);
+    assert_eq!(session.state().incarnation, 1);
+}
+
+/// NEW-DESIGN: only a loss starts a child fresh; a run that ended on its own
+/// (`runner-exit`) or by a launch failure leaves the unbound child ended.
+#[test]
+fn an_unbound_child_that_ended_by_itself_is_not_started_again() {
+    for cause in ["runner-exit", "launch-failed", "stopped"] {
+        let mut session = unbound_child();
+        let events = session.fact(ended(1, cause), "end:s:1");
+        assert_eq!(events.len(), 1, "{cause}: {events:?}");
+        assert!(
+            matches!(&events[0], SessionEvent::IncarnationEnded(e) if e.notice_parent),
+            "{cause}"
+        );
+    }
+}
+
+/// NEW-DESIGN: a top-level session has no owner to start it for; its loss
+/// records the end alone.
+#[test]
+fn an_unbound_top_level_sessions_loss_records_only_the_end() {
+    let mut session = Session::minted();
+    let events = session.fact(ended(1, "orphaned"), "end:s:1");
+    assert_eq!(events.len(), 1, "{events:?}");
+}
+
+/// NEW-DESIGN: a closed child is not started again.
+#[test]
+fn an_unbound_closed_childs_loss_records_only_the_end() {
+    let mut session = unbound_child();
+    session
+        .run(crate::CloseSession {
+            cause: "done".to_string(),
+            requester: Some(owner_ref()),
+        })
+        .unwrap();
+    let events = session.fact(ended(1, "orphaned"), "end:s:1");
+    assert_eq!(events.len(), 1, "{events:?}");
+}
+
+/// An unbound child lost and started fresh `times` over, each start the
+/// session's own fresh start.
+fn lost_fresh(times: u32) -> Session {
+    let mut session = unbound_child();
+    for incarnation in 1..=times {
+        session.fact(
+            ended(incarnation, "orphaned"),
+            &format!("end:s:{incarnation}"),
+        );
+    }
+    session
+}
+
+/// NEW-DESIGN: fresh starts count against the re-host budget: the 60th is
+/// allowed, and the loss after 60 of them is refused the start and tells the
+/// owner (`notice_parent`), once: the end is the only event.
+#[test]
+fn a_spent_budget_leaves_the_unbound_child_ended_and_tells_the_owner() {
+    let mut session = lost_fresh(crate::REHOST_BUDGET);
+    assert_eq!(
+        session.state().open_incarnation,
+        Some(crate::REHOST_BUDGET + 1)
+    );
+    let events = session.fact(ended(crate::REHOST_BUDGET + 1, "orphaned"), "end:s:last");
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert!(matches!(
+        &events[0],
+        SessionEvent::IncarnationEnded(e) if e.notice_parent && e.owner == Some(owner_ref())
+    ));
+    assert_eq!(session.state().open_incarnation, None);
+}
+
+/// NEW-DESIGN: fresh starts and re-hosts share one budget, so a re-host of
+/// the child that bound its native session in its last fresh start is refused
+/// once the fresh starts have spent it.
+#[test]
+fn fresh_starts_spend_the_budget_a_rehost_checks() {
+    let mut session = lost_fresh(crate::REHOST_BUDGET);
+    session
+        .bound(crate::BindEngineSession {
+            native_id: "native-1".to_string(),
+            transcript_path: String::new(),
+            engine_version: None,
+        })
+        .unwrap();
+    session.fact(ended(crate::REHOST_BUDGET + 1, "orphaned"), "end:s:last");
+    let (code, args) = session
+        .run(rehost(""))
+        .expect_err("60 fresh starts in the hour spend the budget");
+    assert_eq!(code, "sessions-rehost-budget-spent");
+    assert_eq!(args["recent"], "60");
 }

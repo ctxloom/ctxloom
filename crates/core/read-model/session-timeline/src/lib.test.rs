@@ -89,6 +89,7 @@ fn ended(cause: &str) -> SessionEvent {
         incarnation: 1,
         cause: cause.to_string(),
         notice_parent: false,
+        ..Default::default()
     })
 }
 

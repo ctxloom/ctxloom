@@ -1106,6 +1106,7 @@ fn incarnation_ended(incarnation: u32, cause: &str) -> SessionEvent {
         incarnation,
         cause: cause.to_string(),
         notice_parent: true,
+        ..Default::default()
     })
 }
 

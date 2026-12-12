@@ -335,6 +335,7 @@ async fn every_agent_fact_applies_in_every_state() {
         match state {
             "turn in flight" => {
                 let queue = runs::QueueTurn {
+                    session: String::new(),
                     prompt_ref: "p".to_string(),
                     resume: false,
                     message_ids: Vec::new(),

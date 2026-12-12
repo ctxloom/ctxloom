@@ -90,15 +90,11 @@ mod domains {
     /// refusal's type rather than its status.
     #[tokio::test]
     async fn a_runs_refusal_is_told_as_the_runs_rejection() {
-        let queue = runs::RunCommand::from(runs::QueueTurn {
-            prompt_ref: "p".to_string(),
-            resume: false,
-            message_ids: Vec::new(),
-            delivery: runs::TurnDelivery::Wake,
-            requester: None,
+        let notify = runs::RunCommand::from(runs::NotifyHolder {
+            text: "t".to_string(),
         });
         assert_eq!(
-            refused(to("runs", queue)).await,
+            refused(to("runs", notify)).await,
             ("runs-no-run".to_string(), Vec::new())
         );
     }

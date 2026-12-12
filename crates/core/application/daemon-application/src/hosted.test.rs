@@ -1796,6 +1796,7 @@ async fn queued_and_never_fed_on(
     message_ids: &[&str],
 ) {
     let queue = runs::QueueTurn {
+        session: String::new(),
         prompt_ref: String::new(),
         resume: true,
         message_ids: ids(message_ids),
@@ -1843,6 +1844,7 @@ async fn a_duplicate_queue_turn_feeds_nothing_twice() {
         .await;
     world.tick().await;
     let queue = runs::QueueTurn {
+        session: String::new(),
         prompt_ref: String::new(),
         resume: true,
         message_ids: ids(&["m1"]),
@@ -4715,6 +4717,7 @@ async fn distill_run(world: &World, answer: Option<&str>) -> Cover {
         edition: None,
     };
     let enqueue = runs::EnqueueRun {
+        face: None,
         session: DISTILLER.to_string(),
         incarnation: 1,
         mode: runs::RunMode::Structured,
@@ -4739,6 +4742,7 @@ async fn distill_run(world: &World, answer: Option<&str>) -> Cover {
         session_runtime: String::new(),
     };
     let queue = runs::QueueTurn {
+        session: String::new(),
         prompt_ref: String::new(),
         resume: false,
         message_ids: Vec::new(),
@@ -5150,6 +5154,7 @@ async fn lost_titler_run(world: &World, attempt: u32) {
         edition: None,
     };
     let enqueue = runs::EnqueueRun {
+        face: None,
         session: TITLER.to_string(),
         incarnation: 1,
         mode: runs::RunMode::Structured,
@@ -5174,6 +5179,7 @@ async fn lost_titler_run(world: &World, attempt: u32) {
         session_runtime: String::new(),
     };
     let queue = runs::QueueTurn {
+        session: String::new(),
         prompt_ref: String::new(),
         resume: false,
         message_ids: Vec::new(),
@@ -5355,6 +5361,7 @@ async fn titler_run(world: &World, answer: &str) -> Cover {
         edition: None,
     };
     let enqueue = runs::EnqueueRun {
+        face: None,
         session: TITLER.to_string(),
         incarnation: 1,
         mode: runs::RunMode::Structured,
@@ -5379,6 +5386,7 @@ async fn titler_run(world: &World, answer: &str) -> Cover {
         session_runtime: String::new(),
     };
     let queue = runs::QueueTurn {
+        session: String::new(),
         prompt_ref: String::new(),
         resume: false,
         message_ids: Vec::new(),

@@ -85,6 +85,7 @@ async fn answered_run(f: &crate::server::tests::Fixture, session: &str) {
     use angzarr_embedded::CommandBookExt as _;
     let cover = run_cover(session);
     let enqueue = runs::EnqueueRun {
+        face: None,
         session: session.to_string(),
         incarnation: 1,
         mode: runs::RunMode::Structured,
@@ -109,6 +110,7 @@ async fn answered_run(f: &crate::server::tests::Fixture, session: &str) {
         session_runtime: String::new(),
     };
     let queue = runs::QueueTurn {
+        session: String::new(),
         prompt_ref: String::new(),
         resume: false,
         message_ids: Vec::new(),

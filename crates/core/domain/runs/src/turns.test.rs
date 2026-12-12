@@ -3,9 +3,9 @@
 
 use crate::aggregate::tests::Run;
 use crate::{
-    InterruptRequested, MessagesJoined, QueueTurn, RecordTurnCompleted, RecordTurnCut,
-    RecordTurnFailed, RecordTurnStarted, RequestStop, Requester, RunEvent, TurnDelivery,
-    TurnFailureClass, TurnInterrupted, TurnQueued,
+    EnqueueRun, Face, InterruptRequested, MessagesJoined, QueueTurn, RecordTurnCompleted,
+    RecordTurnCut, RecordTurnFailed, RecordTurnStarted, RequestStop, Requester, RunEvent,
+    TurnDelivery, TurnFailureClass, TurnInterrupted, TurnQueued,
 };
 
 fn queue(ids: &[&str], delivery: TurnDelivery) -> QueueTurn {
@@ -15,6 +15,7 @@ fn queue(ids: &[&str], delivery: TurnDelivery) -> QueueTurn {
         message_ids: ids.iter().map(|id| id.to_string()).collect(),
         delivery,
         requester: None,
+        session: String::new(),
     }
 }
 
@@ -46,6 +47,7 @@ fn a_turn_queued_carries_its_messages_and_their_delivery() {
             resume: true,
             message_ids: ids(&["m1", "m2"]),
             delivery: TurnDelivery::Wake,
+            session: String::new(),
         })]
     );
     assert_eq!(run.state().turn_in_flight, Some(1));
@@ -80,6 +82,7 @@ fn an_interrupt_while_a_turn_is_in_flight_cuts_it_and_is_queued() {
                 resume: true,
                 message_ids: ids(&["m2"]),
                 delivery: TurnDelivery::Interrupt,
+                session: String::new(),
             }),
         ]
     );
@@ -502,4 +505,116 @@ fn a_stored_turn_completed_with_the_retired_answer_ref_still_decodes_to_its_answ
         vec![0x32, 2, b'h', b'i'],
         "the retired field 3 must not be re-encoded"
     );
+}
+
+/// The run enqueued as a terminal's: its turns are observed, not gated.
+fn terminal() -> Run {
+    let mut run = Run::new();
+    run.command(EnqueueRun {
+        face: Some(Face::Terminal),
+        ..crate::aggregate::tests::enqueue()
+    })
+    .unwrap();
+    run
+}
+
+/// A turn queued before the run's enqueue is recorded, addressed to its session,
+/// and the later enqueue still succeeds.
+#[test]
+fn a_turn_queued_before_the_enqueue_is_recorded_with_its_session() {
+    let mut run = Run::new();
+    let events = run
+        .command(QueueTurn {
+            session: "s1".to_string(),
+            ..queue(&["m1"], TurnDelivery::Wake)
+        })
+        .unwrap();
+    assert_eq!(
+        events,
+        vec![RunEvent::TurnQueued(TurnQueued {
+            prompt_ref: String::new(),
+            resume: true,
+            message_ids: ids(&["m1"]),
+            delivery: TurnDelivery::Wake,
+            session: "s1".to_string(),
+        })]
+    );
+    run.command(crate::aggregate::tests::enqueue()).unwrap();
+    assert_eq!(run.state().turns.len(), 1);
+}
+
+/// A stop asked before the enqueue is recorded once, and the enqueue after it is
+/// refused `stopped-before-enqueue`.
+#[test]
+fn a_stop_before_the_enqueue_is_recorded_and_refuses_the_enqueue() {
+    let mut run = Run::new();
+    let stop = || RequestStop {
+        reason: "x".to_string(),
+        requester: None,
+        cause: "closed".to_string(),
+    };
+    let events = run.command(stop()).unwrap();
+    assert!(
+        matches!(&events[..], [RunEvent::StopRequested(_)]),
+        "{events:?}"
+    );
+    assert!(
+        run.command(stop()).unwrap().is_empty(),
+        "a second stop records nothing"
+    );
+    let (code, _) = run.command(crate::aggregate::tests::enqueue()).unwrap_err();
+    assert_eq!(code, "runs-stopped-before-enqueue");
+    assert!(run.state().mode.is_none(), "nothing was enqueued");
+}
+
+/// The enqueue's face is recorded on the run.
+#[test]
+fn the_enqueue_records_the_runs_face() {
+    assert_eq!(terminal().state().face, Some(Face::Terminal));
+    assert_eq!(Run::enqueued().state().face, None);
+}
+
+/// On a terminal run a wake while a turn is in flight is queued, not refused: its
+/// turns are observed.
+#[test]
+fn a_wake_on_a_terminal_run_is_queued_while_a_turn_is_in_flight() {
+    let mut run = terminal();
+    run.command(queue(&["m1"], TurnDelivery::Wake)).unwrap();
+    let events = run.command(queue(&["m2"], TurnDelivery::Wake)).unwrap();
+    assert!(
+        matches!(&events[..], [RunEvent::TurnQueued(_)]),
+        "{events:?}"
+    );
+    assert_eq!(run.state().turns.len(), 2);
+    assert_eq!(run.state().turn_in_flight, Some(1));
+}
+
+/// On a driven run a wake while a turn is in flight is still refused `turn-in-flight`.
+#[test]
+fn a_wake_on_a_driven_run_is_refused_while_a_turn_is_in_flight() {
+    let mut run = Run::new();
+    run.command(EnqueueRun {
+        face: Some(Face::Driven),
+        ..crate::aggregate::tests::enqueue()
+    })
+    .unwrap();
+    run.command(queue(&["m1"], TurnDelivery::Wake)).unwrap();
+    let (code, _) = run.command(queue(&["m2"], TurnDelivery::Wake)).unwrap_err();
+    assert_eq!(code, "runs-turn-in-flight");
+}
+
+/// A turn queued after the run's end is still refused (the end fence).
+#[test]
+fn a_turn_after_the_end_is_still_refused() {
+    let mut run = Run::enqueued();
+    run.fact(
+        crate::RecordRunExited {
+            code: 0,
+            signal: 0,
+            diagnosis: Default::default(),
+        },
+        "exit",
+    );
+    let (code, _) = run.command(queue(&["m1"], TurnDelivery::Wake)).unwrap_err();
+    assert_eq!(code, "runs-ended");
 }

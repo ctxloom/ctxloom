@@ -687,6 +687,7 @@ mod leases {
 
     async fn enqueue(core: &Core) {
         let command: RunCommand = EnqueueRun {
+            face: None,
             session: SESSION.to_string(),
             incarnation: 1,
             mode: RunMode::Interactive,

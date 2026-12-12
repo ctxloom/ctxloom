@@ -663,6 +663,7 @@ impl Fixture {
             edition: None,
         };
         let enqueue = runs::EnqueueRun {
+            face: None,
             session: child_uid.clone(),
             incarnation: 1,
             mode: runs::RunMode::Structured,
@@ -678,6 +679,7 @@ impl Fixture {
             session_runtime: String::new(),
         };
         let queue = runs::QueueTurn {
+            session: String::new(),
             prompt_ref: String::new(),
             resume: false,
             message_ids: Vec::new(),
@@ -1587,6 +1589,7 @@ async fn get_session_says_what_its_latest_run_was_given_and_how_its_last_turn_fa
         1,
         vec![
             runs::RunEvent::RunEnqueued(runs::RunEnqueued {
+                face: None,
                 session: before.uid.clone(),
                 incarnation: 1,
                 mode: runs::RunMode::Structured,
@@ -1597,6 +1600,7 @@ async fn get_session_says_what_its_latest_run_was_given_and_how_its_last_turn_fa
                 spec: None,
             }),
             runs::RunEvent::TurnQueued(runs::TurnQueued {
+                session: String::new(),
                 prompt_ref: String::new(),
                 resume: true,
                 message_ids: vec!["m1".to_string()],

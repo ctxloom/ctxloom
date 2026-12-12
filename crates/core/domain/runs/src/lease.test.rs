@@ -268,6 +268,7 @@ fn a_lapsed_lease_fails_each_open_turn_before_it_ends_the_run() {
         message_ids: vec!["m-1".to_string()],
         delivery: crate::TurnDelivery::Wake,
         requester: None,
+        session: String::new(),
     })
     .unwrap();
     let lapse = lapsed();

@@ -1,6 +1,6 @@
 //! The run, folded from its events.
 
-use crate::{EndCause, Grant, Lease, RunEvent, RunMode, RunnerStartedRecorded, TurnDelivery};
+use crate::{EndCause, Face, Grant, Lease, RunEvent, RunMode, RunnerStartedRecorded, TurnDelivery};
 
 /// The runs domain's name: every run stream's `Cover.domain`.
 pub const RUN_DOMAIN: &str = "runs";
@@ -11,6 +11,9 @@ pub struct RunState {
     pub session: String,
     pub incarnation: u32,
     pub mode: Option<RunMode>,
+    /// How the run is faced, as its enqueue recorded it; none reads as
+    /// driven.
+    pub face: Option<Face>,
     pub runner_attached: bool,
     /// What the launcher said of the runner it started (runtime, workspace,
     /// pid), once it did.
@@ -107,6 +110,7 @@ fn fold(
             state.session = enqueued.session.clone();
             state.incarnation = enqueued.incarnation;
             state.mode = Some(enqueued.mode);
+            state.face = enqueued.face;
             state.grant = enqueued.grant.clone();
             state.distill = enqueued.spec.as_ref().and_then(|spec| spec.distill.clone());
             state.title = enqueued.spec.as_ref().and_then(|spec| spec.title.clone());

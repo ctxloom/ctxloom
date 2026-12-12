@@ -60,6 +60,7 @@ fn enqueued(n: u8, incarnation: u32, mode: RunMode) -> EventBook {
     let (_, session) = session_root(n);
     let root = run_root(&session, incarnation);
     let event = RunEvent::RunEnqueued(RunEnqueued {
+        face: None,
         session,
         incarnation,
         mode,
@@ -268,6 +269,7 @@ fn a_stream_closed_by_a_tombstone_is_folded_afresh_after_it() {
     // a tombstone stands at 2, and the new enqueue follows it.
     let (_, session) = session_root(1);
     let event = RunEvent::RunEnqueued(RunEnqueued {
+        face: None,
         session: session.clone(),
         incarnation: 1,
         mode: RunMode::OneShot,
@@ -572,6 +574,7 @@ fn a_launchable_run_carries_the_spec_its_enqueue_recorded() {
         ..Default::default()
     };
     let event = RunEvent::RunEnqueued(RunEnqueued {
+        face: None,
         session: session.clone(),
         incarnation: 1,
         mode: RunMode::Structured,
@@ -621,6 +624,7 @@ fn a_launchable_run_carries_what_the_sessions_events_say_of_the_launch() {
     };
     let run = |incarnation| {
         let event = RunEvent::RunEnqueued(RunEnqueued {
+            face: None,
             session: session.clone(),
             incarnation,
             mode: RunMode::Structured,

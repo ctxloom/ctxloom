@@ -94,6 +94,7 @@ pub(crate) fn minted(owner: Option<&str>) -> Vec<Any> {
 fn run_events() -> Vec<Any> {
     vec![
         RunEvent::RunEnqueued(RunEnqueued {
+            face: None,
             session: ID.to_string(),
             incarnation: 1,
             mode: RunMode::Structured,
@@ -102,6 +103,7 @@ fn run_events() -> Vec<Any> {
         })
         .to_any(),
         RunEvent::TurnQueued(TurnQueued {
+            session: String::new(),
             prompt_ref: String::new(),
             resume: true,
             message_ids: vec!["m1".to_string()],
@@ -117,6 +119,7 @@ fn run_events() -> Vec<Any> {
         })
         .to_any(),
         RunEvent::TurnQueued(TurnQueued {
+            session: String::new(),
             prompt_ref: String::new(),
             resume: true,
             message_ids: vec!["m2".to_string()],
@@ -618,6 +621,7 @@ fn a_run_keeps_how_its_last_turn_failed_until_one_completes_and_its_ends_words()
     );
     let later = vec![
         RunEvent::TurnQueued(TurnQueued {
+            session: String::new(),
             prompt_ref: String::new(),
             resume: true,
             message_ids: vec!["m3".to_string()],
@@ -787,6 +791,7 @@ fn a_stream_holding_only_its_launch_is_no_session() {
 
 fn distilling(answer: Option<&str>, written: bool) -> Board {
     let mut events = vec![RunEvent::RunEnqueued(RunEnqueued {
+        face: None,
         session: ID.to_string(),
         incarnation: 1,
         mode: RunMode::OneShot,
@@ -806,6 +811,7 @@ fn distilling(answer: Option<&str>, written: bool) -> Board {
     if let Some(answer) = answer {
         events.push(
             RunEvent::TurnQueued(TurnQueued {
+                session: String::new(),
                 prompt_ref: String::new(),
                 resume: false,
                 message_ids: Vec::new(),
@@ -872,6 +878,7 @@ fn the_live_runs_of_a_mode_are_those_enqueued_and_not_ended() {
     let board = Boards::default();
     let enqueued = |mode| {
         RunEvent::RunEnqueued(RunEnqueued {
+            face: None,
             session: ID.to_string(),
             incarnation: 1,
             mode,
@@ -1376,6 +1383,7 @@ fn an_automatic_titler_run_does_not_answer_a_later_retitle() {
 /// answered when `answer` is.
 fn titling(answer: Option<&str>, written: bool) -> Vec<Any> {
     let mut events = vec![RunEvent::RunEnqueued(RunEnqueued {
+        face: None,
         session: TITLER.to_string(),
         incarnation: 1,
         mode: RunMode::OneShot,
@@ -1395,6 +1403,7 @@ fn titling(answer: Option<&str>, written: bool) -> Vec<Any> {
     if let Some(answer) = answer {
         events.push(
             RunEvent::TurnQueued(TurnQueued {
+                session: String::new(),
                 prompt_ref: String::new(),
                 resume: false,
                 message_ids: Vec::new(),

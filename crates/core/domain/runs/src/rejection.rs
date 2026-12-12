@@ -125,6 +125,8 @@ pub enum RunRejection {
     AlreadyEnqueued,
     /// A command to a stream holding no run.
     NoRun,
+    /// An enqueue on a stream whose stop was requested before it.
+    StoppedBeforeEnqueue,
     /// A turn queued while one is in flight.
     TurnInFlight { turn: u64 },
     /// A command to a run that has ended (the end fence).
@@ -193,6 +195,7 @@ impl Diagnostic for RunRejection {
         match self {
             RunRejection::AlreadyEnqueued => code!("already-enqueued"),
             RunRejection::NoRun => code!("no-run"),
+            RunRejection::StoppedBeforeEnqueue => code!("stopped-before-enqueue"),
             RunRejection::TurnInFlight { .. } => code!("turn-in-flight"),
             RunRejection::Ended => code!("ended"),
             RunRejection::NotItsStream => code!("not-its-stream"),
@@ -232,6 +235,7 @@ impl Diagnostic for RunRejection {
             )],
             RunRejection::AlreadyEnqueued
             | RunRejection::NoRun
+            | RunRejection::StoppedBeforeEnqueue
             | RunRejection::Ended
             | RunRejection::NotItsStream
             | RunRejection::NoPrompt => Vec::new(),
@@ -251,6 +255,7 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
     vec![
         Box::new(RunRejection::AlreadyEnqueued),
         Box::new(RunRejection::NoRun),
+        Box::new(RunRejection::StoppedBeforeEnqueue),
         Box::new(RunRejection::TurnInFlight { turn: 1 }),
         Box::new(RunRejection::Ended),
         Box::new(RunRejection::NotItsStream),

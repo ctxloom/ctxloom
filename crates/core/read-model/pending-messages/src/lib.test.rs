@@ -85,6 +85,7 @@ fn on_run(n: u8, incarnation: u32, first: u64, turns: &[&[&str]]) -> EventBook {
     let mut events = Vec::new();
     if first == 0 {
         events.push(RunEvent::RunEnqueued(RunEnqueued {
+            face: None,
             session: text.clone(),
             incarnation,
             mode: RunMode::OneShot,
@@ -94,6 +95,7 @@ fn on_run(n: u8, incarnation: u32, first: u64, turns: &[&[&str]]) -> EventBook {
     }
     for ids in turns {
         events.push(RunEvent::TurnQueued(TurnQueued {
+            session: String::new(),
             prompt_ref: String::new(),
             resume: true,
             message_ids: ids.iter().map(|id| id.to_string()).collect(),
@@ -483,6 +485,7 @@ fn on_run_events(n: u8, incarnation: u32, first: u64, events: Vec<RunEvent>) -> 
 
 fn enqueued(n: u8, incarnation: u32) -> RunEvent {
     RunEvent::RunEnqueued(RunEnqueued {
+        face: None,
         session: session(n).1,
         incarnation,
         mode: RunMode::OneShot,
@@ -493,6 +496,7 @@ fn enqueued(n: u8, incarnation: u32) -> RunEvent {
 
 fn queued(of: &[&str]) -> RunEvent {
     RunEvent::TurnQueued(TurnQueued {
+        session: String::new(),
         prompt_ref: String::new(),
         resume: true,
         message_ids: ids(of),

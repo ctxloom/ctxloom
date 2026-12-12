@@ -48,6 +48,7 @@ fn run(events: Vec<RunEvent>) -> EventBook {
 
 fn enqueued() -> RunEvent {
     RunEvent::RunEnqueued(RunEnqueued {
+        face: None,
         session: SESSION.to_string(),
         incarnation: 1,
         mode: RunMode::Interactive,

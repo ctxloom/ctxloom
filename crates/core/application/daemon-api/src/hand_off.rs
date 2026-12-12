@@ -359,6 +359,7 @@ impl<E: run_ports::Edge + 'static> Api<E> {
         };
         let planned = plans.plan(&handing)?;
         let checks = runs::EnqueueRun {
+            face: None,
             session: child.clone(),
             incarnation: 1,
             mode: runs::RunMode::Structured,

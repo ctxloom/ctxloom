@@ -37,7 +37,7 @@ use sessions::ProjectName;
 
 use crate::library_writes::{notice_of, Made};
 use crate::server::Api;
-use daemon_api_contract::{ApiError, ApiRefusal, LibraryWriteRequest};
+use daemon_api_contract::{ApiError, LibraryWriteRequest};
 
 /// The verb an init's intent is recorded under.
 pub(crate) const VERB: &str = "init";
@@ -770,15 +770,8 @@ impl<E: Edge + 'static> Api<E> {
             None => {
                 let intended =
                     writes::intent_of(&tree.to_string(), verb, shape, evidence, &request_id);
-                observations
-                    .send(writes::command_book(tree, &intended, id.into_bytes()))
-                    .await
-                    .map_err(|failure| match failure {
-                        angzarr_embedded::Failure::Rejected(rejected) => {
-                            ApiError::Refused(ApiRefusal::rejected(&rejected))
-                        }
-                        other => ApiError::failed(other),
-                    })?;
+                self.send_intent(observations, tree, &intended, id.into_bytes())
+                    .await?;
                 (0, intended.steps(&request_id))
             }
         };

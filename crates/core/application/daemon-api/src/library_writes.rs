@@ -362,16 +362,8 @@ impl<E: Edge + 'static> Api<E> {
         let (start, steps) = match pending {
             Some((done, steps)) => (done, steps),
             None => {
-                let book = writes::command_book(&landing.observed.tree, &intended, id);
-                observations
-                    .send(book)
-                    .await
-                    .map_err(|failure| match failure {
-                        angzarr_embedded::Failure::Rejected(rejected) => {
-                            ApiError::Refused(ApiRefusal::rejected(&rejected))
-                        }
-                        other => ApiError::failed(other),
-                    })?;
+                self.send_intent(observations, &landing.observed.tree, &intended, id)
+                    .await?;
                 let done = observations
                     .known(&request_id)
                     .and_then(|known| match known.end {
@@ -406,6 +398,53 @@ impl<E: Edge + 'static> Api<E> {
         let notices = trashed_notice(landing.site.tree(), &shaped.shape, &request_id);
         self.dies_at("done");
         Ok((observations.held(tree).etag_at(&path), notices))
+    }
+
+    /// `intended` sent to `tree`. A path another request's intent still covers
+    /// (`PathPending`) is held against it only if that intent's writer is
+    /// alive: one a daemon that is gone left (recorded before this daemon
+    /// began, the daemon being the one writer) is decided abandoned,
+    /// superseded by a recorded fact naming this request, and the intent sent
+    /// again; each such decision frees one more intent, so this ends.
+    pub(crate) async fn send_intent(
+        &self,
+        observations: &library_api::Observations<E>,
+        tree: &TreeName,
+        intended: &writes::Intended,
+        id: [u8; 16],
+    ) -> Result<(), ApiError> {
+        let request_id = uuid::Uuid::from_bytes(id).to_string();
+        loop {
+            let book = writes::command_book(tree, intended, id);
+            let failure = match observations.send(book).await {
+                Ok(_) => return Ok(()),
+                Err(failure) => failure,
+            };
+            let angzarr_embedded::Failure::Rejected(rejected) = failure else {
+                return Err(ApiError::failed(failure));
+            };
+            let left = rejected
+                .rejection::<angzarr_embedded::markup::TypedRefusal>()
+                .and_then(|typed| library_tree::LibraryTreeRejection::try_from(typed).ok())
+                .and_then(|why| match why {
+                    library_tree::LibraryTreeRejection::PathPending { request_id, .. } => {
+                        Some(request_id)
+                    }
+                    _ => None,
+                })
+                .filter(|pending| observations.abandoned(tree, pending));
+            let Some(left) = left else {
+                return Err(ApiError::Refused(ApiRefusal::rejected(&rejected)));
+            };
+            observations
+                .abandon(tree, &left, &request_id)
+                .await
+                .map_err(|error| match error {
+                    library_api::ReadError::Failed(failure) => {
+                        ApiError::diagnosed(failure.as_ref())
+                    }
+                })?;
+        }
     }
 
     /// The step `step` (number `at`) of the write `made` makes: its one

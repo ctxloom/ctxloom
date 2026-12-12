@@ -13,9 +13,9 @@ use angzarr_embedded::{Any, Failure, Handled, Registry};
 use crate::{
     observation_key, tree_root, Change, ChangeStatus, CreateDirectory, DirtyPath, Evidence,
     LibraryAggregate, LibraryCommand, LibraryEvent, LibraryTreeRejection, MovePath, PlanRejected,
-    PurgeTrash, RecordBundleExported, RecordStepDone, RecordStepFailed, RecordTreeObserved,
-    ReplaceFile, Resource, RunSequence, Step, TrashPath, TreeKind, KEEP_DAYS, LIBRARY_DOMAIN,
-    TREE_UNREADABLE,
+    PurgeTrash, RecordBundleExported, RecordIntentAbandoned, RecordStepDone, RecordStepFailed,
+    RecordTreeObserved, ReplaceFile, Resource, RunSequence, Step, TrashPath, TreeKind, KEEP_DAYS,
+    LIBRARY_DOMAIN, TREE_UNREADABLE,
 };
 
 const TREE: &str = "projects/amber-quiet-heron/checkouts/brisk-copper-moth/library";
@@ -1943,6 +1943,45 @@ fn a_tree_restored_from_its_snapshot_is_the_tree_the_fold_made() {
     restored.restore(anchor).unwrap();
     assert_eq!(restored.state(), folded.state());
 }
+
+// region abandoned intents
+
+/// An intent its writer left (the daemon that made it is gone) is superseded by the decision a
+/// new writer records, naming the request that found it: it covers its paths no more and its
+/// retry is refused stale. A request that is not pending records nothing.
+#[test]
+fn an_abandoned_intent_is_superseded_by_a_recorded_decision() {
+    let mut tree = Tree::baselined();
+    tree.observe(edit(FILE, "f1"));
+    let first = request_of(&tree.command(replace(FILE, "f1")).unwrap());
+    let events = tree.fact(
+        RecordIntentAbandoned {
+            request_id: first.clone(),
+            by_cause: "request-2".to_string(),
+        },
+        &format!("abandoned:{first}"),
+    );
+    let [LibraryEvent::IntentSuperseded(superseded)] = &events[..] else {
+        panic!("{events:?}")
+    };
+    assert_eq!(
+        (superseded.request_id.as_str(), superseded.by_cause.as_str()),
+        (first.as_str(), "request-2")
+    );
+    assert!(tree.library().pending.is_empty());
+    tree.command(replace(FILE, "f1")).unwrap();
+    assert!(tree
+        .fact(
+            RecordIntentAbandoned {
+                request_id: "no-such-request".to_string(),
+                by_cause: "request-2".to_string(),
+            },
+            "abandoned:no-such-request",
+        )
+        .is_empty());
+}
+
+// endregion
 
 // region pending paths
 

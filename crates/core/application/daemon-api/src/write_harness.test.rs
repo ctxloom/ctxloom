@@ -344,19 +344,31 @@ pub(crate) async fn writing() -> Writing {
 
 /// As [`writing`], its trees under version control.
 pub(crate) async fn writing_versioned() -> Writing {
-    built("", |_| Arc::new(NoCaches), true).await
+    built("", |_| Arc::new(NoCaches), true, 0).await
+}
+
+/// As [`writing_killed_at`], a daemon that began long after every recorded intent was made:
+/// what an earlier daemon left pending is abandoned.
+pub(crate) async fn writing_restarted_at(at: &str) -> Writing {
+    built(at, |_| Arc::new(NoCaches), false, 1_000_000).await
 }
 
 /// As [`writing`], the point `at` panicking (a daemon killed there) until
 /// [`Writing::revive`].
 pub(crate) async fn writing_killed_at(at: &str) -> Writing {
-    built(at, |_| Arc::new(NoCaches), false).await
+    built(at, |_| Arc::new(NoCaches), false, 0).await
 }
 
 /// As [`writing`], its project cache the files of the in-memory tree below
 /// `cache/`: what a clean measures, reads and takes.
 pub(crate) async fn writing_with_a_cache() -> Writing {
-    built("", |files| Arc::new(DiskCaches(Arc::clone(files))), false).await
+    built(
+        "",
+        |files| Arc::new(DiskCaches(Arc::clone(files))),
+        false,
+        0,
+    )
+    .await
 }
 
 /// The project cache of the in-memory tree.
@@ -393,6 +405,7 @@ async fn built(
     at: &str,
     caches: impl FnOnce(&Files) -> Arc<dyn crate::Caches>,
     versioned: bool,
+    now: i64,
 ) -> Writing {
     let f = fixture_folding(vec!["calm-quiet-heron"]);
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
@@ -429,7 +442,7 @@ async fn built(
         harps: Arc::new(OneHarp),
         observers: Arc::new(Seeing(Arc::clone(&operations.files))),
         operations: Arc::clone(&operations) as Arc<dyn Operations>,
-        clock: Arc::new(|| 0),
+        clock: Arc::new(move || now),
         caches: caches(&operations.files),
         sealing: None,
     };

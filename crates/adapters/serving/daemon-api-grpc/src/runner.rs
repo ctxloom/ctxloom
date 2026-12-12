@@ -23,7 +23,7 @@ use daemon_proto::runner::service::runner_service_server::RunnerService;
 use daemon_proto::runner::{
     attach_request, attach_response, turn_request, Applied, AttachRequest, AttachResponse, Cause,
     Close, Dismiss, DismissReason, LaunchContext, RecordRequest, RecordResponse, SendRequest,
-    SendResponse, Stop, StopMode, TurnReady, TurnRef, TurnRequest, TurnResponse, Welcome,
+    SendResponse, TurnReady, TurnRef, TurnRequest, TurnResponse, Welcome,
 };
 use runs_application::{RunGate, Runner};
 use tokio::sync::mpsc;
@@ -372,10 +372,13 @@ async fn tell_owed(
                     }),
                 })
             }
-            daemon_api::Due::Interrupt { .. } => attach_response::Kind::Stop(Stop {
-                cause: Some(cause),
-                mode: StopMode::Interrupt.into(),
-            }),
+            // The cut rides the turn that asked it: that turn's first message
+            // is fed with the interrupt delivery, and the engine cuts by it.
+            // An order of its own would cut twice.
+            daemon_api::Due::Interrupt { .. } => {
+                *told = sequence;
+                continue;
+            }
             daemon_api::Due::Stop { .. } => attach_response::Kind::Close(Close {
                 cause: Some(cause),
                 grace: Some(daemon_proto::google::protobuf::Duration {

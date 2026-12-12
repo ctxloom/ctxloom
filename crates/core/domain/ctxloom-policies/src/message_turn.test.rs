@@ -259,6 +259,8 @@ impl World {
             incarnation: 1,
             cause: "runner-exit".to_string(),
             unfinished: Vec::new(),
+
+            unfinished_messages: Vec::new(),
         };
         let sampled = self.samples.next_sample();
         self.handle_session(fact_book(session_cover(), ended, "inc:1:end"), &sampled);

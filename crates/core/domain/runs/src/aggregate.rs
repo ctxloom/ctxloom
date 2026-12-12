@@ -141,6 +141,7 @@ impl RunAggregate {
                 return Ok(TurnDecision::Join(MessagesJoined {
                     turn: head.turn,
                     message_ids: cmd.message_ids,
+                    requester: cmd.requester,
                 }));
             }
             Some(head)
@@ -161,6 +162,7 @@ impl RunAggregate {
             message_ids: cmd.message_ids,
             delivery: cmd.delivery,
             session: cmd.session,
+            requester: cmd.requester,
         };
         Ok(TurnDecision::Queue(interrupt, queued))
     }
@@ -199,6 +201,7 @@ impl RunAggregate {
             native_bound: self.run.native_bound,
             incarnation: self.run.incarnation,
             unfinished: self.run.unfinished(),
+            unfinished_messages: self.run.unfinished_messages(),
             viewed_trees: self.run.viewed_trees.clone(),
         })
     }
@@ -419,9 +422,9 @@ fn launch_refused(
     message
 }
 /// The shape of the anchor this build writes and restores: 2 held each open
-/// turn's `started` and `fed`, 3 holds the clears queued. An anchor of a lower one is refused, and the run
+/// turn's `started` and `fed`, 3 held the clears queued, 4 holds each open turn's messages with their delivery and requester. An anchor of a lower one is refused, and the run
 /// refolds from its events.
-const ANCHOR_SCHEMA: u32 = 3;
+const ANCHOR_SCHEMA: u32 = 4;
 
 /// Snapshots the folded run as its anchor, which holds every field of it.
 impl Snapshots for RunAggregate {
@@ -476,6 +479,7 @@ pub(crate) fn anchor_of(run: &RunState) -> crate::generated::RunState {
                 interrupted_by: open.interrupted_by.clone(),
                 started: open.started,
                 fed: open.fed.clone(),
+                messages: open.messages.clone(),
             })
             .collect(),
         stop_requested: run.stop_requested,
@@ -537,6 +541,7 @@ pub(crate) fn state_of(anchor: crate::generated::RunState) -> RunState {
                 interrupted_by: open.interrupted_by,
                 started: open.started,
                 fed: open.fed,
+                messages: open.messages,
             })
             .collect(),
         stop_requested: anchor.stop_requested,
@@ -1067,9 +1072,10 @@ impl RunAggregate {
                 RunDiagnosis::default(),
             )
             .map(|mut ended| {
-                for id in fact.unfinished {
-                    if !ended.unfinished.contains(&id) {
-                        ended.unfinished.push(id);
+                for owed in fact.unfinished {
+                    if !ended.unfinished.contains(&owed.message_id) {
+                        ended.unfinished.push(owed.message_id.clone());
+                        ended.unfinished_messages.push(owed);
                     }
                 }
                 ended

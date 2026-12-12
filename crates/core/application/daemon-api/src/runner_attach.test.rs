@@ -41,6 +41,8 @@ fn queued(ids: &[&str]) -> RunEvent {
         message_ids: ids.iter().map(|id| id.to_string()).collect(),
         delivery: TurnDelivery::Wake,
         session: SESSION.to_string(),
+
+        requester: None,
     })
 }
 
@@ -226,6 +228,8 @@ fn test_dues_carry_a_joined_steer_and_an_asked_interrupt() {
         RunEvent::MessagesJoined(runs::MessagesJoined {
             turn: 1,
             message_ids: vec!["m2".to_string()],
+
+            requester: None,
         }),
         RunEvent::InterruptRequested(runs::InterruptRequested {
             turn: 1,

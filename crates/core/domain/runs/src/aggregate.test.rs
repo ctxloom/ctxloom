@@ -568,6 +568,8 @@ fn runner_lost_ends_a_started_run_for_runner_loss_once() {
             incarnation: 1,
             unfinished: Vec::new(),
             viewed_trees: Vec::new(),
+
+            unfinished_messages: Vec::new(),
         })]
     );
     assert_eq!(run.state().ended, Some(EndCause::RunnerLoss));
@@ -608,6 +610,8 @@ fn launch_orphaned_ends_a_waiting_run_orphaned_and_claims_no_launch_failure() {
             incarnation: 1,
             unfinished: Vec::new(),
             viewed_trees: Vec::new(),
+
+            unfinished_messages: Vec::new(),
         })]
     );
     assert_eq!(run.state().ended, Some(EndCause::LaunchOrphaned));
@@ -1770,11 +1774,41 @@ fn full_asks() -> Vec<crate::RunAsk> {
 }
 
 /// A run with every field of its state set to something its default is not.
-fn full_run() -> RunState {
-    let requester = || crate::Requester {
+fn open_turns() -> Vec<crate::OpenTurn> {
+    vec![
+        crate::OpenTurn {
+            turn: 9,
+            message_ids: vec!["m-1".to_string()],
+            joined: vec!["m-2".to_string(), "m-3".to_string()],
+            delivery: crate::TurnDelivery::Steer,
+            interrupt_requested: true,
+            interrupted_by: Some(requester()),
+            started: true,
+            fed: vec!["m-2".to_string()],
+            messages: Vec::new(),
+        },
+        crate::OpenTurn {
+            turn: 12,
+            message_ids: Vec::new(),
+            joined: Vec::new(),
+            delivery: crate::TurnDelivery::Wake,
+            interrupt_requested: false,
+            interrupted_by: None,
+            started: false,
+            fed: Vec::new(),
+            messages: Vec::new(),
+        },
+    ]
+}
+
+fn requester() -> crate::Requester {
+    crate::Requester {
         project_id: "p-1".to_string(),
         session: "s-2".to_string(),
-    };
+    }
+}
+
+fn full_run() -> RunState {
     RunState {
         session: SESSION.to_string(),
         incarnation: 3,
@@ -1805,28 +1839,7 @@ fn full_run() -> RunState {
         }),
         launch_prepared: true,
         turn_in_flight: Some(9),
-        turns: vec![
-            crate::OpenTurn {
-                turn: 9,
-                message_ids: vec!["m-1".to_string()],
-                joined: vec!["m-2".to_string(), "m-3".to_string()],
-                delivery: crate::TurnDelivery::Steer,
-                interrupt_requested: true,
-                interrupted_by: Some(requester()),
-                started: true,
-                fed: vec!["m-2".to_string()],
-            },
-            crate::OpenTurn {
-                turn: 12,
-                message_ids: Vec::new(),
-                joined: Vec::new(),
-                delivery: crate::TurnDelivery::Wake,
-                interrupt_requested: false,
-                interrupted_by: None,
-                started: false,
-                fed: Vec::new(),
-            },
-        ],
+        turns: open_turns(),
         stop_requested: true,
         stop_cause: "drained".to_string(),
         stop_requester: Some(requester()),
@@ -1969,7 +1982,7 @@ fn test_a_lost_runs_end_owes_the_sweepers_unfinished_with_its_own() {
     .unwrap();
     let events = run.fact(
         RecordRunnerLost {
-            unfinished: vec!["swept".to_string(), "held".to_string()],
+            unfinished: vec![owed("swept"), owed("held")],
         },
         "runner-lost:r",
     );
@@ -2105,4 +2118,65 @@ fn test_a_clear_recorded_fed_is_a_fact_of_the_run() {
             "clear-fed:r:c1"
         )
         .is_empty());
+}
+
+fn owed(id: &str) -> crate::OwedMessage {
+    crate::OwedMessage {
+        message_id: id.to_string(),
+        delivery: crate::TurnDelivery::Wake,
+        requester: None,
+    }
+}
+
+/// What a run's end owes again keeps each message's delivery and requester: a parent's steer comes
+/// back as that parent's steer, an urgent message as urgent, a plain wake from the user as a wake.
+#[test]
+fn test_a_run_end_owes_each_message_with_its_delivery_and_requester() {
+    let parent = crate::Requester {
+        project_id: "p".to_string(),
+        session: "parent".to_string(),
+    };
+    let mut run = Run::enqueued();
+    let queue = |id: &str, delivery, requester: Option<crate::Requester>| QueueTurn {
+        message_ids: vec![id.to_string()],
+        delivery,
+        requester,
+        ..queue_turn()
+    };
+    run.command(queue("head", crate::TurnDelivery::Wake, None))
+        .unwrap();
+    run.command(queue(
+        "steer",
+        crate::TurnDelivery::Steer,
+        Some(parent.clone()),
+    ))
+    .unwrap();
+    run.command(queue(
+        "urgent",
+        crate::TurnDelivery::Urgent,
+        Some(parent.clone()),
+    ))
+    .unwrap();
+    let events = run.fact(
+        RecordRunnerLost {
+            unfinished: Vec::new(),
+        },
+        "runner-lost:r",
+    );
+    let [RunEvent::RunEnded(ended)] = events.as_slice() else {
+        panic!("one RunEnded, got {events:?}");
+    };
+    let kept: Vec<_> = ended
+        .unfinished_messages
+        .iter()
+        .map(|m| (m.message_id.as_str(), m.delivery, m.requester.clone()))
+        .collect();
+    assert_eq!(
+        kept,
+        [
+            ("head", crate::TurnDelivery::Wake, None),
+            ("steer", crate::TurnDelivery::Steer, Some(parent.clone())),
+            ("urgent", crate::TurnDelivery::Urgent, Some(parent)),
+        ]
+    );
 }

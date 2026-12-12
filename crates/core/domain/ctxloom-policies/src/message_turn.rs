@@ -120,7 +120,7 @@ pub(crate) fn turn_delivery(delivery: Delivery) -> TurnDelivery {
 
 /// The sessions domain's name for the delivery a turn carries: the inverse of
 /// [`turn_delivery`].
-fn session_delivery(delivery: TurnDelivery) -> Delivery {
+pub(crate) fn session_delivery(delivery: TurnDelivery) -> Delivery {
     match delivery {
         TurnDelivery::Wake => Delivery::Wake,
         TurnDelivery::Steer => Delivery::Steer,

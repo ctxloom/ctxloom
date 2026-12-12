@@ -603,7 +603,7 @@ impl<E: Edge> Facts<E> {
     pub async fn runner_lost(
         &self,
         run: &Uuid,
-        unfinished: Vec<String>,
+        unfinished: Vec<runs::OwedMessage>,
     ) -> Result<Recorded, AppError> {
         self.of_the_core(run, &runs::RecordRunnerLost { unfinished }, "runner-lost")
             .await
@@ -694,7 +694,7 @@ impl<E: Edge> Facts<E> {
         session: &str,
         incarnation: u32,
         cause: &str,
-        unfinished: Vec<String>,
+        unfinished: Vec<runs::OwedMessage>,
     ) -> Result<Recorded, AppError> {
         let root = uuid::Uuid::parse_str(session).map_err(|e| AppError::Failed {
             reason: e.to_string(),
@@ -707,7 +707,23 @@ impl<E: Edge> Facts<E> {
         let fact = sessions::RecordIncarnationEnded {
             incarnation,
             cause: cause.to_string(),
-            unfinished,
+            unfinished: unfinished.iter().map(|m| m.message_id.clone()).collect(),
+            unfinished_messages: unfinished
+                .iter()
+                .map(|m| sessions::UnhandedMessage {
+                    message_id: m.message_id.clone(),
+                    delivery: match m.delivery {
+                        runs::TurnDelivery::Wake => sessions::Delivery::Wake,
+                        runs::TurnDelivery::Steer => sessions::Delivery::Steer,
+                        runs::TurnDelivery::Interrupt => sessions::Delivery::Interrupt,
+                        runs::TurnDelivery::Urgent => sessions::Delivery::Urgent,
+                    },
+                    sender: m.requester.as_ref().map(|r| sessions::SessionRef {
+                        project_id: r.project_id.clone(),
+                        session: r.session.clone(),
+                    }),
+                })
+                .collect(),
         };
         let book = book_of(
             cover,

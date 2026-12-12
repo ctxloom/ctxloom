@@ -11,6 +11,7 @@ fn ended(incarnation: u32, cause: &str) -> RecordIncarnationEnded {
         incarnation,
         cause: cause.to_string(),
         unfinished: Vec::new(),
+        unfinished_messages: Vec::new(),
     }
 }
 
@@ -917,6 +918,8 @@ fn lost_mid_first_task(unfinished: &[&str]) -> (Session, Vec<SessionEvent>) {
             incarnation: 1,
             cause: "orphaned".to_string(),
             unfinished: unfinished.iter().map(ToString::to_string).collect(),
+
+            unfinished_messages: Vec::new(),
         },
         "end:s:1",
     );
@@ -934,6 +937,12 @@ fn an_unbound_loss_mid_first_task_requeues_the_task_once() {
         SessionEvent::MessagesRequeued(crate::MessagesRequeued {
             incarnation: 1,
             message_ids: vec!["m1".to_string()],
+
+            messages: vec![crate::UnhandedMessage {
+                message_id: "m1".to_string(),
+                delivery: crate::Delivery::Wake,
+                sender: None,
+            }],
         })
     );
     assert!(
@@ -968,6 +977,8 @@ fn a_spent_budget_requeues_nothing() {
             incarnation: crate::REHOST_BUDGET + 1,
             cause: "orphaned".to_string(),
             unfinished: vec!["m1".to_string()],
+
+            unfinished_messages: Vec::new(),
         },
         "end:s:last",
     );
@@ -994,6 +1005,8 @@ fn a_bound_loss_requeues_the_unfinished_as_unhanded() {
             incarnation: 1,
             cause: "orphaned".to_string(),
             unfinished: vec!["m1".to_string()],
+
+            unfinished_messages: Vec::new(),
         },
         "end:s:1",
     );
@@ -1066,6 +1079,8 @@ fn test_a_lost_runs_unfinished_message_is_handed_to_the_rehosted_run() {
             incarnation: 1,
             cause: "orphaned".to_string(),
             unfinished: vec!["m1".to_string()],
+
+            unfinished_messages: Vec::new(),
         },
         "end:s:1",
     );
@@ -1075,5 +1090,49 @@ fn test_a_lost_runs_unfinished_message_is_handed_to_the_rehosted_run() {
         matches!(&events[..], [SessionEvent::IncarnationOwed(_), SessionEvent::PendingHanded(h)]
             if h.run == 2 && h.messages.len() == 1 && h.messages[0].message_id == "m1"),
         "{events:?}"
+    );
+}
+
+/// What a run's end owes again comes back as it was sent: a steer or an urgent message keeps its
+/// delivery, and a message from another session keeps its sender, in the session's unhanded list.
+#[test]
+fn test_a_requeued_message_keeps_its_delivery_and_sender() {
+    let parent = crate::SessionRef {
+        project_id: "calm-otter".to_string(),
+        session: "0a0a0a0a-0a0a-0a0a-0a0a-0a0a0a0a0a0a".to_string(),
+    };
+    let mut session = running_child();
+    session.fact(
+        RecordIncarnationEnded {
+            incarnation: 1,
+            cause: "orphaned".to_string(),
+            unfinished: vec!["s1".to_string(), "u1".to_string()],
+            unfinished_messages: vec![
+                crate::UnhandedMessage {
+                    message_id: "s1".to_string(),
+                    delivery: crate::Delivery::Steer,
+                    sender: Some(parent.clone()),
+                },
+                crate::UnhandedMessage {
+                    message_id: "u1".to_string(),
+                    delivery: crate::Delivery::Urgent,
+                    sender: None,
+                },
+            ],
+        },
+        "end:s:1",
+    );
+    let held: Vec<_> = session
+        .state()
+        .unhanded
+        .iter()
+        .map(|m| (m.message_id.clone(), m.delivery, m.sender.clone()))
+        .collect();
+    assert_eq!(
+        held,
+        [
+            ("s1".to_string(), crate::Delivery::Steer, Some(parent)),
+            ("u1".to_string(), crate::Delivery::Urgent, None),
+        ]
     );
 }

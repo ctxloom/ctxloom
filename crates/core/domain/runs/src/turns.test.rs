@@ -48,6 +48,7 @@ fn a_turn_queued_carries_its_messages_and_their_delivery() {
             message_ids: ids(&["m1", "m2"]),
             delivery: TurnDelivery::Wake,
             session: String::new(),
+            requester: None,
         })]
     );
     assert_eq!(run.state().turn_in_flight, Some(1));
@@ -75,7 +76,7 @@ fn an_interrupt_while_a_turn_is_in_flight_cuts_it_and_is_queued() {
             RunEvent::InterruptRequested(InterruptRequested {
                 turn: 1,
                 message_ids: ids(&["m1"]),
-                requester: asking,
+                requester: asking.clone(),
             }),
             RunEvent::TurnQueued(TurnQueued {
                 prompt_ref: String::new(),
@@ -83,6 +84,7 @@ fn an_interrupt_while_a_turn_is_in_flight_cuts_it_and_is_queued() {
                 message_ids: ids(&["m2"]),
                 delivery: TurnDelivery::Interrupt,
                 session: String::new(),
+                requester: asking,
             }),
         ]
     );
@@ -118,6 +120,7 @@ fn a_steer_while_a_turn_is_in_flight_joins_it_and_cuts_nothing() {
         vec![RunEvent::MessagesJoined(MessagesJoined {
             turn: 1,
             message_ids: ids(&["m2"]),
+            requester: None,
         })]
     );
     let state = run.state();

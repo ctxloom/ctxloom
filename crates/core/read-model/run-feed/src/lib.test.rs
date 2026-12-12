@@ -60,6 +60,8 @@ fn queued(ids: &[&str]) -> RunEvent {
         message_ids: ids.iter().map(|id| id.to_string()).collect(),
         delivery: TurnDelivery::Wake,
         session: SESSION.to_string(),
+
+        requester: None,
     })
 }
 
@@ -94,6 +96,8 @@ fn ended() -> RunEvent {
         incarnation: 0,
         unfinished: Vec::new(),
         viewed_trees: Vec::new(),
+
+        unfinished_messages: Vec::new(),
     })
 }
 
@@ -330,6 +334,8 @@ fn joined(turn: u64, ids: &[&str]) -> RunEvent {
     RunEvent::MessagesJoined(MessagesJoined {
         turn,
         message_ids: ids.iter().map(|id| id.to_string()).collect(),
+
+        requester: None,
     })
 }
 

@@ -109,6 +109,26 @@ impl RunState {
         }
         ids
     }
+
+    /// [`RunState::unfinished`] with the delivery and requester each message
+    /// came with, so what the run's end owes is handed back as it was sent.
+    pub fn unfinished_messages(&self) -> Vec<crate::OwedMessage> {
+        self.unfinished()
+            .into_iter()
+            .map(|id| {
+                self.turns
+                    .iter()
+                    .flat_map(|open| open.messages.iter())
+                    .find(|message| message.message_id == id)
+                    .cloned()
+                    .unwrap_or(crate::OwedMessage {
+                        message_id: id,
+                        delivery: crate::TurnDelivery::Wake,
+                        requester: None,
+                    })
+            })
+            .collect()
+    }
 }
 
 /// A turn queued and not yet ended (S-b).
@@ -131,6 +151,9 @@ pub struct OpenTurn {
     /// The messages of it (its own and its joined steers) recorded fed: handed
     /// to the engine, so consumed.
     pub fed: Vec<String>,
+    /// Each message of it (its own and its joined steers) with the delivery
+    /// and requester it came with: what the run's end owes again keeps both.
+    pub messages: Vec<crate::OwedMessage>,
 }
 
 /// The turn `queued` opens, queued at `sequence`.
@@ -144,7 +167,31 @@ fn opened(sequence: u64, queued: &crate::TurnQueued) -> OpenTurn {
         interrupted_by: None,
         started: false,
         fed: Vec::new(),
+        messages: queued
+            .message_ids
+            .iter()
+            .map(|id| crate::OwedMessage {
+                message_id: id.clone(),
+                delivery: queued.delivery,
+                requester: queued.requester.clone(),
+            })
+            .collect(),
     }
+}
+
+/// A steer joins the open turn it names: its messages ride that turn, and
+/// are kept with the delivery and requester they came with.
+fn join(state: &mut RunState, joined: &crate::MessagesJoined) {
+    let Some(open) = state.turns.iter_mut().find(|t| t.turn == joined.turn) else {
+        return;
+    };
+    open.joined.extend(joined.message_ids.iter().cloned());
+    open.messages
+        .extend(joined.message_ids.iter().map(|id| crate::OwedMessage {
+            message_id: id.clone(),
+            delivery: crate::TurnDelivery::Steer,
+            requester: joined.requester.clone(),
+        }));
 }
 
 /// The messages `refused` names were not handed to the engine after all: each
@@ -234,11 +281,7 @@ fn fold(
             }
         }
         // A joined message rides the turn it joined: the turn's end names it.
-        RunEvent::MessagesJoined(joined) => {
-            if let Some(open) = state.turns.iter_mut().find(|t| t.turn == joined.turn) {
-                open.joined.extend(joined.message_ids.iter().cloned());
-            }
-        }
+        RunEvent::MessagesJoined(joined) => join(state, joined),
         // The buffer of unfed turns folds it; the run's own state does not.
         RunEvent::TurnStartedRecorded(started) => mark_started(state, started),
         RunEvent::TurnFed(fed) => mark_fed(state, fed),

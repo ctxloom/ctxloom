@@ -106,6 +106,8 @@ fn on_run(n: u8, incarnation: u32, first: u64, turns: &[&[&str]]) -> EventBook {
             resume: true,
             message_ids: ids.iter().map(|id| id.to_string()).collect(),
             delivery: TurnDelivery::Wake,
+
+            requester: None,
         }));
     }
     let pages = (first..)
@@ -461,6 +463,8 @@ fn a_message_joined_to_a_turn_in_flight_is_consumed() {
     let joined = RunEvent::MessagesJoined(runs::MessagesJoined {
         turn: 1,
         message_ids: vec!["m2".to_string()],
+
+        requester: None,
     });
     pending
         .project(&book(
@@ -512,6 +516,8 @@ fn queued(of: &[&str]) -> RunEvent {
         resume: true,
         message_ids: ids(of),
         delivery: TurnDelivery::Wake,
+
+        requester: None,
     })
 }
 
@@ -519,6 +525,8 @@ fn joined(turn: u64, of: &[&str]) -> RunEvent {
     RunEvent::MessagesJoined(runs::MessagesJoined {
         turn,
         message_ids: ids(of),
+
+        requester: None,
     })
 }
 
@@ -552,6 +560,8 @@ fn ended_owing(unfinished: &[&str]) -> RunEvent {
         incarnation: 1,
         unfinished: ids(unfinished),
         viewed_trees: Vec::new(),
+
+        unfinished_messages: Vec::new(),
     })
 }
 

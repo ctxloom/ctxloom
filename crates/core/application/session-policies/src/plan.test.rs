@@ -147,6 +147,8 @@ fn queued(ids: &[&str], delivery: TurnDelivery) -> RunEvent {
         resume: true,
         message_ids: ids.iter().map(|id| id.to_string()).collect(),
         delivery,
+
+        requester: None,
     })
 }
 
@@ -625,6 +627,8 @@ fn an_entry_fed_in_this_process_is_left_out_and_the_next_is_planned() {
         RunEvent::MessagesJoined(runs::MessagesJoined {
             turn: 1,
             message_ids: vec!["m2".to_string()],
+
+            requester: None,
         }),
     ]);
     world.child.push(sent("m1", Delivery::Wake, "one"));
@@ -824,6 +828,8 @@ fn a_closed_hosted_child_is_ended() {
             incarnation: 1,
             unfinished: Vec::new(),
             viewed_trees: Vec::new(),
+
+            unfinished_messages: Vec::new(),
         }),
     ]);
     ended.child.push(closed());
@@ -1236,6 +1242,8 @@ fn ended_child(cause: &str) -> World {
             incarnation: 1,
             unfinished: Vec::new(),
             viewed_trees: Vec::new(),
+
+            unfinished_messages: Vec::new(),
         }),
     ];
     world

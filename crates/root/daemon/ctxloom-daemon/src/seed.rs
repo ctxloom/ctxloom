@@ -635,6 +635,8 @@ fn incarnation_ended(cover: &Cover) -> CommandBook {
         incarnation: 1,
         cause: "runner-exit".to_string(),
         unfinished: Vec::new(),
+
+        unfinished_messages: Vec::new(),
     };
     CommandBook {
         cover: Some(cover.clone()),

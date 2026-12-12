@@ -84,6 +84,9 @@ message Hello {
   // The MCP endpoint it bound for its engine; empty before it bound one.
   string mcp_url = 5;
   RunnerState state = 6;
+  // The last run-stream sequence the runner handled; the daemon feeds what
+  // came after it. Zero when it has handled none.
+  uint64 resume_after = 7;
 }
 
 // What a runner holds, as it tells a daemon it (re)attaches to.
@@ -502,6 +505,9 @@ message Feed {
   string text = 2;
   ctxloom.type.v1.Delivery delivery = 3;
   Cause cause = 4;
+  // The run-stream sequence of the `TurnQueued` this message belongs to; what
+  // the runner answers is keyed by it.
+  uint64 sequence = 5;
 }
 
 // Cut the turn.

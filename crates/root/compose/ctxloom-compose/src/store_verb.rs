@@ -63,6 +63,10 @@ pub struct SeedArgs {
     /// Record the first prompt Go's fixture's transcript holds, as a hook would
     #[arg(long)]
     pub transcript: bool,
+    /// Enqueue its first run, held by a frontend, so what its engine's hooks
+    /// observe has a run to be recorded on
+    #[arg(long)]
+    pub run: bool,
     /// Mark its transcript kept
     #[arg(long)]
     pub keep: bool,

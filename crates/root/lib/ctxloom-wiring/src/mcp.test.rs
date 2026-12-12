@@ -12,6 +12,33 @@ fn a_wakes_nonce_reads_back_from_its_line_and_each_is_fresh() {
     assert_ne!(super::nonce(), nonce);
 }
 
+/// What a claude terminal exported to its MCP server: where its messaging socket is.
+fn claude_exported(name: &str) -> Option<String> {
+    (name == engine_claude::SOCKET_VARIABLE).then(|| "/tmp/claude.sock".to_string())
+}
+
+/// A claude terminal with no run client (one started without `ctxloom run`'s client, so nothing
+/// else feeds it) is still woken: its MCP server posts the wake on the socket claude exported.
+#[test]
+fn a_claude_terminal_with_no_run_client_is_woken_by_its_mcp_server() {
+    assert!(super::terminal_poster(true, &claude_exported, false).is_some());
+}
+
+/// A claude terminal whose run has a client is fed by it alone: its MCP server posts no wake of its
+/// own, or each message would start two turns.
+#[test]
+fn a_claude_terminal_with_a_run_client_is_woken_by_the_client_alone() {
+    assert!(super::terminal_poster(true, &claude_exported, true).is_none());
+}
+
+/// A hosted child's deliveries are the daemon's, and a terminal that exported no socket has nothing
+/// to post on: neither is given a poster.
+#[test]
+fn a_hosted_child_or_a_terminal_with_no_socket_posts_no_wake() {
+    assert!(super::terminal_poster(false, &claude_exported, false).is_none());
+    assert!(super::terminal_poster(true, &|_| None, false).is_none());
+}
+
 /// The argument the engine's hosted entry carries parses in the MCP server and means it posts no
 /// wakes.
 #[test]

@@ -202,6 +202,38 @@ fn a_feed_resent_after_a_runner_restart_answers_already_when_the_outbox_holds_it
     assert_eq!(rig.engine.told(), ids(&["m2"]));
 }
 
+/// The fed record is written BEFORE the engine is told (rule 6: record, then hand): a runner killed
+/// between the two has sent the record up and told the engine nothing, and its re-host, seeded from
+/// that record, does not feed the message again. At most once: the message was not given to the
+/// engine, and is not given a second time.
+#[test]
+fn a_runner_killed_between_the_fed_record_and_the_tell_does_not_feed_again_when_it_is_rehosted() {
+    let mut rig = running(driven());
+    rig.engine.die_on("m1");
+
+    let killed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        rig.runner.feed(cause(1), message("m1"))
+    }));
+
+    assert!(killed.is_err(), "the kill is the tell that never happened");
+    assert!(rig.engine.told().is_empty(), "the engine was told nothing");
+    let outbox = rig.link.facts();
+    assert!(
+        outbox.contains(&Fact::TurnFed {
+            cause: cause(1),
+            message_ids: ids(&["m1"])
+        }),
+        "the record left the runner first: {outbox:?}"
+    );
+    let mut rehosted = Rig::restarted(driven(), outbox);
+    rehosted.runner.start();
+
+    let again = rehosted.runner.feed(cause(1), message("m1"));
+
+    assert_eq!(again, ALREADY);
+    assert!(rehosted.engine.told().is_empty(), "never fed");
+}
+
 /// Only a fed record in the outbox marks a cause as fed; other outbox facts leave the feed free to
 /// reach the engine.
 #[test]
@@ -311,10 +343,11 @@ fn a_refused_message_holds_back_the_rest_of_its_turn_until_the_engine_takes_it()
     assert_eq!(fed, [ids(&["m1"]), ids(&["m2"]), ids(&["m3"])]);
 }
 
-/// A message the engine only holds behind the turn in flight is not recorded fed (the engine's own
-/// turn start records it), while one its conversation already took is.
+/// A message the engine only holds behind the turn in flight is recorded fed as one it takes is (the
+/// record is written before the engine is asked, and is not taken back), and so is one its
+/// conversation already took.
 #[test]
-fn a_held_message_is_not_recorded_fed_and_one_already_taken_is() {
+fn a_held_message_is_recorded_fed_as_one_already_taken_is() {
     let mut rig = running(driven());
     rig.engine.answer("m1", Ok(Queued::Held));
     rig.engine.answer("m2", Ok(Queued::Already));
@@ -327,10 +360,16 @@ fn a_held_message_is_not_recorded_fed_and_one_already_taken_is() {
     assert_eq!(took, (Took::Queued(Queued::Held), ALREADY));
     assert_eq!(
         rig.link.facts(),
-        vec![Fact::TurnFed {
-            cause: cause(2),
-            message_ids: ids(&["m2"])
-        }]
+        vec![
+            Fact::TurnFed {
+                cause: cause(1),
+                message_ids: ids(&["m1"])
+            },
+            Fact::TurnFed {
+                cause: cause(2),
+                message_ids: ids(&["m2"])
+            },
+        ]
     );
 }
 

@@ -534,8 +534,8 @@ fn test_session_list_and_show_answer_the_daemons_sessions() {
 
 /// Peer tools: `session_list` with `all` lists every project's sessions, each
 /// with its full name, and `message_send` wakes one of another project by that
-/// name, from the calling session, once a frontend watches it. The recipient
-/// holds the message pending as a wake, attributed to its sender by full name.
+/// name, from the calling session; a claude session is wakeable with no
+/// watch of it open. The recipient holds the message pending as a wake, attributed to its sender by full name.
 /// A steer to a session that is no child is refused, and a reply carries the id
 /// it answers.
 #[test]
@@ -556,30 +556,10 @@ fn test_a_session_lists_and_wakes_a_session_of_another_project() {
         .collect();
     assert!(names.contains(&peer.as_str()), "{all}");
     assert!(names.contains(&me.as_str()), "{all}");
-    // A session nobody watches takes no message.
-    let unwatched = mcp.call("message_send", json!({"to": peer, "text": "hello"}));
-    assert_eq!(unwatched["isError"], true, "{unwatched}");
-    assert!(
-        unwatched.to_string().contains("sessions-not-wakeable"),
-        "{unwatched}"
-    );
-    let socket = world.project.home().join("messaging.sock");
-    let socket = socket.display().to_string();
-    let watcher = Mcp::for_session(
-        &world.project,
-        &peer,
-        &[
-            ("CLAUDE_CODE_MESSAGING_SOCKET", socket.as_str()),
-            ("CLAUDE_CODE_MESSAGING_TOKEN", "a-token"), // gitleaks:allow
-        ],
-    );
-    for _ in 0..200 {
-        let shown = answered_json(&mcp.call("session_show", json!({"session": peer})));
-        if shown["wakeable"] == true {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    }
+    // A claude primary takes a wake with no watch of it open: its run's feed
+    // holds the turn until a client attaches.
+    let shown = answered_json(&mcp.call("session_show", json!({"session": peer})));
+    assert_eq!(shown["wakeable"], true, "{shown}");
     // A steer to a session that is no child of this one is refused (the
     // domain's `sessions-not-owner`), and nothing is sent.
     let steered = mcp.call(
@@ -605,8 +585,6 @@ fn test_a_session_lists_and_wakes_a_session_of_another_project() {
     assert_eq!(message["sender"], me, "{shown}");
     assert_eq!(message["in_reply_to"], "q-17", "{shown}");
     let (code, err) = mcp.finish();
-    assert_eq!(code, 0, "{err}");
-    let (code, err) = watcher.finish();
     assert_eq!(code, 0, "{err}");
 }
 

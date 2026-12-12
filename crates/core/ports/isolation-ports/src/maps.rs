@@ -30,6 +30,9 @@ use crate::{
 
 const APP_DIR: &str = ".ctxloom";
 const HOOKS_DIR: &str = "hooks";
+/// The project's committed marker, under [`APP_DIR`]: its id, which only
+/// `ctxloom project remint` changes.
+const MARKER_FILE: &str = "project";
 
 /// A host path the container must not be able to change.
 struct Protected {
@@ -162,6 +165,15 @@ fn private_state(
         // directory of.
         _ => return Ok(()),
     };
+    // The committed marker: protected where it exists, and never made for a
+    // container to fill (a project's first mint writes it, outside).
+    if let Walked::Found(marker, TreeKind::File) = walk(tree, &app, Path::new(MARKER_FILE))? {
+        out.push(Protected {
+            host: marker,
+            kind: MountKind::Marker,
+            absent: None,
+        });
+    }
     for pattern in input.private_state {
         if let Some(suffix) = pattern.strip_prefix('*') {
             let entries = tree
@@ -533,7 +545,7 @@ fn deepest_above<'a>(mounts: &'a [PlannedMount], at: &Path) -> Option<&'a Planne
 /// are not.
 fn is_protective(all: &[PlannedMount], mount: &PlannedMount) -> bool {
     match mount.kind {
-        MountKind::PrivateState => true,
+        MountKind::PrivateState | MountKind::Marker => true,
         MountKind::Project | MountKind::LiveProject | MountKind::Checkout => {
             deepest_above(all, Path::new(&mount.dst))
                 .is_some_and(|w| w.kind == MountKind::Mapped && w.access == Access::Rw)
@@ -585,7 +597,7 @@ fn settle(
 /// Lower wins: the protected kinds, then the implicit kinds, then a map.
 fn tier(kind: MountKind) -> u8 {
     match kind {
-        MountKind::PrivateState | MountKind::Hooks | MountKind::Anchor => 0,
+        MountKind::PrivateState | MountKind::Marker | MountKind::Hooks | MountKind::Anchor => 0,
         MountKind::Project | MountKind::LiveProject | MountKind::Checkout | MountKind::Layer => 1,
         MountKind::Mapped => 2,
     }

@@ -583,8 +583,13 @@ fn an_owners_child_runs_its_turns_tells_its_owner_and_ends_with_the_owners_close
 
     clears_and_runs_on_the_new_conversation(&world);
 
-    // D29: the owner's close cascades: the child is closed, the daemon ends
-    // it, and the owner holds it no more.
+    the_owners_close_ends_the_child_and_the_daemon_stops(&world);
+}
+
+/// D29: the owner's close cascades (the child is closed, the daemon ends it, and the owner
+/// holds it no more), its hand-off is gone, a message to it is refused, and the daemon, hosting
+/// nothing once the child's run has ended, stops when asked.
+fn the_owners_close_ends_the_child_and_the_daemon_stops(world: &World) {
     world.ok(&["session", "close", OWNER, "--format", "json"]);
     world.until("the child closed and released", |w| {
         let closed = w.show(CHILD)["closed"] == Value::Bool(true);
@@ -620,8 +625,18 @@ fn an_owners_child_runs_its_turns_tells_its_owner_and_ends_with_the_owners_close
         refused.said()
     );
 
+    // The daemon refuses to stop while it hosts a live run, and the child's
+    // run is hosted until the daemon has recorded its end, which follows the
+    // engine's exit: wait for that, not only for the engine to be gone.
+    world.until("the child's run ended", |w| {
+        w.ok(&["daemon", "status", "--format", "json"])["daemons"][0]["runs"]
+            .as_array()
+            .is_none_or(Vec::is_empty)
+            .then_some(())
+    });
     // The daemon drains and exits when asked.
-    assert_eq!(world.run(&["daemon", "stop"]).code, 0);
+    let stop = world.run(&["daemon", "stop"]);
+    assert_eq!(stop.code, 0, "{}", stop.said());
     world.until("the daemon gone", |w| (!w.serving()).then_some(()));
 }
 
@@ -1594,6 +1609,10 @@ fn a_client_of_another_version_stops_an_idle_daemon_and_starts_its_own() {
     let world = World::new();
     let (mut daemon, bytes) = served(&world);
     let old = run_ports::Discovery::decode(&bytes).unwrap();
+    // The answer is prompt: the first command stops the old daemon. (That a
+    // daemon that cannot be asked in the call's bound is gone on with, and
+    // stopped by the next command, is forced in daemon-api-client's and
+    // ctxloom-compose's tests.)
     let ran = world.run_also(
         &[("CTXLOOM_TEST_STAMP", "0.0.0-another+build")],
         &["daemon", "resolve"],
@@ -1602,7 +1621,8 @@ fn a_client_of_another_version_stops_an_idle_daemon_and_starts_its_own() {
     assert_eq!(
         exited_within(&mut daemon, Duration::from_secs(20)),
         Some(0),
-        "the old daemon was stopped; its log:\n{}",
+        "the old daemon was stopped; the client said:\n{}\nits log:\n{}",
+        ran.said(),
         world.log()
     );
     let path = world
@@ -2199,10 +2219,61 @@ fn a_busy_child(world: &World, period: Option<&str>) -> Killed {
         ],
     );
     assert_eq!(launched.code, 0, "{}\n{}", launched.said(), world.log());
-    world.until("the child's lingering turn in flight", |w| {
-        w.input().contains("LINGER first task").then_some(())
-    });
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !world.input().contains("LINGER first task") {
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for the child's lingering turn in flight; where its first task \
+             stopped:\n{}\nits runner's log:\n{}\nthe daemon's log:\n{}",
+            where_the_first_task_stopped(world),
+            runner_logs(world),
+            world.log()
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
     daemon
+}
+
+/// What the store holds of the child's first task when it did not reach the engine: its
+/// session's and its run's events, by type, and its pending messages.
+fn where_the_first_task_stopped(world: &World) -> String {
+    let session = world.run(&["test", "session-events", CHILD]);
+    let run = world.run(&["test", "session-events", CHILD, "--run", "1"]);
+    let types = |ran: &crate::tests::Ran| -> Vec<String> {
+        ran.json()["events"]
+            .as_array()
+            .map(|events| {
+                events
+                    .iter()
+                    .filter_map(|e| e["type"].as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    format!(
+        "session {:?}\nrun {:?}\nshown {}",
+        types(&session),
+        types(&run),
+        world
+            .run(&["session", "show", CHILD, "--format", "json"])
+            .said()
+    )
+}
+
+/// The logs of the runner processes the daemon spawned, one per run.
+fn runner_logs(world: &World) -> String {
+    let dir = world.project.home().join(".ctxloom/daemon/runners");
+    files::children(&dir)
+        .iter()
+        .map(|run| {
+            format!(
+                "{}:\n{}",
+                run.display(),
+                files::read(run.join("runner.log")).unwrap_or_default()
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// `daemon stop --drain` asked of the serving daemon: answered at once
@@ -3403,8 +3474,10 @@ fn a_daemon_stop_kills_a_stalled_daemon_after_the_grace() {
         "{}",
         stop.said()
     );
+    // The stop killed it: the kernel has the process reaped a moment after the
+    // kill is sent, which `try_wait` straight after can still miss.
     assert!(
-        daemon.0.try_wait().expect("waited").is_some(),
+        exited_within(&mut daemon.0, Duration::from_secs(10)).is_some(),
         "the stalled daemon's process is gone"
     );
 }

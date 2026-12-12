@@ -11,6 +11,8 @@
 # every crate there has `test-support` on. Only a build without the
 # dev-dependencies (`just build`) makes the binary that ships.
 #
+# It also refuses a binary that holds the name of a test-support switch file.
+#
 # Usage: plain-engines-check.sh <ctxloom binary>
 # Silent on a pass; on a failure the first line is the summary, then what the
 # binary said; exit 1.
@@ -53,6 +55,17 @@ for engine in mock mock-launch mock-lossy mock-noskills; do
     fi
     if grep -q mock <<< "$known"; then
         echo "plain build: the engines known name a test engine: $known"
+        exit 1
+    fi
+done
+
+# The test-support switch files the daemon reads (`test-clock-skew` moves its
+# lease clock on) are compiled only under `test-support`: a plain binary holds
+# no reader of them, so a file by that name in a home changes nothing there.
+# Its name is no text in the binary.
+for switch in test-clock-skew; do
+    if grep -aq "$switch" "$bin"; then
+        echo "plain build: the binary reads the test-support switch file $switch"
         exit 1
     fi
 done

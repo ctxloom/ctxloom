@@ -1586,3 +1586,40 @@ fn a_holder_that_left_is_replaced_unless_it_gave_up() {
     assert_eq!(holder_left(&files, || None, start(false)), Holder::Stays);
     assert_eq!(started.get(), 2);
 }
+
+/// What a reach does after reconciling: a daemon that could not be asked within the call's bound
+/// is gone on with (never stopped, never refused), one that was stopped is waited for, a busy one
+/// refuses the call.
+#[test]
+fn a_reach_goes_on_with_a_daemon_it_could_not_ask_and_declines_a_busy_one() {
+    use daemon_api_client::{Reconciled, SkewError};
+    use daemon_ports::Called;
+    let unanswered = Called::Unanswered {
+        detail: "no answer within the call's bound".to_string(),
+    };
+    assert!(matches!(
+        super::after_skew(Err(SkewError::Call(unanswered))),
+        super::AfterSkew::GoOn
+    ));
+    assert!(matches!(
+        super::after_skew(Ok(Reconciled::Same)),
+        super::AfterSkew::Use
+    ));
+    assert!(matches!(
+        super::after_skew(Ok(Reconciled::Permitted)),
+        super::AfterSkew::Use
+    ));
+    assert!(matches!(
+        super::after_skew(Ok(Reconciled::Stopped)),
+        super::AfterSkew::AwaitExit
+    ));
+    let busy = SkewError::Mismatch {
+        own: "a".to_string(),
+        daemon: "b".to_string(),
+        harps: vec!["kid".to_string()],
+    };
+    assert!(matches!(
+        super::after_skew(Err(busy)),
+        super::AfterSkew::Decline(_)
+    ));
+}

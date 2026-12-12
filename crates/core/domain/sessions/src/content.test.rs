@@ -108,24 +108,20 @@ fn test_no_loadout_evidence_owes_nothing() {
     assert_eq!(super::owed_by_content(&fact), None);
 }
 
-/// The key of a change is a function of the ids alone, whatever order they
-/// are listed in, and a different id is a different key; a redelivery's key
-/// likewise.
+/// A redelivery's key is a function of the ids and the delivery count, whatever order the files
+/// are listed in.
 #[test]
-fn test_keys_are_a_function_of_the_content_ids() {
+fn test_the_redelivery_key_is_a_function_of_the_content_ids_and_the_count() {
     let a = file(TREE, "a", "1");
     let b = file(TREE, "b", "2");
     assert_eq!(
-        crate::owed_content_key("s", TREE, &[a.clone(), b.clone()]),
-        crate::owed_content_key("s", TREE, &[b.clone(), a.clone()])
+        crate::content_redelivery_key("s", 0, &[a.clone(), b.clone()]),
+        crate::content_redelivery_key("s", 0, &[b.clone(), a.clone()])
     );
     assert_ne!(
-        crate::owed_content_key("s", TREE, std::slice::from_ref(&a)),
-        crate::owed_content_key("s", TREE, &[file(TREE, "a", "9")])
-    );
-    assert_eq!(
-        crate::content_redelivery_key("s", &[a.clone(), b.clone()]),
-        crate::content_redelivery_key("s", &[b, a])
+        crate::content_redelivery_key("s", 0, std::slice::from_ref(&a)),
+        crate::content_redelivery_key("s", 1, &[a]),
+        "the same files after another delivery are a delivery of their own"
     );
 }
 

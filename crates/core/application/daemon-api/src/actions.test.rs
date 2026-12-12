@@ -158,11 +158,14 @@ async fn a_word_that_is_no_delivery_is_refused_as_a_name_invalid_for_it() {
 
 /// The terminal wake: a primary no MCP server watches takes no send an agent
 /// or the user makes, said as its own typed refusal; nothing is written. The
-/// request has no way to ask for the daemon-only record-without-wake.
+/// request has no way to ask for the daemon-only record-without-wake. (A
+/// primary on an engine a runner hosts is wakeable unwatched.)
 #[tokio::test]
 async fn a_wake_to_a_primary_nobody_watches_is_refused_and_writes_nothing() {
     let f = fixture_folding(vec!["calm-quiet-heron"]);
-    family(&f).await;
+    f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
+    f.mint_on("amber-quiet-heron", Origin::Session, "opencode")
+        .await;
     let (_, refusal): (_, sessions_proto::v1::SessionNotWakeable) =
         refused(f.api.send_message(send(ROOT_NAME, "wake", "w-1")).await);
     assert_eq!(refusal.harp, "amber-quiet-heron");

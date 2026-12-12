@@ -626,10 +626,24 @@ impl RunLink for FakeLink {
 struct FakePoster {
     posted: Mutex<Vec<String>>,
     refuse: bool,
+    /// A hold it reads the moment it is asked to post, as a crash at that
+    /// moment would find it, and what it read.
+    watching: Option<Arc<FakeHold>>,
+    seen: Mutex<Vec<u64>>,
+    /// The messages it refuses once, then takes.
+    refuse_once: Mutex<Vec<String>>,
 }
 
 impl WakePoster for FakePoster {
     fn post(&self, fed: &Fed) -> Result<(), String> {
+        if let Some(hold) = &self.watching {
+            self.seen.lock().unwrap().push(hold.after());
+        }
+        let mut once = self.refuse_once.lock().unwrap();
+        if let Some(at) = once.iter().position(|id| *id == fed.message_id) {
+            once.remove(at);
+            return Err("socket gone".to_string());
+        }
         if self.refuse {
             return Err("socket gone".to_string());
         }
@@ -707,7 +721,7 @@ async fn test_a_stop_ends_the_feeds_before_what_follows_it() {
     assert_eq!(answered.lock().unwrap().len(), 1);
 }
 
-/// A post the socket refuses is answered as refused, and the hold stays so the feed comes again.
+/// A post the socket refuses is answered as refused, and the daemon sends it again (the hold moved before the post).
 #[tokio::test]
 async fn test_a_refused_post_is_answered_refused_and_not_held() {
     let (mut link, answered) = link(vec![Inbound::Feed(fed(3, "m-1"))]);
@@ -726,5 +740,49 @@ async fn test_a_refused_post_is_answered_refused_and_not_held() {
             }
         )]
     );
-    assert_eq!(hold.after(), 2);
+    assert_eq!(hold.after(), 3);
+}
+
+/// Rule 6, at most once: the hold moves BEFORE the post, so a crash between the
+/// two finds the feed handled and posts it no more (it is lost to the TUI,
+/// never posted twice).
+#[tokio::test]
+async fn test_the_hold_moves_before_the_post() {
+    let (mut link, _) = link(vec![Inbound::Feed(fed(5, "m-1"))]);
+    let hold = Arc::new(FakeHold(Mutex::new(0)));
+    let poster = FakePoster {
+        watching: Some(Arc::clone(&hold)),
+        ..FakePoster::default()
+    };
+    follow_feeds(&mut link, &poster, hold.as_ref()).await;
+    assert_eq!(*poster.seen.lock().unwrap(), vec![5]);
+}
+
+/// A post the socket refused is posted when the daemon sends it again, though
+/// the hold moved past it before the post.
+#[tokio::test]
+async fn test_a_refused_post_is_posted_when_sent_again() {
+    let (mut link, answered) = link(vec![
+        Inbound::Feed(fed(3, "m-1")),
+        Inbound::Feed(fed(3, "m-1")),
+    ]);
+    let poster = FakePoster {
+        refuse_once: Mutex::new(vec!["m-1".to_string()]),
+        ..FakePoster::default()
+    };
+    let hold = FakeHold(Mutex::new(2));
+    follow_feeds(&mut link, &poster, &hold).await;
+    assert_eq!(*poster.posted.lock().unwrap(), vec!["m-1".to_string()]);
+    assert_eq!(
+        *answered.lock().unwrap(),
+        vec![
+            (
+                3,
+                Taken::Refused {
+                    why: "socket gone".to_string()
+                }
+            ),
+            (3, Taken::Posted)
+        ]
+    );
 }

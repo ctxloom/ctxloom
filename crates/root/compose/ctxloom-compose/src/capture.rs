@@ -285,8 +285,10 @@ pub trait SessionIds {
     fn session_of(&self, harp: &str) -> Option<Uuid>;
 
     /// The incarnation of the session whose run the hook's environment names
-    /// (`CTXLOOM_RUN`, `CTXLOOM_INCARNATION`): what the engine did is
-    /// recorded on that run. None when no run is named.
+    /// (`CTXLOOM_INCARNATION`): what the engine did is recorded on that run.
+    /// 0 when a session is named and its incarnation is not: the
+    /// fact is held and addressed to the session, for the daemon to place.
+    /// None when no session is named.
     fn incarnation(&self) -> Option<u32>;
 }
 
@@ -297,21 +299,16 @@ pub trait SessionIds {
 /// no session.
 pub struct RunIds {
     session: Option<String>,
-    run: Option<String>,
     incarnation: Option<u32>,
 }
 
 impl RunIds {
-    /// The ids the environment's `CTXLOOM_SESSION`, `CTXLOOM_RUN` and
-    /// `CTXLOOM_INCARNATION` name.
-    pub fn from_environment(
-        session: Option<&str>,
-        run: Option<&str>,
-        incarnation: Option<&str>,
-    ) -> RunIds {
+    /// The ids the environment's `CTXLOOM_SESSION` and `CTXLOOM_INCARNATION`
+    /// name (the run is the incarnation's of the session, so `CTXLOOM_RUN`
+    /// adds nothing a hook needs).
+    pub fn from_environment(session: Option<&str>, incarnation: Option<&str>) -> RunIds {
         RunIds {
             session: session.map(str::to_string),
-            run: run.filter(|run| !run.is_empty()).map(str::to_string),
             incarnation: incarnation.and_then(|text| text.parse().ok()),
         }
     }
@@ -324,8 +321,8 @@ impl SessionIds for RunIds {
     }
 
     fn incarnation(&self) -> Option<u32> {
-        self.run.as_ref()?;
-        self.incarnation
+        self.session.as_ref()?;
+        Some(self.incarnation.unwrap_or(0))
     }
 }
 
@@ -395,7 +392,12 @@ fn session_or_said<I: SessionIds>(
 }
 
 /// The run stream of `session`'s `incarnation`.
+/// None told (0): the session itself, which addresses the fact to it for the
+/// daemon to place on the session's run.
 fn run_of(session: &Uuid, incarnation: u32) -> Uuid {
+    if incarnation == 0 {
+        return session.clone();
+    }
     let text = uuid::Uuid::from_slice(&session.value)
         .map(|id| id.to_string())
         .unwrap_or_default();
@@ -411,10 +413,8 @@ fn no_session(harp: &str, event: &surface_ports::HookEvent) -> Vec<Unrecorded> {
             Unrecorded::from(NotRecorded {
                 what: observation.type_url(),
                 why: format!(
-                    "no session for {harp}: {}, {} and {} name none",
-                    run_ports::SESSION_VARIABLE,
-                    run_ports::RUN_VARIABLE,
-                    run_ports::INCARNATION_VARIABLE
+                    "no session for {harp}: {} names none",
+                    run_ports::SESSION_VARIABLE
                 ),
             })
         })

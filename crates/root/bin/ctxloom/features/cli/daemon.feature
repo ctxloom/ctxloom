@@ -313,12 +313,13 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
       When a client calls the daemon with a bearer it did not mint
       Then the call is refused as unauthenticated, and the refusal names no reason
 
-    Scenario: Each start of the daemon mints a new certificate and a new bearer
-      # new: nothing is reused across starts.
+    Scenario: Each start of the daemon mints a new bearer and keeps its certificate
+      # new: the bearer is never reused across starts; the daemon's TLS identity is
+      # kept in the data directory, so a client that outlives a daemon re-attaches.
       Given an initialized ctxloom project
       And a ctxloom daemon is serving for this home
       When the daemon is stopped and the next command starts another
-      Then the new discovery file holds another certificate and another bearer
+      Then the new discovery file holds the same certificate and another bearer
       And a client still holding the old bearer is refused
 
   Rule: daemon status and daemon stop are for when something seems wrong

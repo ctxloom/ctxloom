@@ -102,7 +102,9 @@ impl Snapshots for TreeViewersAggregate {
 #[aggregate(domain = "tree-viewers", command = TreeViewersCommand, event = TreeViewersEvent)]
 impl TreeViewersAggregate {
     /// A run viewing the tree: recorded when new or when its loadout
-    /// changed; nothing when it is present as it is or was closed already.
+    /// changed; nothing when it is present as it is, was closed already, or
+    /// comes from an earlier epoch of the run's loadout than the view holds
+    /// (a recording that arrived late).
     #[handles_cmd(OpenView)]
     fn open(
         &self,
@@ -112,8 +114,16 @@ impl TreeViewersAggregate {
         let _ = ctx;
         let viewer = normalized(cmd.viewer);
         let key = key_of(&viewer);
-        let unchanged = self.viewers.viewers.get(&key) == Some(&viewer);
-        if unchanged || self.viewers.closed.contains(&key) {
+        let held = self.viewers.viewers.get(&key);
+        // The same view, whatever epoch it was recorded at, is no change.
+        let unchanged = held.is_some_and(|held| {
+            Viewer {
+                epoch: viewer.epoch,
+                ..held.clone()
+            } == viewer
+        });
+        let stale = held.is_some_and(|held| held.epoch > viewer.epoch);
+        if unchanged || stale || self.viewers.closed.contains(&key) {
             return Ok(None);
         }
         Ok(Some(ViewOpened {

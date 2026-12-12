@@ -1654,6 +1654,28 @@ async fn what_a_child_says_is_recorded_and_its_exit_ends_it() {
     assert_eq!(world.daemon.hosting(), 0, "let go");
 }
 
+/// A child whose engine has exited is still hosted, and so still a live run a `daemon stop`
+/// refuses on, until the daemon's round has recorded its end: the window a client that waits
+/// only for the engine to be gone can fall in. The round that records the end closes it.
+#[tokio::test]
+async fn a_child_whose_engine_exited_is_hosted_until_its_end_is_recorded() {
+    let mut world = World::hosting().await;
+    world.say(ChildObservation::Exited {
+        exit: Exit {
+            code: Some(0),
+            signal: None,
+        },
+        detail: String::new(),
+    });
+    assert_eq!(
+        world.daemon.hosting(),
+        1,
+        "exited, its end not yet recorded: still a live run"
+    );
+    world.tick().await;
+    assert_eq!(world.daemon.hosting(), 0, "its end recorded: let go");
+}
+
 /// Owner 2026-11-15 (clears captured, typed): a child's clear is in its
 /// run's record (what the engine did is the run's), and the bind of the
 /// conversation after it in its session's; a clear that names no
@@ -1716,6 +1738,39 @@ async fn a_queued_turn_is_fed_its_first_message_then_the_rest_joined() {
             ("m-steer".to_string(), ChildDelivery::Steer),
         ]
     );
+}
+
+/// Rule 6, at most once: the daemon records a message fed BEFORE it hands the
+/// child it, so a daemon that dies between the two (here, the engine refusing
+/// the send, which leaves the same record behind) never records it again and
+/// the buffer no longer holds it. A refused message is not lost: the daemon
+/// sends it again once the engine takes it, and records nothing more.
+#[tokio::test]
+async fn a_message_is_recorded_fed_before_the_child_is_handed_it() {
+    if crate::hosted_runner::under_runner() {
+        // A runner records what its engine takes; its own test says so.
+        return;
+    }
+    let mut world = World::hosting().await;
+    world.engine.asked.lock().unwrap().send_refused = Some("m1".to_string());
+    world
+        .handle(CHILD, message_to_child("m1", Delivery::Wake))
+        .await;
+    for _ in 0..3 {
+        world.tick().await;
+    }
+    let queued = queued_turns(&world).await;
+    assert_eq!(fed_records(&world).await, [(queued[0], ids(&["m1"]))]);
+    assert!(world.engine.asked.lock().unwrap().sent.is_empty());
+    world.engine.asked.lock().unwrap().send_refused = None;
+    for _ in 0..3 {
+        world.tick().await;
+    }
+    assert_eq!(
+        world.engine.asked.lock().unwrap().sent,
+        [("m1".to_string(), ChildDelivery::Wake)]
+    );
+    assert_eq!(fed_records(&world).await, [(queued[0], ids(&["m1"]))]);
 }
 
 /// Rule 6, R2 (owner rulings 2026-12-04): a feed that fails on the second of
@@ -1973,8 +2028,9 @@ async fn a_fast_turns_start_and_end_are_recorded_before_the_board_folds_its_queu
     assert_eq!(recorded, [("started", queued[0]), ("completed", queued[0])]);
 }
 
-/// R2 with the buffer: a feed that stops at the second of three records the
-/// prefix it fed, and the rest, fed later, is recorded as its own range.
+/// R2 with the buffer: a feed that stops at the second of three has recorded
+/// the first two (a message is recorded before it is sent), and the rest, fed
+/// later, is recorded as its own.
 #[tokio::test]
 async fn a_partial_feed_records_the_prefix_it_fed_and_later_the_rest() {
     let mut world = World::hosting().await;
@@ -1990,21 +2046,25 @@ async fn a_partial_feed_records_the_prefix_it_fed_and_later_the_rest() {
         world.tick().await;
     }
     let queued = queued_turns(&world).await;
-    assert_eq!(fed_records(&world).await, [(queued[0], ids(&["m1"]))]);
+    // The refused message was recorded before it was sent, and stays recorded.
+    let first = if crate::hosted_runner::under_runner() {
+        vec![(queued[0], ids(&["m1"]))]
+    } else {
+        vec![(queued[0], ids(&["m1"])), (queued[0], ids(&["m2"]))]
+    };
+    assert_eq!(fed_records(&world).await, first);
     world.engine.asked.lock().unwrap().send_refused = None;
     for _ in 0..3 {
         world.tick().await;
     }
-    // The daemon records the rest it fed as one range; a runner records
-    // each message its engine took on its own.
-    let rest = if crate::hosted_runner::under_runner() {
-        vec![(queued[0], ids(&["m2"])), (queued[0], ids(&["m3"]))]
-    } else {
-        vec![(queued[0], ids(&["m2", "m3"]))]
-    };
+    // Each message is recorded fed on its own, whoever records it.
     assert_eq!(
         fed_records(&world).await,
-        [vec![(queued[0], ids(&["m1"]))], rest].concat()
+        [
+            (queued[0], ids(&["m1"])),
+            (queued[0], ids(&["m2"])),
+            (queued[0], ids(&["m3"])),
+        ]
     );
     assert_eq!(
         world.engine.asked.lock().unwrap().sent,
@@ -5649,7 +5709,8 @@ async fn a_child_on_a_container_runtime_is_never_started_on_the_host() {
     assert!(world.engine.started.lock().unwrap().is_empty());
 }
 
-/// A message the first run queued and never fed is given back when that run
+/// A message the first run queued and recorded fed, but whose send the engine
+/// refused, is given back when that run
 /// ends, and the next run of the same daemon process carries it: "was it
 /// delivered" is the projection's answer, not a process-local note that
 /// outlives the run.
@@ -5681,8 +5742,8 @@ async fn a_message_given_back_by_an_ended_run_is_queued_again_to_the_next_run() 
 }
 
 /// A message the engine only HELD behind a turn in flight is not fed: when the
-/// engine exits with it still held, it is given back to the next run, never
-/// recorded fed and lost.
+/// engine exits with it still held, it was recorded fed in the first run (the
+/// record precedes the feed) and is re-queued to the next run, not lost.
 #[tokio::test]
 async fn a_message_held_by_an_engine_that_exits_is_queued_again_to_the_next_run() {
     let mut world = idle_bound_child().await;

@@ -35,6 +35,7 @@ fn viewer(session: &str, run: &str, paths: &[&str]) -> Viewer {
         paths: paths.iter().map(|p| p.to_string()).collect(),
         files: Vec::new(),
         bundles: Vec::new(),
+        epoch: 0,
     }
 }
 
@@ -302,4 +303,26 @@ fn a_new_file_in_a_loaded_bundle_reaches_the_viewer() {
         panic!("one Announced: {fresh:?}");
     };
     assert_eq!(announced.viewers.len(), 1);
+}
+
+/// An open from an earlier epoch of a run than the view the tree holds is stale and records
+/// nothing: a loadout recorded late does not put back what a later recording replaced. A later
+/// epoch replaces the view, with the same paths or others.
+#[test]
+fn an_open_of_an_earlier_epoch_than_the_view_holds_is_ignored() {
+    let mut harness = tree();
+    let at = |epoch: u32, paths: &[&str]| Viewer {
+        epoch,
+        ..viewer("s1", "r1", paths)
+    };
+    run(&mut harness, open(at(2, &["new.md"])));
+    let stale = run(&mut harness, open(at(1, &["old.md"])));
+    assert_eq!(stale, vec![], "an earlier epoch changes nothing");
+    let held = harness.state().state().clone();
+    assert_eq!(
+        held.viewers[&("s1".to_string(), "r1".to_string())].paths,
+        ["new.md"]
+    );
+    let later = run(&mut harness, open(at(3, &["newer.md"])));
+    assert_eq!(later.len(), 1, "a later epoch replaces the view");
 }

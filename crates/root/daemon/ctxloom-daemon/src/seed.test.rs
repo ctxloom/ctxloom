@@ -107,6 +107,35 @@ fn a_session_that_never_ended_keeps_its_files_as_they_were_written() {
     );
 }
 
+/// A live seeded session with no transcript, asked for a run, has its first run enqueued, so the
+/// capture facts its engine's hooks send have a run to be recorded on, and the run records nothing
+/// else of what the engine did.
+#[test]
+fn a_live_seed_asked_for_a_run_has_its_first_run_enqueued_and_nothing_captured() {
+    let world = World::new("seed-run");
+    let wiring = world.wiring();
+    let live = Seed {
+        ended_ago: None,
+        transcript: false,
+        run: true,
+        ..seed()
+    };
+    Harness(&wiring).seed_session(&live).unwrap();
+    let events = Harness(&wiring).session_events(HARP, Some(1)).unwrap();
+    let kinds: Vec<&str> = events
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|row| row["type"].as_str())
+        .collect();
+    assert!(kinds.contains(&"RunEnqueued"), "{events}");
+    assert!(!kinds.contains(&"PromptSubmitted"), "{events}");
+    assert!(
+        !kinds.contains(&"RunEnded"),
+        "a live run stays open: {events}"
+    );
+}
+
 /// Seeding a name already claimed is refused as a seed error with a detail.
 #[test]
 fn a_name_already_claimed_is_refused_as_a_seed_error() {

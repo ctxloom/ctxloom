@@ -659,7 +659,10 @@ fn test_a_daemon_stop_now_stops_a_live_tuis_frontend_and_the_daemon() {
     assert_eq!(stop.code, 0, "{}\n{}", stop.said(), rig.log());
     let _ = finished(session);
     wait(&rig.log(), "the stopped daemon's exit", || !alive(daemon));
-    assert_eq!(rig.ended(&harp), "runner-exit", "{}", rig.log());
+    // The drain asked the run to stop (`RequestStop`), so its end is the
+    // stop's, as the run-end policy records it; it was `runner-exit` while the
+    // daemon's own recorder named every frontend's end by its exit alone.
+    assert_eq!(rig.ended(&harp), "stopped", "{}", rig.log());
     rig.stop();
 }
 

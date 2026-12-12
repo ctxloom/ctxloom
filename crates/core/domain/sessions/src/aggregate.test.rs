@@ -83,8 +83,18 @@ impl Session {
 
     /// A session minted at second 101.
     pub(crate) fn minted() -> Session {
+        Session::minted_on("claude-code")
+    }
+
+    /// A session of `engine` just minted.
+    pub(crate) fn minted_on(engine: &str) -> Session {
         let mut session = Session::new();
-        session.run(mint(HARP)).unwrap();
+        session
+            .run(MintSession {
+                engine: engine.to_string(),
+                ..mint(HARP)
+            })
+            .unwrap();
         session
     }
 

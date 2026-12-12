@@ -839,6 +839,35 @@ async fn the_starts_flush_delivers_the_judged_sessions_hold_alone() {
     assert_eq!(held_ids(&held, TWO), [id(TWO, &prompt("q1"))]);
 }
 
+/// A held capture fact for a run nobody enqueued (its stream holds no run to record it on) is
+/// never counted delivered by the start flush: it is set aside, and nothing is recorded on the
+/// stream.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_starts_flush_sets_aside_a_capture_fact_for_a_run_nobody_enqueued() {
+    use daemon_application::StartHolds;
+    let edge = kernel().await;
+    let (flush, held) = start_flush(&edge, OWN);
+    let observation = &observe(&prompt("p1"))[0];
+    let unenqueued = runs::run_root(&sessions::SessionName::parse(ONE).unwrap().uid(), 2);
+    let fact = HeldFact::of_book(
+        OWN,
+        ONE,
+        observation.external_id(&id_of(ONE)),
+        &observation.book(&id_of(ONE), &unenqueued),
+        None,
+    )
+    .of_run(2);
+    held.hold(&root_of(ONE), fact).unwrap();
+    let done = flush.flush(&root_of(ONE).hyphenated().to_string()).await;
+    assert_eq!((done.delivered, done.set_aside), (0, 1), "{done:?}");
+    let stream = Cover {
+        domain: runs::RUN_DOMAIN.to_string(),
+        root: Some(unenqueued),
+        edition: None,
+    };
+    assert!(edge.events(&stream, 0).await.unwrap().is_empty());
+}
+
 /// A record held by a newer ctxloom than the daemon stays held and the start flush says so, so the
 /// sweep then judges the run as before, `runner-lost`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

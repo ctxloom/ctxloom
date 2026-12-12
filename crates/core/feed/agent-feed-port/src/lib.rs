@@ -9,8 +9,10 @@
 //! whose gate fact is recorded a step before its feed, from the buffered
 //! entry that fact left ([`Recorded::pending`]): a turn recorded (`TurnQueued`)
 //! and not yet recorded fed (`TurnFed`) is fed from the pending-messages
-//! buffer, feed first and then the fed record, so the input is at-least-once
-//! (at most once more after a crash between the two). Only the daemon's feed
+//! buffer, the fed record recorded before the feed, so the input is at-most-once
+//! (a daemon killed between the two never feeds it twice; the model of the
+//! buffer gives it back to the session's next run if its run ends before the
+//! engine takes it). Only the daemon's feed
 //! module may call `pending`; `just lint-feed-pending` refuses it anywhere
 //! else, tests included.
 //!

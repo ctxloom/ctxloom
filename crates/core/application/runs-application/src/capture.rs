@@ -543,9 +543,11 @@ impl Observation {
 
     /// The fact as the `CommandBook` the edge (or a gRPC `Handle`) takes: a
     /// Fact body with its origin, on `session`'s stream for the session's own
-    /// facts and on `run`'s for what the engine did.
+    /// facts and on `run`'s for what the engine did. A `run` that is the
+    /// session itself names no run: what the engine did is addressed to the
+    /// session, for the daemon to place on the session's run.
     pub fn book(&self, session: &Uuid, run: &Uuid) -> CommandBook {
-        let (domain, root) = match self.is_the_sessions() {
+        let (domain, root) = match self.is_the_sessions() || run == session {
             true => (sessions::SESSION_DOMAIN, session),
             false => (runs::RUN_DOMAIN, run),
         };

@@ -18,8 +18,8 @@ use angzarr_coordinator::angzarr_coordinator_base::{Answered, Code, Coded, Refus
 use angzarr_coordinator::angzarr_ports::BoxFuture;
 use angzarr_coordinator::{Caller, Commands, Reach, Served, Synced};
 use angzarr_embedded::angzarr_router::error::CodedError;
-use angzarr_embedded::v1::CommandBook;
-use angzarr_embedded::{Failure, Recovery, Rejected};
+use angzarr_embedded::v1::{command_page, event_page, CommandBook, Cover};
+use angzarr_embedded::{Failure, Payload as _, Recovery, Rejected};
 use run_ports::{Arrival, Edge, Infrastructure, Unserved};
 
 /// The kernel behind the edge, as the coordinator's command half.
@@ -30,6 +30,64 @@ pub struct EdgeCommands<E: Edge> {
 impl<E: Edge> EdgeCommands<E> {
     pub fn new(edge: Arc<E>) -> EdgeCommands<E> {
         EdgeCommands { edge }
+    }
+
+    /// `book` placed: a capture fact a hook addressed to its session (it was
+    /// told no incarnation, and held the fact for the daemon to place) is
+    /// addressed to the run of the session's latest incarnation. Any other
+    /// book, and a capture fact of a session with no incarnation yet, goes as
+    /// it is.
+    async fn placed(&self, book: CommandBook) -> CommandBook {
+        let Some(session) = book
+            .cover
+            .as_ref()
+            .filter(|cover| cover.domain == sessions::SESSION_DOMAIN)
+            .and_then(|cover| cover.root.clone())
+        else {
+            return book;
+        };
+        let Some(command_page::Body::Fact(fact)) =
+            book.page.as_ref().and_then(|page| page.body.as_ref())
+        else {
+            return book;
+        };
+        let captured = fact
+            .payload
+            .as_ref()
+            .is_some_and(|payload| crate::capture_fact_urls().contains(&payload.type_url));
+        if !captured {
+            return book;
+        }
+        let stream = Cover {
+            domain: sessions::SESSION_DOMAIN.to_string(),
+            root: Some(session.clone()),
+            edition: None,
+        };
+        let Ok(pages) = self.edge.events(&stream, 0).await else {
+            return book;
+        };
+        let latest = pages
+            .iter()
+            .filter_map(|page| match &page.body {
+                Some(event_page::Body::Event(any)) => sessions::SessionEvent::from_any(any).ok(),
+                _ => None,
+            })
+            .filter_map(|event| match event {
+                sessions::SessionEvent::IncarnationOwed(owed) => Some(owed.incarnation),
+                _ => None,
+            })
+            .max();
+        let (Some(incarnation), Ok(text)) = (latest, uuid::Uuid::from_slice(&session.value)) else {
+            return book;
+        };
+        CommandBook {
+            cover: Some(Cover {
+                domain: runs::RUN_DOMAIN.to_string(),
+                root: Some(runs::run_root(&text.to_string(), incarnation)),
+                edition: None,
+            }),
+            ..book
+        }
     }
 }
 
@@ -158,6 +216,7 @@ impl<E: Edge> Commands for EdgeCommands<E> {
         // A hook is a client; the framework caller has no business here.
         let _ = caller;
         Box::pin(async move {
+            let book = self.placed(book).await;
             let asked = book.clone();
             match self.edge.serve(book, Arrival::Loopback).await {
                 // A capture fact recorded nowhere: the session has no record

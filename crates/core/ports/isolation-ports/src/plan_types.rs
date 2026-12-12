@@ -20,6 +20,10 @@ pub enum MountKind {
     PrivateState,
     /// `<common>/hooks` of a git directory, read-only over itself.
     Hooks,
+    /// The project's committed marker, `.ctxloom/project`, read-only over
+    /// itself: only `ctxloom project remint`, run outside the container,
+    /// changes it.
+    Marker,
     /// A directory bound rw over itself so it cannot be renamed or removed.
     Anchor,
 }

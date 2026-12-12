@@ -194,9 +194,6 @@ pub struct Runs<K: Core, L: RunnerLauncher, R: SessionRecords> {
     /// Where the files a run's loadout names are read; none, the loadout
     /// holds the plan's names alone.
     pub(crate) loadouts: Option<Arc<dyn crate::LoadoutSource>>,
-    /// The trees as they stood when the run began to be planned, held until
-    /// its loadout is recorded.
-    pub(crate) snapshot: std::sync::Mutex<Option<crate::Snapshot>>,
 }
 
 /// What is told where each run was placed ([`Runs::telling`]).
@@ -375,7 +372,6 @@ where
             told: None,
             prior: Vec::new(),
             loadouts: None,
-            snapshot: std::sync::Mutex::new(None),
         }
     }
 
@@ -427,12 +423,15 @@ where
             Err(error) => return refused(error),
         };
         let request = &request;
-        let planned = self.plan(flags, request);
+        let (planned, seen) = self.plan(flags, request);
         let mut notices = std::mem::take(&mut self.prior);
         notices.extend(planned.notices);
         let result = match planned.result {
             Err(error) => Err(RunError::Plan(Box::new(error))),
-            Ok(previewed) => self.run(previewed, request, resume, &mut notices).await,
+            Ok(previewed) => {
+                self.run((previewed, seen), request, resume, &mut notices)
+                    .await
+            }
         };
         Done {
             result,
@@ -449,11 +448,14 @@ where
             Err(error) => return refused(error),
         };
         let request = &request;
-        let planned = self.plan(flags, request);
+        let (planned, seen) = self.plan(flags, request);
         let mut notices = planned.notices;
         let result = match planned.result {
             Err(error) => Err(RunError::Plan(Box::new(error))),
-            Ok(previewed) => self.session(previewed, request, resume, &mut notices).await,
+            Ok(previewed) => {
+                self.session((previewed, seen), request, resume, &mut notices)
+                    .await
+            }
         };
         Done {
             result,
@@ -588,24 +590,29 @@ where
     /// planned anyway (ruling 73d), on the agent's own engine, so the plan's
     /// findings and the prompt are still judged beside it: the run's enqueue
     /// refuses the engine itself.
-    fn plan(&self, flags: &Flags, request: &OneShot) -> Outcome<Previewed> {
-        // The trees are read before anything is assembled.
-        *self
-            .snapshot
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = self
+    ///
+    /// With the plan comes the trees as they stood BEFORE anything was
+    /// assembled (none without a source): the run's loadout is made from them,
+    /// so a file changed while its context is assembled is past what the
+    /// loadout holds.
+    fn plan(
+        &self,
+        flags: &Flags,
+        request: &OneShot,
+    ) -> (Outcome<Previewed>, Option<crate::Snapshot>) {
+        let seen = self
             .loadouts
             .as_ref()
             .map(|source| source.snapshot(&self.place.project_harp));
         if request.engine.is_empty() || self.launcher.drives(&request.engine) {
-            return self.planner.plan(flags, &request.run);
+            return (self.planner.plan(flags, &request.run), seen);
         }
         let run = RunRequest {
             engine: String::new(),
             engine_named: true,
             ..request.run.clone()
         };
-        self.planner.plan(flags, &run)
+        (self.planner.plan(flags, &run), seen)
     }
 
     /// Everything a run does before its engine is launched (owner rulings
@@ -617,7 +624,7 @@ where
     /// and its session's incarnation.
     async fn ready(
         &mut self,
-        previewed: Previewed,
+        (previewed, seen): (Previewed, Option<crate::Snapshot>),
         request: &OneShot,
         resume: Option<Resume>,
         interactive: bool,
@@ -687,7 +694,7 @@ where
         };
         // What its plan draws on, recorded on its run.
         if let Err(error) = self
-            .record_loadout(&session, incarnation, &previewed.plan)
+            .record_loadout(&session, incarnation, (&previewed.plan, seen))
             .await
         {
             return Err(self.abandon(&enqueued.run, (error, notices)).await);
@@ -802,14 +809,12 @@ where
 
     async fn session(
         &mut self,
-        previewed: Previewed,
+        planned: (Previewed, Option<crate::Snapshot>),
         request: &OneShot,
         resume: Option<Resume>,
         notices: &mut Vec<Notice>,
     ) -> Result<Ended, RunError> {
-        let started = self
-            .ready(previewed, request, resume, true, notices)
-            .await?;
+        let started = self.ready(planned, request, resume, true, notices).await?;
         let launched = self.drive(&started, notices).await?;
         notices.extend(launch_notices(&launched.ignored, &launched.left_out));
         let Started {
@@ -1225,14 +1230,12 @@ where
     /// The one-shot: one turn, and the reply the child's stream gave.
     async fn run(
         &mut self,
-        previewed: Previewed,
+        planned: (Previewed, Option<crate::Snapshot>),
         request: &OneShot,
         resume: Option<Resume>,
         notices: &mut Vec<Notice>,
     ) -> Result<Answer, RunError> {
-        let started = self
-            .ready(previewed, request, resume, false, notices)
-            .await?;
+        let started = self.ready(planned, request, resume, false, notices).await?;
         let ours = self.drive(&started, notices).await?;
         notices.extend(launch_notices(&ours.ignored, &ours.left_out));
         let end = ours.end.clone();
@@ -1473,16 +1476,11 @@ where
         &self,
         session: &str,
         incarnation: u32,
-        plan: &library_application::DryRun,
+        (plan, seen): (&library_application::DryRun, Option<crate::Snapshot>),
     ) -> Result<(), RunError> {
         let agent = planned_agent(plan);
         let named = crate::loadout_of_plan(&agent, &plan.profiles, &plan.fragments);
-        let taken = self
-            .snapshot
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .take();
-        let loadout = match taken {
+        let loadout = match seen {
             Some(snapshot) => snapshot(named),
             None => named,
         };

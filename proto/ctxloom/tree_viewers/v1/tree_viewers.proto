@@ -36,6 +36,10 @@ message Viewer {
   repeated Change files = 4;
   // The bundles the run's loadout names whole.
   repeated string bundles = 5;
+  // The run's epoch of the loadout this view was opened from (`RecordLoadout`
+  // epoch): an open of an earlier epoch than the view holds is stale and
+  // recorded nowhere.
+  uint32 epoch = 6;
 }
 
 // A viewer's key.

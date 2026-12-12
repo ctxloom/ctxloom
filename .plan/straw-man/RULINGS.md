@@ -46,3 +46,47 @@ Straw man being built with the owner, 2026-12-11 (decisions so far):
 
 **Why:** Part 1 of the review (artifact "ctxloom structure: today and proposed", notes in `.plan/architecture-review-2026-12-11/`) found sessions holds ten concerns and cross-aggregate flows run outside policies.
 **How to apply:** treat these as decided when extending the straw man; open items: slimming the library aggregate (saga → PM, trash → alarm).
+
+## Rulings of 2026-12-12 (morning, Captain)
+
+- **R-routing: routing ids may ride on events.** Identifiers and routing a stateless policy needs (session, owner, harp, engine, run, face, project, children, viewer evidence) may be copied onto the triggering event. Content may not. The rule "an event carries the change, not folded state" is amended to this extent. Tonight's events conform.
+- **R-runner-io (amends Q2 and widens it): runners are the file-I/O ports.** Runners own file I/O for the library and for anything that belongs to a session or a runner, because they are the ones with access to the file system they run on. A daemon or an external library will not necessarily see library files inside a container or VM. The logic may live elsewhere (decisions, policies, the host); the file I/O is the runner's.
+  - Consequence: the distill write moves to the runner, and the host-side HostedDistilling stays only as an interim. Library-tree writes for files a runner's run touches go through the runner, which needs a wider runner authority scoped to its own run, a runner-feed revision, and a runner-side write port.
+  - This is a design session before any slice. It is to be reviewed together with R-hosted, because both move host duties onto the runner.
+- **R-hosted: design session before the hosted-child table moves.** The daemon loop keeps spawning claude-code runners until then. The proposed shape is for review, not a decision:
+  - the lease is the run's;
+  - the lock and the checkout belong to the runner client;
+  - drain is a command to the run;
+  - then the table is retired.
+- **R-purge-plain: close the allowlist now, then ask angzarr.** Drop RemoveSession and RecordRemovalStepDone from the default build's allowlist, and add that to plain-destroy-check. Then ask angzarr for feature-gated generated commands.
+- **R-gate-load: re-run quiet, then push.** The landing gate stays strict. Load-only reds (nextest slow-timeouts at high load, a podman daemon that doesn't answer) are settled by re-running the gate when the machine is quiet, never by raising limits.
+- **R-at-most-once: the loss is accepted.** A message is recorded fed before the engine is handed it. A refused message, or one held by an engine that exited, goes to the next run as a new delivery. A message recorded fed but never taken because the daemon was killed outright is lost, and that is accepted.
+- **R-sandbox-marker: mount `.ctxloom/project` read-only in the sandbox.** Only `ctxloom project remint` changes a project's identity.
+- **R-clear-loadout: the runner-I/O redesign comes first.** No hook API. Re-recording the loadout after a clear or compaction is designed inside R-runner-io; until then the run over-owes.
+
+## Design session: runner I/O and hosted duties (Captain, 2026-12-12)
+
+- **D-vcs: version control is canonical for the library.** Today that is git, but behind a seam (a port), so another VCS could stand in. Each runner works in its own checkout of the library, writes there, and records the change through its run.
+- **D-scope: a runner's credential covers its own run's footprint.** It may write only the trees and paths its run was granted at enqueue, and only its own session's and run's streams. Grants are recorded evidence.
+- **D-hosted: split the hosted duties by owner, with NO carve-out from the in-memory hand-off rule.**
+  - The session lock becomes the session aggregate's rule (one open run).
+  - The lease is the run's.
+  - The checkout and the process belong to the runner client.
+  - Drain, stop and handover are commands to the run.
+  - Held messages belong to the run feed.
+  - The daemon's hosted table is retired.
+- **D-hook-runner: the hook is a thin runner.** Every session has an I/O port. For a hooks-only session, the hook process acts as the runner for its short life: it assembles context, writes, and records the loadout under the run's credential. Long-lived duties need `ctxloom run`.
+- **D-ids-only: the library stream carries content ids and commit ids, not file bytes.** This supersedes the 2026-11-25 bytes-in-stream ruling for the library. Daemon logic gets its inputs as recorded evidence, from client reads, or from ids alone.
+- **D-home-repo: the home library's repo is rooted at ~/.ctxloom or lower (probably lower).** It never covers the whole ctxloom home. The layout recommendation is to be built in the design.
+- **D-cli-port: the CLI is effectively a thin I/O port at the runner's layer, but it is NOT a runner.** It needs a definition of its own (a trait or role) that never hosts an agent. Don't overload "runner"; design the shared layer properly. CLI writes are done by the CLI process, not the daemon.
+- **D-home-footprint: a run may read the home library. A small predefined, carefully controlled set of home paths is writable without an ask; any other home write is an ask (RequestGrant).** The predefined set is to be designed and its entries ruled one by one.
+- **D-layout: the home library's git root is `~/.ctxloom/library/`.** It holds config.yaml, remotes.yaml, lock.yaml and content/. The store, state, sessions, held facts, worktrees and keys stay outside it. Project libraries are the project repo's `.ctxloom/`.
+- **D-secrets: secret values live in an untracked overlay (`library/secrets/`, 0600).** Committed MCP files carry only references, which the station resolves when it materialises them.
+- **D-janitor: owed file work is done by a janitor.** It may share its setup and configuration with the sessionless (maintenance/CLI) runner. It is not the daemon, and not done lazily.
+- **D-launch-plan: the child's own runner plans its launch from its own files.** It records the plan as evidence judged by content ids. The trust verdict stays the daemon's.
+- **D-home-set: the predefined home write set is C1 only:** the one file a distill run's recorded request names (replace only, etag required, one change per run). C2 and C3 are refused.
+- **Open (the Captain's idea): a project-scoped maintenance/CLI runner handles all hooks in the project.** Hooks become thin clients of a long-lived station, instead of each hook exchanging a credential per run. Being designed.
+- **D-station-lost: when the station goes away, the hooks run's lease lapses and the run ends `station-lost`.** That end doesn't count against the rehost budget, and the session's next hook gets a fresh run.
+- **D-container-grant: a home write outside a container runner's launch footprint is refused `needs-relaunch`.**
+- **D-transport: station endpoints use loopback TCP on every platform.** This needs a per-user token. The Captain chose it over unix sockets now and named pipes later.
+- **Open: how the station's scope works for containerised and future remote sessions or runs.** Explained to the Captain; awaiting a ruling.

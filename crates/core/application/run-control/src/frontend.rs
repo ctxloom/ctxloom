@@ -36,6 +36,7 @@
 //! a stop) is the composition root's: this is the order of the steps, over
 //! ports, so a test forces each race it is about.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use library_application::Notice;
@@ -349,31 +350,34 @@ pub enum FeedsEnd {
 
 /// Post what the daemon feeds, once each, until it says stop or the link is
 /// lost. A feed at or below the hold was handled before and is only answered.
-/// The hold moves after the answer, so a crash between the post and the hold
-/// feeds it again (at-least-once, as a recorded turn's feed is).
+/// The hold moves BEFORE the post (rule 6: record, then hand): a crash between
+/// the two loses the feed to the TUI, and never posts it twice. A post the
+/// socket refuses is posted when the daemon sends it again, from this loop's
+/// own note of it, though the hold has passed it.
 pub async fn follow_feeds(
     link: &mut dyn RunLink,
     poster: &dyn WakePoster,
     hold: &dyn ResumeHold,
 ) -> FeedsEnd {
+    let mut refused: BTreeSet<u64> = BTreeSet::new();
     while let Some(inbound) = link.next().await {
         let fed = match inbound {
             Inbound::Stop => return FeedsEnd::Stopped,
             Inbound::Feed(fed) => fed,
         };
-        let taken = if fed.sequence <= hold.after() {
+        let taken = if fed.sequence <= hold.after() && !refused.remove(&fed.sequence) {
             Taken::Already
         } else {
+            hold.advance(fed.sequence.max(hold.after()));
             match poster.post(&fed) {
                 Ok(()) => Taken::Posted,
-                Err(why) => Taken::Refused { why },
+                Err(why) => {
+                    refused.insert(fed.sequence);
+                    Taken::Refused { why }
+                }
             }
         };
-        let handled = !matches!(taken, Taken::Refused { .. });
         link.took(&fed, taken).await;
-        if handled {
-            hold.advance(fed.sequence.max(hold.after()));
-        }
     }
     FeedsEnd::LinkLost
 }

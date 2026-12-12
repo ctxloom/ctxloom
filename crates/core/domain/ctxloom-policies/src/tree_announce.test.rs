@@ -131,6 +131,7 @@ fn test_library_change_is_announced_to_a_viewer_of_the_tree() {
             paths: vec![FILE.to_string()],
             files: Vec::new(),
             bundles: vec!["demo".to_string()],
+            epoch: 0,
         },
     };
     let sampled = samples.next_sample();

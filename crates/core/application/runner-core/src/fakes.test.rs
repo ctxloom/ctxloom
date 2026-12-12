@@ -36,6 +36,9 @@ struct EngineState {
     next_pid: u32,
     /// How it answers a message, by id; one not named is written.
     answers: BTreeMap<String, Result<Queued, String>>,
+    /// The messages whose telling kills the runner (a panic) before the
+    /// engine is asked anything.
+    dies_on: BTreeSet<String>,
 }
 
 #[derive(Clone, Default)]
@@ -70,6 +73,8 @@ impl FakeEngine {
 
     /// `message` told, as its answer says.
     fn answered(&self, message: &Message) -> Result<Queued, String> {
+        let dies = self.0.borrow().dies_on.contains(&message.id);
+        assert!(!dies, "the runner was killed before it told {}", message.id);
         let mut state = self.0.borrow_mut();
         state.did.push(Did::Tell(message.clone()));
         state
@@ -77,6 +82,12 @@ impl FakeEngine {
             .get(&message.id)
             .cloned()
             .unwrap_or(Ok(Queued::Written))
+    }
+
+    /// The runner is killed when it comes to tell message `id`: nothing is
+    /// told, and whatever it had already sent up is all that is left.
+    pub(crate) fn die_on(&self, id: &str) {
+        self.0.borrow_mut().dies_on.insert(id.to_string());
     }
 
     /// Answer message `id` with `answer` from now on.

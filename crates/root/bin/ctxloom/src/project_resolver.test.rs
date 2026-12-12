@@ -639,5 +639,5 @@ fn test_a_command_where_the_roots_ctxloom_names_another_repositorys_project_is_r
         &["session", "list", "--ended", "--format", "json"],
     );
     assert_eq!(again.code, 48, "refused: {}", again.said());
-    again.contains("sessions-project-identity-changed");
+    again.contains("projects-identity-changed");
 }

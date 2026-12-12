@@ -87,6 +87,30 @@ async fn a_capture_fact_on_the_callers_session_is_applied_to_the_stream() {
     assert_eq!(pages(&world, &cover).await, before + 1);
 }
 
+/// A capture fact a hook addressed to its session (it was told no incarnation, so it held the fact
+/// for the daemon to place) is recorded on the run of the session's latest incarnation, and nothing
+/// is written to the session's own stream.
+#[tokio::test]
+async fn a_capture_fact_addressed_to_the_session_is_placed_on_its_run() {
+    let world = World::new().await;
+    let coordinator = coordinator(&world);
+    let run = world.me.identity.run_cover();
+    let own = session_cover(&world.me.identity.session);
+    let (run_before, own_before) = (pages(&world, &run).await, pages(&world, &own).await);
+    let credential = mine(&world);
+    let session = coordinator
+        .open(angzarr_coordinator::Arrival::Loopback, Some(&credential))
+        .await
+        .unwrap();
+    let answered = session
+        .handle(turn_ended(own.clone(), "hook:turn-end:s:placed"))
+        .await
+        .unwrap();
+    assert_eq!(answered.delivery, DeliveryOutcome::Applied);
+    assert_eq!(pages(&world, &run).await, run_before + 1);
+    assert_eq!(pages(&world, &own).await, own_before);
+}
+
 /// Sending a capture fact with the same origin twice answers DUPLICATE the second time and writes
 /// no further page.
 #[tokio::test]

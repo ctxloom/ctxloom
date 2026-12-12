@@ -20,10 +20,13 @@ use run_ports::{ChildControl, ChildError, Edge, Token, TokenSource};
 use runner_core::Written;
 use runs::RunEvent;
 use runs_application::Facts;
+use sessions::Delivery;
 
 use crate::{Daemon, Down, Ears, RunnerHosts, RunnerLaunch, RunnerStreams};
 
-use crate::hosted::{ask_clear, owner_notices, Listening, World, CHILD};
+use crate::hosted::{
+    ask_clear, message_to_child, owner_notices, queued_turns, Listening, World, CHILD,
+};
 
 /// What the hosted suite's daemon hosts its children with: `runner`, under
 /// runners in this process; unset or anything else, the daemon itself.
@@ -63,6 +66,14 @@ struct Runners {
 impl Runners {
     fn of_this_test() -> Arc<Runners> {
         RUNNERS.with(|runners| runners.borrow().clone().expect("runners"))
+    }
+
+    fn detach(&self, run: &str) {
+        self.detached.lock().unwrap().insert(run.to_string());
+    }
+
+    fn attach(&self, run: &str) {
+        self.detached.lock().unwrap().remove(run);
     }
 
     fn spawned(&self) -> Vec<(String, Token)> {
@@ -329,6 +340,80 @@ fn told(runners: &Runners) -> Vec<Down> {
         .collect()
 }
 
+/// The risk of a synchronous feed over an asynchronous link: a turn owed a
+/// child whose runner is not attached is not lost and does not hold the
+/// daemon. Each round returns with the turn still owed; once the runner is
+/// attached, the next round feeds it.
+#[tokio::test]
+async fn a_turn_for_a_detached_runner_stays_owed_and_the_rounds_go_on() {
+    UNDER_RUNNER.with(|under| under.set(true));
+    let mut world = World::hosting().await;
+    let runners = Runners::of_this_test();
+    runners.detach(&child_run());
+    world
+        .handle(CHILD, message_to_child("m1", Delivery::Wake))
+        .await;
+    for _ in 0..3 {
+        world.tick().await;
+    }
+    assert!(world.engine.asked.lock().unwrap().sent.is_empty());
+    runners.attach(&child_run());
+    for _ in 0..2 {
+        world.tick().await;
+    }
+    let sent: Vec<String> = world
+        .engine
+        .asked
+        .lock()
+        .unwrap()
+        .sent
+        .iter()
+        .map(|(id, _)| id.clone())
+        .collect();
+    assert_eq!(sent, ["m1"]);
+}
+
+/// A message the engine refuses goes back up as the runner's `Refused`, and
+/// so does every later message of its turn, so none overtakes it. The daemon,
+/// whose plan it is, un-holds them and sends them again on a later round; the
+/// runner retries nothing of its own. The message fed before the refusal is
+/// not sent again.
+#[tokio::test]
+async fn a_message_its_runner_refuses_is_sent_again_on_a_later_round() {
+    UNDER_RUNNER.with(|under| under.set(true));
+    let mut world = World::hosting().await;
+    world.engine.asked.lock().unwrap().send_refused = Some("m2".to_string());
+    for (id, delivery) in [
+        ("m1", Delivery::Wake),
+        ("m2", Delivery::Steer),
+        ("m3", Delivery::Steer),
+    ] {
+        world.handle(CHILD, message_to_child(id, delivery)).await;
+    }
+    for _ in 0..3 {
+        world.tick().await;
+    }
+    assert_eq!(sent(&world), ["m1"], "nothing overtakes the refused m2");
+    world.engine.asked.lock().unwrap().send_refused = None;
+    for _ in 0..3 {
+        world.tick().await;
+    }
+    assert_eq!(sent(&world), ["m1", "m2", "m3"]);
+}
+
+/// The ids the engine took, in order.
+fn sent(world: &World) -> Vec<String> {
+    world
+        .engine
+        .asked
+        .lock()
+        .unwrap()
+        .sent
+        .iter()
+        .map(|(id, _)| id.clone())
+        .collect()
+}
+
 /// The last page of `cover`'s stream whose event `matches`, as a cause.
 async fn last_page(
     world: &World,
@@ -532,5 +617,76 @@ async fn a_claude_code_childs_turn_end_tells_its_owner_once() {
     assert_eq!(
         owner_notices(&world).await,
         ["child kid finished its turn for m1"]
+    );
+}
+
+/// Every message down cites what the runner's record of it answers to: a
+/// feed, the page that queued its turn.
+#[tokio::test]
+async fn a_feed_cites_the_page_that_queued_its_turn() {
+    UNDER_RUNNER.with(|under| under.set(true));
+    let mut world = World::hosting().await;
+    world
+        .handle(CHILD, message_to_child("m1", Delivery::Wake))
+        .await;
+    world.tick().await;
+    let queued = queued_turns(&world).await;
+    let feeds: Vec<Cause> = told(&Runners::of_this_test())
+        .into_iter()
+        .filter_map(|down| match down {
+            Down::Feed { cause, .. } => Some(cause),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        feeds,
+        [Cause::on(runs::RUN_DOMAIN, &child_run(), queued[0])]
+    );
+}
+
+/// One Turn stream per turn (design 3.3): a steer the run joined to the turn
+/// in flight goes down that turn, in the round its joining is recorded,
+/// citing the `MessagesJoined` page that recorded it, never a turn of its
+/// own.
+#[tokio::test]
+async fn a_steer_joined_to_the_turn_in_flight_goes_down_that_turn() {
+    UNDER_RUNNER.with(|under| under.set(true));
+    let mut world = World::hosting().await;
+    world
+        .handle(CHILD, message_to_child("m1", Delivery::Wake))
+        .await;
+    world.tick().await;
+    world.say(run_ports::ChildObservation::TurnStarted {
+        message_ids: vec!["m1".to_string()],
+    });
+    world.tick().await;
+    world
+        .handle(CHILD, message_to_child("m2", Delivery::Steer))
+        .await;
+    world.tick().await;
+    let queued = queued_turns(&world).await;
+    let joined = last_page(&world, run_cover(), |any| {
+        matches!(RunEvent::from_any(any), Ok(RunEvent::MessagesJoined(_)))
+    })
+    .await;
+    let feeds: Vec<(String, u64, Cause)> = told(&Runners::of_this_test())
+        .into_iter()
+        .filter_map(|down| match down {
+            Down::Feed {
+                cause,
+                turn,
+                message,
+                ..
+            } => Some((message.id, turn, cause)),
+            _ => None,
+        })
+        .collect();
+    let first = Cause::on(runs::RUN_DOMAIN, &child_run(), queued[0]);
+    assert_eq!(
+        feeds,
+        [
+            ("m1".to_string(), queued[0], first),
+            ("m2".to_string(), queued[0], joined),
+        ]
     );
 }

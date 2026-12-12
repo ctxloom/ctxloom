@@ -211,11 +211,13 @@ async fn owed_to(f: &crate::server::tests::Fixture, id: &str) {
             profiles: Vec::new(),
         }),
     };
-    let session =
-        sessions::SessionName::parse("projects/calm-quiet-heron/sessions/amber-swift-owl")
-            .unwrap()
-            .uid();
-    let key = sessions::owed_content_key(&session, TREE, &[file(A, id)]);
+    // Each telling is its own fact, as each announcement's is (the kernel
+    // keys a policy's fact by the event it answers).
+    static TOLD: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let key = format!(
+        "owed-test:{}",
+        TOLD.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    );
     on_session(f, "amber-swift-owl", &fact, &key).await;
 }
 
@@ -306,6 +308,36 @@ async fn test_a_change_recorded_while_a_context_is_handed_stays_owed() {
         .await
         .unwrap();
     assert_eq!(none, None);
+}
+
+/// A file that goes v1, v2 and back to v1 is owed and handed each time: a
+/// delivery is keyed by what it covers AND where the session's deliveries
+/// stand, so the second delivery of v1 is not the first's DUPLICATE, and the
+/// index does not take v1 for given because it was delivered once.
+#[tokio::test]
+async fn test_a_file_changed_and_changed_back_is_delivered_each_time() {
+    let f = crate::server::tests::fixture(vec![]);
+    f.mint("amber-swift-owl").await;
+    f.loaded("amber-swift-owl", assembled()).await;
+    let engine = Counting::default();
+    for id in ["v1", "v2", "v1"] {
+        owed_to(&f, id).await;
+        f.catch_up().await;
+        let record = f.index.index().find("amber-swift-owl").unwrap();
+        let handed = f
+            .api
+            .collect(
+                &record,
+                (&engine, "PostToolUse", run_launcher::HOOK_CONTEXT_BUDGET),
+                || async { Ok("the context".to_string()) },
+                |_| async { Vec::new() },
+            )
+            .await
+            .unwrap();
+        assert!(handed.is_some(), "{id} is owed and handed");
+        f.catch_up().await;
+    }
+    assert_eq!(engine.handed(), 3);
 }
 
 /// Rule 6: the engine's LLM is handed a context only after the delivery was

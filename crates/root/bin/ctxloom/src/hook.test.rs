@@ -106,7 +106,11 @@ fn test_hud_prints_gos_line_without_a_newline() {
     let ran = env.run_hook(
         &["hook", "claude-code", "execute", "statusline"],
         HUD_PAYLOAD,
-        &[("CTXLOOM_SESSION", RECORDED_SESSION)],
+        &[
+            ("CTXLOOM_SESSION", RECORDED_SESSION),
+            ("CTXLOOM_RUN", RECORDED_RUN.as_str()),
+            ("CTXLOOM_INCARNATION", "1"),
+        ],
     );
     assert!(
         ran.stdout
@@ -131,7 +135,11 @@ fn test_hud_records_nothing() {
     let ran = env.run_hook(
         &["hook", "claude-code", "execute", "statusline"],
         HUD_PAYLOAD,
-        &[("CTXLOOM_SESSION", RECORDED_SESSION)],
+        &[
+            ("CTXLOOM_SESSION", RECORDED_SESSION),
+            ("CTXLOOM_RUN", RECORDED_RUN.as_str()),
+            ("CTXLOOM_INCARNATION", "1"),
+        ],
     );
     assert_eq!(ran.code, 0, "{}", ran.said());
     assert_eq!(tree(env.home()), before, "the home is as it was");
@@ -203,7 +211,11 @@ fn test_execute_statusline_renders_the_engines_half_and_ctxloom_s_own() {
     let ran = env.run_hook(
         &["hook", "claude-code", "execute", "statusline"],
         HUD_PAYLOAD,
-        &[("CTXLOOM_SESSION", RECORDED_SESSION)],
+        &[
+            ("CTXLOOM_SESSION", RECORDED_SESSION),
+            ("CTXLOOM_RUN", RECORDED_RUN.as_str()),
+            ("CTXLOOM_INCARNATION", "1"),
+        ],
     );
     assert_eq!(ran.code, 0, "{}", ran.said());
     for want in ["Opus 5", "42%", "brisk-copper-moth"] {
@@ -328,7 +340,11 @@ fn test_execute_of_the_data_events_answers_silence_and_notes_what_it_did_not_rec
         let ran = env.run_hook(
             &["hook", "claude-code", "execute", native],
             payload,
-            &[("CTXLOOM_SESSION", RECORDED_SESSION)],
+            &[
+                ("CTXLOOM_SESSION", RECORDED_SESSION),
+                ("CTXLOOM_RUN", RECORDED_RUN.as_str()),
+                ("CTXLOOM_INCARNATION", "1"),
+            ],
         );
         assert_eq!(ran.code, 0, "{native}: {}", ran.said());
         assert_eq!(ran.stdout.trim(), "{}", "{native}");
@@ -350,6 +366,13 @@ const A_BEARER: &str = "0a1b2c3d-0000-4000-8000-000000000001.\
 /// no session directory to read.
 const RECORDED_SESSION: &str = "projects/amber-quiet-heron/sessions/brisk-copper-moth";
 
+/// The text of `RECORDED_SESSION`'s first run, as its engine's environment names it
+/// (`CTXLOOM_RUN`): what the engine did is recorded on that run.
+static RECORDED_RUN: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    let name = sessions::SessionName::parse(RECORDED_SESSION).expect("a session name");
+    runs::run_text(&name.uid(), 1)
+});
+
 /// A hook with no endpoint in its environment delivers to the user's daemon
 /// (S16); where none serves and none can be started it HOLDS the observation
 /// (s4-Q14, H-Q2), said once, and answers and exits 0, within its bound.
@@ -361,7 +384,11 @@ fn test_a_hook_with_no_endpoint_and_no_daemon_holds_its_fact_within_its_bound() 
     let ran = env.run_hook(
         &["hook", "claude-code", "execute", "Stop"],
         STOP,
-        &[("CTXLOOM_SESSION", RECORDED_SESSION)],
+        &[
+            ("CTXLOOM_SESSION", RECORDED_SESSION),
+            ("CTXLOOM_RUN", RECORDED_RUN.as_str()),
+            ("CTXLOOM_INCARNATION", "1"),
+        ],
     );
     assert!(
         started.elapsed() < std::time::Duration::from_secs(10),
@@ -390,7 +417,11 @@ fn test_a_hook_finds_its_session_from_the_run_with_no_session_directory() {
     let ran = env.run_hook(
         &["hook", "claude-code", "execute", "Stop"],
         STOP,
-        &[("CTXLOOM_SESSION", RECORDED_SESSION)],
+        &[
+            ("CTXLOOM_SESSION", RECORDED_SESSION),
+            ("CTXLOOM_RUN", RECORDED_RUN.as_str()),
+            ("CTXLOOM_INCARNATION", "1"),
+        ],
     );
     assert_eq!(ran.code, 0, "{}", ran.said());
     assert_eq!(ran.stdout.trim(), "{}");
@@ -420,6 +451,8 @@ fn test_a_hook_with_a_malformed_bearer_fails_open_without_echoing_it() {
         STOP,
         &[
             ("CTXLOOM_SESSION", RECORDED_SESSION),
+            ("CTXLOOM_RUN", RECORDED_RUN.as_str()),
+            ("CTXLOOM_INCARNATION", "1"),
             ("CTXLOOM_ENDPOINT", &closed_endpoint()),
             ("CTXLOOM_BEARER", "not-a-bearer-zzz"),
         ],
@@ -439,6 +472,8 @@ fn test_a_hook_whose_endpoint_is_dead_says_it_could_not_reach_the_listener() {
         STOP,
         &[
             ("CTXLOOM_SESSION", RECORDED_SESSION),
+            ("CTXLOOM_RUN", RECORDED_RUN.as_str()),
+            ("CTXLOOM_INCARNATION", "1"),
             ("CTXLOOM_ENDPOINT", &closed_endpoint()),
             ("CTXLOOM_BEARER", A_BEARER),
             ("CTXLOOM_TLS_CERT", A_CERT),
@@ -472,6 +507,8 @@ fn test_a_hook_without_a_usable_certificate_is_refused_and_says_so() {
         let endpoint = closed_endpoint();
         let mut vars = vec![
             ("CTXLOOM_SESSION", RECORDED_SESSION),
+            ("CTXLOOM_RUN", RECORDED_RUN.as_str()),
+            ("CTXLOOM_INCARNATION", "1"),
             ("CTXLOOM_ENDPOINT", endpoint.as_str()),
             ("CTXLOOM_BEARER", A_BEARER),
         ];
@@ -496,6 +533,8 @@ fn test_a_hook_with_a_plaintext_endpoint_is_refused_and_says_so() {
         STOP,
         &[
             ("CTXLOOM_SESSION", RECORDED_SESSION),
+            ("CTXLOOM_RUN", RECORDED_RUN.as_str()),
+            ("CTXLOOM_INCARNATION", "1"),
             ("CTXLOOM_ENDPOINT", "http://127.0.0.1:9"),
             ("CTXLOOM_BEARER", A_BEARER),
             ("CTXLOOM_TLS_CERT", A_CERT),
@@ -578,6 +617,8 @@ fn test_a_hook_process_without_home_finds_the_home_through_ctxloom_home() {
         &[
             ("CTXLOOM_DATA_DIR", &home),
             ("CTXLOOM_SESSION", RECORDED_SESSION),
+            ("CTXLOOM_RUN", RECORDED_RUN.as_str()),
+            ("CTXLOOM_INCARNATION", "1"),
         ],
     );
     assert_eq!(ran.code, 0, "{}", ran.said());

@@ -797,9 +797,6 @@ const SESSION_START: &str = r#"{"session_id":"vendor-session-42","transcript_pat
 
 /// session_hooks.feature: "Binding a session records the harp both in the
 /// transcript and in the index", through the one callback form,
-/// `hook claude-code execute SessionStart`: the marker on stdout (parsed ALONE as
-/// JSON, as context) and the binding in the index, delivered to the user's
-/// daemon as every capture fact is (owner 2026-11-15, H-Q9).
 /// The first run of the session whose resource name is `name`, as its engine's environment
 /// names it (`CTXLOOM_RUN`).
 fn run_of(name: &str) -> String {
@@ -807,6 +804,9 @@ fn run_of(name: &str) -> String {
     runs::run_text(&parsed.uid(), 1)
 }
 
+/// `hook claude-code execute SessionStart`: the marker on stdout (parsed ALONE as
+/// JSON, as context) and the binding in the index, delivered to the user's
+/// daemon as every capture fact is (owner 2026-11-15, H-Q9).
 #[test]
 fn test_executing_session_start_binds_the_session_and_emits_the_marker() {
     let home = Home::new();

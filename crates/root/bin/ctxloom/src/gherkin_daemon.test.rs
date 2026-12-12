@@ -3483,7 +3483,10 @@ fn redelivered(w: &mut World, harp: String) {
     for ran in &w.daemon_spec.hooks {
         assert_eq!(ran.code, 0, "{}", ran.said());
     }
-    let events = session_events(w, &harp);
+    // What the engine did is recorded on its run (capture is the run's).
+    let run = run_now(w, &["test", "session-events", &harp, "--run", "1"]);
+    assert_eq!(run.code, 0, "{}", run.said());
+    let events = run.json()["events"].as_array().cloned().unwrap_or_default();
     assert_eq!(count_of(&events, "PromptSubmitted"), 1, "{events:?}");
     assert_eq!(count_of(&events, "TurnEnded"), 1, "{events:?}");
 }

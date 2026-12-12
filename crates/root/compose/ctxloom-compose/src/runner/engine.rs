@@ -58,6 +58,20 @@ fn queued(queued: agent_feed_port::Queued) -> Queued {
     }
 }
 
+/// Post `line` to the engine's `feed` as the turn the recorded page `cause`
+/// queued: the right to feed is minted here from that cited page, as
+/// [`ChildHalf::tell`] mints it (`just lint-feed-cited` allows this file
+/// alone). What the terminal run client posts to its TUI.
+pub(crate) fn post_cited(
+    feed: &dyn agent_feed_port::AgentFeed,
+    cause: &agent_feed_port::Cause,
+    line: &str,
+) -> Result<(), String> {
+    let recorded = Recorded::cited(Gate::TurnQueued, cause)
+        .ok_or_else(|| "the feed cites no recorded page".to_string())?;
+    feed.post_wake(recorded, line)
+}
+
 impl Engine for ChildHalf {
     fn start(&mut self, launch: &Launch, _resume: Option<&str>) -> Result<u32, ChildError> {
         let started = self

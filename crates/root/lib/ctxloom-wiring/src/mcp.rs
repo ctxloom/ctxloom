@@ -108,7 +108,9 @@ pub fn serve(
         &[&engine_claude::TerminalWake, &engine_opencode::TerminalWake],
         &exported,
     )
-    .filter(|_| wakes);
+    // A run whose client is fed by the daemon posts its own turns: this
+    // server posts none beside it.
+    .filter(|_| wakes && env.non_empty(run_ports::RUN_CLIENT_VARIABLE).is_none());
     let server = match poster {
         Some(post) => server.waking(mcp_server::wake::Wakes {
             post,

@@ -53,6 +53,31 @@ impl<E: Edge + 'static> RunRecord for EdgeRunRecord<E> {
     }
 }
 
+/// A terminal run's bootstrap token, minted and recorded through `edge` by
+/// the one mechanism a driven child's runner is given its token by
+/// ([`daemon_application::record_bootstrap`]), run on `runtime` while the
+/// hosting thread waits.
+pub(crate) struct EdgeCredentials<E> {
+    pub(crate) edge: Arc<E>,
+    pub(crate) tokens: Arc<dyn run_ports::TokenSource>,
+    pub(crate) runtime: tokio::runtime::Handle,
+}
+
+impl<E: Edge + 'static> daemon_application::RunCredentials for EdgeCredentials<E> {
+    fn bootstrap(&self, run: &str) -> Result<run_ports::Token, String> {
+        let root = sessions::parse_id(run).map_err(|e| format!("{e:?}"))?;
+        let root = Uuid::from_bytes(*root.as_bytes());
+        let (edge, tokens) = (Arc::clone(&self.edge), Arc::clone(&self.tokens));
+        let (tell, heard) = std::sync::mpsc::channel();
+        self.runtime.spawn(async move {
+            let _ = tell.send(daemon_application::record_bootstrap(&*edge, &*tokens, &root).await);
+        });
+        heard
+            .recv()
+            .unwrap_or_else(|_| Err("the daemon's runtime ended".to_string()))
+    }
+}
+
 /// `RequestStop` for `reason` on `run`'s stream, keyed by the run so a second
 /// is a duplicate; none for a run id that names no run.
 pub(crate) fn stop_book(run: &str, reason: &str) -> Option<angzarr_embedded::v1::CommandBook> {

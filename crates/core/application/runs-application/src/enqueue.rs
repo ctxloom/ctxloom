@@ -118,7 +118,9 @@ impl<E: Edge> Enqueuer<E> {
             edition: None,
         };
         let enqueue = runs::EnqueueRun {
-            face: None,
+            // An interactive run is the human's own TUI: its turns are
+            // observed, and its client is fed what the run owes it.
+            face: (request.mode == runs::RunMode::Interactive).then_some(runs::Face::Terminal),
             session: request.session,
             incarnation: request.incarnation,
             mode: request.mode,

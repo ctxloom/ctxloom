@@ -179,6 +179,8 @@ pub struct Projectors {
     pub checkouts: Option<library_checkout::LibraryCheckouts>,
     /// The runs owed a runner and the runs started.
     pub launches: Option<pending_launches::PendingLaunches>,
+    /// What each terminal run owes its client.
+    pub run_feed: Option<run_feed::RunFeed>,
 }
 
 impl Projectors {
@@ -200,6 +202,7 @@ impl Projectors {
             due: Some(crate::scheduling::SchedulerDues::filled(fill())),
             checkouts: Some(library_checkout::LibraryCheckouts::filled(fill())),
             launches: Some(pending_launches::PendingLaunches::filled(fill())),
+            run_feed: Some(run_feed::RunFeed::filled(fill())),
         }
     }
 
@@ -222,6 +225,7 @@ impl Projectors {
             each(&self.due),
             each(&self.checkouts),
             each(&self.launches),
+            each(&self.run_feed),
         ]
         .into_iter()
         .flatten()
@@ -271,6 +275,11 @@ impl Projectors {
             registry
                 .projector_handler(&pending_launches::SOURCES, launches)
                 .expect("the pending launches register");
+        }
+        if let Some(run_feed) = self.run_feed {
+            registry
+                .projector_handler(&run_feed::SOURCES, run_feed)
+                .expect("the run feed registers");
         }
         if let Some(checkouts) = self.checkouts {
             registry

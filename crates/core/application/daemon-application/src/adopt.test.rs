@@ -144,6 +144,8 @@ impl Rig {
         runs_application::Enqueuer::new(Arc::clone(&self.edge))
             .enqueue(runs_application::EnqueueRequest {
                 session: TUI.to_string(),
+                owner: None,
+                harp: String::new(),
                 incarnation: 1,
                 mode: runs::RunMode::Interactive,
                 evidence: runs_application::Evidence::passing("claude-code"),

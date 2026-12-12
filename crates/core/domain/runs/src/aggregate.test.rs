@@ -1695,7 +1695,8 @@ fn what_is_said_after_the_end_is_recorded_once_and_apart_from_the_end() {
     );
 }
 
-/// The asks of the full run: one answered with its alarm, one withdrawn.
+/// Two asks of a full run: one answered with its options and alarm, one
+/// withdrawn with neither.
 fn full_asks() -> Vec<crate::RunAsk> {
     vec![
         crate::RunAsk {

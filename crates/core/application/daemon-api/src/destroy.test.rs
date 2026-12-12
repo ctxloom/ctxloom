@@ -620,6 +620,8 @@ async fn a_live_run(f: &Fixture) {
     runs_application::Enqueuer::new(Arc::clone(&f.world))
         .enqueue(runs_application::EnqueueRequest {
             session: session.clone(),
+            owner: None,
+            harp: String::new(),
             incarnation: 1,
             mode: runs::RunMode::Interactive,
             evidence: runs_application::Evidence::passing("claude-code"),

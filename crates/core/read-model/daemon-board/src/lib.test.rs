@@ -456,6 +456,7 @@ fn a_session_keeps_its_admissions_and_clears() {
         SessionEvent::MessageSent(MessageSent {
             run: 0,
             face: sessions::Face::Driven,
+            engine: String::new(),
             message_id: "m1".to_string(),
             delivery: Delivery::Wake,
             text: "hello".to_string(),
@@ -811,6 +812,92 @@ fn a_stream_holding_only_its_launch_is_no_session() {
         .unwrap();
     assert!(board.session(KID).is_some());
     assert_eq!(board.sessions().count(), 1);
+}
+
+fn distilling(answer: Option<&str>, written: bool) -> Board {
+    let mut events = vec![RunEvent::RunEnqueued(RunEnqueued {
+        face: None,
+        session: ID.to_string(),
+        incarnation: 1,
+        mode: RunMode::OneShot,
+        grant: None,
+        spec: Some(runs::LaunchSpec {
+            distill: Some(runs::DistillPurpose {
+                reference: "demo#fragments/x".to_string(),
+                kind: "fragment".to_string(),
+                digest: "d".to_string(),
+                etag: "1".to_string(),
+                cwd: "/work".to_string(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+        harp: String::new(),
+        owner: None,
+    })
+    .to_any()];
+    if let Some(answer) = answer {
+        events.push(
+            RunEvent::TurnQueued(TurnQueued {
+                session: String::new(),
+                prompt_ref: String::new(),
+                resume: false,
+                message_ids: Vec::new(),
+                delivery: TurnDelivery::Wake,
+            })
+            .to_any(),
+        );
+        events.push(
+            RunEvent::TurnCompletedRecorded(TurnCompletedRecorded {
+                turn: 1,
+                answer: answer.to_string(),
+                ..Default::default()
+            })
+            .to_any(),
+        );
+    }
+    if written {
+        events.push(
+            RunEvent::DistillWritten(runs::DistillWritten {
+                end: Vec::new(),
+                notices: Vec::new(),
+                ..Default::default()
+            })
+            .to_any(),
+        );
+    }
+    let mut board = Board::new();
+    board
+        .project(&book(RUN_DOMAIN, run_root(ID, 1), 0, events))
+        .unwrap();
+    board
+}
+
+/// A distill run with its answer recorded and no outcome is due its write; one
+/// with no answer yet, one already written and an ordinary run are not (owner
+/// 2026-11-28).
+#[test]
+fn a_distill_run_is_due_its_write_once_answered_and_until_its_outcome_is_recorded() {
+    assert!(
+        distilling(None, false).distills_owed().is_empty(),
+        "no answer"
+    );
+    let due = distilling(Some("SHORT"), false).distills_owed();
+    let [one] = due.as_slice() else {
+        panic!("one due: {due:?}");
+    };
+    assert_eq!(one.answer, "SHORT");
+    assert_eq!(one.purpose.reference, "demo#fragments/x");
+    assert_eq!(one.session, ID);
+    assert!(
+        distilling(Some("SHORT"), true).distills_owed().is_empty(),
+        "written"
+    );
+    let mut plain = Board::new();
+    plain
+        .project(&book(RUN_DOMAIN, run_root(ID, 1), 0, run_events()))
+        .unwrap();
+    assert!(plain.distills_owed().is_empty());
 }
 
 /// The live runs of a mode are those enqueued and not ended, each as its

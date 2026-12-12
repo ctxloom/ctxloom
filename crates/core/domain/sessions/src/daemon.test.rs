@@ -116,6 +116,7 @@ fn a_close_records_the_session_closed_and_a_second_records_nothing() {
             open_incarnation: Some(1),
             harp: HARP.to_string(),
             owner: None,
+            project_id: "calm-otter".to_string(),
         })]
     );
     let state = session.state();
@@ -140,6 +141,7 @@ fn a_close_records_who_asked_for_it() {
             open_incarnation: Some(1),
             harp: HARP.to_string(),
             owner: Some(at(OWNER)),
+            project_id: "calm-otter".to_string(),
         })]
     );
     assert_eq!(owned.state().closed_by, Some(at(OWNER)));
@@ -227,6 +229,7 @@ fn a_message_records_its_id_delivery_text_and_sender() {
             // A minted child has its first incarnation open.
             run: 1,
             face: Face::Driven,
+            engine: "claude-code".to_string(),
         })]
     );
 }
@@ -1398,4 +1401,30 @@ fn a_second_admission_under_another_key_records_nothing() {
     let mut child = Session::new();
     child.fact(admission(), "admission:one");
     assert!(child.fact(admission(), "admission:two").is_empty());
+}
+
+/// A child of an engine no runner hosts is minted by the daemon loop, not by `MintChild` or by
+/// its admission, even with its launch and admission recorded.
+#[test]
+fn a_child_of_an_engine_no_runner_hosts_is_not_minted_by_the_policies() {
+    let mut session = Session::new();
+    session.fact(
+        RecordAgentLaunch {
+            launch: Some(AgentLaunch {
+                harp: "brisk-wren".to_string(),
+                engine: "opencode".to_string(),
+                ..AgentLaunch::default()
+            }),
+        },
+        &crate::agent_launched_key(ME),
+    );
+    let events = session.fact(
+        RecordChildAdmission {
+            internal: true,
+            ..admission()
+        },
+        "admission:child",
+    );
+    assert_eq!(events.len(), 1, "the admission alone: {events:?}");
+    assert!(session.run(mint_child()).unwrap().is_empty());
 }

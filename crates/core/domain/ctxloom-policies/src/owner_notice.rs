@@ -14,7 +14,8 @@ use angzarr_embedded::v1::Uuid;
 use angzarr_embedded::{Any, Payload as _, Registry};
 use runs::{RunAggregate, RunEvent};
 use sessions::{
-    parse_id, Delivery, IncarnationEnded, SendMessage, SessionAggregate, SessionEvent, SessionRef,
+    parse_id, runner_hosts, Delivery, IncarnationEnded, SendMessage, SessionAggregate,
+    SessionEvent, SessionRef,
 };
 
 /// The start of the id of a notice the policy sends.
@@ -56,10 +57,12 @@ impl Policy for OwnerNotice {
 /// session), `notice_parent` false, or a silent cause.
 fn notice(child: &str, ended: &IncarnationEnded) -> Option<(Uuid, SendMessage)> {
     let owner: &SessionRef = ended.owner.as_ref()?;
-    // A close its own owner asked for is no news to the owner.
+    // A close its own owner asked for is no news to the owner; a child no
+    // runner hosts is told by the daemon loop.
     if !ended.notice_parent
         || SILENT_CAUSES.contains(&ended.cause.as_str())
         || ended.closed_by.as_ref() == Some(owner)
+        || !runner_hosts(&ended.engine)
     {
         return None;
     }

@@ -930,11 +930,17 @@ impl HostedDistilling {
     /// INTERIM (owner ruling Q2: the runner client writes the file): a distill
     /// run's answer is written host-side, by the effect that hosts the run,
     /// through the daemon's own API.
-    fn write_through(&self, calls: &Arc<dyn daemon_api::Calls>, say: &Say) {
-        self.set(Arc::new(DistillWrites {
+    fn write_through(
+        &self,
+        calls: &Arc<dyn daemon_api::Calls>,
+        say: &Say,
+    ) -> Arc<dyn daemon_application::Distilling> {
+        let writes: Arc<dyn daemon_application::Distilling> = Arc::new(DistillWrites {
             calls: Arc::clone(calls),
             say: Arc::clone(say),
-        }));
+        });
+        self.set(Arc::clone(&writes));
+        writes
     }
 }
 
@@ -1073,11 +1079,22 @@ async fn start(
         (home, temp, &stamp),
         (&engines, terminals, kept, sealing),
     );
-    hosted_distilling.write_through(&calls, say);
+    let distilling = hosted_distilling.write_through(&calls, say);
     let titling = Arc::clone(&calls);
     let runners = crate::runner_hosting::Runners::switched(env, &edge, kept);
     let minted = (&bearer, &identity, Some(&runners));
-    let listener = listening(&edge, files, (&calls, holders, kept), minted, say).await?;
+    let outputs = Arc::new(ChildOutputRoots {
+        home: home.to_path_buf(),
+        temp: temp.to_path_buf(),
+    });
+    let listener = listening(
+        &edge,
+        files,
+        (&calls, holders, kept),
+        (minted, outputs),
+        say,
+    )
+    .await?;
     said(say, &phases.lap("the listener bound"));
     let readiness = Readiness::registered_on(&listener).await;
     let (listener, endpoint) = endpoint_of(listener).await?;
@@ -1100,6 +1117,7 @@ async fn start(
     )
     .hosting_one_shots(Arc::clone(one_shots))
     .keeping_liveness(liveness)
+    .distilling(distilling)
     .titling(Arc::new(TitleHostings { calls: titling }))
     .dated(Arc::new(SystemClock));
     let launcher = under_runners(
@@ -1543,6 +1561,30 @@ fn api_served<S>(service: S, say: &Say) -> daemon_api_grpc::Told<S> {
     )
 }
 
+/// Where each project keeps its sessions' outputs, as its config says: what
+/// the user gate stamps the outputs folder of a `LaunchChild` from (the
+/// project's output root, then the child's harp).
+struct ChildOutputRoots {
+    home: PathBuf,
+    temp: PathBuf,
+}
+
+impl runs_application::ChildOutputs for ChildOutputRoots {
+    /// The child's project is read as a ctxloom process there reads it, with
+    /// no launcher environment (the launch's own travels sealed, and a
+    /// config's `output.dir` is a path, not a template).
+    fn output_dir(
+        &self,
+        _owner: &angzarr_embedded::v1::Uuid,
+        launch: &sessions::LaunchChild,
+    ) -> Option<String> {
+        let root =
+            super::child_output_root(&self.home, &self.temp, &launch.child_root, &BTreeMap::new())
+                .ok()?;
+        Some(format!("{}/{}", root.trim_end_matches('/'), launch.harp))
+    }
+}
+
 /// The grants the board's sessions were launched with: where the gate reads
 /// the delegation limit a launch is decided on.
 struct BoardLimits(daemon_board::Boards);
@@ -1636,10 +1678,13 @@ async fn listening(
         &daemon_api::Holders,
         &Projectors,
     ),
-    (bearer, identity, runners): (
-        &run_ports::Token,
-        &local_record::TlsIdentity,
-        Option<&crate::runner_hosting::Runners>,
+    ((bearer, identity, runners), outputs): (
+        (
+            &run_ports::Token,
+            &local_record::TlsIdentity,
+            Option<&crate::runner_hosting::Runners>,
+        ),
+        Arc<dyn runs_application::ChildOutputs>,
     ),
     say: &Say,
 ) -> Result<HookListener, String> {
@@ -1654,13 +1699,17 @@ async fn listening(
         daemon_api_grpc::services(Arc::clone(calls), UserGate::new(bearer), holders.clone());
     HookListener::serve_tcp_beside(
         coordinated(edge, files),
-        UserGate::new(bearer).with_limits(Arc::clone(&limits)),
+        UserGate::new(bearer)
+            .with_limits(Arc::clone(&limits))
+            .with_outputs(Arc::clone(&outputs)),
         SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0),
         (identity.clone(), bearers),
         |coordinator| {
             daemon_api_grpc::gated(
                 daemon_api_grpc::negotiated(coordinator, Arc::clone(calls)),
-                UserGate::new(bearer).with_limits(Arc::clone(&limits)),
+                UserGate::new(bearer)
+                    .with_limits(Arc::clone(&limits))
+                    .with_outputs(Arc::clone(&outputs)),
             )
         },
         [

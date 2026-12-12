@@ -25,12 +25,23 @@ use crate::{
     Recording,
 };
 
-const OWNER: &str = "5f0c7a52-1111-5111-8111-000000000001";
+pub(crate) const OWNER: &str = "5f0c7a52-1111-5111-8111-000000000001";
 pub(crate) const CHILD: &str = "5f0c7a52-2222-5222-8222-000000000002";
 /// The child's resource name: its project's harp (named in `hosting`) and
 /// its own.
 const CHILD_NAME: &str = "projects/calm-quiet-heron/sessions/kid";
-const ENGINE: &str = "claude-code";
+/// The engine the loop's own tests host children on: one no runner hosts, so the loop plans its children.
+const ENGINE: &str = "opencode";
+
+/// The engine a test host hosts its children on: [`ENGINE`], one no runner
+/// hosts, so the loop plans them; the runner suite's children run on the
+/// engine a runner hosts.
+fn engine() -> &'static str {
+    match crate::hosted_runner::runner_suite() {
+        true => "claude-code",
+        false => ENGINE,
+    }
+}
 
 /// What the child's control was asked.
 #[derive(Default)]
@@ -143,7 +154,7 @@ pub(crate) struct Scripted {
 
 impl Engine for Scripted {
     fn name(&self) -> &str {
-        ENGINE
+        engine()
     }
 
     /// Its settings (the context), a merge into what its home holds of
@@ -412,7 +423,7 @@ impl Inputs {
         sessions::AgentLaunch {
             owner: None,
             harp: harp.to_string(),
-            engine: ENGINE.to_string(),
+            engine: engine().to_string(),
             agent: self.agent.clone(),
             prompt: String::new(),
             env: self.env.iter().map(|(n, v)| sealed(n, v)).collect(),
@@ -816,6 +827,30 @@ impl World {
     async fn mint(&mut self, session: &str, harp: &str, owner: Option<&str>) {
         if let Some(owner) = owner {
             self.launch(owner, session, harp).await;
+            if crate::hosted_runner::runner_suite() {
+                // A runner-hosted child is minted by the child-mint policies,
+                // which claim only a harp that is a name (these tests' `kid`
+                // is not one): the owner's admission is held as the policies
+                // leave it, and the child is minted as they would.
+                self.handle(
+                    session,
+                    sessions::MintSession {
+                        harp: harp.to_string(),
+                        project_id: "calm-otter".to_string(),
+                        project_dir: "/work".to_string(),
+                        output_dir: "/work/out".to_string(),
+                        engine: engine().to_string(),
+                        origin: sessions::Origin::Agent,
+                        started_at: None,
+                        depth: 1,
+                        owner: Some(here(owner)),
+                        workspace: String::new(),
+                        title: None,
+                        runtime: String::new(),
+                    },
+                )
+                .await;
+            }
             // The launch policy mints the child on the daemon's next round.
             self.tick().await;
             return;
@@ -827,7 +862,7 @@ impl World {
                 project_id: "calm-otter".to_string(),
                 project_dir: "/work".to_string(),
                 output_dir: "/work/out".to_string(),
-                engine: ENGINE.to_string(),
+                engine: engine().to_string(),
                 origin: sessions::Origin::Agent,
                 started_at: None,
                 depth: u32::from(owner.is_some()),
@@ -866,7 +901,7 @@ impl World {
             .push_back(observation);
     }
 
-    async fn session_events(&self, session: &str) -> Vec<SessionEvent> {
+    pub(crate) async fn session_events(&self, session: &str) -> Vec<SessionEvent> {
         events(&self.edge, &session_cover(session))
             .await
             .into_iter()
@@ -3605,8 +3640,12 @@ fn the_hand_over_period_is_five_minutes() {
 /// the daemon's clock is handed over automatically: ended once, its turn in
 /// flight cut, its incarnation ended `drained`, its hand-off kept; the next
 /// daemon re-hosts it on its own conversation.
-#[tokio::test]
-async fn a_child_still_busy_after_the_period_is_handed_over_its_turn_cut() {
+#[test]
+fn a_child_still_busy_after_the_period_is_handed_over_its_turn_cut() {
+    on_a_big_stack(a_child_still_busy_after_the_period_is_handed_over_its_turn_cut_body);
+}
+
+async fn a_child_still_busy_after_the_period_is_handed_over_its_turn_cut_body() {
     let mut world = hosting_from(&ForAgent::default()).await;
     busy_child(&mut world).await;
     world.daemon.hand_over();
@@ -3801,9 +3840,11 @@ async fn a_hosted_one_shot(world: &mut World) -> String {
     runs_application::Enqueuer::new(Arc::clone(&world.edge))
         .enqueue(runs_application::EnqueueRequest {
             session: ONE_SHOT_SESSION.to_string(),
+            owner: None,
+            harp: String::new(),
             incarnation: 1,
             mode: runs::RunMode::OneShot,
-            evidence: runs_application::Evidence::passing(ENGINE),
+            evidence: runs_application::Evidence::passing(engine()),
             grant: None,
             spec: None,
         })
@@ -4553,9 +4594,11 @@ async fn a_restart_owed_to_an_engine_this_daemon_does_not_host_ends_no_other() {
     runs_application::Enqueuer::new(Arc::clone(&world.edge))
         .enqueue(runs_application::EnqueueRequest {
             session: PRIMARY.to_string(),
+            owner: None,
+            harp: String::new(),
             incarnation: 1,
             mode: runs::RunMode::Interactive,
-            evidence: runs_application::Evidence::passing(ENGINE),
+            evidence: runs_application::Evidence::passing(engine()),
             grant: None,
             spec: None,
         })
@@ -4695,6 +4738,170 @@ async fn a_rehost_after_a_config_edit_records_its_own_plan_and_leaves_the_first(
         "what it launched with"
     );
     assert_eq!(spec_of(&world, 2).await.model, "sonnet", "the new plan's");
+}
+
+/// The distill write as the root makes it, in its record alone: what it was
+/// asked is kept, and its outcome (a written one) recorded on the run under the
+/// run's own key.
+struct Distilled {
+    edge: Arc<TestEdge>,
+    asked: Arc<Mutex<Vec<run_control::DistillDue>>>,
+}
+
+impl crate::Distilling for Distilled {
+    fn write(&self, due: run_control::DistillDue) -> run_ports::BoxFuture<'_, Result<(), String>> {
+        Box::pin(async move {
+            let root = uuid::Uuid::parse_str(&due.run).map_err(|e| e.to_string())?;
+            let cover = Cover {
+                domain: runs::RUN_DOMAIN.to_string(),
+                root: Some(angzarr_embedded::v1::Uuid::from_bytes(*root.as_bytes())),
+                edition: None,
+            };
+            let key = format!("distill:{}", due.run);
+            self.asked.lock().unwrap().push(due);
+            let fact = runs::RecordDistillWritten {
+                end: Vec::new(),
+                notices: Vec::new(),
+                ..Default::default()
+            };
+            self.edge
+                .handle(sessions::fact_book(cover, &fact, &key))
+                .await
+                .map(|_| ())
+                .map_err(|e| format!("{e:?}"))
+        })
+    }
+}
+
+const DISTILLER: &str = "5f0c7a52-4444-5444-8444-000000000004";
+
+/// A distill run's stream: enqueued with its purpose, one turn queued, and
+/// (when `answer` is given) completed with that answer.
+async fn distill_run(world: &World, answer: Option<&str>) -> Cover {
+    let cover = Cover {
+        domain: runs::RUN_DOMAIN.to_string(),
+        root: Some(runs::run_root(DISTILLER, 1)),
+        edition: None,
+    };
+    let enqueue = runs::EnqueueRun {
+        face: None,
+        session: DISTILLER.to_string(),
+        incarnation: 1,
+        mode: runs::RunMode::Structured,
+        prompt_given: true,
+        engine: "claude-code".to_string(),
+        drivable_engines: vec!["claude-code".to_string()],
+        credential: runs::CredentialEvidence::default(),
+        fatal_findings: 0,
+        fatal: Vec::new(),
+        untrusted_settings: Vec::new(),
+        grant: None,
+        spec: Some(runs::LaunchSpec {
+            distill: Some(runs::DistillPurpose {
+                reference: "projects/calm-quiet-heron/bundles/demo/fragments/x".to_string(),
+                kind: "fragment".to_string(),
+                digest: "d1".to_string(),
+                etag: "3".to_string(),
+                cwd: "/work".to_string(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+        session_runtime: String::new(),
+        harp: String::new(),
+        owner: None,
+    };
+    let queue = runs::QueueTurn {
+        session: String::new(),
+        prompt_ref: String::new(),
+        resume: false,
+        message_ids: Vec::new(),
+        delivery: TurnDelivery::Wake,
+        requester: None,
+    };
+    for command in [
+        runs::RunCommand::from(enqueue),
+        runs::RunCommand::from(queue),
+    ] {
+        world
+            .edge
+            .handle(CommandBook::command_of(cover.clone(), &command))
+            .await
+            .unwrap();
+    }
+    if let Some(answer) = answer {
+        let completed = runs::RecordTurnCompleted {
+            turn: 1,
+            answer: answer.to_string(),
+            ..Default::default()
+        };
+        world
+            .edge
+            .handle(sessions::fact_book(
+                cover.clone(),
+                &completed,
+                "turn:d:1:completed",
+            ))
+            .await
+            .unwrap();
+    }
+    cover
+}
+
+/// A distill's write owed across a restart (its host died between the answer and the write) is
+/// made at the next start, once: a later start finds it written and makes none.
+#[tokio::test]
+async fn a_distill_write_owed_across_a_restart_is_made_exactly_once() {
+    let world = World::new(Box::new(Plans));
+    let run = distill_run(&world, Some("SHORT")).await;
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let distilling = || {
+        Arc::new(Distilled {
+            edge: Arc::clone(&world.edge),
+            asked: Arc::clone(&asked),
+        })
+    };
+    let written = |events: &[angzarr_embedded::Any]| {
+        events
+            .iter()
+            .filter(|any| matches!(RunEvent::from_any(any), Ok(RunEvent::DistillWritten(_))))
+            .count()
+    };
+    assert_eq!(
+        written(&events(&world.edge, &run).await),
+        0,
+        "owed: nothing was written"
+    );
+    restarted(&world)
+        .distilling(distilling())
+        .start_up(&world.edge.store, world.edge.catalog())
+        .await
+        .unwrap();
+    {
+        let asked = asked.lock().unwrap();
+        let [due] = asked.as_slice() else {
+            panic!("one write asked: {asked:?}");
+        };
+        assert_eq!(due.answer, "SHORT");
+        assert_eq!(due.purpose.digest, "d1");
+        assert_eq!(due.session, DISTILLER);
+    }
+    assert_eq!(
+        written(&events(&world.edge, &run).await),
+        1,
+        "its outcome is recorded"
+    );
+    restarted(&world)
+        .distilling(distilling())
+        .start_up(&world.edge.store, world.edge.catalog())
+        .await
+        .unwrap();
+    assert_eq!(asked.lock().unwrap().len(), 1, "a second start writes none");
+    assert_eq!(
+        written(&events(&world.edge, &run).await),
+        1,
+        "and records none"
+    );
 }
 
 // ------------------------------------------------------------ generated titles
@@ -4863,7 +5070,7 @@ async fn titling_as(reply: Reply) -> Titles {
                 project_id: "calm-otter".to_string(),
                 project_dir: "/work".to_string(),
                 output_dir: "/work/out".to_string(),
-                engine: ENGINE.to_string(),
+                engine: engine().to_string(),
                 origin: sessions::Origin::Session,
                 started_at: None,
                 depth: 0,
@@ -5030,8 +5237,8 @@ async fn lost_titler_run(world: &World, attempt: u32) {
         incarnation: 1,
         mode: runs::RunMode::Structured,
         prompt_given: true,
-        engine: "claude-code".to_string(),
-        drivable_engines: vec!["claude-code".to_string()],
+        engine: engine().to_string(),
+        drivable_engines: vec![engine().to_string()],
         credential: runs::CredentialEvidence::default(),
         fatal_findings: 0,
         fatal: Vec::new(),
@@ -5239,8 +5446,8 @@ async fn titler_run(world: &World, answer: &str) -> Cover {
         incarnation: 1,
         mode: runs::RunMode::Structured,
         prompt_given: true,
-        engine: "claude-code".to_string(),
-        drivable_engines: vec!["claude-code".to_string()],
+        engine: engine().to_string(),
+        drivable_engines: vec![engine().to_string()],
         credential: runs::CredentialEvidence::default(),
         fatal_findings: 0,
         fatal: Vec::new(),
@@ -5375,7 +5582,7 @@ async fn owner_of_child(world: &World) -> SessionRef {
 }
 
 /// The notices told to the owner of the child: their texts, in order.
-async fn owner_notices(world: &World) -> Vec<String> {
+pub(crate) async fn owner_notices(world: &World) -> Vec<String> {
     world
         .session_events(OWNER)
         .await
@@ -5626,7 +5833,7 @@ fn legacy_child_launched() -> sessions::ChildLaunched {
         child: Some(here(CHILD)),
         child_root: "/work".to_string(),
         harp: "kid".to_string(),
-        engine: ENGINE.to_string(),
+        engine: engine().to_string(),
         depth: 1,
         prompt: "port the parser".to_string(),
         agent: "reviewer".to_string(),
@@ -5681,7 +5888,7 @@ async fn legacy_store() -> World {
                 project_id: "calm-otter".to_string(),
                 project_dir: "/work".to_string(),
                 output_dir: "/work/out".to_string(),
-                engine: ENGINE.to_string(),
+                engine: engine().to_string(),
                 origin: sessions::Origin::Agent,
                 started_at: None,
                 depth: 1,

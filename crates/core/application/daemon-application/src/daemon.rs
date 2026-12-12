@@ -358,6 +358,9 @@ pub struct Daemon<E: Edge> {
     /// grace, by session: said when that run's lease lapses and it ends
     /// without it.
     pub(crate) unflushed: BTreeMap<String, String>,
+    /// Where a distill whose write was owed at a start is written; none,
+    /// none is. The write of a run being hosted is its host's.
+    distilling: Option<Arc<dyn crate::Distilling>>,
     /// What hosts a session's titler; none, none is titled.
     titling: Option<Arc<dyn crate::TitleHosting>>,
     /// Where a child works (s4-Q11); none, every child in its project.
@@ -544,6 +547,7 @@ impl<E: Edge + 'static> Daemon<E> {
             adopted: BTreeMap::new(),
             start_holds: None,
             runners: None,
+            distilling: None,
             titling: None,
         }
     }
@@ -558,6 +562,15 @@ impl<E: Edge + 'static> Daemon<E> {
         tokens: Arc<dyn run_ports::TokenSource>,
     ) -> Daemon<E> {
         self.runners = Some(RunnerHosting { hosts, tokens });
+        self
+    }
+
+    /// The daemon, writing at its start each distill run whose answer is
+    /// recorded and whose write was never made (its host died between the two)
+    /// through `distilling`: under the key the host writes it by, so a write
+    /// made once is not made twice.
+    pub fn distilling(mut self, distilling: Arc<dyn crate::Distilling>) -> Daemon<E> {
+        self.distilling = Some(distilling);
         self
     }
 
@@ -671,6 +684,30 @@ impl<E: Edge + 'static> Daemon<E> {
     async fn record_lost_titles(&mut self) -> bool {
         let lost = self.board.projector().board().titles_lost();
         self.record_title_losses(lost, TITLE_RUN_LOST).await
+    }
+
+    /// At the start, before this daemon hosts anything: each distill run the
+    /// board lists as answered and not written (its host died after the answer
+    /// and before the write) is written now, as its host would have, under the
+    /// run's own key, so the write is made once whoever makes it.
+    async fn write_owed_distills(&mut self) {
+        let Some(distilling) = self.distilling.clone() else {
+            return;
+        };
+        for owed in self.board.projector().board().distills_owed() {
+            let name = owed.run.clone();
+            let due = run_control::DistillDue {
+                run: owed.run,
+                session: owed.session,
+                purpose: owed.purpose,
+                answer: owed.answer,
+            };
+            if let Err(why) = distilling.write(due).await {
+                if self.complained.insert(format!("distill:{name}")) {
+                    (self.say)(&format!("a distill's write not made: {why}"));
+                }
+            }
+        }
     }
 
     /// At the start, before this daemon has launched anything: a titler
@@ -981,6 +1018,8 @@ impl<E: Edge + 'static> Daemon<E> {
         lap.said(&mut self.say, "the sweep");
         self.record_unrun_titles().await;
         lap.said(&mut self.say, "the unrun titles' record");
+        self.write_owed_distills().await;
+        lap.said(&mut self.say, "the owed distills' write");
         Ok(swept)
     }
 
@@ -1852,6 +1891,17 @@ impl<E: Edge + 'static> Daemon<E> {
                 return Taken::Done;
             }
         };
+        // Who its turns' ends are told to, as its fold holds it.
+        let owner = self
+            .board
+            .projector()
+            .board()
+            .session(&at.session)
+            .and_then(|session| session.owner.clone())
+            .map(|owner| runs::Requester {
+                project_id: owner.project_id,
+                session: owner.session,
+            });
         let enqueued = Enqueuer::new(Arc::clone(&self.edge))
             .enqueue(EnqueueRequest {
                 session: at.session.clone(),
@@ -1861,6 +1911,8 @@ impl<E: Edge + 'static> Daemon<E> {
                 // What it is given, journaled (step 9).
                 grant: Some(child.grant()),
                 spec: Some(spec),
+                owner,
+                harp: harp.to_string(),
             })
             .await;
         match enqueued {
@@ -1981,7 +2033,12 @@ impl<E: Edge + 'static> Daemon<E> {
             .as_ref()
             .map(|of| of.of(project_id, project_dir, Some(&handed.env)));
         let workspace = self.workspace_of(project_id, &at, harp, &planned, &handed);
-        let bootstrap = self.bootstrap_of(&who).await;
+        // Only the engines a runner hosts are started under one; another's
+        // child is started by the daemon itself.
+        let bootstrap = match sessions::RUNNER_HOSTED_ENGINES.contains(&hosted_engine.name()) {
+            true => self.bootstrap_of(&who).await,
+            false => None,
+        };
         let started = self.spawn_child(
             &hosted_engine,
             Spawn {

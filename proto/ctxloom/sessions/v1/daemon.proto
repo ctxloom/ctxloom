@@ -414,6 +414,10 @@ message SessionClosed {
   // policy can notice the owner.
   string harp = 5;
   optional ctxloom.type.v1.SessionRef owner = 6;
+  // The closed session's own project, so its address as the owner of its
+  // children (a child's owner check compares project and session) is known
+  // without reading it: a child in another project holds it as that.
+  string project_id = 7;
 }
 
 // A closed session was reopened (owner 2026-11-15: an explicit resume
@@ -445,6 +449,10 @@ message MessageSent {
   // How the session is faced: a primary is a terminal the human uses, a
   // session with an owner is driven by it.
   Face face = 7;
+  // The session's engine, as the session decided the message, so the policy
+  // that turns it into a turn knows who hosts the run without reading the
+  // session.
+  string engine = 8;
 }
 
 // How a message's addressee is faced, as the policy that turns the message

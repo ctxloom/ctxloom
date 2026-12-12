@@ -985,9 +985,6 @@ impl SessionAggregate {
         fold(&mut self.session, event.into(), page);
     }
 
-    // Equivalent: a clear is the read side's; `crate::apply` changes no state
-    // for it.
-    #[cfg_attr(test, mutants::skip)]
     #[applies(ClearRequested)]
     fn clear_requested(&mut self, event: ClearRequested, page: &PageContext) {
         fold(&mut self.session, event.into(), page);

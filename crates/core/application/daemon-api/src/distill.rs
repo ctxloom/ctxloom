@@ -367,8 +367,10 @@ impl<E: Edge + 'static> Api<E> {
             // Where an answer's replacement is addressed (`DistillAnswered`),
             // and how long what was sent was, which the run judges the answer
             // against: the whole request, so a source's own length is a
-            // little less and the floor a little stricter.
-            tree: previewed.parent.clone(),
+            // little less and the floor a little stricter. The tree is left
+            // unnamed here (the plan names it, and this ask does not read it):
+            // an answer with no tree intends no replacement, and the write
+            // that follows the run is still the daemon's.
             path: model.done.path.clone(),
             source_chars: model.request.chars().count() as u64,
             ..Default::default()

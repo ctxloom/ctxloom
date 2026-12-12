@@ -123,6 +123,14 @@ impl UserGate {
 /// records them in process, and the coordinator's admission lists every
 /// message the user may send).
 pub fn user_allowlist() -> Allowlist {
+    user_entries()
+        .into_iter()
+        .fold(Allowlist::none(), |list, (kind, url)| list.send(kind, url))
+}
+
+/// What [`user_allowlist`] lists, as (kind, type URL) pairs: the one list the
+/// re-cut ([`crate::user_allowlist_recut`]) filters.
+pub(crate) fn user_entries() -> Vec<(BodyKind, String)> {
     let commands = <sessions::SessionAggregate as Domain>::Command::type_urls();
     let facts = <sessions::SessionAggregate as Domain>::Fact::type_urls();
     let commands = commands.into_iter().map(|url| (BodyKind::Command, url));
@@ -168,7 +176,7 @@ pub fn user_allowlist() -> Allowlist {
         .chain(trust)
         .chain(approvals)
         .chain(library)
-        .fold(Allowlist::none(), |list, (kind, url)| list.send(kind, url))
+        .collect()
 }
 
 impl UserGate {

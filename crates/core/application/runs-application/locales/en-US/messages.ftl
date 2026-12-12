@@ -16,4 +16,6 @@ runs-application-footprint-op-not-granted-fix = Ask for the operation with Reque
 runs-application-footprint-base-oid-required = a replace of { $path } in { $tree } must carry the content id it was planned on; nothing was written.
 runs-application-footprint-base-oid-required-fix = Plan again on the file's current id and send the replace with it as its base.
 runs-application-footprint-not-a-runs-command = no run may send this library command (another tool's file, a move into another tree, a slot purge); nothing was written.
+runs-application-footprint-not-a-runs-command-fix = Do not send it; a run has no way to this command.
 runs-application-footprint-wrong-stream = the command names { $tree } but was sent to another tree's stream; nothing was written.
+runs-application-footprint-wrong-stream-fix = Address the command to the stream of the tree it names.

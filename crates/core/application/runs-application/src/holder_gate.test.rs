@@ -1,0 +1,591 @@
+//! The holder gate (design 7.2): one bearer shape and one gate for the two
+//! kinds of holder, a run and a site's station. A run's behaviour is the run
+//! gate's own; a site has a closed allowlist of its own, is fenced by its
+//! epoch, and may act for a run only inside that run's footprint.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+
+use angzarr_coordinator::angzarr_ports::BoxFuture;
+use angzarr_coordinator::{Arrival, BodyKind, Credential, Gate, Principal};
+use angzarr_embedded::v1::{command_page, Command, CommandBook, CommandPage, Cover, Uuid};
+use angzarr_embedded::Payload;
+use library_tree::{tree_root, LibraryCommand, ReplaceFile, LIBRARY_DOMAIN};
+use run_ports::{Bearer, HolderId, Token, TokenDigest, TokenSource};
+use runs::{Footprint, GrantAccess, GrantOp, TreeGrant};
+use sessions::LaunchChild;
+
+use crate::gate::url;
+use crate::holder_gate::{
+    site_allowlist, user_allowlist_recut, ActingRefused, Fronting, Holder, HolderGate,
+    HolderPrincipal, HolderRecord, HolderRecords, RunPrincipal, SiteKind, SitePrincipal,
+    STATION_ATTACH_URL,
+};
+use crate::run_gate::{run_allowlist, ChildEvidence, ChildPlans, Issued, RunFacts};
+use crate::{user_allowlist, Identity};
+
+const RUN: &str = "5f0c7a52-1111-5111-8111-000000000001";
+const SITE: &str = "5f0c7a52-2222-5222-8222-000000000001";
+const OTHER_SITE: &str = "5f0c7a52-2222-5222-8222-000000000002";
+const OWN: &str = "projects/calm-otter/checkouts/amber-owl/library";
+const OUTSIDE: &str = "users/me/library";
+
+fn key() -> Token {
+    Token::from_bytes([77; 32])
+}
+
+fn bootstrap() -> Token {
+    Token::from_bytes([42; 32])
+}
+
+struct NoPlans;
+
+impl ChildPlans for NoPlans {
+    fn plan(&self, _: &RunFacts, _: &LaunchChild) -> Option<ChildEvidence> {
+        None
+    }
+}
+
+struct Fixed;
+
+impl TokenSource for Fixed {
+    fn mint(&self) -> Token {
+        key()
+    }
+}
+
+/// The holders' records, in memory.
+#[derive(Default)]
+struct Records(Mutex<BTreeMap<HolderId, HolderRecord>>);
+
+impl Records {
+    fn set(&self, id: HolderId, record: HolderRecord) {
+        self.0.lock().unwrap().insert(id, record);
+    }
+
+    fn edit(&self, id: &HolderId, change: impl FnOnce(&mut HolderRecord)) {
+        change(self.0.lock().unwrap().get_mut(id).expect("held"));
+    }
+}
+
+impl HolderRecords for Records {
+    fn record<'a>(&'a self, holder: &'a HolderId) -> BoxFuture<'a, Option<HolderRecord>> {
+        Box::pin(async move { self.0.lock().unwrap().get(holder).cloned() })
+    }
+
+    fn issue<'a>(&'a self, holder: &'a HolderId, digest: TokenDigest) -> BoxFuture<'a, Issued> {
+        Box::pin(async move {
+            match self.0.lock().unwrap().get_mut(holder) {
+                Some(record) if record.attach.is_none() => {
+                    record.attach = Some(digest);
+                    Issued::Recorded
+                }
+                _ => Issued::Already,
+            }
+        })
+    }
+}
+
+fn grant(tree: &str, access: GrantAccess, ops: &[GrantOp]) -> TreeGrant {
+    TreeGrant {
+        tree: tree.to_string(),
+        paths: vec!["content/".to_string()],
+        access,
+        ops: ops.to_vec(),
+        etag_required: false,
+        max_changes: 0,
+        origin: "default".to_string(),
+    }
+}
+
+fn footprint() -> Footprint {
+    Footprint {
+        trees: vec![
+            grant(OWN, GrantAccess::Write, &[GrantOp::ReplaceFile]),
+            grant(OUTSIDE, GrantAccess::Read, &[]),
+        ],
+    }
+}
+
+fn run_principal(fronted_by: Option<Fronting>, live: bool) -> RunPrincipal {
+    RunPrincipal {
+        facts: RunFacts {
+            identity: Identity {
+                run: Uuid::from_bytes([1; 16]),
+                session: Uuid::from_bytes([2; 16]),
+                incarnation: 1,
+                harp: "owl".to_string(),
+                depth: 0,
+            },
+            project_id: "calm-otter".to_string(),
+        },
+        delegation_limit: 3,
+        footprint: Some(footprint()),
+        fronted_by,
+        live,
+    }
+}
+
+fn run_record(principal: RunPrincipal) -> HolderRecord {
+    HolderRecord {
+        principal: HolderPrincipal::Run(principal),
+        urls: vec![url::<runs::RecordRunnerStarted>()],
+        bootstrap: bootstrap().digest(),
+        attach: Some(key().digest()),
+        epoch: 0,
+    }
+}
+
+fn site_record(epoch: u32, attach: Option<&Token>) -> HolderRecord {
+    HolderRecord {
+        principal: HolderPrincipal::Site(SitePrincipal {
+            site: SITE.to_string(),
+            kind: SiteKind::Host,
+            epoch,
+            trees: vec![OWN.to_string()],
+        }),
+        urls: vec!["type.example/ctxloom.station.v1.RecordOwedDone".to_string()],
+        bootstrap: bootstrap().digest(),
+        attach: attach.map(Token::digest),
+        epoch,
+    }
+}
+
+fn site() -> HolderId {
+    HolderId::site(SITE)
+}
+
+fn run() -> HolderId {
+    HolderId::run(RUN)
+}
+
+fn fronted(epoch: u32) -> Option<Fronting> {
+    Some(Fronting {
+        site: SITE.to_string(),
+        epoch,
+    })
+}
+
+fn gate_over(records: &Arc<Records>) -> HolderGate {
+    HolderGate::new(
+        Arc::clone(records) as Arc<dyn HolderRecords>,
+        Arc::new(NoPlans),
+        Arc::new(Fixed),
+    )
+}
+
+/// A site at epoch 2 holding its attach key, and a live run it fronts.
+fn world() -> (Arc<Records>, HolderGate) {
+    let records = Arc::new(Records::default());
+    records.set(site(), site_record(2, Some(&key())));
+    records.set(run(), run_record(run_principal(fronted(2), true)));
+    let gate = gate_over(&records);
+    (records, gate)
+}
+
+fn credential(holder: &HolderId, token: &Token) -> Credential {
+    let bearer = Bearer::compose_for(holder, token);
+    Credential::bearer(bearer.expose().as_bytes())
+}
+
+fn block<T>(future: impl std::future::Future<Output = T>) -> T {
+    tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap()
+        .block_on(future)
+}
+
+fn identify(gate: &HolderGate, credential: &Credential) -> Option<Principal<Holder>> {
+    block(gate.identify(Arrival::Loopback, Some(credential))).ok()
+}
+
+fn station(principal: &Principal<Holder>) -> crate::holder_gate::Station {
+    match principal.identity() {
+        Holder::Site(station) => station.clone(),
+        other => panic!("a station, not {other:?}"),
+    }
+}
+
+fn allows(principal: &Principal<Holder>, kind: BodyKind, url: &str) -> bool {
+    principal.allowlist().permits_body(kind, url).is_ok()
+}
+
+fn replace_book(tree: &str, path: &str) -> CommandBook {
+    replace_book_on(tree, path, "b")
+}
+
+fn replace_book_on(tree: &str, path: &str, base_oid: &str) -> CommandBook {
+    let command: LibraryCommand = ReplaceFile {
+        name: tree.to_string(),
+        path: path.to_string(),
+        base_oid: base_oid.to_string(),
+        new_oid: "n".to_string(),
+        ..ReplaceFile::default()
+    }
+    .into();
+    CommandBook {
+        cover: Some(Cover {
+            domain: LIBRARY_DOMAIN.to_string(),
+            root: Some(tree_root(tree)),
+            edition: None,
+        }),
+        page: Some(CommandPage {
+            body: Some(command_page::Body::Command(Command {
+                payload: Some(command.to_any()),
+                handling: None,
+            })),
+            ..CommandPage::default()
+        }),
+    }
+}
+
+/// A run's own bearer is admitted as that run with the run gate's allowlist: the gate over holders changes nothing a run could do.
+#[test]
+fn test_a_run_holder_is_admitted_with_the_run_allowlist() {
+    let (_, gate) = world();
+    let principal = identify(&gate, &credential(&run(), &key())).expect("admitted");
+    assert!(matches!(principal.identity(), Holder::Run(_)));
+    for url in [url::<LaunchChild>(), url::<runs::RequestGrant>()] {
+        assert!(allows(&principal, BodyKind::Command, &url), "{url}");
+    }
+    assert!(allows(
+        &principal,
+        BodyKind::Fact,
+        &url::<runs::RecordRunnerStarted>()
+    ));
+    assert!(!allows(
+        &principal,
+        BodyKind::Command,
+        &url::<runs::EnqueueRun>()
+    ));
+    assert!(run_allowlist()
+        .permits_body(BodyKind::Command, &url::<LaunchChild>())
+        .is_ok());
+}
+
+/// A site's bearer is admitted as the site's station, at the epoch its record holds.
+#[test]
+fn test_a_site_holder_is_admitted_as_its_station() {
+    let (_, gate) = world();
+    let station = station(&identify(&gate, &credential(&site(), &key())).expect("admitted"));
+    assert_eq!(station.site, SITE);
+    assert_eq!(station.epoch, 2);
+    assert_eq!(station.kind, SiteKind::Host);
+}
+
+/// The same root under the other kind is another holder: a run's key presented as a site's, and a site's as a run's, admit nobody.
+#[test]
+fn test_a_bearer_of_the_wrong_kind_admits_nobody() {
+    let (records, gate) = world();
+    assert!(identify(&gate, &credential(&HolderId::site(RUN), &key())).is_none());
+    assert!(identify(&gate, &credential(&HolderId::run(SITE), &key())).is_none());
+    records.set(HolderId::site(RUN), run_record(run_principal(None, true)));
+    assert!(
+        identify(&gate, &credential(&HolderId::site(RUN), &key())).is_none(),
+        "a record whose principal is a run is not a site"
+    );
+}
+
+/// A site's allowlist is its own closed list: the observation and capture facts, the owed-work facts its record names, the enqueue of a run, and nothing a run's list holds.
+#[test]
+fn test_a_stations_allowlist_is_closed_and_separate_from_a_runs() {
+    let (_, gate) = world();
+    let principal = identify(&gate, &credential(&site(), &key())).expect("admitted");
+    assert!(allows(
+        &principal,
+        BodyKind::Command,
+        &url::<runs::EnqueueRun>()
+    ));
+    for fact in [
+        url::<runs::RecordRunnerStarted>(),
+        url::<library_tree::RecordTreeObserved>(),
+        url::<runs::RecordToolCall>(),
+        "type.example/ctxloom.station.v1.RecordOwedDone".to_string(),
+    ] {
+        assert!(allows(&principal, BodyKind::Fact, &fact), "{fact}");
+    }
+    for command in [
+        url::<LaunchChild>(),
+        url::<sessions::SendMessage>(),
+        url::<runs::RequestGrant>(),
+        url::<library_tree::ReplaceFile>(),
+        STATION_ATTACH_URL.to_string(),
+    ] {
+        assert!(
+            !allows(&principal, BodyKind::Command, &command),
+            "{command}"
+        );
+    }
+    assert!(site_allowlist(&[])
+        .permits_body(BodyKind::Command, &url::<runs::EnqueueRun>())
+        .is_ok());
+}
+
+/// A station's own record may add facts to its list, never commands: a record that names the attach command as a url grants no command.
+#[test]
+fn test_a_record_adds_facts_never_commands() {
+    let (records, gate) = world();
+    records.edit(&site(), |record| {
+        record.urls.push(STATION_ATTACH_URL.to_string());
+    });
+    let principal = identify(&gate, &credential(&site(), &key())).expect("admitted");
+    assert!(!allows(&principal, BodyKind::Command, STATION_ATTACH_URL));
+}
+
+/// Taking over a held site is the human's: no run and no station holds the attach command, and the re-cut user list is the one that does.
+#[test]
+fn test_take_over_is_the_users_alone() {
+    let (_, gate) = world();
+    let run_principal = identify(&gate, &credential(&run(), &key())).expect("a run");
+    let site_principal = identify(&gate, &credential(&site(), &key())).expect("a site");
+    for principal in [&run_principal, &site_principal] {
+        assert!(!allows(principal, BodyKind::Command, STATION_ATTACH_URL));
+    }
+    let user = user_allowlist_recut(&[STATION_ATTACH_URL.to_string()]);
+    assert!(user
+        .permits_body(BodyKind::Command, STATION_ATTACH_URL)
+        .is_ok());
+}
+
+/// The re-cut user list: the library's commands and the step facts are out (a station sends them), the library's observation facts and everything else stay, and the station commands it is given are in. Today's list is not touched.
+#[test]
+fn test_the_user_recut_drops_library_commands_and_step_facts_only() {
+    let today = user_allowlist();
+    let recut = user_allowlist_recut(&[]);
+    let gone = [
+        (BodyKind::Command, url::<library_tree::ReplaceFile>()),
+        (BodyKind::Command, url::<library_tree::TrashPath>()),
+        (BodyKind::Fact, url::<library_tree::RecordStepDone>()),
+        (BodyKind::Fact, url::<library_tree::RecordStepFailed>()),
+    ];
+    for (kind, url) in &gone {
+        assert!(today.permits_body(*kind, url).is_ok(), "today: {url}");
+        assert!(recut.permits_body(*kind, url).is_err(), "re-cut: {url}");
+    }
+    let kept = [
+        (BodyKind::Fact, url::<library_tree::RecordTreeObserved>()),
+        (BodyKind::Fact, url::<library_tree::RecordTreeListed>()),
+        (BodyKind::Command, url::<sessions::SendMessage>()),
+        (BodyKind::Command, url::<runs::RequestStop>()),
+        (BodyKind::Fact, url::<runs::RecordLeaseTaken>()),
+    ];
+    for (kind, url) in &kept {
+        assert!(recut.permits_body(*kind, url).is_ok(), "kept: {url}");
+    }
+}
+
+/// The bootstrap exchange is a site's too: its bootstrap buys the attach key once, and is void after.
+#[test]
+fn test_a_sites_bootstrap_is_exchanged_once() {
+    let records = Arc::new(Records::default());
+    records.set(site(), site_record(1, None));
+    let gate = gate_over(&records);
+    let bootstrap_credential = credential(&site(), &bootstrap());
+    assert!(
+        identify(&gate, &bootstrap_credential).is_none(),
+        "a bootstrap is no attach key"
+    );
+    assert!(block(gate.bootstrap(&bootstrap_credential)).is_ok());
+    let attach = block(gate.exchange(&bootstrap_credential)).expect("exchanged");
+    assert_eq!(
+        attach.expose(),
+        Bearer::compose_for(&site(), &key()).expose()
+    );
+    assert!(block(gate.exchange(&bootstrap_credential)).is_err());
+    assert!(block(gate.bootstrap(&bootstrap_credential)).is_err());
+    assert!(identify(&gate, &credential(&site(), &key())).is_some());
+}
+
+/// The epoch fences a site: a key recorded for an earlier epoch is refused, and a station admitted at an epoch is no longer valid once the record's moves on.
+#[test]
+fn test_a_stale_epoch_is_unauthenticated() {
+    let (records, gate) = world();
+    let admitted = identify(&gate, &credential(&site(), &key())).expect("current");
+    assert!(block(gate.still_valid(admitted.identity())));
+    records.edit(&site(), |record| {
+        record.epoch = 3;
+        record.principal = HolderPrincipal::Site(SitePrincipal {
+            site: SITE.to_string(),
+            kind: SiteKind::Host,
+            epoch: 3,
+            trees: Vec::new(),
+        });
+    });
+    assert!(
+        !block(gate.still_valid(admitted.identity())),
+        "the old epoch is fenced mid-stream"
+    );
+    records.edit(&site(), |record| record.epoch = 2);
+    assert!(
+        identify(&gate, &credential(&site(), &key())).is_none(),
+        "a credential issued for epoch 2 does not admit at epoch 3"
+    );
+    records.edit(&site(), |record| record.attach = None);
+    assert!(!block(gate.still_valid(admitted.identity())));
+}
+
+/// A station owns its own site's stream and its own trees, no other site's and no other tree.
+#[test]
+fn test_a_station_owns_its_own_streams_only() {
+    let (_, gate) = world();
+    let station = identify(&gate, &credential(&site(), &key())).expect("admitted");
+    let owned = |cover: &Cover| gate.owns(station.identity(), cover);
+    let site_cover = |site: &str| Cover {
+        domain: "station".to_string(),
+        root: Some(Uuid {
+            value: uuid::Uuid::parse_str(site)
+                .unwrap()
+                .as_bytes()
+                .to_vec()
+                .into(),
+        }),
+        edition: None,
+    };
+    let tree_cover = |tree: &str| Cover {
+        domain: LIBRARY_DOMAIN.to_string(),
+        root: Some(tree_root(tree)),
+        edition: None,
+    };
+    assert!(owned(&site_cover(SITE)));
+    assert!(!owned(&site_cover(OTHER_SITE)));
+    assert!(owned(&tree_cover(OWN)));
+    assert!(!owned(&tree_cover(OUTSIDE)));
+}
+
+/// Acting for a live run it fronts at its own epoch gives the run's own view, and the footprint check on it is the run's: inside the footprint is owned, outside is not.
+#[test]
+fn test_acting_for_a_run_is_judged_by_that_runs_footprint() {
+    let (_, gate) = world();
+    let station = station(&identify(&gate, &credential(&site(), &key())).unwrap());
+    let runner = block(gate.acting_for(&station, RUN)).expect("acting");
+    let holder = Holder::Run(runner.clone());
+    let book = |tree: &str, path: &str| {
+        let stamped = gate.stamp(&holder, replace_book(tree, path));
+        gate.owns(&holder, &stamped.cover.expect("addressed"))
+    };
+    assert!(book(OWN, "content/a.md"));
+    assert!(!book(OWN, "elsewhere/a.md"), "outside the path set");
+    assert!(!book(OUTSIDE, "content/a.md"), "a read-only tree");
+    assert!(!book("a/tree/nobody/granted", "content/a.md"), "no grant");
+}
+
+/// Each way acting for a run can be refused is forced: a run that is gone, not live, fronted by another site, fronted at another epoch, or fronted by none.
+#[test]
+fn test_acting_for_is_refused_unless_the_run_is_live_and_this_stations() {
+    let (records, gate) = world();
+    let station = station(&identify(&gate, &credential(&site(), &key())).unwrap());
+    let refusal = |gate: &HolderGate| block(gate.acting_for(&station, RUN)).err();
+    assert_eq!(
+        block(gate.acting_for(&station, OTHER_SITE)).err(),
+        Some(ActingRefused::NoSuchRun)
+    );
+    records.set(run(), run_record(run_principal(fronted(2), false)));
+    assert_eq!(refusal(&gate), Some(ActingRefused::NotLive));
+    records.set(
+        run(),
+        run_record(run_principal(
+            Some(Fronting {
+                site: OTHER_SITE.to_string(),
+                epoch: 2,
+            }),
+            true,
+        )),
+    );
+    assert_eq!(refusal(&gate), Some(ActingRefused::NotYours));
+    records.set(run(), run_record(run_principal(fronted(1), true)));
+    assert_eq!(refusal(&gate), Some(ActingRefused::NotYours));
+    records.set(run(), run_record(run_principal(None, true)));
+    assert_eq!(refusal(&gate), Some(ActingRefused::NotYours));
+}
+
+/// A station whose epoch is no longer the site's current one cannot act for a run, even one fronted at that old epoch.
+#[test]
+fn test_acting_for_by_a_fenced_station_is_refused() {
+    let (records, gate) = world();
+    let station = station(&identify(&gate, &credential(&site(), &key())).unwrap());
+    records.edit(&site(), |record| {
+        record.epoch = 3;
+        record.principal = HolderPrincipal::Site(SitePrincipal {
+            site: SITE.to_string(),
+            kind: SiteKind::Host,
+            epoch: 3,
+            trees: Vec::new(),
+        });
+    });
+    assert_eq!(
+        block(gate.acting_for(&station, RUN)).err(),
+        Some(ActingRefused::Fenced)
+    );
+}
+
+/// What the holder is told for a replace of `path` in `tree` with `base_oid`: the stable code, its class and its args, not a bare refusal.
+fn refusal_of(
+    footprint: Footprint,
+    tree: &str,
+    path: &str,
+    base_oid: &str,
+) -> Option<(String, crate::DenialClass, Vec<String>)> {
+    use coded_diagnostic::Diagnostic;
+    let (records, gate) = world();
+    let mut principal = run_principal(fronted(2), true);
+    principal.footprint = Some(footprint);
+    records.set(run(), run_record(principal));
+    let admitted = identify(&gate, &credential(&run(), &key())).expect("admitted");
+    let book = replace_book_on(tree, path, base_oid);
+    gate.refusal(admitted.identity(), &book).map(|denied| {
+        (
+            denied.code().to_string(),
+            denied.class(),
+            denied
+                .args()
+                .iter()
+                .map(|(name, _)| name.to_string())
+                .collect(),
+        )
+    })
+}
+
+/// A holder refused for want of a grant is told to ask: the code and the args naming the tree and path, class Ask.
+#[test]
+fn test_a_refusal_for_want_of_a_grant_carries_its_code_and_says_ask() {
+    let (code, class, args) = refusal_of(footprint(), OWN, "elsewhere/a.md", "b").expect("refused");
+    assert_eq!(code, "runs-application-footprint-path-outside");
+    assert_eq!(class, crate::DenialClass::Ask);
+    assert_eq!(args, ["tree", "path"]);
+    let mut no_ops = footprint();
+    no_ops.trees[0].ops.clear();
+    let (code, class, _) = refusal_of(no_ops, OWN, "content/a.md", "b").expect("refused");
+    assert_eq!(code, "runs-application-footprint-op-not-granted");
+    assert_eq!(class, crate::DenialClass::Ask);
+    let (code, class, _) = refusal_of(footprint(), OUTSIDE, "content/a.md", "b").expect("refused");
+    assert_eq!(code, "runs-application-footprint-no-grant");
+    assert_eq!(class, crate::DenialClass::Ask);
+    let (code, class, _) =
+        refusal_of(footprint(), "no/such/tree", "content/a.md", "b").expect("refused");
+    assert_eq!(code, "runs-application-footprint-no-grant");
+    assert_eq!(class, crate::DenialClass::Ask);
+}
+
+/// A replace that lacks the base its grant requires is told to plan again.
+#[test]
+fn test_a_refusal_for_a_missing_base_says_replan() {
+    let mut needs_base = footprint();
+    needs_base.trees[0].etag_required = true;
+    let (code, class, _) = refusal_of(needs_base, OWN, "content/a.md", "").expect("refused");
+    assert_eq!(code, "runs-application-footprint-base-oid-required");
+    assert_eq!(class, crate::DenialClass::Replan);
+}
+
+/// A path no grant could cover is told never.
+#[test]
+fn test_a_refusal_for_a_path_that_is_not_plain_says_never() {
+    let (code, class, _) = refusal_of(footprint(), OWN, "../escape", "b").expect("refused");
+    assert_eq!(code, "runs-application-footprint-path-not-normal");
+    assert_eq!(class, crate::DenialClass::Never);
+}
+
+/// A command inside the footprint is not refused.
+#[test]
+fn test_a_command_inside_the_footprint_has_no_refusal() {
+    assert!(refusal_of(footprint(), OWN, "content/a.md", "b").is_none());
+}

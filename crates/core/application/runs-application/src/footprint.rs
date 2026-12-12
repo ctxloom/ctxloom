@@ -40,6 +40,32 @@ pub enum Denied {
     WrongStream { tree: String },
 }
 
+/// What a runner does next after a refusal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DenialClass {
+    /// Ask for the grant (`RequestGrant`).
+    Ask,
+    /// Plan again on the file's current id and send it with that base.
+    Replan,
+    /// Never send it.
+    Never,
+}
+
+impl Denied {
+    /// What the runner does next: ask, plan again, or never send it.
+    pub fn class(&self) -> DenialClass {
+        match self {
+            Denied::NoGrant { .. } | Denied::PathOutside { .. } | Denied::OpNotGranted { .. } => {
+                DenialClass::Ask
+            }
+            Denied::BaseOidRequired { .. } => DenialClass::Replan,
+            Denied::PathNotNormal { .. } | Denied::NotARunsCommand | Denied::WrongStream { .. } => {
+                DenialClass::Never
+            }
+        }
+    }
+}
+
 /// The word of a library operation, as a refusal says it.
 fn op_word(op: GrantOp) -> &'static str {
     match op {

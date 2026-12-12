@@ -151,6 +151,19 @@ pub struct Runner {
 }
 
 impl Runner {
+    /// A runner of `facts`, with the evidence its commands are stamped with.
+    pub(crate) fn of(
+        facts: RunFacts,
+        delegation_limit: u32,
+        footprint: Option<runs::Footprint>,
+    ) -> Runner {
+        Runner {
+            facts,
+            delegation_limit,
+            footprint,
+        }
+    }
+
     /// The run's address.
     pub fn identity(&self) -> &Identity {
         &self.facts.identity

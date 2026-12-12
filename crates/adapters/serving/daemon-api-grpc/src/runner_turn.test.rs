@@ -452,6 +452,19 @@ mod feeding {
         assert_eq!(next_ready(&mut runner).await, "5");
     }
 
+    /// A turn at sequence 0 (queued before the run's enqueue) is told once: a later move of the
+    /// feed tells only what is new, not the turn again.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn a_turn_at_sequence_zero_is_told_once() {
+        let world = world(vec![turn_due(0, &["a"])]).await;
+        let mut runner = attach_after(&world, 0).await;
+        assert_eq!(next_ready(&mut runner).await, "0");
+        world
+            .owes
+            .set(RUN, vec![turn_due(0, &["a"]), turn_due(4, &["b"])]);
+        assert_eq!(next_ready(&mut runner).await, "4");
+    }
+
     /// A client attaching at sequence s is told only what comes after s.
     #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
     async fn a_client_attaching_at_a_sequence_is_told_only_what_comes_after() {

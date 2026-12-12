@@ -75,7 +75,7 @@ fn turn(sequence: u64, ids: &[&str]) -> Due {
         sequence,
         session: SESSION.to_string(),
         message_ids: ids.iter().map(|id| id.to_string()).collect(),
-        delivery: TurnDelivery::Wake as i32,
+        delivery: super::wire_delivery(TurnDelivery::Wake),
     }
 }
 
@@ -126,6 +126,21 @@ fn test_dues_leave_a_fed_turn_and_keep_a_stop() {
     );
 }
 
+/// A queued turn is served with the wire number of its delivery, not the runs enum's own, so an
+/// urgent turn reaches the runner as urgent.
+#[test]
+fn test_dues_carry_each_deliverys_wire_number() {
+    use daemon_proto::ctxloom::r#type::v1::Delivery as Wire;
+    for (delivery, wire) in [
+        (TurnDelivery::Wake, Wire::Wake),
+        (TurnDelivery::Steer, Wire::Steer),
+        (TurnDelivery::Interrupt, Wire::Interrupt),
+        (TurnDelivery::Urgent, Wire::Urgent),
+    ] {
+        assert_eq!(super::wire_delivery(delivery), wire as i32, "{delivery:?}");
+    }
+}
+
 /// A run never seen owes this service nothing: it is served by the old path.
 #[test]
 fn test_dues_of_an_unseen_run_are_none() {
@@ -148,6 +163,19 @@ fn test_a_driven_runs_dues_are_gated_in_order_and_leave_the_stop() {
     // The head announced and told, the next turn is still withheld.
     let told = owed[0].sequence();
     assert_eq!(dues(&driven, &run_text(), told), Some(Vec::new()));
+}
+
+/// A turn queued before the run's enqueue is at sequence 0, and a client that
+/// handled none is owed it: `after` 0 is "none handled", not "handled 0".
+#[test]
+fn test_a_turn_at_sequence_zero_is_owed_to_a_client_that_handled_none() {
+    for face in [Face::Driven, Face::Terminal] {
+        let feed = folded(vec![queued(&["a"]), enqueued(face)]);
+        let owed = dues(&feed, &run_text(), 0).unwrap();
+        assert_eq!(owed.len(), 1, "{face:?}: {owed:?}");
+        assert_eq!(owed[0].sequence(), 0);
+        assert_eq!(dues(&feed, &run_text(), 0).map(|d| d.len()), Some(1));
+    }
 }
 
 /// The projection itself is a `RunOwed`: what its inline fold recorded is what the service reads, and a fold wakes a waiter on `changed`.

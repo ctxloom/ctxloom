@@ -218,6 +218,19 @@ impl RunOwed for run_feed::RunFeed {
     }
 }
 
+/// The wire number of the delivery a turn carries: the wire enum's own, which
+/// the runs domain's enum does not share.
+fn wire_delivery(delivery: ::runs::TurnDelivery) -> i32 {
+    use daemon_proto::ctxloom::r#type::v1::Delivery as Wire;
+    match delivery {
+        ::runs::TurnDelivery::Wake => Wire::Wake,
+        ::runs::TurnDelivery::Steer => Wire::Steer,
+        ::runs::TurnDelivery::Interrupt => Wire::Interrupt,
+        ::runs::TurnDelivery::Urgent => Wire::Urgent,
+    }
+    .into()
+}
+
 /// `feed`'s answer for `run`: the owed items after `after` as [`Due`]s; none
 /// for a run not seen.
 ///
@@ -247,7 +260,7 @@ pub fn dues(feed: &run_feed::Feed, run: &str, after: u64) -> Option<Vec<Due>> {
     Some(
         all.into_iter()
             .filter(|owed| {
-                owed.sequence > after
+                (after == 0 || owed.sequence > after)
                     && (terminal
                         || (head.is_none_or(|head| owed.sequence <= head)
                             && !matches!(
@@ -260,7 +273,7 @@ pub fn dues(feed: &run_feed::Feed, run: &str, after: u64) -> Option<Vec<Due>> {
                     sequence: owed.sequence,
                     session: turn.session,
                     message_ids: turn.message_ids,
-                    delivery: turn.delivery as i32,
+                    delivery: wire_delivery(turn.delivery),
                 },
                 run_feed::Owing::Join(join) => Due::Join {
                     sequence: owed.sequence,

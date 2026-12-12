@@ -991,3 +991,96 @@ fn a_bound_loss_requeues_nothing() {
     );
     assert_eq!(events.len(), 1, "{events:?}");
 }
+
+/// Every way a session's next incarnation is opened: a resume, a re-host, a wake sent to the
+/// session with no run open.
+#[derive(Clone, Copy, Debug)]
+enum Opener {
+    Resume,
+    Rehost,
+    Wake,
+}
+
+const OPENERS: [Opener; 3] = [Opener::Resume, Opener::Rehost, Opener::Wake];
+
+impl Opener {
+    /// This opener tried on `session`: the events it recorded, or its refusal's code.
+    fn tries(self, session: &mut Session, id: &str) -> Result<Vec<SessionEvent>, String> {
+        let outcome = match self {
+            Opener::Resume => session.run(resume("")),
+            Opener::Rehost => session.run(rehost("")),
+            Opener::Wake => session.run(crate::SendMessage {
+                message_id: id.to_string(),
+                delivery: crate::Delivery::Wake,
+                text: "wake".to_string(),
+                requester: None,
+                in_reply_to: None,
+                record_unwakeable: false,
+            }),
+        };
+        outcome.map_err(|(code, _)| code)
+    }
+}
+
+/// The incarnations the events owe.
+fn owed(events: &[SessionEvent]) -> Vec<u32> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            SessionEvent::IncarnationOwed(owed) => Some(owed.incarnation),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The one-open-run rule is the session aggregate's, on every path that opens a run: two openers
+/// racing for a session with no run open are decided by its stream, in either order. The first
+/// owes the next incarnation; the second finds it open, and a resume or a re-host is refused as
+/// the session running, a wake is recorded as a message and owes nothing. However the pair
+/// races, the session owes the next incarnation once, and never the one after it.
+#[test]
+fn two_openers_racing_for_a_session_with_no_run_open_open_one_run_between_them() {
+    for first in OPENERS {
+        for second in OPENERS {
+            let mut session = lost_child();
+            let opened = first
+                .tries(&mut session, "first")
+                .unwrap_or_else(|code| panic!("{first:?} first was refused: {code}"));
+            assert_eq!(owed(&opened), [2], "{first:?} then {second:?}");
+            let raced = second.tries(&mut session, "second");
+            match (second, raced) {
+                (Opener::Wake, Ok(events)) => {
+                    assert!(
+                        owed(&events).is_empty(),
+                        "{first:?} then a wake: {events:?}"
+                    );
+                }
+                (_, Err(code)) => {
+                    assert_eq!(
+                        code, "sessions-session-running",
+                        "{first:?} then {second:?}"
+                    );
+                }
+                (_, Ok(events)) => panic!("{first:?} then {second:?} opened again: {events:?}"),
+            }
+            let state = session.state();
+            assert_eq!(
+                (state.incarnation, state.open_incarnation),
+                (2, Some(2)),
+                "{first:?} then {second:?}"
+            );
+        }
+    }
+}
+
+/// A run that ended is no run open: the next opener opens the next incarnation, once more.
+#[test]
+fn an_opener_after_the_run_ended_opens_the_next_incarnation() {
+    for opener in OPENERS {
+        let mut session = lost_child();
+        session.run(resume("")).unwrap();
+        session.fact(ended(2, "runner-exit"), "end:s:2");
+        let events = opener.tries(&mut session, "again").unwrap();
+        assert_eq!(owed(&events), [3], "{opener:?}");
+    }
+}

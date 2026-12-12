@@ -152,6 +152,9 @@ pub struct Observing {
     /// The atomic operations a write makes its change through (step 10b
     /// U8), whose staging of a tree is swept at its first observation.
     pub operations: Arc<dyn ctxloom_ports::Operations>,
+    /// The version control each write's change is recorded in as a revision;
+    /// none, no revision is recorded.
+    pub versioning: Option<Arc<dyn ctxloom_ports::LibraryVcs>>,
     /// The daemon's clock, by which a kept trash slot's age is told and
     /// purged at its tree's observation (G12).
     pub clock: library_api::Clock,
@@ -1545,6 +1548,10 @@ impl<E: Edge + 'static> Api<E> {
         .purging(observing.clock);
         let observations = match observing.sealing {
             Some(sealing) => observations.sealing(sealing),
+            None => observations,
+        };
+        let observations = match observing.versioning {
+            Some(versioning) => observations.versioning(versioning),
             None => observations,
         };
         Api {

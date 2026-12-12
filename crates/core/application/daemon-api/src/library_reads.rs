@@ -350,6 +350,7 @@ impl<E: Edge + 'static> Api<E> {
                 session_runtime: String::new(),
                 owner: None,
                 harp: String::new(),
+                open_incarnation: None,
                 location: None,
             };
             if let Some((refusal, status)) = runs::pre_launch_refusal(&checks) {

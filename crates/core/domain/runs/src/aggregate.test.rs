@@ -172,6 +172,7 @@ pub(crate) fn enqueue() -> EnqueueRun {
         face: None,
         owner: None,
         harp: String::new(),
+        open_incarnation: None,
         location: None,
     }
 }
@@ -313,6 +314,32 @@ fn enqueue_on_a_stream_with_history_is_refused() {
     let mut run = Run::enqueued();
     let (code, _) = run.command(enqueue()).unwrap_err();
     assert_eq!(code, "runs-already-enqueued");
+    assert_eq!(run.event_count(), 1);
+}
+
+/// The one-open-run rule reaches the enqueue: a run is enqueued only for the incarnation the
+/// session has open, as the caller's fold of the session says. Another is refused naming both,
+/// and records nothing; the open one, or none stated, is enqueued.
+#[test]
+fn enqueue_for_an_incarnation_the_session_does_not_have_open_is_refused() {
+    let mut run = Run::new();
+    let (code, args) = run
+        .command(EnqueueRun {
+            open_incarnation: Some(2),
+            ..enqueue()
+        })
+        .unwrap_err();
+    assert_eq!(code, "runs-not-the-open-incarnation");
+    assert_eq!(
+        (args["incarnation"].as_str(), args["open"].as_str()),
+        ("1", "2")
+    );
+    assert_eq!(run.event_count(), 0);
+    run.command(EnqueueRun {
+        open_incarnation: Some(1),
+        ..enqueue()
+    })
+    .unwrap();
     assert_eq!(run.event_count(), 1);
 }
 

@@ -34,6 +34,10 @@ pub struct EnqueueRequest {
     /// events carry, so the policy that tells the owner reads no session.
     pub owner: Option<runs::Requester>,
     pub harp: String,
+    /// The incarnation the session has open, as its caller's fold of the
+    /// session holds it: the run aggregate refuses an enqueue for another
+    /// (the one-open-run rule). None: not stated.
+    pub open_incarnation: Option<u32>,
     /// Where the run is (ruling D-locations, L2): its cwd, transcript and
     /// outputs folder, journaled on the run's enqueue; none where the
     /// enqueuer's files do not say.
@@ -161,6 +165,7 @@ impl<E: Edge> Enqueuer<E> {
             session_runtime: String::new(),
             owner: request.owner,
             harp: request.harp,
+            open_incarnation: request.open_incarnation,
             location: request.location,
         };
         let book = CommandBook::command_of(cover, &runs::RunCommand::from(enqueue));

@@ -19,6 +19,12 @@ pub enum WorktreeError {
     /// run is not degraded to the live directory: a hung git says nothing
     /// about whether a worktree could be made.
     GitTimedOut { command: String, timeout: String },
+    /// The library's version control could not do what it was asked: the
+    /// operation, and git's own words.
+    LibraryVcs { operation: String, why: String },
+    /// The tree's lock was not given up within the wait: another step is
+    /// recording a change in it.
+    TreeLocked { tree: String, why: String },
 }
 
 impl fmt::Display for WorktreeError {
@@ -33,6 +39,8 @@ impl Diagnostic for WorktreeError {
             WorktreeError::Unadoptable { .. } => code!("unadoptable"),
             WorktreeError::Unreadable { .. } => code!("unreadable"),
             WorktreeError::GitTimedOut { .. } => code!("git-timed-out"),
+            WorktreeError::LibraryVcs { .. } => code!("library-vcs"),
+            WorktreeError::TreeLocked { .. } => code!("tree-locked"),
         }
     }
 
@@ -50,6 +58,13 @@ impl Diagnostic for WorktreeError {
                 ("command", command.as_str().into()),
                 ("timeout", timeout.as_str().into()),
             ],
+            WorktreeError::LibraryVcs { operation, why } => vec![
+                ("operation", operation.as_str().into()),
+                ("why", why.as_str().into()),
+            ],
+            WorktreeError::TreeLocked { tree, why } => {
+                vec![("tree", tree.as_str().into()), ("why", why.as_str().into())]
+            }
         }
     }
 }
@@ -76,6 +91,14 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(WorktreeError::GitTimedOut {
             command: "worktree".to_string(),
             timeout: "30s".to_string(),
+        }),
+        Box::new(WorktreeError::LibraryVcs {
+            operation: "commit".to_string(),
+            why: "nothing to commit".to_string(),
+        }),
+        Box::new(WorktreeError::TreeLocked {
+            tree: "/home/alice/.ctxloom/library".to_string(),
+            why: "timed out".to_string(),
         }),
     ]
 }

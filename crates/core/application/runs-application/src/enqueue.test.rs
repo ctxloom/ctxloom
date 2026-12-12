@@ -18,6 +18,7 @@ fn request() -> EnqueueRequest {
         spec: None,
         owner: None,
         harp: String::new(),
+        open_incarnation: None,
         location: None,
     }
 }
@@ -243,6 +244,7 @@ async fn the_enqueue_journals_the_sessions_owner_and_its_own_name() {
         .enqueue(EnqueueRequest {
             owner: Some(owner.clone()),
             harp: "amber-swift-owl".to_string(),
+            open_incarnation: None,
             ..request()
         })
         .await

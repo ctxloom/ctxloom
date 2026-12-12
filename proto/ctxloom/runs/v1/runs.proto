@@ -174,6 +174,7 @@ message EnqueueRun {
     refuses: "ctxloom.runs.v1.UntrustedProjectSettings"
     refuses: "ctxloom.runs.v1.LaunchRefusals"
     refuses: "ctxloom.runs.v1.StoppedBeforeEnqueue"
+    refuses: "ctxloom.runs.v1.NotTheOpenIncarnation"
   };
 
   string session = 1;
@@ -251,11 +252,16 @@ message EnqueueRun {
   // can say whom to tell without a read of the session.
   optional ctxloom.type.v1.SessionRef owner = 20;
   string harp = 21;
-  // Where the run is: its working directory, the engine's transcript and the
-  // readable outputs folder, as the enqueuer's files say them (ruling
-  // D-locations, L2). Journaled on `RunEnqueued`; the session itself holds no
-  // path.
-  optional RunLocation location = 22;
+  // The incarnation the session has open, as its caller's fold of the session
+  // holds it: EVIDENCE for the one-open-run rule, which the session's stream
+  // decides (a resume, a re-host and a wake each owe an incarnation only while
+  // none is open). A run is enqueued only for the incarnation open; absent: not
+  // stated, and the enqueue is judged on the run's own stream alone.
+  optional uint32 open_incarnation = 22;
+  // Where the run is, as the session that enqueued it holds it (ruling
+  // D-locations): its project directory and its readable outputs folder.
+  // Journaled on `RunEnqueued`. Numbered after `open_incarnation`.
+  optional RunLocation location = 23;
 }
 
 // Where a run is, as its enqueue records it (ruling D-locations, L2), as the
@@ -1456,6 +1462,15 @@ message NoRun {
 // queued turns may reach the stream before its enqueue, and the stop wins.
 message StoppedBeforeEnqueue {
   option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+}
+
+// An enqueue for an incarnation the session does not have open: its caller
+// read another (the run's was ended, or is not owed yet).
+message NotTheOpenIncarnation {
+  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+
+  uint32 incarnation = 1;
+  uint32 open = 2;
 }
 
 // A turn queued while one is in flight.

@@ -135,6 +135,9 @@ pub(crate) fn event_row(page: &EventPage) -> Option<Value> {
                 .iter()
                 .map(|seen| json!({"path": seen.path, "oid": seen.oid}))
                 .collect();
+            if !applied.commit.is_empty() {
+                row["commit"] = applied.commit.into();
+            }
         }
         Ok(LibraryEvent::ChangeFailed(failed)) => {
             row["request_id"] = failed.request_id.into();

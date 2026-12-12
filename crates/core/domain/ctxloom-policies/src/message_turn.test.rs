@@ -289,6 +289,7 @@ fn enqueue() -> EnqueueRun {
         face: Some(RunFace::Terminal),
         owner: None,
         harp: String::new(),
+        open_incarnation: None,
         location: None,
     }
 }

@@ -624,6 +624,7 @@ async fn a_live_run(f: &Fixture) {
             session: session.clone(),
             owner: None,
             harp: String::new(),
+            open_incarnation: None,
             incarnation: 1,
             mode: runs::RunMode::Interactive,
             evidence: runs_application::Evidence::passing("claude-code"),

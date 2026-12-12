@@ -124,6 +124,7 @@ impl Project {
                 face: None,
                 owner: None,
                 harp: String::new(),
+                open_incarnation: None,
                 location: None,
             };
             let cover = Cover {
@@ -248,6 +249,7 @@ fn enqueue_run_at(id: u8, incarnation: u32, location: Option<runs::RunLocation>)
         session_runtime: String::new(),
         owner: None,
         harp: String::new(),
+        open_incarnation: None,
         location,
     });
     CommandBook {

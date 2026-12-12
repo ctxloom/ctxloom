@@ -562,6 +562,7 @@ impl Fixture {
             session_runtime: String::new(),
             owner: None,
             harp: String::new(),
+            open_incarnation: None,
             location: None,
         };
         // A second call finds it enqueued, and refused: no matter.
@@ -662,6 +663,7 @@ impl Fixture {
             session_runtime: String::new(),
             owner: None,
             harp: String::new(),
+            open_incarnation: None,
             location: None,
         };
         let run_cover = Cover {
@@ -758,6 +760,7 @@ impl Fixture {
             session_runtime: String::new(),
             owner: None,
             harp: String::new(),
+            open_incarnation: None,
             location: None,
         };
         let queue = runs::QueueTurn {
@@ -2243,6 +2246,7 @@ pub(crate) fn observing(world: &World, gits: &Arc<Gits>) -> crate::Observing {
         harps: Arc::new(OneHarp),
         observers: Arc::clone(gits) as Arc<dyn library_api::Observers>,
         operations: Arc::new(NoOperations),
+        versioning: None,
         clock: Arc::new(|| 0),
         caches: Arc::new(NoCaches),
         sealing: None,

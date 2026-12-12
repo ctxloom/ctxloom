@@ -84,7 +84,7 @@ fn rejections_display_their_code_and_the_samples_are_not_empty() {
         RunRejection::TurnInFlight { turn: 4 }.to_string(),
         "runs-turn-in-flight turn=4"
     );
-    assert_eq!(diagnostic_samples().len(), 18);
+    assert_eq!(diagnostic_samples().len(), 19);
 }
 
 /// A single refusal lists itself and an aggregate lists its member refusals in check

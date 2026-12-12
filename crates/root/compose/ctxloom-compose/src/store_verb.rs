@@ -57,6 +57,9 @@ pub struct SeedArgs {
     /// Seconds ago its last run ended; left out, it never ended
     #[arg(long)]
     pub ended_ago: Option<u64>,
+    /// Seconds ago its files were last written, recording no end
+    #[arg(long)]
+    pub idle_ago: Option<u64>,
     /// `free` makes its lock file with nothing holding it; `none` makes none
     #[arg(long, default_value = "none")]
     pub lock: String,

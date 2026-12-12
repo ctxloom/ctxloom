@@ -95,6 +95,19 @@ SLICES.md by the planner child unrevised-baffling-savor (a5c48a2d9, ac2b43565). 
 | W9-1..4 titler/distill as runs (Q2 runner client writes; Q4 derived names) | unlucky-oblivious-atom |
 
 ## Decisions waiting on the Captain (from tonight)
+**Status 2026-12-12 afternoon: all of the items below are answered or moot. Do not re-ask them.**
+- #0: no decision was needed.
+- #1: R-sandbox-marker, done in 31e054c63.
+- #2 and #8: R-purge-plain, which is NOT YET BUILT (plain-destroy-check does not name RemoveSession); it goes to the next free agent.
+- #3: the taskloom K4 adoption, done.
+- #4: R-runner-io.
+- #5: R-clear-loadout.
+- #6: R-hosted and D-hosted.
+- #7: R-routing.
+- #9: R-polling-pass, queued.
+
+OPEN now: none. The afternoon rulings are in RULINGS.md.
+
 0. **Client-boundary: contract → projects.** W8c-1 split ProjectRejection into the new projects crate, and the shrink-only transitive ledger (D20) refuses the new edge. Coordinator call: cut the edge rather than weaken the check (squishy-woozy-powwow is on it). No decision needed unless the cut proves large.
 1. **Sandbox can rewrite the project marker.** W8c-1 made `.ctxloom/project` an ordinary committed file, per K4. It used to be a read-only private-state mount in the container sandbox, so a sandboxed child can now rewrite it and change the project's identity. Recommendation: mount that one file read-only in the sandbox. It is a small change, and the marker should change only through `ctxloom project remint`.
 2. **"Behind purge" in the session domain.** Session removal's decide and fold in sessions are ungated. The generated command enum names `RemoveSession` regardless of features, so gating needs angzarr-build support. The destructive purge stays gated in sessions-application and daemon-api. Recommendation: accept for now, and ask angzarr for feature-gated commands in the generator.
@@ -139,6 +152,15 @@ Noted, no action tonight: MintChild is a quiet no-op without an admission, so un
 | conformance-fixes (anemic) | ABA redelivery, record-before-tell, distill write logging, small cleanups |
 
 ## Log
+- angzarr origin/main is at 01bf5e8 (the positions work plus breaking API changes the owner approved), not yet adopted by ctxloom:
+  - The socket dir is passed by the host, through run, run_with_languages, run_with, Host::launcher, Host::start and probe. DEFAULT_SOCKET_DIR is gone; the helper runtime_socket_dir replaces it.
+  - AppBuilder::start now returns Result<App, Misconfigured>, and bus_refused() is gone.
+  - angzarr-build's Protoc{includes, scratch} replaces &Includes.
+  - Contention is logged at WARN, HandleSync records the projector's mark, and clashing reader names are refused.
+  - Bumping ctxloom to it also aligns ctxloom with taskloom main's angzarr. It is a slice of its own, after straw-man settles.
+- S1, the VCS port, is MERGED at fcc2d213f (anemic). It commits only where the tree is its own repo root, so project `.ctxloom/` trees get no commit. Its commits pass --no-verify and gpgsign=false; raised with the Captain, relevant from S6.
+- S4, ids only, is dispatched (unsocial). The atomic_writes regressions from path-pending (an abandoned or failed write leaves its intent pending) are with anemic.
+- Load: steve is set to 12 jobs with a load cap of 16; agents run with NEXTEST_TEST_THREADS=4, the gate with 8. The Captain says watch it occasionally and lower it further with stevie if needed.
 - Runner-I/O slices started ("keep driving"; independent of in-flight work):
   - S1, the VCS port (anemic);
   - S3, the one-open-run rule (revivable);
@@ -172,3 +194,49 @@ Noted, no action tonight: MintChild is a quiet no-op without an admission, so un
 ## Environment
 - worktree ctxloom--straw-man (mine)
 - worktree ctxloom--taskloom-install-keep-newer (mine; merged to local main; to reap)
+- 2026-12-12: S1 review (unrevised, .plan/gate-logs/straw-man/review-s1.md) found blocking issues, to be fixed forward. F1: owned() is too loose; a repo the human made would get commits. F2: a git failure fails the write. Both go to anemic after atomic_writes, on branch straw-man--s1-fix. F5 (lock and owner-check open/advance/integrate) goes to S5. F3 (a per-path lock held across the commit) is held for S23. F4 is recorded in runner-io §4: --no-verify, gpgsign=false and an empty hooksPath, in ctxloom-owned (marked) repos only. That is a coordinator decision the Captain may overrule.
+- 2026-12-12: the atomic_writes fix (anemic, 589ab11d7, branch straw-man--library-tree-concurrency-2) is not merged yet: it conflicts with S1 in library_writes.test, write_harness.test and observe.rs, and anemic is resolving on its branch.
+  - Shape: an intent recorded at or before this daemon began belongs to a gone daemon. A writer that meets it records the additive fact RecordIntentAbandoned, which the aggregate answers with the existing IntentSuperseded event, so there is no new event and no upcaster. The writer then resends its own intent. The killed request's own retry still resumes.
+  - Accepted cost 1: the clock reads whole seconds and the comparison is `<=`, so a live write recorded in a daemon's first second can be superseded by a concurrent same-path request in that same second. Revisit if the Clock port gains sub-second precision.
+  - Accepted cost 2 (carry into S10/S13): a station that stages under intents recorded before a daemon restart would lose its staging to the daemon's first-sight sweep and be judged abandoned. A station-owned liveness (site lease) must take over that judgement when stations write.
+- 2026-12-12 OBSERVED on the installed daemon (main ddeb8ce, not straw-man): session_show for this session lists three child reports still `pending`, two of them already read. anemic's atomic_writes report (01a26b5d) was never put in front of me by the hook, only its "finished its turn" notice; I found the report in session_show. Not yet matched to a task; area:delivery has neighbours (difficult-supernova, unmoving-subtype). Raised with the Captain.
+- 2026-12-12 COORDINATOR DECISION (S3, the one-open-run rule; the Captain may overrule): liveness comes from the record only, in three states.
+  - LIVE: an open run.
+  - ENDED: an end on the record, either on a run or on the session's own stream.
+  - UNPROVEN (STATE_UNKNOWN): the session is on the board, but the record shows neither an open run nor an end.
+  - Destructive verbs (remove, sweep, scratch-worktree removal) still refuse UNPROVEN, with the named escape. This keeps the old "lock cannot prove it" refusal without the OS lock. A hand-started session has no run until S20 gives it a hooks run, so treating "no run" as ENDED would let remove destroy a live session.
+  - The seven lock-model tests are re-seeded on run state; none of their intent is deleted.
+- 2026-12-12 COORDINATOR DECISIONS (S22, locations on the run; the Captain may overrule):
+  - RunLocation's `cwd` is renamed `project_dir`: the project's directory on the run's site.
+  - The worktree checkout stays on RecordRunnerStarted.workspace, and last_location folds it as `workspace_dir`. The design's "cwd" is workspace_dir if set, else project_dir.
+  - No path rides the launch (ids only): the launch shapes, ChildAdmissionRecorded and SessionState drop project_dir and output_dir too.
+  - The enqueue site resolves the project dir via ProjectDirs::dir_of(project_id) and computes output_dir as the gates do now.
+  - The transcript path becomes a new additive run fact, RecordTranscriptLocated{native_id, path} → TranscriptLocated, keyed by run and native_id. EngineSessionBound drops transcript_path.
+  - Upcasters cover the three design events, plus ChildAdmissionRecorded and any snapshot shape, and must keep an old session's location readable.
+- 2026-12-12: S3 reports cli::atomic_writes red at its base 9f8b7ffde. That is the known red that anemic's 589ab11d7 fixes; it is not an S3 regression.
+- 2026-12-12 S3 review (unrevised, review-s3.md): merge with follow-ups. COORDINATOR REFINEMENT of the S3 liveness decision: ENDED means a CONFIRMED end, one the holder or engine reported or a stop that was honoured. An end by lapse, RunnerLoss or LaunchOrphaned reads UNPROVEN, and destructive verbs refuse it with the named escape.
+  - Why: a laptop that sleeps past the TTL is recorded as lapsed while its TUI still runs, and before S3 the held OS lock blocked remove in that case.
+  - Accepted cost: after a crash, leftovers need the explicit escape instead of being swept.
+  - Folded into S3: F2 (open_incarnation 0 means none open, refused), F3 (evidence on every opener), the F4 arm test, F5 (an owed incarnation with no run reads UNPROVEN), F6 if small, and nits F7–F9.
+  - DEFERRED, to put to the Captain: the in-life orphan bound (F4/F5). A stand-down that leaves the run to an opener that died, or an owed incarnation with no run, wedges the session until the next daemon start. A bound needs a timing design.
+  - Possible root of F1, being checked: the lapse watch may measure wall-clock time across a suspend.
+- 2026-12-12 afternoon: Captain rulings recorded in RULINGS.md (D-locations-session replaces L2; D-station settled; R-liveness; R-stuck-runs into S16, task unvisited-affection; R-commits; R-angzarr-bump after the wave; R-polling-pass queued; R-lost-report, task thumping-carol).
+  - S22's destructive half is CANCELLED, and S22 finishes additive only (squishy).
+  - Feed-only delivery (unlucky) is DONE at 0823ebf9f plus the give-back route at 63fa6c686. Next for unlucky, in order: retarget the 5 loop-path tests and delete the dead push path; then turn numbers >= 1 (QueueTurn refuses NoRun); then the lost-report scenario; then retiring pending-messages' give-back as its own slice.
+  - Review of the atomic_writes fix (review-atomic-writes.md): merge, with follow-ups F1–F3 and F5 queued to anemic after the S1 fix. "Abandoned" will be judged by the writer's generation, not by time.
+- 2026-12-12: MERGED into straw-man: S1 fix-forward 8cac968c1 (anemic; it carries the atomic_writes fix 589ab11d7 through 4b3d6bae2), giving d56aeb529; then S3 final 220fe39d2 (revivable), giving eb3d697ad. Landing gate w20 is running on eb3d697ad and pushes if green.
+  - The S1 fix: owned() requires the git-config mark `ctxloom.owned=true`, which only `GitLibraryVcs::own` writes, and nothing calls `own` until S6. A VCS failure records the step with an empty commit and logs it. Commits use an empty hooksPath under the tree's state/.
+  - S3 final: Board::run_open reports LIVE, ENDED or UNPROVEN from the record. A new seed flag, `--idle-ago`, supports the tests. The seven tests are re-seeded. A just-launched child between its mint and its enqueue lists as unknown (conservative).
+  - Lost reports (thumping-carol) happened twice more: the S3 FINAL and the S1-fix FINAL sat pending and only the turn-end notices arrived. Note added to the task.
+  - revivable is on S8a: the station aggregate's domain, proto and station-index, with no gate or watch, from eb3d697ad. The reviewer is on the S1 fix, then S3 final.
+- 2026-12-12 INCIDENT: the reviewer (unrevised) ran `git checkout --detach 8cac968c1` in the integration worktree while gate w20 was building there, so the gate was testing the wrong tree. I stopped w20 at lint. Nothing was pushed; origin stays at fb02956c0. I put the worktree back on straw-man, re-applied my stray plan commit by hand, and re-gate as w21.
+  - Rule for every agent: never check out, build or test in ~/workspace/worktrees/ctxloom--straw-man. Read with `git show <rev>:path` or `git grep <rev>` only.
+  - unsocial also ran a baseline there earlier. It has been told the same.
+- PROGRESS: S4 review (review-s4.md): merge with follow-ups. F1 (the upcaster was a no-op on raw bytes), F4 and F5 are fixed by unsocial before the merge. F3 goes onto S6's row.
+- PROGRESS: review of feed-only delivery (review-feed-only.md): BLOCK on F1 and F2.
+  - WHAT I GOT WRONG: I approved unlucky's "requeue unfinished on every end" as consistent with R-at-most-once. It is not: it re-sends messages that were already FED, steers and fed-but-unstarted turns, to the re-hosted conversation. Corrected: fed ids are never owed again, and a re-send is a new delivery under a new key.
+  - F2: the clear moves onto the run feed as a sequenced item. It used to travel on the push path, unordered with the messages held behind it, and could wedge forever for runner-hosted children.
+  - F5: the run snapshot gets a clearing migration.
+  - Follow-ups queued to unlucky: F3 refusal loop (original position, gated retell, after N refusals a new delivery), F4 handed-back messages keep delivery and requester, F7, F8.
+- WHAT I GOT WRONG: I sent S22's HOLD and the location ruling as `wake`, which waits until the child's turn ends. squishy kept working and committed the overruled field drops (628e92530, 5d0a39920, bd0289a59). Sent a `steer` to revert them with git revert. Lesson: a course correction to a BUSY child goes as `steer`, not `wake`.
+- Gate w21 (b1cdcec69: atomic_writes + S1 fix + S3): build ok (116 s), lint ok (282 s), test RED at load 26–28: 4 FAIL and 3 TIMEOUT, all deck_* plus j002900. One cause, from S3: the gherkin "her assistant" helper holds the OS session lock and waits for STATE_LIVE, which since S3 comes only from the run record. Sent to revivable as item 0 of s3-fix. Nothing pushed; origin stays at fb02956c0.

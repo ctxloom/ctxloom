@@ -362,16 +362,8 @@ impl<E: Edge + 'static> Api<E> {
         let (start, steps) = match pending {
             Some((done, steps)) => (done, steps),
             None => {
-                let book = writes::command_book(&landing.observed.tree, &intended, id);
-                observations
-                    .send(book)
-                    .await
-                    .map_err(|failure| match failure {
-                        angzarr_embedded::Failure::Rejected(rejected) => {
-                            ApiError::Refused(ApiRefusal::rejected(&rejected))
-                        }
-                        other => ApiError::failed(other),
-                    })?;
+                self.send_intent(observations, &landing.observed.tree, &intended, id)
+                    .await?;
                 let done = observations
                     .known(&request_id)
                     .and_then(|known| match known.end {
@@ -406,6 +398,53 @@ impl<E: Edge + 'static> Api<E> {
         let notices = trashed_notice(landing.site.tree(), &shaped.shape, &request_id);
         self.dies_at("done");
         Ok((observations.held(tree).etag_at(&path), notices))
+    }
+
+    /// `intended` sent to `tree`. A path another request's intent still covers
+    /// (`PathPending`) is held against it only if that intent's writer is
+    /// alive: one a daemon that is gone left (recorded before this daemon
+    /// began, the daemon being the one writer) is decided abandoned,
+    /// superseded by a recorded fact naming this request, and the intent sent
+    /// again; each such decision frees one more intent, so this ends.
+    pub(crate) async fn send_intent(
+        &self,
+        observations: &library_api::Observations<E>,
+        tree: &TreeName,
+        intended: &writes::Intended,
+        id: [u8; 16],
+    ) -> Result<(), ApiError> {
+        let request_id = uuid::Uuid::from_bytes(id).to_string();
+        loop {
+            let book = writes::command_book(tree, intended, id);
+            let failure = match observations.send(book).await {
+                Ok(_) => return Ok(()),
+                Err(failure) => failure,
+            };
+            let angzarr_embedded::Failure::Rejected(rejected) = failure else {
+                return Err(ApiError::failed(failure));
+            };
+            let left = rejected
+                .rejection::<angzarr_embedded::markup::TypedRefusal>()
+                .and_then(|typed| library_tree::LibraryTreeRejection::try_from(typed).ok())
+                .and_then(|why| match why {
+                    library_tree::LibraryTreeRejection::PathPending { request_id, .. } => {
+                        Some(request_id)
+                    }
+                    _ => None,
+                })
+                .filter(|pending| observations.abandoned(tree, pending));
+            let Some(left) = left else {
+                return Err(ApiError::Refused(ApiRefusal::rejected(&rejected)));
+            };
+            observations
+                .abandon(tree, &left, &request_id)
+                .await
+                .map_err(|error| match error {
+                    library_api::ReadError::Failed(failure) => {
+                        ApiError::diagnosed(failure.as_ref())
+                    }
+                })?;
+        }
     }
 
     /// The step `step` (number `at`) of the write `made` makes: its one
@@ -450,12 +489,35 @@ impl<E: Edge + 'static> Api<E> {
             return Err(why);
         }
         self.dies_at("renamed");
+        // Recorded as a revision before the step is recorded done, so the
+        // record carries it: by the tree's own version control, adding only
+        // this step's paths (none where the tree is under none). The revision
+        // is evidence, never the decision: the file is made, so a version
+        // control that fails (a lock held, a rebase under way) leaves the step
+        // recorded with none, and the log says so.
+        let commit = match observations.vcs() {
+            Some(vcs) => match vcs.commit(made.dir, &commit_of(request_id, step)) {
+                Ok(revision) => revision
+                    .map(|revision| revision.as_str().to_string())
+                    .unwrap_or_default(),
+                Err(failure) => {
+                    if let Some(log) = &self.log {
+                        log.say(&format!(
+                            "{request_id}: step {at} was made but not recorded as a revision: {failure}"
+                        ));
+                    }
+                    String::new()
+                }
+            },
+            None => String::new(),
+        };
         let observed = writes::left_by(scanner, made.dir, &writes::expected_step(step, shape))
             .map_err(|failure| ApiError::diagnosed(failure.as_ref()))?;
         let fact = RecordStepDone {
             request_id: request_id.to_string(),
             step: at,
             observed,
+            commit,
         };
         let key = format!("done:{request_id}:{at}");
         observations
@@ -661,6 +723,43 @@ pub(crate) fn not_made(operated: ctxloom_ports::Operated) -> Option<ApiError> {
 /// manifest path the export answered, the directory joined segment by
 /// segment, so the platform's separator throughout (AIP-155: a retry answers
 /// what the export answered, on Windows too).
+/// The change `step` of the write `request_id` is, for the version control: its verb and the paths
+/// it wrote, took away or moved, below the tree.
+fn commit_of(request_id: &str, step: &library_tree::Step) -> ctxloom_ports::Commit {
+    let mut paths = Vec::new();
+    let mut verb = String::new();
+    if let Some(replace) = &step.replace {
+        verb.clone_from(&replace.verb);
+        paths.push(replace.path.clone());
+    }
+    if let Some(create) = &step.create {
+        verb.clone_from(&create.verb);
+        paths.extend(
+            create
+                .entries
+                .iter()
+                .map(|entry| format!("{}/{}", create.path.trim_end_matches('/'), entry.path)),
+        );
+    }
+    if let Some(trash) = &step.trash {
+        verb.clone_from(&trash.verb);
+        paths.push(trash.path.clone());
+    }
+    if let Some(moved) = &step.r#move {
+        verb.clone_from(&moved.verb);
+        paths.push(moved.from.clone());
+        if moved.to_tree.is_empty() {
+            paths.push(moved.to.clone());
+        }
+    }
+    ctxloom_ports::Commit {
+        request_id: request_id.to_string(),
+        run: None,
+        subject: verb,
+        paths,
+    }
+}
+
 fn export_source(tree: &str, manifest: &str) -> String {
     manifest
         .split('/')

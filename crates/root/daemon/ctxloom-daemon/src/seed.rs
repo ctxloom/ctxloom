@@ -40,6 +40,8 @@ pub struct Seed {
     pub started_ago: u64,
     /// Seconds ago its last run ended; none: it never ended.
     pub ended_ago: Option<u64>,
+    /// Seconds ago its files were last written, recording no end.
+    pub idle_ago: Option<u64>,
     /// Make its lock file, nothing holding it.
     pub lock_free: bool,
     /// Record the first prompt Go's fixture's transcript holds, as its hooks
@@ -74,6 +76,7 @@ impl From<SeedArgs> for Seed {
             project: args.project,
             started_ago: args.started_ago,
             ended_ago: args.ended_ago,
+            idle_ago: args.idle_ago,
             lock_free: args.lock == "free",
             transcript: args.transcript,
             run: args.run,
@@ -613,7 +616,7 @@ impl Harness<'_> {
                 .map_err(seed_error)?;
             written.push(lock);
         }
-        if let Some(ago) = seed.ended_ago {
+        if let Some(ago) = seed.ended_ago.or(seed.idle_ago) {
             let at = SystemTime::now() - Duration::from_secs(ago);
             for path in written {
                 self.fs()
@@ -735,6 +738,7 @@ fn first_run(session: &str) -> runs::EnqueueRun {
         face: None,
         owner: None,
         harp: String::new(),
+        open_incarnation: None,
         location: None,
     }
 }

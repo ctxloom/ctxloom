@@ -49,6 +49,7 @@ pub(crate) fn enqueue_book() -> CommandBook {
         session_runtime: String::new(),
         harp: String::new(),
         owner: None,
+        open_incarnation: None,
         location: None,
     }
     .into();

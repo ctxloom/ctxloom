@@ -26,8 +26,9 @@ use crate::{
     BundleExported, ChangeFailed, ChangeIntended, ChangeStatus, CreateDirectory, DirtyPath,
     Evidence, External, HomeRepositoryMade, Intent, IntentSuperseded, Library, LibraryCommand,
     LibraryEvent, LibraryTreeRejection, MovePath, PurgeSlot, PurgeTrash, RecordBundleExported,
-    RecordStepDone, RecordStepFailed, RecordTreeInstalled, RecordTreeListed, RecordTreeObserved,
-    ReplaceFile, RunSequence, Step, StepApplied, TrashPath, TreeInstalled, TreeObserved, KEEP_DAYS,
+    RecordIntentAbandoned, RecordStepDone, RecordStepFailed, RecordTreeInstalled, RecordTreeListed,
+    RecordTreeObserved, ReplaceFile, RunSequence, Step, StepApplied, TrashPath, TreeInstalled,
+    TreeObserved, KEEP_DAYS,
 };
 use std::collections::BTreeMap;
 
@@ -569,6 +570,7 @@ impl LibraryAggregate {
                 step,
                 observed: seen,
                 name: self.library.name.clone(),
+                commit: String::new(),
             }));
         }
         observed.external = None;
@@ -1009,6 +1011,7 @@ impl LibraryAggregate {
             step: fact.step,
             observed: fact.observed,
             name: self.library.name.clone(),
+            commit: fact.commit,
         }))
     }
 
@@ -1051,6 +1054,21 @@ impl LibraryAggregate {
             request_id: fact.request_id,
             step: fact.step,
             ext_err_txt: fact.ext_err_txt,
+        }))
+    }
+
+    /// A pending intent its writer left: superseded by the request that found it.
+    #[handles_fact(RecordIntentAbandoned)]
+    fn intent_abandoned(
+        &self,
+        fact: RecordIntentAbandoned,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        let pending = self.library.pending.contains_key(&fact.request_id);
+        recorded(pending.then_some(IntentSuperseded {
+            request_id: fact.request_id,
+            by_cause: fact.by_cause,
         }))
     }
 

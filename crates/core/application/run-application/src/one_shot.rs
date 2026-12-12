@@ -887,6 +887,7 @@ where
             // A one-shot's session has no owner to tell of its turns.
             owner: None,
             harp: String::new(),
+            open_incarnation: None,
             // Where the run is (ruling D-locations, L2): the project it works
             // in and the readable outputs folder its session's mint names.
             location: Some(runs::RunLocation {

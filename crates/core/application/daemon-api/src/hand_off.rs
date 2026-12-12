@@ -400,6 +400,7 @@ fn pre_launch_checks(child: &str, planned: &Planned) -> runs::EnqueueRun {
         session_runtime: String::new(),
         owner: None,
         harp: String::new(),
+        open_incarnation: None,
         location: None,
     }
 }

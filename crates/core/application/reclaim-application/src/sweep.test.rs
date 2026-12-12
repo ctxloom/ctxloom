@@ -50,6 +50,7 @@ fn view(harp: &str, state: State, ended_days_ago: i64, kept: bool) -> View {
             engine: String::new(),
             origin: None,
             native_id: String::new(),
+            transcript_path: String::new(),
             engine_version: String::new(),
             rotations: Vec::new(),
             kept,

@@ -513,7 +513,7 @@ fn test_config_show_prints_the_registration_as_a_map_of_names() {
     let ran = project.run(&["config", "show", "companions", "--format", "text"]);
     ran.succeeds();
     // each value is followed by the layer that said it, as a comment
-    ran.contains("acme: {}  # home/.ctxloom/config.yaml\n")
+    ran.contains("acme: {}  # home/.ctxloom/library/config.yaml\n")
         .contains("beta:\n  state: enabled  # project/.ctxloom/config.yaml\n")
         .contains("gamma: {}  # project/.ctxloom/config.yaml\n");
 }

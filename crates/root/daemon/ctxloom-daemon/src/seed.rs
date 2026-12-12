@@ -447,7 +447,10 @@ impl Harness<'_> {
                 }),
             };
             let prompt = first_prompt(&run_cover, &session, &seed.harp)?;
-            for book in [enqueue, prompt] {
+            // A run that was is over: left open, the daemon's start would end
+            // it launch-orphaned and make the session's lock.
+            let exited = exit_book(&run_cover, &session)?;
+            for book in [enqueue, prompt, exited] {
                 Kernel::new(&runs)
                     .handle::<runs::RunAggregate, _>(store, book, &sampled)
                     .await
@@ -566,6 +569,32 @@ fn incarnation_ended(cover: &Cover) -> CommandBook {
             ..CommandPage::default()
         }),
     }
+}
+
+/// The run's exit, as its runner would report it.
+fn exit_book(cover: &Cover, session: &str) -> Result<CommandBook, TestError> {
+    use angzarr_embedded::markup::DomainMessage;
+    use angzarr_embedded::v1::{Fact, FactOrigin};
+    let exited = runs::RecordRunExited {
+        code: 0,
+        signal: 0,
+        diagnosis: Default::default(),
+    };
+    Ok(CommandBook {
+        cover: Some(cover.clone()),
+        page: Some(CommandPage {
+            body: Some(command_page::Body::Fact(Fact {
+                payload: Some(
+                    angzarr_embedded::Any::from_msg(&exited.to_wire()).map_err(seed_error)?,
+                ),
+                origin: Some(FactOrigin {
+                    external_id: format!("exit:{session}:1"),
+                    description: String::new(),
+                }),
+            })),
+            ..CommandPage::default()
+        }),
+    })
 }
 
 /// The session's first run, enqueued as an interactive one the engine drives

@@ -45,6 +45,8 @@ pub struct Seed {
     /// Record the first prompt Go's fixture's transcript holds, as its hooks
     /// would (a capture fact).
     pub transcript: bool,
+    /// Enqueue its first run (held by a frontend), whatever else it holds.
+    pub run: bool,
     pub keep: bool,
     pub oneshot: bool,
     /// The engine's session and transcript it is bound to.
@@ -72,6 +74,7 @@ impl From<SeedArgs> for Seed {
             ended_ago: args.ended_ago,
             lock_free: args.lock == "free",
             transcript: args.transcript,
+            run: args.run,
             keep: args.keep,
             oneshot: args.oneshot,
             native,
@@ -460,7 +463,7 @@ impl Harness<'_> {
         // launch-orphaned and make the session's lock), with the first prompt
         // when its fixture has one. A live session with none keeps its
         // incarnation open, for the children it orchestrates.
-        if seed.transcript || seed.ended_ago.is_some() || seed.loadout.is_some() {
+        if seed.transcript || seed.run || seed.ended_ago.is_some() || seed.loadout.is_some() {
             let session = uuid::Uuid::from_bytes(id).to_string();
             let books = self.first_run_books(seed, &session, (&cwd, project_harp))?;
             write_run_books(store, books, before(seed.started_ago.saturating_sub(1))).await?;

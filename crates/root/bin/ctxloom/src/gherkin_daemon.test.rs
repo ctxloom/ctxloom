@@ -1950,7 +1950,11 @@ fn alices_session_with_child(w: &mut World, owner: String, child: String) {
     w.common
         .set_env(IDLE_VARIABLE, SPAWNED_IDLE_SECONDS.to_string());
     start_daemon_idling(w, DEFAULT_IDLE_SECONDS);
-    let seeded = run_now(w, &["test", "seed-session", &owner, "--lock", "free"]);
+    // With its first run enqueued: what its hooks go on to report is the run's.
+    let seeded = run_now(
+        w,
+        &["test", "seed-session", &owner, "--lock", "free", "--run"],
+    );
     assert_eq!(seeded.code, 0, "{}", seeded.said());
     await_known(w, None, &owner);
     let lock = files::session_lock(w.common.project.home(), w.common.project.dir(), &owner);

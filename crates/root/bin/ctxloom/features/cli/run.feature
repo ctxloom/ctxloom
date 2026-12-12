@@ -1169,6 +1169,7 @@ Feature: run — assembling a project's context and handing it to an engine
       Then the command succeeds
       And her session was never ended as orphaned, and its exit ended it once
 
+    @gives-up-fast
     Scenario: What her session reports while no daemon can take it is kept, and reaches the next daemon in order
       # new: owner ruling OD-59 (2026-11-15): the frontend's reports are held.
       Given Alice has a project that has never used ctxloom
@@ -1181,6 +1182,7 @@ Feature: run — assembling a project's context and handing it to an engine
       Then the command succeeds, saying her session's start was held
       And the next daemon recorded her session's start, then its exit, in that order
 
+    @gives-up-fast
     Scenario: A TUI's exit held while no daemon serves ends its run with its exit code
       # new: owner ruling OD-59 (2) (2026-11-16): the start-up sweep delivers a judged run's session's hold first.
       Given an initialized ctxloom project

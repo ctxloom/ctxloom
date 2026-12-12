@@ -961,9 +961,11 @@ fn until<T>(
     limit: Duration,
     mut ready: impl FnMut(&World) -> Option<T>,
 ) -> T {
-    let deadline = Instant::now() + limit;
+    let started = Instant::now();
+    let deadline = started + limit;
     loop {
         if let Some(found) = ready(w) {
+            profile_wait(what, started);
             return found;
         }
         assert!(
@@ -1620,9 +1622,50 @@ fn tui_env(w: &mut World) -> Vec<(String, String)> {
     env_of(w)
 }
 
+/// The tag of a scenario that forces "no daemon can start": the spawn that
+/// must give up waits for a daemon only [`GIVES_UP_AFTER`] seconds, not the
+/// suite's ten.
+const GIVES_UP_FAST: &str = "gives-up-fast";
+
+/// How long a spawn that must give up waits for a daemon, in seconds.
+const GIVES_UP_AFTER: &str = "3";
+
+/// `env` for the spawn that must give up in a `@gives-up-fast` scenario: the
+/// daemon is started first by a command of its own, so the spawn's first
+/// contact finds one serving and no bound of its is spent on a cold start; the
+/// bound it then has is short, for the daemon it will find blocked. Unchanged
+/// in any other scenario.
+fn gives_up_fast(w: &mut World, env: &mut Vec<(String, String)>) {
+    if !crate::tests::gherkin_common::scenario_tagged(GIVES_UP_FAST) {
+        return;
+    }
+    let started = run_now(w, &["session", "list", "--ended"]);
+    assert_eq!(started.code, 0, "{}", started.said());
+    env.push((
+        "CTXLOOM_DAEMON_WAIT".to_string(),
+        GIVES_UP_AFTER.to_string(),
+    ));
+}
+
+/// What a wait that took half a second or more cost, as a row of the
+/// `GHERKIN_TIMINGS` profile (`<seconds>\t(wait) <what>`): where a scenario's
+/// time goes, which its own total does not say.
+fn profile_wait(what: &str, since: Instant) {
+    let took = since.elapsed();
+    if took < Duration::from_millis(500) {
+        return;
+    }
+    if let Some(file) = crate::tests::host_var("GHERKIN_TIMINGS") {
+        use std::io::Write as _;
+        let line = format!("{:.2}\t(wait) {what}\n", took.as_secs_f64());
+        let _ = files::open_append(Path::new(&file)).and_then(|mut f| f.write_all(line.as_bytes()));
+    }
+}
+
 /// Wait, bounded, for `ready`; `what` names it when it never comes.
 fn wait_for(w: &World, what: &str, ready: impl Fn() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let started = Instant::now();
+    let deadline = started + Duration::from_secs(60);
     while !ready() {
         assert!(
             Instant::now() < deadline,
@@ -1631,6 +1674,7 @@ fn wait_for(w: &World, what: &str, ready: impl Fn() -> bool) {
         );
         std::thread::sleep(Duration::from_millis(50));
     }
+    profile_wait(what, started);
 }
 
 /// The session of the step (`ctxloom run` on a stood-in terminal), its
@@ -7535,7 +7579,10 @@ fn tui_gated(w: &mut World, step: &cucumber::gherkin::Step, block: bool) {
     }
     files::put_program(assistant_dir(w).join("claude"), &tui_stub());
     let release = assistant_dir(w).join("release");
-    let env = tui_env(w);
+    let mut env = tui_env(w);
+    if block {
+        gives_up_fast(w, &mut env);
+    }
     let gate = w.common.project.home().join(".ctxloom/test-frontend-gate");
     files::put(&gate, "wait");
     w.before_run();
@@ -7585,9 +7632,11 @@ fn tui_gated(w: &mut World, step: &cucumber::gherkin::Step, block: bool) {
         self::unblock(w);
     }
     files::put(&release, "go");
+    let finishing = Instant::now();
     w.common.ran = Some(crate::tests::Ran::of(
         child.wait_with_output().expect("ctxloom finishes"),
     ));
+    profile_wait("the frontend's finish", finishing);
 }
 
 #[given("no ctxloom daemon can be started while her assistant starts")]
@@ -8486,6 +8535,7 @@ fn tui_started(w: &mut World, stamp: Option<&str>) -> String {
     if let Some(stamp) = stamp {
         env.push((STAMP_VARIABLE.to_string(), stamp.to_string()));
     }
+    gives_up_fast(w, &mut env);
     let mut child = w.common.project.start_with(&env_pairs(&env), &["run"]);
     let project = w.common.project.dir().to_path_buf();
     let started = dir.join(project.file_name().unwrap()).join("tui-started");

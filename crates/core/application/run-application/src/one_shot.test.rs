@@ -3793,3 +3793,52 @@ fn findings_beside_a_refusal_are_said_from_their_cause() {
         ]
     );
 }
+
+/// An internal session claims no project name: a titler's is named under the session it titles,
+/// a distill's under its own, and neither makes a claim.
+#[tokio::test]
+async fn an_internal_session_claims_no_project_name_and_is_named_under_its_purpose() {
+    let mut titler = rig(Script::answering());
+    let answer = titler
+        .runs
+        .one_shot(
+            &Flags::default(),
+            &OneShot {
+                titling: Some(runs::TitlePurpose {
+                    session: "s-target".to_string(),
+                    project_id: "calm-otter".to_string(),
+                    retitle: String::new(),
+                    attempt: 2,
+                    inputs: String::new(),
+                }),
+                ..ask()
+            },
+        )
+        .await
+        .result
+        .unwrap();
+    assert_eq!(
+        answer.session,
+        sessions::SessionName::new(PROJECT_HARP, "title-s-target-auto-2")
+            .unwrap()
+            .uid()
+    );
+    assert_eq!(titler.runs.core.0.claims.load(Ordering::SeqCst), 0);
+    let mut distiller = rig(Script::answering());
+    let answer = distiller
+        .runs
+        .one_shot(
+            &Flags::default(),
+            &OneShot {
+                distill: Some(runs::DistillPurpose::default()),
+                ..ask()
+            },
+        )
+        .await
+        .result
+        .unwrap();
+    let events = session_events(&distiller.edge, &answer.session).await;
+    assert!(events.iter().any(|e| matches!(e,
+        sessions::SessionEvent::SessionMinted(m) if m.harp.starts_with("distill-"))));
+    assert_eq!(distiller.runs.core.0.claims.load(Ordering::SeqCst), 0);
+}

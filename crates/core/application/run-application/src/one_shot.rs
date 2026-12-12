@@ -71,6 +71,19 @@ fn origin_of(request: &OneShot, interactive: bool) -> Origin {
     }
 }
 
+/// The name an internal titler's session derives from what it is for: the
+/// session it titles, the retitle it answers and its attempt. None for a
+/// session that is not a titler's.
+fn titler_harp(request: &OneShot) -> Option<String> {
+    request.titling.as_ref().map(|title| {
+        let retitle = match title.retitle.is_empty() {
+            true => "auto",
+            false => title.retitle.as_str(),
+        };
+        format!("title-{}-{retitle}-{}", title.session, title.attempt)
+    })
+}
+
 /// This session's launch among those a step made.
 fn ours(launched: Vec<Launched>, session: &str) -> Option<Launched> {
     launched
@@ -589,8 +602,25 @@ where
         let engine = chosen_engine(&previewed.plan, request);
         let settings = settings_of(&previewed.plan, &engine);
         let axis = run_launcher::Axis::of(&previewed.plan.axes.0);
-        let (session, incarnation, chosen) =
-            self.placing(resume.as_ref(), &engine, axis.word()).await?;
+        let origin = origin_of(request, interactive);
+        let derived = match origin {
+            Origin::Internal => titler_harp(request).or_else(|| {
+                request
+                    .distill
+                    .as_ref()
+                    .map(|_| format!("distill-{}", self.names.project_id()))
+            }),
+            _ => None,
+        };
+        let (session, incarnation, chosen) = match derived {
+            // An internal session is named under what it is for, and claims
+            // no project name (owner ruling Q4): its name is its own to derive.
+            Some(harp) if resume.is_none() => {
+                let session = self.name_of(&harp).map_err(no_name)?.uid();
+                (session, 1, Some(Chosen { harp, free: true }))
+            }
+            _ => self.placing(resume.as_ref(), &engine, axis.word()).await?,
+        };
         let placed = Placed {
             harp: harp_of(resume.as_ref(), chosen.as_ref()),
             resume: resume.as_ref().map(|resume| resume.native_id.clone()),
@@ -618,7 +648,7 @@ where
             (Some(resume), _) => Ok(resume.harp.clone()),
             (None, Some(chosen)) => {
                 let minting = Minting {
-                    origin: origin_of(request, interactive),
+                    origin,
                     title: Some(request.title.as_str()).filter(|title| !title.is_empty()),
                 };
                 self.make(&session, chosen, &engine, axis, minting).await
@@ -1326,6 +1356,13 @@ where
     ) -> Result<String, RunError> {
         let edge = self.core.edge();
         let Chosen { harp, free } = chosen;
+        if minting.origin == Origin::Internal {
+            // No project name claim (owner ruling Q4): the session's name is
+            // derived under what it is for, and its stream is its own.
+            self.mint_on(project, engine, session, &harp, axis, minting)
+                .await?;
+            return Ok(harp);
+        }
         if !free {
             return Err(RunError::Session(names_taken(&harp)));
         }

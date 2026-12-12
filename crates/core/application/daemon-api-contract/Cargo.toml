@@ -22,7 +22,6 @@ run-control.workspace = true
 run-ports.workspace = true
 runs.workspace = true
 trust.workspace = true
-approvals.workspace = true
 sessions.workspace = true
 sessions-application.workspace = true
 sessions-proto.workspace = true
@@ -37,7 +36,7 @@ run-ports = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["macros", "rt"] }
 prost-types.workspace = true
 trust-proto.workspace = true
-approvals-proto.workspace = true
+runs-proto.workspace = true
 [features]
 test-support = []
 

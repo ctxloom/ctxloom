@@ -5,24 +5,23 @@
 //! `daemon-api`'s `approvals`.
 
 use angzarr_embedded::v1::Cover;
-use approvals::{
-    fact_book, ApprovalName, ApprovalsRejection, RecordApprovalWithdrawn, APPROVALS_DOMAIN,
-};
+use approvals::ApprovalName;
 use daemon_api_contract::{ApiRejection, Rejection};
 use daemon_ports::{Called, DaemonApi, Daemons};
 use daemon_proto::v1;
+use runs::{fact_book, parse_ask_uid, RecordRunAskWithdrawn, RunRejection, RUN_DOMAIN};
 
 use crate::caller::{on_daemon, Caller};
 use crate::client::CallError;
 
-/// The ask and how it was settled, when `error` is an answer refused for
-/// a settled ask.
-pub fn settled_of(error: &CallError) -> Option<(String, String)> {
+/// How an ask was settled, when `error` is an answer refused for a settled
+/// ask. The refusal reaches the client without its fields, so the client
+/// says the ask from the approval it answered.
+pub fn settled_of(error: &CallError) -> Option<String> {
     match error {
-        CallError::Refused(Rejection::Approvals(ApprovalsRejection::ApprovalSettled {
-            ask_id,
-            how,
-        })) => Some((ask_id.clone(), how.clone())),
+        CallError::Refused(Rejection::Runs(RunRejection::AskSettled { how, .. })) => {
+            Some(how.clone())
+        }
         _ => None,
     }
 }
@@ -249,22 +248,24 @@ impl<D: Daemons> Caller<D> {
         approval: &v1::Approval,
         reason: &str,
     ) -> Result<bool, CallError> {
-        let ask_id = ask_of(approval).to_string();
-        let root = sessions::parse_id(&approval.uid).map_err(|invalid| {
+        let (run, request_id) = parse_ask_uid(&approval.uid).ok_or_else(|| {
             CallError::Refused(daemon_api_contract::Rejection::Api(
-                daemon_api_contract::ApiRejection::StreamIdInvalid { id: invalid.id },
+                daemon_api_contract::ApiRejection::StreamIdInvalid {
+                    id: approval.uid.clone(),
+                },
             ))
         })?;
         let cover = Cover {
-            domain: APPROVALS_DOMAIN.to_string(),
-            root: Some(angzarr_embedded::v1::Uuid::from_bytes(*root.as_bytes())),
+            domain: RUN_DOMAIN.to_string(),
+            root: Some(angzarr_embedded::v1::Uuid::from_bytes(*run.as_bytes())),
             edition: None,
         };
-        let fact = RecordApprovalWithdrawn {
-            ask_id: ask_id.clone(),
+        let fact = RecordRunAskWithdrawn {
+            request_id: request_id.to_string(),
             reason: reason.to_string(),
         };
-        let book = fact_book(cover, &fact, &format!("approval-withdrawn:{ask_id}"));
+        let key = format!("ask-withdrawn:{}", approval.uid);
+        let book = fact_book(cover, &fact, &key);
         on_daemon!(self, |api| api.handle(book.clone()).await)
     }
 }

@@ -493,7 +493,9 @@ fn notices(scene: &Scene<'_>, steps: &mut Vec<Step>) {
                 steps.push(Step::Send(told.into()));
             }
         }
-        for incarnation in 1..=child.incarnation {
+        // A runner-hosted child's turn ends are told by the owner-notice policy.
+        let told_by_the_loop = !sessions::runner_hosts(&child.engine);
+        for incarnation in (1..=child.incarnation).filter(|_| told_by_the_loop) {
             let Some(run) = scene.board.run(id, incarnation) else {
                 continue;
             };

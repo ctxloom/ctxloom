@@ -236,6 +236,7 @@ pub(crate) fn ended(
         harp: held.harp.clone(),
         owner: held.owner.clone(),
         engine: held.engine.clone(),
+        closed_by: held.closed.then(|| held.closed_by.clone()).flatten(),
     };
     let mut events = vec![pack_message(&ended)];
     if starts_fresh {

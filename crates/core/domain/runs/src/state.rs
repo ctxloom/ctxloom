@@ -9,6 +9,10 @@ pub const RUN_DOMAIN: &str = "runs";
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RunState {
     pub session: String,
+    /// The session's owner and own name, as the enqueue recorded them: what
+    /// the turn-end events copy for the policy that tells the owner.
+    pub owner: Option<crate::Requester>,
+    pub harp: String,
     pub incarnation: u32,
     pub mode: Option<RunMode>,
     /// How the run is faced, as its enqueue recorded it; none reads as
@@ -70,6 +74,8 @@ pub struct RunState {
     /// A completed turn named a native session: the engine's session was
     /// bound.
     pub native_bound: bool,
+    /// The permission asks the run holds, oldest first, settled ones included.
+    pub asks: Vec<crate::RunAsk>,
 }
 
 impl RunState {
@@ -132,6 +138,8 @@ fn fold(
             state.incarnation = enqueued.incarnation;
             state.mode = Some(enqueued.mode);
             state.face = enqueued.face;
+            state.owner = enqueued.owner.clone();
+            state.harp = enqueued.harp.clone();
             state.grant = enqueued.grant.clone();
             state.distill = enqueued.spec.as_ref().and_then(|spec| spec.distill.clone());
             state.title = enqueued.spec.as_ref().and_then(|spec| spec.title.clone());
@@ -204,6 +212,10 @@ fn fold(
         RunEvent::LeaseReleased(_) => state.lease = None,
         RunEvent::HolderNotified(told) => state.told = Some(told.text.clone()),
         RunEvent::RunNoticed(_) => state.noticed = true,
+        RunEvent::RunAsked(_)
+        | RunEvent::RunAskAnswered(_)
+        | RunEvent::RunAskExpired(_)
+        | RunEvent::RunAskWithdrawn(_) => crate::asks::fold(state, event, recorded),
     }
 }
 

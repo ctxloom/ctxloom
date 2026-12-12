@@ -82,9 +82,17 @@ pub type AlarmConsumer = fn(&mut Registry);
 
 /// Every domain that arms alarms, registered in the daemon's core alone
 /// (owner ruling 2026-11-16: the daemon commits every trigger, an ask and
-/// its answer or withdrawal alike) and resumed at its start: the approvals'
+/// its answer or withdrawal alike) and resumed at its start: a run's ask
 /// expiry (step 8 U5, D12). A CLI command's core registers none.
-pub const ALARM_CONSUMERS: &[AlarmConsumer] = &[approvals_expiry, runs_lease, sessions_title_retry];
+pub const ALARM_CONSUMERS: &[AlarmConsumer] = &[ask_expiry, runs_lease, sessions_title_retry];
+
+/// A run's ask expiry: an ask arms `run-ask-expiry:<run>:<request id>` for its
+/// time, its answer or withdrawal cancels it, and the alarm reached is
+/// delivered to the run (`runs::DeliverToRuns`, registered with its lease's
+/// delivery), whose aggregate expires the ask if it still waits.
+fn ask_expiry(registry: &mut Registry) {
+    ctxloom_policies::register_ask_expiry(registry);
+}
 
 /// A run's lease: no alarm is armed for it (the daemon's liveness watch ends a
 /// lapsed run), but the alarms an earlier store armed are still delivered to
@@ -104,18 +112,6 @@ fn sessions_title_retry(registry: &mut Registry) {
         .expect("the sessions' title-retry arming registers")
         .policy(sessions::DeliverToSessions)
         .expect("the sessions' title-retry delivery registers");
-}
-
-/// The approvals' expiry (step 8 U5): an ask arms `approval-expiry:<ask>`
-/// for its time, its answer or withdrawal cancels it, and the alarm reached
-/// is delivered to the ask, which expires if it still waits. Its aggregate
-/// is the core's own.
-fn approvals_expiry(registry: &mut Registry) {
-    registry
-        .policy(approvals::ArmsExpiry)
-        .expect("the approvals' expiry arming registers")
-        .policy(approvals::DeliverToApprovals)
-        .expect("the approvals' expiry delivery registers");
 }
 
 /// The core's one store, as the application resolves it: every call's key
@@ -518,12 +514,8 @@ where
                 store_migrations::StoreMigrationAggregate::default,
             )
             .expect("the store-migration aggregate registers");
-        // The permission asks and their names (step 8 U4): an answer and a
-        // withdrawal are the user's, on loopback; the ask and its name's
-        // claim are the daemon's own.
-        registry
-            .aggregate::<approvals::ApprovalAggregate>(approvals::ApprovalAggregate::default)
-            .expect("the approvals aggregate registers");
+        // The permission asks are held by their run; what is the core's own
+        // here is the claim of an ask's name (step 8 U4, Q7).
         registry
             .aggregate::<approvals::ApprovalNameAggregate>(
                 approvals::ApprovalNameAggregate::default,
@@ -543,7 +535,6 @@ where
             (sessions::SESSION_DOMAIN.to_string(), Expose::Ip),
             (runs::RUN_DOMAIN.to_string(), Expose::Ip),
             (trust::TRUST_DOMAIN.to_string(), Expose::Loopback),
-            (approvals::APPROVALS_DOMAIN.to_string(), Expose::Loopback),
             (library_tree::LIBRARY_DOMAIN.to_string(), Expose::Loopback),
         ]);
         let retries = OnRetryable {

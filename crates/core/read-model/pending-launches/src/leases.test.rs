@@ -54,6 +54,8 @@ fn enqueued() -> RunEvent {
         mode: RunMode::Interactive,
         grant: None,
         spec: None,
+        harp: String::new(),
+        owner: None,
     })
 }
 

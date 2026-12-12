@@ -470,85 +470,53 @@ mod approvals {
     use std::sync::Arc;
     use std::time::Duration;
 
-    use angzarr_embedded::v1::{CommandBook, Cover, Uuid};
-    use angzarr_embedded::{CommandBookExt as _, Payload as _, StreamRef, Timestamp};
-    use approvals::{
-        claude_options, fact_book, AnswerApproval, ApprovalCommand, ApprovalEvent,
-        RecordApprovalAsked, SessionRef, APPROVALS_DOMAIN,
-    };
+    use angzarr_embedded::{Payload as _, StreamRef, Timestamp};
     use run_ports::Edge as _;
+    use runs::RunEvent;
     use scheduler_ports::FakeClock;
 
     use super::{at, core_over, home, log, scheduler, Core};
     use crate::core_link::ALARM_CONSUMERS;
+    use crate::run_asks_support::{answer_book, ask_book, enqueue_book, request_id, run_cover};
 
-    fn cover(n: u8) -> Cover {
-        Cover {
-            domain: APPROVALS_DOMAIN.to_string(),
-            root: Some(Uuid::from_bytes([n; 16])),
-            edition: None,
-        }
-    }
-
-    pub(super) fn asked(n: u8, timeout_seconds: u32) -> RecordApprovalAsked {
-        let session = |id: &str| SessionRef {
-            project_id: "p-1".to_string(),
-            session: id.to_string(),
-        };
-        RecordApprovalAsked {
-            ask_id: format!("ask-tidy-wren{n}"),
-            child: session("child"),
-            run: "r-1".to_string(),
-            engine: "claude-code".to_string(),
-            root: session("root"),
-            tool_name: "Bash".to_string(),
-            input_excerpt: r#"{"command":"touch hi.txt"}"#.to_string(),
-            input_bytes: 26,
-            input_sha256: "abc".to_string(),
-            timeout_seconds,
-            engine_request_id: format!("toolu_{n}"),
-            options: claude_options("Bash", r#"{"command":"touch hi.txt"}"#),
-            name: format!("projects/amber/approvals/ask-tidy-wren{n}"),
-            child_name: "projects/amber/sessions/brisk".to_string(),
-            root_name: "projects/amber/sessions/root".to_string(),
-        }
-    }
-
-    /// Ask `n`, on `core`, with `timeout_seconds`; when its time runs out.
+    /// The run enqueued on `core`, then ask `n` on it with `timeout_seconds`; when its time runs
+    /// out.
     pub(super) async fn ask(core: &Core, n: u8, timeout_seconds: u32) -> Timestamp {
-        core.edge()
-            .handle(fact_book(
-                cover(n),
-                &asked(n, timeout_seconds),
-                &format!("ask:{n}"),
-            ))
-            .await
-            .unwrap_or_else(|failure| panic!("{failure:?}"));
-        let cover = cover(n);
+        for book in [enqueue_book(), ask_book(n, timeout_seconds)] {
+            core.edge()
+                .handle(book)
+                .await
+                .unwrap_or_else(|failure| panic!("{failure:?}"));
+        }
+        let cover = run_cover();
         let stream = StreamRef::try_from(&cover).unwrap();
         let book = angzarr_embedded::EventStore::read(core.store(), stream, 0, None)
             .await
             .unwrap();
-        let recorded = book.pages[0].meta.as_ref().unwrap().recorded_at.unwrap();
-        approvals::expiry_at(recorded, timeout_seconds)
+        let asked = book
+            .pages
+            .iter()
+            .find(|page| match &page.body {
+                Some(angzarr_embedded::v1::event_page::Body::Event(event)) => {
+                    matches!(RunEvent::from_any(event), Ok(RunEvent::RunAsked(_)))
+                }
+                _ => false,
+            })
+            .expect("the ask is recorded");
+        let recorded = asked.meta.as_ref().unwrap().recorded_at.unwrap();
+        runs::ask_expiry_at(recorded, timeout_seconds)
     }
 
     pub(super) async fn answer(core: &Core, n: u8) {
-        let command: ApprovalCommand = AnswerApproval {
-            ask_id: format!("ask-tidy-wren{n}"),
-            option: "allow-once".to_string(),
-            message: String::new(),
-        }
-        .into();
         core.edge()
-            .handle(CommandBook::command_of(cover(n), &command))
+            .handle(answer_book(n))
             .await
             .unwrap_or_else(|failure| panic!("{failure:?}"));
     }
 
     /// How many times ask `n` recorded it expired.
     async fn expired(core: &Core, n: u8) -> usize {
-        let cover = cover(n);
+        let cover = run_cover();
         let stream = StreamRef::try_from(&cover).unwrap();
         angzarr_embedded::EventStore::read(core.store(), stream, 0, None)
             .await
@@ -561,8 +529,8 @@ mod approvals {
             })
             .filter(|event| {
                 matches!(
-                    ApprovalEvent::from_any(event),
-                    Ok(ApprovalEvent::ApprovalExpired(_))
+                    RunEvent::from_any(event),
+                    Ok(RunEvent::RunAskExpired(expired)) if expired.request_id == request_id(n)
                 )
             })
             .count()
@@ -595,7 +563,7 @@ mod approvals {
                     .unwrap()
                     .iter()
                     .any(|line| line.starts_with("alarm fired: ")
-                        && line.contains("approval-expiry:")),
+                        && line.contains("run-ask-expiry:")),
                 "{:?}",
                 said.lock().unwrap()
             );
@@ -706,6 +674,8 @@ mod leases {
             grant: None,
             spec: None,
             session_runtime: String::new(),
+            owner: None,
+            harp: String::new(),
         }
         .into();
         core.edge()

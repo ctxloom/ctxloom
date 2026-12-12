@@ -100,6 +100,8 @@ fn run_events() -> Vec<Any> {
             mode: RunMode::Structured,
             grant: None,
             spec: None,
+            harp: String::new(),
+            owner: None,
         })
         .to_any(),
         RunEvent::TurnQueued(TurnQueued {
@@ -132,6 +134,9 @@ fn run_events() -> Vec<Any> {
             requester: None,
             cause: "stopped".to_string(),
             output: "cut".to_string(),
+            harp: String::new(),
+            owner: None,
+            session: String::new(),
         })
         .to_any(),
     ]
@@ -243,6 +248,9 @@ fn a_turn_interrupted_is_folded_with_who_why_and_the_engines_output() {
         }),
         cause: "interrupted".to_string(),
         output: "STOP what you are doing".to_string(),
+        harp: String::new(),
+        owner: None,
+        session: String::new(),
     })
     .to_any();
     let mut board = Board::new();
@@ -278,6 +286,9 @@ fn a_failed_turn_is_no_interruption_whatever_its_class() {
             class,
             detail: String::new(),
             message_ids: vec!["m1".to_string()],
+            harp: String::new(),
+            owner: None,
+            session: String::new(),
         })
         .to_any();
         let mut board = Board::new();
@@ -612,6 +623,9 @@ fn a_run_keeps_how_its_last_turn_failed_until_one_completes_and_its_ends_words()
             class: TurnFailureClass::EngineError,
             detail: "boom".to_string(),
             message_ids: vec!["m2".to_string()],
+            harp: String::new(),
+            owner: None,
+            session: String::new(),
         })
         .to_any(),
     );
@@ -817,6 +831,8 @@ fn distilling(answer: Option<&str>, written: bool) -> Board {
             }),
             ..Default::default()
         }),
+        harp: String::new(),
+        owner: None,
     })
     .to_any()];
     if let Some(answer) = answer {
@@ -895,6 +911,8 @@ fn the_live_runs_of_a_mode_are_those_enqueued_and_not_ended() {
             mode,
             grant: None,
             spec: None,
+            harp: String::new(),
+            owner: None,
         })
         .to_any()
     };
@@ -1422,6 +1440,8 @@ fn titling(answer: Option<&str>, written: bool) -> Vec<Any> {
             }),
             ..Default::default()
         }),
+        harp: String::new(),
+        owner: None,
     })
     .to_any()];
     if let Some(answer) = answer {

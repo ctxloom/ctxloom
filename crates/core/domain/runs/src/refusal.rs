@@ -13,9 +13,10 @@
 use angzarr_embedded::markup::TypedRefusal;
 
 use crate::{
-    AlreadyEnqueued, FatalFinding, FileOnlyCredential, LaunchFinding, LaunchRefusals, NoCredential,
-    NoPrompt, NoRun, NotItsStream, RunIsEnded, RunRejection, StoppedBeforeEnqueue, TurnInFlight,
-    UnknownEngine, UntrustedProjectSettings,
+    AlreadyEnqueued, AskIsSettled, AskMessageNotRelayed, AskOptionNotOffered, AskUnknown,
+    FatalFinding, FileOnlyCredential, LaunchFinding, LaunchRefusals, NoCredential, NoPrompt, NoRun,
+    NotItsStream, RunIsEnded, RunRejection, StoppedBeforeEnqueue, TurnInFlight, UnknownEngine,
+    UntrustedProjectSettings,
 };
 
 /// What a command handler fails with for `rejection`: the typed refusal
@@ -79,6 +80,27 @@ impl TryFrom<&TypedRefusal> for RunRejection {
         }
         if refusal.object::<NoPrompt>().is_some() {
             return Ok(RunRejection::NoPrompt);
+        }
+        if let Some(AskUnknown { request_id }) = refusal.object() {
+            return Ok(RunRejection::AskUnknown { request_id });
+        }
+        if let Some(AskIsSettled { request_id, how }) = refusal.object() {
+            return Ok(RunRejection::AskSettled { request_id, how });
+        }
+        if let Some(AskOptionNotOffered {
+            request_id,
+            option,
+            offered,
+        }) = refusal.object()
+        {
+            return Ok(RunRejection::AskOptionNotOffered {
+                request_id,
+                option,
+                offered,
+            });
+        }
+        if let Some(AskMessageNotRelayed { request_id, engine }) = refusal.object() {
+            return Ok(RunRejection::AskMessageNotRelayed { request_id, engine });
         }
         if let Some(UnknownEngine { name, known }) = refusal.object() {
             return Ok(RunRejection::UnknownEngine { name, known });

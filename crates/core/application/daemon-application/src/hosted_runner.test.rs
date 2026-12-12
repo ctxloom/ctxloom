@@ -24,7 +24,9 @@ use sessions::Delivery;
 
 use crate::{Daemon, Down, Ears, RunnerHosts, RunnerLaunch, RunnerStreams};
 
-use crate::hosted::{ask_clear, message_to_child, queued_turns, Listening, World, CHILD};
+use crate::hosted::{
+    ask_clear, message_to_child, owner_notices, queued_turns, Listening, World, CHILD,
+};
 
 /// What the hosted suite's daemon hosts its children with: `runner`, under
 /// runners in this process; unset or anything else, the daemon itself.
@@ -471,4 +473,75 @@ async fn a_restart_closes_the_engine_citing_the_page_that_owed_it() {
         })
         .collect();
     assert_eq!(closes, [Some(owed)]);
+}
+
+/// A claude-code child's turn ending on its run tells its owner once: the enqueue the daemon made
+/// carried the session's owner and its own name from its fold, so the owner-notice policy
+/// records exactly one `MessageSent` on the owner's stream, and the same end told again records
+/// no second.
+#[tokio::test]
+async fn a_claude_code_childs_turn_end_tells_its_owner_once() {
+    UNDER_RUNNER.with(|under| under.set(true));
+    let mut world = World::hosting().await;
+    assert!(owner_notices(&world).await.is_empty(), "nothing told yet");
+    let queue = runs::QueueTurn {
+        session: CHILD.to_string(),
+        prompt_ref: String::new(),
+        resume: false,
+        message_ids: vec!["m1".to_string()],
+        delivery: runs::TurnDelivery::Wake,
+        requester: None,
+    };
+    world
+        .edge
+        .handle(CommandBook::command_of(
+            run_cover(),
+            &runs::RunCommand::from(queue),
+        ))
+        .await
+        .unwrap();
+    // The engine took the turn, as the runner records it, then finished it.
+    let turn = last_page(&world, run_cover(), |event| {
+        event.type_url.ends_with("TurnQueued")
+    })
+    .await
+    .sequence;
+    let started = runs::RecordTurnStarted {
+        turn,
+        message_ids: vec!["m1".to_string()],
+    };
+    world
+        .edge
+        .handle(sessions::fact_book(
+            run_cover(),
+            &started,
+            "turn:t:1:started",
+        ))
+        .await
+        .unwrap();
+    let completed = runs::RecordTurnCompleted {
+        turn,
+        message_ids: vec!["m1".to_string()],
+        answer: "done".to_string(),
+        ..Default::default()
+    };
+    for _ in 0..2 {
+        world
+            .edge
+            .handle(sessions::fact_book(
+                run_cover(),
+                &completed,
+                "turn:t:1:completed",
+            ))
+            .await
+            .unwrap();
+    }
+    // The daemon's own rounds add none: a runner-hosted child's turn ends are the policy's.
+    for _ in 0..3 {
+        world.tick().await;
+    }
+    assert_eq!(
+        owner_notices(&world).await,
+        ["child kid finished its turn for m1"]
+    );
 }

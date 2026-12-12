@@ -11,7 +11,13 @@ publish.workspace = true
 angzarr-embedded.workspace = true
 coded-diagnostic.workspace = true
 angzarr-embedded-macros.workspace = true
+hex.workspace = true
 prost.workspace = true
+# An ask's input is the engine's JSON text, read for the rule it implies and
+# masked before it is journaled (pure computation).
+secret-mask.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
 runs-proto.workspace = true
 scheduler.workspace = true
 uuid.workspace = true

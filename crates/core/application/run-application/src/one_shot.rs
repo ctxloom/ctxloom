@@ -825,6 +825,9 @@ where
                 previewed.plan.permissions.as_deref(),
             )),
             spec: Some(spec),
+            // A one-shot's session has no owner to tell of its turns.
+            owner: None,
+            harp: String::new(),
         };
         // This process enqueues the run, so it launches it: it takes the
         // run's lease, which says so (P5), and renews it while it hosts it.

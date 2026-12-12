@@ -10,6 +10,11 @@ use angzarr_embedded::v1::{
 use angzarr_embedded::{
     Any, CommandBookExt as _, Kernel, OnRetryable, Payload, Registry, StreamRef,
 };
+use runs::{
+    run_root, CredentialEvidence, EnqueueRun, QueueTurn, RecordTurnCompleted, RunAggregate,
+    RunCommand, RunEvent, RunMode, TurnCompletedRecorded, TurnDelivery, TurnFailedRecorded,
+    TurnFailureClass, TurnInterrupted, RUN_DOMAIN,
+};
 use sessions::{
     Delivery, IncarnationEnded, MintSession, Origin, RecordIncarnationEnded, SendMessage,
     SessionAggregate, SessionCommand, SessionEvent, SessionRef, SESSION_DOMAIN,
@@ -45,6 +50,7 @@ fn ended(cause: &str, notice_parent: bool, owner: Option<SessionRef>) -> Incarna
         harp: "amber-swift-owl".to_string(),
         owner,
         engine: "claude-code".to_string(),
+        closed_by: None,
     }
 }
 
@@ -87,6 +93,23 @@ fn test_ends_that_tell_the_owner_nothing_owe_no_notice() {
     }
 }
 
+/// A child its own owner closed tells that owner nothing; one closed by
+/// someone else, or by the user, still does.
+#[test]
+fn test_close_by_the_owner_itself_owes_no_notice() {
+    let closed_by = |by: Option<SessionRef>| IncarnationEnded {
+        closed_by: by,
+        ..ended("closed", true, Some(owner_ref()))
+    };
+    assert!(super::notice("c", &closed_by(Some(owner_ref()))).is_none());
+    assert!(super::notice("c", &closed_by(None)).is_some());
+    let other = SessionRef {
+        project_id: "calm-otter".to_string(),
+        session: root([3; 16]).to_string(),
+    };
+    assert!(super::notice("c", &closed_by(Some(other))).is_some());
+}
+
 /// An owner that is not a session id has no stream to address.
 #[test]
 fn test_owner_with_a_malformed_id_owes_no_notice() {
@@ -119,6 +142,8 @@ impl World {
         let mut registry = Registry::new();
         registry
             .aggregate::<SessionAggregate>(SessionAggregate::default)
+            .unwrap()
+            .aggregate::<RunAggregate>(RunAggregate::default)
             .unwrap();
         super::register(&mut registry);
         World {
@@ -235,6 +260,232 @@ fn test_child_run_end_tells_the_owner_once_even_when_resent() {
         cover(OWNER_BYTES),
         &SessionCommand::from(SendMessage {
             message_id: id,
+            delivery: Delivery::Wake,
+            text: sent[0].text.clone(),
+            requester: None,
+            in_reply_to: None,
+            record_unwakeable: true,
+        }),
+    ));
+    assert_eq!(world.notices().len(), 1);
+}
+
+const HARP: &str = "amber-swift-owl";
+
+/// The owner as the run's events name it: the runs domain's type for the
+/// shared session reference.
+fn run_owner() -> runs::Requester {
+    runs::Requester {
+        project_id: "calm-otter".to_string(),
+        session: root(OWNER_BYTES).to_string(),
+    }
+}
+
+fn child() -> String {
+    root(CHILD_BYTES).to_string()
+}
+
+fn run_cover() -> Cover {
+    Cover {
+        domain: RUN_DOMAIN.to_string(),
+        root: Some(run_root(&child(), 1)),
+        edition: None,
+    }
+}
+
+fn completed(owner: Option<runs::Requester>, ids: &[&str]) -> RunEvent {
+    RunEvent::TurnCompletedRecorded(TurnCompletedRecorded {
+        turn: 4,
+        message_ids: ids.iter().map(|id| id.to_string()).collect(),
+        session: child(),
+        owner,
+        harp: HARP.to_string(),
+        ..Default::default()
+    })
+}
+
+fn interrupted(cause: &str, requester: Option<runs::Requester>) -> RunEvent {
+    RunEvent::TurnInterrupted(TurnInterrupted {
+        turn: 4,
+        message_ids: vec!["m1".to_string()],
+        requester,
+        cause: cause.to_string(),
+        output: String::new(),
+        session: child(),
+        owner: Some(run_owner()),
+        harp: HARP.to_string(),
+    })
+}
+
+/// A completed turn tells the owner the messages it finished, keyed by the
+/// child, the run and the turn, worded as the daemon's turn notice was.
+#[test]
+fn test_completed_turn_tells_the_owner_what_it_finished() {
+    let (to, message) =
+        super::turn_notice("run-1", &completed(Some(run_owner()), &["m1", "m2"])).unwrap();
+    assert_eq!(to, root(OWNER_BYTES));
+    assert_eq!(message.message_id, format!("notice:{}:run-1:4", child()));
+    assert_eq!(
+        message.text,
+        "child amber-swift-owl finished its turn for m1, m2"
+    );
+    assert_eq!(message.delivery, Delivery::Wake);
+    assert!(message.record_unwakeable);
+}
+
+/// A failed turn is told as failed.
+#[test]
+fn test_failed_turn_tells_the_owner_it_failed() {
+    let failed = RunEvent::TurnFailedRecorded(TurnFailedRecorded {
+        turn: 2,
+        class: TurnFailureClass::EngineError,
+        detail: String::new(),
+        message_ids: vec!["m1".to_string()],
+        session: child(),
+        owner: Some(run_owner()),
+        harp: HARP.to_string(),
+    });
+    let (_, message) = super::turn_notice("run-1", &failed).unwrap();
+    assert_eq!(message.text, "child amber-swift-owl failed its turn for m1");
+    assert_eq!(message.message_id, format!("notice:{}:run-1:2", child()));
+}
+
+/// A turn with no owner (a top-level session) or no message it was given tells
+/// nobody anything, and an event that is no turn's end owes nothing.
+#[test]
+fn test_turns_that_tell_the_owner_nothing_owe_no_notice() {
+    assert!(super::turn_notice("r", &completed(None, &["m1"])).is_none());
+    assert!(super::turn_notice("r", &completed(Some(run_owner()), &[])).is_none());
+    let queued = RunEvent::TurnFed(runs::TurnFed::default());
+    assert!(super::turn_notice("r", &queued).is_none());
+}
+
+/// Someone else's interrupt is told, naming who; the user's is told as the
+/// user's; the owner's own interrupt and the run's stop tell nothing.
+#[test]
+fn test_interrupted_turn_is_told_only_when_someone_else_cut_it() {
+    let other = runs::Requester {
+        project_id: "calm-otter".to_string(),
+        session: root([3; 16]).to_string(),
+    };
+    let (_, by_other) =
+        super::turn_notice("r", &interrupted("interrupted", Some(other.clone()))).unwrap();
+    assert_eq!(
+        by_other.text,
+        format!(
+            "child amber-swift-owl's turn was interrupted by {}",
+            other.session
+        )
+    );
+    let (_, by_user) = super::turn_notice("r", &interrupted("interrupted", None)).unwrap();
+    assert_eq!(
+        by_user.text,
+        "child amber-swift-owl's turn was interrupted by the user"
+    );
+    assert!(super::turn_notice("r", &interrupted("interrupted", Some(run_owner()))).is_none());
+    for cause in ["closed", "stopped", "drained"] {
+        assert!(super::turn_notice("r", &interrupted(cause, None)).is_none());
+    }
+}
+
+impl World {
+    fn run_cmd(&mut self, command: impl Into<RunCommand>) {
+        let sampled = self.samples.next_sample();
+        let kernel = Kernel::new(&self.registry).on_retryable(OnRetryable {
+            max_retries: 0,
+            ..OnRetryable::default()
+        });
+        let book = CommandBook::command_of(run_cover(), &command.into());
+        ready(kernel.handle::<RunAggregate, _>(&self.store, book, &sampled))
+            .unwrap_or_else(|failure| panic!("{failure:?}"));
+    }
+
+    fn run_fact(&mut self, fact: impl DomainMessage, external_id: &str) {
+        let sampled = self.samples.next_sample();
+        let kernel = Kernel::new(&self.registry).on_retryable(OnRetryable {
+            max_retries: 0,
+            ..OnRetryable::default()
+        });
+        let book = CommandBook {
+            cover: Some(run_cover()),
+            page: Some(CommandPage {
+                body: Some(command_page::Body::Fact(Fact {
+                    payload: Some(Any::from_msg(&fact.to_wire()).unwrap()),
+                    origin: Some(FactOrigin {
+                        external_id: external_id.to_string(),
+                        description: String::new(),
+                    }),
+                })),
+                ..CommandPage::default()
+            }),
+        };
+        ready(kernel.handle::<RunAggregate, _>(&self.store, book, &sampled))
+            .unwrap_or_else(|failure| panic!("{failure:?}"));
+    }
+}
+
+fn enqueue() -> EnqueueRun {
+    EnqueueRun {
+        session: child(),
+        incarnation: 1,
+        mode: RunMode::Interactive,
+        prompt_given: true,
+        engine: "claude-code".to_string(),
+        drivable_engines: vec!["claude-code".to_string()],
+        credential: CredentialEvidence {
+            file_only: false,
+            builtin_variables: Vec::new(),
+            accepted_variables: Vec::new(),
+            accepted_set: false,
+        },
+        fatal_findings: 0,
+        fatal: Vec::new(),
+        untrusted_settings: Vec::new(),
+        grant: None,
+        spec: None,
+        session_runtime: String::new(),
+        face: None,
+        owner: Some(run_owner()),
+        harp: HARP.to_string(),
+    }
+}
+
+/// A child's turn ending on its run records one `MessageSent` on the owner's
+/// stream, and the same notice sent again records no second: a replay never
+/// tells the owner's LLM twice.
+#[test]
+fn test_child_turn_end_tells_the_owner_once_even_when_resent() {
+    let mut world = World::new();
+    world.mint(OWNER_BYTES, None);
+    world.mint(CHILD_BYTES, Some(owner_ref()));
+    world.run_cmd(enqueue());
+    world.run_cmd(QueueTurn {
+        prompt_ref: String::new(),
+        resume: false,
+        message_ids: vec!["m1".to_string()],
+        delivery: TurnDelivery::Wake,
+        requester: None,
+        session: child(),
+    });
+    world.run_fact(
+        RecordTurnCompleted {
+            turn: 0,
+            message_ids: vec!["m1".to_string()],
+            ..Default::default()
+        },
+        "done:m1",
+    );
+    let sent = world.notices();
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert_eq!(
+        sent[0].text,
+        "child amber-swift-owl finished its turn for m1"
+    );
+
+    world.handle(CommandBook::command_of(
+        cover(OWNER_BYTES),
+        &SessionCommand::from(SendMessage {
+            message_id: sent[0].message_id.clone(),
             delivery: Delivery::Wake,
             text: sent[0].text.clone(),
             requester: None,

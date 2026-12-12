@@ -1,8 +1,9 @@
-//! The owner-notice policy: a child's run ended, so its owner is sent a wake
-//! saying so.
+//! The owner-notice policies: a child's run ended, or a turn it was given
+//! messages for ended, so its owner is sent a wake saying so.
 //!
-//! The message id is the key, `notice:<child>:<incarnation>`, and it is
-//! derived from the `IncarnationEnded` alone. The session dedupes a repeated
+//! The message id is the key, and it is derived from the event alone:
+//! `notice:<child>:<incarnation>` for a run's end and
+//! `notice:<child>:<run>:<turn>` for a turn's. The session dedupes a repeated
 //! message id, so a replay, a catch-up or a resend of the event records no
 //! second `MessageSent`: the owner's LLM is told once (rule 6), the
 //! session's `MessageSent` being the keyed fact recorded first.
@@ -11,6 +12,7 @@ use angzarr_embedded::coded_diagnostic::Report;
 use angzarr_embedded::markup::{Commands, Policy, PolicyContext};
 use angzarr_embedded::v1::Uuid;
 use angzarr_embedded::{Any, Payload as _, Registry};
+use runs::{RunAggregate, RunEvent};
 use sessions::{
     parse_id, runner_hosts, Delivery, IncarnationEnded, SendMessage, SessionAggregate,
     SessionEvent, SessionRef,
@@ -18,6 +20,10 @@ use sessions::{
 
 /// The start of the id of a notice the policy sends.
 const NOTICE_PREFIX: &str = "notice:";
+
+/// The cause a `TurnInterrupted` records for an interrupt message (the others
+/// are the run's stop: `closed`, `stopped`, `drained`).
+const INTERRUPTED: &str = "interrupted";
 
 /// Ends no owner is told of: the run's host was lost or the daemon ended it
 /// to hand it over or restart it, and a re-host continues the child.
@@ -51,28 +57,125 @@ impl Policy for OwnerNotice {
 /// session), `notice_parent` false, or a silent cause.
 fn notice(child: &str, ended: &IncarnationEnded) -> Option<(Uuid, SendMessage)> {
     let owner: &SessionRef = ended.owner.as_ref()?;
-    // A child no runner hosts is told by the daemon loop.
+    // A close its own owner asked for is no news to the owner; a child no
+    // runner hosts is told by the daemon loop.
     if !ended.notice_parent
         || SILENT_CAUSES.contains(&ended.cause.as_str())
+        || ended.closed_by.as_ref() == Some(owner)
         || !runner_hosts(&ended.engine)
     {
         return None;
     }
-    let root = Uuid::from_bytes(*parse_id(&owner.session).ok()?.as_bytes());
     let key = format!("{NOTICE_PREFIX}{child}:{}", ended.incarnation);
+    let text = format!(
+        "child {} ended its run {}: {}",
+        ended.harp, ended.incarnation, ended.cause
+    );
+    addressed(&owner.session, key, text)
+}
+
+/// A wake to the session `owner` carrying `text` under the message id `key`,
+/// none when `owner` names no session stream. Recorded even for an owner that takes no
+/// wake (`record_unwakeable`), as the daemon's notices are.
+fn addressed(owner: &str, key: String, text: String) -> Option<(Uuid, SendMessage)> {
+    let root = Uuid::from_bytes(*parse_id(owner).ok()?.as_bytes());
     Some((
         root,
         SendMessage {
             message_id: key,
             delivery: Delivery::Wake,
-            text: format!(
-                "child {} ended its run {}: {}",
-                ended.harp, ended.incarnation, ended.cause
-            ),
+            text,
             requester: None,
             in_reply_to: None,
             record_unwakeable: true,
         },
+    ))
+}
+
+/// A turn-end event on a child's run → `SendMessage` to its owner.
+pub(crate) struct OwnerTurnNotice;
+
+impl Policy for OwnerTurnNotice {
+    const NAME: &'static str = "ctxloom-policies::owner_turn_notice";
+    type Source = RunAggregate;
+    type Target = SessionAggregate;
+
+    fn on_event(
+        &self,
+        event: &Any,
+        ctx: &PolicyContext,
+    ) -> Result<Option<Commands<SessionAggregate>>, Report> {
+        let run = ctx.source_root().to_string();
+        Ok(turn_notice(
+            &run,
+            &RunEvent::from_any(event).map_err(|e| Report::of(&e))?,
+        )
+        .map(|(owner, message)| Commands::none().to(owner, message)))
+    }
+}
+
+/// The owner's stream and the notice it is owed for the turn `event` ended on
+/// run `run`; none when the turn tells the owner nothing: no owner, no message
+/// it was given, a turn cut by the run's stop (told as the run's end), the
+/// owner's own interrupt, or an event that is no turn's end.
+fn turn_notice(run: &str, event: &RunEvent) -> Option<(Uuid, SendMessage)> {
+    let (session, turn, ids, owner, harp, how) = match event {
+        RunEvent::TurnCompletedRecorded(done) => (
+            &done.session,
+            done.turn,
+            &done.message_ids,
+            &done.owner,
+            &done.harp,
+            "finished",
+        ),
+        RunEvent::TurnFailedRecorded(failed) => (
+            &failed.session,
+            failed.turn,
+            &failed.message_ids,
+            &failed.owner,
+            &failed.harp,
+            "failed",
+        ),
+        RunEvent::TurnInterrupted(cut) if !cut.message_ids.is_empty() => {
+            return addressed(
+                &cut.owner.as_ref()?.session,
+                turn_key(&cut.session, run, cut.turn),
+                interrupted_line(cut)?,
+            );
+        }
+        _ => return None,
+    };
+    if ids.is_empty() {
+        return None;
+    }
+    addressed(
+        &owner.as_ref()?.session,
+        turn_key(session, run, turn),
+        format!("child {harp} {how} its turn for {}", ids.join(", ")),
+    )
+}
+
+/// The key of the notice of turn `turn` of `run`, a run of `child`.
+fn turn_key(child: &str, run: &str, turn: u64) -> String {
+    format!("{NOTICE_PREFIX}{child}:{run}:{turn}")
+}
+
+/// The one line an owner is told of a turn cut on purpose, or none: its own
+/// interrupt is no news, and a close, stop or drain is told as the run's end.
+/// The engine's output is never in it. The interrupter is named by its
+/// session id, the run holding no harp for it; the user, when none asked.
+fn interrupted_line(cut: &runs::TurnInterrupted) -> Option<String> {
+    let owner = cut.owner.as_ref()?;
+    if cut.cause != INTERRUPTED || cut.requester.as_ref() == Some(owner) {
+        return None;
+    }
+    let who = cut
+        .requester
+        .as_ref()
+        .map_or("the user", |by| by.session.as_str());
+    Some(format!(
+        "child {}'s turn was interrupted by {who}",
+        cut.harp
     ))
 }
 
@@ -81,6 +184,9 @@ pub(crate) fn register(registry: &mut Registry) {
     registry
         .policy(OwnerNotice)
         .expect("the owner-notice policy registers once");
+    registry
+        .policy(OwnerTurnNotice)
+        .expect("the owner turn-notice policy registers once");
 }
 
 #[cfg(test)]

@@ -25,7 +25,7 @@ use crate::{
     Recording,
 };
 
-const OWNER: &str = "5f0c7a52-1111-5111-8111-000000000001";
+pub(crate) const OWNER: &str = "5f0c7a52-1111-5111-8111-000000000001";
 pub(crate) const CHILD: &str = "5f0c7a52-2222-5222-8222-000000000002";
 /// The child's resource name: its project's harp (named in `hosting`) and
 /// its own.
@@ -909,7 +909,7 @@ impl World {
             .push_back(observation);
     }
 
-    async fn session_events(&self, session: &str) -> Vec<SessionEvent> {
+    pub(crate) async fn session_events(&self, session: &str) -> Vec<SessionEvent> {
         events(&self.edge, &session_cover(session))
             .await
             .into_iter()
@@ -3844,6 +3844,8 @@ async fn a_hosted_one_shot(world: &mut World) -> String {
     runs_application::Enqueuer::new(Arc::clone(&world.edge))
         .enqueue(runs_application::EnqueueRequest {
             session: ONE_SHOT_SESSION.to_string(),
+            owner: None,
+            harp: String::new(),
             incarnation: 1,
             mode: runs::RunMode::OneShot,
             evidence: runs_application::Evidence::passing(engine()),
@@ -4596,6 +4598,8 @@ async fn a_restart_owed_to_an_engine_this_daemon_does_not_host_ends_no_other() {
     runs_application::Enqueuer::new(Arc::clone(&world.edge))
         .enqueue(runs_application::EnqueueRequest {
             session: PRIMARY.to_string(),
+            owner: None,
+            harp: String::new(),
             incarnation: 1,
             mode: runs::RunMode::Interactive,
             evidence: runs_application::Evidence::passing(engine()),
@@ -4805,6 +4809,8 @@ async fn distill_run(world: &World, answer: Option<&str>) -> Cover {
             ..Default::default()
         }),
         session_runtime: String::new(),
+        harp: String::new(),
+        owner: None,
     };
     let queue = runs::QueueTurn {
         session: String::new(),
@@ -5242,6 +5248,8 @@ async fn lost_titler_run(world: &World, attempt: u32) {
             ..Default::default()
         }),
         session_runtime: String::new(),
+        harp: String::new(),
+        owner: None,
     };
     let queue = runs::QueueTurn {
         session: String::new(),
@@ -5449,6 +5457,8 @@ async fn titler_run(world: &World, answer: &str) -> Cover {
             ..Default::default()
         }),
         session_runtime: String::new(),
+        harp: String::new(),
+        owner: None,
     };
     let queue = runs::QueueTurn {
         session: String::new(),
@@ -5565,7 +5575,7 @@ async fn owner_of_child(world: &World) -> SessionRef {
 }
 
 /// The notices told to the owner of the child: their texts, in order.
-async fn owner_notices(world: &World) -> Vec<String> {
+pub(crate) async fn owner_notices(world: &World) -> Vec<String> {
     world
         .session_events(OWNER)
         .await

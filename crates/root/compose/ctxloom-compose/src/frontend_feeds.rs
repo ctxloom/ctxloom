@@ -52,7 +52,7 @@ impl Feeding {
             return None;
         }
         let (run, session) = (launch.at.run.clone(), launch.at.session.clone());
-        let socket = std::env::temp_dir().join(format!("ctxloom-{run}.sock"));
+        let socket = wiring.env().temp_dir().join(format!("ctxloom-{run}.sock"));
         launch.args.push(SOCKET_FLAG.to_string());
         launch.args.push(socket.display().to_string());
         launch
@@ -159,7 +159,7 @@ pub(crate) async fn follow_run(
         return;
     };
     let mut ended: crate::frontend_asks_watch::Until<'_> = Box::pin(over.ended());
-    while !feeding.socket.exists() {
+    while !wiring.fs().exists(&feeding.socket).unwrap_or(false) {
         let look = Box::pin(tokio::time::sleep(SOCKET_LOOK));
         if let First::Right(()) = first(look, &mut ended).await {
             return;

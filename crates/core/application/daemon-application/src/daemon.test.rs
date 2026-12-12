@@ -360,6 +360,8 @@ async fn sweep_of_a_lost_child_on(runtime: &str, leg: Arc<AskedOf>) -> Vec<Swept
     runs_application::Enqueuer::new(Arc::clone(&edge))
         .enqueue(runs_application::EnqueueRequest {
             session: CHILD.to_string(),
+            owner: None,
+            harp: String::new(),
             incarnation: 1,
             mode: runs::RunMode::Structured,
             evidence: runs_application::Evidence::passing("opencode"),
@@ -401,6 +403,8 @@ async fn a_swept_run_with_a_bad_session_id_is_said_skipped() {
     runs_application::Enqueuer::new(Arc::clone(&edge))
         .enqueue(runs_application::EnqueueRequest {
             session: CHILD.to_string(),
+            owner: None,
+            harp: String::new(),
             incarnation: 1,
             mode: runs::RunMode::Structured,
             evidence: runs_application::Evidence::passing("opencode"),
@@ -445,6 +449,8 @@ async fn a_lapsed_run_of_no_session(edge: &Arc<TestEdge>, daemon: &mut Daemon<Te
     runs_application::Enqueuer::new(Arc::clone(edge))
         .enqueue(runs_application::EnqueueRequest {
             session: NO_UUID.to_string(),
+            owner: None,
+            harp: String::new(),
             incarnation: 1,
             mode: runs::RunMode::Interactive,
             evidence: runs_application::Evidence::passing("opencode"),
@@ -487,6 +493,8 @@ async fn a_skipped_runs_checkout_release_is_said() {
     runs_application::Enqueuer::new(Arc::clone(&edge))
         .enqueue(runs_application::EnqueueRequest {
             session: NO_UUID.to_string(),
+            owner: None,
+            harp: String::new(),
             incarnation: 1,
             mode: runs::RunMode::Structured,
             evidence: runs_application::Evidence::passing("opencode"),
@@ -579,6 +587,8 @@ async fn the_start_sweeps_a_killed_daemons_child_and_ends_it_once() {
     let enqueued = runs_application::Enqueuer::new(Arc::clone(&edge))
         .enqueue(runs_application::EnqueueRequest {
             session: CHILD.to_string(),
+            owner: None,
+            harp: String::new(),
             incarnation: 1,
             mode: runs::RunMode::Structured,
             evidence: runs_application::Evidence::passing("opencode"),
@@ -659,6 +669,8 @@ async fn a_run_in(edge: &Arc<TestEdge>, started: bool, mode: runs::RunMode) {
     runs_application::Enqueuer::new(Arc::clone(edge))
         .enqueue(runs_application::EnqueueRequest {
             session: CHILD.to_string(),
+            owner: None,
+            harp: String::new(),
             incarnation: 1,
             mode,
             evidence: runs_application::Evidence::passing("opencode"),
@@ -1148,6 +1160,8 @@ async fn test_the_start_ends_a_run_that_holds_no_lease() {
     runs_application::Enqueuer::new(Arc::clone(&edge))
         .enqueue(runs_application::EnqueueRequest {
             session: CHILD.to_string(),
+            owner: None,
+            harp: String::new(),
             incarnation: 1,
             mode: runs::RunMode::Structured,
             evidence: runs_application::Evidence::passing("opencode"),
@@ -1679,6 +1693,8 @@ async fn the_sweep_leaves_a_lock_for_a_run_it_ends_launch_orphaned() {
     runs_application::Enqueuer::new(Arc::clone(&edge))
         .enqueue(runs_application::EnqueueRequest {
             session: CHILD.to_string(),
+            owner: None,
+            harp: String::new(),
             incarnation: 1,
             mode: runs::RunMode::Structured,
             evidence: runs_application::Evidence::passing("opencode"),

@@ -358,22 +358,7 @@ impl<E: run_ports::Edge + 'static> Api<E> {
                 .collect(),
         };
         let planned = plans.plan(&handing)?;
-        let checks = runs::EnqueueRun {
-            face: None,
-            session: child.clone(),
-            incarnation: 1,
-            mode: runs::RunMode::Structured,
-            prompt_given: true,
-            engine: planned.engine.clone(),
-            drivable_engines: planned.drivable_engines,
-            credential: planned.credential,
-            fatal_findings: planned.fatal_findings,
-            fatal: wire_findings(&planned.fatal),
-            grant: None,
-            untrusted_settings: planned.untrusted_settings,
-            spec: None,
-            session_runtime: String::new(),
-        };
+        let checks = pre_launch_checks(&child, &planned);
         if let Some((refusal, status)) = runs::pre_launch_refusal(&checks) {
             return Err(ApiRefusal::typed(&refusal, status).into());
         }
@@ -392,6 +377,29 @@ impl<E: run_ports::Edge + 'static> Api<E> {
             env,
             launcher,
         })
+    }
+}
+
+/// The run a hand-off's child would be enqueued as, built only for the
+/// pre-launch checks (`runs::pre_launch_refusal`) before anything is written.
+fn pre_launch_checks(child: &str, planned: &Planned) -> runs::EnqueueRun {
+    runs::EnqueueRun {
+        face: None,
+        session: child.to_string(),
+        incarnation: 1,
+        mode: runs::RunMode::Structured,
+        prompt_given: true,
+        engine: planned.engine.clone(),
+        drivable_engines: planned.drivable_engines.clone(),
+        credential: planned.credential.clone(),
+        fatal_findings: planned.fatal_findings,
+        fatal: wire_findings(&planned.fatal),
+        grant: None,
+        untrusted_settings: planned.untrusted_settings.clone(),
+        spec: None,
+        session_runtime: String::new(),
+        owner: None,
+        harp: String::new(),
     }
 }
 

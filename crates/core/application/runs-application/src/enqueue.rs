@@ -29,6 +29,11 @@ pub struct EnqueueRequest {
     /// What the plan decided, recorded on the event: the launcher acts on
     /// it. None for a run whose launcher is handed its inputs another way.
     pub spec: Option<runs::LaunchSpec>,
+    /// The session's owner, as its fold holds it (none for a top-level
+    /// session), and the session's own name: evidence the run's turn-end
+    /// events carry, so the policy that tells the owner reads no session.
+    pub owner: Option<runs::Requester>,
+    pub harp: String,
 }
 
 /// The evidence of a run's pre-launch checks, as the run application asked its
@@ -150,6 +155,8 @@ impl<E: Edge> Enqueuer<E> {
             spec: request.spec,
             // Evidence no caller gathers yet: empty is "not stated".
             session_runtime: String::new(),
+            owner: request.owner,
+            harp: request.harp,
         };
         let book = CommandBook::command_of(cover, &runs::RunCommand::from(enqueue));
         self.edge.handle(book).await.map_err(refused)?;

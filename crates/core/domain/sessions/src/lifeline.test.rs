@@ -72,6 +72,7 @@ fn an_end_closes_the_incarnation_and_notices_the_parent() {
             harp: crate::aggregate::tests::HARP.to_string(),
             owner: None,
             engine: "claude-code".to_string(),
+            closed_by: None,
         })]
     );
     assert_eq!(session.state().open_incarnation, None);
@@ -119,6 +120,7 @@ fn no_end_owes_a_relaunch_and_an_idle_reap_notices_nobody() {
             harp: crate::aggregate::tests::HARP.to_string(),
             owner: None,
             engine: "claude-code".to_string(),
+            closed_by: None,
         })]
     );
 }
@@ -404,6 +406,7 @@ fn a_loss_forgets_the_rehosts_older_than_the_counting_window() {
         harp: String::new(),
         owner: None,
         engine: "claude-code".to_string(),
+        closed_by: None,
     });
     let counted_over_all = {
         let mut all = held.clone();
@@ -768,6 +771,7 @@ fn an_unbound_childs_loss_starts_it_fresh_without_noticing_the_owner() {
                 harp: crate::aggregate::tests::HARP.to_string(),
                 owner: Some(owner_ref()),
                 engine: "claude-code".to_string(),
+                closed_by: None,
             }),
             SessionEvent::IncarnationOwed(IncarnationOwed {
                 incarnation: 2,
@@ -824,6 +828,31 @@ fn an_unbound_closed_childs_loss_records_only_the_end() {
         .unwrap();
     let events = session.fact(ended(1, "orphaned"), "end:s:1");
     assert_eq!(events.len(), 1, "{events:?}");
+}
+
+/// An end after the session was closed records who closed it, so a policy can
+/// tell an owner's own close from another's; an open session records none.
+#[test]
+fn test_end_after_a_close_records_who_closed_the_session() {
+    let mut open = unbound_child();
+    let events = open.fact(ended(1, "runner-exit"), "end:s:1");
+    let SessionEvent::IncarnationEnded(end) = &events[0] else {
+        panic!("{events:?}");
+    };
+    assert_eq!(end.closed_by, None);
+
+    let mut closed = unbound_child();
+    closed
+        .run(crate::CloseSession {
+            cause: "done".to_string(),
+            requester: Some(owner_ref()),
+        })
+        .unwrap();
+    let events = closed.fact(ended(1, "closed"), "end:s:1");
+    let SessionEvent::IncarnationEnded(end) = &events[0] else {
+        panic!("{events:?}");
+    };
+    assert_eq!(end.closed_by, Some(owner_ref()));
 }
 
 /// An unbound child lost and started fresh `times` over, each start the

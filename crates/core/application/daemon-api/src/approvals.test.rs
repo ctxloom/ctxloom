@@ -133,6 +133,8 @@ async fn record_run_of(
         grant: None,
         spec: Some(spec),
         session_runtime: String::new(),
+        owner: None,
+        harp: String::new(),
     };
     let run_cover = Cover {
         domain: runs::RUN_DOMAIN.to_string(),
@@ -213,13 +215,7 @@ async fn an_ask_is_recorded_with_what_the_daemon_knows_and_named_under_its_root_
     assert!(made.input_excerpt.contains("rm -rf build/"));
     assert_eq!(made.state, "waiting");
     assert_eq!(made.timeout_seconds, 300);
-    assert_eq!(
-        made.uid,
-        approvals::ask_root(&uid(CHILD_NAME), &run_id(), "toolu_1")
-            .unwrap()
-            .hyphenated()
-            .to_string()
-    );
+    assert_eq!(made.uid, runs::ask_uid(&run_id(), "toolu_1"));
     let ids: Vec<&str> = made.options.iter().map(|o| o.id.as_str()).collect();
     assert_eq!(ids, ["allow-once", "allow-session", "allow-always", "deny"]);
     let expire = made.expire_time.unwrap().seconds - made.ask_time.unwrap().seconds;
@@ -293,29 +289,6 @@ async fn an_ask_of_a_session_not_hosted_or_unknown_is_refused() {
     assert_eq!(found.name, "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b");
 }
 
-/// The ask stream is rooted on its session's id, so a session whose id is no
-/// UUID (here the nil UUID, which a stream can be minted at and an index can
-/// hold) is refused under the stream-id code, never as a request id: the
-/// caller sent no request id wrong.
-#[tokio::test]
-async fn an_ask_of_a_session_whose_id_is_no_uuid_is_refused_as_a_stream_id() {
-    let f = fixture(vec!["calm-quiet-heron"]);
-    f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
-    f.mint("amber-quiet-heron").await;
-    let nil = "00000000-0000-0000-0000-000000000000";
-    let root = angzarr_embedded::v1::Uuid::from_bytes([0; 16]);
-    mint_child(&f, root.clone()).await;
-    record_run_of(&f, nil, root, Some(60), "default").await;
-    let api = f.restarted().await.approving(Approving {
-        index: PendingApprovals::default(),
-        names: Arc::new(Words(vec!["tidy-wren"])),
-    });
-    let mut ask = create("t");
-    ask.session = nil.to_string();
-    let (_, invalid): (_, v1::StreamIdInvalid) = refused(api.create_approval(ask).await);
-    assert_eq!(invalid.id, nil);
-}
-
 /// A daemon wired with no approvals recorder fails create, get, wait and list instead of answering for nothing.
 #[tokio::test]
 async fn a_daemon_that_records_no_ask_fails_every_approvals_call() {
@@ -340,18 +313,18 @@ async fn a_daemon_that_records_no_ask_fails_every_approvals_call() {
 
 /// Get and wait of an ask nobody asked, or a name that is no ask, are refused as unknown by the approvals domain.
 #[tokio::test]
-async fn an_ask_nobody_asked_is_refused_unknown_by_the_approvals_domain() {
+async fn an_ask_nobody_asked_is_refused_unknown_by_the_runs_domain() {
     let f = fixture(vec!["calm-quiet-heron"]);
     let (api, _) = asking(&f, 300, vec!["tidy-wren"]).await;
     for name in ["projects/calm-quiet-heron/approvals/ask-none", "nonsense"] {
-        let (_, unknown): (_, approvals_proto::v1::ApprovalUnknown) = refused(
+        let (_, unknown): (_, runs_proto::v1::AskUnknown) = refused(
             api.get_approval(v1::GetApprovalRequest {
                 name: name.to_string(),
             })
             .await,
         );
-        assert!(!unknown.ask_id.is_empty());
-        let (_, _): (_, approvals_proto::v1::ApprovalUnknown) = refused(
+        assert!(!unknown.request_id.is_empty());
+        let (_, _): (_, runs_proto::v1::AskUnknown) = refused(
             api.wait_approval(v1::WaitApprovalRequest {
                 name: name.to_string(),
             })
@@ -373,27 +346,45 @@ async fn an_ask_takes_its_run_engine_and_timeout_from_the_record_not_the_loops_m
     assert_eq!(made.engine, "claude-code", "the recorded mint's");
 }
 
-/// A settling of the ask `made`, as its stream's next page.
-fn settling(
+/// The run's withdrawal of the ask `made`, as its event.
+fn withdrawn(made: &v1::Approval, reason: &str) -> runs::RunEvent {
+    let (_, request_id) = runs::parse_ask_uid(&made.uid).unwrap();
+    runs::RunEvent::RunAskWithdrawn(runs::RunAskWithdrawn {
+        request_id: request_id.to_string(),
+        reason: reason.to_string(),
+    })
+}
+
+/// A settling of the ask `made`, as its run stream's next page.
+async fn settling(
+    f: &Fixture,
     made: &v1::Approval,
-    event: approvals::ApprovalEvent,
+    event: runs::RunEvent,
 ) -> angzarr_embedded::v1::EventBook {
     use angzarr_embedded::Payload;
-    let root = uuid::Uuid::parse_str(&made.uid).unwrap();
+    let (root, _) = runs::parse_ask_uid(&made.uid).unwrap();
+    let cover = Cover {
+        domain: runs::RUN_DOMAIN.to_string(),
+        root: Some(Uuid::from_bytes(*root.as_bytes())),
+        edition: None,
+    };
+    let next = f
+        .world
+        .events(&cover, 0)
+        .await
+        .unwrap()
+        .last()
+        .map_or(0, |page| page.sequence + 1);
     angzarr_embedded::v1::EventBook {
-        cover: Some(Cover {
-            domain: approvals::APPROVALS_DOMAIN.to_string(),
-            root: Some(Uuid::from_bytes(*root.as_bytes())),
-            edition: None,
-        }),
+        cover: Some(cover),
         pages: vec![angzarr_embedded::v1::EventPage {
-            sequence: 1,
+            sequence: next,
             body: Some(angzarr_embedded::v1::event_page::Body::Event(
                 event.to_any(),
             )),
             meta: None,
         }],
-        next_sequence: 2,
+        next_sequence: next + 1,
         snapshot: None,
         ..Default::default()
     }
@@ -406,12 +397,7 @@ async fn a_wait_is_answered_once_its_ask_is_settled_and_not_before() {
     let (api, index) = asking(&f, 300, vec!["tidy-wren"]).await;
     let made = api.create_approval(create("toolu_1")).await.unwrap();
     caught(&f, &index).await;
-    let settled = settling(
-        &made,
-        approvals::ApprovalEvent::ApprovalWithdrawn(approvals::ApprovalWithdrawn {
-            reason: "r".to_string(),
-        }),
-    );
+    let settled = settling(&f, &made, withdrawn(&made, "r")).await;
     let later = index.clone();
     // The wait is pending while the ask waits, on a runtime of one thread,
     // and a fold that settles it resolves it.
@@ -456,12 +442,7 @@ async fn every_approvals_call_is_served_while_the_daemon_drains() {
         .list_approvals(v1::ListApprovalsRequest::default())
         .await
         .unwrap();
-    let withdrawn = settling(
-        &made,
-        approvals::ApprovalEvent::ApprovalWithdrawn(approvals::ApprovalWithdrawn {
-            reason: String::new(),
-        }),
-    );
+    let withdrawn = settling(&f, &made, withdrawn(&made, "")).await;
     {
         use angzarr_embedded::ProjectorHandler as _;
         index
@@ -483,7 +464,7 @@ async fn every_approvals_call_is_served_while_the_daemon_drains() {
 #[test]
 fn a_streams_pages_are_a_book_whose_next_follows_the_last() {
     let cover = Cover {
-        domain: "approvals".to_string(),
+        domain: "runs".to_string(),
         root: None,
         edition: None,
     };
@@ -563,7 +544,7 @@ async fn an_answer_to_a_settled_ask_or_an_option_not_offered_is_refused_by_the_d
     let (api, index) = asking(&f, 300, vec!["tidy-wren"]).await;
     let made = api.create_approval(create("toolu_1")).await.unwrap();
     caught(&f, &index).await;
-    let (_, offered): (_, approvals_proto::v1::OptionNotOffered) = refused(
+    let (_, offered): (_, runs_proto::v1::AskOptionNotOffered) = refused(
         api.answer_approval(answer(&made.name, "allow-forever", "a-1"))
             .await,
     );
@@ -576,7 +557,7 @@ async fn an_answer_to_a_settled_ask_or_an_option_not_offered_is_refused_by_the_d
         .await
         .unwrap();
     caught(&f, &index).await;
-    let (_, settled): (_, approvals_proto::v1::ApprovalIsSettled) = refused(
+    let (_, settled): (_, runs_proto::v1::AskIsSettled) = refused(
         api.answer_approval(answer(&made.name, "allow-once", "a-3"))
             .await,
     );
@@ -588,7 +569,7 @@ async fn an_answer_to_a_settled_ask_or_an_option_not_offered_is_refused_by_the_d
 async fn an_answer_to_an_ask_nobody_asked_is_refused_unknown() {
     let f = fixture(vec!["calm-quiet-heron"]);
     let (api, _) = asking(&f, 300, vec!["tidy-wren"]).await;
-    let (_, unknown): (_, approvals_proto::v1::ApprovalUnknown) = refused(
+    let (_, unknown): (_, runs_proto::v1::AskUnknown) = refused(
         api.answer_approval(answer(
             "projects/calm-quiet-heron/approvals/ask-none",
             "deny",
@@ -596,7 +577,7 @@ async fn an_answer_to_an_ask_nobody_asked_is_refused_unknown() {
         ))
         .await,
     );
-    assert!(!unknown.ask_id.is_empty());
+    assert!(!unknown.request_id.is_empty());
 }
 
 /// viewless-porridge: `WaitApproval` is awaited on the edge's own task (the

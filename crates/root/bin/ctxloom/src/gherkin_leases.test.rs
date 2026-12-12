@@ -62,15 +62,20 @@ fn run_events(record: &[Value], harp: &str) -> Vec<Value> {
     let Some(root) = session_root(record, harp) else {
         return Vec::new();
     };
+    // The run of the highest incarnation: a seeded session's earlier runs
+    // are streams of their own, in no order of the record's.
+    let incarnation = |stream: &Value| {
+        events_of(stream)
+            .iter()
+            .find(|e| e["type"] == "RunEnqueued" && e["session"] == root.as_str())
+            .map(|e| e["incarnation"].as_u64().unwrap_or(0))
+    };
     record
         .iter()
-        .rfind(|s| {
-            s["domain"] == "runs"
-                && events_of(s)
-                    .iter()
-                    .any(|e| e["type"] == "RunEnqueued" && e["session"] == root.as_str())
-        })
-        .map(events_of)
+        .filter(|s| s["domain"] == "runs")
+        .filter_map(|s| incarnation(s).map(|n| (n, s)))
+        .max_by_key(|(n, _)| *n)
+        .map(|(_, s)| events_of(s))
         .unwrap_or_default()
 }
 

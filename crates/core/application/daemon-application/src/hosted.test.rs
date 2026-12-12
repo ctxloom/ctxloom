@@ -3770,6 +3770,7 @@ async fn a_hosted_one_shot(world: &mut World) -> String {
             session: ONE_SHOT_SESSION.to_string(),
             owner: None,
             harp: String::new(),
+            open_incarnation: None,
             incarnation: 1,
             mode: runs::RunMode::OneShot,
             evidence: runs_application::Evidence::passing(engine()),
@@ -4522,6 +4523,7 @@ async fn a_restart_owed_to_an_engine_this_daemon_does_not_host_ends_no_other() {
             session: PRIMARY.to_string(),
             owner: None,
             harp: String::new(),
+            open_incarnation: None,
             incarnation: 1,
             mode: runs::RunMode::Interactive,
             evidence: runs_application::Evidence::passing(engine()),
@@ -4735,6 +4737,7 @@ async fn distill_run(world: &World, answer: Option<&str>) -> Cover {
         session_runtime: String::new(),
         harp: String::new(),
         owner: None,
+        open_incarnation: None,
     };
     let queue = runs::QueueTurn {
         session: String::new(),
@@ -5027,6 +5030,7 @@ async fn prompt_the_person(world: &World, prompt: &str) {
             session: PERSON.to_string(),
             owner: None,
             harp: String::new(),
+            open_incarnation: None,
             incarnation: 1,
             mode: runs::RunMode::Interactive,
             evidence: runs_application::Evidence::passing(ENGINE),
@@ -5200,6 +5204,7 @@ async fn lost_titler_run(world: &World, attempt: u32) {
         session_runtime: String::new(),
         harp: String::new(),
         owner: None,
+        open_incarnation: None,
     };
     let queue = runs::QueueTurn {
         session: String::new(),
@@ -5409,6 +5414,7 @@ async fn titler_run(world: &World, answer: &str) -> Cover {
         session_runtime: String::new(),
         harp: String::new(),
         owner: None,
+        open_incarnation: None,
     };
     let queue = runs::QueueTurn {
         session: String::new(),

@@ -337,6 +337,7 @@ impl ProjectIdentity for FixedProject {
                 id: "calm-otter".to_string(),
                 root: Some("/work/proj".to_string()),
                 store: "/h/.ctxloom/projects/calm-otter/ctxloom.db".into(),
+                legacy_dissent: None,
             }),
         }
     }

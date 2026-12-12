@@ -1896,6 +1896,7 @@ impl<E: Edge + 'static> Daemon<E> {
                 spec: Some(spec),
                 owner,
                 harp: harp.to_string(),
+                open_incarnation: None,
             })
             .await;
         match enqueued {

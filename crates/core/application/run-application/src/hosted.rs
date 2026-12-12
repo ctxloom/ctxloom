@@ -255,6 +255,7 @@ where
                 spec: Some(gathered.spec),
                 owner: owed.owner.clone(),
                 harp: owed.harp.clone(),
+                open_incarnation: None,
             })
             .await;
         let run = match enqueued {

@@ -9,8 +9,6 @@ publish.workspace = true
 
 [dependencies]
 prost.workspace = true
-# The generated messages name the refusals of `ctxloom.sessions.v1` it imports.
-sessions-proto.workspace = true
 
 [build-dependencies]
 angzarr-build.workspace = true

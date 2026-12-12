@@ -27,7 +27,6 @@ projects.workspace = true
 sessions.workspace = true
 sessions-application.workspace = true
 projects-proto.workspace = true
-sessions-proto.workspace = true
 
 [dev-dependencies]
 angzarr-yaml.workspace = true

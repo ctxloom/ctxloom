@@ -536,6 +536,51 @@ impl Wiring {
         })
     }
 
+    /// The project of this checkout re-minted (ruling K4): a new harp is
+    /// minted and written into the committed marker for the user to commit,
+    /// the registry's binding of the old one is released, and the checkout is
+    /// a new project that starts empty. The old project's history stays under
+    /// the old harp, and every other checkout carrying the old marker keeps
+    /// it: this is how a fork stops sharing its origin's project.
+    pub fn remint_project(&self) -> Result<ports::Project, LibError> {
+        use ports::{Change, ProjectAdmin as _, ProjectIdentity as _};
+        let mut admin = registry(Arc::clone(&self.fs), self.environment(), HarpNames);
+        let seen = admin.survey(None).map_err(LibError::Project)?;
+        let mut names = HarpNames;
+        let held = |id: &str| {
+            seen.databases.iter().any(|db| db == id) || seen.entries_of(id).next().is_some()
+        };
+        let id = (0..project_registry::MINT_ATTEMPTS)
+            .map(|_| names.project_id())
+            .find(|id| !held(id))
+            .ok_or_else(|| {
+                LibError::Project(coded_diagnostic::Report::of(
+                    &project_registry::RegistryError::Exhausted {
+                        attempts: project_registry::MINT_ATTEMPTS,
+                    },
+                ))
+            })?;
+        let mut changes = Vec::new();
+        if let Some((old, _)) = &seen.resolved {
+            changes.push(Change::Unregister {
+                id: old.clone(),
+                path: seen.root.clone(),
+            });
+        }
+        changes.push(Change::Register {
+            id: id.clone(),
+            path: seen.work_root.clone(),
+        });
+        changes.push(Change::WriteMarker {
+            root: seen.work_root.clone(),
+            id,
+        });
+        admin.apply(&seen, &changes).map_err(LibError::Project)?;
+        registry(Arc::clone(&self.fs), self.environment(), HarpNames)
+            .for_write(None)
+            .map_err(LibError::Project)
+    }
+
     pub fn mint_project(&self) -> Result<ports::Project, LibError> {
         use ports::ProjectIdentity as _;
         registry(Arc::clone(&self.fs), self.environment(), HarpNames)
@@ -558,10 +603,11 @@ impl Wiring {
     }
 
     /// The registration of a command that must NAME its project (owner
-    /// ruling 2026-11-14, since `.ctxloom/project` is gitignored and every
-    /// fresh clone has none): [`Wiring::registration`]'s, but a ctxloom
-    /// project nothing has named has its id minted at its resolved root
-    /// first ([`Wiring::mint_project`]).
+    /// ruling 2026-11-14, revised by ruling K4: the marker is committed, so a
+    /// clone has it and only a project never named has none):
+    /// [`Wiring::registration`]'s, but a ctxloom project nothing has named
+    /// has its id minted at its resolved root first, written for the user to
+    /// commit ([`Wiring::mint_project`]).
     pub fn naming_registration(
         &self,
     ) -> Result<Option<daemon_proto::v1::ResolveProjectRequest>, LibError> {

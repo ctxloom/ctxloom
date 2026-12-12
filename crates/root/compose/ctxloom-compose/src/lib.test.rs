@@ -855,3 +855,85 @@ fn test_a_root_with_a_ctxloom_directory_is_a_made_project() {
     assert_eq!(wiring.made_project(), Some(world.work()));
     assert!(wiring.read_registration().unwrap().is_some());
 }
+
+/// A checkout at `name` under the world's directory carrying the committed
+/// marker `id`: what a clone, a shallow clone or a fork of the project has.
+fn checkout_with_marker(world: &crate::fixtures::World, name: &str, id: &str) -> PathBuf {
+    let root = world.dir().join(name);
+    crate::fixtures::mkdirs(root.join(".git"));
+    crate::fixtures::mkdirs(root.join(".ctxloom"));
+    std::fs::write(root.join(".ctxloom/project"), format!("{id}\n")).unwrap();
+    root
+}
+
+/// The id the project of the checkout `root` resolves to, read.
+fn project_id_at(world: &crate::fixtures::World, root: &Path) -> String {
+    let mut world_at = crate::fixtures::World::new("at");
+    world_at.set("CTXLOOM_ROOT", root.as_os_str().to_os_string());
+    // The home of the world under test, so the registry both read is the same.
+    world_at.set(crate::fixtures::home_var(), world.dir().join("home"));
+    world_at.wiring().project().unwrap().expect("a project").id
+}
+
+/// Two checkouts of one repository carry the same committed marker, so they
+/// resolve to the same project (ruling K4: clones, shallow clones and
+/// worktrees agree), each rooted at itself.
+#[test]
+fn test_two_checkouts_with_the_same_committed_marker_are_one_project() {
+    let world = crate::fixtures::world_without_programs("agree");
+    let first = checkout_with_marker(&world, "first", "calm-otter");
+    let second = checkout_with_marker(&world, "second", "calm-otter");
+    assert_eq!(project_id_at(&world, &first), "calm-otter");
+    assert_eq!(project_id_at(&world, &second), "calm-otter");
+}
+
+/// A fork carries the marker of its origin, so it is the origin's project
+/// until it is re-minted; the re-mint gives the fork a new harp in its own
+/// marker, and the origin keeps its own.
+#[test]
+fn test_a_fork_shares_the_project_until_it_is_reminted() {
+    let world = crate::fixtures::world_without_programs("fork");
+    let origin = checkout_with_marker(&world, "origin", "calm-otter");
+    let fork = checkout_with_marker(&world, "fork", "calm-otter");
+    assert_eq!(
+        project_id_at(&world, &origin),
+        project_id_at(&world, &fork),
+        "a fork shares the project"
+    );
+    let mut at_fork = crate::fixtures::World::new("remint");
+    at_fork.set("CTXLOOM_ROOT", fork.as_os_str().to_os_string());
+    at_fork.set(crate::fixtures::home_var(), world.dir().join("home"));
+    let reminted = at_fork.wiring().remint_project().unwrap();
+    assert_ne!(reminted.id, "calm-otter", "a new harp");
+    assert_eq!(
+        std::fs::read_to_string(fork.join(".ctxloom/project"))
+            .unwrap()
+            .trim(),
+        reminted.id,
+        "written into the marker, for the user to commit"
+    );
+    assert_eq!(project_id_at(&world, &fork), reminted.id);
+    assert_eq!(
+        project_id_at(&world, &origin),
+        "calm-otter",
+        "the origin keeps its project"
+    );
+}
+
+/// A re-mint of a checkout that has no marker is a plain mint: there is no
+/// project to leave.
+#[test]
+fn test_a_remint_with_no_marker_mints_one() {
+    let mut world = crate::fixtures::world_without_programs("remint-fresh");
+    let bare = world.dir().join("bare");
+    crate::fixtures::mkdirs(bare.join(".git"));
+    crate::fixtures::mkdirs(bare.join(".ctxloom"));
+    world.set("CTXLOOM_ROOT", bare.as_os_str().to_os_string());
+    let reminted = world.wiring().remint_project().unwrap();
+    assert_eq!(
+        std::fs::read_to_string(bare.join(".ctxloom/project"))
+            .unwrap()
+            .trim(),
+        reminted.id
+    );
+}

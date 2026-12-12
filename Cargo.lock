@@ -1808,7 +1808,6 @@ dependencies = [
  "runs",
  "sessions",
  "sessions-application",
- "sessions-proto",
  "tokio",
  "trust",
  "trust-proto",
@@ -4704,7 +4703,6 @@ dependencies = [
  "projects-proto",
  "prost",
  "sessions",
- "sessions-proto",
  "uuid",
 ]
 
@@ -4714,7 +4712,6 @@ version = "0.1.0"
 dependencies = [
  "angzarr-build",
  "prost",
- "sessions-proto",
 ]
 
 [[package]]

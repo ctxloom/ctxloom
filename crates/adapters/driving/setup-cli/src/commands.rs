@@ -17,7 +17,7 @@ pub fn nouns() -> Vec<Command> {
 /// The verbs this adds to the `project` noun, which the program's wiring
 /// assembles from every crate that has one.
 pub fn project_verbs() -> Vec<Command> {
-    vec![clean()]
+    vec![clean(), remint()]
 }
 
 fn clean() -> Command {
@@ -38,6 +38,20 @@ fn clean() -> Command {
                 .action(ArgAction::SetTrue)
                 .help("apply exactly the plan this reports"),
         )
+}
+
+fn remint() -> Command {
+    Command::new("remint")
+        .about("Name this project anew: write a new harp into .ctxloom/project, starting it empty")
+        .long_about(
+            "A project is named by the harp in the committed .ctxloom/project, so every clone, \
+             shallow clone and worktree of a repository is one project, and so is a fork, until \
+             it is re-minted. This writes a new harp into the marker, for you to commit: the \
+             project starts empty, and the old one's history stays under its old harp, which \
+             every checkout that still carries the old marker keeps.\n\n\
+             Prints the new project's resource name.",
+        )
+        .after_help("Examples:\n  ctxloom project remint     # in a fork, to stop sharing the origin's project")
 }
 
 fn doctor() -> Command {

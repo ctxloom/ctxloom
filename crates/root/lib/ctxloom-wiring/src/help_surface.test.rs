@@ -331,6 +331,7 @@ fn test_project_is_the_noun_manage_materialize_clean_trust_and_key_moved_under()
         "project trust",
         "project materialize",
         "project clean",
+        "project remint",
         "project uninstall",
         "project hooks",
         "project statusline",
@@ -346,6 +347,7 @@ fn test_project_is_the_noun_manage_materialize_clean_trust_and_key_moved_under()
     assert_eq!(
         verbs,
         [
+            "remint",
             "list",
             "trust",
             "materialize",

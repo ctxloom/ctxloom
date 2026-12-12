@@ -16,7 +16,6 @@ angzarr-embedded-macros.workspace = true
 sessions.workspace = true
 prost.workspace = true
 projects-proto.workspace = true
-sessions-proto.workspace = true
 
 [build-dependencies]
 angzarr-build.workspace = true
@@ -34,6 +33,6 @@ workspace = true
 
 [package.metadata.cargo-machete]
 # The generated domain layer (include!d from OUT_DIR) names
-# ::projects_proto::v1 and ::sessions_proto::v1, build.rs's extern paths;
-# machete does not read generated code.
-ignored = ["projects-proto", "sessions-proto", "prost"]
+# ::projects_proto::v1, build.rs's extern path; machete does not read
+# generated code.
+ignored = ["projects-proto", "prost"]

@@ -696,3 +696,90 @@ fn test_advance_refuses_a_repository_ctxloom_does_not_own() {
     assert_eq!(refused.code(), "worktree-git-library-vcs");
     assert_eq!(git(&tree, &["rev-parse", "HEAD"]).trim(), behind.as_str());
 }
+
+// D-layout (S6): the home library is a repository ctxloom makes and marks as
+// its own; no other is ever committed into.
+
+/// A library directory with files and no repository: what a migrated home is.
+fn bare_library(root: &Path) -> PathBuf {
+    let tree = root.join("library");
+    mkdirs(tree.join("content/bundles/v2/demo/fragments"));
+    put(tree.join(FILE), "one\n");
+    put(tree.join("config.yaml"), "schema_version: 8\n");
+    mkdirs(tree.join("secrets"));
+    put(
+        tree.join("secrets/docs.yaml"),
+        "headers:\n  Authorization: SECRET\n",
+    );
+    tree
+}
+
+/// Creating the owned repository makes one at the tree's root, marks it, ignores what is never the
+/// library's (the state, the cache, the secrets), and records the files that are as its first
+/// revision, with no secret in it.
+#[test]
+fn test_creating_the_owned_library_makes_a_marked_repository_without_the_secrets() {
+    let root = root();
+    let tree = bare_library(root.root());
+    assert!(vcs().create_owned(&dir(&tree)).unwrap(), "it made one");
+    assert_eq!(
+        git(&tree, &["config", "--local", "--get", "ctxloom.owned"]).trim(),
+        "true"
+    );
+    let ignored = slurp(tree.join(".gitignore"));
+    for entry in ["state/", "cache/", "secrets/"] {
+        assert!(ignored.lines().any(|line| line == entry), "{ignored}");
+    }
+    let tracked = git(&tree, &["ls-files"]);
+    assert!(tracked.lines().any(|l| l == FILE), "{tracked}");
+    assert!(tracked.lines().any(|l| l == "config.yaml"), "{tracked}");
+    assert!(
+        !tracked.contains("secrets"),
+        "the overlay is untracked: {tracked}"
+    );
+    let log = git(&tree, &["log", "--format=%an|%s"]);
+    assert_eq!(log.lines().count(), 1, "one first revision: {log}");
+}
+
+/// A repository that is already there, the human's or ctxloom's own, is left as it is.
+#[test]
+fn test_creating_the_owned_library_never_touches_a_repository_that_is_there() {
+    let root = root();
+    let tree = bare_library(root.root());
+    git(&tree, &["init", "-q"]);
+    assert!(!vcs().create_owned(&dir(&tree)).unwrap(), "it made none");
+    assert!(
+        !git(&tree, &["config", "--local", "--list"]).contains("ctxloom"),
+        "no mark on a repository it did not make"
+    );
+    assert!(!exists(tree.join(".gitignore")), "nothing written into it");
+}
+
+/// The tree the version control may make its own is made one by its first commit, so a home
+/// library that a write creates is versioned from that write; any other tree is never made one.
+#[test]
+fn test_the_tree_it_may_own_is_made_ownable_by_its_first_commit_and_no_other_is() {
+    let root = root();
+    let tree = bare_library(root.root());
+    let other = root.root().join("elsewhere");
+    mkdirs(other.join("content/bundles/v2/demo/fragments"));
+    put(other.join(FILE), "one\n");
+    let owning = vcs().owning(tree.clone());
+    put(tree.join(FILE), "two\n");
+    let revision = owning
+        .commit(&dir(&tree), &change("req-9", &[FILE]))
+        .unwrap()
+        .expect("a revision of the first write");
+    assert_eq!(revision.as_str(), git(&tree, &["rev-parse", "HEAD"]).trim());
+    let message = git(&tree, &["log", "-1", "--format=%B"]);
+    assert!(message.contains("Ctxloom-Request: req-9"), "{message}");
+    put(other.join(FILE), "two\n");
+    assert_eq!(
+        owning
+            .commit(&dir(&other), &change("req-10", &[FILE]))
+            .unwrap(),
+        None,
+        "a tree it may not own is not committed into"
+    );
+    assert!(!exists(other.join(".git")));
+}

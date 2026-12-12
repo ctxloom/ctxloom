@@ -32,6 +32,10 @@ use crate::git::{Git, GitError};
 /// locks there are named by an id of their path, which cannot be this).
 const TREE_LOCK: &str = "tree.lock";
 
+/// What a library repository never tracks: the tree's state (its staging, its
+/// trash, its lock, its harp), its cache, and the secrets overlay (D-secrets).
+const IGNORED: &str = "state/\ncache/\nsecrets/\n";
+
 /// The git config key that marks a repository as ctxloom's own.
 const OWNED_KEY: &str = "ctxloom.owned";
 
@@ -45,6 +49,9 @@ pub struct GitLibraryVcs {
     fs: Arc<dyn Fs>,
     git: Git,
     lock_wait: Duration,
+    /// The one tree ctxloom may make a repository of its own, when a commit
+    /// finds it has none (the home library, D-layout): no other tree is.
+    owning: Option<PathBuf>,
 }
 
 impl GitLibraryVcs {
@@ -54,7 +61,75 @@ impl GitLibraryVcs {
             fs,
             git,
             lock_wait: file_lock::LOCK_WAIT,
+            owning: None,
         }
+    }
+
+    /// This, making `library` a repository of its own at its first commit if
+    /// it is not one yet. A tree that holds a repository already, anyone's, is
+    /// never made one, and no other tree is.
+    #[must_use]
+    pub fn owning(self, library: PathBuf) -> GitLibraryVcs {
+        GitLibraryVcs {
+            owning: Some(library),
+            ..self
+        }
+    }
+
+    /// The repository at `tree` made ctxloom's own: `git init`, its mark
+    /// (`ctxloom.owned`, written here and nowhere else), a `.gitignore` for what
+    /// is never the library's (`state/`, `cache/`, `secrets/`), and the files
+    /// the library holds as its first revision. Whether it made one: a tree
+    /// that has a repository already, a human's or its own, is left as it is.
+    pub fn create_owned(&self, tree: &str) -> Result<bool, Failure> {
+        self.make_owned(tree, &[])
+    }
+
+    /// [`GitLibraryVcs::create_owned`], leaving `except` (the paths of the
+    /// write that found no repository) out of its first revision, so the write
+    /// is recorded as its own, with its request.
+    fn make_owned(&self, tree: &str, except: &[String]) -> Result<bool, Failure> {
+        let dir = Path::new(tree);
+        if self.fs.symlink_metadata(&dir.join(".git")).is_ok() {
+            return Ok(false);
+        }
+        self.run("create", dir, &["init", "--quiet", "--initial-branch=main"])?;
+        self.own(tree)?;
+        self.fs
+            .write_atomic(
+                &dir.join(".gitignore"),
+                IGNORED.as_bytes(),
+                file_system::Perms::KeepOr(os::Mode::FILE),
+            )
+            .map_err(|e| -> Failure {
+                Box::new(WorktreeError::LibraryVcs {
+                    operation: "create".to_string(),
+                    why: e.to_string(),
+                })
+            })?;
+        let _locked = self.locked(dir)?;
+        let left_out: Vec<String> = except
+            .iter()
+            .map(|path| format!(":(exclude,literal){path}"))
+            .collect();
+        let mut add = vec!["add", "-A", "--", "."];
+        add.extend(left_out.iter().map(String::as_str));
+        self.mutating("create", dir, &[], &add)?;
+        let identity = self.identity(dir);
+        self.mutating(
+            "create",
+            dir,
+            &identity,
+            &[
+                "commit",
+                "--quiet",
+                "--no-verify",
+                "--allow-empty",
+                "-m",
+                "ctxloom: the home library",
+            ],
+        )?;
+        Ok(true)
     }
 
     /// This, waiting `wait` for a tree's lock instead of the usual time.
@@ -291,6 +366,9 @@ impl LibraryVcs for GitLibraryVcs {
 
     fn commit(&self, tree: &str, change: &Commit) -> Result<Option<Revision>, Failure> {
         let dir = Path::new(tree);
+        if self.owning.as_deref() == Some(dir) && !change.paths.is_empty() {
+            self.make_owned(tree, &change.paths)?;
+        }
         if !self.owned(dir) || change.paths.is_empty() {
             return Ok(None);
         }

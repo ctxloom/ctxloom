@@ -313,6 +313,16 @@ fn enqueue_for_an_incarnation_the_session_does_not_have_open_is_refused() {
         ("1", "2")
     );
     assert_eq!(run.event_count(), 0);
+    // A session with none open states 0: no incarnation is the open one.
+    let (code, args) = run
+        .command(EnqueueRun {
+            open_incarnation: Some(0),
+            ..enqueue()
+        })
+        .unwrap_err();
+    assert_eq!(code, "runs-not-the-open-incarnation");
+    assert_eq!(args["open"].as_str(), "0");
+    assert_eq!(run.event_count(), 0);
     run.command(EnqueueRun {
         open_incarnation: Some(1),
         ..enqueue()

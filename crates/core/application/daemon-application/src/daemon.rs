@@ -1871,7 +1871,7 @@ impl<E: Edge + 'static> Daemon<E> {
                 spec: Some(spec),
                 owner,
                 harp: harp.to_string(),
-                open_incarnation,
+                open_incarnation: Some(open_incarnation),
             })
             .await;
         match enqueued {
@@ -2298,8 +2298,8 @@ impl<E: Edge + 'static> Daemon<E> {
     }
 
     /// Who `session`'s turns' ends are told to, and the incarnation it has
-    /// open, as the board's fold holds them.
-    fn owner_and_open(&self, session: &str) -> (Option<runs::Requester>, Option<u32>) {
+    /// open (0: none), as the board's fold holds them.
+    fn owner_and_open(&self, session: &str) -> (Option<runs::Requester>, u32) {
         let projected = self.board.projector();
         let board = projected.board();
         let session = board.session(session);
@@ -2310,7 +2310,10 @@ impl<E: Edge + 'static> Daemon<E> {
                     project_id: owner.project_id,
                     session: owner.session,
                 }),
-            session.and_then(|session| session.open_incarnation),
+            // 0: none open, which no incarnation is.
+            session
+                .and_then(|session| session.open_incarnation)
+                .unwrap_or(0),
         )
     }
 

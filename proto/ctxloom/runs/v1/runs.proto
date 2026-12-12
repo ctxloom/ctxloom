@@ -255,8 +255,10 @@ message EnqueueRun {
   // The incarnation the session has open, as its caller's fold of the session
   // holds it: EVIDENCE for the one-open-run rule, which the session's stream
   // decides (a resume, a re-host and a wake each owe an incarnation only while
-  // none is open). A run is enqueued only for the incarnation open; absent: not
-  // stated, and the enqueue is judged on the run's own stream alone.
+  // none is open). A run is enqueued only for the incarnation open. 0 states that
+  // none is open (incarnations start at 1), and no enqueue is accepted against
+  // it; absent: not stated, judged on the run's own stream alone (every opener
+  // that holds a fold of the session states it).
   optional uint32 open_incarnation = 22;
 }
 

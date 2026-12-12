@@ -4,9 +4,9 @@
 //! it what comes down its streams, and records what the engine says as the
 //! daemon's recorder records it.
 //!
-//! The tests here run under the runner always. The whole hosted suite runs
-//! under it when [`HOSTING_VARIABLE`] says `runner`, unchanged: the one
-//! difference is the daemon its world is built with ([`hosting_of`]).
+//! The tests here run under the runner always: the one difference from the
+//! rest of the hosted suite is the daemon their world is built with
+//! ([`hosting_of`]).
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -25,16 +25,10 @@ use crate::{Daemon, Down, Ears, RunnerHosts, RunnerLaunch, RunnerStreams};
 
 use crate::hosted::{owner_notices, Listening, World, CHILD};
 
-/// What the hosted suite's daemon hosts its children with: `runner`, under
-/// runners in this process; unset or anything else, the daemon itself.
-const HOSTING_VARIABLE: &str = "CTXLOOM_TEST_HOSTING";
-const HOSTING_RUNNER: &str = "runner";
-
 thread_local! {
     /// The runners of this test thread's daemon.
     static RUNNERS: RefCell<Option<Arc<Runners>>> = const { RefCell::new(None) };
-    /// This test thread's daemon hosts under runners, whatever the variable
-    /// says: the tests of this file.
+    /// This test thread's daemon hosts under runners: the tests of this file.
     static UNDER_RUNNER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
@@ -186,12 +180,9 @@ impl TokenSource for Counted {
 }
 
 /// The hosted suite's daemon: hosting its children under runners in this
-/// process when this thread's test or [`HOSTING_VARIABLE`] asks, else as it
-/// is.
+/// process when this thread's test asks, else as it is.
 pub(crate) fn hosting_of(daemon: Daemon<TestEdge>, edge: &Arc<TestEdge>) -> Daemon<TestEdge> {
-    let asked =
-        process_env::EnvSnapshot::from_process().utf8(HOSTING_VARIABLE) == Some(HOSTING_RUNNER);
-    if !(asked || UNDER_RUNNER.with(std::cell::Cell::get)) {
+    if !UNDER_RUNNER.with(std::cell::Cell::get) {
         return daemon;
     }
     let runners = Arc::new(Runners {

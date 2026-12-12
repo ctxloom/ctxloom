@@ -3744,6 +3744,48 @@ async fn a_start_planned_before_another_opener_enqueued_the_run_stands_down() {
         Vec::<(u32, String)>::new(),
         "the incarnation the other opener opened was not ended as a failed launch"
     );
+    let enqueued = world
+        .run_events()
+        .await
+        .iter()
+        .filter(|event| matches!(event, RunEvent::RunEnqueued(_)))
+        .count();
+    assert_eq!(enqueued, 1, "exactly one run: the other opener's");
+}
+
+/// The start the plan asked for, when the incarnation it planned for has ended since (another
+/// path ended it between the plan and the daemon's read of its fold): the session has none open,
+/// and the daemon says so on its enqueue, so the run aggregate refuses it as not the open
+/// incarnation. It stands down: no run is enqueued, nothing is hosted, and nothing is ended again.
+#[tokio::test]
+async fn a_start_planned_for_an_incarnation_that_ended_since_enqueues_no_run() {
+    use crate::daemon::{Child, Taken};
+    let mut world = World::new(Box::new(Plans));
+    world.name_project().await;
+    world.mint(OWNER, "boss", None).await;
+    world.launch(OWNER, CHILD, "kid").await;
+    world.tick().await;
+    runs_application::Facts::new(Arc::clone(&world.edge))
+        .incarnation_ended(CHILD, 1, "launch-failed")
+        .await
+        .unwrap();
+    let at = session_policies::RunAt {
+        session: CHILD.to_string(),
+        incarnation: 1,
+    };
+    let child = Child {
+        harp: "kid",
+        engine: engine(),
+        project_dir: "/work",
+        resume: None,
+    };
+    let taken = world.daemon.start("calm-otter", at, &child).await;
+    assert_eq!(taken, Taken::Done, "stood down");
+    assert_eq!(world.daemon.hosting(), 0, "hosts nothing");
+    assert!(
+        world.run_events().await.is_empty(),
+        "no run is enqueued for an incarnation the session no longer has open"
+    );
 }
 
 /// The one-shot's session and its run root, as text.

@@ -417,7 +417,7 @@ fn each_scratch_checkout_is_a_row_with_its_verdict_and_reason() {
                 "teal-running-wren",
                 "own",
                 Worktree::Skipped,
-                "its session is running: its lock is held",
+                "its session is running: its run is open",
             ),
         ],
         ..Fake::default()

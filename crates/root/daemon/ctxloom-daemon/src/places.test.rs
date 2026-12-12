@@ -6,6 +6,19 @@ use daemon_api::Places;
 use super::{ProjectPlaces, ProjectScratches};
 use crate::fixtures;
 
+/// A run record that proves nothing of any session: its run ended by a lapse, or it never had one.
+struct Unproven;
+
+impl crate::board_liveness::RunRecord for Unproven {
+    fn run_open(&self, _: &str, _: &str) -> Option<bool> {
+        None
+    }
+
+    fn unsettled(&self, _: &str) -> Vec<String> {
+        Vec::new()
+    }
+}
+
 /// A run record in which every session has no run open.
 struct Idle;
 
@@ -14,7 +27,7 @@ impl crate::board_liveness::RunRecord for Idle {
         Some(false)
     }
 
-    fn open_runs(&self, _: &str) -> Vec<String> {
+    fn unsettled(&self, _: &str) -> Vec<String> {
         Vec::new()
     }
 }
@@ -74,13 +87,20 @@ fn now_is_the_clocks() {
 }
 
 fn scratches(root: &file_system::Rooted) -> std::sync::Arc<ProjectScratches> {
+    scratches_over(root, std::sync::Arc::new(Idle))
+}
+
+fn scratches_over(
+    root: &file_system::Rooted,
+    record: std::sync::Arc<dyn crate::board_liveness::RunRecord>,
+) -> std::sync::Arc<ProjectScratches> {
     ProjectScratches::at(
         (
             &fixtures::fs(),
             &root.root().join("home"),
             &root.root().join("tmp"),
         ),
-        std::sync::Arc::new(Idle),
+        record,
     )
 }
 
@@ -348,4 +368,48 @@ fn a_roots_recorded_project_is_the_id_its_marker_holds() {
         libraries.recorded_project(&at, &[]),
         Some("deflected-sultry-viability".to_string())
     );
+}
+
+/// A session whose run record proves neither a run open nor an end (its run lapsed while its
+/// terminal may still run in the checkout) keeps its scratch worktree: the removal skips it and
+/// names the liveness it could not prove.
+#[test]
+fn a_scratch_worktree_of_a_session_whose_run_lapsed_is_not_removed() {
+    let root = fixtures::root();
+    let home = root.root().join("home");
+    let project = root.root().join("work/calm");
+    fixtures::mkdirs(&project);
+    fixtures::mkdirs(session_ports::session_dir(
+        &home,
+        "calm-otter",
+        "amber-swift-owl",
+    ));
+    fixtures::put_mode(project.join("README.md"), "calm", 0o644);
+    git(&project, &["init", "-q"]);
+    git(&project, &["add", "README.md"]);
+    git(&project, &["commit", "-q", "-m", "first"]);
+    let checkout =
+        isolation_ports::session_worktrees(&home, "calm-otter", "amber-swift-owl").join("dev");
+    fixtures::mkdirs(checkout.parent().unwrap());
+    git(
+        &project,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "ctxloom/amber-swift-owl/dev",
+            &checkout.display().to_string(),
+        ],
+    );
+    use daemon_api::Scratches;
+    let mut worktrees = scratches_over(&root, std::sync::Arc::new(Unproven)).worktrees(
+        &project.display().to_string(),
+        "calm-otter",
+        &[("PATH".to_string(), path())],
+    );
+    let report = worktrees.worktrees(Some("amber-swift-owl"), true).unwrap();
+    assert_eq!(report.skipped, 1, "{report:?}");
+    assert_eq!(report.reaped, 0, "{report:?}");
+    assert!(fixtures::exists(&checkout), "the checkout is still there");
 }

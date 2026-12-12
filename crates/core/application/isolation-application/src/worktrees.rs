@@ -54,8 +54,8 @@ impl Owner {
     /// Why a lock that does not prove the owner dead refuses.
     fn refusal(self) -> &'static str {
         match self {
-            Owner::Alive => "its session is running: its lock is held",
-            _ => "its session's liveness cannot be proven: no readable lock, and a missing lock is never a free one",
+            Owner::Alive => "its session is running: its run is open",
+            _ => "its session's liveness cannot be proven: nothing on its record shows its run open or ended, and silence is never an end",
         }
     }
 }

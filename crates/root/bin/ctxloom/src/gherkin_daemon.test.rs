@@ -471,27 +471,17 @@ pub(super) fn beside_name(w: &World, name: &str) -> String {
 }
 
 /// The project `name` beside this one, with a session `harp` that is
-/// running there: its lock held until the scenario ends.
+/// running there: its terminal's run is open, as the record says.
 pub(super) fn second_project_running(w: &mut World, name: &str, harp: &str) {
     second_project_beside(w, name.to_string());
     hosting_daemon(w);
-    let seeded = run_in_beside(w, name, &["test", "seed-session", harp, "--lock", "free"]);
+    let seeded = run_in_beside(
+        w,
+        name,
+        &["test", "seed-session", harp, "--lock", "free", "--run"],
+    );
     assert_eq!(seeded.code, 0, "{}", seeded.said());
     await_known(w, Some(&beside(w, name)), harp);
-    let dir = w.common.project.home().join(format!("lock-{harp}"));
-    let lock = files::session_lock(w.common.project.home(), &beside(w, name), harp);
-    let holder = dir.join("holds-lock");
-    let holder = files::put_program(&holder, &holds_lock());
-    let release = dir.join("release");
-    let assistant = std::process::Command::new(&holder)
-        .args([lock.as_os_str(), release.as_os_str()])
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .expect("her assistant starts");
-    let _ = release;
-    w.daemon_spec.holders.push(assistant);
     // Live to her daemon's reads before a scenario asks.
     until(w, "the second project's session live", DAEMON_WAIT, |w| {
         let ran = run_in_beside(w, name, &["session", "list", "--ended", "--format", "json"]);
@@ -500,7 +490,7 @@ pub(super) fn second_project_running(w: &mut World, name: &str, harp: &str) {
 }
 
 /// Alice sets ctxloom up in `dir` and a session `harp` of hers is running
-/// there: its lock held until the scenario ends.
+/// there: its terminal's run is open, as the record says.
 pub(super) fn set_up_and_running(w: &mut World, dir: &Path, harp: &str) {
     let git = std::process::Command::new("git")
         .args(["init", "-q"])
@@ -512,37 +502,15 @@ pub(super) fn set_up_and_running(w: &mut World, dir: &Path, harp: &str) {
     let env = env_pairs(&env);
     let made = w.common.project.run_in_with(dir, &env, &["init", "--bare"]);
     assert_eq!(made.code, 0, "{}", made.said());
-    let seeded =
-        w.common
-            .project
-            .run_in_with(dir, &env, &["test", "seed-session", harp, "--lock", "free"]);
+    let seeded = w.common.project.run_in_with(
+        dir,
+        &env,
+        &["test", "seed-session", harp, "--lock", "free", "--run"],
+    );
     assert_eq!(seeded.code, 0, "{}", seeded.said());
     // Not awaited ([`await_known`]): the scenarios that stand here watch
-    // for what the daemon's next round pushes, and the lock is taken below
-    // before that round folds the session, which a lock taken after the
-    // fold is never an event to. A step that waited would put the fold first.
-    let held = w.common.project.home().join(format!("lock-{harp}"));
-    let lock = files::session_lock(w.common.project.home(), dir, harp);
-    let holder = held.join("holds-lock");
-    let holder = files::put_program(&holder, &holds_lock());
-    let assistant = std::process::Command::new(&holder)
-        .args([lock.as_os_str(), held.join("release").as_os_str()])
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .expect("her assistant starts");
-    w.daemon_spec.holders.push(assistant);
-    // Held before the step ends, as a perl one-liner was: the binary's own
-    // `test hold-lock` takes longer to start, and a daemon round that folds
-    // the session first sees it ended, which taking the lock after is no
-    // event to push.
-    until(
-        w,
-        "her assistant to hold the session's lock",
-        DAEMON_WAIT,
-        |_| procs::lock_held(&lock).then_some(()),
-    );
+    // for what the daemon's next round pushes, and its open run is recorded
+    // by the seed itself, so the session is live from its first fold.
 }
 
 /// A daemon serving, draining, and hosting `child`, which does not end its
@@ -653,11 +621,10 @@ pub(super) fn serve_again(w: &mut World) {
     start_daemon_idling(w, DEFAULT_IDLE_SECONDS);
 }
 
-/// The session `owner`, seeded, is live: a process holds its lock until the
-/// scenario ends, as her assistant on her terminal does. Done once; nothing
-/// when no such session was made.
+/// The session `owner`, seeded with an open terminal run (`running_on`), is live: waited for
+/// until the record says so, as it does while her assistant is on her terminal. Nothing when
+/// no daemon the scenario started serves, or no such session was made.
 pub(super) fn hold_owner_live(w: &mut World, owner: &str) {
-    let session_dir = files::session_dir(w.common.project.home(), w.common.project.dir(), owner);
     // Only where a daemon the scenario started serves: asking another one
     // would start it (and a draining or killed one answers nothing).
     if w.daemon_spec.run.is_some() || w.daemon_spec.daemon.is_none() || w.daemon_spec.killed {
@@ -667,22 +634,7 @@ pub(super) fn hold_owner_live(w: &mut World, owner: &str) {
     if ran.code != 0 || listed_state(w, owner).is_none() {
         return;
     }
-    files::mkdirs(&session_dir);
-    let dir = w.common.project.home().join("owner-lock");
-    let lock = files::session_lock(w.common.project.home(), w.common.project.dir(), owner);
-    let release = dir.join("release");
-    let holder = dir.join("holds-lock");
-    let holder = files::put_program(&holder, &holds_lock());
-    let assistant = std::process::Command::new(&holder)
-        .args([lock.as_os_str(), release.as_os_str()])
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .expect("her assistant starts");
-    w.daemon_spec.run = Some(assistant);
-    w.daemon_spec.release = Some(release);
-    until(w, "her session's lock held", DAEMON_WAIT, |w| {
+    until(w, "her session's run open", DAEMON_WAIT, |w| {
         listed_state(w, owner).filter(|s| s == "STATE_LIVE")
     });
 }
@@ -837,8 +789,7 @@ while [ ! -e "$here/release" ] && [ "$i" -lt 600 ]; do sleep 0.1; i=$((i+1)); do
 
 /// An interactive session the CLI runs (`ctxloom run` at a terminal, the
 /// test's stand-in for one), started and not ended: prepared by the daemon
-/// serving (U5), its run in the one store, its session's lock held by the
-/// command.
+/// serving (U5), its run in the one store, open while the command runs.
 fn interactive_session(w: &mut World) {
     let dir = stub_claude(w, INTERACTIVE_STUB);
     w.daemon_spec.release = Some(dir.join("release"));
@@ -1142,7 +1093,8 @@ fn hosted_child_unwatched(w: &mut World) {
 
 fn host_child(w: &mut World, watched: bool) {
     let dir = stub_claude(w, &child_stub());
-    let seeded = run_now(w, &["test", "seed-session", "amber-quiet-heron"]);
+    // Its terminal's run open: the owner is live as the record says.
+    let seeded = run_now(w, &["test", "seed-session", "amber-quiet-heron", "--run"]);
     assert_eq!(seeded.code, 0, "{}", seeded.said());
     await_known(w, None, "amber-quiet-heron");
     if watched {
@@ -1936,7 +1888,8 @@ fn running_on(w: &mut World, harp: String, engine: Option<&str>) {
         w.daemon_spec.poll_ms = Some(SLOW_ROUND_MS);
     }
     hosting_daemon(w);
-    let mut args = vec!["test", "seed-session", &harp];
+    // With its terminal's run open: the session is live as the record says.
+    let mut args = vec!["test", "seed-session", &harp, "--run"];
     args.extend(engine.into_iter().flat_map(|engine| ["--engine", engine]));
     let seeded = run_now(w, &args);
     assert_eq!(seeded.code, 0, "{}", seeded.said());
@@ -1945,8 +1898,7 @@ fn running_on(w: &mut World, harp: String, engine: Option<&str>) {
     w.daemon_spec.orchestrator = Some(harp);
 }
 
-/// Alice's assistant on her terminal, as far as its session's liveness
-/// goes: a process that holds the session's lock (free now) until released.
+/// A process that holds a lock file (free now) until released.
 fn holds_lock() -> String {
     procs::holds_lock(0, 900)
 }
@@ -1958,7 +1910,7 @@ fn alices_session_with_child(w: &mut World, owner: String, child: String) {
         (CHILD, OWNER),
         "the child and owner the harness hosts"
     );
-    // Her session, recorded, its lock held by her assistant.
+    // Her session, recorded, its terminal's run open.
     let dir = stub_claude(w, &child_stub());
     w.common
         .set_env(IDLE_VARIABLE, SPAWNED_IDLE_SECONDS.to_string());
@@ -1970,17 +1922,8 @@ fn alices_session_with_child(w: &mut World, owner: String, child: String) {
     );
     assert_eq!(seeded.code, 0, "{}", seeded.said());
     await_known(w, None, &owner);
-    let lock = files::session_lock(w.common.project.home(), w.common.project.dir(), &owner);
-    let release = dir.join("release");
-    let holder = dir.join("holds-lock");
-    let holder = files::put_program(&holder, &holds_lock());
-    let assistant = std::process::Command::new(&holder)
-        .args([lock.as_os_str(), release.as_os_str()])
-        .spawn()
-        .expect("her assistant starts");
-    w.daemon_spec.run = Some(assistant);
-    w.daemon_spec.release = Some(release);
-    until(w, "her session's lock held", DAEMON_WAIT, |w| {
+    w.daemon_spec.release = Some(dir.join("release"));
+    until(w, "her session's run open", DAEMON_WAIT, |w| {
         listed_state(w, &owner).filter(|s| s == "STATE_LIVE")
     });
     // Its child, in the middle of a turn.

@@ -93,6 +93,9 @@ pub fn removal_refused(evidence: &RemovalEvidence, even_if_live: bool) -> Option
     None
 }
 
+/// Why a removal is refused while the session has an incarnation open.
+pub(crate) const INCARNATION_OPEN: &str = "its run is open: the owner is alive and running";
+
 /// The removal `request_id` of `harp`, intended.
 fn intended(request_id: String, harp: String) -> SessionRemovalIntended {
     SessionRemovalIntended {
@@ -128,6 +131,14 @@ pub(crate) fn decide(
     }
     if state.removal.is_some() {
         return Ok(None);
+    }
+    // The stream's own answer, which the evidence gathered from the board may have
+    // outrun: an incarnation open (a resume committed since) is a session running.
+    if state.open_incarnation.is_some() && !cmd.even_if_live {
+        return Err(SessionRejection::SessionLive {
+            harp: cmd.harp,
+            reason: INCARNATION_OPEN.to_string(),
+        });
     }
     if let Some(rejection) = removal_refused(&cmd.evidence, cmd.even_if_live) {
         return Err(rejection);

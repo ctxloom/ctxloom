@@ -2574,6 +2574,38 @@ async fn a_run_is_enqueued_then_named_and_minted() {
     }
 }
 
+/// A run's enqueue states the incarnation its session has open: the process opens the session's
+/// first incarnation itself, so it states that one, for the run aggregate to hold the enqueue to.
+#[tokio::test]
+async fn a_runs_enqueue_states_the_incarnation_it_opens() {
+    for interactive in [false, true] {
+        let mut script = Script::answering();
+        if interactive {
+            script.prompt = "";
+        }
+        let mut rig = rig(script);
+        if interactive {
+            rig.runs
+                .interactive(&Flags::default(), &ask())
+                .await
+                .result
+                .unwrap();
+        } else {
+            rig.runs
+                .one_shot(&Flags::default(), &ask())
+                .await
+                .result
+                .unwrap();
+        }
+        let enqueued = rig.runs.core.0.enqueued.lock().unwrap().clone().unwrap();
+        assert_eq!(
+            enqueued.open_incarnation,
+            Some(enqueued.incarnation),
+            "interactive {interactive}"
+        );
+    }
+}
+
 /// The evidence the enqueue is judged on is what the ports said: the engine
 /// asked for, every engine the launcher drives, and a child's credential by
 /// the NAMES of its variables (never a value).

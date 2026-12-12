@@ -1299,17 +1299,19 @@ async fn move_split_projects<E: run_ports::Edge + 'static>(
             &format!("no project moved: the session index's catch-up: {failed:?}"),
         );
     }
-    // The board is read for open runs; it is as empty as the index until caught up.
-    if let Some(board) = &kept.board {
-        if let Err(failed) = daemon_board::caught_up(board.clone())
-            .step(core.store(), core.catalog())
-            .await
-        {
-            return said(
-                say,
-                &format!("no project moved: the board's catch-up: {failed:?}"),
-            );
-        }
+    // The board is read for open runs, and is as empty as the index until caught
+    // up: with none, no move is judged safe.
+    let Some(board) = &kept.board else {
+        return said(say, "no project moved: no board to read the open runs from");
+    };
+    if let Err(failed) = daemon_board::caught_up(board.clone())
+        .step(core.store(), core.catalog())
+        .await
+    {
+        return said(
+            say,
+            &format!("no project moved: the board's catch-up: {failed:?}"),
+        );
     }
     let projects: Vec<Split> = index
         .index()

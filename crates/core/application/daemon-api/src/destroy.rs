@@ -399,8 +399,8 @@ fn plan(survey: Vec<FileItem>) -> FilePlan {
 fn not_ended_reason(lock: State) -> String {
     match lock {
         State::Ended => String::new(),
-        State::Live => "its lock is held: the owner is alive and running".to_string(),
-        _ => "it has no lock to prove the owner ended".to_string(),
+        State::Live => "its run is open: the owner is alive and running".to_string(),
+        _ => "nothing on its record proves the owner ended".to_string(),
     }
 }
 

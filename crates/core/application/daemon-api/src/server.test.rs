@@ -792,6 +792,40 @@ impl Fixture {
         self.world.handle(book).await.unwrap();
     }
 
+    /// The session `harp`'s first incarnation ended, so none is open.
+    pub(crate) async fn end_incarnation(&self, harp: &str) {
+        let name = format!("projects/calm-quiet-heron/sessions/{harp}");
+        let root = sessions::SessionName::parse(&name).unwrap().root();
+        let cover = Cover {
+            domain: sessions::SESSION_DOMAIN.to_string(),
+            root: Some(root),
+            edition: None,
+        };
+        use angzarr_embedded::markup::DomainMessage;
+        use angzarr_embedded::v1::{command_page, CommandBook, CommandPage, Fact, FactOrigin};
+        let ended = sessions::RecordIncarnationEnded {
+            incarnation: 1,
+            cause: "runner-exit".to_string(),
+            unfinished: Vec::new(),
+        };
+        let book = CommandBook {
+            cover: Some(cover),
+            page: Some(CommandPage {
+                body: Some(command_page::Body::Fact(Fact {
+                    payload: Some(
+                        angzarr_embedded::Any::from_msg(&ended.to_wire()).expect("a fact encodes"),
+                    ),
+                    origin: Some(FactOrigin {
+                        external_id: format!("incarnation-ended:{harp}:1"),
+                        description: String::new(),
+                    }),
+                })),
+                ..CommandPage::default()
+            }),
+        };
+        self.world.handle(book).await.unwrap();
+    }
+
     /// The session `harp`'s last run ended: its record's end stamp.
     pub(crate) async fn end(&self, harp: &str) {
         let name = format!("projects/calm-quiet-heron/sessions/{harp}");

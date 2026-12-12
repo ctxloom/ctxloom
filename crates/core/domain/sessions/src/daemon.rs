@@ -107,6 +107,7 @@ pub(crate) fn closed(
         open_incarnation: held.open_incarnation,
         harp: held.harp.clone(),
         owner: held.owner.clone(),
+        project_id: held.project_id.clone(),
     }))
 }
 
@@ -167,7 +168,7 @@ pub(crate) fn message_sent(
 
 /// The message `send` records, addressed with what its policy cannot read
 /// from the session: the incarnation open when it was decided (0: none, the
-/// message owes the next) and how the session is faced.
+/// message owes the next), how the session is faced and its engine.
 fn sent(held: &SessionState, send: &SendMessage) -> MessageSent {
     MessageSent {
         message_id: send.message_id.clone(),
@@ -181,6 +182,7 @@ fn sent(held: &SessionState, send: &SendMessage) -> MessageSent {
         } else {
             Face::Terminal
         },
+        engine: held.engine.clone(),
     }
 }
 
@@ -347,10 +349,11 @@ pub(crate) fn internal_admitted(
 /// stream recorded before it (`AgentLaunched`) and the owner's admission
 /// recorded beside it (`ChildAdmissionRecorded`). None while the stream holds
 /// either: a name's claim answered by a stream that is no child's (a
-/// primary's own mint follows its claim) mints nothing.
+/// primary's own mint follows its claim) mints nothing, and neither does one
+/// of an engine no runner hosts: the daemon loop mints it.
 pub(crate) fn child_minted(held: &SessionState) -> Option<MintSession> {
     let (launch, admission) = held.launch.as_ref().zip(held.admission.as_ref())?;
-    Some(mint_of(launch, admission))
+    crate::runner_hosts(&launch.engine).then(|| mint_of(launch, admission))
 }
 
 /// The mint of the child `launch` describes, at the place and depth

@@ -21,6 +21,9 @@ use pending_messages::{PendingMessage, Unfed};
 
 use crate::{plan, RunAt, Scene, Step, CHILD_ENGINE};
 
+/// The engine the tests of the daemon loop's own steps run children on: one no runner hosts.
+const LOOP_ENGINE: &str = "opencode";
+
 const PROJECT: &str = "calm-otter";
 const OWNER: &str = "0a0a0a0a-0a0a-0a0a-0a0a-0a0a0a0a0a0a";
 const CHILD: &str = "0c0c0c0c-0c0c-0c0c-0c0c-0c0c0c0c0c0c";
@@ -76,7 +79,7 @@ fn minted(harp: &str, owner: Option<&str>) -> Vec<SessionEvent> {
             project_id: PROJECT.to_string(),
             project_dir: "/work".to_string(),
             output_dir: "/work/out".to_string(),
-            engine: CHILD_ENGINE.to_string(),
+            engine: LOOP_ENGINE.to_string(),
             origin: Origin::Agent,
             started_at: None,
             depth: u32::from(owner.is_some()),
@@ -98,7 +101,7 @@ fn launched(prompt: &str) -> SessionEvent {
         child: Some(at(CHILD)),
         child_root: "/work".to_string(),
         harp: "kid".to_string(),
-        engine: CHILD_ENGINE.to_string(),
+        engine: LOOP_ENGINE.to_string(),
         depth: 1,
         prompt: prompt.to_string(),
         agent: String::new(),
@@ -115,6 +118,7 @@ fn sent(id: &str, delivery: Delivery, text: &str) -> SessionEvent {
     SessionEvent::MessageSent(MessageSent {
         run: 0,
         face: sessions::Face::Driven,
+        engine: LOOP_ENGINE.to_string(),
         message_id: id.to_string(),
         delivery,
         text: text.to_string(),
@@ -200,7 +204,7 @@ impl World {
                 launch: Some(AgentLaunch {
                     owner: Some(at(OWNER)),
                     harp: "kid".to_string(),
-                    engine: CHILD_ENGINE.to_string(),
+                    engine: LOOP_ENGINE.to_string(),
                     prompt: prompt.to_string(),
                     title: Some("a title".to_string()),
                     ..AgentLaunch::default()
@@ -218,6 +222,21 @@ impl World {
         world.child = minted("kid", Some(OWNER));
         world.owner.push(watched());
         world
+    }
+
+    /// The same world with every child of it on the engine a runner hosts.
+    fn on_runner(mut self) -> World {
+        for event in self.owner.iter_mut().chain(self.child.iter_mut()) {
+            match event {
+                SessionEvent::SessionMinted(minted) => minted.engine = CHILD_ENGINE.to_string(),
+                SessionEvent::ChildLaunched(launched) => launched.engine = CHILD_ENGINE.to_string(),
+                SessionEvent::AgentLaunched(AgentLaunched {
+                    launch: Some(launch),
+                }) => launch.engine = CHILD_ENGINE.to_string(),
+                _ => {}
+            }
+        }
+        self
     }
 
     fn hosting(mut self, run: Vec<RunEvent>) -> World {
@@ -390,7 +409,7 @@ fn a_child_in_another_project_is_minted_there_by_its_owners_plan() {
         }),
         child_root: "/far".to_string(),
         harp: "kid".to_string(),
-        engine: CHILD_ENGINE.to_string(),
+        engine: LOOP_ENGINE.to_string(),
         depth: 1,
         prompt: "x".to_string(),
         agent: String::new(),
@@ -461,7 +480,7 @@ fn a_child_owed_an_incarnation_is_started_and_a_primary_is_not() {
     assert_eq!(at, &child_run());
     assert_eq!(
         (harp.as_str(), engine.as_str(), project_dir.as_str()),
-        ("kid", CHILD_ENGINE, "/work")
+        ("kid", LOOP_ENGINE, "/work")
     );
     let mut closed_child = World::with_child();
     closed_child.child.push(closed());
@@ -1721,6 +1740,7 @@ fn report(id: &str, delivery: Delivery, sender: Option<&str>) -> SessionEvent {
     SessionEvent::MessageSent(MessageSent {
         run: 0,
         face: sessions::Face::Driven,
+        engine: LOOP_ENGINE.to_string(),
         message_id: id.to_string(),
         delivery,
         text: format!("text of {id}"),
@@ -1942,4 +1962,52 @@ fn a_minted_admitted_childs_first_task_is_its_launchs_prompt() {
         })
         .collect();
     assert_eq!(sent, [format!("launch:{CHILD}")]);
+}
+
+/// A child on the engine a runner hosts is claimed and minted by the policies, not by the plan,
+/// whether its launch rode its owner's stream or its own.
+#[test]
+fn a_runner_hosted_child_is_not_launched_by_the_plan() {
+    assert!(World::launched("port it").on_runner().plan().is_empty());
+    assert!(World::admitted("port it").on_runner().plan().is_empty());
+}
+
+/// A closed owner's close of a runner-hosted child is the cascade policy's: the plan sends none
+/// (and tells the owner nothing of that child's end), while a child on another engine is closed
+/// by the plan as ever.
+#[test]
+fn a_closed_owner_does_not_close_its_runner_hosted_child_by_the_plan() {
+    let cascades = |world: &World| {
+        keys(&world.plan())
+            .iter()
+            .filter(|key| key.starts_with("cascade:"))
+            .count()
+    };
+    let mut loop_hosted = World::with_child();
+    loop_hosted.owner.push(closed());
+    assert_eq!(cascades(&loop_hosted), 1);
+    let mut runner_hosted = World::with_child().on_runner();
+    runner_hosted.owner.push(closed());
+    assert_eq!(cascades(&runner_hosted), 0);
+}
+
+/// The turn ends of a runner-hosted child are told by the owner-notice policy: the plan sends none.
+#[test]
+fn a_runner_hosted_childs_turn_ends_are_not_told_by_the_plan() {
+    let world = World::with_child().on_runner().hosting(vec![
+        enqueued(),
+        queued(&["m1"], TurnDelivery::Wake),
+        RunEvent::TurnCompletedRecorded(TurnCompletedRecorded {
+            turn: 1,
+            message_ids: vec!["m1".to_string()],
+            ..Default::default()
+        }),
+    ]);
+    assert!(
+        !keys(&world.plan())
+            .iter()
+            .any(|key| key.starts_with("notice:")),
+        "{:?}",
+        world.plan()
+    );
 }

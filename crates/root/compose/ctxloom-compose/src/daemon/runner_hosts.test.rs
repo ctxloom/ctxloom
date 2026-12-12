@@ -103,6 +103,8 @@ async fn test_bootstrap_digest_is_recorded_before_the_runner_is_spawned() {
     let spawn = spawner("/nonexistent/ctxloom", root.root().join("runners"));
     let owed = Owed {
         session: SESSION.to_string(),
+        owner: None,
+        harp: String::new(),
         incarnation: 1,
         engine: "claude-code".to_string(),
     };

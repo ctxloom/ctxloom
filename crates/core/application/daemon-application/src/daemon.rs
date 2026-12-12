@@ -1862,6 +1862,17 @@ impl<E: Edge + 'static> Daemon<E> {
                 return Taken::Done;
             }
         };
+        // Who its turns' ends are told to, as its fold holds it.
+        let owner = self
+            .board
+            .projector()
+            .board()
+            .session(&at.session)
+            .and_then(|session| session.owner.clone())
+            .map(|owner| runs::Requester {
+                project_id: owner.project_id,
+                session: owner.session,
+            });
         let enqueued = Enqueuer::new(Arc::clone(&self.edge))
             .enqueue(EnqueueRequest {
                 session: at.session.clone(),
@@ -1871,6 +1882,8 @@ impl<E: Edge + 'static> Daemon<E> {
                 // What it is given, journaled (step 9).
                 grant: Some(child.grant()),
                 spec: Some(spec),
+                owner,
+                harp: harp.to_string(),
             })
             .await;
         match enqueued {
@@ -1992,7 +2005,12 @@ impl<E: Edge + 'static> Daemon<E> {
             .as_ref()
             .map(|of| of.of(project_id, project_dir, Some(&handed.env)));
         let workspace = self.workspace_of(project_id, &at, harp, &planned, &handed);
-        let bootstrap = self.bootstrap_of(&who).await;
+        // Only the engines a runner hosts are started under one; another's
+        // child is started by the daemon itself.
+        let bootstrap = match sessions::RUNNER_HOSTED_ENGINES.contains(&hosted_engine.name()) {
+            true => self.bootstrap_of(&who).await,
+            false => None,
+        };
         let started = self.spawn_child(
             &hosted_engine,
             Spawn {

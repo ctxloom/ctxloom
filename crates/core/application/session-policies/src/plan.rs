@@ -7,6 +7,13 @@
 //! message the store already holds ([`Sent::message`]), which would only be
 //! answered DUPLICATE after loading its owner's stream.
 //!
+//! The children of an engine a runner hosts (`sessions::runner_hosts`) are
+//! claimed, minted, closed by cascade and told to their owner at a run's end
+//! by the policies (`ctxloom-policies`): the plan skips those steps for them.
+//! It still starts their runs, hands them what their run recorded and the
+//! turns it plans (the runner reads its turns from the daemon's push), and
+//! ends and stops them. Every other engine's children keep every step.
+//!
 //! The steps, in the order planned:
 //!
 //! - launch (K2): a child an owner holds whose session its store does not
@@ -71,6 +78,14 @@ pub const CHILD_ENGINES: &[&str] = &["claude-code", "opencode"];
 /// The engine a child runs on when neither its launch nor its daemon names
 /// one.
 pub const CHILD_ENGINE: &str = "claude-code";
+
+/// Whether the session `id` on `board` is a runner-hosted child; one the
+/// board does not hold is not.
+fn hosted_by_runner(board: &Board, id: &str) -> bool {
+    board
+        .session(id)
+        .is_some_and(|session| sessions::runner_hosts(&session.engine))
+}
 
 /// A command (or a fact) to send to `project_id`'s store, under `key`.
 #[derive(Clone, Debug, PartialEq)]
@@ -322,6 +337,8 @@ fn launches(scene: &Scene<'_>, steps: &mut Vec<Step>) {
                 continue;
             };
             match scene.board.session(&child.session) {
+                // A runner-hosted child is claimed and minted by the policies.
+                None if held && sessions::runner_hosts(&launched.engine) => {}
                 None if held => {
                     let (Some(mint), Some(failed)) = (
                         launch(&owner_ref, admitted, &launched),
@@ -374,8 +391,20 @@ fn closes(scene: &Scene<'_>, steps: &mut Vec<Step>) {
         let me = here(scene.project_id, id);
         // Every child it holds, one in another project too (step 8 U2b):
         // its close is sent to that project's store (one board, T14).
+        // A runner-hosted child's close is the cascade policy's.
+        let cascaded: Vec<_> = session
+            .children
+            .iter()
+            .filter(|child| {
+                child
+                    .session
+                    .as_ref()
+                    .is_none_or(|held| !hosted_by_runner(scene.board, &held.session))
+            })
+            .cloned()
+            .collect();
         steps.extend(
-            cascade(&me, &session.children)
+            cascade(&me, &cascaded)
                 .into_iter()
                 .map(|k| Step::Send(k.into())),
         );
@@ -456,11 +485,17 @@ fn notices(scene: &Scene<'_>, steps: &mut Vec<Step>) {
             if ended.cause == ENDED_CLOSED && child.closed_by.as_ref() == Some(owner_ref) {
                 continue;
             }
+            // A runner-hosted child's end is told by the owner-notice policy.
+            if sessions::runner_hosts(&child.engine) {
+                continue;
+            }
             if let Some(told) = crate::notice(&me, &child.harp, owner_ref, ended, &owner_takes) {
                 steps.push(Step::Send(told.into()));
             }
         }
-        for incarnation in 1..=child.incarnation {
+        // A runner-hosted child's turn ends are told by the owner-notice policy.
+        let told_by_the_loop = !sessions::runner_hosts(&child.engine);
+        for incarnation in (1..=child.incarnation).filter(|_| told_by_the_loop) {
             let Some(run) = scene.board.run(id, incarnation) else {
                 continue;
             };

@@ -72,6 +72,7 @@ fn sent(of: &PendingMessage) -> SessionEvent {
     SessionEvent::MessageSent(MessageSent {
         run: 0,
         face: sessions::Face::Driven,
+        engine: String::new(),
         message_id: of.message_id.clone(),
         delivery: of.delivery,
         text: of.text.clone(),

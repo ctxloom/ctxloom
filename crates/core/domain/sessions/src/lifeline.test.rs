@@ -71,6 +71,7 @@ fn an_end_closes_the_incarnation_and_notices_the_parent() {
             notice_parent: true,
             harp: crate::aggregate::tests::HARP.to_string(),
             owner: None,
+            engine: "claude-code".to_string(),
             closed_by: None,
         })]
     );
@@ -118,6 +119,7 @@ fn no_end_owes_a_relaunch_and_an_idle_reap_notices_nobody() {
             notice_parent: false,
             harp: crate::aggregate::tests::HARP.to_string(),
             owner: None,
+            engine: "claude-code".to_string(),
             closed_by: None,
         })]
     );
@@ -403,6 +405,7 @@ fn a_loss_forgets_the_rehosts_older_than_the_counting_window() {
         notice_parent: true,
         harp: String::new(),
         owner: None,
+        engine: "claude-code".to_string(),
         closed_by: None,
     });
     let counted_over_all = {
@@ -767,6 +770,7 @@ fn an_unbound_childs_loss_starts_it_fresh_without_noticing_the_owner() {
                 notice_parent: false,
                 harp: crate::aggregate::tests::HARP.to_string(),
                 owner: Some(owner_ref()),
+                engine: "claude-code".to_string(),
                 closed_by: None,
             }),
             SessionEvent::IncarnationOwed(IncarnationOwed {

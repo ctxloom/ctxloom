@@ -49,6 +49,7 @@ fn ended(cause: &str, notice_parent: bool, owner: Option<SessionRef>) -> Incarna
         notice_parent,
         harp: "amber-swift-owl".to_string(),
         owner,
+        engine: "claude-code".to_string(),
         closed_by: None,
     }
 }
@@ -388,6 +389,10 @@ fn test_interrupted_turn_is_told_only_when_someone_else_cut_it() {
 }
 
 impl World {
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "a test kernel or store of its own"
+    )]
     fn run_cmd(&mut self, command: impl Into<RunCommand>) {
         let sampled = self.samples.next_sample();
         let kernel = Kernel::new(&self.registry).on_retryable(OnRetryable {
@@ -399,6 +404,10 @@ impl World {
             .unwrap_or_else(|failure| panic!("{failure:?}"));
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "a test kernel or store of its own"
+    )]
     fn run_fact(&mut self, fact: impl DomainMessage, external_id: &str) {
         let sampled = self.samples.next_sample();
         let kernel = Kernel::new(&self.registry).on_retryable(OnRetryable {
@@ -493,4 +502,12 @@ fn test_child_turn_end_tells_the_owner_once_even_when_resent() {
         }),
     ));
     assert_eq!(world.notices().len(), 1);
+}
+
+/// A child on an engine no runner hosts is told to its owner by the daemon loop, not the policy.
+#[test]
+fn test_end_of_a_child_no_runner_hosts_tells_nobody() {
+    let mut other = ended("runner-exit", true, Some(owner_ref()));
+    other.engine = "opencode".to_string();
+    assert!(super::notice("child-1", &other).is_none());
 }

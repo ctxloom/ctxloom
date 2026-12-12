@@ -1,9 +1,9 @@
 //! The runner service, mounted beside the daemon's own on its one listener
 //! (design section 14), its transport admitting the user's bearer or a runner
 //! the runner gate judges. It serves two kinds of client: a terminal run's
-//! client, fed what its run owes it from the run feed projection, in every
-//! build; and, behind the hosting switch (off by default), each driven
-//! child's runner, a `ctxloom runner` process.
+//! client, fed what its run owes it from the run feed projection; and each
+//! driven child's runner of an engine a runner hosts, a `ctxloom runner`
+//! process.
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -19,19 +19,11 @@ use runs_application::{ChildEvidence, ChildPlans, RunFacts, RunGate, StoreRunRec
 
 use crate::serve::CoreEdge;
 
-/// Whether this daemon hosts its driven children under runners: only a
-/// test's daemon, and only when its switch says so; every other daemon
-/// hosts them itself.
-#[cfg(feature = "test-support")]
-pub(crate) fn hosting_runners(env: &process_env::EnvSnapshot) -> bool {
-    use ctxloom_compose::daemon::{HOSTING_RUNNER, HOSTING_VARIABLE};
-    env.utf8(HOSTING_VARIABLE) == Some(HOSTING_RUNNER)
-}
-
-/// Off in every build but a test's.
-#[cfg(not(feature = "test-support"))]
+/// Whether this daemon hosts its driven children under runners: always, for
+/// the engines a runner hosts (`sessions::RUNNER_HOSTED_ENGINES`); the daemon
+/// starts any other engine's child itself.
 pub(crate) fn hosting_runners(_: &process_env::EnvSnapshot) -> bool {
-    false
+    true
 }
 
 /// A runner's child launches: none is planned yet. A runner sends none in

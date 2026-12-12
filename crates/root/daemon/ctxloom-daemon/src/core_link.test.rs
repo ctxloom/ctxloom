@@ -79,6 +79,8 @@ impl World {
         let enqueued = Enqueuer::new(Arc::clone(&edge))
             .enqueue(EnqueueRequest {
                 session: SESSION.to_string(),
+                owner: None,
+                harp: String::new(),
                 incarnation: 1,
                 mode: runs::RunMode::Interactive,
                 evidence: runs_application::Evidence::passing("claude-code"),
@@ -955,7 +957,7 @@ mod resume_at_start {
         StreamRef, Write, Written,
     };
     use angzarr_embedded::testing::MemoryStore;
-    use angzarr_embedded::v1::{Cover, EventPage, Snapshot, Uuid};
+    use angzarr_embedded::v1::{Cover, EventPage, Snapshot};
     use angzarr_embedded::EventStore;
     use run_ports::Edge as _;
 

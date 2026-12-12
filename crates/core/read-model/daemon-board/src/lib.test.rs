@@ -456,6 +456,7 @@ fn a_session_keeps_its_admissions_and_clears() {
         SessionEvent::MessageSent(MessageSent {
             run: 0,
             face: sessions::Face::Driven,
+            engine: String::new(),
             message_id: "m1".to_string(),
             delivery: Delivery::Wake,
             text: "hello".to_string(),

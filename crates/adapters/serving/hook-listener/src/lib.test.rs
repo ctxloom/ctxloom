@@ -222,6 +222,8 @@ impl World {
             let enqueued = Enqueuer::new(Arc::clone(&edge))
                 .enqueue(EnqueueRequest {
                     session: session.to_string(),
+                    owner: None,
+                    harp: String::new(),
                     incarnation: 1,
                     mode: runs::RunMode::Interactive,
                     evidence: runs_application::Evidence::passing("claude-code"),

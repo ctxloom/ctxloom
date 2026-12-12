@@ -134,6 +134,7 @@ impl From<MessageSentV0> for sessions_proto::v1::MessageSent {
             in_reply_to: old.in_reply_to,
             run: 0,
             face: sessions_proto::v1::Face::Driven.into(),
+            engine: String::new(),
         }
     }
 }

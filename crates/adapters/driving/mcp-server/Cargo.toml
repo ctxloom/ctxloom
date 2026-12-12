@@ -30,7 +30,7 @@ tokio = { workspace = true, features = ["rt-multi-thread", "macros", "io-util", 
 mcp-server = { path = ".", features = ["test-support"] }
 # A withdrawal's fact, decoded from the book the server sent.
 angzarr-embedded.workspace = true
-approvals-proto.workspace = true
+runs-proto.workspace = true
 mutants.workspace = true
 prost.workspace = true
 prost-types.workspace = true

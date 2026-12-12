@@ -86,6 +86,7 @@ fn an_old_inform_replays_as_a_wake_marked_as_one_once_an_inform() {
             in_reply_to: None,
             run: 0,
             face: Face::Driven,
+            engine: String::new(),
         }]
     );
 }
@@ -138,6 +139,7 @@ fn a_wake_and_other_events_are_read_as_stored() {
         in_reply_to: None,
         run: 0,
         face: Face::Driven,
+        engine: String::new(),
     };
     let pages = [page(
         0,
@@ -275,6 +277,7 @@ fn current_versions_come_back_byte_identical() {
         in_reply_to: None,
         run: 0,
         face: sessions_proto::v1::Face::Driven.into(),
+        engine: String::new(),
     });
     sent.value.extend_from_slice(&[0x78, 0x01]);
     assert_eq!(super::message_sent().recast(&sent).unwrap(), sent);

@@ -11,7 +11,7 @@ use run_ports::{ChildObservation, Exit};
 
 use super::{
     advertised, drain_begins, keeps_running, said, stays_for, step_of, sweeps_seal_key_temps,
-    why_it_exits, Advertised, Homes, Lifeline, Pumps, Say, Workspaces,
+    why_it_exits, Advertised, ChildOutputRoots, Homes, Lifeline, Pumps, Say, Workspaces,
 };
 use crate::files::DaemonFiles;
 use crate::fixtures;
@@ -2137,4 +2137,28 @@ fn a_daemon_start_moves_a_project_the_store_already_names_apart_from_its_id() {
     );
     assert!(fixtures::exists(home.join("projects").join(&harp)));
     assert!(!fixtures::exists(home.join("projects").join(&uid)));
+}
+
+/// The outputs folder the user gate stamps on a launch is its child's project's output root
+/// (the default `ctxloom/` where the config says none), then the child's harp.
+#[test]
+fn a_launchs_outputs_folder_is_its_projects_output_root_then_its_harp() {
+    use runs_application::ChildOutputs as _;
+    let root = fixtures::root();
+    let project = root.root().join("work");
+    fixtures::mkdirs(&project);
+    let outputs = ChildOutputRoots {
+        home: root.root().join("home"),
+        temp: root.root().join("temp"),
+    };
+    let launch = sessions::LaunchChild {
+        child_root: project.display().to_string(),
+        harp: "amber-swift-owl".to_string(),
+        ..Default::default()
+    };
+    let folder = outputs
+        .output_dir(&angzarr_embedded::v1::Uuid::from_bytes([1; 16]), &launch)
+        .expect("a project with no config has the default root");
+    let expected = project.join("ctxloom").join("amber-swift-owl");
+    assert_eq!(std::path::Path::new(&folder), expected);
 }

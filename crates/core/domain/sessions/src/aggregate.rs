@@ -1607,7 +1607,11 @@ impl SessionAggregate {
             .session
             .launch
             .as_ref()
-            .filter(|_| recorded.internal && self.session.harp.is_empty())
+            .filter(|launch| {
+                recorded.internal
+                    && self.session.harp.is_empty()
+                    && crate::runner_hosts(&launch.engine)
+            })
             .map(|launch| daemon::mint_of(launch, &recorded))
             .and_then(|mint| {
                 session_minted(&self.session, false, &mint)

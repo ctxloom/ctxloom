@@ -54,7 +54,7 @@ fn cascade(closed: &SessionClosed, owner: &str) -> Result<Commands<SessionAggreg
                 CloseSession {
                     cause: CASCADE_CAUSE.to_string(),
                     requester: Some(SessionRef {
-                        project_id: child.project_id.clone(),
+                        project_id: closed.project_id.clone(),
                         session: owner.to_string(),
                     }),
                 },

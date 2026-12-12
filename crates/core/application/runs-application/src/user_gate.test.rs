@@ -544,6 +544,24 @@ fn unlisted_book() -> angzarr_embedded::v1::CommandBook {
     book
 }
 
+/// The same book with a type the plain list DOES carry (`SetSessionTitle`), as the check sends it
+/// beside the others: past the gate it reaches the decider, which refuses a session that does
+/// not exist in its own words. It is the control that shows the check can tell the gate's
+/// refusal from the decider's.
+fn listed_book() -> angzarr_embedded::v1::CommandBook {
+    use angzarr_embedded::v1::command_page;
+    let mut book = removal_book();
+    if let Some(command_page::Body::Command(command)) =
+        book.page.as_mut().and_then(|page| page.body.as_mut())
+    {
+        command.payload = Some(angzarr_embedded::Any {
+            type_url: url::<sessions::SetSessionTitle>(),
+            value: Vec::new(),
+        });
+    }
+    book
+}
+
 fn hex_of(book: &angzarr_embedded::v1::CommandBook) -> String {
     use prost::Message;
     book.encode_to_vec()
@@ -561,6 +579,7 @@ fn the_plain_destroy_checks_frames_are_these_books() {
     for (name, book) in [
         ("removal_book_hex", removal_book()),
         ("unlisted_book_hex", unlisted_book()),
+        ("listed_book_hex", listed_book()),
     ] {
         let hex = hex_of(&book);
         assert!(
@@ -571,5 +590,9 @@ fn the_plain_destroy_checks_frames_are_these_books() {
     assert!(
         allowlist_for(false).permits(&unlisted_book()).is_err(),
         "an unlisted command is refused by the gate"
+    );
+    assert!(
+        allowlist_for(false).permits(&listed_book()).is_ok(),
+        "the control passes the plain gate, to be judged by the decider"
     );
 }

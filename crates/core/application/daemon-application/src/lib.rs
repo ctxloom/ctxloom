@@ -53,7 +53,7 @@ mod terminal;
 mod unlaunched;
 mod watches;
 
-pub use daemon::{Daemon, Folds, Place, Ports, Taken};
+pub use daemon::{record_bootstrap, Daemon, Folds, Place, Ports, Taken};
 pub(crate) use lease::FRONTEND_HOLDERS;
 pub use liveness::{Liveness, Open};
 pub use one_shot::{
@@ -72,8 +72,8 @@ pub use tail::{
 };
 pub use terminal::{
     Created as TerminalCreated, FrontendReports, Frontended, Placed as TerminalPlaced,
-    PreparedLaunches, Seen, TerminalHost, TerminalRequest, Terminals, Told as TerminalTold, Waits,
-    RECHECK, START_WITHIN,
+    PreparedLaunches, RunCredentials, Seen, TerminalHost, TerminalRequest, Terminals,
+    Told as TerminalTold, Waits, RECHECK, START_WITHIN,
 };
 pub use watches::{signal_of, WatchPace, KEEPALIVE};
 

@@ -15,7 +15,8 @@
 //!   so a long stream loads from its last snapshot.
 
 use angzarr_embedded::markup::{
-    Bug, Context, DomainMessage, Emit, FactEmit, Failed, PageContext, Refuses, Report, Snapshots,
+    pack_message, Bug, Context, DomainMessage, Emit, FactEmit, Failed, PageContext, Refuses,
+    Report, Snapshots,
 };
 use angzarr_embedded_macros::{aggregate, applies, handles_cmd, handles_fact};
 use scheduler::RecordAlarmReached;
@@ -25,20 +26,22 @@ use crate::{
     adopted, end_recorded, engine_bound, kept_changed, lifeline, live, record, retitle_requested,
     session_minted, title_failed, title_set, title_suggested, AdoptRotations, BindEngineSession,
     EndRecorded, EngineMismatch, EngineSessionBound, HarpInvalid, IncarnationEnded,
-    IncarnationOwed, KeptChanged, MintSession, NoNativeSession, NoRunToRestart, NoSession,
-    RecordEnd, RecordIncarnationEnded, RecordTitleFailed, RehostBudgetSpent, RehostSession,
-    RequestRestart, RequestRetitle, RestartOwed, ResumeSession, RetitleRequested, SessionAdopted,
-    SessionCommand, SessionEvent, SessionExists, SessionIsDestroyed, SessionMinted,
-    SessionRejection, SessionRunning, SessionState, SessionUnknown, SetKept, SetSessionTitle,
-    StopOrdered, SuggestTitle, TitleFailed, TitleSet, WorkspaceMismatch,
+    IncarnationOwed, KeptChanged, MessagesRequeued, MintChild, MintSession, NoNativeSession,
+    NoRunToRestart, NoSession, RecordEnd, RecordIncarnationEnded, RecordTitleFailed,
+    RehostBudgetSpent, RehostSession, RequestRestart, RequestRetitle, RestartOwed, ResumeSession,
+    RetitleRequested, SessionAdopted, SessionCommand, SessionEvent, SessionExists,
+    SessionIsDestroyed, SessionMinted, SessionRejection, SessionRunning, SessionState,
+    SessionUnknown, SetKept, SetSessionTitle, StopOrdered, SuggestTitle, TitleFailed, TitleSet,
+    WorkspaceMismatch,
 };
 use crate::{
-    daemon, AgentLaunched, ChildAdmitted, ChildEnded, ChildForgotten, ChildLaunchFailed,
-    ChildLaunched, ChildTargetMissing, ClearChild, ClearHanded, ClearRequested, CloseSession,
-    DelegationLimit, DeliveryUnsupported, EndChild, ForgetChild, IsolationAxisInvalid, LaunchChild,
-    LessContainedChild, MessageSent, NoOpenIncarnation, NotOwner, OneShotHanded, OwnerIsClosed,
-    RecordAgentLaunch, RecordChildLaunchFailed, SendMessage, SessionClosed, SessionIsClosed,
-    SessionNotWakeable, UntrustedTarget,
+    daemon, AdmitInternalChild, AgentLaunched, ChildAdmissionRecorded, ChildAdmitted, ChildEnded,
+    ChildForgotten, ChildLaunchFailed, ChildLaunched, ChildTargetMissing, ClearChild, ClearHanded,
+    ClearRequested, CloseSession, DelegationLimit, DeliveryUnsupported, EndChild, ForgetChild,
+    IsolationAxisInvalid, LaunchChild, LessContainedChild, MessageSent, NoOpenIncarnation,
+    NotOwner, OneShotHanded, OwnerIsClosed, RecordAgentLaunch, RecordChildAdmission,
+    RecordChildLaunchFailed, SendMessage, SessionClosed, SessionIsClosed, SessionNotWakeable,
+    UntrustedTarget,
 };
 use crate::{title_retry_due, TitleRetryDue};
 use crate::{
@@ -531,6 +534,56 @@ impl SessionAggregate {
                 [NoSession => NoSession, OwnerClosed{harp} => OwnerIsClosed, NoOpenIncarnation{harp} => NoOpenIncarnation, DelegationLimit{limit, open} => DelegationLimit, UntrustedTarget{root} => UntrustedTarget, NotOwner{requester} => NotOwner, ChildTargetMissing{field} => ChildTargetMissing, IsolationAxisInvalid{axis, value} => IsolationAxisInvalid, LessContainedChild{owner, child} => LessContainedChild]
             )
         })
+    }
+
+    /// Admit an internal child of this session: no open run, no count.
+    #[handles_cmd(
+        AdmitInternalChild,
+        refuses(NoSession, OwnerIsClosed, NotOwner, ChildTargetMissing)
+    )]
+    fn admit_internal_child(
+        &self,
+        cmd: AdmitInternalChild,
+        ctx: &Context,
+    ) -> Result<ChildAdmitted, Failed<Refuses<Self, AdmitInternalChild>>> {
+        let me = ctx
+            .root()
+            .and_then(|root| uuid::Uuid::from_slice(&root.value).ok())
+            .map(|id| id.hyphenated().to_string())
+            .unwrap_or_default();
+        daemon::internal_admitted(&self.session, &me, &cmd).map_err(|rejection| {
+            refuse!(
+                SessionRejection,
+                rejection,
+                Refuses<Self, AdmitInternalChild>,
+                [NoSession => NoSession, OwnerClosed{harp} => OwnerIsClosed, NotOwner{requester} => NotOwner, ChildTargetMissing{field} => ChildTargetMissing]
+            )
+        })
+    }
+
+    /// Mint the child this stream holds the launch and admission of; records
+    /// nothing on a stream that holds neither (a name's claim answered by a
+    /// session that is no child's).
+    #[handles_cmd(MintChild, refuses(SessionExists, HarpInvalid))]
+    fn mint_child(
+        &self,
+        cmd: MintChild,
+        ctx: &Context,
+    ) -> Result<Emit<Self>, Failed<Refuses<Self, MintChild>>> {
+        let _ = (cmd, ctx);
+        let Some(mint) = daemon::child_minted(&self.session) else {
+            return Ok(Emit::of(Vec::<SessionMinted>::new()));
+        };
+        let taken = !self.session.harp.is_empty();
+        let minted = session_minted(&self.session, taken, &mint).map_err(|rejection| {
+            refuse!(
+                SessionRejection,
+                rejection,
+                Refuses<Self, MintChild>,
+                [SessionExists{harp} => SessionExists, HarpInvalid{harp, reason} => HarpInvalid]
+            )
+        })?;
+        Ok(Emit::of((minted, lifeline::first_owed(&mint.runtime))))
     }
 
     /// Resume the session (owner ruling 115): owe its next incarnation.
@@ -1434,6 +1487,11 @@ impl SessionAggregate {
         fold(&mut self.session, event.into(), page);
     }
 
+    #[applies(MessagesRequeued)]
+    fn messages_requeued(&mut self, event: MessagesRequeued, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
+    }
+
     #[applies(RestartOwed)]
     fn restart_owed(&mut self, event: RestartOwed, page: &PageContext) {
         fold(&mut self.session, event.into(), page);
@@ -1542,6 +1600,52 @@ impl SessionAggregate {
         record(Some(AgentLaunched {
             launch: fact.launch,
         }))
+    }
+
+    /// RecordChildAdmission: a FACT (the owner's decision already happened),
+    /// recorded on the child's own stream before its mint, once (the first
+    /// is the owner's); never refused. An INTERNAL child takes no name claim,
+    /// so its mint, from the launch recorded before, follows in the same
+    /// decision.
+    #[handles_fact(RecordChildAdmission)]
+    fn child_admission(
+        &self,
+        fact: RecordChildAdmission,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        if self.session.admission.is_some() {
+            return Ok(FactEmit::none());
+        }
+        let recorded = ChildAdmissionRecorded {
+            project_id: fact.project_id,
+            project_dir: fact.project_dir,
+            output_dir: fact.output_dir,
+            depth: fact.depth,
+            internal: fact.internal,
+        };
+        let mint = self
+            .session
+            .launch
+            .as_ref()
+            .filter(|_| recorded.internal && self.session.harp.is_empty())
+            .map(|launch| daemon::mint_of(launch, &recorded))
+            .and_then(|mint| {
+                session_minted(&self.session, false, &mint)
+                    .ok()
+                    .map(|m| (m, mint))
+            });
+        let mut events = vec![pack_message(&recorded)];
+        if let Some((minted, mint)) = mint {
+            events.push(pack_message(&minted));
+            events.push(pack_message(&lifeline::first_owed(&mint.runtime)));
+        }
+        Ok(FactEmit::of(events))
+    }
+
+    #[applies(ChildAdmissionRecorded)]
+    fn child_admission_recorded(&mut self, event: ChildAdmissionRecorded, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
     }
 
     #[applies(ChildAdmitted)]

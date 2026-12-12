@@ -50,7 +50,6 @@ const NAME_TRIES: usize = 3;
 
 /// Why an incarnation ended (ruling 85, Go's causes): its engine ran and
 /// exited, or its launch failed before that.
-const RUNNER_EXIT: &str = "runner-exit";
 const LAUNCH_FAILED: &str = "launch-failed";
 
 /// What a session is minted as, beside its place: who it is for, and the
@@ -630,34 +629,20 @@ where
         };
         let harp = match made {
             Ok(harp) => harp,
-            Err(error) => {
-                return Err(self
-                    .abandon(
-                        &enqueued.run,
-                        &session,
-                        incarnation,
-                        false,
-                        (error, notices),
-                    )
-                    .await)
-            }
+            Err(error) => return Err(self.abandon(&enqueued.run, (error, notices)).await),
         };
         // What its plan draws on, recorded on its session (step 10c U13).
         if let Err(error) = self
             .record_loadout(&session, incarnation, &previewed.plan)
             .await
         {
-            return Err(self
-                .abandon(&enqueued.run, &session, incarnation, true, (error, notices))
-                .await);
+            return Err(self.abandon(&enqueued.run, (error, notices)).await);
         }
         let lock = match self.locks.hold(&harp) {
             Ok(lock) => lock,
             Err(lock) => {
                 let error = RunError::Lock(lock);
-                return Err(self
-                    .abandon(&enqueued.run, &session, incarnation, true, (error, notices))
-                    .await);
+                return Err(self.abandon(&enqueued.run, (error, notices)).await);
             }
         };
         let agent = planned_agent(&previewed.plan);
@@ -745,15 +730,7 @@ where
                 });
             }
         }
-        let cause = match ours.outcome {
-            Turn::NotStarted { .. }
-            | Turn::TooLong(_)
-            | Turn::BatchArguments(_)
-            | Turn::ProgramNotFound(_) => LAUNCH_FAILED,
-            _ => RUNNER_EXIT,
-        };
-        self.incarnation_ended(&started.session, started.incarnation, cause)
-            .await;
+        // The run's end is the session's: the run-end policy records it.
         // A run whose end its launcher left to its host (a one-shot's) is
         // ended by the host, after the diagnostic is known.
         if ours.end.is_none() {
@@ -1006,28 +983,15 @@ where
 
     /// End the enqueued `run` of `session` that `error` stopped before its
     /// engine was launched (owner ruling 73g): a `RecordLaunchFailed`, so no run is
-    /// left owed a runner, its run lock let go, and, for a session already
-    /// `minted`, its incarnation ended (ruling 85). The error is the run's,
+    /// left owed a runner and its run lock let go; its end is its session's
+    /// incarnation's, told by the run-end policy. The error is the run's,
     /// whatever recording its end met.
-    async fn abandon(
-        &mut self,
-        run: &Uuid,
-        session: &str,
-        incarnation: u32,
-        minted: bool,
-        (error, notices): (RunError, &[Notice]),
-    ) -> RunError {
+    async fn abandon(&mut self, run: &Uuid, (error, notices): (RunError, &[Notice])) -> RunError {
         let facts = runs_application::Facts::new(self.core.edge());
         let diagnosis = crate::diagnosis_of(Some(&error), notices);
         let _ = facts
             .launch_failed_as(run, false, error.code(), diagnosis)
             .await;
-        // A resume's incarnation was owed before its run was enqueued: its
-        // callers pass `minted` for it.
-        if minted {
-            self.incarnation_ended(session, incarnation, LAUNCH_FAILED)
-                .await;
-        }
         error
     }
 

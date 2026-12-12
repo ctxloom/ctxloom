@@ -32,6 +32,8 @@ SLICES.md by the planner child unrevised-baffling-savor (a5c48a2d9, ac2b43565). 
 - Q5: keep `ctxloom mcp serve` over stdio and hooks to the daemon tonight; network MCP would need a new rmcp feature (a dependency stop).
 - Q6: an unbound child's fresh start counts against the existing REHOST_BUDGET.
 - Face: each domain keeps its own enum (sessions.v1.Face, runs.v1.Face, both TERMINAL/DRIVEN); policies map between them. No cross-domain shared enum.
+- W8a-1: a close with no matching open is recorded as a tombstone (closed-key set, snapshotted), so a late open adds no viewer. Accepted as the conventional reading of 'ignored'. Closed keys grow by one per run per tree, bounded by snapshots.
+- W-us: the settings fact is keyed with the stream head (expected-version idempotency), fixing shaky-refund.
 - Runner protocol: the new fields (Hello.resume_after, Feed.sequence) are additive on ctxloom.runner.v1, with no revision bump. Nothing deployed speaks v1 and data is wiped (W1-4 option b).
 
 ## Decisions waiting on the owner
@@ -49,13 +51,40 @@ SLICES.md by the planner child unrevised-baffling-savor (a5c48a2d9, ac2b43565). 
 | W1-3 run-feed-projection | dispatched (catchable-reformed-antarctic) |
 | W2-1 policy-message-to-turn | dispatched (dorsal-skillful-douche) |
 | W2-3 terminal-runner-client | dispatched (sensitive-anemic-wise) |
-| W2-2 runner-service-on-feed | waits on W1-3 |
-| W1 landing | 4a02dcd6a build RED (Feed.sequence missing in ctxloom-compose runner_streams.rs), fixed in de9c5ad31; re-gating |
+| W2-2 runner-service-on-feed | DONE 49d6ca4d1: feed-serving Attach/Turn, keyed TurnFed, RunFeed position/changed, attach_credential on Run (bootstrap bearer, one mechanism), terminal fact allowlist |
+| W3-1 skeleton-wire-in | dispatched to willed-prevalent-exile on 9f64fa131 (all finished slices merged), including W2-2 deferrals and W2-3 items |
+| W1 landing | 4a02dcd6a build RED (Feed.sequence missing in ctxloom-compose runner_streams.rs), fixed in de9c5ad31; de9c5ad31 lint RED (Feed test literals), fixed in d561a0201 |
+| W1-3, W-us, W8a-1, W2-1 | merged at e794c9628; landing gate w2a running |
+| W2-3 terminal-runner-client | PARTIAL b334abd15, NOT merged: its new items are unreachable (dead-code warnings would fail lint) until W3 wires them. It lands with W3-1. Decisions for W3: the client picks the messaging socket path and launches claude with --messaging-socket-path (option a); W3 adds a pub(crate) cited-token helper in runner/engine.rs and re-exports link/up from runner/mod.rs. |
+| W4-1 run-ends-addressed | DONE a72aee7cc (follow-up: TestEdge::advance, daemon passes daemon_started) |
+| W2-1b session-message-dedupe | DONE c4fd64572: a repeated message_id is ignored (SessionState.sent_messages); RecordTurnRefused/TurnRefused replaces the workaround; the message stays pending |
+| W4-2 session-records-run-end | DONE f222c7d50: an unbound orphaned child gets IncarnationOwed{reason fresh} within REHOST_BUDGET; once the budget is spent it ends with notice_parent |
+| W4-3 policy-run-end | DONE 31e0977ca: RunEnded → RecordIncarnationEnded policy; kindly-crusader CLOSED (except lapsed runs, which still end via the lapse follow-up because Board::lapsed keys on the missing end); MessagesRequeued re-pends an unbound child's unfinished first task (slashing-vessel); drain and restart record a stop cause on the run. Remaining imperative callers: the lapse follow-up, plus ends for incarnations whose run never existed |
+| W4-4 stable-daemon-identity | DONE 29055f5e2: identity in <home>/daemon/tls-identity (0600, atomic), re-minted if corrupt, expired or future-dated, renewed at half-life; cross-owner edit in serve.rs |
+| W5-2 names-claim-event | premise false: `Claimed.session` already is the holder's stream root, so no contract change; one pinning test, 635a9072a. W6-1 reads the holder from `Claimed.session`. To merge. |
 | W4-1 run-ends-addressed | dispatched early (scraggly-accurate-boil) |
 | W8a-1 tree-viewers-domain | dispatched early (exuberant-squiggly-delicacy) |
 | W-us user-settings-per-data-dir | dispatched early (undying-askew-reactor); includes fixing shaky-refund |
 
+| W5-3 launch-runner-effect | DONE caab76c67 (merged into 8510a651b) |
+| W5-1 session-children-contract | DONE 571fb36db: SessionClosed carries children, open_incarnation, harp and owner; MintChild on the child's stream; AdmitInternalChild |
+| W6-1 policy-child-mint | revivable-vehicular-scrambler; design: RecordChildAdmission on the child's stream (approved); output_dir stamped by the gates |
+| W6-2 policy-close-cascade | DONE a7be0056e. Follow-up: SessionClosed should carry the closed session's project_id so cross-project (D19) children's closes aren't refused NotOwner |
+| W6-3 policy-run-stop | DONE e3b5eeaf9: SessionClosed{open_incarnation} → RequestStop{closed} |
+| W7 approvals on the run | W7-1 979dc74f9 (asks keyed by request id inside the run; end facts withdraw waiting asks in the same decision) and W7-2 9cb235264 (AskExpiry alarm policy) DONE; W7-3 continuing with decisions: uid = run root + request id; name claims kept (Q7); settle-once AnswerRunAsk is the rule-6 gate; the options builder moves into runs |
+| W8a-2 loadout-by-content-id | unblocked by Q1 (loadout on the run); held until W4-3 and W7 leave the runs crate |
+| W6-4 policy-owner-notice | PARTIAL 2c755f341: run-end notice as a policy (keyed notice:<child>:<n>, deduped); message_turn routes DRIVEN. Follow-up held until the runs crate is free: turn-end events carry session/owner/harp (taken as evidence on EnqueueRun); IncarnationEnded.closed_by suppresses the notice on an owner's own close |
+| landing w2b (8510a651b) | build ok; lint RED: lint-os, a unix PermissionsExt in W4-4's key_files.test.rs. Fixed via the fs port; re-test pending (/tmp outage) |
+
+| landing w4 (83a03cacc) | merged W4-3, W6-2, W6-3, W6-4; fixed test literals, the cascade harness (runs registered) and the refused-turn test window; gate running |
+| W6-4b turn-end notice + closed_by | anemic-unmanned-caviar |
+
+| landing w5 (4c1a4bc90) | merged W3-1 wiring (0d78a1ac7), W6-1 child-mint (17a0adbff); fixed the run-feed literal conflict and a unix-only socket test (lint-os); gate running |
+| W6-1 policy-child-mint | DONE 17a0adbff: RecordChildAdmission on the child; claim then mint by policies; an internal child is minted in the admission fact's own decision (angzarr refuses a policy targeting its own trigger stream); MintChild is a quiet no-op without launch+admission. Hand-off for W6-5: register a ChildPlans/ChildOutputs impl |
+
 ## Log
+- /tmp outage resolved ~01:00: the backup was moved to ~/workspace/backups/taskloom-crossing-20261211-scratchpad-187cbbfa/ by uneatable-scrubbed-paver.
+- 2026-12-12 ~00:30: /tmp (tmpfs) ran out of inodes: 1M files in the taskloom store-crossing session's (obsessive-nervous-gatherer) scratchpad tl-backup. uneatable-scrubbed-paver is MOVING it (rsync --remove-source-files) to ~/workspace/backups/taskloom-crossing-20261211-scratchpad-187cbbfa/. Agents stalled until then.
 - Review page republished as version 1797050669-0cb5, with the late rulings.
 - Taskloom install fix merged to LOCAL main as 43832593c. `just install` refuses inside a session, so the owner must run `! just install` to prove the acceptance check.
 

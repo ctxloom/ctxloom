@@ -1,0 +1,223 @@
+//! The run-end policy end to end over one in-memory store: a run's end is
+//! told to its session as the end of that incarnation.
+
+use crate::message_turn::tests::{fact_book, run_cover, session_cover, session_text, World};
+use angzarr_embedded::testing::block_on_ready as ready;
+use angzarr_embedded::v1::event_page;
+use angzarr_embedded::CommandBookExt as _;
+use angzarr_embedded::{Payload, Registry, StreamRef};
+use runs::{RecordLaunchFailed, RecordRunExited, RequestStop, RunCommand};
+use sessions::{SessionAggregate, SessionEvent, SessionState};
+
+/// The events on the session stream, in order.
+fn session_events(world: &World) -> Vec<SessionEvent> {
+    let cover = session_cover();
+    let stream = StreamRef::try_from(&cover).unwrap();
+    ready(angzarr_embedded::EventStore::read(
+        &world.store,
+        stream,
+        0,
+        None,
+    ))
+    .unwrap()
+    .pages
+    .iter()
+    .map(|page| match &page.body {
+        Some(event_page::Body::Event(event)) => SessionEvent::from_any(event).unwrap(),
+        other => panic!("not a domain event: {other:?}"),
+    })
+    .collect()
+}
+
+/// The session as its stream folds.
+fn session_state(world: &World) -> SessionState {
+    let mut state = SessionState::default();
+    for event in session_events(world) {
+        sessions::apply(&mut state, &event, Default::default());
+    }
+    state
+}
+
+/// Run every policy step still owed by position, as a daemon does at start.
+fn resume(world: &mut World) {
+    let sampled = world.samples.next_sample();
+    ready(world.kernel().resume(&world.store, &sampled)).unwrap();
+}
+
+/// The incarnation ends the session recorded, as (incarnation, cause).
+fn ends(world: &World) -> Vec<(u32, String)> {
+    session_events(world)
+        .into_iter()
+        .filter_map(|event| match event {
+            SessionEvent::IncarnationEnded(ended) => Some((ended.incarnation, ended.cause)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A world whose registry holds the aggregates but no policy: the daemon as
+/// it was when it crashed before the policy ran.
+fn world_without_the_policy() -> World {
+    let mut world = World::new();
+    let mut bare = Registry::new();
+    bare.aggregate::<SessionAggregate>(SessionAggregate::default)
+        .unwrap()
+        .aggregate::<runs::RunAggregate>(runs::RunAggregate::default)
+        .unwrap();
+    world.registry = bare;
+    world
+}
+
+/// A run's end records the end of its session's incarnation, once, whatever
+/// the cause says.
+#[test]
+fn test_run_end_records_the_sessions_incarnation_end_once() {
+    let mut world = World::new();
+    world.mint(None);
+    world.enqueue_run();
+    world.end_run();
+    assert_eq!(ends(&world), [(1, "runner-exit".to_string())]);
+    assert_eq!(session_state(&world).open_incarnation, None);
+}
+
+/// A run asked to stop records its stop cause on the end, and the session
+/// ends the incarnation with it.
+#[test]
+fn test_a_stop_cause_is_the_incarnations_end_cause() {
+    for cause in ["closed", "stopped", "drained", "restarted"] {
+        let mut world = World::new();
+        world.mint(None);
+        world.enqueue_run();
+        world.handle_run(angzarr_embedded::v1::CommandBook::command_of(
+            run_cover(1),
+            &RunCommand::from(RequestStop {
+                reason: String::new(),
+                requester: None,
+                cause: cause.to_string(),
+            }),
+        ));
+        world.end_run();
+        assert_eq!(ends(&world), [(1, cause.to_string())], "{cause}");
+    }
+}
+
+/// A launch that failed ends the incarnation `launch-failed`.
+#[test]
+fn test_a_failed_launch_ends_the_incarnation_launch_failed() {
+    let mut world = World::new();
+    world.mint(None);
+    world.enqueue_run();
+    world.handle_run(fact_book(
+        run_cover(1),
+        RecordLaunchFailed {
+            deterministic: false,
+            detail: "no engine".to_string(),
+            diagnosis: Default::default(),
+        },
+        "launch-failed:r",
+    ));
+    assert_eq!(ends(&world), [(1, "launch-failed".to_string())]);
+}
+
+/// An end for an incarnation that is no longer the session's open one (it was
+/// ended already) records nothing more.
+#[test]
+fn test_an_end_for_an_incarnation_not_open_records_nothing() {
+    let mut world = World::new();
+    world.mint(None);
+    world.enqueue_run();
+    world.end_incarnation();
+    world.end_run();
+    assert_eq!(ends(&world), [(1, "runner-exit".to_string())]);
+}
+
+/// An unbound child lost mid-first-task: its run ended `orphaned` with the
+/// task unfinished, and the fresh incarnation 2 owes the task again, once.
+#[test]
+fn test_an_unbound_childs_unfinished_task_is_pending_again_once() {
+    let mut world = World::new();
+    world.mint(Some("owner-session"));
+    world.enqueue_run();
+    world.handle_run(angzarr_embedded::v1::CommandBook::command_of(
+        run_cover(1),
+        &RunCommand::from(runs::QueueTurn {
+            prompt_ref: String::new(),
+            resume: false,
+            message_ids: vec!["m1".to_string()],
+            delivery: runs::TurnDelivery::Wake,
+            requester: None,
+            session: session_text(),
+        }),
+    ));
+    world.handle_run(fact_book(
+        run_cover(1),
+        runs::RecordRunnerLost {},
+        "runner-lost:r",
+    ));
+    assert_eq!(ends(&world), [(1, "orphaned".to_string())]);
+    assert_eq!(session_state(&world).open_incarnation, Some(2));
+    assert_eq!(session_state(&world).pending_messages, ["m1"]);
+}
+
+/// The wedge: the run's end committed but the session's end never did (the
+/// daemon died between the two). A resume of the policies records the end,
+/// and a second resume records nothing more.
+#[test]
+fn test_a_lost_incarnation_end_is_recorded_when_the_policies_resume() {
+    let mut world = world_without_the_policy();
+    world.mint(None);
+    world.enqueue_run();
+    world.handle_run(fact_book(
+        run_cover(1),
+        RecordRunExited {
+            code: 0,
+            signal: 0,
+            diagnosis: Default::default(),
+        },
+        "exit:r",
+    ));
+    assert_eq!(ends(&world), [], "the end was lost");
+    assert_eq!(session_state(&world).open_incarnation, Some(1), "the wedge");
+
+    let mut registry = Registry::new();
+    registry
+        .aggregate::<SessionAggregate>(SessionAggregate::default)
+        .unwrap()
+        .aggregate::<runs::RunAggregate>(runs::RunAggregate::default)
+        .unwrap();
+    crate::register(&mut registry);
+    world.registry = registry;
+    resume(&mut world);
+    assert_eq!(ends(&world), [(1, "runner-exit".to_string())]);
+    assert_eq!(
+        session_state(&world).open_incarnation,
+        None,
+        "no longer wedged"
+    );
+    resume(&mut world);
+    assert_eq!(ends(&world), [(1, "runner-exit".to_string())], "once");
+}
+
+/// A run a lease's lapse ended is left to the daemon's follow-up of lapsed
+/// runs, which ends its incarnation after the turns and checkout it lets go:
+/// the policy tells the session nothing of it, and tells every other end.
+#[test]
+fn test_a_lapsed_runs_end_is_left_to_the_lapse_follow_up() {
+    let ended = |detail: &str| runs::RunEnded {
+        cause: runs::EndCause::RunnerLoss,
+        exit_code: None,
+        detail: detail.to_string(),
+        code: String::new(),
+        args: Vec::new(),
+        refusals: Vec::new(),
+        notices: Vec::new(),
+        exit_status: 0,
+        session: session_text(),
+        stop_cause: String::new(),
+        native_bound: false,
+        incarnation: 1,
+        unfinished: Vec::new(),
+    };
+    assert!(super::told(&ended(runs::LEASE_EXPIRED)).is_none());
+    assert!(super::told(&ended("")).is_some());
+}

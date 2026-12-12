@@ -221,6 +221,27 @@ pub(crate) mod errmsg {
         "its runner's bootstrap token could not be recorded on its run";
 }
 
+/// Mint a bootstrap token for `run`, its digest recorded on the run first so
+/// the runner gate admits its holder's exchange whenever it dials. The one
+/// mechanism a driven child's runner and a terminal run's client both take
+/// their token from.
+pub async fn record_bootstrap<E: Edge>(
+    edge: &E,
+    tokens: &dyn run_ports::TokenSource,
+    run: &angzarr_embedded::v1::Uuid,
+) -> Result<run_ports::Token, String> {
+    let token = tokens.mint();
+    let book = runs_application::credential_book(
+        run,
+        runs::CredentialKind::Bootstrap,
+        token.digest().as_bytes(),
+    );
+    match edge.handle(book).await {
+        Ok(_) | Err(Failure::Projection { .. } | Failure::Downstream { .. }) => Ok(token),
+        Err(other) => Err(format!("{}: {other:?}", errmsg::BOOTSTRAP_UNRECORDED)),
+    }
+}
+
 /// A child's start: its engine, started in this process, or the runner
 /// spawned to host it.
 enum Spawned {
@@ -1128,7 +1149,7 @@ impl<E: Edge + 'static> Daemon<E> {
     /// turn in flight, as the board caught up says, and no guidance of its
     /// own still pending (OD-54), is ended, once; its exit ends its
     /// incarnation `drained`. Whether it ended any.
-    fn end_the_idle(&mut self) -> bool {
+    async fn end_the_idle(&mut self) -> bool {
         // The guidance each child still holds is asked of the pending
         // messages BEFORE the board is locked: one projection's lock at a
         // time.
@@ -1158,6 +1179,7 @@ impl<E: Edge + 'static> Daemon<E> {
         drop(board);
         for run in &idle {
             self.drained.insert(run.clone());
+            self.request_stop(run, "handed over", None, "drained").await;
             if let Some(hosted) = self.hosted.get(run) {
                 (self.say)(&format!(
                     "{}: no turn in flight: ended, to be handed over",
@@ -1269,6 +1291,7 @@ impl<E: Edge + 'static> Daemon<E> {
             .collect();
         for run in &overdue {
             self.drained.insert(run.clone());
+            self.request_stop(run, "handed over", None, "drained").await;
             if let Some(hosted) = self.hosted.get(run) {
                 (self.say)(&format!(
                     "{}: still busy after {}: its turn in flight cut, handed over",
@@ -1303,12 +1326,15 @@ impl<E: Edge + 'static> Daemon<E> {
             let Some(hosted) = self.hosted.get(&run) else {
                 continue;
             };
-            if !self.restarting.insert(run) {
+            let harp = hosted.who.harp.clone();
+            if !self.restarting.insert(run.clone()) {
                 continue;
             }
+            self.request_stop(&run, "restart owed", None, "restarted")
+                .await;
             (self.say)(&format!(
-                "{}: a restart owed ({:?}): ended, to be resumed",
-                hosted.who.harp, restart.reason
+                "{harp}: a restart owed ({:?}): ended, to be resumed",
+                restart.reason
             ));
             let owed = self.restart_owed(&restart.session).await;
             if let Some(hosted) = self
@@ -1439,7 +1465,7 @@ impl<E: Edge + 'static> Daemon<E> {
         busy |= self.write_titles().await;
         if self.handing_over {
             busy |= self.guide_the_busy().await;
-            busy |= self.end_the_idle();
+            busy |= self.end_the_idle().await;
             busy |= self.hand_over_the_overdue().await;
         }
         busy |= self.take_the_plan(draining).await;
@@ -2011,11 +2037,9 @@ impl<E: Edge + 'static> Daemon<E> {
             Err(not_spawned) => {
                 let NotSpawned { detail, diagnosis } = *not_spawned;
                 (self.say)(&format!("{harp}: not started: {detail}"));
+                // The run's end is the session's: the run-end policy records it.
                 let _ = facts
                     .launch_failed_as(&who.run, false, &detail, diagnosis)
-                    .await;
-                let _ = facts
-                    .incarnation_ended(&at.session, at.incarnation, "launch-failed")
                     .await;
                 return Taken::Done;
             }
@@ -2601,16 +2625,7 @@ impl<E: Edge + 'static> Daemon<E> {
     /// the daemon hosts them itself.
     async fn bootstrap_of(&self, who: &Identity) -> Option<Result<run_ports::Token, String>> {
         let runners = self.runners.as_ref()?;
-        let token = runners.tokens.mint();
-        let book = runs_application::credential_book(
-            &who.run,
-            runs::CredentialKind::Bootstrap,
-            token.digest().as_bytes(),
-        );
-        Some(match self.edge.handle(book).await {
-            Ok(_) | Err(Failure::Projection { .. } | Failure::Downstream { .. }) => Ok(token),
-            Err(other) => Err(format!("{}: {other:?}", errmsg::BOOTSTRAP_UNRECORDED)),
-        })
+        Some(record_bootstrap(&*self.edge, &*runners.tokens, &who.run).await)
     }
 
     /// What starts the child of `session`: the container launcher when its
@@ -2708,15 +2723,12 @@ impl<E: Edge + 'static> Daemon<E> {
     }
 
     /// The child of `run` exited: its run's end is on the stream (the pump
-    /// recorded it as the engine's exit). Its incarnation ends for the
-    /// reason this daemon ended it, else its own exit, and what it held is
-    /// let go.
+    /// recorded it as the engine's exit), and the run-end policy ends its
+    /// incarnation; what it held is let go.
     async fn exited(&mut self, run: &str) {
-        let Some(hosted) = self.hosted.get(run) else {
+        if !self.hosted.contains_key(run) {
             return;
-        };
-        let at = hosted.at.clone();
-        let facts = Facts::new(Arc::clone(&self.edge));
+        }
         // Ended to be handed over (s4-Q4): the next daemon re-hosts it.
         let cause = self.end_cause(run);
         // Its run is over and this daemon did not end its engine: one that
@@ -2730,9 +2742,8 @@ impl<E: Edge + 'static> Daemon<E> {
                 let _ = hosted.control.end(END_GRACE, ended.as_ref());
             }
         }
-        let _ = facts
-            .incarnation_ended(&at.session, at.incarnation, cause)
-            .await;
+        // The run's end is the session's: the run-end policy records it, with
+        // the stop cause the run holds for the reason this daemon ended it.
         if let Some(gone) = self.hosted.remove(run) {
             let harp = gone.who.harp.clone();
             self.let_go(&harp, gone);

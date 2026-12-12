@@ -32,6 +32,10 @@ library-tree = { workspace = true, optional = true }
 # start-up migration over the test edge; no production code of the launcher
 # reads it.
 store-migrations = { workspace = true, optional = true }
+# And the cross-domain policies, so a run's end reaches its session over the
+# test edge as it does in the daemon; no production code of the launcher
+# registers a policy.
+ctxloom-policies = { workspace = true, optional = true }
 uuid.workspace = true
 # The word of the runtime a start is on: its one home.
 isolation-axes.workspace = true
@@ -40,6 +44,7 @@ isolation-axes.workspace = true
 trust.workspace = true
 library-tree.workspace = true
 store-migrations.workspace = true
+ctxloom-policies.workspace = true
 angzarr-embedded = { workspace = true, features = ["test-support"] }
 run-ports = { workspace = true, features = ["test-support"] }
 mutants.workspace = true
@@ -48,7 +53,7 @@ tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread"] }
 [features]
 # `diagnostic_samples`, for other crates' catalog tests, and `fakes`: the
 # doubles over the kernel's in-memory store.
-test-support = ["angzarr-embedded/test-support", "run-ports/test-support", "dep:trust", "dep:library-tree", "dep:store-migrations"]
+test-support = ["angzarr-embedded/test-support", "run-ports/test-support", "dep:trust", "dep:library-tree", "dep:store-migrations", "dep:ctxloom-policies"]
 
 [lints]
 workspace = true

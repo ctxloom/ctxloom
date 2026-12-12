@@ -935,19 +935,28 @@ fn terminals_over(
     sealing: &Arc<dyn run_ports::Sealing>,
 ) -> Arc<daemon_application::Terminals> {
     let runtime = tokio::runtime::Handle::current();
-    Arc::new(daemon_application::Terminals::new(
-        Box::new(crate::hosted_terminals::HostedTerminals {
-            core: core.share(),
-            runtime: runtime.clone(),
-            home: home.to_path_buf(),
-            temp: temp.to_path_buf(),
-            sealing: Arc::clone(sealing),
-        }),
-        Arc::new(crate::run_record::EdgeRunRecord {
+    Arc::new(
+        daemon_application::Terminals::new(
+            Box::new(crate::hosted_terminals::HostedTerminals {
+                core: core.share(),
+                runtime: runtime.clone(),
+                home: home.to_path_buf(),
+                temp: temp.to_path_buf(),
+                sealing: Arc::clone(sealing),
+            }),
+            Arc::new(crate::run_record::EdgeRunRecord {
+                edge: core.edge(),
+                runtime: runtime.clone(),
+            }),
+        )
+        // Each terminal run's client is given its bootstrap bearer, to attach to
+        // the runner service and be fed what its run owes it.
+        .with_credentials(Arc::new(crate::run_record::EdgeCredentials {
             edge: core.edge(),
+            tokens: Arc::new(OsTokenSource),
             runtime,
-        }),
-    ))
+        })),
+    )
 }
 
 /// The link to the broker its supervisor runs: read once, at the daemon's
@@ -993,11 +1002,7 @@ async fn start(
     // The user bearer (T12): minted at each start, advertised in the
     // discovery file alone.
     let bearer = OsTokenSource.mint();
-    let kept_identity = daemon_identity(fs.as_ref(), home)?;
-    if let Some(why) = &kept_identity.reminted {
-        said(say, why);
-    }
-    let identity = kept_identity.identity;
+    let identity = said_identity(fs.as_ref(), home, say)?;
     // The sessions their ctxloom MCP server watches (the terminal wake):
     // the API's `WatchSession` watches, the loop publishes each round.
     let watches = daemon_application::WatchPace::new(daemon_application::KEEPALIVE);
@@ -1023,12 +1028,7 @@ async fn start(
     .hosting_one_shots(Arc::clone(one_shots))
     // A live session's re-assembled context is handed through its
     // engine (step 10c U13).
-    .delivering(Arc::new(EngineDeliveries(
-        engines
-            .iter()
-            .map(|hosted| Arc::clone(&hosted.engine))
-            .collect(),
-    )))
+    .delivering(Arc::new(EngineDeliveries::of(&engines)))
     .watching(watches)
     .holding(holders.clone())
     .renewing(Arc::clone(&liveness))
@@ -1052,8 +1052,8 @@ async fn start(
         (&engines, terminals, kept, sealing),
     );
     let (distilling, titling) = (Arc::clone(&calls), Arc::clone(&calls));
-    let runners = crate::runner_hosting::Runners::switched(env, &edge);
-    let minted = (&bearer, &identity, runners.as_ref());
+    let runners = crate::runner_hosting::Runners::switched(env, &edge, kept);
+    let minted = (&bearer, &identity, Some(&runners));
     let listener = listening(&edge, files, (&calls, holders, kept), minted, say).await?;
     said(say, &phases.lap("the listener bound"));
     let readiness = Readiness::registered_on(&listener).await;
@@ -1080,7 +1080,12 @@ async fn start(
     .distilling(Arc::new(DistillWrites(distilling)))
     .titling(Arc::new(TitleHostings { calls: titling }))
     .dated(Arc::new(SystemClock));
-    let launcher = under_runners(launcher, runners, (fs, files, env), (&*endpoint, &identity));
+    let launcher = under_runners(
+        launcher,
+        Some(runners).filter(crate::runner_hosting::Runners::hosting),
+        (fs, files, env),
+        (&*endpoint, &identity),
+    );
     let launcher = timed(launcher, pace)
         // OD-59 (2), the ONE named exception to "the daemon never reads a
         // hold": its start delivers a judged run's session's hold first.
@@ -1196,6 +1201,18 @@ fn start_flush(
 /// The daemon's engines, as a live session's re-assembled context is
 /// handed through them (step 10c U13), by name.
 struct EngineDeliveries(Vec<Arc<dyn run_ports::Engine>>);
+
+impl EngineDeliveries {
+    /// Deliveries through each hosted engine.
+    fn of(engines: &[daemon_application::HostedEngine]) -> EngineDeliveries {
+        EngineDeliveries(
+            engines
+                .iter()
+                .map(|hosted| Arc::clone(&hosted.engine))
+                .collect(),
+        )
+    }
+}
 
 impl daemon_api::Deliveries for EngineDeliveries {
     fn engine(&self, name: &str) -> Option<Arc<dyn run_ports::Engine>> {
@@ -2789,6 +2806,15 @@ impl daemon_api::Hosting for Shared {
 
 /// The daemon's listener identity for the loopback addresses its clients
 /// dial: the one kept in the data directory, minted when none is kept.
+/// The daemon's kept identity, a re-mint said in its log.
+fn said_identity(fs: &dyn Fs, home: &Path, say: &Say) -> Result<local_record::TlsIdentity, String> {
+    let kept = daemon_identity(fs, home)?;
+    if let Some(why) = &kept.reminted {
+        said(say, why);
+    }
+    Ok(kept.identity)
+}
+
 fn daemon_identity(fs: &dyn Fs, home: &Path) -> Result<super::key_files::KeptIdentity, String> {
     let names = local_tls::CertNames::dialing(IpAddr::V4(Ipv4Addr::LOCALHOST))
         .with_ip(IpAddr::V6(Ipv6Addr::LOCALHOST));

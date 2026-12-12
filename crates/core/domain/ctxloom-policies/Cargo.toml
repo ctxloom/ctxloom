@@ -11,6 +11,7 @@ publish.workspace = true
 angzarr-embedded.workspace = true
 runs.workspace = true
 sessions.workspace = true
+uuid.workspace = true
 
 [lints]
 workspace = true

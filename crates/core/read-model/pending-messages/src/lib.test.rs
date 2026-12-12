@@ -93,6 +93,8 @@ fn on_run(n: u8, incarnation: u32, first: u64, turns: &[&[&str]]) -> EventBook {
             mode: RunMode::OneShot,
             grant: None,
             spec: None,
+            harp: String::new(),
+            owner: None,
         }));
     }
     for ids in turns {
@@ -266,6 +268,7 @@ fn a_closed_session_has_nothing_pending() {
                 SessionEvent::SessionClosed(SessionClosed {
                     cause: "done".to_string(),
                     requester: None,
+                    ..Default::default()
                 }),
             ],
         ))
@@ -291,6 +294,7 @@ fn a_reopened_session_has_its_later_messages_pending() {
                 SessionEvent::SessionClosed(SessionClosed {
                     cause: "done".to_string(),
                     requester: None,
+                    ..Default::default()
                 }),
                 SessionEvent::SessionReopened(SessionReopened {
                     cause: "resumed".to_string(),
@@ -493,6 +497,8 @@ fn enqueued(n: u8, incarnation: u32) -> RunEvent {
         mode: RunMode::OneShot,
         grant: None,
         spec: None,
+        harp: String::new(),
+        owner: None,
     })
 }
 
@@ -533,6 +539,8 @@ fn ended() -> RunEvent {
         session: String::new(),
         stop_cause: String::new(),
         native_bound: false,
+        incarnation: 1,
+        unfinished: Vec::new(),
     })
 }
 
@@ -645,6 +653,9 @@ fn a_turn_the_engine_started_or_ended_is_no_longer_unfed() {
         class: runs::TurnFailureClass::EngineError,
         detail: String::new(),
         message_ids: ids(&["m1"]),
+        harp: String::new(),
+        owner: None,
+        session: String::new(),
     });
     let cut = RunEvent::TurnInterrupted(runs::TurnInterrupted {
         turn: 1,
@@ -689,6 +700,9 @@ fn a_turn_failed_by_the_loss_of_its_host_does_not_count_as_fed() {
             class: runs::TurnFailureClass::RunnerLost,
             detail: String::new(),
             message_ids: ids(of),
+            harp: String::new(),
+            owner: None,
+            session: String::new(),
         })
     };
     let mut pending = buffered(
@@ -798,6 +812,7 @@ fn a_closed_session_or_a_tombstoned_run_has_nothing_unfed() {
             vec![SessionEvent::SessionClosed(SessionClosed {
                 cause: "done".to_string(),
                 requester: None,
+                ..Default::default()
             })],
         ))
         .unwrap();

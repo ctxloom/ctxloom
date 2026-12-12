@@ -100,6 +100,8 @@ fn run_events() -> Vec<Any> {
             mode: RunMode::Structured,
             grant: None,
             spec: None,
+            harp: String::new(),
+            owner: None,
         })
         .to_any(),
         RunEvent::TurnQueued(TurnQueued {
@@ -132,6 +134,9 @@ fn run_events() -> Vec<Any> {
             requester: None,
             cause: "stopped".to_string(),
             output: "cut".to_string(),
+            harp: String::new(),
+            owner: None,
+            session: String::new(),
         })
         .to_any(),
     ]
@@ -165,6 +170,7 @@ fn a_later_book_continues_the_stream_and_one_after_a_tombstone_starts_it_afresh(
     let closed = SessionEvent::SessionClosed(SessionClosed {
         cause: "done".to_string(),
         requester: None,
+        ..Default::default()
     })
     .to_any();
     board
@@ -242,6 +248,9 @@ fn a_turn_interrupted_is_folded_with_who_why_and_the_engines_output() {
         }),
         cause: "interrupted".to_string(),
         output: "STOP what you are doing".to_string(),
+        harp: String::new(),
+        owner: None,
+        session: String::new(),
     })
     .to_any();
     let mut board = Board::new();
@@ -277,6 +286,9 @@ fn a_failed_turn_is_no_interruption_whatever_its_class() {
             class,
             detail: String::new(),
             message_ids: vec!["m1".to_string()],
+            harp: String::new(),
+            owner: None,
+            session: String::new(),
         })
         .to_any();
         let mut board = Board::new();
@@ -426,6 +438,7 @@ fn a_session_keeps_its_admissions_and_clears() {
         }),
         child_root: "/work".to_string(),
         depth: 1,
+        ..Default::default()
     };
     let legacy = ChildLaunched {
         child: Some(SessionRef {
@@ -609,6 +622,9 @@ fn a_run_keeps_how_its_last_turn_failed_until_one_completes_and_its_ends_words()
             class: TurnFailureClass::EngineError,
             detail: "boom".to_string(),
             message_ids: vec!["m2".to_string()],
+            harp: String::new(),
+            owner: None,
+            session: String::new(),
         })
         .to_any(),
     );
@@ -651,6 +667,8 @@ fn a_run_keeps_how_its_last_turn_failed_until_one_completes_and_its_ends_words()
             session: String::new(),
             stop_cause: String::new(),
             native_bound: false,
+            incarnation: 1,
+            unfinished: Vec::new(),
         })
         .to_any(),
     ];
@@ -812,6 +830,8 @@ fn distilling(answer: Option<&str>, written: bool) -> Board {
             }),
             ..Default::default()
         }),
+        harp: String::new(),
+        owner: None,
     })
     .to_any()];
     if let Some(answer) = answer {
@@ -890,6 +910,8 @@ fn the_live_runs_of_a_mode_are_those_enqueued_and_not_ended() {
             mode,
             grant: None,
             spec: None,
+            harp: String::new(),
+            owner: None,
         })
         .to_any()
     };
@@ -922,6 +944,8 @@ fn the_live_runs_of_a_mode_are_those_enqueued_and_not_ended() {
                 session: String::new(),
                 stop_cause: String::new(),
                 native_bound: false,
+                incarnation: 1,
+                unfinished: Vec::new(),
             })
             .to_any(),
         ],
@@ -949,6 +973,8 @@ fn lapse(cause: runs::EndCause, detail: &str) -> Vec<Any> {
             session: String::new(),
             stop_cause: String::new(),
             native_bound: false,
+            incarnation: 1,
+            unfinished: Vec::new(),
         })
         .to_any(),
     ]
@@ -1229,6 +1255,7 @@ fn an_ended_session_is_not_owed() {
         vec![SessionEvent::SessionClosed(SessionClosed {
             cause: "done".to_string(),
             requester: None,
+            ..Default::default()
         })],
     );
     assert!(board.titles_owed(NOW).is_empty());
@@ -1412,6 +1439,8 @@ fn titling(answer: Option<&str>, written: bool) -> Vec<Any> {
             }),
             ..Default::default()
         }),
+        harp: String::new(),
+        owner: None,
     })
     .to_any()];
     if let Some(answer) = answer {
@@ -1529,6 +1558,8 @@ fn attempt_run(attempt: u32, end: Option<runs::EndCause>, answered: bool) -> Vec
                 session: String::new(),
                 stop_cause: String::new(),
                 native_bound: false,
+                incarnation: 1,
+                unfinished: Vec::new(),
             })
             .to_any(),
         );

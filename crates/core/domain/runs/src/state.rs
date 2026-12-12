@@ -9,6 +9,10 @@ pub const RUN_DOMAIN: &str = "runs";
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RunState {
     pub session: String,
+    /// The session's owner and own name, as the enqueue recorded them: what
+    /// the turn-end events copy for the policy that tells the owner.
+    pub owner: Option<crate::Requester>,
+    pub harp: String,
     pub incarnation: u32,
     pub mode: Option<RunMode>,
     /// How the run is faced, as its enqueue recorded it; none reads as
@@ -72,6 +76,24 @@ pub struct RunState {
     pub native_bound: bool,
 }
 
+impl RunState {
+    /// The ids of the messages in the turns queued and not ended, oldest
+    /// first, each turn's own then the steers taken into it, once each.
+    pub fn unfinished(&self) -> Vec<String> {
+        let mut ids: Vec<String> = Vec::new();
+        for id in self
+            .turns
+            .iter()
+            .flat_map(|open| open.message_ids.iter().chain(open.joined.iter()))
+        {
+            if !ids.contains(id) {
+                ids.push(id.clone());
+            }
+        }
+        ids
+    }
+}
+
 /// A turn queued and not yet ended (S-b).
 #[derive(Clone, Debug, PartialEq)]
 pub struct OpenTurn {
@@ -114,6 +136,8 @@ fn fold(
             state.incarnation = enqueued.incarnation;
             state.mode = Some(enqueued.mode);
             state.face = enqueued.face;
+            state.owner = enqueued.owner.clone();
+            state.harp = enqueued.harp.clone();
             state.grant = enqueued.grant.clone();
             state.distill = enqueued.spec.as_ref().and_then(|spec| spec.distill.clone());
             state.title = enqueued.spec.as_ref().and_then(|spec| spec.title.clone());

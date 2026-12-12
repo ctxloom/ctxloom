@@ -389,6 +389,7 @@ fn closes(scene: &Scene<'_>, steps: &mut Vec<Step>) {
         let closed = sessions::SessionClosed {
             cause: session.closed_cause.clone(),
             requester: session.closed_by.clone(),
+            ..Default::default()
         };
         // Its owner, in this project or another (step 8 U2b).
         if holds {
@@ -439,7 +440,16 @@ fn notices(scene: &Scene<'_>, steps: &mut Vec<Step>) {
         // Each incarnation its run ended, but one a re-host continues.
         let me = here(scene.project_id, id);
         for ended in scene.board.ends(id) {
-            if [ORPHANED, ENDED_DRAINED, ENDED_RESTARTED].contains(&ended.cause.as_str()) {
+            // A lost child with a native session is re-hosted, and a drain or
+            // restart is continued: none is news. A lost child with none is
+            // started fresh, or, its budget spent, left ended and told once
+            // (its end says so in `notice_parent`).
+            let continued = match ended.cause.as_str() {
+                ORPHANED => !child.native_id.is_empty(),
+                ENDED_DRAINED | ENDED_RESTARTED => true,
+                _ => false,
+            };
+            if continued {
                 continue;
             }
             // A close its own owner asked for is no news to the owner.
@@ -590,6 +600,12 @@ pub const INTERRUPTED: &str = "interrupted";
 /// incarnation, cause `restart`.
 pub const ENDED_RESTARTED: &str = "restarted";
 
+/// Whether the run was asked to end for good (`stopped`, `closed`): the daemon's own hand-over and
+/// restart record a stop too, and those children are continued.
+fn asks_to_end(run: &runs::RunState) -> bool {
+    run.stop_requested && ![ENDED_DRAINED, ENDED_RESTARTED].contains(&run.stop_cause.as_str())
+}
+
 /// Each child of this project whose last incarnation was lost (cause
 /// `rehost`) or handed over by a draining daemon (cause `drain`, s4-Q5), and
 /// is neither closed nor owed another: its re-host. A child with
@@ -617,7 +633,7 @@ fn rehosts(scene: &Scene<'_>, steps: &mut Vec<Step>) {
         let stopped = scene
             .board
             .run(id, session.incarnation)
-            .is_some_and(|run| run.state.stop_requested);
+            .is_some_and(|run| asks_to_end(&run.state));
         if stopped {
             continue;
         }
@@ -678,7 +694,7 @@ fn runs(scene: &Scene<'_>, steps: &mut Vec<Step>) {
             continue;
         }
         // Its run asked to stop (S19): stopped, the child left open.
-        if run.state.stop_requested {
+        if asks_to_end(&run.state) {
             steps.push(Step::Stop {
                 key: format!("stop:{}", at.run()),
                 at,

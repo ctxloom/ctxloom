@@ -159,6 +159,8 @@ pub(crate) fn enqueue() -> EnqueueRun {
         spec: None,
         session_runtime: String::new(),
         face: None,
+        owner: None,
+        harp: String::new(),
     }
 }
 
@@ -546,6 +548,8 @@ fn runner_lost_ends_a_started_run_for_runner_loss_once() {
             session: SESSION.to_string(),
             stop_cause: String::new(),
             native_bound: false,
+            incarnation: 1,
+            unfinished: Vec::new(),
         })]
     );
     assert_eq!(run.state().ended, Some(EndCause::RunnerLoss));
@@ -578,6 +582,8 @@ fn launch_orphaned_ends_a_waiting_run_orphaned_and_claims_no_launch_failure() {
             session: SESSION.to_string(),
             stop_cause: String::new(),
             native_bound: false,
+            incarnation: 1,
+            unfinished: Vec::new(),
         })]
     );
     assert_eq!(run.state().ended, Some(EndCause::LaunchOrphaned));
@@ -1679,6 +1685,8 @@ fn full_run() -> RunState {
         incarnation: 3,
         mode: Some(RunMode::OneShot),
         face: Some(crate::Face::Terminal),
+        owner: Some(requester()),
+        harp: "amber-swift-owl".to_string(),
         runner_attached: true,
         bootstrap_digest: Some(vec![5; 32]),
         attach_digest: Some(vec![6; 32]),

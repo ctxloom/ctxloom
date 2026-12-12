@@ -1440,6 +1440,7 @@ dependencies = [
  "reclaim-application",
  "run-application",
  "run-control",
+ "run-feed",
  "run-launcher",
  "run-ports",
  "runs",
@@ -1481,6 +1482,7 @@ dependencies = [
  "angzarr-embedded",
  "runs",
  "sessions",
+ "uuid",
 ]
 
 [[package]]
@@ -1728,6 +1730,7 @@ dependencies = [
  "reclaim-application",
  "run-application",
  "run-control",
+ "run-feed",
  "run-launcher",
  "run-ports",
  "runs",
@@ -5272,6 +5275,7 @@ dependencies = [
  "agent-feed-port",
  "angzarr-embedded",
  "coded-diagnostic",
+ "ctxloom-policies",
  "env-template",
  "isolation-axes",
  "isolation-ports",

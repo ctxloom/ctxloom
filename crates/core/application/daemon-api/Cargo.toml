@@ -68,6 +68,9 @@ trust-index.workspace = true
 # and the warm read model the approvals calls read.
 approvals.workspace = true
 pending-approvals.workspace = true
+# What a terminal run's client is owed: the run feed's items, as the runner
+# service serves them.
+run-feed.workspace = true
 session-timeline.workspace = true
 projects.workspace = true
 sessions.workspace = true

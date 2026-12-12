@@ -127,6 +127,7 @@ fn closed() -> SessionEvent {
     SessionEvent::SessionClosed(SessionClosed {
         cause: "done".to_string(),
         requester: None,
+        ..Default::default()
     })
 }
 
@@ -135,6 +136,7 @@ fn closed_by_owner() -> SessionEvent {
     SessionEvent::SessionClosed(SessionClosed {
         cause: "done".to_string(),
         requester: Some(at(OWNER)),
+        ..Default::default()
     })
 }
 
@@ -146,6 +148,8 @@ fn enqueued() -> RunEvent {
         mode: RunMode::Structured,
         grant: None,
         spec: None,
+        harp: String::new(),
+        owner: None,
     })
 }
 
@@ -188,6 +192,7 @@ impl World {
             child: Some(at(CHILD)),
             child_root: "/work".to_string(),
             depth: 1,
+            ..Default::default()
         }));
         World {
             owner,
@@ -735,6 +740,8 @@ fn a_closed_hosted_child_is_ended() {
             session: String::new(),
             stop_cause: String::new(),
             native_bound: false,
+            incarnation: 1,
+            unfinished: Vec::new(),
         }),
     ]);
     ended.child.push(closed());
@@ -827,6 +834,9 @@ fn each_turn_a_child_ended_is_told_to_its_owner() {
             class: TurnFailureClass::EngineError,
             detail: String::new(),
             message_ids: vec!["m2".to_string()],
+            harp: String::new(),
+            owner: None,
+            session: String::new(),
         }),
     ]);
     let steps = world.plan();
@@ -862,6 +872,9 @@ fn failed_run(class: TurnFailureClass) -> Vec<RunEvent> {
         class,
         detail: "boom".to_string(),
         message_ids: vec!["m1".to_string()],
+        harp: String::new(),
+        owner: None,
+        session: String::new(),
     }));
     run
 }
@@ -877,6 +890,9 @@ fn cut_run(cause: &str, requester: Option<&str>) -> Vec<RunEvent> {
         }),
         cause: cause.to_string(),
         output: "[Request interrupted by user]".to_string(),
+        harp: String::new(),
+        owner: None,
+        session: String::new(),
     }));
     run
 }
@@ -1130,6 +1146,8 @@ fn ended_child(cause: &str) -> World {
             session: String::new(),
             stop_cause: String::new(),
             native_bound: false,
+            incarnation: 1,
+            unfinished: Vec::new(),
         }),
     ];
     world
@@ -1230,6 +1248,36 @@ fn each_incarnation_a_child_ended_is_told_to_its_owner() {
     );
 }
 
+/// An unbound child lost with its fresh-start budget spent (its end says to notice the owner) is
+/// reported to its owner once, though its cause is `orphaned`; one started fresh (its end does not
+/// notice the owner) reports nothing.
+#[test]
+fn a_spent_budget_unbound_loss_reaches_the_owner_and_a_fresh_start_does_not() {
+    let mut spent = World::with_child();
+    spent.child.push(incarnation_ended(1, "orphaned"));
+    let steps = spent.plan();
+    let found = steps
+        .iter()
+        .find(|s| s.key() == format!("notice:{CHILD}:1"))
+        .unwrap_or_else(|| panic!("{:?}", keys(&steps)));
+    let notice: SendMessage = command(found);
+    assert_eq!(notice.text, "child kid ended its run 1: orphaned");
+
+    let mut fresh = World::with_child();
+    fresh
+        .child
+        .push(SessionEvent::IncarnationEnded(sessions::IncarnationEnded {
+            incarnation: 1,
+            cause: "orphaned".to_string(),
+            notice_parent: false,
+            ..Default::default()
+        }));
+    assert!(
+        !keys(&fresh.plan()).contains(&format!("notice:{CHILD}:1").as_str()),
+        "a fresh start is no news"
+    );
+}
+
 /// A child that exited, closed, never bound a native session, owes its next incarnation already, or
 /// is a primary is not re-hosted, but a retired stop order does not stop a lost child's re-host.
 #[test]
@@ -1288,6 +1336,28 @@ fn a_child_whose_run_was_asked_to_stop_is_not_rehosted_when_its_host_is_lost() {
         !keys(&steps).iter().any(|k| k.starts_with("start:")),
         "{steps:?}"
     );
+}
+
+/// A stop the daemon recorded to hand a run over or to restart it is no wish for the child to stay
+/// ended: its host lost after one, the child is still re-hosted.
+#[test]
+fn a_run_stopped_to_be_handed_over_or_restarted_is_still_rehosted() {
+    for cause in ["drained", "restarted"] {
+        let mut handed = ended_child("orphaned");
+        handed.run.insert(
+            1,
+            RunEvent::StopRequested(runs::StopRequested {
+                reason: "handed over".to_string(),
+                requester: None,
+                cause: cause.to_string(),
+            }),
+        );
+        let steps = handed.plan();
+        assert!(
+            keys(&steps).iter().any(|k| k.starts_with("rehost:")),
+            "{cause}: {steps:?}"
+        );
+    }
 }
 
 /// A re-hosted later incarnation starts resuming its own native conversation, while a first start
@@ -1748,6 +1818,9 @@ fn a_turn_its_owner_interrupted_releases_the_report_at_its_end() {
             session: OWNER.to_string(),
         }),
         output: String::new(),
+        harp: String::new(),
+        owner: None,
+        session: String::new(),
     });
     let mut world =
         World::with_child().hosting(vec![enqueued(), queued(&["m1"], TurnDelivery::Wake), cut]);
@@ -1775,6 +1848,9 @@ fn an_abnormal_end_still_delivers_the_held_reports() {
         class: TurnFailureClass::EngineError,
         detail: "boom".to_string(),
         message_ids: ids_of(&["m1"]),
+        harp: String::new(),
+        owner: None,
+        session: String::new(),
     });
     let mut world = World::with_child().hosting(vec![
         enqueued(),

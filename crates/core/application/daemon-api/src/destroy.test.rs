@@ -320,6 +320,8 @@ async fn a_run_of(world: &World, session: &str, root: uuid::Uuid) {
         mode: runs::RunMode::Structured,
         grant: None,
         spec: None,
+        harp: String::new(),
+        owner: None,
     });
     let page = angzarr_embedded::v1::EventPage {
         sequence: 0,
@@ -972,6 +974,8 @@ async fn launched_child(f: &Fixture, owner: &str, child: &str) {
         requester: None,
         runtime: "host".to_string(),
         workspace: "none".to_string(),
+        harp: String::new(),
+        output_dir: String::new(),
     };
     let book = sessions::keyed_book(cover_of(owner), &launch, &format!("launch:{child}"));
     f.world.handle(book).await.unwrap();
@@ -1033,6 +1037,7 @@ async fn a_destroy_closes_the_children_of_the_session_first() {
         &[sessions::Child {
             session: Some(at_session(KID)),
             root: String::new(),
+            internal: false,
         }],
     );
     let kid = uuid::Uuid::parse_str(&uid_of(KID)).unwrap();

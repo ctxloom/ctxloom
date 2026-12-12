@@ -15,9 +15,9 @@ use angzarr_embedded::markup::{pack_message, Bug, FactEmit};
 use angzarr_embedded::Timestamp;
 
 use crate::{
-    live, IncarnationEnded, IncarnationOwed, RecordIncarnationEnded, RehostSession, RequestRestart,
-    RestartOwed, ResumeSession, SessionAggregate, SessionEvent, SessionRejection, SessionReopened,
-    SessionState,
+    live, IncarnationEnded, IncarnationOwed, MessagesRequeued, RecordIncarnationEnded,
+    RehostSession, RequestRestart, RestartOwed, ResumeSession, SessionAggregate, SessionEvent,
+    SessionRejection, SessionReopened, SessionState,
 };
 
 /// The incarnation a mint owes: the first (owner ruling 2026-11-04, S5
@@ -235,6 +235,7 @@ pub(crate) fn ended(
         notice_parent: end.cause != CAUSE_IDLE_REAPED && !starts_fresh,
         harp: held.harp.clone(),
         owner: held.owner.clone(),
+        closed_by: held.closed.then(|| held.closed_by.clone()).flatten(),
     };
     let mut events = vec![pack_message(&ended)];
     if starts_fresh {
@@ -243,8 +244,28 @@ pub(crate) fn ended(
             reason: FRESH.to_string(),
             runtime: held.runtime.clone(),
         }));
+        // The fresh incarnation has no conversation, so what the lost one
+        // never answered is owed again. A bound child's resume holds it.
+        let unfinished = pending_again(held, &end.unfinished);
+        if !unfinished.is_empty() {
+            events.push(pack_message(&MessagesRequeued {
+                incarnation: end.incarnation,
+                message_ids: unfinished,
+            }));
+        }
     }
     Ok(FactEmit::of(events))
+}
+
+/// The ids of `unfinished` not already pending, in order and without repeats.
+fn pending_again(held: &SessionState, unfinished: &[String]) -> Vec<String> {
+    let mut owed: Vec<String> = Vec::new();
+    for id in unfinished {
+        if !held.pending_messages.contains(id) && !owed.contains(id) {
+            owed.push(id.clone());
+        }
+    }
+    owed
 }
 
 /// Fold a lifeline event: the incarnation owed, and its end.
@@ -260,6 +281,14 @@ pub(crate) fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at:
             }
         }
         SessionEvent::RestartOwed(owed) => state.restart_owed = Some(owed.clone()),
+        // Pending again; they stay among the messages the session has taken.
+        SessionEvent::MessagesRequeued(requeued) => {
+            for id in &requeued.message_ids {
+                if !state.pending_messages.contains(id) {
+                    state.pending_messages.push(id.clone());
+                }
+            }
+        }
         SessionEvent::IncarnationEnded(_) => {
             state.open_incarnation = None;
             state.incarnation_lost_at = Some(recorded_at);

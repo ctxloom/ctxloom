@@ -66,6 +66,8 @@ fn enqueued(n: u8, incarnation: u32, mode: RunMode) -> EventBook {
         mode,
         grant: None,
         spec: None,
+        harp: String::new(),
+        owner: None,
     });
     book(RUN_DOMAIN, root, vec![page(0, event.to_any())])
 }
@@ -100,6 +102,8 @@ fn ended_by(cause: EndCause) -> RunEvent {
         session: String::new(),
         stop_cause: String::new(),
         native_bound: false,
+        incarnation: 1,
+        unfinished: Vec::new(),
     })
 }
 
@@ -278,6 +282,8 @@ fn a_stream_closed_by_a_tombstone_is_folded_afresh_after_it() {
         mode: RunMode::OneShot,
         grant: None,
         spec: None,
+        harp: String::new(),
+        owner: None,
     });
     model
         .project(&closed(
@@ -374,6 +380,9 @@ fn a_book_after_the_first_page_does_not_start_its_stream_afresh() {
         class: runs::TurnFailureClass::RateLimited,
         detail: String::new(),
         message_ids: Vec::new(),
+        harp: String::new(),
+        owner: None,
+        session: String::new(),
     });
     let model = fold(&[enqueued(1, 1, RunMode::OneShot), later(1, 1, 1, failed)]);
     assert_eq!(
@@ -583,6 +592,8 @@ fn a_launchable_run_carries_the_spec_its_enqueue_recorded() {
         mode: RunMode::Structured,
         grant: None,
         spec: Some(spec.clone()),
+        harp: String::new(),
+        owner: None,
     });
     let enqueue = book(
         RUN_DOMAIN,
@@ -633,6 +644,8 @@ fn a_launchable_run_carries_what_the_sessions_events_say_of_the_launch() {
             mode: RunMode::Structured,
             grant: Some(grant.clone()),
             spec: None,
+            harp: String::new(),
+            owner: None,
         });
         book(
             RUN_DOMAIN,

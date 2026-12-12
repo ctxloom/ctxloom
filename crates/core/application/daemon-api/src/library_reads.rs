@@ -348,6 +348,8 @@ impl<E: Edge + 'static> Api<E> {
                 untrusted_settings: plan.untrusted.clone(),
                 spec: None,
                 session_runtime: String::new(),
+                owner: None,
+                harp: String::new(),
             };
             if let Some((refusal, status)) = runs::pre_launch_refusal(&checks) {
                 return Err(ApiRefusal::typed(&refusal, status).into());

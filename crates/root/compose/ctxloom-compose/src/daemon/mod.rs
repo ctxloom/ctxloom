@@ -24,7 +24,7 @@ mod runner_spec;
 mod runner_streams;
 pub use runner_spec::{child_spec_of, child_spec_wire, launch_context_wire};
 pub mod runtime;
-pub use runner_hosts::{DaemonReach, ProcessHosts, RUNNER_VERB};
+pub use runner_hosts::{DaemonReach, ProcessHosts, RunnerHandoff, SpawnRunners, RUNNER_VERB};
 pub use runner_streams::RegistryStreams;
 
 use files::{instance_lock_path, DaemonFiles};

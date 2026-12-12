@@ -304,6 +304,7 @@ where
                         &sessions::RecordIncarnationEnded {
                             incarnation,
                             cause: "orphaned".to_string(),
+                            unfinished: Vec::new(),
                         },
                     ),
                 )

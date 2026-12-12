@@ -217,9 +217,46 @@ impl Model for Feed {
 pub struct RunFeed(Held<Feed>);
 
 impl RunFeed {
+    /// An empty feed whose gaps are read through `fill`.
+    pub fn filled(fill: std::sync::Arc<dyn held_projection::Fill>) -> RunFeed {
+        RunFeed(Held::new(Some(fill)))
+    }
+
     /// The feed, locked.
     pub fn feed(&self) -> Lock<'_, Feed> {
         self.0.lock()
+    }
+
+    /// `read` given the feed, locked on the blocking side: for a caller that
+    /// is a task, which must not wait on the lock from an async worker.
+    pub async fn read_off_worker<R: Send + 'static>(
+        &self,
+        read: impl FnOnce(&Feed) -> R + Send + 'static,
+    ) -> R {
+        self.0.read_off_worker(read).await
+    }
+
+    /// The model's position: it moves each time a change is announced, so a
+    /// reader that read the model at a position awaits [`Self::changed`]
+    /// from it and loses no change in between.
+    pub fn position(&self) -> u64 {
+        self.0.position()
+    }
+
+    /// Resolves, with the new position, once the model's position is past
+    /// `since`: a future, so a watch is a task and parks no thread.
+    pub fn changed(&self, since: u64) -> held_projection::Changed<'_, Feed> {
+        self.0.changed(since)
+    }
+}
+
+impl held_projection::Behindness for RunFeed {
+    fn behind(&self) -> Vec<held_projection::Behind> {
+        self.0.behind()
+    }
+
+    fn try_behind(&self) -> Option<Vec<held_projection::Behind>> {
+        self.0.try_behind()
     }
 }
 

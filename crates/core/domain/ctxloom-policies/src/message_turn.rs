@@ -1,5 +1,5 @@
-//! The message-to-turn policy: a message sent to a terminal session whose run
-//! is open becomes a turn queued on that run.
+//! The message-to-turn policy: a message sent to a session (terminal or
+//! driven) whose run is open becomes a turn queued on that run.
 //!
 //! Its command is keyed by the kernel from this policy's `NAME` and the
 //! `MessageSent` it answers, so a resend of the event queues nothing more. A
@@ -13,7 +13,7 @@ use angzarr_embedded::markup::{
 };
 use angzarr_embedded::{Any, Payload as _, Registry};
 use runs::{run_root, QueueTurn, Requester, RunAggregate, TurnDelivery};
-use sessions::{Delivery, Face, MessageSent, RecordTurnRefused, SessionAggregate, SessionEvent};
+use sessions::{Delivery, MessageSent, RecordTurnRefused, SessionAggregate, SessionEvent};
 
 /// `MessageSent` on a session → `QueueTurn` on its run.
 pub(crate) struct MessageToTurn;
@@ -71,11 +71,10 @@ impl MessageToTurn {
     }
 }
 
-/// The run (its incarnation) and the turn `sent` owes: only a terminal
-/// session's message with a run open. A driven session's stays on the daemon
-/// loop's delivery.
+/// The run (its incarnation) and the turn `sent` owes: a message with a run
+/// open, whatever the session's face.
 fn turn_for(sent: &MessageSent, session: &str) -> Option<(u32, QueueTurn)> {
-    (sent.face == Face::Terminal && sent.run > 0).then(|| {
+    (sent.run > 0).then(|| {
         (
             sent.run,
             QueueTurn {
@@ -113,4 +112,4 @@ pub(crate) fn register(registry: &mut Registry) {
 
 #[cfg(test)]
 #[path = "message_turn.test.rs"]
-mod tests;
+pub(crate) mod tests;

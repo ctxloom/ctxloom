@@ -10,6 +10,7 @@ fn ended(incarnation: u32, cause: &str) -> RecordIncarnationEnded {
     RecordIncarnationEnded {
         incarnation,
         cause: cause.to_string(),
+        unfinished: Vec::new(),
     }
 }
 
@@ -70,6 +71,7 @@ fn an_end_closes_the_incarnation_and_notices_the_parent() {
             notice_parent: true,
             harp: crate::aggregate::tests::HARP.to_string(),
             owner: None,
+            closed_by: None,
         })]
     );
     assert_eq!(session.state().open_incarnation, None);
@@ -116,6 +118,7 @@ fn no_end_owes_a_relaunch_and_an_idle_reap_notices_nobody() {
             notice_parent: false,
             harp: crate::aggregate::tests::HARP.to_string(),
             owner: None,
+            closed_by: None,
         })]
     );
 }
@@ -400,6 +403,7 @@ fn a_loss_forgets_the_rehosts_older_than_the_counting_window() {
         notice_parent: true,
         harp: String::new(),
         owner: None,
+        closed_by: None,
     });
     let counted_over_all = {
         let mut all = held.clone();
@@ -763,6 +767,7 @@ fn an_unbound_childs_loss_starts_it_fresh_without_noticing_the_owner() {
                 notice_parent: false,
                 harp: crate::aggregate::tests::HARP.to_string(),
                 owner: Some(owner_ref()),
+                closed_by: None,
             }),
             SessionEvent::IncarnationOwed(IncarnationOwed {
                 incarnation: 2,
@@ -821,6 +826,31 @@ fn an_unbound_closed_childs_loss_records_only_the_end() {
     assert_eq!(events.len(), 1, "{events:?}");
 }
 
+/// An end after the session was closed records who closed it, so a policy can
+/// tell an owner's own close from another's; an open session records none.
+#[test]
+fn test_end_after_a_close_records_who_closed_the_session() {
+    let mut open = unbound_child();
+    let events = open.fact(ended(1, "runner-exit"), "end:s:1");
+    let SessionEvent::IncarnationEnded(end) = &events[0] else {
+        panic!("{events:?}");
+    };
+    assert_eq!(end.closed_by, None);
+
+    let mut closed = unbound_child();
+    closed
+        .run(crate::CloseSession {
+            cause: "done".to_string(),
+            requester: Some(owner_ref()),
+        })
+        .unwrap();
+    let events = closed.fact(ended(1, "closed"), "end:s:1");
+    let SessionEvent::IncarnationEnded(end) = &events[0] else {
+        panic!("{events:?}");
+    };
+    assert_eq!(end.closed_by, Some(owner_ref()));
+}
+
 /// An unbound child lost and started fresh `times` over, each start the
 /// session's own fresh start.
 fn lost_fresh(times: u32) -> Session {
@@ -872,4 +902,88 @@ fn fresh_starts_spend_the_budget_a_rehost_checks() {
         .expect_err("60 fresh starts in the hour spend the budget");
     assert_eq!(code, "sessions-rehost-budget-spent");
     assert_eq!(args["recent"], "60");
+}
+
+/// An unbound child whose run took its first task `m1` (delivered, so not
+/// pending) and was lost mid-turn: the end carries the task as unfinished.
+fn lost_mid_first_task(unfinished: &[&str]) -> (Session, Vec<SessionEvent>) {
+    let mut session = unbound_child();
+    let events = session.fact(
+        RecordIncarnationEnded {
+            incarnation: 1,
+            cause: "orphaned".to_string(),
+            unfinished: unfinished.iter().map(ToString::to_string).collect(),
+        },
+        "end:s:1",
+    );
+    (session, events)
+}
+
+/// NEW-DESIGN: an unbound child that loses run 1 mid-first-task starts fresh
+/// and its first task is pending again, exactly once: the requeue sits with
+/// the fresh incarnation's owing, and a repeat of the end changes nothing.
+#[test]
+fn an_unbound_loss_mid_first_task_requeues_the_task_once() {
+    let (mut session, events) = lost_mid_first_task(&["m1"]);
+    assert_eq!(
+        events[2],
+        SessionEvent::MessagesRequeued(crate::MessagesRequeued {
+            incarnation: 1,
+            message_ids: vec!["m1".to_string()],
+        })
+    );
+    assert_eq!(events.len(), 3, "{events:?}");
+    assert_eq!(session.state().open_incarnation, Some(2));
+    assert_eq!(session.state().pending_messages, ["m1"]);
+    let again = session.fact(ended(1, "orphaned"), "end:s:1:again");
+    assert!(again.is_empty());
+    assert_eq!(session.state().pending_messages, ["m1"]);
+}
+
+/// NEW-DESIGN: nothing unfinished requeues nothing, and a task still pending
+/// is not pended twice.
+#[test]
+fn a_fresh_start_with_nothing_unfinished_requeues_nothing() {
+    let (_, events) = lost_mid_first_task(&[]);
+    assert_eq!(events.len(), 2, "{events:?}");
+}
+
+/// NEW-DESIGN: a spent budget leaves the child ended, so there is no fresh
+/// incarnation to carry the task and nothing is requeued.
+#[test]
+fn a_spent_budget_requeues_nothing() {
+    let mut session = lost_fresh(crate::REHOST_BUDGET);
+    let events = session.fact(
+        RecordIncarnationEnded {
+            incarnation: crate::REHOST_BUDGET + 1,
+            cause: "orphaned".to_string(),
+            unfinished: vec!["m1".to_string()],
+        },
+        "end:s:last",
+    );
+    assert_eq!(events.len(), 1, "{events:?}");
+}
+
+/// NEW-DESIGN: a bound child's loss requeues nothing: its re-host resumes the
+/// conversation, which already holds the unfinished messages.
+#[test]
+fn a_bound_loss_requeues_nothing() {
+    let mut session = Session::new();
+    session.run(mint(crate::aggregate::tests::HARP)).unwrap();
+    session
+        .bound(crate::BindEngineSession {
+            native_id: "native-1".to_string(),
+            transcript_path: String::new(),
+            engine_version: None,
+        })
+        .unwrap();
+    let events = session.fact(
+        RecordIncarnationEnded {
+            incarnation: 1,
+            cause: "orphaned".to_string(),
+            unfinished: vec!["m1".to_string()],
+        },
+        "end:s:1",
+    );
+    assert_eq!(events.len(), 1, "{events:?}");
 }

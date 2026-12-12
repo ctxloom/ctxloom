@@ -105,6 +105,25 @@ fn minted_applied(state: &mut SessionState, minted: &SessionMinted, recorded_at:
     launch_titled(state, minted.title.as_deref());
 }
 
+/// An adoption's rotations, each once, oldest first by when each rotated: an
+/// adopted orphan older than everything on record lands before it (Go:
+/// AppendRotations).
+fn adopted_applied(state: &mut SessionState, adopted: &SessionAdopted, recorded_at: Timestamp) {
+    for rotation in &adopted.rotations {
+        if !state
+            .rotations
+            .iter()
+            .any(|r| r.native_id == rotation.native_id)
+        {
+            state.rotations.push(stamped(rotation, recorded_at));
+        }
+    }
+    state.rotations.sort_by_key(|r| {
+        let at = r.rotated_at.unwrap_or_default();
+        (at.seconds, at.nanos)
+    });
+}
+
 /// Fold `event`, recorded at `recorded_at` (its page's
 /// `EventMeta.recorded_at`), into `state`: what the aggregate's appliers do,
 /// one place (public, so a reader of the stream folds as the aggregate does). A mint's start and a rotation's are
@@ -121,23 +140,7 @@ pub fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at: Timest
         }
         SessionEvent::TitleRetryDue(_) => {}
         SessionEvent::RetitleRequested(requested) => state.retitle = requested.id.clone(),
-        SessionEvent::SessionAdopted(adopted) => {
-            for rotation in &adopted.rotations {
-                if !state
-                    .rotations
-                    .iter()
-                    .any(|r| r.native_id == rotation.native_id)
-                {
-                    state.rotations.push(stamped(rotation, recorded_at));
-                }
-            }
-            // Oldest first, by when each rotated: an adopted orphan older than
-            // everything on record lands before it (Go: AppendRotations).
-            state.rotations.sort_by_key(|r| {
-                let at = r.rotated_at.unwrap_or_default();
-                (at.seconds, at.nanos)
-            });
-        }
+        SessionEvent::SessionAdopted(adopted) => adopted_applied(state, adopted, recorded_at),
         SessionEvent::EndRecorded(ended) => state.ended_at = Some(ended.at),
         // The transcript's observations are the read side's: no state of the session.
         SessionEvent::PromptSubmitted(_)
@@ -192,7 +195,9 @@ pub fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at: Timest
             state.ended_at = Some(recorded_at);
             lifeline::apply(state, event, recorded_at);
         }
-        SessionEvent::IncarnationOwed(_) | SessionEvent::RestartOwed(_) => {
+        SessionEvent::IncarnationOwed(_)
+        | SessionEvent::RestartOwed(_)
+        | SessionEvent::MessagesRequeued(_) => {
             lifeline::apply(state, event, recorded_at);
         }
         // Retired (owner 2026-11-15: no stop latch): it folds to nothing.
@@ -207,7 +212,9 @@ pub fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at: Timest
                 .launch
                 .as_ref()
                 .and_then(|launch| launch.grant.clone());
+            state.launch = launched.launch.clone();
         }
+        SessionEvent::ChildAdmissionRecorded(recorded) => state.admission = Some(recorded.clone()),
         // A titler launch handed is the read side's, as a clear handed is.
         SessionEvent::OneShotHanded(_) => {}
         // Where its outbox stands: a flusher's draining and flushed facts.

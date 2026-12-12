@@ -1,14 +1,16 @@
-//! The daemon's driven children under runner processes (session-runner
-//! design, step R4), behind the hosting switch, off by default: the runner
-//! service mounted beside the daemon's own on its one listener (design
-//! section 14), its transport admitting the user's bearer or a runner the
-//! runner gate judges, and each child's runner a `ctxloom runner` process.
+//! The runner service, mounted beside the daemon's own on its one listener
+//! (design section 14), its transport admitting the user's bearer or a runner
+//! the runner gate judges. It serves two kinds of client: a terminal run's
+//! client, fed what its run owes it from the run feed projection, in every
+//! build; and, behind the hosting switch (off by default), each driven
+//! child's runner, a `ctxloom runner` process.
 
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use credentials::OsTokenSource;
+use daemon_api::{MessageTexts, Pending as Pinned};
 use daemon_api_grpc::{ControlEvents, CoordinatedWrites, Registry, RunnerServer};
 use daemon_proto::runner::service::runner_service_server::RunnerServiceServer;
 use file_system::Fs;
@@ -54,23 +56,89 @@ impl ControlEvents for Unheeded {
     fn flushed(&self, _: &str) {}
 }
 
-/// The runners of this daemon: the gate that judges their bearers, and the
-/// registry of those attached.
+/// The text of the messages a terminal run's turns name, read from the
+/// pending-messages model (which the run feed, carrying ids alone, does not
+/// hold) and framed as a hook frames a message, its sender named by the
+/// session index: what the run's client posts to its engine as the turn.
+#[derive(Clone)]
+struct SentTexts {
+    pending: pending_messages::PendingMessages,
+    index: session_index::SessionIndexes,
+}
+
+impl MessageTexts for SentTexts {
+    fn text<'a>(&'a self, session: &'a str, message_id: &'a str) -> Pinned<'a, Option<String>> {
+        let (pending, index) = (self.pending.clone(), self.index.clone());
+        let (session, id) = (session.to_string(), message_id.to_string());
+        Box::pin(async move {
+            // One model's lock at a time, on the blocking side.
+            held_projection::blocking_side::spawn_blocking(move || {
+                let message = pending.pending().sent(&session, &id).cloned()?;
+                let sender = message
+                    .sender
+                    .as_ref()
+                    .map(|sender| index.index().name_of_ref(sender))
+                    .unwrap_or_default();
+                let hook = setup_application::HookMessage {
+                    id: message.message_id,
+                    delivery: sessions::delivery_word(message.delivery).to_string(),
+                    text: message.text,
+                    sender,
+                    in_reply_to: message.in_reply_to,
+                };
+                let framed = setup_application::messages_context(
+                    std::slice::from_ref(&hook),
+                    &[hook.delivery.as_str()],
+                    "",
+                    setup_application::HOOK_CONTEXT_BUDGET,
+                );
+                Some(framed.context).filter(|context| !context.is_empty())
+            })
+            .await
+            .ok()
+            .flatten()
+        })
+    }
+}
+
+/// The runners of this daemon: the gate that judges their bearers, the
+/// registry of those attached, and what a terminal run's client is fed from.
 pub(crate) struct Runners {
     pub gate: Arc<RunGate>,
     pub registry: Arc<Registry>,
     edge: Arc<CoreEdge>,
+    feed: Option<(run_feed::RunFeed, SentTexts)>,
+    /// Whether the daemon also hosts its driven children under runners.
+    hosting: bool,
 }
 
 impl Runners {
-    /// The runners of the daemon whose core's edge is `edge`, when the
-    /// hosting switch in `env` says it hosts its driven children under
-    /// runners; none when it hosts them itself.
+    /// The runners of the daemon whose core's edge is `edge`, serving the
+    /// terminal runs from `kept`'s run feed; they also host the driven
+    /// children when the switch in `env` says so.
     pub(crate) fn switched(
         env: &process_env::EnvSnapshot,
         edge: &Arc<CoreEdge>,
-    ) -> Option<Runners> {
-        hosting_runners(env).then(|| Runners::over(edge))
+        kept: &crate::Projectors,
+    ) -> Runners {
+        let mut runners = Runners::over(edge);
+        runners.hosting = hosting_runners(env);
+        runners.feed = match (&kept.run_feed, &kept.pending, &kept.index) {
+            (Some(feed), Some(pending), Some(index)) => Some((
+                feed.clone(),
+                SentTexts {
+                    pending: pending.clone(),
+                    index: index.clone(),
+                },
+            )),
+            _ => None,
+        };
+        runners
+    }
+
+    /// Whether this daemon hosts its driven children under runners.
+    pub(crate) fn hosting(&self) -> bool {
+        self.hosting
     }
 
     /// The runners of the daemon whose core's edge is `edge`: their records
@@ -85,6 +153,8 @@ impl Runners {
             gate: Arc::new(gate),
             registry: Arc::new(Registry::default()),
             edge: Arc::clone(edge),
+            feed: None,
+            hosting: false,
         }
     }
 
@@ -97,6 +167,12 @@ impl Runners {
             Arc::new(Unheeded),
             Arc::new(writes),
         );
+        let server = match &self.feed {
+            Some((owed, texts)) => {
+                server.with_feed(Arc::new(owed.clone()), Arc::new(texts.clone()))
+            }
+            None => server,
+        };
         Beside::new(RunnerServiceServer::new(server))
     }
 

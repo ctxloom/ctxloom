@@ -365,6 +365,9 @@ fn a_cut_after_an_interrupt_is_recorded_interrupted_by_its_sender_with_the_outpu
             requester: owner(),
             cause: "interrupted".to_string(),
             output: "[Request interrupted by user]".to_string(),
+            session: crate::aggregate::tests::SESSION.to_string(),
+            owner: None,
+            harp: String::new(),
         })]
     );
     assert_eq!(run.state().turn_in_flight, Some(3));
@@ -390,6 +393,9 @@ fn a_cut_after_a_stop_is_recorded_with_the_stops_cause_and_requester() {
             requester: owner(),
             cause: "closed".to_string(),
             output: String::new(),
+            session: crate::aggregate::tests::SESSION.to_string(),
+            owner: None,
+            harp: String::new(),
         })]
     );
     assert_eq!(run.state().turn_in_flight, None);
@@ -690,6 +696,35 @@ fn the_end_says_whether_a_native_session_was_bound() {
     assert!(!the_end(unbound.fact(exit(), "exit:r")).native_bound);
 }
 
+/// The end names the run's incarnation, so the session is told which of its
+/// incarnations ended without a read of the run.
+#[test]
+fn the_end_names_its_incarnation() {
+    let mut run = Run::enqueued();
+    let ended = the_end(run.fact(exit(), "exit:r"));
+    assert_eq!(ended.incarnation, run.state().incarnation);
+    assert_ne!(ended.incarnation, 0);
+}
+
+/// The end lists the messages of the turns queued and never completed,
+/// oldest first, with the steers taken into them; a completed turn's are not
+/// listed.
+#[test]
+fn the_end_lists_the_messages_of_turns_never_completed() {
+    let mut run = Run::enqueued();
+    run.command(queue(&["m1"], TurnDelivery::Wake)).unwrap();
+    run.fact(completed(1, &["m1"]), "turn:r:1:completed");
+    run.command(queue(&["m2", "m3"], TurnDelivery::Wake))
+        .unwrap();
+    assert_eq!(
+        the_end(run.fact(exit(), "exit:r")).unfinished,
+        ids(&["m2", "m3"])
+    );
+
+    let mut clean = Run::enqueued();
+    assert!(the_end(clean.fact(exit(), "exit:r")).unfinished.is_empty());
+}
+
 /// A turn's start, completion, failure and cut are observations: each is
 /// recorded on a run that has already ended, not gated on its liveness.
 #[test]
@@ -736,4 +771,86 @@ fn a_turn_fact_after_the_end_is_recorded() {
     );
     assert_eq!(cut.len(), 1);
     assert_eq!(run.state().ended, Some(crate::EndCause::RunnerExit));
+}
+
+/// An owned child's run records its owner and harp from the enqueue, and each
+/// turn-end event (completed, failed, cut) copies them with the session, so a
+/// policy can tell the owner without reading the session.
+#[test]
+fn test_turn_end_events_carry_the_session_owner_and_harp_of_the_enqueue() {
+    let mut run = Run::new();
+    run.command(EnqueueRun {
+        owner: owner(),
+        harp: "amber-swift-owl".to_string(),
+        ..crate::aggregate::tests::enqueue()
+    })
+    .unwrap();
+    run.command(queue(&["m1"], TurnDelivery::Wake)).unwrap();
+    let completed = run.fact(
+        RecordTurnCompleted {
+            turn: 1,
+            message_ids: ids(&["m1"]),
+            ..Default::default()
+        },
+        "done:m1",
+    );
+    let [RunEvent::TurnCompletedRecorded(done)] = completed.as_slice() else {
+        panic!("one TurnCompletedRecorded: {completed:?}");
+    };
+    assert_eq!(done.session, crate::aggregate::tests::SESSION);
+    assert_eq!(done.owner, owner());
+    assert_eq!(done.harp, "amber-swift-owl");
+
+    run.command(queue(&["m2"], TurnDelivery::Wake)).unwrap();
+    let failed = run.fact(
+        RecordTurnFailed {
+            turn: 0,
+            class: TurnFailureClass::EngineError,
+            detail: String::new(),
+            message_ids: ids(&["m2"]),
+        },
+        "fail:m2",
+    );
+    let [RunEvent::TurnFailedRecorded(failed)] = failed.as_slice() else {
+        panic!("one TurnFailedRecorded: {failed:?}");
+    };
+    assert_eq!(
+        (&failed.session[..], &failed.owner, &failed.harp[..]),
+        (
+            crate::aggregate::tests::SESSION,
+            &owner(),
+            "amber-swift-owl"
+        )
+    );
+}
+
+/// An interrupted turn copies the session, owner and harp too.
+#[test]
+fn test_interrupted_turn_carries_the_session_owner_and_harp_of_the_enqueue() {
+    let mut run = Run::new();
+    run.command(EnqueueRun {
+        owner: owner(),
+        harp: "amber-swift-owl".to_string(),
+        ..crate::aggregate::tests::enqueue()
+    })
+    .unwrap();
+    run.command(queue(&["m1"], TurnDelivery::Wake)).unwrap();
+    run.command(RequestStop {
+        reason: "close".to_string(),
+        requester: None,
+        cause: "closed".to_string(),
+    })
+    .unwrap();
+    let events = run.fact(cut(1, &["m1"], ""), "cut:m1");
+    let [RunEvent::TurnInterrupted(cut)] = events.as_slice() else {
+        panic!("one TurnInterrupted: {events:?}");
+    };
+    assert_eq!(
+        (&cut.session[..], &cut.owner, &cut.harp[..]),
+        (
+            crate::aggregate::tests::SESSION,
+            &owner(),
+            "amber-swift-owl"
+        )
+    );
 }

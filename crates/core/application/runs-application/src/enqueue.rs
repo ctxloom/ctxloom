@@ -118,7 +118,9 @@ impl<E: Edge> Enqueuer<E> {
             edition: None,
         };
         let enqueue = runs::EnqueueRun {
-            face: None,
+            // An interactive run is the human's own TUI: its turns are
+            // observed, and its client is fed what the run owes it.
+            face: (request.mode == runs::RunMode::Interactive).then_some(runs::Face::Terminal),
             session: request.session,
             incarnation: request.incarnation,
             mode: request.mode,
@@ -148,6 +150,8 @@ impl<E: Edge> Enqueuer<E> {
             spec: request.spec,
             // Evidence no caller gathers yet: empty is "not stated".
             session_runtime: String::new(),
+            owner: None,
+            harp: String::new(),
         };
         let book = CommandBook::command_of(cover, &runs::RunCommand::from(enqueue));
         self.edge.handle(book).await.map_err(refused)?;

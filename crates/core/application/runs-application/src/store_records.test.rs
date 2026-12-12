@@ -34,6 +34,11 @@ fn run_cover() -> Cover {
 /// A child session minted at depth 1 with its first run enqueued by the
 /// launcher of `/opt/ctx/ctxloom`.
 async fn launched() -> Arc<KernelEdge> {
+    launched_faced(None).await
+}
+
+/// [`launched`], its run enqueued with `face`.
+async fn launched_faced(face: Option<runs::Face>) -> Arc<KernelEdge> {
     let edge = Arc::new(KernelEdge::new());
     let session_cover = Cover {
         domain: sessions::SESSION_DOMAIN.to_string(),
@@ -62,7 +67,7 @@ async fn launched() -> Arc<KernelEdge> {
     edge.handle(command_book(
         run_cover(),
         runs::EnqueueRun {
-            face: None,
+            face,
             session: SESSION.to_string(),
             incarnation: 1,
             mode: runs::RunMode::Structured,
@@ -87,6 +92,8 @@ async fn launched() -> Arc<KernelEdge> {
                 ..Default::default()
             }),
             session_runtime: String::new(),
+            harp: String::new(),
+            owner: None,
         },
     ))
     .await
@@ -96,7 +103,11 @@ async fn launched() -> Arc<KernelEdge> {
 
 /// [`launched`], its runner's bootstrap token's digest recorded.
 async fn bootstrapped() -> Arc<KernelEdge> {
-    let edge = launched().await;
+    bootstrapped_faced(None).await
+}
+
+async fn bootstrapped_faced(face: Option<runs::Face>) -> Arc<KernelEdge> {
+    let edge = launched_faced(face).await;
     edge.handle(credential_book(
         &runs::run_root(SESSION, 1),
         runs::CredentialKind::Bootstrap,
@@ -259,4 +270,18 @@ fn the_runners_facts_are_every_runner_fact_its_fed_record_and_its_clear() {
     expected.sort();
     urls.sort();
     assert_eq!(urls, expected);
+}
+
+/// A terminal run with no grant (a primary's) may still record that it fed a turn, and nothing else; a driven run with none records nothing.
+#[tokio::test]
+async fn a_terminal_run_with_no_grant_may_record_only_its_fed_turns() {
+    let terminal = StoreRunRecords::new(bootstrapped_faced(Some(runs::Face::Terminal)).await);
+    let record = terminal.record(&run_text()).await.expect("a record");
+    assert_eq!(
+        record.fact_urls,
+        vec![crate::message_url::<runs::RecordTurnFed>()]
+    );
+    let driven = StoreRunRecords::new(bootstrapped_faced(Some(runs::Face::Driven)).await);
+    let record = driven.record(&run_text()).await.expect("a record");
+    assert!(record.fact_urls.is_empty());
 }

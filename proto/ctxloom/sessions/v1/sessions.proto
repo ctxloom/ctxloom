@@ -138,7 +138,7 @@ message SessionState {
   // was recorded. Every incarnation owed records it.
   string runtime = 43;
   // When each re-host of the session was recorded (`IncarnationOwed` with
-  // reason `rehost`), oldest first: what the re-host budget counts.
+  // reason `rehost` or `fresh`), oldest first: what the re-host budget counts.
   repeated google.protobuf.Timestamp rehosted_at = 45;
   // When the last incarnation ended (the loss a re-host answers); absent
   // until one has. The budget's hour ends here.
@@ -165,9 +165,15 @@ message SessionState {
   // kept after delivery: a `SendMessage` naming one records nothing, so a
   // message id sent twice is one message. Additive.
   repeated string sent_messages = 52;
+  // The launch recorded on its own stream before its mint (`AgentLaunched`),
+  // which `MintChild` mints from; absent: none was recorded.
+  optional AgentLaunch launch = 53;
+  // The owner's admission of this child, recorded on its own stream
+  // (`ChildAdmissionRecorded`), which `MintChild` mints with; absent: none.
+  optional ChildAdmissionRecorded admission = 54;
   // The removal intended and not yet done (`removal.proto`); none when none
   // is. Additive.
-  optional OpenRemoval removal = 53;
+  optional OpenRemoval removal = 55;
 }
 
 // What a titler failure says about trying again.
@@ -515,11 +521,14 @@ message EndRecorded {
 message RecordIncarnationEnded {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.sessions.v1.SessionState"
-    emits: ["ctxloom.sessions.v1.IncarnationEnded"]
+    emits: ["ctxloom.sessions.v1.IncarnationEnded", "ctxloom.sessions.v1.IncarnationOwed", "ctxloom.sessions.v1.MessagesRequeued"]
   };
 
   uint32 incarnation = 1;
   string cause = 2;
+  // The ids of the session's messages in turns the ended run never
+  // completed, as the run recorded them: what a fresh start owes again.
+  repeated string unfinished = 3;
 }
 
 // Resume the session (owner ruling 115, `run --session <harp>`): owe it its
@@ -652,6 +661,16 @@ message IncarnationOwed {
   string runtime = 3;
 }
 
+// The messages the ended incarnation never answered are pending again, for
+// the fresh incarnation that follows it: they stay among the messages the
+// session has taken, so a resend of one is still ignored.
+message MessagesRequeued {
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+
+  uint32 incarnation = 1;
+  repeated string message_ids = 2;
+}
+
 message IncarnationEnded {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
 
@@ -665,6 +684,10 @@ message IncarnationEnded {
   // session.
   string harp = 4;
   optional ctxloom.type.v1.SessionRef owner = 5;
+  // Who closed the session, as its `SessionClosed.requester` named them, when
+  // it was closed at this end; absent for an open session or a close by the
+  // user. An owner that closed its child is not told of the end.
+  optional ctxloom.type.v1.SessionRef closed_by = 6;
 }
 
 // RETIRED (owner 2026-11-15: the stop latch is removed): never emitted;

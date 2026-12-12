@@ -90,6 +90,9 @@ impl TestEdge {
                 store_migrations::StoreMigrationAggregate::default,
             )
             .unwrap();
+        // The cross-domain policies the daemon registers: a run's end told to
+        // its session is one.
+        ctxloom_policies::register(&mut registry);
         // The pending launches, folded inline as the daemon's kernel folds
         // them: what the runner under test reads.
         let launches = pending_launches::PendingLaunches::default();
@@ -347,6 +350,8 @@ pub async fn enqueued_by(edge: &TestEdge, session: &str, harp: &str, holder: &st
         untrusted_settings: Vec::new(),
         spec,
         session_runtime: String::new(),
+        owner: None,
+        harp: String::new(),
     }
     .into();
     edge.handle(command_book(run_cover(session), enqueue.to_any()))

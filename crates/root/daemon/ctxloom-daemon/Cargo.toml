@@ -101,6 +101,7 @@ run-launcher.workspace = true
 host-launcher.workspace = true
 credentials.workspace = true
 pending-launches.workspace = true
+run-feed.workspace = true
 pending-messages.workspace = true
 daemon-board.workspace = true
 # The read models the daemon registers in its kernel (S32), sharing one fold
@@ -127,6 +128,8 @@ serde_json.workspace = true
 [dev-dependencies]
 # The token a test feed takes (rule 6).
 agent-feed-port.workspace = true
+# The run a terminal's bootstrap token is minted on, as the fakes enqueue it.
+run-launcher = { workspace = true, features = ["test-support"] }
 hook-relay.workspace = true
 # The recorded inform the core's upcast test reads.
 sessions = { workspace = true, features = ["test-support"] }

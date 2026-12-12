@@ -282,6 +282,8 @@ fn launch_book(limit: u32) -> angzarr_embedded::v1::CommandBook {
     use angzarr_embedded::v1::{command_page, Command, CommandBook, CommandPage};
     let command: sessions::SessionCommand = sessions::LaunchChild {
         child_project_id: "calm-otter".to_string(),
+        harp: String::new(),
+        output_dir: String::new(),
         child_session: "child".to_string(),
         child_root: "/work".to_string(),
         trust: sessions::TargetTrust::default(),
@@ -369,5 +371,61 @@ fn the_user_gate_stamps_the_owners_recorded_grant() {
         limit_of(&granted(None).stamp(&User, launch_book(1_000))),
         sessions::DEFAULT_DELEGATION_LIMIT,
         "no grant recorded: the gate's default"
+    );
+}
+
+/// Outputs scripted per owner: the folder the gate reads for a launch.
+struct Outputs(Option<&'static str>);
+
+impl crate::ChildOutputs for Outputs {
+    fn output_dir(&self, _owner: &Uuid, launch: &sessions::LaunchChild) -> Option<String> {
+        self.0.map(|root| format!("{root}/{}", launch.harp))
+    }
+}
+
+fn output_of(book: &angzarr_embedded::v1::CommandBook) -> String {
+    use angzarr_embedded::v1::command_page;
+    let Some(command_page::Body::Command(command)) =
+        book.page.as_ref().and_then(|page| page.body.as_ref())
+    else {
+        panic!("a command");
+    };
+    match sessions::SessionCommand::from_any(command.payload.as_ref().unwrap()).unwrap() {
+        sessions::SessionCommand::LaunchChild(launch) => launch.output_dir,
+        other => panic!("not a launch: {other:?}"),
+    }
+}
+
+/// With a port to read from, the user gate stamps the outputs folder of a launch whatever the
+/// client said, and none when the port cannot read one; with no port it leaves the launch's.
+#[test]
+fn the_user_gate_stamps_the_outputs_folder_of_a_launch() {
+    let mut book = launch_book(1);
+    let forged = |book: &mut angzarr_embedded::v1::CommandBook| {
+        use angzarr_embedded::v1::command_page;
+        let Some(command_page::Body::Command(command)) =
+            book.page.as_mut().and_then(|page| page.body.as_mut())
+        else {
+            panic!("a command");
+        };
+        let Ok(sessions::SessionCommand::LaunchChild(mut launch)) =
+            sessions::SessionCommand::from_any(command.payload.as_ref().unwrap())
+        else {
+            panic!("a launch");
+        };
+        launch.harp = "kid".to_string();
+        launch.output_dir = "/forged".to_string();
+        command.payload = Some(sessions::SessionCommand::from(launch).to_any());
+    };
+    forged(&mut book);
+    let with = |root| UserGate::new(&bearer()).with_outputs(std::sync::Arc::new(Outputs(root)));
+    assert_eq!(
+        output_of(&with(Some("/out")).stamp(&User, book.clone())),
+        "/out/kid"
+    );
+    assert_eq!(output_of(&with(None).stamp(&User, book.clone())), "");
+    assert_eq!(
+        output_of(&UserGate::new(&bearer()).stamp(&User, book)),
+        "/forged"
     );
 }

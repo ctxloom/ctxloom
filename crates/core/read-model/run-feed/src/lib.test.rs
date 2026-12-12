@@ -566,3 +566,22 @@ fn test_a_queued_clear_is_owed_in_order_until_it_is_fed() {
     ]);
     assert_eq!(sequences(&fed.owed(&root(), 0)), vec![1, 3]);
 }
+
+/// A message refused and then recorded fed again (the re-send was taken, or answered Already by a
+/// held message) is owed no more: the feed stops telling it, and the next turn end tells nothing.
+#[test]
+fn test_a_refused_message_fed_again_is_owed_no_more() {
+    let feed = fold(vec![
+        enqueued(None),
+        queued(&["a"]),
+        fed(1, &["a"]),
+        refused(1, &["a"]),
+        fed(1, &["a"]),
+        turn_completed(9),
+    ]);
+    assert!(
+        feed.owed(&root(), 0).is_empty(),
+        "{:?}",
+        feed.owed(&root(), 0)
+    );
+}

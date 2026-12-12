@@ -105,6 +105,18 @@ pub fn turn_fed_key(run: &str, turn: u64, message_ids: &[String]) -> String {
     format!("fed:{run}:{turn}:{first}:{}", message_ids.len())
 }
 
+/// [`turn_fed_key`] for the `attempt`th hand-over of the same messages (0 for
+/// the first, whose key it is): after the engine refused or held them, the
+/// re-send is recorded fed under its own key, or a DUPLICATE answer would leave
+/// them un-fed and owed for good.
+pub fn turn_fed_key_attempt(run: &str, turn: u64, message_ids: &[String], attempt: u32) -> String {
+    let base = turn_fed_key(run, turn, message_ids);
+    match attempt {
+        0 => base,
+        attempt => format!("{base}:{attempt}"),
+    }
+}
+
 /// The external id of the fact that `message_ids` of `run`, recorded fed and
 /// then recorded refused, were handed to the engine after all: `refed:<run>:
 /// <turn>:<first message id>:<count>`. Another key than [`turn_fed_key`], whose

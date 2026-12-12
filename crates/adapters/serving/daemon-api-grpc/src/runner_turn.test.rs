@@ -367,6 +367,29 @@ mod feeding {
         );
     }
 
+    /// A message told again after the engine refused or held it is recorded fed under the key of its
+    /// attempt: under the first attempt's key the record would be a DUPLICATE, nothing would fold, and
+    /// the message would be owed again for good.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn a_message_told_again_is_recorded_fed_under_the_key_of_its_attempt() {
+        let mut due = turn_due(3, &["m1"]);
+        if let Due::Turn { attempts, .. } = &mut due {
+            *attempts = 1;
+        }
+        let world = world(vec![due]).await;
+        let mut turn = dial_turn(&world.daemon, &attach_key(), open_turn("3"))
+            .await
+            .unwrap();
+        assert_eq!(next_fed(&mut turn).await, "m1");
+        let facts = world.recorded.until(1).await;
+        let ids = ["m1".to_string()];
+        assert_eq!(
+            facts[0].fact_id,
+            runs::turn_fed_key_attempt(RUN, 3, &ids, 1)
+        );
+        assert_ne!(facts[0].fact_id, runs::turn_fed_key(RUN, 3, &ids));
+    }
+
     /// A client attaching at sequence s is told only what comes after s.
     #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
     async fn a_client_attaching_at_a_sequence_is_told_only_what_comes_after() {

@@ -2267,3 +2267,32 @@ fn test_a_held_steer_the_engine_later_takes_is_not_owed_again_when_the_run_ends(
         "taken: consumed"
     );
 }
+
+/// A message refused (or held) and then handed again is recorded fed under the key of its attempt, so
+/// the second record is not a DUPLICATE: it folds, the run's end owes nothing, and the refusal count
+/// starts again. Under the first attempt's key it would be dropped and the message owed for good.
+#[test]
+fn test_a_refused_message_handed_again_is_recorded_fed_under_its_attempts_key() {
+    let mut run = Run::enqueued();
+    run.command(QueueTurn {
+        message_ids: vec!["m1".to_string()],
+        ..queue_turn()
+    })
+    .unwrap();
+    let ids = ["m1".to_string()];
+    let key = |attempt| crate::turn_fed_key_attempt("r", 1, &ids, attempt);
+    run.fact(fed(1, &["m1"]), &key(0));
+    run.fact(
+        crate::RecordFeedRefused {
+            turn: 1,
+            message_ids: vec!["m1".to_string()],
+        },
+        "refused:r:1:m1:1:0",
+    );
+    assert_eq!(run.state().unfinished(), ["m1"]);
+    assert_ne!(key(0), key(1), "another attempt, another key");
+    let events = run.fact(fed(1, &["m1"]), &key(1));
+    assert!(matches!(&events[..], [RunEvent::TurnFed(_)]), "{events:?}");
+    assert!(run.state().unfinished().is_empty());
+    assert!(run.state().refusals.is_empty(), "the count starts again");
+}

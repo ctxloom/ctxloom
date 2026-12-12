@@ -175,6 +175,17 @@ pub fn lease_lapsed_book(
 /// The book of the daemon's fact that `message_ids` of `run` were fed to the
 /// child's LLM (`runs::turn_fed_key`), from the queueing page `turn`.
 pub fn turn_fed_book(run: &Uuid, turn: u64, message_ids: &[String]) -> CommandBook {
+    turn_fed_book_attempt(run, turn, message_ids, 0)
+}
+
+/// [`turn_fed_book`] for the `attempt`th hand-over of the messages
+/// (`runs::turn_fed_key_attempt`).
+pub fn turn_fed_book_attempt(
+    run: &Uuid,
+    turn: u64,
+    message_ids: &[String],
+    attempt: u32,
+) -> CommandBook {
     let cover = Cover {
         domain: runs::RUN_DOMAIN.to_string(),
         root: Some(run.clone()),
@@ -187,7 +198,7 @@ pub fn turn_fed_book(run: &Uuid, turn: u64, message_ids: &[String]) -> CommandBo
     book_of(
         cover,
         any_of(&fact),
-        runs::turn_fed_key(&text(run), turn, message_ids),
+        runs::turn_fed_key_attempt(&text(run), turn, message_ids, attempt),
     )
 }
 

@@ -119,7 +119,7 @@ pub(super) async fn fed_from_feed(
         let mut pending: Vec<String> = Vec::new();
         for feed in feeds {
             let ids = [feed.message_id.clone()];
-            let Some(request) = fed_record(&run, sequence, &ids) else {
+            let Some(request) = fed_record(&run, sequence, &ids, attempts) else {
                 break;
             };
             if writes.record(&credential, request).await.is_err() {
@@ -206,9 +206,9 @@ async fn owed_turn(
 
 /// The `Record` of `ids` of `run`'s turn `sequence` fed; none when no
 /// message was.
-fn fed_record(run: &str, sequence: u64, ids: &[String]) -> Option<RecordRequest> {
+fn fed_record(run: &str, sequence: u64, ids: &[String], attempts: u32) -> Option<RecordRequest> {
     record_of(run, ids, |root| {
-        runs_application::turn_fed_book(root, sequence, ids)
+        runs_application::turn_fed_book_attempt(root, sequence, ids, attempts)
     })
 }
 

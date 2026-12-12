@@ -351,6 +351,7 @@ impl<E: Edge + 'static> Api<E> {
                 owner: None,
                 harp: String::new(),
                 open_incarnation: None,
+                location: None,
             };
             if let Some((refusal, status)) = runs::pre_launch_refusal(&checks) {
                 return Err(ApiRefusal::typed(&refusal, status).into());

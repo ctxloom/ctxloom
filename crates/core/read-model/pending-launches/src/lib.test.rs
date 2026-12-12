@@ -69,6 +69,7 @@ fn enqueued(n: u8, incarnation: u32, mode: RunMode) -> EventBook {
         harp: String::new(),
         owner: None,
         engine: String::new(),
+        location: None,
     });
     book(RUN_DOMAIN, root, vec![page(0, event.to_any())])
 }
@@ -287,6 +288,7 @@ fn a_stream_closed_by_a_tombstone_is_folded_afresh_after_it() {
         harp: String::new(),
         owner: None,
         engine: String::new(),
+        location: None,
     });
     model
         .project(&closed(
@@ -601,6 +603,7 @@ fn a_launchable_run_carries_the_spec_its_enqueue_recorded() {
         harp: String::new(),
         owner: None,
         engine: String::new(),
+        location: None,
     });
     let enqueue = book(
         RUN_DOMAIN,
@@ -654,6 +657,7 @@ fn a_launchable_run_carries_what_the_sessions_events_say_of_the_launch() {
             harp: String::new(),
             owner: None,
             engine: String::new(),
+            location: None,
         });
         book(
             RUN_DOMAIN,

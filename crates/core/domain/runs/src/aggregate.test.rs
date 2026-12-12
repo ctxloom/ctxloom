@@ -173,6 +173,7 @@ pub(crate) fn enqueue() -> EnqueueRun {
         owner: None,
         harp: String::new(),
         open_incarnation: None,
+        location: None,
     }
 }
 
@@ -286,6 +287,27 @@ fn enqueue_journals_what_the_run_was_given() {
     assert_eq!(run.state().grant, Some(grant()));
 }
 
+/// The location an enqueue carries (the run's cwd, transcript and outputs folder) is journaled on the
+/// event, so the session holds no path and `last_location` is folded from the runs (ruling D-locations).
+#[test]
+fn enqueue_journals_where_the_run_is() {
+    let location = crate::RunLocation {
+        project_dir: "/work/proj".to_string(),
+        output_dir: "/work/proj/ctxloom/amber-swift-owl".to_string(),
+    };
+    let mut run = Run::new();
+    let events = run
+        .command(EnqueueRun {
+            location: Some(location.clone()),
+            ..enqueue()
+        })
+        .unwrap();
+    let [RunEvent::RunEnqueued(enqueued)] = events.as_slice() else {
+        panic!("one RunEnqueued, got {events:?}");
+    };
+    assert_eq!(enqueued.location, Some(location));
+}
+
 /// A run is enqueued once: enqueueing on a stream that already has history is refused.
 #[test]
 fn enqueue_on_a_stream_with_history_is_refused() {
@@ -312,6 +334,16 @@ fn enqueue_for_an_incarnation_the_session_does_not_have_open_is_refused() {
         (args["incarnation"].as_str(), args["open"].as_str()),
         ("1", "2")
     );
+    assert_eq!(run.event_count(), 0);
+    // A session with none open states 0: no incarnation is the open one.
+    let (code, args) = run
+        .command(EnqueueRun {
+            open_incarnation: Some(0),
+            ..enqueue()
+        })
+        .unwrap_err();
+    assert_eq!(code, "runs-not-the-open-incarnation");
+    assert_eq!(args["open"].as_str(), "0");
     assert_eq!(run.event_count(), 0);
     run.command(EnqueueRun {
         open_incarnation: Some(1),

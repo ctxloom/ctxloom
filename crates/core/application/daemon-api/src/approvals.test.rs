@@ -123,6 +123,7 @@ async fn record_run_of(f: &Fixture, session: &str, timeout: Option<u64>, agent: 
         owner: None,
         harp: String::new(),
         open_incarnation: None,
+        location: None,
     };
     let run_cover = Cover {
         domain: runs::RUN_DOMAIN.to_string(),

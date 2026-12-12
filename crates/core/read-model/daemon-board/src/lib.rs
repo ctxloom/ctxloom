@@ -399,30 +399,51 @@ impl Board {
 
     /// Whether the session `harp` of the project `project_id` has a run open,
     /// as its records alone say (no lock file is asked). Some(true): its open
-    /// incarnation's run exists and has not ended (a lapsed lease ends it).
-    /// Some(false): that run ended, or the session records an end and holds no
-    /// run. None, unproven: the board does not hold the session, or it shows
-    /// neither an open run nor an end (one started by hand through hooks has
-    /// no run until it is given one, so its silence is no proof it ended).
+    /// incarnation's run exists and has not ended. Some(false): that run ended
+    /// by its holder's or its engine's report or by a stop that was honoured,
+    /// or the session records an end and holds no run. None, unproven: the
+    /// board does not hold the session, or its record is no proof of either:
+    /// no run and no end (a session started by hand through hooks has no run
+    /// until it is given one; an incarnation owed whose run was never
+    /// enqueued), or a run ended by a lapse, a lost runner or an orphaned
+    /// launch, an end the holder never reported (a terminal may still run).
     pub fn run_open(&self, project_id: &str, harp: &str) -> Option<bool> {
         let (id, state) = self
             .sessions()
             .find(|(_, state)| state.project_id == project_id && state.harp == harp)?;
-        let run = state
-            .open_incarnation
-            .and_then(|incarnation| self.run(id, incarnation));
-        match run {
-            Some(run) => Some(run.state.ended.is_none()),
+        self.run_open_of(id, state)
+    }
+
+    /// The run the session's record answers for: its open incarnation's, else its last's.
+    fn run_of(&self, id: &str, state: &SessionState) -> Option<&RunFold> {
+        let incarnation = state.open_incarnation.unwrap_or(state.incarnation);
+        (incarnation > 0)
+            .then(|| self.run(id, incarnation))
+            .flatten()
+    }
+
+    fn run_open_of(&self, id: &str, state: &SessionState) -> Option<bool> {
+        match self.run_of(id, state) {
+            Some(run) => match run.state.ended {
+                None => Some(true),
+                Some(runs::EndCause::RunnerLoss | runs::EndCause::LaunchOrphaned) => None,
+                Some(_) => Some(false),
+            },
             None => state.ended_at.map(|_| false),
         }
     }
 
-    /// The harps of `project_id`'s sessions with a run open (see `run_open`).
-    pub fn open_runs(&self, project_id: &str) -> Vec<String> {
+    /// The harps of `project_id`'s sessions a move of its directories must wait for: a run
+    /// open, an incarnation owed whose run is not enqueued yet, or a run ended unconfirmed
+    /// (its terminal may still run there). A session with no run in sight is not waited for.
+    pub fn unsettled(&self, project_id: &str) -> Vec<String> {
         let mut harps: Vec<String> = self
             .sessions()
             .filter(|(_, state)| state.project_id == project_id)
-            .filter(|(_, state)| self.run_open(project_id, &state.harp) == Some(true))
+            .filter(|(id, state)| match self.run_open_of(id, state) {
+                Some(open) => open,
+                None => state.open_incarnation.is_some() || self.run_of(id, state).is_some(),
+            })
             .map(|(_, state)| state.harp.clone())
             .collect();
         harps.sort();

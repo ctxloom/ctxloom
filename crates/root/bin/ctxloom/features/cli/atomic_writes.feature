@@ -117,20 +117,23 @@ Feature: writes — every change to ctxloom's own trees is whole or absent, and 
       And nothing is left under ".ctxloom/state/staging"
       When I run "ctxloom bundle list"
       And I run "ctxloom test library-events --format json"
-      Then the output reports "events" having "3" entries
+      Then the output reports "events" having "<events>" entries
       And the output reports "events[1].type" as "ChangeIntended"
       And the output reports "events[1].verb" as "bundle create"
       And the output reports "events[1].steps[0].kind" as "create"
       And the output reports "events[1].steps[0].path" as "content/bundles/v2/notes"
-      And the output reports "events[2].type" as "StepApplied"
-      And the output reports "events[2].request_id" as the value of "events[1].request_id"
+      And the output reports "events[<applied>].type" as "StepApplied"
+      And the output reports "events[<applied>].request_id" as the value of "events[1].request_id"
 
+      # A retry that finds its intent still pending takes it up (`IntentResumed`, the retry's own
+      # daemon generation) before it goes on; one that finds it done is answered from the record,
+      # and so is one whose file the first observation of the tree attributes to the intent.
       Examples:
-        | point                                                     |
-        | after the write's intent is recorded, before it is staged |
-        | after the write is staged, before it is renamed in        |
-        | after the write is renamed in, before it is recorded done |
-        | after the write is recorded done, before it is answered   |
+        | point                                                     | events | applied |
+        | after the write's intent is recorded, before it is staged | 4      | 3       |
+        | after the write is staged, before it is renamed in        | 4      | 3       |
+        | after the write is renamed in, before it is recorded done | 3      | 2       |
+        | after the write is recorded done, before it is answered   | 3      | 2       |
 
     Scenario: A new directory is never renamed over one that appeared meanwhile
       # new: staged, then renamed in without replacing.

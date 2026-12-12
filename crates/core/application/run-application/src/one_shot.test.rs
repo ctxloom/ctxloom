@@ -754,6 +754,39 @@ async fn a_terminal_sessions_run_journals_its_grant_too() {
     assert_eq!(grant.mcp_servers, ["ctxloom"]);
 }
 
+/// A run journals where it is (ruling D-locations-session): the project it works in and the readable
+/// outputs folder of its session, a terminal's and a one-shot's alike.
+#[tokio::test]
+async fn a_runs_enqueue_journals_its_cwd_and_outputs_folder() {
+    for terminal in [false, true] {
+        let mut rig = rig(Script::answering());
+        match terminal {
+            true => rig
+                .runs
+                .interactive(&Flags::default(), &ask())
+                .await
+                .result
+                .map(drop),
+            false => rig
+                .runs
+                .one_shot(&Flags::default(), &ask())
+                .await
+                .result
+                .map(drop),
+        }
+        .unwrap();
+        let enqueued = rig.runs.core.0.enqueued.lock().unwrap().clone().unwrap();
+        let location = enqueued.location.expect("the run carries its location");
+        assert_eq!(location.project_dir, "/work/proj", "terminal: {terminal}");
+        assert!(
+            location
+                .output_dir
+                .starts_with("/home/u/Documents/ctxloom/proj/"),
+            "{location:?}"
+        );
+    }
+}
+
 /// Step 8 (D7): a one-shot's engine asks through ctxloom's approval prompt,
 /// so the daemon that hosts it is told, with where it was placed, the agent it
 /// was planned for and how long its asks wait; the terminal's is told it is
@@ -2569,6 +2602,38 @@ async fn a_run_is_enqueued_then_named_and_minted() {
         assert_eq!(
             first,
             ["EnqueueRun", "RecordLeaseTaken", "ClaimName", "MintSession"],
+            "interactive {interactive}"
+        );
+    }
+}
+
+/// A run's enqueue states the incarnation its session has open: the process opens the session's
+/// first incarnation itself, so it states that one, for the run aggregate to hold the enqueue to.
+#[tokio::test]
+async fn a_runs_enqueue_states_the_incarnation_it_opens() {
+    for interactive in [false, true] {
+        let mut script = Script::answering();
+        if interactive {
+            script.prompt = "";
+        }
+        let mut rig = rig(script);
+        if interactive {
+            rig.runs
+                .interactive(&Flags::default(), &ask())
+                .await
+                .result
+                .unwrap();
+        } else {
+            rig.runs
+                .one_shot(&Flags::default(), &ask())
+                .await
+                .result
+                .unwrap();
+        }
+        let enqueued = rig.runs.core.0.enqueued.lock().unwrap().clone().unwrap();
+        assert_eq!(
+            enqueued.open_incarnation,
+            Some(enqueued.incarnation),
             "interactive {interactive}"
         );
     }

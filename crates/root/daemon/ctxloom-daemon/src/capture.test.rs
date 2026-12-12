@@ -118,6 +118,7 @@ fn enqueue_book() -> angzarr_embedded::v1::CommandBook {
             owner: None,
             harp: String::new(),
             open_incarnation: None,
+            location: None,
         }),
     )
 }

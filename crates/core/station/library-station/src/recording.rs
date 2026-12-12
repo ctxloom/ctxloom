@@ -32,13 +32,29 @@ pub trait Recording: Send + Sync {
     /// writer that is gone.
     fn abandoned(&self, tree: &TreeName, request_id: &str) -> bool;
 
-    /// The pending intent `request_id` of `tree` decided abandoned by `by`.
+    /// The pending intent `request_id` of `tree` put to the aggregate as
+    /// abandoned by `by`: whether it was superseded (`false`: its writer is
+    /// live, the aggregate's word).
     fn abandon(
         &self,
         tree: &TreeName,
         request_id: &str,
         by: &str,
+    ) -> impl Future<Output = Result<bool, ReadError>> + Send;
+
+    /// The pending intent `request_id` of `tree`, which a gone writer left,
+    /// taken up by this writer's generation before its retry goes on.
+    fn resume(
+        &self,
+        tree: &TreeName,
+        request_id: &str,
     ) -> impl Future<Output = Result<(), ReadError>> + Send;
+
+    /// This writer's generation: what its intents are stamped with.
+    fn generation(&self) -> &str;
+
+    /// How many intents `tree` holds pending, by the read model.
+    fn pending(&self, tree: &TreeName) -> usize;
 
     /// The version control a step is recorded as a revision in, if any.
     fn vcs(&self) -> Option<&Arc<dyn LibraryVcs>>;
@@ -72,8 +88,24 @@ impl<E: Edge + 'static> Recording for Observations<E> {
         tree: &TreeName,
         request_id: &str,
         by: &str,
-    ) -> impl Future<Output = Result<(), ReadError>> + Send {
+    ) -> impl Future<Output = Result<bool, ReadError>> + Send {
         Observations::abandon(self, tree, request_id, by)
+    }
+
+    fn resume(
+        &self,
+        tree: &TreeName,
+        request_id: &str,
+    ) -> impl Future<Output = Result<(), ReadError>> + Send {
+        Observations::resume(self, tree, request_id)
+    }
+
+    fn generation(&self) -> &str {
+        Observations::generation(self)
+    }
+
+    fn pending(&self, tree: &TreeName) -> usize {
+        Observations::pending(self, tree)
     }
 
     fn vcs(&self) -> Option<&Arc<dyn LibraryVcs>> {

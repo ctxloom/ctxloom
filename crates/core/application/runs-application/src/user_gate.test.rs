@@ -6,7 +6,7 @@ use angzarr_embedded::{Domain, Payload};
 use run_ports::{Bearer, Token};
 
 use crate::gate::url;
-use crate::user_gate::{user_allowlist, User, UserGate};
+use crate::user_gate::{allowlist_for, user_allowlist, User, UserGate};
 
 fn bearer() -> Token {
     Token::from_bytes([42; 32])
@@ -65,7 +65,9 @@ async fn anything_but_the_minted_bearer_is_a_bare_unauthenticated() {
 /// stream.
 #[test]
 fn the_user_may_send_everything_the_session_domain_handles_to_any_session() {
-    let list = user_allowlist();
+    // A removal intent is the purge build's alone (R-purge-plain): the
+    // default build's list leaves it out, and its own test says so.
+    let list = allowlist_for(true);
     let commands = <sessions::SessionAggregate as Domain>::Command::type_urls();
     let facts = <sessions::SessionAggregate as Domain>::Fact::type_urls();
     assert!(commands.len() > 5 && facts.len() > 5);
@@ -427,5 +429,147 @@ fn the_user_gate_stamps_the_outputs_folder_of_a_launch() {
     assert_eq!(
         output_of(&UserGate::new(&bearer()).stamp(&User, book)),
         "/forged"
+    );
+}
+
+// R-purge-plain: the default build can record no removal intent. A removal's
+// `PurgeStreams` step is one no default-build code would ever resume, so the
+// gate does not let a client record the intent that names it.
+
+/// A removal intent as a client sends it: the command, as a book.
+fn removal_book() -> angzarr_embedded::v1::CommandBook {
+    use angzarr_embedded::v1::{command_page, Command, CommandBook, CommandPage};
+    let command: sessions::SessionCommand = sessions::RemoveSession {
+        harp: "amber-swift-owl".to_string(),
+        even_if_live: false,
+        evidence: sessions::RemovalEvidence::default(),
+    }
+    .into();
+    CommandBook {
+        cover: Some(Cover {
+            domain: sessions::SESSION_DOMAIN.to_string(),
+            root: Some(Uuid::from_bytes([1; 16])),
+            edition: None,
+        }),
+        page: Some(CommandPage {
+            body: Some(command_page::Body::Command(Command {
+                payload: Some(command.to_any()),
+                handling: None,
+            })),
+            ..CommandPage::default()
+        }),
+    }
+}
+
+/// The default build's user gate refuses a client that sends `RemoveSession`, as a command, and
+/// `RecordRemovalStepDone`, as a fact.
+#[test]
+fn the_default_builds_user_may_record_no_removal_intent() {
+    let list = allowlist_for(false);
+    assert!(
+        list.permits(&removal_book()).is_err(),
+        "RemoveSession is refused"
+    );
+    assert!(list
+        .permits_body(BodyKind::Command, &url::<sessions::RemoveSession>())
+        .is_err());
+    assert!(list
+        .permits_body(BodyKind::Fact, &url::<sessions::RecordRemovalStepDone>())
+        .is_err());
+}
+
+/// Everything else of the session domain stays on the default build's list: the removal pair is
+/// the only difference between the two builds.
+#[test]
+fn the_default_builds_list_is_the_purge_builds_less_the_removal_pair() {
+    let plain = allowlist_for(false);
+    let purge = allowlist_for(true);
+    let removal = [
+        (BodyKind::Command, url::<sessions::RemoveSession>()),
+        (BodyKind::Fact, url::<sessions::RecordRemovalStepDone>()),
+    ];
+    let commands = <sessions::SessionAggregate as Domain>::Command::type_urls()
+        .into_iter()
+        .map(|url| (BodyKind::Command, url));
+    let facts = <sessions::SessionAggregate as Domain>::Fact::type_urls()
+        .into_iter()
+        .map(|url| (BodyKind::Fact, url));
+    for (kind, type_url) in commands.chain(facts) {
+        let is_removal = removal.contains(&(kind, type_url.clone()));
+        assert!(
+            purge.permits_body(kind, &type_url).is_ok(),
+            "{type_url} on the purge build"
+        );
+        assert_eq!(
+            plain.permits_body(kind, &type_url).is_ok(),
+            !is_removal,
+            "{type_url} on the default build"
+        );
+    }
+}
+
+/// The purge build's user may record a removal intent: the destroy verbs need it.
+#[test]
+fn the_purge_builds_user_may_record_a_removal_intent() {
+    let list = allowlist_for(true);
+    assert!(list.permits(&removal_book()).is_ok());
+    assert!(list
+        .permits_body(BodyKind::Fact, &url::<sessions::RecordRemovalStepDone>())
+        .is_ok());
+}
+
+/// The list a build's gate carries is its flavour's: this crate's `purge` feature, which the
+/// daemon's `purge` feature turns on, is what tells the two apart.
+#[test]
+fn the_builds_user_list_is_its_flavours() {
+    assert_eq!(
+        user_allowlist(),
+        allowlist_for(crate::user_gate::DESTRUCTIVE)
+    );
+}
+
+/// The same book with a type no allowlist carries, as the plain destroy check sends it beside the
+/// removal: a build that treats `RemoveSession` as unlisted answers both alike.
+fn unlisted_book() -> angzarr_embedded::v1::CommandBook {
+    use angzarr_embedded::v1::command_page;
+    let mut book = removal_book();
+    if let Some(command_page::Body::Command(command)) =
+        book.page.as_mut().and_then(|page| page.body.as_mut())
+    {
+        command.payload = Some(angzarr_embedded::Any {
+            type_url: "/ctxloom.sessions.v1.NoSuchCommand".to_string(),
+            value: Vec::new(),
+        });
+    }
+    book
+}
+
+fn hex_of(book: &angzarr_embedded::v1::CommandBook) -> String {
+    use prost::Message;
+    book.encode_to_vec()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// The frames `scripts/plain-destroy-check.sh` sends to the plain daemon are these books, so the
+/// check's comparison is the gate's answer to `RemoveSession` against its answer to an unlisted
+/// command, and not an answer to a malformed message.
+#[test]
+fn the_plain_destroy_checks_frames_are_these_books() {
+    let script = include_str!("../../../../../scripts/plain-destroy-check.sh");
+    for (name, book) in [
+        ("removal_book_hex", removal_book()),
+        ("unlisted_book_hex", unlisted_book()),
+    ] {
+        let hex = hex_of(&book);
+        assert!(
+            script.contains(&format!("{name}={hex}\n")),
+            "the script's {name} is not this book's encoding: {hex}"
+        );
+    }
+    assert!(
+        allowlist_for(false).permits(&unlisted_book()).is_err(),
+        "an unlisted command is refused by the gate"
     );
 }

@@ -8,7 +8,7 @@
 //! (`git add` and `git commit --only` of those pathspecs, taken literally),
 //! with the request and the run as trailers, inside the tree's lock so two
 //! steps never run git's index at once; no hook runs and nothing is signed for
-//! it (`--no-verify`, `core.hooksPath=/dev/null`, `commit.gpgsign=false`): a
+//! it (`--no-verify`, `core.hooksPath` at the null device, `commit.gpgsign=false`): a
 //! signing prompt or a slow hook would stall a daemon write. That is a policy
 //! for repositories ctxloom owns, which carry its mark (see
 //! [`GitLibraryVcs::own`]); a repository a human made is never committed to.
@@ -172,10 +172,20 @@ impl GitLibraryVcs {
         Ok(hex::encode(Sha256::digest(bytes)))
     }
 
+    /// The `core.hooksPath` of a mutating call: the host's null device, a
+    /// directory that holds no hook and that no one can write one into, so no
+    /// hook of any kind (the repository's, `post-commit`, `post-merge`, or a
+    /// global one) runs inside a daemon's write.
+    fn no_hooks() -> &'static str {
+        match os::host().flavor() {
+            os::Flavor::Unix => "/dev/null",
+            _ => "NUL",
+        }
+    }
+
     /// `git args` in `tree` for a call that CHANGES the repository (a commit,
     /// a merge, an add): the ONE place the no-hooks policy is applied, so no
-    /// mutating call can run without it. No hook of any kind runs (the
-    /// repository's, a global one, `post-commit`, `post-merge`: an
+    /// mutating call can run without it. No hook of any kind runs (an
     /// unreachable `core.hooksPath`, which `--no-verify` does not stand in
     /// for) and nothing is signed, because a hook or a signing prompt would
     /// stall or run the human's code inside a daemon's write. `config` is
@@ -188,12 +198,8 @@ impl GitLibraryVcs {
         config: &[String],
         args: &[&str],
     ) -> Result<String, Failure> {
-        let mut full: Vec<&str> = vec![
-            "-c",
-            "core.hooksPath=/dev/null",
-            "-c",
-            "commit.gpgsign=false",
-        ];
+        let hooks = format!("core.hooksPath={}", GitLibraryVcs::no_hooks());
+        let mut full: Vec<&str> = vec!["-c", hooks.as_str(), "-c", "commit.gpgsign=false"];
         full.extend(config.iter().map(String::as_str));
         full.extend(args);
         self.run(operation, tree, &full)

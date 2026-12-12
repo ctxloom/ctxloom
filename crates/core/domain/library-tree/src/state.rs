@@ -139,6 +139,11 @@ impl Library {
             LibraryEvent::StepApplied(applied) => self.applied(applied, sequence),
             LibraryEvent::ChangeFailed(failed) => self.failed(failed),
             LibraryEvent::IntentSuperseded(superseded) => self.superseded(superseded),
+            LibraryEvent::IntentResumed(resumed) => {
+                if let Some(intent) = self.pending.get_mut(&resumed.request_id) {
+                    intent.writer.clone_from(&resumed.writer);
+                }
+            }
             // Never emitted since the git-free ruling: a 10b stream's is
             // nothing to fold (its cause still chains).
             LibraryEvent::HomeRepositoryMade(_) => {}

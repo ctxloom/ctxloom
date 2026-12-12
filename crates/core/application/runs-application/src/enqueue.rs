@@ -38,6 +38,10 @@ pub struct EnqueueRequest {
     /// session holds it: the run aggregate refuses an enqueue for another
     /// (the one-open-run rule). None: not stated.
     pub open_incarnation: Option<u32>,
+    /// Where the run is (ruling D-locations-session): its project directory and
+    /// outputs folder, journaled on the run's enqueue; none where the
+    /// enqueuer's files do not say.
+    pub location: Option<runs::RunLocation>,
 }
 
 /// The evidence of a run's pre-launch checks, as the run application asked its
@@ -162,6 +166,7 @@ impl<E: Edge> Enqueuer<E> {
             owner: request.owner,
             harp: request.harp,
             open_incarnation: request.open_incarnation,
+            location: request.location,
         };
         let book = CommandBook::command_of(cover, &runs::RunCommand::from(enqueue));
         self.edge.handle(book).await.map_err(refused)?;

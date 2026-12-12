@@ -19,6 +19,7 @@ fn request() -> EnqueueRequest {
         owner: None,
         harp: String::new(),
         open_incarnation: None,
+        location: None,
     }
 }
 

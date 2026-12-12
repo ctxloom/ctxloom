@@ -23,6 +23,17 @@
 # a 64-hex string: the bytes `*@` then the hex; given to curl from a 0600
 # file, never on its command line).
 #
+# The gate too (R-purge-plain): the user bearer's removal intent, the
+# `RemoveSession` command sent as a raw `Handle` of the command handler
+# coordinator, is answered as the plain daemon's gate answers a command no
+# allowlist carries (the same book with a type nothing lists), before any
+# decider sees it: the user's allowlist has `RemoveSession` and
+# `RecordRemovalStepDone` only under `purge`, since a removal's `PurgeStreams`
+# step is one no plain code would ever resume. The two frames are the books
+# `runs-application`'s test `the_plain_destroy_checks_frames_are_these_books`
+# encodes; a change to either fails that test until `removal_book_hex` and
+# `unlisted_book_hex` below are the new encodings.
+#
 # Two halves. The CLI half (the verbs and the flag above) always runs. The
 # API half is DECLARED CI-only: the plain binary takes the ACCOUNT's real
 # daemon lock and writes its real discovery file (its account home is the
@@ -168,5 +179,48 @@ for method in DeleteSession SweepSessions ReplaceSealKey; do
         exit 1
     fi
 done
+# R-purge-plain: a removal intent, sent as the coordinator's Handle with the
+# user bearer, is answered as the gate answers a command no allowlist carries
+# (the same book with a type nothing lists): the status is not OK, and it is
+# the unlisted command's. Without the bearer both are UNAUTHENTICATED. The
+# plain build's list has no `RemoveSession`; under `purge` it does, and the
+# decider would see the command instead.
+removal_book_hex=0a1e0a0873657373696f6e7312120a1001010101010101010101010101010101123d0a3b0a390a222f6374786c6f6f6d2e73657373696f6e732e76312e52656d6f766553657373696f6e1213120f616d6265722d73776966742d6f776c2200
+unlisted_book_hex=0a1e0a0873657373696f6e7312120a100101010101010101010101010101010112280a260a240a222f6374786c6f6f6d2e73657373696f6e732e76312e4e6f53756368436f6d6d616e64
+# frame <name> <hex>: a gRPC frame of the message `hex` spells, in "$home/<name>.grpc".
+frame() {
+    local len=$((${#2} / 2))
+    printf '%b' "$(printf '%s' "00$(printf '%08x' "$len")$2" | sed 's/../\\x&/g')" > "$home/$1.grpc"
+}
+frame removal "$removal_book_hex"
+frame unlisted "$unlisted_book_hex"
+# handle_status <frame name> [<header file>]: the grpc-status of a Handle.
+handle_status() {
+    local auth=()
+    [ -n "${2:-}" ] && auth=(-H "@$2")
+    curl -sS -k --http2 --max-time 5 -o /dev/null -D - \
+        -H 'content-type: application/grpc' -H 'te: trailers' \
+        ${auth[@]+"${auth[@]}"} \
+        --data-binary "@$home/$1.grpc" \
+        "$endpoint/io.angzarr.transport.distributed.v1.CommandHandlerCoordinatorService/Handle" 2>&1 |
+        tr -d '\r' | sed -n 's/^grpc-status: *//Ip' | head -1 || true
+}
+for name in removal unlisted; do
+    got=$(handle_status "$name")
+    if [ "$got" != 16 ]; then
+        echo "plain build: its daemon's $name Handle without a bearer is grpc-status '$got', not 16 (UNAUTHENTICATED)"
+        exit 1
+    fi
+done
+removal=$(handle_status removal "$headers")
+unlisted=$(handle_status unlisted "$headers")
+if [ -z "$unlisted" ] || [ "$unlisted" = 0 ] || [ "$unlisted" = 16 ]; then
+    echo "plain build: its daemon's Handle of an unlisted command is grpc-status '$unlisted', which says nothing of its gate"
+    exit 1
+fi
+if [ "$removal" != "$unlisted" ]; then
+    echo "plain build: its daemon answers a RemoveSession Handle with grpc-status '$removal', not the unlisted command's '$unlisted': the plain build's gate records a removal intent"
+    exit 1
+fi
 (cd "$home" && env -i PATH="$PATH" HOME="$home" CTXLOOM_DATA_DIR="$home/.ctxloom" TMPDIR="$home" ${windows[@]+"${windows[@]}"} "$bin" daemon stop >/dev/null 2>&1) || true
 wait "$daemon" 2>/dev/null || true

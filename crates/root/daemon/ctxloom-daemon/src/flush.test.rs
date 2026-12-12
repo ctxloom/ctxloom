@@ -104,6 +104,7 @@ async fn kernel() -> Arc<TheEdge> {
                 owner: None,
                 harp: String::new(),
                 open_incarnation: None,
+                location: None,
             }),
         ))
         .await

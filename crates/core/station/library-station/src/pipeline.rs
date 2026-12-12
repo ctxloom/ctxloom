@@ -33,6 +33,13 @@ pub struct Made<'a> {
     pub request_id: &'a str,
 }
 
+/// A recording port's failure, in the station's words.
+fn read_failed(error: crate::ReadError) -> StationError {
+    match error {
+        crate::ReadError::Failed(failure) => StationError::diagnosed(failure.as_ref()),
+    }
+}
+
 /// The request id as the command id's bytes: the client's UUID, or (a
 /// client that named none) one minted for this call alone.
 pub fn request_bytes(request_id: &str) -> Result<[u8; 16], StationError> {
@@ -178,6 +185,7 @@ impl<R: Recording> Pipeline<'_, R> {
             tree_reads: true,
             plan_rejection: None,
             builtin: false,
+            writer: String::new(),
         };
         let id = request_bytes(request_id)?;
         let request_id = uuid::Uuid::from_bytes(id).to_string();
@@ -198,7 +206,13 @@ impl<R: Recording> Pipeline<'_, R> {
             &request_id,
         );
         let (start, steps) = match pending {
-            Some((done, steps)) => (done, steps),
+            Some((done, steps)) => {
+                self.recording
+                    .resume(&landing.observed.tree, &request_id)
+                    .await
+                    .map_err(read_failed)?;
+                (done, steps)
+            }
             None => {
                 self.send_intent(&landing.observed.tree, &intended, id)
                     .await?;
@@ -249,8 +263,13 @@ impl<R: Recording> Pipeline<'_, R> {
         id: [u8; 16],
     ) -> Result<(), StationError> {
         let request_id = uuid::Uuid::from_bytes(id).to_string();
+        let intended = intended.clone().by_writer(self.recording.generation());
+        // Each decision frees one pending intent, so the tree's pending ones
+        // and one more send are all there can be; a read model and an
+        // aggregate that disagree end here, refused.
+        let mut sends = self.recording.pending(tree) + 1;
         loop {
-            let book = writes::command_book(tree, intended, id);
+            let book = writes::command_book(tree, &intended, id);
             let failure = match self.recording.send(book).await {
                 Ok(_) => return Ok(()),
                 Err(failure) => failure,
@@ -266,15 +285,19 @@ impl<R: Recording> Pipeline<'_, R> {
                     _ => None,
                 })
                 .filter(|pending| self.recording.abandoned(tree, pending));
-            let Some(left) = left else {
+            sends = sends.saturating_sub(1);
+            let Some(left) = left.filter(|_| sends > 0) else {
                 return Err(StationError::Rejected(Box::new(rejected)));
             };
-            self.recording
+            let superseded = self
+                .recording
                 .abandon(tree, &left, &request_id)
                 .await
-                .map_err(|error| match error {
-                    crate::ReadError::Failed(failure) => StationError::diagnosed(failure.as_ref()),
-                })?;
+                .map_err(read_failed)?;
+            // Its writer is live (the aggregate's word): it holds the path.
+            if !superseded {
+                return Err(StationError::Rejected(Box::new(rejected)));
+            }
         }
     }
 
@@ -322,19 +345,23 @@ impl<R: Recording> Pipeline<'_, R> {
         // is evidence, never the decision: the file is made, so a version
         // control that fails (a lock held, a rebase under way) leaves the step
         // recorded with none, and the log says so.
-        let commit = match self.recording.vcs() {
+        let (commit, revision_failed) = match self.recording.vcs() {
             Some(vcs) => match vcs.commit(made.dir, &commit_of(request_id, step)) {
-                Ok(revision) => revision
-                    .map(|revision| revision.as_str().to_string())
-                    .unwrap_or_default(),
+                Ok(revision) => (
+                    revision
+                        .map(|revision| revision.as_str().to_string())
+                        .unwrap_or_default(),
+                    String::new(),
+                ),
                 Err(failure) => {
+                    let code = failure.code().to_string();
                     (self.say)(&format!(
-                        "{request_id}: step {at} was made but not recorded as a revision: {failure}"
+                        "{request_id}: step {at} was made but not recorded as a revision ({code}): {failure}"
                     ));
-                    String::new()
+                    (String::new(), code)
                 }
             },
-            None => String::new(),
+            None => (String::new(), String::new()),
         };
         let observed = writes::left_by(
             self.scanner.as_ref(),
@@ -347,6 +374,7 @@ impl<R: Recording> Pipeline<'_, R> {
             step: at,
             observed,
             commit,
+            revision_failed,
         };
         let key = format!("done:{request_id}:{at}");
         self.recording

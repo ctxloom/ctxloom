@@ -24,3 +24,5 @@ library-tree-one-change-per-call-fix = run one command for each, one item at a t
 # before release, `connected-boil`).
 library-tree-no-such-slot = nothing is in the trash under { $request_id }
 library-tree-slot-not-due = the trash under { $request_id } is { $age_days } days old, and is kept for 7
+library-tree-intent-live = { $request_id } is still being made by a writer that is running, so it was not abandoned
+library-tree-intent-live-fix = wait for it to finish, then run the command again

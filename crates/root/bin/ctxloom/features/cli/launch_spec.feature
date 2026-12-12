@@ -87,7 +87,7 @@ Feature: launch spec — what a plan decided is on the event that records it, so
   Rule: The library's files are in its stream by content id, once, and never by their bytes
 
     Scenario: A file's content id is recorded when its content is first seen, and not again by a read that sees nothing new
-      # D-ids-only (owner, 2026-12-12), reversing "the files' bytes are in the stream" (2026-11-25).
+      # new: D-ids-only (owner, 2026-12-12), reversing "the files' bytes are in the stream" (2026-11-25).
       Given an initialized ctxloom project
       And a bundle "demo" exists
       And a fragment "testing" in bundle "demo" exists
@@ -97,7 +97,7 @@ Feature: launch spec — what a plan decided is on the event that records it, so
       And the library's record names "fragments/testing.md" once
 
     Scenario: A change is recorded as the new content id, beside the old
-      # D-ids-only.
+      # new: D-ids-only.
       Given an initialized ctxloom project
       And a bundle "demo" exists
       And a fragment "testing" in bundle "demo" exists
@@ -111,7 +111,7 @@ Feature: launch spec — what a plan decided is on the event that records it, so
       And the library's record holds no byte of "EDITED-BY-HAND"
 
     Scenario: An MCP server's secret is in no event of the record
-      # D-ids-only: a secret in a library file is never in the stream, sealed or otherwise.
+      # new: D-ids-only: a secret in a library file is never in the stream, sealed or otherwise.
       Given an initialized ctxloom project
       And a bundle "demo" exists
       When the file ".ctxloom/content/bundles/v2/demo/mcp/docs.yaml" is changed by hand to:

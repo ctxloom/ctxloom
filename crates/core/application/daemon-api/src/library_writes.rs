@@ -351,6 +351,20 @@ impl<E: Edge + 'static> Api<E> {
             .map_err(api_error)
     }
 
+    /// The intent of the request `request_id` a gone writer left pending,
+    /// taken up by this daemon's generation before its retry goes on with
+    /// it (the station's recording port).
+    pub(crate) async fn resume_intent(
+        &self,
+        tree: &TreeName,
+        request_id: &str,
+    ) -> Result<(), ApiError> {
+        let (recording, _) = self.station_parts()?;
+        recording.resume(tree, request_id).await.map_err(
+            |library_station::ReadError::Failed(failure)| ApiError::diagnosed(failure.as_ref()),
+        )
+    }
+
     /// The step `step` (number `at`) of the write `made` makes (the
     /// station's `Pipeline::make_step`).
     pub(crate) async fn make_step(

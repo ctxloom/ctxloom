@@ -50,6 +50,7 @@ pub(crate) fn enqueue_book() -> CommandBook {
         harp: String::new(),
         owner: None,
         open_incarnation: None,
+        location: None,
     }
     .into();
     CommandBook::command_of(run_cover(), &command)

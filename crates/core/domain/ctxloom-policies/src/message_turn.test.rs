@@ -290,6 +290,7 @@ fn enqueue() -> EnqueueRun {
         owner: None,
         harp: String::new(),
         open_incarnation: None,
+        location: None,
     }
 }
 

@@ -54,6 +54,7 @@ fn intent(request: &str, steps: usize) -> LibraryEvent {
                 tree_reads: true,
                 plan_rejection: None,
                 builtin: false,
+                writer: String::new(),
             },
         }),
         create: None,
@@ -70,6 +71,7 @@ fn intent(request: &str, steps: usize) -> LibraryEvent {
             base_cause: String::new(),
             done: 0,
             intended_at: Default::default(),
+            writer: String::new(),
         },
     })
 }

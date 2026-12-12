@@ -132,12 +132,14 @@ fn an_intent_and_its_steps_print_their_request() {
                         tree_reads: true,
                         plan_rejection: None,
                         builtin: false,
+                        writer: String::new(),
                     },
                 }),
                 purge: None,
             }],
             base_cause: String::new(),
             done: 0,
+            writer: String::new(),
         },
     });
     let applied = LibraryEvent::StepApplied(StepApplied {
@@ -252,6 +254,7 @@ fn a_foreign_writers_files_and_an_installed_tree_print_what_they_name() {
                     new_oid: String::new(),
                 },
             ],
+            writer: String::new(),
         },
     });
     let installed = LibraryEvent::TreeInstalled(library_tree::TreeInstalled {
@@ -392,6 +395,7 @@ fn a_step_applied_prints_the_bytes_of_its_commit() {
         }],
         name: "users/me/library".to_string(),
         commit: "c-9".to_string(),
+        revision_failed: String::new(),
     });
     let doc = document_showing(None, &[page(0, applied)], &revisions);
     assert_eq!(

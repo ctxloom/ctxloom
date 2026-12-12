@@ -224,3 +224,26 @@ Noted, no action tonight: MintChild is a quiet no-op without an admission, so un
   - S22's destructive half is CANCELLED, and S22 finishes additive only (squishy).
   - Feed-only delivery (unlucky) is DONE at 0823ebf9f plus the give-back route at 63fa6c686. Next for unlucky, in order: retarget the 5 loop-path tests and delete the dead push path; then turn numbers >= 1 (QueueTurn refuses NoRun); then the lost-report scenario; then retiring pending-messages' give-back as its own slice.
   - Review of the atomic_writes fix (review-atomic-writes.md): merge, with follow-ups F1–F3 and F5 queued to anemic after the S1 fix. "Abandoned" will be judged by the writer's generation, not by time.
+- 2026-12-12: MERGED into straw-man: S1 fix-forward 8cac968c1 (anemic; it carries the atomic_writes fix 589ab11d7 through 4b3d6bae2), giving d56aeb529; then S3 final 220fe39d2 (revivable), giving eb3d697ad. Landing gate w20 is running on eb3d697ad and pushes if green.
+  - The S1 fix: owned() requires the git-config mark `ctxloom.owned=true`, which only `GitLibraryVcs::own` writes, and nothing calls `own` until S6. A VCS failure records the step with an empty commit and logs it. Commits use an empty hooksPath under the tree's state/.
+  - S3 final: Board::run_open reports LIVE, ENDED or UNPROVEN from the record. A new seed flag, `--idle-ago`, supports the tests. The seven tests are re-seeded. A just-launched child between its mint and its enqueue lists as unknown (conservative).
+  - Lost reports (thumping-carol) happened twice more: the S3 FINAL and the S1-fix FINAL sat pending and only the turn-end notices arrived. Note added to the task.
+  - revivable is on S8a: the station aggregate's domain, proto and station-index, with no gate or watch, from eb3d697ad. The reviewer is on the S1 fix, then S3 final.
+- 2026-12-12 INCIDENT: the reviewer (unrevised) ran `git checkout --detach 8cac968c1` in the integration worktree while gate w20 was building there, so the gate was testing the wrong tree. I stopped w20 at lint. Nothing was pushed; origin stays at fb02956c0. I put the worktree back on straw-man, re-applied my stray plan commit by hand, and re-gate as w21.
+  - Rule for every agent: never check out, build or test in ~/workspace/worktrees/ctxloom--straw-man. Read with `git show <rev>:path` or `git grep <rev>` only.
+  - unsocial also ran a baseline there earlier. It has been told the same.
+- PROGRESS: S4 review (review-s4.md): merge with follow-ups. F1 (the upcaster was a no-op on raw bytes), F4 and F5 are fixed by unsocial before the merge. F3 goes onto S6's row.
+- PROGRESS: review of feed-only delivery (review-feed-only.md): BLOCK on F1 and F2.
+  - WHAT I GOT WRONG: I approved unlucky's "requeue unfinished on every end" as consistent with R-at-most-once. It is not: it re-sends messages that were already FED, steers and fed-but-unstarted turns, to the re-hosted conversation. Corrected: fed ids are never owed again, and a re-send is a new delivery under a new key.
+  - F2: the clear moves onto the run feed as a sequenced item. It used to travel on the push path, unordered with the messages held behind it, and could wedge forever for runner-hosted children.
+  - F5: the run snapshot gets a clearing migration.
+  - Follow-ups queued to unlucky: F3 refusal loop (original position, gated retell, after N refusals a new delivery), F4 handed-back messages keep delivery and requester, F7, F8.
+- WHAT I GOT WRONG: I sent S22's HOLD and the location ruling as `wake`, which waits until the child's turn ends. squishy kept working and committed the overruled field drops (628e92530, 5d0a39920, bd0289a59). Sent a `steer` to revert them with git revert. Lesson: a course correction to a BUSY child goes as `steer`, not `wake`.
+- Gate w21 (b1cdcec69: atomic_writes + S1 fix + S3): build ok (116 s), lint ok (282 s), test RED at load 26–28: 4 FAIL and 3 TIMEOUT, all deck_* plus j002900. One cause, from S3: the gherkin "her assistant" helper holds the OS session lock and waits for STATE_LIVE, which since S3 comes only from the run record. Sent to revivable as item 0 of s3-fix. Nothing pushed; origin stays at fb02956c0.
+- 2026-12-12: S22 FINAL fbc771a27 (squishy), additive only, per D-locations-session.
+  - The overruled drops are undone with git revert.
+  - RunLocation{project_dir, output_dir} comes from the session at every enqueue. last_location folds workspace_dir and falls back field by field to the mint.
+  - Its merge into straw-man hit a PROTO FIELD-NUMBER COLLISION: S3's EnqueueRun.open_incarnation = 22 against S22's EnqueueRun.location = 22. I aborted; squishy merges straw-man and renumbers S22, with no upcaster because neither number is in any real store. willed was warned to check S2's runs.proto numbers.
+  - Lesson for parallel slices on one proto: the second to land takes the next free number. Check before reporting.
+  - Corrected aggregate-measure.md §1.3: ProjectDirs::dir_of is not a checkout resolver.
+  - The polling pass moves to squishy, after the S22 merge. unsocial keeps the S4 fixes and purge-plain.

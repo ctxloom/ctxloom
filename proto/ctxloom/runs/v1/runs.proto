@@ -255,9 +255,28 @@ message EnqueueRun {
   // The incarnation the session has open, as its caller's fold of the session
   // holds it: EVIDENCE for the one-open-run rule, which the session's stream
   // decides (a resume, a re-host and a wake each owe an incarnation only while
-  // none is open). A run is enqueued only for the incarnation open; absent: not
-  // stated, and the enqueue is judged on the run's own stream alone.
+  // none is open). A run is enqueued only for the incarnation open. 0 states that
+  // none is open (incarnations start at 1), and no enqueue is accepted against
+  // it; absent: not stated, judged on the run's own stream alone (every opener
+  // that holds a fold of the session states it).
   optional uint32 open_incarnation = 22;
+  // Where the run is, as the session that enqueued it holds it (ruling
+  // D-locations): its project directory and its readable outputs folder.
+  // Journaled on `RunEnqueued`. Numbered after `open_incarnation`.
+  optional RunLocation location = 23;
+}
+
+// Where a run is, as its enqueue records it (ruling D-locations-session), as the
+// session that enqueued it holds them. The directory the run works in is the
+// runner's (`RunnerStartedRecorded.workspace`), recorded once there. The
+// `site` they are on is not recorded yet; its number and name are held for it.
+message RunLocation {
+  // The project's directory on the run's site, as resolved at the enqueue.
+  string project_dir = 1;
+  // The folder the run's readable outputs go to.
+  string output_dir = 2;
+  reserved 3;
+  reserved "site";
 }
 
 // region the launch spec (P3, owner rulings 2026-11-25)
@@ -985,6 +1004,8 @@ message RunEnqueued {
   // The engine the run is for (`EnqueueRun.engine`): what a policy decides on
   // whether a runner or the daemon's loop hosts it.
   string engine = 21;
+  // Where the run is (`EnqueueRun.location`): the session holds no path.
+  optional RunLocation location = 22;
 }
 
 message RunCredentialIssued {

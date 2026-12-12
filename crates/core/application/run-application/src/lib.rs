@@ -24,7 +24,10 @@ pub use credential::{credential_evidence, links_on, share_login};
 #[cfg(any(test, feature = "test-support"))]
 pub use error::diagnostic_samples;
 pub use error::{RunError, EN_US};
-pub use hosted::{hosted_child, HostedChild};
+pub use hosted::{
+    hosted_child, Gather, Gathered, HostedChild, LaunchRunner, Launched, Owed, RecordRefusal,
+    Spawn, LAUNCH_FAILED,
+};
 pub use loadout::loadout_of_plan;
 pub use one_shot::{launch_notices, Core, Done, Parts, Place, Placement, Planner, Runs, Telling};
 pub use wire::diagnosis_of;

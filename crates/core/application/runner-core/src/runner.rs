@@ -64,8 +64,14 @@ pub struct Runner<E: Engine, L: Link, C: Clock> {
     /// restarts.
     applied: BTreeSet<Cause>,
     /// Every message fed, by its turn's cause and its id, kept across the
-    /// engine's restarts and seeded from the outbox at construction.
+    /// engine's restarts and seeded from the outbox at construction. What
+    /// the outbox holds is RECORDED fed: the record is written before the
+    /// engine is told, so a message recorded and not told is not told again
+    /// (rule 6: at most once).
     fed: BTreeSet<(Cause, String)>,
+    /// Every message whose fed record was sent up in this process: a message
+    /// the engine refused and is fed again is recorded once.
+    recorded: BTreeSet<(Cause, String)>,
     /// Each turn whose engine refused a message not taken since: that
     /// message, which every later one of the turn waits behind.
     refusing: BTreeMap<Cause, String>,
@@ -112,6 +118,7 @@ impl<E: Engine, L: Link, C: Clock> Runner<E, L, C> {
                     _ => Vec::new(),
                 })
                 .collect(),
+            recorded: BTreeSet::new(),
             refusing: BTreeMap::new(),
             restarts: Vec::new(),
             attached: true,
@@ -136,9 +143,14 @@ impl<E: Engine, L: Link, C: Clock> Runner<E, L, C> {
     }
 
     /// Give the engine `message` of the turn `cause` queued, once, as its
-    /// delivery says; what it took is recorded fed, message by message. A
-    /// message behind one of its turn the engine refused is refused too, so
-    /// none overtakes it: the daemon sends them again, in order.
+    /// delivery says. The message is recorded fed BEFORE the engine is told
+    /// (rule 6: record, then hand): a runner that dies between the two has
+    /// recorded a message it never gave, and its re-host does not give it
+    /// either, so the engine is told a message at most once. A message the
+    /// engine refuses stays recorded, and is told again when the daemon sends
+    /// it again. A message behind one of its turn the engine refused is
+    /// refused too, so none overtakes it: the daemon sends them again, in
+    /// order.
     pub fn feed(&mut self, cause: Cause, message: Message) -> Took {
         let key = (cause, message.id.clone());
         if self.fed.contains(&key) {
@@ -156,6 +168,12 @@ impl<E: Engine, L: Link, C: Clock> Runner<E, L, C> {
                 why: coded_diagnostic::Diagnostic::code(&behind).to_string(),
             };
         }
+        if self.recorded.insert((cause.clone(), id.clone())) {
+            self.emit(Fact::TurnFed {
+                cause: cause.clone(),
+                message_ids: vec![id.clone()],
+            });
+        }
         match self.engine.tell(&cause, &message) {
             Err(why) => {
                 self.refusing.insert(cause, id);
@@ -167,11 +185,7 @@ impl<E: Engine, L: Link, C: Clock> Runner<E, L, C> {
                     self.turn_open = true;
                 }
                 if queued != Queued::Held {
-                    self.fed.insert((cause.clone(), id.clone()));
-                    self.emit(Fact::TurnFed {
-                        cause,
-                        message_ids: vec![id],
-                    });
+                    self.fed.insert((cause, id));
                 }
                 Took::Queued(queued)
             }

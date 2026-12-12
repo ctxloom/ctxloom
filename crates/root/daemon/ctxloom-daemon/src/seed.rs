@@ -56,7 +56,7 @@ pub struct Seed {
     pub resumable: bool,
     /// What its run was planned to draw on (step 10c U13's harness: a
     /// session on a profile), recorded as its loadout once it is minted.
-    pub loadout: Option<sessions::Loadout>,
+    pub loadout: Option<runs::Loadout>,
 }
 
 impl From<SeedArgs> for Seed {
@@ -166,18 +166,38 @@ fn seed_error(detail: impl ToString) -> TestError {
     }
 }
 
-/// The book that records `loadout` as the first incarnation's of the
-/// session `id` (its stream `cover`), keyed as a run's would be: recorded
-/// at the seed's now (step 10c U13), so a change recorded since is one its
-/// context has not been given.
-fn loadout_book(cover: &Cover, id: [u8; 16], loadout: &sessions::Loadout) -> CommandBook {
-    let session = uuid::Uuid::from_bytes(id).to_string();
-    let fact = sessions::RecordLoadout {
-        loadout: loadout.clone(),
+/// The books that record `loadout` on the first run of the session `session`:
+/// the run's enqueue, which only a live run takes a loadout after, and the
+/// loadout (step 10c U13).
+fn loadout_books(session: &str, loadout: &runs::Loadout) -> [CommandBook; 2] {
+    use angzarr_embedded::CommandBookExt as _;
+    let enqueue = runs::EnqueueRun {
+        face: None,
+        session: session.to_string(),
         incarnation: 1,
-        covered: Vec::new(),
+        mode: runs::RunMode::Structured,
+        prompt_given: true,
+        engine: "claude-code".to_string(),
+        drivable_engines: vec!["claude-code".to_string()],
+        credential: runs::CredentialEvidence::default(),
+        fatal_findings: 0,
+        fatal: Vec::new(),
+        untrusted_settings: Vec::new(),
+        grant: None,
+        spec: None,
+        session_runtime: String::new(),
+        owner: None,
+        harp: String::new(),
     };
-    sessions::fact_book(cover.clone(), &fact, &sessions::loadout_key(&session, 1))
+    let cover = Cover {
+        domain: runs::RUN_DOMAIN.to_string(),
+        root: Some(runs::run_root(session, 1)),
+        edition: None,
+    };
+    [
+        CommandBook::command_of(cover, &runs::RunCommand::from(enqueue)),
+        runs::loadout_book(session, 1, 0, loadout.clone()),
+    ]
 }
 
 impl Harness<'_> {
@@ -254,11 +274,13 @@ impl Harness<'_> {
                         row["sha256"] = handed.sha256.into();
                         row["carried_by"] = handed.carried_by.into();
                     }
-                    Ok(sessions::SessionEvent::LoadoutRecorded(recorded)) => {
-                        row["profiles"] = recorded.loadout.profiles.into();
-                        row["bundles"] = recorded.loadout.bundles.into();
-                    }
                     _ => {}
+                }
+                if let Ok(runs::RunEvent::LoadoutRecorded(recorded)) =
+                    <runs::RunEvent as Payload>::from_any(&event)
+                {
+                    row["profiles"] = recorded.loadout.profiles.into();
+                    row["bundles"] = recorded.loadout.bundles.into();
                 }
                 // Why an incarnation or a run ended (a daemon dying under a
                 // live TUI: the adoption's end path, as recorded).
@@ -432,7 +454,22 @@ impl Harness<'_> {
             run_book(now, incarnation_ended(&session_cover)).await?;
         }
         if let Some(loadout) = &seed.loadout {
-            run_book(now, loadout_book(&session_cover, id, loadout)).await?;
+            let session = uuid::Uuid::from_bytes(id).to_string();
+            let mut run_registry = angzarr_embedded::Registry::new();
+            run_registry
+                .aggregate::<runs::RunAggregate>(runs::RunAggregate::default)
+                .map_err(seed_error)?;
+            for book in loadout_books(&session, loadout) {
+                let sampled = Sampled {
+                    now,
+                    command_id: System.command_id(),
+                };
+                Kernel::new(&run_registry)
+                    .handle::<runs::RunAggregate, _>(store, book, &sampled)
+                    .await
+                    .map(drop)
+                    .map_err(|failure| seed_error(format!("{failure:?}")))?;
+            }
         }
         self.plant_files(seed, &project.id)?;
         Ok(uuid::Uuid::from_bytes(id).to_string())

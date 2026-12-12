@@ -119,23 +119,24 @@ fn a_name_already_claimed_is_refused_as_a_seed_error() {
     }
 }
 
-/// A session seeded on a profile records its loadout, as the daemon assembled it, so the index's
-/// record carries it (step 10c U13 harness).
+/// A session seeded on a profile records its loadout on its run, as the daemon assembled it, so the
+/// index's record carries it (step 10c U13 harness).
 #[test]
-fn a_seed_with_a_loadout_records_it_on_the_session() {
+fn a_seed_with_a_loadout_records_it_on_the_run() {
     let world = World::new("seed-profile");
     let wiring = world.wiring();
-    let loadout = sessions::Loadout {
+    let loadout = runs::Loadout {
         agent: String::new(),
         profiles: vec!["dev".to_string()],
         bundles: vec!["demo".to_string()],
+        ..runs::Loadout::default()
     };
     let on_profile = Seed {
         loadout: Some(loadout.clone()),
         ..seed()
     };
     Harness(&wiring).seed_session(&on_profile).unwrap();
-    let events = Harness(&wiring).session_events(HARP, None).unwrap();
+    let events = Harness(&wiring).session_events(HARP, Some(1)).unwrap();
     let recorded: Vec<&serde_json::Value> = events
         .as_array()
         .unwrap()

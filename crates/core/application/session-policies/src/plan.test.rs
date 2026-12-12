@@ -113,6 +113,8 @@ fn launched(prompt: &str) -> SessionEvent {
 
 fn sent(id: &str, delivery: Delivery, text: &str) -> SessionEvent {
     SessionEvent::MessageSent(MessageSent {
+        run: 0,
+        face: sessions::Face::Driven,
         message_id: id.to_string(),
         delivery,
         text: text.to_string(),
@@ -1638,6 +1640,8 @@ fn a_session_with_no_prompt_plans_no_title_step() {
 /// A message the child sent its owner, `delivery`, id `id`.
 fn report(id: &str, delivery: Delivery, sender: Option<&str>) -> SessionEvent {
     SessionEvent::MessageSent(MessageSent {
+        run: 0,
+        face: sessions::Face::Driven,
         message_id: id.to_string(),
         delivery,
         text: format!("text of {id}"),

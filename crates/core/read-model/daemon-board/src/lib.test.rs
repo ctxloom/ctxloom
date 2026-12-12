@@ -441,6 +441,8 @@ fn a_session_keeps_its_admissions_and_clears() {
         SessionEvent::ChildAdmitted(admitted.clone()).to_any(),
         SessionEvent::ChildLaunched(legacy.clone()).to_any(),
         SessionEvent::MessageSent(MessageSent {
+            run: 0,
+            face: sessions::Face::Driven,
             message_id: "m1".to_string(),
             delivery: Delivery::Wake,
             text: "hello".to_string(),

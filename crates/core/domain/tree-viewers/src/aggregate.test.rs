@@ -1,0 +1,250 @@
+//! A tree's viewers through the kernel (`Harness`): opened and closed
+//! idempotently and out of order, announced to exactly the viewers a change
+//! touches, and snapshotted.
+
+use angzarr_embedded::markup::Snapshots;
+use angzarr_embedded::testing::{Harness, Samples};
+use angzarr_embedded::v1::Cover;
+use angzarr_embedded::Registry;
+
+use crate::{
+    tree_viewers_root, Announce, Announced, Change, CloseView, OpenView, TreeViewersAggregate,
+    TreeViewersCommand, TreeViewersEvent, ViewClosed, ViewOpened, Viewer, ViewerKey,
+    TREE_VIEWERS_DOMAIN,
+};
+
+const TREE: &str = "projects/amber-quiet-heron/checkouts/calm-river-fox/library";
+
+fn tree() -> Harness<TreeViewersAggregate> {
+    let mut registry = Registry::new();
+    registry
+        .aggregate::<TreeViewersAggregate>(TreeViewersAggregate::default)
+        .unwrap();
+    let cover = Cover {
+        domain: TREE_VIEWERS_DOMAIN.to_string(),
+        root: Some(tree_viewers_root(TREE)),
+        edition: None,
+    };
+    Harness::new(registry, cover).with_samples(Samples::starting_at(100))
+}
+
+fn viewer(session: &str, run: &str, paths: &[&str]) -> Viewer {
+    Viewer {
+        session: session.to_string(),
+        run: run.to_string(),
+        paths: paths.iter().map(|p| p.to_string()).collect(),
+    }
+}
+
+fn key(session: &str, run: &str) -> ViewerKey {
+    ViewerKey {
+        session: session.to_string(),
+        run: run.to_string(),
+    }
+}
+
+fn open(v: Viewer) -> OpenView {
+    OpenView {
+        tree: TREE.to_string(),
+        viewer: v,
+    }
+}
+
+fn close(session: &str, run: &str) -> CloseView {
+    CloseView {
+        tree: TREE.to_string(),
+        viewer: key(session, run),
+    }
+}
+
+fn announce(seq: u64, paths: &[&str]) -> Announce {
+    Announce {
+        tree: TREE.to_string(),
+        seq,
+        changes: paths
+            .iter()
+            .map(|p| Change {
+                path: p.to_string(),
+                content_id: format!("cid-{p}"),
+            })
+            .collect(),
+    }
+}
+
+fn run(
+    harness: &mut Harness<TreeViewersAggregate>,
+    command: impl Into<TreeViewersCommand>,
+) -> Vec<TreeViewersEvent> {
+    harness.when(command).result().expect("not refused")
+}
+
+/// Opening a view records it, and the folded state holds the viewer under
+/// its `(session, run)` key.
+#[test]
+fn an_open_records_the_viewer_under_its_key() {
+    let mut harness = tree();
+    let events = run(&mut harness, open(viewer("s1", "r1", &["a.md"])));
+    assert_eq!(
+        events,
+        vec![TreeViewersEvent::ViewOpened(ViewOpened {
+            tree: TREE.to_string(),
+            viewer: viewer("s1", "r1", &["a.md"]),
+        })]
+    );
+    let state = harness.state().state().clone();
+    assert_eq!(state.tree, TREE);
+    assert_eq!(
+        state.viewers.get(&("s1".to_string(), "r1".to_string())),
+        Some(&vec!["a.md".to_string()])
+    );
+}
+
+/// A re-delivered open of a present viewer with the same loadout records
+/// nothing, however the paths were ordered or repeated.
+#[test]
+fn a_repeated_open_with_the_same_loadout_records_nothing() {
+    let mut harness = tree();
+    run(&mut harness, open(viewer("s1", "r1", &["a.md", "b.md"])));
+    let again = run(
+        &mut harness,
+        open(viewer("s1", "r1", &["b.md", "a.md", "b.md"])),
+    );
+    assert_eq!(again, vec![]);
+}
+
+/// An open of a present viewer with another loadout replaces its paths.
+#[test]
+fn an_open_with_a_new_loadout_replaces_the_viewers_paths() {
+    let mut harness = tree();
+    run(&mut harness, open(viewer("s1", "r1", &["a.md"])));
+    let events = run(&mut harness, open(viewer("s1", "r1", &["c.md"])));
+    assert_eq!(events.len(), 1);
+    let state = harness.state().state().clone();
+    assert_eq!(state.viewers.len(), 1);
+    assert_eq!(
+        state.viewers[&("s1".to_string(), "r1".to_string())],
+        vec!["c.md".to_string()]
+    );
+}
+
+/// Closing a present viewer removes it.
+#[test]
+fn a_close_removes_the_present_viewer() {
+    let mut harness = tree();
+    run(&mut harness, open(viewer("s1", "r1", &["a.md"])));
+    let events = run(&mut harness, close("s1", "r1"));
+    assert_eq!(
+        events,
+        vec![TreeViewersEvent::ViewClosed(ViewClosed {
+            tree: TREE.to_string(),
+            viewer: key("s1", "r1"),
+        })]
+    );
+    assert!(harness.state().state().viewers.is_empty());
+}
+
+/// A re-delivered close records nothing.
+#[test]
+fn a_repeated_close_records_nothing() {
+    let mut harness = tree();
+    run(&mut harness, open(viewer("s1", "r1", &["a.md"])));
+    run(&mut harness, close("s1", "r1"));
+    assert_eq!(run(&mut harness, close("s1", "r1")), vec![]);
+}
+
+/// A close that arrives before its open is not refused, and the open that
+/// follows it leaves no viewer.
+#[test]
+fn an_out_of_order_close_then_open_leaves_no_viewer() {
+    let mut harness = tree();
+    run(&mut harness, close("s1", "r1"));
+    let opened = run(&mut harness, open(viewer("s1", "r1", &["a.md"])));
+    assert_eq!(opened, vec![]);
+    assert!(harness.state().state().viewers.is_empty());
+}
+
+/// Closing one run leaves another run of the same session viewing.
+#[test]
+fn a_close_leaves_the_sessions_other_runs_viewing() {
+    let mut harness = tree();
+    run(&mut harness, open(viewer("s1", "r1", &["a.md"])));
+    run(&mut harness, open(viewer("s1", "r2", &["a.md"])));
+    run(&mut harness, close("s1", "r1"));
+    let state = harness.state().state().clone();
+    assert_eq!(state.viewers.len(), 1);
+    assert!(state
+        .viewers
+        .contains_key(&("s1".to_string(), "r2".to_string())));
+}
+
+/// An announcement lists only the viewers that loaded a touched path, each
+/// with its loadout, and carries the change.
+#[test]
+fn an_announcement_lists_only_the_viewers_it_touches() {
+    let mut harness = tree();
+    run(&mut harness, open(viewer("s1", "r1", &["a.md", "b.md"])));
+    run(&mut harness, open(viewer("s2", "r1", &["c.md"])));
+    let events = run(&mut harness, announce(7, &["b.md", "z.md"]));
+    assert_eq!(
+        events,
+        vec![TreeViewersEvent::Announced(Announced {
+            tree: TREE.to_string(),
+            seq: 7,
+            changes: announce(7, &["b.md", "z.md"]).changes,
+            viewers: vec![viewer("s1", "r1", &["a.md", "b.md"])],
+        })]
+    );
+}
+
+/// An announcement no viewer's paths meet records nothing, and neither does
+/// one on a tree nobody views.
+#[test]
+fn an_announcement_touching_no_viewer_records_nothing() {
+    let mut harness = tree();
+    assert_eq!(run(&mut harness, announce(1, &["a.md"])), vec![]);
+    run(&mut harness, open(viewer("s1", "r1", &["a.md"])));
+    assert_eq!(run(&mut harness, announce(2, &["other.md"])), vec![]);
+}
+
+/// A closed viewer is not announced to.
+#[test]
+fn an_announcement_skips_a_closed_viewer() {
+    let mut harness = tree();
+    run(&mut harness, open(viewer("s1", "r1", &["a.md"])));
+    run(&mut harness, close("s1", "r1"));
+    assert_eq!(run(&mut harness, announce(3, &["a.md"])), vec![]);
+}
+
+/// A snapshot restores to the same viewers and the same closed keys, and a
+/// restored close still ignores a late open.
+#[test]
+fn a_snapshot_round_trips_the_viewers_and_the_closed_keys() {
+    let mut harness = tree();
+    run(&mut harness, open(viewer("s1", "r1", &["a.md", "b.md"])));
+    run(&mut harness, open(viewer("s2", "r9", &["c.md"])));
+    run(&mut harness, close("s2", "r9"));
+    let aggregate = harness.state().clone();
+    let anchor = aggregate.snapshot().expect("a snapshot");
+    assert_eq!(anchor.tree, TREE);
+    assert_eq!(anchor.viewers, vec![viewer("s1", "r1", &["a.md", "b.md"])]);
+    assert_eq!(anchor.closed, vec![key("s2", "r9")]);
+
+    let mut restored = TreeViewersAggregate::default();
+    restored.restore(anchor).unwrap();
+    assert_eq!(restored.state(), aggregate.state());
+}
+
+/// A viewers stream's root is the UUIDv5 of the tree's name, and differs per
+/// tree.
+#[test]
+fn a_trees_viewers_root_is_the_uuid_of_its_name_and_differs_per_tree() {
+    assert_eq!(tree_viewers_root(TREE), tree_viewers_root(TREE));
+    assert_ne!(
+        tree_viewers_root(TREE),
+        tree_viewers_root("users/me/library")
+    );
+    assert_eq!(
+        tree_viewers_root(TREE),
+        angzarr_embedded::v1::Uuid::from_bytes(*sessions::root_of(TREE).as_bytes())
+    );
+}

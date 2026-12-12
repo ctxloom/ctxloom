@@ -1,0 +1,128 @@
+syntax = "proto3";
+
+// TREE-VIEWERS: who is looking at a library tree. One stream per tree, rooted
+// on the tree's own root (`tree_viewers_root`), in its own domain so the
+// library's stream stays the library's. Compiled by `tree-viewers-proto` (the
+// wire types) and the `tree-viewers` domain.
+//
+// A viewer is a run that loaded some of the tree's paths, keyed
+// `(session, run)`. Policies open a view when a run records its loadout and
+// close it when the run ends; those commands are at-least-once and may
+// arrive out of order, so the aggregate is idempotent:
+//   - opening a view that is present with the same loadout records nothing;
+//   - closing a view that is not present is not refused: it is REMEMBERED,
+//     so an open that arrives after it is ignored (a run never reopens);
+//   - an announcement records exactly the viewers whose loaded paths the
+//     change touches, and the change itself.
+//
+// Snapshotted: the anchor holds the current viewer set and the closed keys.
+package ctxloom.tree_viewers.v1;
+
+import "io/angzarr/v1/options.proto";
+
+// A run's view of the tree.
+message Viewer {
+  // The viewing session's name.
+  string session = 1;
+  // The viewing run's name; with the session, the viewer's key.
+  string run = 2;
+  // The tree's paths the run has loaded, sorted and unique.
+  repeated string paths = 3;
+}
+
+// A viewer's key.
+message ViewerKey {
+  string session = 1;
+  string run = 2;
+}
+
+// One path of a change and the content id it now has.
+message Change {
+  string path = 1;
+  string content_id = 2;
+}
+
+message TreeViewersState {
+  option (io.angzarr.v1.component) = {
+    component_name: "tree-viewers"
+    aggregate: {domain: "tree-viewers"}
+  };
+
+  // The tree's name.
+  string tree = 1;
+  // The views present, in key order.
+  repeated Viewer viewers = 2;
+  // The views closed, in key order: a late open of one is ignored.
+  repeated ViewerKey closed = 3;
+}
+
+// region commands
+
+// A run loaded `paths` of the tree. Present with the same paths: nothing is
+// recorded. Present with others: the viewer's paths are replaced. Closed
+// already: ignored.
+message OpenView {
+  option (io.angzarr.v1.command) = {
+    component: "ctxloom.tree_viewers.v1.TreeViewersState"
+    emits: ["ctxloom.tree_viewers.v1.ViewOpened"]
+  };
+
+  string tree = 1;
+  Viewer viewer = 2;
+}
+
+// The run no longer views the tree. Never refused, present or not.
+message CloseView {
+  option (io.angzarr.v1.command) = {
+    component: "ctxloom.tree_viewers.v1.TreeViewersState"
+    emits: ["ctxloom.tree_viewers.v1.ViewClosed"]
+  };
+
+  string tree = 1;
+  ViewerKey viewer = 2;
+}
+
+// The tree changed at `seq`: `changes` are the paths it touched. Records
+// nothing when no viewer loaded a touched path.
+message Announce {
+  option (io.angzarr.v1.command) = {
+    component: "ctxloom.tree_viewers.v1.TreeViewersState"
+    emits: ["ctxloom.tree_viewers.v1.Announced"]
+  };
+
+  string tree = 1;
+  // The tree's own sequence of the change.
+  uint64 seq = 2;
+  repeated Change changes = 3;
+}
+
+// endregion
+
+// region events
+
+message ViewOpened {
+  option (io.angzarr.v1.event) = {component: "ctxloom.tree_viewers.v1.TreeViewersState"};
+
+  string tree = 1;
+  Viewer viewer = 2;
+}
+
+message ViewClosed {
+  option (io.angzarr.v1.event) = {component: "ctxloom.tree_viewers.v1.TreeViewersState"};
+
+  string tree = 1;
+  ViewerKey viewer = 2;
+}
+
+// The change at `seq` and exactly the viewers it touches, each with the
+// paths it loaded.
+message Announced {
+  option (io.angzarr.v1.event) = {component: "ctxloom.tree_viewers.v1.TreeViewersState"};
+
+  string tree = 1;
+  uint64 seq = 2;
+  repeated Change changes = 3;
+  repeated Viewer viewers = 4;
+}
+
+// endregion

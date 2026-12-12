@@ -7099,10 +7099,21 @@ dependencies = [
 [[package]]
 name = "tree-viewers"
 version = "0.1.0"
+dependencies = [
+ "angzarr-build",
+ "angzarr-embedded",
+ "angzarr-embedded-macros",
+ "sessions",
+ "tree-viewers-proto",
+]
 
 [[package]]
 name = "tree-viewers-proto"
 version = "0.1.0"
+dependencies = [
+ "angzarr-build",
+ "prost",
+]
 
 [[package]]
 name = "trust"

@@ -290,7 +290,7 @@ message LaunchSpec {
   // re-assembly), as the plan composed it.
   string context = 9;
   // The one-shot's or the terminal's opening prompt. A hosted child's is its
-  // `ChildLaunched` / `MessageSent`.
+  // `AgentLaunched` / `MessageSent`.
   string prompt = 10;
   LaunchSurfaces surfaces = 11;
   // The user's git identity as git resolved it in the project, the session

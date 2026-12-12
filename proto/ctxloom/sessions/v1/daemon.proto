@@ -613,33 +613,6 @@ message ChildAdmissionRecorded {
   bool internal = 5;
 }
 
-// The LEGACY owner-side launch record, which carried every input: no longer
-// emitted, still read (a store recorded the old way keeps folding, and its
-// inputs are the child's launch).
-message ChildLaunched {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
-
-  optional ctxloom.type.v1.SessionRef child = 1;
-  string child_root = 2;
-  string harp = 3;
-  string engine = 4;
-  // The child's depth: the owner's plus one.
-  uint32 depth = 5;
-  // The child's first task, as the launch named it.
-  string prompt = 6;
-  // As `LaunchChild`, numbered alike (P3).
-  string agent = 10;
-  // Optional: a ChildLaunched recorded before P3 carries none, and must
-  // still fold (none is the daemon's own program).
-  optional ChildProgram client_program = 11;
-  repeated ChildEnvEntry settings_places = 12;
-  repeated ChildEnvEntry env = 13;
-  // As `LaunchChild`, numbered alike.
-  optional string title = 14;
-  string runtime = 15;
-  string workspace = 16;
-}
-
 message ChildLaunchFailed {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
 

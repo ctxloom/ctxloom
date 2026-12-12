@@ -82,7 +82,7 @@ fn test_the_launcher_has_no_orders_handed_to_it() {
 }
 
 /// Rows 7, 8, 22: a child's launch inputs ride its `LaunchChild` and
-/// `ChildLaunched`, so the hand-off file, the client program kept in the
+/// `AgentLaunched`, so the hand-off file, the client program kept in the
 /// daemon's memory and the daemon's environment cache are gone.
 #[test]
 fn test_no_hand_off_file_no_handed_programs_and_no_environment_cache() {

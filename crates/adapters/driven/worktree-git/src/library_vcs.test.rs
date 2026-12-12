@@ -201,6 +201,32 @@ fn test_no_hook_runs_for_a_commit() {
     assert!(!exists(&marker), "the hook ran");
 }
 
+/// No directory below the tree is trusted for hooks: one planted at the place an earlier build kept
+/// its empty hooks directory is never read.
+#[test]
+fn test_a_hook_planted_in_the_trees_state_is_never_run() {
+    if !crate::fixtures::runs_scripts() {
+        return;
+    }
+    let root = root();
+    let tree = library(root.root());
+    let marker = root.root().join("planted-ran");
+    let hooks = tree.join("state/no-hooks");
+    mkdirs(&hooks);
+    let hook = hooks.join("post-commit");
+    crate::fixtures::put(&hook, &format!("#!/bin/sh\ntouch {}\n", marker.display()));
+    std::process::Command::new("chmod")
+        .args(["+x", &hook.display().to_string()])
+        .status()
+        .unwrap();
+    put(tree.join(FILE), "two\n");
+    assert!(vcs()
+        .commit(&dir(&tree), &change("req-planted", &[FILE]))
+        .unwrap()
+        .is_some());
+    assert!(!exists(&marker), "a planted hook ran");
+}
+
 /// A tree with no `.git` is decided owned or not without running git at all.
 #[test]
 fn test_a_tree_with_no_git_directory_costs_no_git() {

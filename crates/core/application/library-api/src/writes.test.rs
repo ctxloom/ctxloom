@@ -281,6 +281,7 @@ fn evidence() -> Evidence {
         tree_reads: true,
         plan_rejection: None,
         builtin: false,
+        writer: String::new(),
     }
 }
 
@@ -372,6 +373,7 @@ fn test_a_writes_book_carries_its_request_id_as_the_command_id() {
         step: 0,
         observed: Vec::new(),
         commit: String::new(),
+        revision_failed: String::new(),
     };
     let book = super::step_book(&tree, &fact, "done:r:0");
     let Some(Body::Fact(fact)) = book.page.unwrap().body else {

@@ -17,6 +17,9 @@ pub enum LibraryTreeRejection {
     /// Another intent, not yet applied, covers the path (or one above or
     /// below it), and was recorded within [`crate::PENDING_BOUND_SECONDS`].
     PathPending { path: String, request_id: String },
+    /// The intent is held by the writer that asked to abandon it: its writer
+    /// is current, so it is not abandoned.
+    IntentLive { request_id: String },
     /// Something is already at the path.
     ResourceExists { path: String },
     /// Nothing is at the path.
@@ -50,6 +53,7 @@ impl Diagnostic for LibraryTreeRejection {
         match self {
             LibraryTreeRejection::PlanStale { .. } => code!("plan-stale"),
             LibraryTreeRejection::PathPending { .. } => code!("path-pending"),
+            LibraryTreeRejection::IntentLive { .. } => code!("intent-live"),
             LibraryTreeRejection::ResourceExists { .. } => code!("resource-exists"),
             LibraryTreeRejection::NoSuchResource { .. } => code!("no-such-resource"),
             LibraryTreeRejection::BuiltinReadOnly { .. } => code!("builtin-read-only"),
@@ -88,7 +92,8 @@ impl Diagnostic for LibraryTreeRejection {
                 ("count", paths.len().into()),
                 ("paths", paths.join(", ").into()),
             ],
-            LibraryTreeRejection::NoSuchSlot { request_id } => {
+            LibraryTreeRejection::IntentLive { request_id }
+            | LibraryTreeRejection::NoSuchSlot { request_id } => {
                 vec![("request_id", request_id.as_str().into())]
             }
             LibraryTreeRejection::SlotNotDue {
@@ -121,6 +126,9 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(LibraryTreeRejection::PathPending {
             path: path(),
+            request_id: "01a1ecdd-5f31-75fa-8782-789facb7078e".to_string(),
+        }),
+        Box::new(LibraryTreeRejection::IntentLive {
             request_id: "01a1ecdd-5f31-75fa-8782-789facb7078e".to_string(),
         }),
         Box::new(LibraryTreeRejection::ResourceExists { path: path() }),

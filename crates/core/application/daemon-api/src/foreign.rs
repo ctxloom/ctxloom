@@ -254,12 +254,16 @@ impl<E: Edge + 'static> Api<E> {
             tree_reads: true,
             plan_rejection: None,
             builtin: false,
+            writer: String::new(),
         };
         let tree = &landing.observed.tree;
         let id = sessions::request_id(request_id).map_err(ApiError::request_id_invalid)?;
         let request_id = id.to_string();
         let (start, steps) = match pending {
-            Some(pending) => pending,
+            Some(pending) => {
+                self.resume_intent(observations, tree, &request_id).await?;
+                pending
+            }
             None => {
                 let sequence = sequence_of(tree, verb, &files, evidence);
                 let steps = sequence.steps.clone();
@@ -400,6 +404,7 @@ impl<E: Edge + 'static> Api<E> {
                 }],
                 // Another tool's file is in no tree of ctxloom's: no revision.
                 commit: String::new(),
+                revision_failed: String::new(),
             };
             observations
                 .send(step_book(tree, &fact, &format!("done:{request_id}:{at}")))

@@ -157,6 +157,9 @@ pub(crate) fn event_row(page: &EventPage) -> Option<Value> {
         Ok(LibraryEvent::BundleExported(exported)) => {
             row["request_id"] = exported.request_id.into();
         }
+        Ok(LibraryEvent::IntentResumed(resumed)) => {
+            row["request_id"] = resumed.request_id.into();
+        }
         Err(_) => {}
     }
     Some(row)

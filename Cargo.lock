@@ -465,13 +465,8 @@ dependencies = [
  "angzarr-embedded-macros",
  "approvals-proto",
  "coded-diagnostic",
- "hex",
  "mutants",
- "scheduler",
- "secret-mask",
- "serde_json",
  "sessions",
- "sha2 0.10.9",
  "uuid",
 ]
 
@@ -1479,6 +1474,7 @@ version = "0.1.0"
 dependencies = [
  "angzarr-embedded",
  "runs",
+ "scheduler",
  "sessions",
  "uuid",
 ]
@@ -1694,7 +1690,6 @@ dependencies = [
  "angzarr-embedded",
  "angzarr-yaml",
  "approvals",
- "approvals-proto",
  "client-args",
  "coded-diagnostic",
  "ctxloom-ports",
@@ -1731,6 +1726,7 @@ dependencies = [
  "run-ports",
  "runs",
  "runs-application",
+ "runs-proto",
  "session-index",
  "session-policies",
  "session-ports",
@@ -1755,7 +1751,6 @@ dependencies = [
  "angzarr-embedded",
  "angzarr-yaml",
  "approvals",
- "approvals-proto",
  "coded-diagnostic",
  "daemon-api-contract",
  "daemon-ports",
@@ -1769,6 +1764,7 @@ dependencies = [
  "prost-types",
  "run-ports",
  "runs",
+ "runs-proto",
  "session-index",
  "session-policies",
  "sessions",
@@ -1786,8 +1782,6 @@ version = "0.1.0"
 dependencies = [
  "angzarr-embedded",
  "angzarr-yaml",
- "approvals",
- "approvals-proto",
  "coded-diagnostic",
  "daemon-ports",
  "daemon-proto",
@@ -1802,6 +1796,7 @@ dependencies = [
  "run-control",
  "run-ports",
  "runs",
+ "runs-proto",
  "sessions",
  "sessions-application",
  "sessions-proto",
@@ -4390,11 +4385,11 @@ name = "pending-approvals"
 version = "0.1.0"
 dependencies = [
  "angzarr-embedded",
- "approvals",
  "daemon-proto",
  "held-projection",
  "mutants",
  "prost",
+ "runs",
  "uuid",
 ]
 
@@ -5321,10 +5316,14 @@ dependencies = [
  "angzarr-embedded",
  "angzarr-embedded-macros",
  "coded-diagnostic",
+ "hex",
  "mutants",
  "prost",
  "runs-proto",
  "scheduler",
+ "secret-mask",
+ "serde_json",
+ "sha2 0.10.9",
  "uuid",
 ]
 
@@ -5913,10 +5912,10 @@ name = "session-timeline"
 version = "0.1.0"
 dependencies = [
  "angzarr-embedded",
- "approvals",
  "daemon-proto",
  "held-projection",
  "mutants",
+ "runs",
  "serde_json",
  "session-index",
  "sessions",

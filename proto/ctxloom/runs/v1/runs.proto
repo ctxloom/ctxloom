@@ -12,6 +12,7 @@ package ctxloom.runs.v1;
 
 import "google/protobuf/timestamp.proto";
 import "ctxloom/type/v1/type.proto";
+import "ctxloom/approvals/v1/approvals.proto";
 import "io/angzarr/v1/options.proto";
 
 // The run, folded from its events. The Rust state is the domain crate's; this
@@ -58,9 +59,31 @@ message RunState {
   // A completed turn named a native session: the run's engine session was
   // bound.
   bool native_bound = 27;
+  // The permission asks the run holds, oldest first, settled ones included
+  // (a settled ask keeps its key, so a late answer is refused as settled).
+  repeated RunAskState asks = 28;
   // The session's owner and harp, as its `RunEnqueued` recorded them.
   optional ctxloom.type.v1.SessionRef owner = 30;
   string harp = 31;
+}
+
+// An ask the run holds, as `RunState` holds it, keyed by the engine's request
+// id (claude's `tool_use_id`, ACP's JSON-RPC request id).
+message RunAskState {
+  string request_id = 1;
+  // `ask-<adjective>-<noun>`: the name a person answers by.
+  string ask_id = 2;
+  string engine = 3;
+  string tool_name = 4;
+  repeated ctxloom.approvals.v1.ApprovalOption options = 5;
+  // Absent: never asked (never held in a snapshot).
+  optional ctxloom.approvals.v1.ApprovalStatus status = 6;
+  // The option answered with, when ANSWERED.
+  string answered_option = 7;
+  // Its expiry alarm's id; empty for an ask with no time.
+  string alarm_id = 8;
+  // When it runs out: recorded plus its time; absent with no time.
+  optional google.protobuf.Timestamp expires = 9;
 }
 
 // A turn queued and not yet ended, as `RunState` holds it.
@@ -526,6 +549,28 @@ message NotifyHolder {
   string text = 1;
 }
 
+// Answer one of the run's asks with one of its options (S25: from the user).
+// Settled once: an answer to an ask that is answered, expired or withdrawn is
+// refused.
+message AnswerRunAsk {
+  option (io.angzarr.v1.command) = {
+    component: "ctxloom.runs.v1.RunState"
+    emits: ["ctxloom.runs.v1.RunAskAnswered"]
+    refuses: "ctxloom.runs.v1.AskUnknown"
+    refuses: "ctxloom.runs.v1.AskIsSettled"
+    refuses: "ctxloom.runs.v1.AskOptionNotOffered"
+    refuses: "ctxloom.runs.v1.AskMessageNotRelayed"
+  };
+
+  // The engine's request id the ask is keyed by.
+  string request_id = 1;
+  // One of the ask's `options[].id`.
+  string option = 2;
+  // Said to the engine with a claude deny; empty means the default deny text.
+  // Refused on an ACP ask, which cannot carry one.
+  string message = 3;
+}
+
 // endregion commands
 
 // region facts (what already happened: recorded, never refused)
@@ -812,6 +857,56 @@ message RecordLeaseLapsed {
   // daemon has not heard a holder's renewals, and gives it a full time.
   // Absent, only the expiry measures it.
   optional google.protobuf.Timestamp daemon_started = 2;
+}
+
+// The engine asked for permission in this run. Keyed `ask:<run>:<request id>`,
+// so a redelivered ask is one ask. With a timeout of 0 (`approval_timeout:
+// now`) the ask is recorded and expired in the same decide. On an ended run it
+// records nothing.
+message RecordRunAsked {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.runs.v1.RunState"
+    emits: ["ctxloom.runs.v1.RunAsked", "ctxloom.runs.v1.RunAskExpired"]
+  };
+
+  string request_id = 1;
+  // `ask-<adjective>-<noun>`, minted by the daemon and claimed in
+  // `approval-names` (Q7).
+  string ask_id = 2;
+  string engine = 3;
+  // The asking session's root, where the ask is listed and answered from.
+  ctxloom.type.v1.SessionRef root = 4;
+  string tool_name = 5;
+  // An excerpt of the tool's input, masked and bounded, with the whole
+  // input's size and SHA-256: never a body or a token.
+  string input_excerpt = 6;
+  uint64 input_bytes = 7;
+  string input_sha256 = 8;
+  // The engine's `approval_timeout`, read at the session's launch; 0 is `now`.
+  uint32 timeout_seconds = 9;
+  repeated ctxloom.approvals.v1.ApprovalOption options = 10;
+  // The resource names, journaled once: the ask's
+  // `projects/{project}/approvals/{ask}` and the asking session's and its
+  // root's `projects/{project}/sessions/{session}`.
+  string name = 11;
+  string child_name = 12;
+  string root_name = 13;
+  // The asking session (the run's own), so a reader names the ask's child
+  // without reading the run.
+  ctxloom.type.v1.SessionRef child = 14;
+}
+
+// The engine cancelled its call (a steer): withdraws the ask while it waits;
+// nothing on a settled or unknown one. Keyed `ask-withdrawn:<run>:<request id>`.
+message RecordRunAskWithdrawn {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.runs.v1.RunState"
+    emits: ["ctxloom.runs.v1.RunAskWithdrawn"]
+  };
+
+  string request_id = 1;
+  // The engine's words, verbatim.
+  string reason = 2;
 }
 
 // endregion facts
@@ -1178,6 +1273,50 @@ message HolderNotified {
   string text = 1;
 }
 
+// An ask the run holds: its change only. The ask's state is the fold.
+message RunAsked {
+  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+
+  string request_id = 1;
+  string ask_id = 2;
+  string engine = 3;
+  ctxloom.type.v1.SessionRef root = 4;
+  string tool_name = 5;
+  string input_excerpt = 6;
+  uint64 input_bytes = 7;
+  string input_sha256 = 8;
+  uint32 timeout_seconds = 9;
+  repeated ctxloom.approvals.v1.ApprovalOption options = 10;
+  string name = 11;
+  string child_name = 12;
+  string root_name = 13;
+  ctxloom.type.v1.SessionRef child = 14;
+}
+
+message RunAskAnswered {
+  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+
+  string request_id = 1;
+  string option = 2;
+  ctxloom.approvals.v1.OptionKind kind = 3;
+  string message = 4;
+}
+
+// Denied for want of an answer: its alarm fired, or its timeout was 0.
+message RunAskExpired {
+  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+
+  string request_id = 1;
+}
+
+// Withdrawn: its engine cancelled the call, or the run ended while it waited.
+message RunAskWithdrawn {
+  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+
+  string request_id = 1;
+  string reason = 2;
+}
+
 // endregion events
 
 // region refusals
@@ -1301,6 +1440,41 @@ message LaunchRefusals {
   reserved "unenforced_posture";
   repeated UntrustedProjectSettings untrusted_project_settings = 7;
   repeated FatalFinding findings = 8;
+}
+
+// No ask of that request id is held by the run.
+message AskUnknown {
+  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
+
+  string request_id = 1;
+}
+
+// The ask was answered, expired or withdrawn already.
+message AskIsSettled {
+  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+
+  string request_id = 1;
+  // `answered (<option>)`, `expired` or `withdrawn`.
+  string how = 2;
+}
+
+// The answer names an option the ask does not offer.
+message AskOptionNotOffered {
+  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
+
+  string request_id = 1;
+  string option = 2;
+  // The ask's option ids, comma separated, in order.
+  string offered = 3;
+}
+
+// A message given with the answer to an ask whose engine cannot carry one
+// (ACP: an answer is its selected option alone).
+message AskMessageNotRelayed {
+  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
+
+  string request_id = 1;
+  string engine = 2;
 }
 
 // endregion refusals

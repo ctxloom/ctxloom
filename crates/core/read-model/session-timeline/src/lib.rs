@@ -4,7 +4,7 @@
 //!
 //! - its lifecycle, from the session stream (started, exited with its
 //!   cause, re-hosted, restarted, closed, reopened, a launch that failed);
-//! - its asks, from the approvals streams (asked, settled);
+//! - its asks, from its runs' streams (asked, settled);
 //! - its transcript entries, the same typed entries the session index folds
 //!   from the capture events (`session_index::Projection`), each at its
 //!   event's recorded instant.
@@ -25,9 +25,9 @@ use angzarr_embedded::angzarr_router::error::CodedError;
 use angzarr_embedded::angzarr_router::hpb::{ProjectRequest, ProjectResponse};
 use angzarr_embedded::v1::{event_page, Cover, EventBook};
 use angzarr_embedded::{Any, CatchUp, Payload, PayloadError, ProjectorHandler, Timestamp};
-use approvals::{ApprovalEvent, APPROVALS_DOMAIN};
 use daemon_proto::v1::{self, log_ask, log_entry::Entry as Arm, log_lifecycle};
 use held_projection::{Fill, Held, Lock, Model};
+use runs::{RunEvent, RUN_DOMAIN};
 use session_index::Projection;
 use sessions::{SessionEvent, DRAINED, REHOSTED, RESTARTED, SESSION_DOMAIN};
 
@@ -35,7 +35,7 @@ use sessions::{SessionEvent, DRAINED, REHOSTED, RESTARTED, SESSION_DOMAIN};
 pub const SESSION_TIMELINE: &str = "session-timeline";
 
 /// The domains the timeline folds.
-pub const SOURCES: [&str; 2] = [SESSION_DOMAIN, APPROVALS_DOMAIN];
+pub const SOURCES: [&str; 2] = [SESSION_DOMAIN, RUN_DOMAIN];
 
 /// The most entries kept for one session; the oldest go first.
 pub const KEPT: usize = 2000;
@@ -105,8 +105,8 @@ pub struct TimelineIndex {
     sessions: BTreeMap<String, Timeline>,
     /// Each session stream's transcript fold, by its root.
     transcripts: BTreeMap<Vec<u8>, Projection>,
-    /// Each ask stream's session and name, by its root.
-    asks: BTreeMap<Vec<u8>, (String, String)>,
+    /// Each ask's session and name, by its run's root and its request id.
+    asks: BTreeMap<(Vec<u8>, String), (String, String)>,
 }
 
 fn root_of(book: &EventBook) -> Vec<u8> {
@@ -197,7 +197,7 @@ impl TimelineIndex {
     pub fn project(&mut self, book: &EventBook) -> Result<(), PayloadError> {
         match book.cover.as_ref().map(|cover| cover.domain.as_str()) {
             Some(SESSION_DOMAIN) => self.project_session(book),
-            Some(APPROVALS_DOMAIN) => self.project_ask(book),
+            Some(RUN_DOMAIN) => self.project_ask(book),
             _ => Ok(()),
         }
     }
@@ -236,35 +236,53 @@ impl TimelineIndex {
         let root = root_of(book);
         for page in &book.pages {
             if tombstone::is(page) {
-                self.asks.remove(&root);
+                self.asks.retain(|(run, _), _| *run != root);
                 continue;
             }
             let Some(event_page::Body::Event(event)) = &page.body else {
                 continue;
             };
             let recorded = recorded_of(page);
-            let entry = match ApprovalEvent::from_any(event)? {
-                ApprovalEvent::ApprovalAsked(asked) => {
-                    self.asks
-                        .insert(root.clone(), (asked.child.session, asked.ask_id.clone()));
-                    ask_entry(log_ask::State::Asked, &asked.ask_id, |ask| {
+            let (request_id, entry) = match RunEvent::from_any(event)? {
+                RunEvent::RunAsked(asked) => {
+                    self.asks.insert(
+                        (root.clone(), asked.request_id.clone()),
+                        (asked.child.session, asked.ask_id.clone()),
+                    );
+                    let entry = ask_entry(log_ask::State::Asked, &asked.ask_id, |ask| {
                         ask.tool = asked.tool_name.clone();
                         ask.input_excerpt = asked.input_excerpt.clone();
-                    })
+                    });
+                    (asked.request_id, entry)
                 }
-                ApprovalEvent::ApprovalAnswered(answered) => {
-                    self.settled(&root, log_ask::State::Answered, |ask| {
-                        ask.option = answered.option.clone();
-                    })
+                RunEvent::RunAskAnswered(answered) => {
+                    let entry = self.settled(
+                        &root,
+                        &answered.request_id,
+                        log_ask::State::Answered,
+                        |ask| {
+                            ask.option = answered.option.clone();
+                        },
+                    );
+                    (answered.request_id, entry)
                 }
-                ApprovalEvent::ApprovalExpired(_) => {
-                    self.settled(&root, log_ask::State::Expired, |_| {})
+                RunEvent::RunAskExpired(expired) => {
+                    let entry =
+                        self.settled(&root, &expired.request_id, log_ask::State::Expired, |_| {});
+                    (expired.request_id, entry)
                 }
-                ApprovalEvent::ApprovalWithdrawn(_) => {
-                    self.settled(&root, log_ask::State::Withdrawn, |_| {})
+                RunEvent::RunAskWithdrawn(withdrawn) => {
+                    let entry = self.settled(
+                        &root,
+                        &withdrawn.request_id,
+                        log_ask::State::Withdrawn,
+                        |_| {},
+                    );
+                    (withdrawn.request_id, entry)
                 }
+                _ => continue,
             };
-            if let Some((session, _)) = self.asks.get(&root) {
+            if let Some((session, _)) = self.asks.get(&(root.clone(), request_id)) {
                 self.sessions
                     .entry(session.clone())
                     .or_default()
@@ -277,10 +295,14 @@ impl TimelineIndex {
     fn settled(
         &self,
         root: &[u8],
+        request_id: &str,
         state: log_ask::State,
         fill: impl FnOnce(&mut v1::LogAsk),
     ) -> v1::LogEntry {
-        let ask = self.asks.get(root).map_or("", |(_, ask)| ask.as_str());
+        let ask = self
+            .asks
+            .get(&(root.to_vec(), request_id.to_string()))
+            .map_or("", |(_, ask)| ask.as_str());
         ask_entry(state, ask, fill)
     }
 

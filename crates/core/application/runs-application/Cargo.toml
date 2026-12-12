@@ -21,8 +21,6 @@ sessions.workspace = true
 # The user may send a project's trust (step 8 U1): its commands are on
 # the user allowlist.
 trust.workspace = true
-# The user may answer an ask and an engine withdraw one (step 8 U4).
-approvals.workspace = true
 # The user may send the library domain's operations and facts (step 10a U0).
 library-tree.workspace = true
 sha2.workspace = true
@@ -30,6 +28,8 @@ surface-ports.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+# The user gate refuses a claim of an ask's name (step 8 U4).
+approvals.workspace = true
 angzarr-embedded = { workspace = true, features = ["test-support"] }
 run-ports = { workspace = true, features = ["test-support"] }
 mutants.workspace = true

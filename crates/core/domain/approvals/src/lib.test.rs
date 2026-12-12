@@ -22,18 +22,17 @@ fn every_diagnostic_has_a_message_and_its_code_is_prefixed() {
             "{code} has no message"
         );
     }
-    assert_eq!(diagnostic_samples().len(), 5);
+    assert_eq!(diagnostic_samples().len(), 1);
 }
 
 /// A rejection displays as its code followed by its args, never as English.
 #[test]
 fn a_rejection_says_its_message_with_its_args() {
-    let settled = crate::ApprovalsRejection::ApprovalSettled {
+    let taken = crate::ApprovalsRejection::NameTaken {
         ask_id: "ask-tidy-wren".to_string(),
-        how: "expired".to_string(),
     };
     assert_eq!(
-        settled.to_string(),
-        "approvals-approval-settled ask_id=ask-tidy-wren how=expired"
+        taken.to_string(),
+        "approvals-name-taken ask_id=ask-tidy-wren"
     );
 }

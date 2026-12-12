@@ -1,7 +1,7 @@
 [package]
 name = "session-timeline"
 version = "0.1.0"
-description = "A session's timeline: its lifecycle events, its asks and its transcript entries in the order they happened, folded from the session and approvals streams"
+description = "A session's timeline: its lifecycle events, its asks and its transcript entries in the order they happened, folded from the session and run streams"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -9,7 +9,7 @@ publish.workspace = true
 
 [dependencies]
 angzarr-embedded.workspace = true
-approvals.workspace = true
+runs.workspace = true
 # Every entry is a `ctxloom.v1.LogEntry`.
 daemon-proto.workspace = true
 held-projection.workspace = true

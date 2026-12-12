@@ -6,7 +6,26 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-use ctxloom_ports::{Commit, Integrated, LibraryVcs, Revision};
+use ctxloom_ports::{Commit, Destination, Integrated, Left, LibraryVcs, Revision, Step};
+
+/// `record`'s own tree's revision, for a test that asks nothing of the destination's.
+trait RecordRevision {
+    fn record_revision(
+        &self,
+        tree: &str,
+        step: &Step,
+    ) -> Result<Option<Revision>, ctxloom_ports::Failure>;
+}
+
+impl<T: LibraryVcs> RecordRevision for T {
+    fn record_revision(
+        &self,
+        tree: &str,
+        step: &Step,
+    ) -> Result<Option<Revision>, ctxloom_ports::Failure> {
+        self.record(tree, step).map(|recorded| recorded.revision)
+    }
+}
 
 use crate::fixtures::{env, exists, fs, mkdirs, put, root, slurp};
 use crate::{Git, GitLibraryVcs};
@@ -695,4 +714,571 @@ fn test_advance_refuses_a_repository_ctxloom_does_not_own() {
     let refused = vcs().advance(&dir(&tree), &ahead).unwrap_err();
     assert_eq!(refused.code(), "worktree-git-library-vcs");
     assert_eq!(git(&tree, &["rev-parse", "HEAD"]).trim(), behind.as_str());
+}
+
+/// The content id of `bytes`, as the library keeps it.
+fn id(bytes: &[u8]) -> String {
+    use sha2::Digest;
+    hex::encode(sha2::Sha256::digest(bytes))
+}
+
+fn step(request: &str, left: &[(&str, &str)]) -> Step {
+    Step {
+        change: change(
+            request,
+            &left.iter().map(|(path, _)| *path).collect::<Vec<_>>(),
+        ),
+        left: left
+            .iter()
+            .map(|(path, oid)| Left {
+                path: path.to_string(),
+                oid: oid.to_string(),
+                executable: false,
+            })
+            .collect(),
+        destination: None,
+    }
+}
+
+/// FORCED, in the order the race runs: A replaces a file, B replaces it, A records. A's record
+/// finds the file no longer holds what A wrote, so it is refused and records nothing: B's bytes
+/// are not committed under A's request. B's own record then commits them under B's.
+#[test]
+fn test_another_writers_bytes_are_never_recorded_under_this_steps_request() {
+    let root = root();
+    let tree = library(root.root());
+    let before = git(&tree, &["rev-parse", "HEAD"]);
+    put(tree.join(FILE), "from a\n");
+    put(tree.join(FILE), "from b\n");
+    let refused = vcs()
+        .record_revision(&dir(&tree), &step("req-a", &[(FILE, &id(b"from a\n"))]))
+        .unwrap_err();
+    assert_eq!(refused.code(), "worktree-git-step-changed");
+    assert_eq!(
+        git(&tree, &["rev-parse", "HEAD"]),
+        before,
+        "nothing recorded"
+    );
+    assert_eq!(
+        git(&tree, &["status", "--porcelain"]).trim(),
+        format!("M {FILE}")
+    );
+    let revision = vcs()
+        .record_revision(&dir(&tree), &step("req-b", &[(FILE, &id(b"from b\n"))]))
+        .unwrap()
+        .expect("b's revision");
+    assert_eq!(revision.as_str(), git(&tree, &["rev-parse", "HEAD"]).trim());
+    let message = git(&tree, &["log", "-1", "--format=%B"]);
+    assert!(message.contains("Ctxloom-Request: req-b"), "{message}");
+    assert_eq!(
+        git(
+            &tree,
+            &["show", "HEAD:content/bundles/v2/demo/fragments/a.md"]
+        ),
+        "from b\n"
+    );
+}
+
+/// A step whose file holds what it wrote is recorded as a commit is; a removal is recorded while
+/// the file is gone, and refused while another writer has put one back.
+#[test]
+fn test_a_step_is_recorded_while_its_paths_hold_what_it_left() {
+    let root = root();
+    let tree = library(root.root());
+    put(tree.join(FILE), "two\n");
+    assert!(vcs()
+        .record_revision(&dir(&tree), &step("req-1", &[(FILE, &id(b"two\n"))]))
+        .unwrap()
+        .is_some());
+    fs().remove_file(&tree.join(FILE)).unwrap();
+    assert!(vcs()
+        .record_revision(&dir(&tree), &step("req-2", &[(FILE, "")]))
+        .unwrap()
+        .is_some());
+    put(tree.join(FILE), "back\n");
+    assert_eq!(
+        vcs()
+            .record_revision(&dir(&tree), &step("req-3", &[(FILE, "")]))
+            .unwrap_err()
+            .code(),
+        "worktree-git-step-changed"
+    );
+}
+
+/// A move out of one tree lands in another: the step is recorded in the destination tree too,
+/// naming the same request, the source first; a destination that is no repository ctxloom owns
+/// is left alone and is no failure.
+#[test]
+fn test_a_move_into_another_tree_is_recorded_in_both() {
+    let root = root();
+    let source = library(root.root());
+    let target_root = root.root().join("other");
+    mkdirs(&target_root);
+    let target = library(&target_root);
+    let moved = "content/bundles/v2/demo/fragments/moved.md";
+    fs().remove_file(&source.join(FILE)).unwrap();
+    put(target.join(moved), "moved\n");
+    let mut moving = step("req-m", &[(FILE, "")]);
+    moving.destination = Some(Destination {
+        tree: dir(&target),
+        change: change("req-m", &[moved]),
+        left: vec![Left {
+            path: moved.to_string(),
+            oid: id(b"moved\n"),
+            executable: false,
+        }],
+    });
+    let revision = vcs()
+        .record_revision(&dir(&source), &moving)
+        .unwrap()
+        .expect("the source's");
+    assert_eq!(
+        revision.as_str(),
+        git(&source, &["rev-parse", "HEAD"]).trim()
+    );
+    assert_eq!(
+        git(&source, &["show", "--name-only", "--format=", "HEAD"]).trim(),
+        FILE
+    );
+    assert_eq!(
+        git(&target, &["show", "--name-only", "--format=", "HEAD"]).trim(),
+        moved
+    );
+    assert!(git(&target, &["log", "-1", "--format=%B"]).contains("Ctxloom-Request: req-m"));
+    // A destination the human made is theirs.
+    let human_root = root.root().join("theirs");
+    mkdirs(&human_root);
+    let human = human_library(&human_root);
+    put(source.join(FILE), "again\n");
+    git(&source, &["add", "-A"]);
+    git(&source, &["commit", "-q", "-m", "again"]);
+    fs().remove_file(&source.join(FILE)).unwrap();
+    put(human.join(moved), "moved\n");
+    let before = git(&human, &["rev-parse", "HEAD"]);
+    let mut moving = step("req-n", &[(FILE, "")]);
+    moving.destination = Some(Destination {
+        tree: dir(&human),
+        change: change("req-n", &[moved]),
+        left: Vec::new(),
+    });
+    assert!(vcs()
+        .record_revision(&dir(&source), &moving)
+        .unwrap()
+        .is_some());
+    assert_eq!(git(&human, &["rev-parse", "HEAD"]), before);
+}
+
+/// A file system that replaces `path` the instant the adapter has read it: another writer's replace
+/// in the window between the adapter's check of the step's bytes and its commit, forced rather than
+/// raced.
+#[derive(Debug)]
+struct Replacing {
+    inner: std::sync::Arc<dyn file_system::Fs>,
+    path: PathBuf,
+    with: &'static [u8],
+    done: std::sync::atomic::AtomicBool,
+}
+
+impl file_system::Fs for Replacing {
+    fn cwd(&self) -> Result<&Path, file_system::CwdError> {
+        self.inner.cwd()
+    }
+    fn os(&self) -> &dyn os::Os {
+        self.inner.os()
+    }
+    fn read(&self, path: &Path) -> std::io::Result<Vec<u8>> {
+        let read = self.inner.read(path);
+        if path == self.path && !self.done.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            self.inner
+                .write_atomic(
+                    &self.path,
+                    self.with,
+                    file_system::Perms::Exact(os::Mode::from_bits(0o644)),
+                )
+                .expect("the other writer's bytes land");
+        }
+        read
+    }
+    fn read_to_string(&self, path: &Path) -> std::io::Result<String> {
+        self.inner.read_to_string(path)
+    }
+    fn write_atomic(
+        &self,
+        path: &Path,
+        bytes: &[u8],
+        perms: file_system::Perms,
+    ) -> std::io::Result<()> {
+        self.inner.write_atomic(path, bytes, perms)
+    }
+    fn open(&self, path: &Path, how: file_system::Open) -> std::io::Result<std::fs::File> {
+        self.inner.open(path, how)
+    }
+    fn create_dir_all(&self, path: &Path, mode: os::Mode) -> std::io::Result<()> {
+        self.inner.create_dir_all(path, mode)
+    }
+    fn remove_file(&self, path: &Path) -> std::io::Result<()> {
+        self.inner.remove_file(path)
+    }
+    fn remove_dir(&self, path: &Path) -> std::io::Result<()> {
+        self.inner.remove_dir(path)
+    }
+    fn remove_dir_all(&self, path: &Path) -> std::io::Result<()> {
+        self.inner.remove_dir_all(path)
+    }
+    fn rename(&self, from: &Path, to: &Path) -> std::io::Result<()> {
+        self.inner.rename(from, to)
+    }
+    fn set_permissions(&self, path: &Path, mode: os::Mode) -> std::io::Result<()> {
+        self.inner.set_permissions(path, mode)
+    }
+    fn read_dir(&self, path: &Path) -> std::io::Result<Vec<file_system::Entry>> {
+        self.inner.read_dir(path)
+    }
+    fn metadata(&self, path: &Path) -> std::io::Result<file_system::Meta> {
+        self.inner.metadata(path)
+    }
+    fn symlink_metadata(&self, path: &Path) -> std::io::Result<file_system::Meta> {
+        self.inner.symlink_metadata(path)
+    }
+    fn exists(&self, path: &Path) -> std::io::Result<bool> {
+        self.inner.exists(path)
+    }
+    fn canonicalize(&self, path: &Path) -> std::io::Result<PathBuf> {
+        self.inner.canonicalize(path)
+    }
+    fn symlink_dir(&self, target: &Path, link: &Path) -> std::io::Result<()> {
+        self.inner.symlink_dir(target, link)
+    }
+    fn read_link(&self, link: &Path) -> std::io::Result<PathBuf> {
+        self.inner.read_link(link)
+    }
+    fn make_temp_dir(&self, parent: &Path, prefix: &str) -> std::io::Result<PathBuf> {
+        self.inner.make_temp_dir(parent, prefix)
+    }
+    fn real_path(&self, path: &Path) -> std::io::Result<PathBuf> {
+        self.inner.real_path(path)
+    }
+    fn same_file(&self, file: &std::fs::File, path: &Path) -> std::io::Result<bool> {
+        self.inner.same_file(file, path)
+    }
+}
+
+/// A file system that runs `then` the first time a file whose name is `when` is removed: something
+/// another writer does between the adapter's steps, forced rather than raced.
+struct Hooked {
+    inner: std::sync::Arc<dyn file_system::Fs>,
+    when: &'static str,
+    then: Box<dyn Fn() + Send + Sync>,
+    done: std::sync::atomic::AtomicBool,
+}
+
+impl std::fmt::Debug for Hooked {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Hooked")
+    }
+}
+
+impl file_system::Fs for Hooked {
+    fn cwd(&self) -> Result<&Path, file_system::CwdError> {
+        self.inner.cwd()
+    }
+    fn os(&self) -> &dyn os::Os {
+        self.inner.os()
+    }
+    fn read(&self, path: &Path) -> std::io::Result<Vec<u8>> {
+        self.inner.read(path)
+    }
+    fn read_to_string(&self, path: &Path) -> std::io::Result<String> {
+        self.inner.read_to_string(path)
+    }
+    fn write_atomic(
+        &self,
+        path: &Path,
+        bytes: &[u8],
+        perms: file_system::Perms,
+    ) -> std::io::Result<()> {
+        self.inner.write_atomic(path, bytes, perms)
+    }
+    fn open(&self, path: &Path, how: file_system::Open) -> std::io::Result<std::fs::File> {
+        self.inner.open(path, how)
+    }
+    fn create_dir_all(&self, path: &Path, mode: os::Mode) -> std::io::Result<()> {
+        self.inner.create_dir_all(path, mode)
+    }
+    fn remove_file(&self, path: &Path) -> std::io::Result<()> {
+        if path.file_name().is_some_and(|name| name == self.when)
+            && !self.done.swap(true, std::sync::atomic::Ordering::SeqCst)
+        {
+            (self.then)();
+        }
+        self.inner.remove_file(path)
+    }
+    fn remove_dir(&self, path: &Path) -> std::io::Result<()> {
+        self.inner.remove_dir(path)
+    }
+    fn remove_dir_all(&self, path: &Path) -> std::io::Result<()> {
+        self.inner.remove_dir_all(path)
+    }
+    fn rename(&self, from: &Path, to: &Path) -> std::io::Result<()> {
+        self.inner.rename(from, to)
+    }
+    fn set_permissions(&self, path: &Path, mode: os::Mode) -> std::io::Result<()> {
+        self.inner.set_permissions(path, mode)
+    }
+    fn read_dir(&self, path: &Path) -> std::io::Result<Vec<file_system::Entry>> {
+        self.inner.read_dir(path)
+    }
+    fn metadata(&self, path: &Path) -> std::io::Result<file_system::Meta> {
+        self.inner.metadata(path)
+    }
+    fn symlink_metadata(&self, path: &Path) -> std::io::Result<file_system::Meta> {
+        self.inner.symlink_metadata(path)
+    }
+    fn exists(&self, path: &Path) -> std::io::Result<bool> {
+        self.inner.exists(path)
+    }
+    fn canonicalize(&self, path: &Path) -> std::io::Result<PathBuf> {
+        self.inner.canonicalize(path)
+    }
+    fn symlink_dir(&self, target: &Path, link: &Path) -> std::io::Result<()> {
+        self.inner.symlink_dir(target, link)
+    }
+    fn read_link(&self, link: &Path) -> std::io::Result<PathBuf> {
+        self.inner.read_link(link)
+    }
+    fn make_temp_dir(&self, parent: &Path, prefix: &str) -> std::io::Result<PathBuf> {
+        self.inner.make_temp_dir(parent, prefix)
+    }
+    fn real_path(&self, path: &Path) -> std::io::Result<PathBuf> {
+        self.inner.real_path(path)
+    }
+    fn same_file(&self, file: &std::fs::File, path: &Path) -> std::io::Result<bool> {
+        self.inner.same_file(file, path)
+    }
+}
+
+/// FORCED, the window itself: another writer replaces the file the moment the adapter has read and
+/// checked the step's bytes. The revision is built from the bytes checked, never from the live
+/// tree, so it holds A's bytes under A's request and the other writer's bytes are not in it; they
+/// are left as a change, which that writer's own record then commits under its own request.
+#[test]
+fn test_a_replace_after_the_check_never_enters_the_revision() {
+    let root = root();
+    let tree = library(root.root());
+    put(tree.join(FILE), "from a\n");
+    let racing = GitLibraryVcs::new(
+        std::sync::Arc::new(Replacing {
+            inner: fs(),
+            path: tree.join(FILE),
+            with: b"from b\n",
+            done: std::sync::atomic::AtomicBool::new(false),
+        }),
+        Git::on(fs(), env()),
+    );
+    let revision = racing
+        .record_revision(&dir(&tree), &step("req-a", &[(FILE, &id(b"from a\n"))]))
+        .unwrap()
+        .expect("a's revision");
+    assert_eq!(revision.as_str(), git(&tree, &["rev-parse", "HEAD"]).trim());
+    assert_eq!(git(&tree, &["show", &format!("HEAD:{FILE}")]), "from a\n");
+    assert!(git(&tree, &["log", "-1", "--format=%B"]).contains("Ctxloom-Request: req-a"));
+    assert_eq!(
+        slurp(tree.join(FILE)),
+        "from b\n",
+        "b's bytes are in the tree"
+    );
+    assert_eq!(
+        git(&tree, &["status", "--porcelain"]).trim(),
+        format!("M {FILE}"),
+        "and left as a change, in neither the index nor the revision"
+    );
+    let b = vcs()
+        .record_revision(&dir(&tree), &step("req-b", &[(FILE, &id(b"from b\n"))]))
+        .unwrap()
+        .expect("b has its own revision");
+    assert_ne!(b, revision);
+    assert_eq!(git(&tree, &["show", &format!("HEAD:{FILE}")]), "from b\n");
+    assert!(git(&tree, &["log", "-1", "--format=%B"]).contains("Ctxloom-Request: req-b"));
+}
+
+/// A revision made from checked bytes leaves what was staged beside it staged, and changes only
+/// its paths.
+#[test]
+fn test_a_record_leaves_what_else_was_staged_as_it_was() {
+    let root = root();
+    let tree = library(root.root());
+    put(tree.join(FILE), "two\n");
+    put(tree.join(OTHER), "by hand\n");
+    git(&tree, &["add", OTHER]);
+    vcs()
+        .record_revision(&dir(&tree), &step("req-s", &[(FILE, &id(b"two\n"))]))
+        .unwrap()
+        .expect("a revision");
+    assert_eq!(
+        git(&tree, &["show", "--name-only", "--format=", "HEAD"]).trim(),
+        FILE
+    );
+    assert_eq!(
+        git(&tree, &["status", "--porcelain"]).trim(),
+        format!("A  {OTHER}")
+    );
+}
+
+/// A destination that fails does not lose the source's revision: both outcomes are answered, and a
+/// retry still finds the source recorded.
+#[test]
+fn test_a_destination_failure_leaves_the_sources_revision_in_the_answer() {
+    let root = root();
+    let source = library(root.root());
+    let target_root = root.root().join("other");
+    mkdirs(&target_root);
+    let target = library(&target_root);
+    let moved = "content/bundles/v2/demo/fragments/moved.md";
+    fs().remove_file(&source.join(FILE)).unwrap();
+    put(target.join(moved), "moved\n");
+    let mut moving = step("req-f", &[(FILE, "")]);
+    moving.destination = Some(Destination {
+        tree: dir(&target),
+        change: change("req-f", &[moved]),
+        left: vec![Left {
+            path: moved.to_string(),
+            oid: id(b"not what it holds\n"),
+            executable: false,
+        }],
+    });
+    let recorded = vcs().record(&dir(&source), &moving).unwrap();
+    let revision = recorded
+        .revision
+        .expect("the source's revision is answered");
+    assert_eq!(
+        revision.as_str(),
+        git(&source, &["rev-parse", "HEAD"]).trim()
+    );
+    assert_eq!(
+        recorded.destination.unwrap_err().code(),
+        "worktree-git-step-changed"
+    );
+}
+
+/// The executable bit of a revision's file is the plan's: a new executable is recorded as one, a
+/// flipped bit is recorded flipped, and a file whose plan says plain is plain whatever mode the
+/// tree's file has. The real index follows, so nothing is left to be recorded under another request.
+#[test]
+fn test_a_files_mode_is_the_plans_and_leaves_nothing_behind() {
+    if !crate::fixtures::runs_scripts() {
+        return;
+    }
+    let root = root();
+    let tree = library(root.root());
+    let chmod = |mode: &str| {
+        std::process::Command::new("chmod")
+            .args([mode, &tree.join(OTHER).display().to_string()])
+            .status()
+            .unwrap();
+    };
+    let executable = |oid: &str, executable: bool| Step {
+        change: change("req-x", &[OTHER]),
+        left: vec![Left {
+            path: OTHER.to_string(),
+            oid: oid.to_string(),
+            executable,
+        }],
+        destination: None,
+    };
+    let mode_in_head = || {
+        git(&tree, &["ls-tree", "HEAD", "--", OTHER])
+            .split_whitespace()
+            .next()
+            .unwrap_or_default()
+            .to_string()
+    };
+    put(tree.join(OTHER), "run me\n");
+    chmod("+x");
+    vcs()
+        .record_revision(&dir(&tree), &executable(&id(b"run me\n"), true))
+        .unwrap()
+        .expect("a revision");
+    assert_eq!(mode_in_head(), "100755", "a new executable");
+    assert_eq!(
+        git(&tree, &["status", "--porcelain"]).trim(),
+        "",
+        "nothing left behind"
+    );
+    chmod("-x");
+    vcs()
+        .record_revision(&dir(&tree), &executable(&id(b"run me\n"), false))
+        .unwrap()
+        .expect("a revision for the flipped bit alone");
+    assert_eq!(mode_in_head(), "100644", "a flipped bit");
+    assert_eq!(
+        git(&tree, &["status", "--porcelain"]).trim(),
+        "",
+        "nothing left behind"
+    );
+    // The plan says plain: the tree's executable file is recorded plain, and its mode stays a
+    // change in the tree for its own writer's record, never silently another request's.
+    chmod("+x");
+    assert!(vcs()
+        .record_revision(&dir(&tree), &executable(&id(b"run me\n"), false))
+        .unwrap()
+        .is_none());
+}
+
+/// A compare-and-swap lost: another change moved HEAD after this began and before it was made. The
+/// refusal is `head-moved`, not a generic failure; HEAD is where the other change put it and this
+/// one's files stay in the tree; a record again then succeeds.
+#[test]
+fn test_a_head_that_moved_while_a_revision_was_made_is_refused_head_moved() {
+    let root = root();
+    let tree = library(root.root());
+    put(tree.join(FILE), "two\n");
+    let moved_to = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let (hook_tree, seen) = (tree.clone(), std::sync::Arc::clone(&moved_to));
+    let racing = GitLibraryVcs::new(
+        std::sync::Arc::new(Hooked {
+            inner: fs(),
+            when: "ctxloom-record.index",
+            then: Box::new(move || {
+                git(
+                    &hook_tree,
+                    &["commit", "-q", "--allow-empty", "-m", "another change"],
+                );
+                *seen.lock().unwrap() = git(&hook_tree, &["rev-parse", "HEAD"]);
+            }),
+            done: std::sync::atomic::AtomicBool::new(false),
+        }),
+        Git::on(fs(), env()),
+    );
+    let refused = racing
+        .record_revision(&dir(&tree), &step("req-r", &[(FILE, &id(b"two\n"))]))
+        .unwrap_err();
+    assert_eq!(refused.code(), "worktree-git-head-moved");
+    assert_eq!(
+        git(&tree, &["rev-parse", "HEAD"]),
+        *moved_to.lock().unwrap(),
+        "HEAD is where the other change left it"
+    );
+    assert_eq!(
+        git(&tree, &["status", "--porcelain"]).trim(),
+        format!("M {FILE}")
+    );
+    assert!(vcs()
+        .record_revision(&dir(&tree), &step("req-r", &[(FILE, &id(b"two\n"))]))
+        .unwrap()
+        .is_some());
+}
+
+/// A revision is never signed, whatever the repository or the user asks.
+#[test]
+fn test_a_revision_is_unsigned_whatever_git_is_configured_to_do() {
+    let root = root();
+    let tree = library(root.root());
+    git(&tree, &["config", "commit.gpgsign", "true"]);
+    git(&tree, &["config", "gpg.program", "/nonexistent/gpg"]);
+    put(tree.join(FILE), "two\n");
+    assert!(vcs()
+        .record_revision(&dir(&tree), &step("req-g", &[(FILE, &id(b"two\n"))]))
+        .unwrap()
+        .is_some());
+    assert!(!git(&tree, &["cat-file", "-p", "HEAD"]).contains("gpgsig"));
 }

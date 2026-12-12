@@ -3428,11 +3428,17 @@ fn new_daemon(w: &mut World) {
 
 #[then(regex = r#"^"([^"]+)" is listed as live, and its assistant never stopped$"#)]
 fn still_live(w: &mut World, harp: String) {
+    // Her assistant is the session's open terminal run, as the record says (no process of the
+    // harness holds a lock for it): the session reads live, and its run never ended.
     assert_eq!(listed_state(w, &harp).as_deref(), Some("STATE_LIVE"));
-    let assistant = w.daemon_spec.run.as_mut().expect("her assistant");
-    assert!(
-        matches!(assistant.try_wait(), Ok(None)),
-        "her assistant never stopped"
+    let run = run_now(w, &["test", "session-events", &harp, "--run", "1"]);
+    assert_eq!(run.code, 0, "{}", run.said());
+    let events = run.json()["events"].as_array().cloned().unwrap_or_default();
+    assert!(!events.is_empty(), "her assistant's run is on the record");
+    assert_eq!(
+        count_of(&events, "RunEnded"),
+        0,
+        "her assistant never stopped: {events:?}"
     );
 }
 

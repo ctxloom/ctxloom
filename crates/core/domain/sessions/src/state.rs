@@ -125,6 +125,8 @@ pub struct SessionState {
     /// compaction's AFTER): the context epoch a hook's delivery of messages
     /// is keyed by.
     pub context_epoch: u32,
+    /// The removal intended and not yet done (`removal.rs`); none when none is.
+    pub removal: Option<crate::OpenRemoval>,
 }
 
 impl From<SessionState> for sessions_proto::v1::SessionState {
@@ -187,6 +189,7 @@ impl From<SessionState> for sessions_proto::v1::SessionState {
             driven: value.driven,
             grant: value.grant.map(sessions_proto::v1::Grant::from),
             context_epoch: value.context_epoch,
+            removal: value.removal.map(Into::into),
         }
     }
 }
@@ -270,6 +273,10 @@ impl TryFrom<sessions_proto::v1::SessionState> for SessionState {
             driven: value.driven,
             grant: value.grant.map(crate::Grant::try_from).transpose()?,
             context_epoch: value.context_epoch,
+            removal: value
+                .removal
+                .map(crate::OpenRemoval::try_from)
+                .transpose()?,
         })
     }
 }
@@ -348,9 +355,6 @@ pub struct ProjectState {
     pub root: String,
     pub git_common_dir: String,
     pub root_commit: String,
-    /// The session removals intended and not yet done, by request id (O2,
-    /// step 10b U9).
-    pub removals: std::collections::BTreeMap<String, OpenRemoval>,
     /// The seal keys seen, by id, each with its fingerprint (never a key).
     pub seal_keys: std::collections::BTreeMap<String, String>,
     /// The id of the project's current seal key; empty until one is seen.
@@ -369,11 +373,6 @@ impl From<ProjectState> for sessions_proto::v1::ProjectState {
             root: value.root,
             git_common_dir: value.git_common_dir,
             root_commit: value.root_commit,
-            removals: value
-                .removals
-                .into_iter()
-                .map(|(id, removal)| (id, removal.into()))
-                .collect(),
             seal_keys: value.seal_keys.into_iter().collect(),
             current_seal_key: value.current_seal_key,
             id_moved: value.id_moved,
@@ -391,48 +390,9 @@ impl TryFrom<sessions_proto::v1::ProjectState> for ProjectState {
             root: value.root,
             git_common_dir: value.git_common_dir,
             root_commit: value.root_commit,
-            removals: value
-                .removals
-                .into_iter()
-                .map(|(id, removal)| Ok((id, removal.try_into()?)))
-                .collect::<Result<_, WireError>>()?,
             seal_keys: value.seal_keys.into_iter().collect(),
             current_seal_key: value.current_seal_key,
             id_moved: value.id_moved,
-        })
-    }
-}
-
-/// A session removal intended and not yet done (O2, step 10b U9): its
-/// steps in order, and how many are done.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct OpenRemoval {
-    pub request_id: String,
-    pub harp: String,
-    pub steps: Vec<String>,
-    pub done: u32,
-}
-
-impl From<OpenRemoval> for sessions_proto::v1::OpenRemoval {
-    fn from(value: OpenRemoval) -> Self {
-        sessions_proto::v1::OpenRemoval {
-            request_id: value.request_id,
-            harp: value.harp,
-            steps: value.steps,
-            done: value.done,
-        }
-    }
-}
-
-impl TryFrom<sessions_proto::v1::OpenRemoval> for OpenRemoval {
-    type Error = WireError;
-
-    fn try_from(value: sessions_proto::v1::OpenRemoval) -> Result<Self, WireError> {
-        Ok(OpenRemoval {
-            request_id: value.request_id,
-            harp: value.harp,
-            steps: value.steps,
-            done: value.done,
         })
     }
 }

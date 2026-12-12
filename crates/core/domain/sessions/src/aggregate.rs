@@ -57,6 +57,10 @@ use crate::{ElicitationAnswered, RecordElicitationAnswered};
 use crate::{ElicitationAsked, RecordElicitationAsked};
 use crate::{EngineSessionEnded, RecordEngineSessionEnded};
 use crate::{InstructionsLoaded, RecordInstructionsLoaded};
+use crate::{
+    KeepsSession, RecordRemovalStepDone, RemovalStepDone, RemoveSession, SessionKept, SessionLive,
+    SessionLockHeld, SessionRemovalIntended, WithinRetention,
+};
 use crate::{Notified, RecordNotified};
 use crate::{
     OutboxDraining, OutboxFlushed, OutboxNoticeSaid, RecordOutboxDraining, RecordOutboxFlushed,
@@ -414,6 +418,66 @@ impl SessionAggregate {
         Ok(Emit::of(delivered).then(move |_: &Self, _: &Context| {
             Ok::<_, Failed<Refuses<Self, DeliverMessages>>>(redeemed)
         }))
+    }
+
+    /// Remove the session (O2): judged on its evidence, then intended under
+    /// the request id, its steps listed ([`crate::RemovalStep`]).
+    #[handles_cmd(
+        RemoveSession,
+        refuses(
+            NoSession,
+            SessionLive,
+            SessionKept,
+            WithinRetention,
+            KeepsSession,
+            SessionLockHeld
+        )
+    )]
+    fn remove(
+        &self,
+        cmd: RemoveSession,
+        ctx: &Context,
+    ) -> Result<Option<SessionRemovalIntended>, Failed<Refuses<Self, RemoveSession>>> {
+        crate::removal::decide(&self.session, cmd, ctx).map_err(|rejection| {
+            refuse!(
+                SessionRejection,
+                rejection,
+                Refuses<Self, RemoveSession>,
+                [
+                    NoSession => NoSession,
+                    SessionLive{harp, reason} => SessionLive,
+                    SessionKept{harp} => SessionKept,
+                    WithinRetention{harp, detail} => WithinRetention,
+                    KeepsSession{harp, spared, skipped} => KeepsSession,
+                    SessionLockHeld{harp, lock} => SessionLockHeld,
+                ]
+            )
+        })
+    }
+
+    /// A removal's next step done: recorded for the open removal at that
+    /// step, nothing otherwise (a redelivery, a step out of order).
+    #[handles_fact(RecordRemovalStepDone)]
+    fn removal_step(
+        &self,
+        fact: RecordRemovalStepDone,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        Ok(FactEmit::of(
+            crate::removal::step_done(&self.session, fact)
+                .map(|done| angzarr_embedded::markup::pack_message(&done)),
+        ))
+    }
+
+    #[applies(SessionRemovalIntended)]
+    fn removal_intended(&mut self, event: SessionRemovalIntended, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
+    }
+
+    #[applies(RemovalStepDone)]
+    fn removal_step_done(&mut self, event: RemovalStepDone, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
     }
 
     /// Ask the session to clear its conversation (M1).

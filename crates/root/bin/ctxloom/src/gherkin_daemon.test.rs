@@ -4683,15 +4683,15 @@ fn applied_once(w: &mut World) {
         Written::Session(kind) => kind,
         Written::Removal(harp) => {
             let record = record(w);
-            let intended = record
+            // The removal's last step purges the session's own stream, the one
+            // its intent was recorded on, so what is left to see of it is
+            // that the session's mint is gone.
+            let minted = record
                 .iter()
                 .flat_map(|s| s["events"].as_array().cloned().unwrap_or_default())
-                .filter(|e| e["type"] == "SessionRemovalIntended" && e["harp"] == harp.as_str())
+                .filter(|e| e["type"] == "SessionMinted" && e["harp"] == harp.as_str())
                 .count();
-            assert_eq!(
-                intended, 1,
-                "one removal of {harp} was intended: {record:?}"
-            );
+            assert_eq!(minted, 0, "{harp} was removed: {record:?}");
             return;
         }
         Written::Library(verb) => {
@@ -6206,12 +6206,14 @@ fn previewed_then_applied(w: &mut World) {
     let ran = w.common.ran();
     let question = removal_question("amber-swift-owl");
     assert_eq!(ran.stderr.matches(&question).count(), 1, "{}", ran.said());
-    let intended = record(w)
+    // The removal's last step purges the session's own stream, which holds
+    // its intent: the session's mint is gone once it was applied.
+    let minted = record(w)
         .iter()
         .flat_map(|s| s["events"].as_array().cloned().unwrap_or_default())
-        .filter(|e| e["type"] == "SessionRemovalIntended" && e["harp"] == "amber-swift-owl")
+        .filter(|e| e["type"] == "SessionMinted" && e["harp"] == "amber-swift-owl")
         .count();
-    assert_eq!(intended, 1, "one removal applied");
+    assert_eq!(minted, 0, "the removal was applied");
 }
 
 #[given(

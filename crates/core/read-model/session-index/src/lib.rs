@@ -332,7 +332,6 @@ impl SessionIndex {
                 root_commit: std::mem::take(&mut row.root_commit),
                 // The index keeps no removal (O2): the daemon reads them
                 // from the project's stream.
-                removals: Default::default(),
                 seal_keys: std::mem::take(&mut row.seal_keys),
                 current_seal_key: std::mem::take(&mut row.current_seal_key),
                 // Nor a move of its directories: the daemon's resolution

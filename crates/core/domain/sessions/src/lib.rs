@@ -43,6 +43,7 @@ mod outbox;
 mod projects;
 mod refusal;
 mod rejection;
+mod removal;
 mod retry;
 mod state;
 mod upcast;
@@ -82,20 +83,19 @@ pub use lifeline::{DRAINED, REHOSTED, REHOST_BUDGET, RESTARTED};
 pub use name::{project_id_root, root_of, ProjectName, SessionName, NAMESPACE};
 pub use names::NameClaimAggregate;
 pub use outbox::outbox_said_key;
-pub use projects::{
-    fold_project, removal_refused, ProjectAggregate, ProjectNameAggregate, RemovalStep,
-};
+pub use projects::{fold_project, ProjectAggregate, ProjectNameAggregate};
 pub use refusal::NotOurs;
 #[cfg(any(test, feature = "test-support"))]
 pub use rejection::diagnostic_samples;
 pub use rejection::{SessionRejection, EN_US};
+pub use removal::{removal_refused, OpenRemoval, RemovalStep};
 pub use retry::{
     title_backoff_seconds, title_retry_alarm, title_retry_at, ArmsTitleRetry, DeliverToSessions,
     TITLE_RETRYABLE_ATTEMPTS, TITLE_RETRY_ALARM_PREFIX,
 };
 pub use shared::{Delivery, SessionRef};
 pub use state::{
-    Child, NameClaimState, OpenRemoval, ProjectNameState, ProjectState, SessionState, NAMES_DOMAIN,
+    Child, NameClaimState, ProjectNameState, ProjectState, SessionState, NAMES_DOMAIN,
     PROJECTS_DOMAIN, PROJECT_NAMES_DOMAIN, SESSION_DOMAIN,
 };
 #[cfg(any(test, feature = "test-support"))]
@@ -197,6 +197,9 @@ pub fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at: Timest
         }
         // The watches of the session, and so whether a wake is offered it.
         SessionEvent::WatchOpened(_) | SessionEvent::WatchClosed(_) => wake::apply(state, event),
+        SessionEvent::SessionRemovalIntended(_) | SessionEvent::RemovalStepDone(_) => {
+            removal::apply(state, event)
+        }
         // A run's end is when the session's last run ended (the proto's
         // RecordEnd: IncarnationEnded supersedes it), at its page's instant.
         SessionEvent::IncarnationEnded(_) => {

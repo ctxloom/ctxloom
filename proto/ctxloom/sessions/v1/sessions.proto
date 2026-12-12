@@ -15,6 +15,7 @@ import "google/protobuf/timestamp.proto";
 import "ctxloom/sessions/v1/capture.proto";
 import "ctxloom/sessions/v1/daemon.proto";
 import "ctxloom/sessions/v1/outbox.proto";
+import "ctxloom/sessions/v1/removal.proto";
 import "ctxloom/type/v1/type.proto";
 import "io/angzarr/v1/options.proto";
 
@@ -164,6 +165,9 @@ message SessionState {
   // kept after delivery: a `SendMessage` naming one records nothing, so a
   // message id sent twice is one message. Additive.
   repeated string sent_messages = 52;
+  // The removal intended and not yet done (`removal.proto`); none when none
+  // is. Additive.
+  optional OpenRemoval removal = 53;
 }
 
 // What a titler failure says about trying again.

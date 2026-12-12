@@ -64,6 +64,16 @@ fn row(any: &angzarr_embedded::Any) -> Value {
                 row["message_id"] = sent.message_id.into();
                 row["text"] = sent.text.into();
             }
+            // The session's removal (O2, step 10b U9), on its own stream.
+            SessionEvent::SessionRemovalIntended(intended) => {
+                row["request_id"] = intended.request_id.into();
+                row["harp"] = intended.harp.into();
+                row["steps"] = intended.steps.into();
+            }
+            SessionEvent::RemovalStepDone(done) => {
+                row["request_id"] = done.request_id.into();
+                row["step"] = done.step.into();
+            }
             _ => {}
         }
     } else if let Ok(event) = runs::RunEvent::from_any(any) {
@@ -115,20 +125,6 @@ fn row(any: &angzarr_embedded::Any) -> Value {
         row["present"] = observed.present.into();
         row["content_id"] = observed.content_id.into();
         row["sealed"] = observed.sealed.len().into();
-    } else if let Ok(event) = sessions::ProjectEvent::from_any(any) {
-        // A session's removal on its project's stream (O2, step 10b U9).
-        match event {
-            sessions::ProjectEvent::SessionRemovalIntended(intended) => {
-                row["request_id"] = intended.request_id.into();
-                row["harp"] = intended.harp.into();
-                row["steps"] = intended.steps.into();
-            }
-            sessions::ProjectEvent::RemovalStepDone(done) => {
-                row["request_id"] = done.request_id.into();
-                row["step"] = done.step.into();
-            }
-            _ => {}
-        }
     }
     row
 }

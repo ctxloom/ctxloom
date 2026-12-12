@@ -437,8 +437,10 @@ async fn a_delete_destroys_the_session_its_runs_and_its_directory() {
     let done = f.api.delete_session(delete(NAME, true)).await.unwrap();
     assert_eq!(done.applied, Some(true));
     // The run was enqueued and never ended: the destroy ends it (its end, and
-    // its incarnation's) through the kernel before it purges, two events more.
-    assert_eq!(done.events_destroyed, events + 2);
+    // its incarnation's) through the kernel before it purges, two events more;
+    // the removal's own record on the session stream is the intent and the
+    // three steps done before the purge, four more.
+    assert_eq!(done.events_destroyed, events + 2 + 4);
     assert_eq!(done.bytes_freed, 7);
     assert!(purged(&f.world, sessions::SESSION_DOMAIN, session).await);
     assert!(purged(&f.world, runs::RUN_DOMAIN, run).await);
@@ -1144,11 +1146,11 @@ async fn a_destroy_retried_with_its_request_id_answers_its_first_result() {
     assert_eq!(f.places.held().destroyed, [HARP], "destroyed once");
 }
 
-/// The events of the project stream, by type.
-async fn project_events(f: &Fixture) -> Vec<String> {
+/// The events of the session `session`'s stream, by type.
+async fn session_events(f: &Fixture, session: uuid::Uuid) -> Vec<String> {
     let cover = Cover {
-        domain: sessions::PROJECTS_DOMAIN.to_string(),
-        root: Some(sessions::project_id_root(PROJECT)),
+        domain: sessions::SESSION_DOMAIN.to_string(),
+        root: Some(angzarr_embedded::v1::Uuid::from_bytes(session.into_bytes())),
         edition: None,
     };
     f.world
@@ -1170,12 +1172,12 @@ async fn project_events(f: &Fixture) -> Vec<String> {
         .collect()
 }
 
-/// O2 (T28): the removal is a command of the PROJECT stream, its steps
-/// listed in its intent, each recorded done; one interrupted (its last
-/// step failed) is resumed by its retry from the step it got to: nothing
-/// done again, nothing intended twice.
+/// O2 (T28): the removal is a command of the SESSION's own stream, its steps
+/// listed in its intent, each recorded done but the last, which purges the
+/// stream; one interrupted (its trash slot's purge failed) is resumed by its
+/// retry from the step it got to: nothing done again, nothing intended twice.
 #[tokio::test]
-async fn a_removal_is_intended_on_the_project_stream_and_resumed_by_its_retry() {
+async fn a_removal_is_intended_on_the_session_stream_and_resumed_by_its_retry() {
     let f = finished(HARP, transcript_and_notes(HARP)).await;
     claimed(&f, HARP).await;
     f.places.held().fail_purge = true;
@@ -1183,22 +1185,10 @@ async fn a_removal_is_intended_on_the_project_stream_and_resumed_by_its_retry() 
     assert!(failed.is_err(), "{failed:?}");
     let (session, _) = roots(NAME);
     assert!(
-        purged(&f.world, sessions::SESSION_DOMAIN, session).await,
-        "purged"
+        !purged(&f.world, sessions::SESSION_DOMAIN, session).await,
+        "the streams are purged last, so a failed step leaves the record"
     );
-    let restarted = f.restarted().await;
-    let again = restarted
-        .delete_session(delete_as(NAME, "req-1"))
-        .await
-        .unwrap();
-    assert_eq!(again.applied, Some(true));
-    let (destroyed, purged) = {
-        let held = f.places.held();
-        (held.destroyed.clone(), held.purged.len())
-    };
-    assert_eq!(destroyed, [HARP], "trashed once");
-    assert_eq!(purged, 1, "its slot purged on the retry");
-    let events = project_events(&f).await;
+    let events = session_events(&f, session).await;
     assert_eq!(
         events
             .iter()
@@ -1209,9 +1199,22 @@ async fn a_removal_is_intended_on_the_project_stream_and_resumed_by_its_retry() 
     );
     assert_eq!(
         events.iter().filter(|e| *e == "RemovalStepDone").count(),
-        4,
-        "{events:?}"
+        2,
+        "the worktrees and the trash, not the failed slot purge: {events:?}"
     );
+    let restarted = f.restarted().await;
+    let again = restarted
+        .delete_session(delete_as(NAME, "req-1"))
+        .await
+        .unwrap();
+    assert_eq!(again.applied, Some(true));
+    let (destroyed, purged_slots) = {
+        let held = f.places.held();
+        (held.destroyed.clone(), held.purged.len())
+    };
+    assert_eq!(destroyed, [HARP], "trashed once");
+    assert_eq!(purged_slots, 1, "its slot purged on the retry");
+    assert!(purged(&f.world, sessions::SESSION_DOMAIN, session).await);
 }
 
 /// Without a request id, a destroyed session is a name nobody holds.
@@ -1276,7 +1279,7 @@ async fn a_planned_destroy_keeps_no_result_for_its_request_id() {
 }
 
 /// A sweep retried with its request id destroys nothing twice: each of its
-/// removals is its own, keyed `{request_id}:{harp}` on the project stream.
+/// removals is its own, keyed `{request_id}:{harp}` on its session's stream.
 #[tokio::test]
 async fn a_sweep_retried_with_its_request_id_destroys_nothing_twice() {
     let f = finished(HARP, transcript_and_notes(HARP)).await;
@@ -1289,15 +1292,6 @@ async fn a_sweep_retried_with_its_request_id_destroys_nothing_twice() {
     let again = f.api.sweep_sessions(request).await.unwrap();
     assert_eq!(again.counts.unwrap().done, 0);
     assert_eq!(f.places.held().destroyed, [HARP]);
-    let events = project_events(&f).await;
-    assert_eq!(
-        events
-            .iter()
-            .filter(|e| *e == "SessionRemovalIntended")
-            .count(),
-        1,
-        "{events:?}"
-    );
 }
 
 // ------------------------------------------------ the transcript retention

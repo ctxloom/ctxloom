@@ -45,6 +45,22 @@ const GIT_MARKER: &str = ".git";
 /// The name of the config file in it.
 pub const CONFIG_FILE_NAME: &str = "config.yaml";
 
+/// The home library's directory inside ctxloom's data directory (D-layout):
+/// the user's own config, remotes, lock and bundles, a repository of its own.
+/// The store, the daemon's state, sessions, held facts, worktrees and keys
+/// are its siblings and are never in it.
+pub const HOME_LIBRARY_DIR: &str = "library";
+
+/// What the data directory's root held of the library before D-layout moved
+/// it into [`HOME_LIBRARY_DIR`].
+const OLD_LAYOUT: [&str; 4] = ["config.yaml", "remotes.yaml", "lock.yaml", "content"];
+
+/// The home library of the data directory `home`: where the home layer's
+/// config and the home's bundles are, and the app dir when there is no project.
+pub fn home_library(home: &Path) -> PathBuf {
+    home.join(HOME_LIBRARY_DIR)
+}
+
 /// What finding the app dir needs of the process.
 #[derive(Clone, Debug)]
 pub struct Surroundings {
@@ -182,7 +198,7 @@ pub fn find_app_dir(fs: &dyn Fs, around: &Surroundings) -> AppDir {
         };
     }
     AppDir {
-        path: around.home.clone(),
+        path: home_library(&around.home),
         source: Source::Home,
         ignored_root,
     }
@@ -254,9 +270,29 @@ impl ConfigFilesFs {
     /// with no project).
     fn layer_file(&self, scope: Scope) -> PathBuf {
         match scope {
-            Scope::Home => self.home.join(CONFIG_FILE_NAME),
+            Scope::Home => home_library(&self.home).join(CONFIG_FILE_NAME),
             Scope::Project => self.app_dir.path.join(CONFIG_FILE_NAME),
         }
+    }
+
+    /// The home's files still at the root of the data directory with no library
+    /// directory beside them (the layout before D-layout): refused, so that the
+    /// move cannot leave a home's config unread and unsaid.
+    fn refuse_old_layout(&self) -> Result<(), Failure> {
+        let library = home_library(&self.home);
+        if self.fs.metadata(&library).is_ok() {
+            return Ok(());
+        }
+        for name in OLD_LAYOUT {
+            let at = self.home.join(name);
+            if self.fs.metadata(&at).is_ok() {
+                return Err(Box::new(ConfigFileError::HomeNotMigrated {
+                    path: at.display().to_string(),
+                    library: library.display().to_string(),
+                }));
+            }
+        }
+        Ok(())
     }
 
     /// The file's text, or none where it is not there.
@@ -360,14 +396,15 @@ impl ConfigFiles for ConfigFilesFs {
     }
 
     fn project_layer_path(&self) -> Option<String> {
-        let home = self.home.join(CONFIG_FILE_NAME);
+        let home = home_library(&self.home).join(CONFIG_FILE_NAME);
         let project = self.app_dir.path.join(CONFIG_FILE_NAME);
         (self.app_dir.source == Source::Project && project != home)
             .then(|| project.display().to_string())
     }
 
     fn layers(&self) -> Result<Vec<LayerText>, Failure> {
-        let home = self.home.join(CONFIG_FILE_NAME);
+        self.refuse_old_layout()?;
+        let home = home_library(&self.home).join(CONFIG_FILE_NAME);
         let mut paths = vec![home.clone()];
         let project = self.app_dir.path.join(CONFIG_FILE_NAME);
         if self.app_dir.source == Source::Project && project != home {

@@ -141,7 +141,7 @@ fn test_the_walk_up_stops_at_the_temporary_directory() {
         "the shared temp root's .ctxloom is no project's"
     );
     assert_eq!(found.source, Source::Home);
-    assert_eq!(found.path, Path::new(&at("/home/u/.ctxloom")));
+    assert_eq!(found.path, Path::new(&at("/home/u/.ctxloom/library")));
 }
 
 /// The daemon root elsewhere (`CTXLOOM_DATA_DIR`), the user's own home `/home/u`.
@@ -213,7 +213,7 @@ fn test_with_no_project_the_home_is_the_app_dir_and_nothing_is_created() {
     assert_eq!(
         found,
         AppDir {
-            path: PathBuf::from(at("/home/u/.ctxloom")),
+            path: PathBuf::from(at("/home/u/.ctxloom/library")),
             source: Source::Home,
             ignored_root: None
         }
@@ -240,7 +240,7 @@ fn test_the_layers_are_the_homes_then_the_projects() {
     let fs = rooted();
     file(
         &fs,
-        "/home/u/.ctxloom/config.yaml",
+        "/home/u/.ctxloom/library/config.yaml",
         "schema_version: 8\neditor:\n  command: home\n",
     );
     file(
@@ -253,7 +253,7 @@ fn test_the_layers_are_the_homes_then_the_projects() {
     assert_eq!(
         paths,
         [
-            at("/home/u/.ctxloom/config.yaml"),
+            at("/home/u/.ctxloom/library/config.yaml"),
             at("/work/proj/.ctxloom/config.yaml")
         ]
     );
@@ -282,9 +282,13 @@ fn test_a_layer_that_is_not_there_is_left_out() {
 #[test]
 fn test_with_no_project_the_home_is_the_only_layer_and_never_twice() {
     let fs = rooted();
-    file(&fs, "/home/u/.ctxloom/config.yaml", "schema_version: 8\n");
+    file(
+        &fs,
+        "/home/u/.ctxloom/library/config.yaml",
+        "schema_version: 8\n",
+    );
     let home_app = AppDir {
-        path: PathBuf::from(at("/home/u/.ctxloom")),
+        path: PathBuf::from(at("/home/u/.ctxloom/library")),
         source: Source::Home,
         ignored_root: None,
     };
@@ -292,7 +296,7 @@ fn test_with_no_project_the_home_is_the_only_layer_and_never_twice() {
     assert_eq!(layers.len(), 1);
     // A project whose app dir IS the home's: one file, one layer.
     let same = AppDir {
-        path: PathBuf::from(at("/home/u/.ctxloom")),
+        path: PathBuf::from(at("/home/u/.ctxloom/library")),
         source: Source::Project,
         ignored_root: None,
     };
@@ -359,7 +363,8 @@ fn test_the_errors_carry_their_args_and_their_samples_are_all_of_them() {
             "config-files-secret-file-not-text",
             "config-files-secret-file-too-large",
             "config-files-secret-file-not-absolute",
-            "config-files-secret-file-no-home"
+            "config-files-secret-file-no-home",
+            "config-files-home-not-migrated"
         ]
     );
 }
@@ -377,24 +382,24 @@ fn test_each_layers_file_is_where_it_is_shown() {
     );
     assert_eq!(
         files.layer_path(Scope::Home),
-        at("/home/u/.ctxloom/config.yaml")
+        at("/home/u/.ctxloom/library/config.yaml")
     );
     // With no project there is one file for both.
     let home_only = files_of(
         rooted(),
         AppDir {
-            path: PathBuf::from(at("/home/u/.ctxloom")),
+            path: PathBuf::from(at("/home/u/.ctxloom/library")),
             source: Source::Home,
             ignored_root: None,
         },
     );
     assert_eq!(
         home_only.layer_path(Scope::Project),
-        at("/home/u/.ctxloom/config.yaml")
+        at("/home/u/.ctxloom/library/config.yaml")
     );
     assert_eq!(
         home_only.layer_path(Scope::Home),
-        at("/home/u/.ctxloom/config.yaml")
+        at("/home/u/.ctxloom/library/config.yaml")
     );
 }
 
@@ -403,12 +408,12 @@ fn test_each_layers_file_is_where_it_is_shown() {
 #[test]
 fn test_a_layer_is_read_by_scope_and_none_where_it_is_not_there() {
     let fs = rooted();
-    file(&fs, "/home/u/.ctxloom/config.yaml", "home: 1\n");
+    file(&fs, "/home/u/.ctxloom/library/config.yaml", "home: 1\n");
     let files = files_of(fs, project_app());
     assert_eq!(
         files.layer(Scope::Home).unwrap(),
         Some(LayerText {
-            path: at("/home/u/.ctxloom/config.yaml"),
+            path: at("/home/u/.ctxloom/library/config.yaml"),
             text: "home: 1\n".to_string()
         })
     );
@@ -427,7 +432,7 @@ fn test_a_layer_that_is_not_text_or_cannot_be_read_is_refused() {
         Perms::Exact(Mode::from_bits(0o644)),
     )
     .unwrap();
-    dir(&fs, "/home/u/.ctxloom/config.yaml");
+    dir(&fs, "/home/u/.ctxloom/library/config.yaml");
     let files = files_of(fs, project_app());
     assert_eq!(
         files.layer(Scope::Project).unwrap_err().code(),
@@ -484,7 +489,8 @@ fn test_the_home_layer_is_written_in_the_home_and_the_projects_is_left_alone() {
         .write_layer(Scope::Home, "companions:\n  - acme\n")
         .unwrap();
     assert_eq!(
-        fs.read(Path::new("/home/u/.ctxloom/config.yaml")).unwrap(),
+        fs.read(Path::new("/home/u/.ctxloom/library/config.yaml"))
+            .unwrap(),
         b"companions:\n  - acme\n"
     );
     assert_eq!(
@@ -686,7 +692,7 @@ fn test_an_ignored_root_is_carried_to_a_project_found_by_walking_and_to_the_home
     assert_eq!(
         home,
         AppDir {
-            path: PathBuf::from(at("/home/u/.ctxloom")),
+            path: PathBuf::from(at("/home/u/.ctxloom/library")),
             source: Source::Home,
             ignored_root: Some("/missing".to_string()),
         }
@@ -751,7 +757,7 @@ fn test_the_walk_never_adopts_the_daemon_roots_ctxloom_when_it_is_the_users_home
     dir(&fs, "/home/u/.ctxloom");
     dir(&fs, "/home/u/code/x");
     let found = find_app_dir(&*fs, &around(None, "/home/u/code/x"));
-    assert_eq!(found.path, Path::new(&at("/home/u/.ctxloom")));
+    assert_eq!(found.path, Path::new(&at("/home/u/.ctxloom/library")));
     assert_eq!(found.source, Source::Home);
 }
 
@@ -776,13 +782,13 @@ fn test_the_project_layer_is_named_only_when_it_is_a_file_apart_from_the_homes()
         Some(at("/work/proj/.ctxloom/config.yaml"))
     );
     let home_app = AppDir {
-        path: PathBuf::from(at("/home/u/.ctxloom")),
+        path: PathBuf::from(at("/home/u/.ctxloom/library")),
         source: Source::Home,
         ignored_root: None,
     };
     assert_eq!(files_of(fs.clone(), home_app).project_layer_path(), None);
     let same = AppDir {
-        path: PathBuf::from(at("/home/u/.ctxloom")),
+        path: PathBuf::from(at("/home/u/.ctxloom/library")),
         source: Source::Project,
         ignored_root: None,
     };
@@ -811,7 +817,7 @@ fn test_a_nested_repository_never_adopts_an_enclosing_project() {
     dir(&fs, "/work/outer/inner/src");
     let found = find_app_dir(&*fs, &around(None, "/work/outer/inner/src"));
     assert_eq!(found.source, Source::Home);
-    assert_eq!(found.path, Path::new(&at("/home/u/.ctxloom")));
+    assert_eq!(found.path, Path::new(&at("/home/u/.ctxloom/library")));
     // The inner repository's own project is its.
     dir(&fs, "/work/outer/inner/.ctxloom");
     let found = find_app_dir(&*fs, &around(None, "/work/outer/inner/src"));
@@ -996,7 +1002,7 @@ fn test_no_file_a_directory_a_big_file_or_no_project_is_no_dotenv() {
     let home = ConfigFilesFs::new(
         fs.clone(),
         AppDir {
-            path: PathBuf::from(at("/home/u/.ctxloom")),
+            path: PathBuf::from(at("/home/u/.ctxloom/library")),
             source: Source::Home,
             ignored_root: None,
         },
@@ -1180,4 +1186,68 @@ fn test_a_secret_file_that_cannot_be_read_names_its_path_and_never_its_bytes() {
             "{name} names its path"
         );
     }
+}
+
+// D-layout: the home library is `<home>/library`. A home that still holds its
+// files where they were is refused, never read as empty: its config would
+// otherwise vanish from every command until someone noticed.
+
+/// A home with the old layout (a config at its root, no library directory) is refused with the
+/// verb that moves it, on any read of its layers.
+#[test]
+fn test_a_home_with_the_old_layout_is_refused_until_it_is_migrated() {
+    let fs = rooted();
+    file(&fs, "/home/u/.ctxloom/config.yaml", "schema_version: 8\n");
+    let refused = files_of(fs, project_app()).layers().unwrap_err();
+    assert_eq!(refused.code(), "config-files-home-not-migrated");
+    let args: Vec<(String, String)> = refused
+        .args()
+        .into_iter()
+        .map(|(name, arg)| (name.to_string(), format!("{arg:?}")))
+        .collect();
+    assert!(
+        args.iter()
+            .any(|(name, value)| name == "library" && value.contains("/home/u/.ctxloom/library")),
+        "it names where the library is: {args:?}"
+    );
+}
+
+/// Bundles, remotes and a lock at the home's root are the old layout too.
+#[test]
+fn test_any_library_file_at_the_homes_root_is_the_old_layout() {
+    for old in [
+        "remotes.yaml",
+        "lock.yaml",
+        "content/bundles/v2/a/bundle.yaml",
+    ] {
+        let fs = rooted();
+        file(&fs, &format!("/home/u/.ctxloom/{old}"), "x\n");
+        assert!(
+            files_of(fs, project_app()).layers().is_err(),
+            "{old} at the root of the home"
+        );
+    }
+}
+
+/// A home with its library is read as it is, whatever else its root holds (the store, the
+/// daemon's state: the library's siblings).
+#[test]
+fn test_a_home_with_a_library_is_never_refused_for_what_is_beside_it() {
+    let fs = rooted();
+    dir(&fs, "/home/u/.ctxloom/library");
+    file(&fs, "/home/u/.ctxloom/ctxloom.db", "the store");
+    file(
+        &fs,
+        "/home/u/.ctxloom/library/config.yaml",
+        "schema_version: 8\n",
+    );
+    let layers = files_of(fs, project_app()).layers().unwrap();
+    assert_eq!(layers.len(), 1);
+}
+
+/// A home with nothing in it (a first run) is not the old layout.
+#[test]
+fn test_an_empty_home_is_not_the_old_layout() {
+    let fs = rooted();
+    assert!(files_of(fs, project_app()).layers().unwrap().is_empty());
 }

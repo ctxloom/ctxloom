@@ -8,7 +8,7 @@
 //! (`git add` and `git commit --only` of those pathspecs, taken literally),
 //! with the request and the run as trailers, inside the tree's lock so two
 //! steps never run git's index at once; no hook runs and nothing is signed for
-//! it (`--no-verify`, an empty `core.hooksPath`, `commit.gpgsign=false`): a
+//! it (`--no-verify`, `core.hooksPath=/dev/null`, `commit.gpgsign=false`): a
 //! signing prompt or a slow hook would stall a daemon write. That is a policy
 //! for repositories ctxloom owns, which carry its mark (see
 //! [`GitLibraryVcs::own`]); a repository a human made is never committed to.
@@ -21,7 +21,6 @@ use std::time::Duration;
 
 use ctxloom_ports::{
     Base, Checkout, Commit, Failure, Integrated, LibraryVcs, Revision, LIBRARY_PATHS, LOCK_DIR,
-    STATE_DIR,
 };
 use file_system::Fs;
 use sha2::{Digest, Sha256};
@@ -173,15 +172,31 @@ impl GitLibraryVcs {
         Ok(hex::encode(Sha256::digest(bytes)))
     }
 
-    /// An empty directory ctxloom owns, below the tree's own `state/`, for
-    /// `core.hooksPath`: no hook of any kind (the repository's, `post-commit`,
-    /// or a global one) runs inside a daemon's write.
-    fn no_hooks(&self, tree: &Path) -> Result<String, Failure> {
-        let dir = tree.join(STATE_DIR).join("no-hooks");
-        self.fs
-            .create_dir_all(&dir, os::Mode::from_bits(0o755))
-            .map_err(|e| locked_failure(tree, &e.to_string()))?;
-        Ok(dir.display().to_string())
+    /// `git args` in `tree` for a call that CHANGES the repository (a commit,
+    /// a merge, an add): the ONE place the no-hooks policy is applied, so no
+    /// mutating call can run without it. No hook of any kind runs (the
+    /// repository's, a global one, `post-commit`, `post-merge`: an
+    /// unreachable `core.hooksPath`, which `--no-verify` does not stand in
+    /// for) and nothing is signed, because a hook or a signing prompt would
+    /// stall or run the human's code inside a daemon's write. `config` is
+    /// further `-c key=value` pairs, `args` the subcommand and its own
+    /// arguments (`--no-verify` among them where the subcommand takes it).
+    fn mutating(
+        &self,
+        operation: &str,
+        tree: &Path,
+        config: &[String],
+        args: &[&str],
+    ) -> Result<String, Failure> {
+        let mut full: Vec<&str> = vec![
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "commit.gpgsign=false",
+        ];
+        full.extend(config.iter().map(String::as_str));
+        full.extend(args);
+        self.run(operation, tree, &full)
     }
 
     /// The identity a commit is made as: git's own, else ctxloom's.
@@ -238,7 +253,12 @@ impl LibraryVcs for GitLibraryVcs {
             // Moving to the base rewrites the tree's files: under its lock,
             // as a commit is.
             let _locked = self.locked(dir)?;
-            self.run("open", dir, &["merge", "--ff-only", base.as_str()])?;
+            self.mutating(
+                "open",
+                dir,
+                &[],
+                &["merge", "--ff-only", "--no-verify", base.as_str()],
+            )?;
         }
         Ok(Some(Checkout {
             dir: tree.to_string(),
@@ -277,7 +297,7 @@ impl LibraryVcs for GitLibraryVcs {
         }
         let mut add = vec!["add", "-A", "--"];
         add.extend(specs.iter().map(String::as_str));
-        self.run("commit", dir, &add)?;
+        self.mutating("commit", dir, &[], &add)?;
         let mut message = format!(
             "{}\n\nCtxloom-Request: {}",
             change.subject, change.request_id
@@ -286,14 +306,7 @@ impl LibraryVcs for GitLibraryVcs {
             message.push_str(&format!("\nCtxloom-Run: {run}"));
         }
         let identity = self.identity(dir);
-        let no_hooks = self.no_hooks(dir)?;
-        let hooks = format!("core.hooksPath={no_hooks}");
-        let mut commit: Vec<&str> = identity.iter().map(String::as_str).collect();
-        commit.extend([
-            "-c",
-            hooks.as_str(),
-            "-c",
-            "commit.gpgsign=false",
+        let mut commit = vec![
             "commit",
             "--quiet",
             "--no-verify",
@@ -301,9 +314,9 @@ impl LibraryVcs for GitLibraryVcs {
             "-m",
             message.as_str(),
             "--",
-        ]);
+        ];
         commit.extend(specs.iter().map(String::as_str));
-        self.run("commit", dir, &commit)?;
+        self.mutating("commit", dir, &identity, &commit)?;
         Ok(self.head(dir))
     }
 
@@ -367,10 +380,11 @@ impl LibraryVcs for GitLibraryVcs {
             both.sort();
             return Ok(Integrated::Conflict(both));
         }
-        self.run(
+        self.mutating(
             "integrate",
             &primary,
-            &["merge", "--ff-only", "--quiet", rev],
+            &[],
+            &["merge", "--ff-only", "--quiet", "--no-verify", rev],
         )?;
         Ok(self
             .head(&primary)
@@ -379,11 +393,18 @@ impl LibraryVcs for GitLibraryVcs {
 
     fn advance(&self, tree: &str, to: &Revision) -> Result<Revision, Failure> {
         let dir = Path::new(tree);
+        if !self.owned(dir) {
+            return Err(failed(
+                "advance",
+                &GitError::Said("not a repository ctxloom owns".to_string()),
+            ));
+        }
         let _locked = self.locked(dir)?;
-        self.run(
+        self.mutating(
             "advance",
             dir,
-            &["merge", "--ff-only", "--quiet", to.as_str()],
+            &[],
+            &["merge", "--ff-only", "--quiet", "--no-verify", to.as_str()],
         )?;
         self.head(dir)
             .ok_or_else(|| failed("advance", &GitError::Said("no revision".to_string())))

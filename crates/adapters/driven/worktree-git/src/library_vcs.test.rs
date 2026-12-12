@@ -543,3 +543,99 @@ fn test_integrate_refuses_a_primary_ctxloom_does_not_own() {
     );
     assert_eq!(git(&bare, &["rev-parse", "main"]), before);
 }
+
+/// Installs hook `name` in `primary`'s repository (shared by its linked worktrees) that touches a marker, and returns the marker.
+fn marking_hook(root: &Path, primary: &Path, name: &str) -> PathBuf {
+    let marker = root.join(format!("{name}-ran"));
+    let hooks = primary.join(".git/hooks");
+    let hook = hooks.join(name);
+    mkdirs(&hooks);
+    crate::fixtures::put(&hook, &format!("#!/bin/sh\ntouch {}\n", marker.display()));
+    git(
+        primary,
+        &["config", "core.hooksPath", &hooks.display().to_string()],
+    );
+    std::process::Command::new("chmod")
+        .args(["+x", &hook.display().to_string()])
+        .status()
+        .unwrap();
+    marker
+}
+
+/// An integration fast-forwards the primary with `git merge`, which runs `post-merge`: no hook runs inside ctxloom's write.
+#[test]
+fn test_no_hook_runs_for_an_integration() {
+    if !crate::fixtures::runs_scripts() {
+        return;
+    }
+    let root = root();
+    let (primary, run, revision) = run_ahead(root.root());
+    let marker = marking_hook(root.root(), &primary, "post-merge");
+    assert_eq!(
+        vcs().integrate(&dir(&run), &revision).unwrap(),
+        Integrated::Integrated(revision)
+    );
+    assert!(!exists(&marker), "the post-merge hook ran");
+}
+
+/// Advancing a checkout is a `git merge` too: no hook runs for it.
+#[test]
+fn test_no_hook_runs_for_an_advance() {
+    if !crate::fixtures::runs_scripts() {
+        return;
+    }
+    let root = root();
+    let primary = library(root.root());
+    let run = root.root().join("run-checkout");
+    git(
+        &primary,
+        &["worktree", "add", "-q", "-b", "run", &dir(&run)],
+    );
+    put(primary.join(OTHER), "ahead\n");
+    git(&primary, &["add", "-A"]);
+    git(&primary, &["commit", "-q", "-m", "ahead"]);
+    let ahead = Revision::new(git(&primary, &["rev-parse", "main"]).trim());
+    let marker = marking_hook(root.root(), &primary, "post-merge");
+    assert_eq!(vcs().advance(&dir(&run), &ahead).unwrap(), ahead);
+    assert!(!exists(&marker), "the post-merge hook ran");
+}
+
+/// Entering a checkout at a base revision is a `git merge`: no hook runs for it.
+#[test]
+fn test_no_hook_runs_for_an_open_at_a_base() {
+    if !crate::fixtures::runs_scripts() {
+        return;
+    }
+    let root = root();
+    let primary = library(root.root());
+    let run = root.root().join("run-checkout");
+    git(
+        &primary,
+        &["worktree", "add", "-q", "-b", "run", &dir(&run)],
+    );
+    put(primary.join(OTHER), "ahead\n");
+    git(&primary, &["add", "-A"]);
+    git(&primary, &["commit", "-q", "-m", "ahead"]);
+    let base = Revision::new(git(&primary, &["rev-parse", "main"]).trim());
+    let marker = marking_hook(root.root(), &primary, "post-merge");
+    assert!(vcs().open(&dir(&run), Some(&base)).unwrap().is_some());
+    assert_eq!(slurp(run.join(OTHER)), "ahead\n", "the merge happened");
+    assert!(!exists(&marker), "the post-merge hook ran");
+}
+
+/// A checkout of a repository a human made (no ctxloom mark) is never advanced: the call is refused and nothing moves.
+#[test]
+fn test_advance_refuses_a_repository_ctxloom_does_not_own() {
+    let root = root();
+    let tree = human_library(root.root());
+    put(tree.join(OTHER), "ahead\n");
+    git(&tree, &["add", "-A"]);
+    git(&tree, &["commit", "-q", "-m", "ahead"]);
+    let head = git(&tree, &["rev-parse", "HEAD"]);
+    let behind = Revision::new(git(&tree, &["rev-parse", "HEAD~1"]).trim());
+    git(&tree, &["reset", "-q", "--hard", behind.as_str()]);
+    let ahead = Revision::new(head.trim());
+    let refused = vcs().advance(&dir(&tree), &ahead).unwrap_err();
+    assert_eq!(refused.code(), "worktree-git-library-vcs");
+    assert_eq!(git(&tree, &["rev-parse", "HEAD"]).trim(), behind.as_str());
+}

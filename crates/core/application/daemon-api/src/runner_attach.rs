@@ -175,10 +175,9 @@ impl Due {
 /// that lists what the client answered is answered with a duplicate, not
 /// a second act.
 pub trait RunOwed: Send + Sync {
-    /// What the terminal run `run` (UUID text) owes its client after `after`
-    /// (0: the client handled none), oldest first; none when the run is not
-    /// terminal-faced or not seen, which the runner service leaves to its
-    /// other paths.
+    /// What the run `run` (UUID text) owes its client after `after` (0: the
+    /// client handled none), oldest first; none when the run is not seen,
+    /// which the runner service leaves to its other paths.
     fn owed<'a>(&'a self, run: &'a str, after: u64) -> Pending<'a, Option<Vec<Due>>>;
 
     /// The projection's position, read BEFORE a read of it, so a change
@@ -219,15 +218,43 @@ impl RunOwed for run_feed::RunFeed {
     }
 }
 
-/// `feed`'s answer for `run`: the owed items of a terminal-faced run after
-/// `after` as [`Due`]s; none for a run that is not terminal-faced or not
-/// seen.
+/// `feed`'s answer for `run`: the owed items after `after` as [`Due`]s; none
+/// for a run not seen.
+///
+/// A terminal run's items are all announced: its client reads them as they
+/// come. A driven run's turns are gated one at a time and in order: nothing
+/// past the oldest turn or steer still owed is announced until that one is fed
+/// (an interrupt cut rides the turn that asked it, so it is never before it).
+/// A driven run's stop and end are not announced here: the daemon's own
+/// closing paths carry them.
 pub fn dues(feed: &run_feed::Feed, run: &str, after: u64) -> Option<Vec<Due>> {
     let root = uuid::Uuid::parse_str(run).ok()?;
     let root = angzarr_embedded::v1::Uuid::from_bytes(*root.as_bytes());
-    (feed.face(&root)? == ::runs::Face::Terminal).then(|| {
-        feed.owed(&root, after)
-            .into_iter()
+    let terminal = feed.face(&root)? == ::runs::Face::Terminal;
+    let all = feed.owed(&root, 0);
+    let head = (!terminal)
+        .then(|| {
+            all.iter()
+                .find(|owed| {
+                    matches!(
+                        owed.item,
+                        run_feed::Owing::Turn(_) | run_feed::Owing::Join(_)
+                    )
+                })
+                .map(|owed| owed.sequence)
+        })
+        .flatten();
+    Some(
+        all.into_iter()
+            .filter(|owed| {
+                owed.sequence > after
+                    && (terminal
+                        || (head.is_none_or(|head| owed.sequence <= head)
+                            && !matches!(
+                                owed.item,
+                                run_feed::Owing::Stop(_) | run_feed::Owing::End(_)
+                            )))
+            })
             .map(|owed| match owed.item {
                 run_feed::Owing::Turn(turn) => Due::Turn {
                     sequence: owed.sequence,
@@ -252,8 +279,8 @@ pub fn dues(feed: &run_feed::Feed, run: &str, after: u64) -> Option<Vec<Due>> {
                     sequence: owed.sequence,
                 },
             })
-            .collect()
-    })
+            .collect(),
+    )
 }
 
 #[cfg(test)]

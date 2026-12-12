@@ -126,12 +126,28 @@ fn test_dues_leave_a_fed_turn_and_keep_a_stop() {
     );
 }
 
-/// A run that is driven, or never seen, owes this service nothing: it is served by the old path.
+/// A run never seen owes this service nothing: it is served by the old path.
 #[test]
-fn test_dues_of_a_driven_or_unseen_run_are_none() {
-    let driven = folded(vec![enqueued(Face::Driven), queued(&["a"])]);
-    assert_eq!(dues(&driven, &run_text(), 0), None);
+fn test_dues_of_an_unseen_run_are_none() {
     assert_eq!(dues(&Feed::new(), &run_text(), 0), None);
+}
+
+/// A driven run's turns are announced one at a time: a later turn waits until
+/// the earlier one is fed, and its stop is left to the daemon's own paths.
+#[test]
+fn test_a_driven_runs_dues_are_gated_in_order_and_leave_the_stop() {
+    let driven = folded(vec![
+        enqueued(Face::Driven),
+        queued(&["a"]),
+        queued(&["b"]),
+        RunEvent::StopRequested(::runs::StopRequested::default()),
+    ]);
+    let owed = dues(&driven, &run_text(), 0).unwrap();
+    assert_eq!(owed.len(), 1, "{owed:?}");
+    assert!(matches!(&owed[0], Due::Turn { message_ids, .. } if message_ids == &["a"]));
+    // The head announced and told, the next turn is still withheld.
+    let told = owed[0].sequence();
+    assert_eq!(dues(&driven, &run_text(), told), Some(Vec::new()));
 }
 
 /// The projection itself is a `RunOwed`: what its inline fold recorded is what the service reads, and a fold wakes a waiter on `changed`.

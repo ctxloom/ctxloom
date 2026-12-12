@@ -165,6 +165,7 @@ fn attach(proof: &[u8], seen_epoch: u32, ttl_seconds: u32) -> AttachStation {
         seen_epoch,
         holder_silent: false,
         take_over: false,
+        daemon_started: None,
     }
 }
 
@@ -220,8 +221,8 @@ fn code(refused: Result<Vec<StationEvent>, Said>) -> String {
 
 // ---------------------------------------------------------------- credentials
 
-/// A bootstrap digest is recorded while none is unspent, once per key, and folds into the state
-/// with the epoch it buys.
+/// A bootstrap digest is recorded, folds into the state with the epoch it buys, and is not
+/// recorded again under its own key or when it is the unspent one already.
 #[test]
 fn a_bootstrap_is_recorded_once_and_folds_unspent() {
     let mut site = Site::new();
@@ -238,8 +239,8 @@ fn a_bootstrap_is_recorded_once_and_folds_unspent() {
     );
     assert!(site.state().bootstrap_unspent());
     assert!(
-        site.bootstrap(9, D2).is_empty(),
-        "one unspent bootstrap at a time"
+        site.bootstrap(9, D1).is_empty(),
+        "the unspent bootstrap again records nothing"
     );
     assert!(
         site.is_duplicate(
@@ -252,6 +253,27 @@ fn a_bootstrap_is_recorded_once_and_folds_unspent() {
         ),
         "the same key again is a DUPLICATE"
     );
+}
+
+/// A launch that died before attaching leaves an unspent bootstrap: the relaunch's own replaces
+/// it, the lost one buys nothing, and the relaunch attaches.
+#[test]
+fn a_new_bootstrap_replaces_an_unspent_one_so_a_dead_launch_wedges_nothing() {
+    let mut site = Site::launched();
+    assert_eq!(
+        site.bootstrap(2, D2).len(),
+        1,
+        "a second bootstrap is recorded"
+    );
+    assert_eq!(site.state().bootstrap_digest, D2);
+    assert!(site.state().bootstrap_unspent());
+    assert_eq!(
+        code(site.command(attach(D1, 0, 30))),
+        "station-bootstrap-invalid",
+        "the replaced bootstrap buys nothing"
+    );
+    assert_eq!(site.command(attach(D2, 0, 30)), Ok(vec![attached(1, 30)]));
+    assert!(!site.state().bootstrap_unspent());
 }
 
 /// Only a SHA-256 digest is ever recorded: a credential of another length records nothing.
@@ -603,16 +625,60 @@ fn a_takeover_with_no_bootstrap_is_refused() {
 /// attaches. The lapse is never decided from state.
 #[test]
 fn an_attach_over_a_silent_holder_lapses_it_and_attaches_the_next_epoch() {
-    let mut site = held(30);
+    let mut site = held(1);
     site.bootstrap(2, D2);
     let events = site
         .command(AttachStation {
             holder_silent: true,
+            daemon_started: Some(Timestamp {
+                seconds: 0,
+                nanos: 0,
+            }),
             ..attach(D2, 1, 30)
         })
         .unwrap();
     assert_eq!(events, [lapsed_event(1), revoked(1), attached(2, 30)]);
     assert_eq!(site.state().epoch, 2);
+}
+
+/// A holder is silent only past the attachment's expiry: evidence of silence before it ends
+/// nothing, and the site is held.
+#[test]
+fn a_silent_holder_is_not_evicted_before_its_attachment_expires() {
+    let mut site = held(30);
+    site.bootstrap(2, D2);
+    assert_eq!(
+        code(site.command(AttachStation {
+            holder_silent: true,
+            ..attach(D2, 1, 30)
+        })),
+        "station-held"
+    );
+    assert!(site.state().attached);
+}
+
+/// A restarted daemon has heard no renewal and sees every holder silent: an attach carrying its
+/// start does not evict a holder before that start plus the attachment's time, however long ago
+/// the attachment expired. The same fence as `RecordLapse`'s.
+#[test]
+fn a_silent_holder_is_not_evicted_within_the_time_after_the_daemons_start() {
+    let mut site = held(1);
+    site.bootstrap(2, D2);
+    let started_far_ahead = AttachStation {
+        holder_silent: true,
+        daemon_started: Some(Timestamp {
+            seconds: 1_000_000,
+            nanos: 0,
+        }),
+        ..attach(D2, 1, 30)
+    };
+    assert_eq!(code(site.command(started_far_ahead)), "station-held");
+    let (state, expected) = (site.state(), (1, true));
+    assert_eq!(
+        (state.epoch, state.attached),
+        expected,
+        "still held at epoch 1"
+    );
 }
 
 // -------------------------------------------------------------------- retire

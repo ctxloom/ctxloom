@@ -112,6 +112,12 @@ message AttachStation {
   uint32 seen_epoch = 6;
   bool holder_silent = 7;
   bool take_over = 8;
+  // When the daemon that decided `holder_silent` started (evidence): a
+  // restarted daemon has heard no renewal and sees every holder silent, so the
+  // old attachment is ended only at or after the later of its expiry and this
+  // instant plus its ttl (`RecordLapse`'s fence); earlier, it is still held.
+  // Absent, only the expiry measures it.
+  optional google.protobuf.Timestamp daemon_started = 9;
 }
 
 // The site is gone (its container ended): its attachment, if any, is
@@ -134,8 +140,10 @@ message RetireStation {
 // region facts
 
 // A credential of `kind` was issued for the site's station: the SHA-256
-// digest of it. A bootstrap is recorded while none is unspent, keyed
-// `station:<site>:<epoch it buys>:bootstrap`; the attach key once per epoch
+// digest of it. A bootstrap is recorded unless it is the unspent one already,
+// and REPLACES an unspent one (a launch that died before attaching leaves the
+// relaunch its own), keyed by its digest,
+// `station:<site>:<epoch it buys>:bootstrap:<digest hex>`; the attach key once per epoch
 // while that epoch's attachment is held, keyed `station:<site>:<epoch>:attach`,
 // so a second issue is a DUPLICATE.
 message RecordStationCredential {

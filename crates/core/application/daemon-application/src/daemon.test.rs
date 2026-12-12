@@ -1808,6 +1808,7 @@ async fn a_station_attached(edge: &TestEdge) {
             seen_epoch: 0,
             holder_silent: false,
             take_over: false,
+            daemon_started: None,
         }),
     ))
     .await

@@ -398,17 +398,23 @@ impl Board {
     }
 
     /// Whether the session `harp` of the project `project_id` has a run open,
-    /// as its records say (the one-open-run rule's reading: no lock file is
-    /// asked): an incarnation open, whose run, once its stream holds one, has
-    /// not ended (a lapsed lease ends it). None: no such session on the board.
+    /// as its records alone say (no lock file is asked). Some(true): its open
+    /// incarnation's run exists and has not ended (a lapsed lease ends it).
+    /// Some(false): that run ended, or the session records an end and holds no
+    /// run. None, unproven: the board does not hold the session, or it shows
+    /// neither an open run nor an end (one started by hand through hooks has
+    /// no run until it is given one, so its silence is no proof it ended).
     pub fn run_open(&self, project_id: &str, harp: &str) -> Option<bool> {
         let (id, state) = self
             .sessions()
             .find(|(_, state)| state.project_id == project_id && state.harp == harp)?;
-        Some(state.open_incarnation.is_some_and(|incarnation| {
-            self.run(id, incarnation)
-                .is_none_or(|run| run.state.ended.is_none())
-        }))
+        let run = state
+            .open_incarnation
+            .and_then(|incarnation| self.run(id, incarnation));
+        match run {
+            Some(run) => Some(run.state.ended.is_none()),
+            None => state.ended_at.map(|_| false),
+        }
     }
 
     /// The harps of `project_id`'s sessions with a run open (see `run_open`).

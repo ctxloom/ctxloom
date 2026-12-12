@@ -1785,8 +1785,8 @@ fn a_session_has_a_run_open_from_the_incarnation_owed_until_its_run_ends() {
         .unwrap();
     assert_eq!(
         board.run_open("calm-otter", "kid-harp"),
-        Some(true),
-        "owed, its run not enqueued"
+        None,
+        "owed, its run not enqueued: nothing proves it live or ended"
     );
     assert_eq!(board.run_open("another-project", "kid-harp"), None);
     let run = run_root(ID, 1);
@@ -1827,4 +1827,54 @@ fn a_session_has_a_run_open_from_the_incarnation_owed_until_its_run_ends() {
         "its run ended: the run record says so before the session has recorded the end"
     );
     assert!(board.open_runs("calm-otter").is_empty());
+}
+
+/// A session whose record shows neither an open run nor an end is unproven, not ended: a
+/// session started by hand through hooks has no run until it is given one, and reading its
+/// silence as an end would let a destroying verb take a live session. It is unproven while its
+/// incarnation is owed and no run exists, and again for a minted session with no incarnation owed
+/// and no end.
+#[test]
+fn a_session_with_no_run_and_no_end_on_record_is_unproven() {
+    let mut board = Board::new();
+    board
+        .project(&book(SESSION_DOMAIN, root(), 0, minted(None)))
+        .unwrap();
+    assert_eq!(
+        board.run_open("calm-otter", "kid-harp"),
+        None,
+        "owed, no run"
+    );
+    assert!(board.open_runs("calm-otter").is_empty());
+
+    let mut board = Board::new();
+    board
+        .project(&book(SESSION_DOMAIN, root(), 0, minted(None)[..1].to_vec()))
+        .unwrap();
+    assert_eq!(
+        board.run_open("calm-otter", "kid-harp"),
+        None,
+        "minted, no incarnation owed, no end"
+    );
+}
+
+/// A session older than the runs aggregate has no incarnation, only an end its own stream
+/// records: that reads as ended.
+#[test]
+fn a_session_whose_own_stream_records_an_end_is_ended_with_no_run() {
+    let mut events = minted(None)[..1].to_vec();
+    events.push(
+        SessionEvent::EndRecorded(sessions::EndRecorded {
+            at: Timestamp {
+                seconds: 1_700_000_000,
+                nanos: 0,
+            },
+        })
+        .to_any(),
+    );
+    let mut board = Board::new();
+    board
+        .project(&book(SESSION_DOMAIN, root(), 0, events))
+        .unwrap();
+    assert_eq!(board.run_open("calm-otter", "kid-harp"), Some(false));
 }

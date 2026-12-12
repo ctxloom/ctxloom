@@ -4243,7 +4243,7 @@ async fn a_hosted_child_whose_run_was_ended_under_it_has_its_engine_ended() {
     let mut world = idle_bound_child().await;
     let run = runs::run_root(CHILD, 1);
     runs_application::Facts::new(Arc::clone(&world.edge))
-        .runner_lost(&run)
+        .runner_lost(&run, Vec::new())
         .await
         .unwrap();
     world.tick().await;

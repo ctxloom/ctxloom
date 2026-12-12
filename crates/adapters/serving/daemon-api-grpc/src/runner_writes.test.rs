@@ -266,7 +266,13 @@ async fn a_fact_off_the_records_list_is_refused_and_nothing_is_written() {
     let refused = world
         .client()
         .record(presenting(
-            record(OwnStream::Run, "lost:1", any_of(&runs::RecordRunnerLost {})),
+            record(
+                OwnStream::Run,
+                "lost:1",
+                any_of(&runs::RecordRunnerLost {
+                    unfinished: Vec::new(),
+                }),
+            ),
             &key(),
         ))
         .await

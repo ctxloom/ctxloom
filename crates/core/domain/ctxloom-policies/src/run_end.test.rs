@@ -151,7 +151,9 @@ fn test_an_unbound_childs_unfinished_task_is_pending_again_once() {
     ));
     world.handle_run(fact_book(
         run_cover(1),
-        runs::RecordRunnerLost {},
+        runs::RecordRunnerLost {
+            unfinished: Vec::new(),
+        },
         "runner-lost:r",
     ));
     assert_eq!(ends(&world), [(1, "orphaned".to_string())]);

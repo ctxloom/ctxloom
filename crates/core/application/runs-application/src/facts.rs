@@ -541,8 +541,12 @@ impl<E: Edge> Facts<E> {
     /// free, rulings 93, 95), as a sweeping process found it: runner loss.
     /// The core's fact, the unexposed path; keyed `runner-lost:<run>`, so a
     /// second sweeper's is a DUPLICATE.
-    pub async fn runner_lost(&self, run: &Uuid) -> Result<Recorded, AppError> {
-        self.of_the_core(run, &runs::RecordRunnerLost {}, "runner-lost")
+    pub async fn runner_lost(
+        &self,
+        run: &Uuid,
+        unfinished: Vec<String>,
+    ) -> Result<Recorded, AppError> {
+        self.of_the_core(run, &runs::RecordRunnerLost { unfinished }, "runner-lost")
             .await
     }
 
@@ -619,6 +623,20 @@ impl<E: Edge> Facts<E> {
         incarnation: u32,
         cause: &str,
     ) -> Result<Recorded, AppError> {
+        self.incarnation_ended_owing(session, incarnation, cause, Vec::new())
+            .await
+    }
+
+    /// [`Facts::incarnation_ended`] for a run's end the run-end policy does not
+    /// tell (a lease's lapse): `unfinished` is what the run's turns left, the
+    /// messages the session owes a run again.
+    pub async fn incarnation_ended_owing(
+        &self,
+        session: &str,
+        incarnation: u32,
+        cause: &str,
+        unfinished: Vec<String>,
+    ) -> Result<Recorded, AppError> {
         let root = uuid::Uuid::parse_str(session).map_err(|e| AppError::Failed {
             reason: e.to_string(),
         })?;
@@ -630,7 +648,7 @@ impl<E: Edge> Facts<E> {
         let fact = sessions::RecordIncarnationEnded {
             incarnation,
             cause: cause.to_string(),
-            unfinished: Vec::new(),
+            unfinished,
         };
         let book = book_of(
             cover,

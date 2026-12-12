@@ -811,6 +811,11 @@ message RecordRunnerLost {
     component: "ctxloom.runs.v1.RunState"
     emits: ["ctxloom.runs.v1.RunEnded"]
   };
+
+  // The ids of the messages in the turns the sweeper ended failed for runner
+  // loss first, which the run's own state no longer holds open: the end
+  // owes them again with the ones it holds.
+  repeated string unfinished = 1;
 }
 
 // A run still owed a runner whose launcher died before starting one (its run

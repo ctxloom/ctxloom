@@ -998,16 +998,23 @@ impl RunAggregate {
     /// runner loss, once.
     #[handles_fact(RecordRunnerLost)]
     fn runner_lost(&self, fact: RecordRunnerLost, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
-        let _ = (fact, ctx);
-        asks::recorded_end(
-            &self.run,
-            self.end(
+        let _ = ctx;
+        let ended = self
+            .end(
                 EndCause::RunnerLoss,
                 None,
                 String::new(),
                 RunDiagnosis::default(),
-            ),
-        )
+            )
+            .map(|mut ended| {
+                for id in fact.unfinished {
+                    if !ended.unfinished.contains(&id) {
+                        ended.unfinished.push(id);
+                    }
+                }
+                ended
+            });
+        asks::recorded_end(&self.run, ended)
     }
 
     /// A run owed a runner whose launcher died before starting one (ruling

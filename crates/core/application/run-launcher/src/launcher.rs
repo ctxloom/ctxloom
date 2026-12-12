@@ -1126,7 +1126,7 @@ impl<E: Edge> Reaper<E> {
         }
         if !lost.ended {
             let ended = match lost.started {
-                true => self.facts.runner_lost(lost.run).await,
+                true => self.facts.runner_lost(lost.run, state.unfinished()).await,
                 false => self.facts.launch_orphaned(lost.run).await,
             };
             ended.map_err(failed)?;
@@ -1148,7 +1148,7 @@ impl<E: Edge> Reaper<E> {
         // turns and checkout. Every other run's end is the policy's; this
         // record is then a no-op.
         self.facts
-            .incarnation_ended(lost.session, lost.incarnation, ORPHANED)
+            .incarnation_ended_owing(lost.session, lost.incarnation, ORPHANED, state.unfinished())
             .await
             .map_err(failed)?;
         Ok(Some(Followed::Swept(workspace)))

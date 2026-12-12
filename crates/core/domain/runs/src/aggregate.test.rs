@@ -544,7 +544,12 @@ fn runner_lost_ends_a_started_run_for_runner_loss_once() {
         },
         "started:r",
     );
-    let ended = run.fact(RecordRunnerLost {}, "runner-lost:r");
+    let ended = run.fact(
+        RecordRunnerLost {
+            unfinished: Vec::new(),
+        },
+        "runner-lost:r",
+    );
     assert_eq!(
         ended,
         [RunEvent::RunEnded(RunEnded {
@@ -567,7 +572,12 @@ fn runner_lost_ends_a_started_run_for_runner_loss_once() {
     assert_eq!(run.state().ended, Some(EndCause::RunnerLoss));
     let handled = run
         .harness
-        .when_book(fact_book(RecordRunnerLost {}, "runner-lost:r"))
+        .when_book(fact_book(
+            RecordRunnerLost {
+                unfinished: Vec::new(),
+            },
+            "runner-lost:r",
+        ))
         .handled()
         .unwrap();
     assert!(matches!(handled, Handled::Duplicate(..)));
@@ -614,12 +624,26 @@ fn launch_orphaned_ends_a_waiting_run_orphaned_and_claims_no_launch_failure() {
 fn an_orphan_fact_on_an_ended_or_unenqueued_run_records_nothing() {
     let mut ended = Run::enqueued();
     ended.fact(exited(0), "exit:r");
-    assert!(ended.fact(RecordRunnerLost {}, "runner-lost:r").is_empty());
+    assert!(ended
+        .fact(
+            RecordRunnerLost {
+                unfinished: Vec::new()
+            },
+            "runner-lost:r"
+        )
+        .is_empty());
     assert!(ended
         .fact(RecordLaunchOrphaned {}, "launch-orphaned:r")
         .is_empty());
     let mut none = Run::new();
-    assert!(none.fact(RecordRunnerLost {}, "runner-lost:r").is_empty());
+    assert!(none
+        .fact(
+            RecordRunnerLost {
+                unfinished: Vec::new()
+            },
+            "runner-lost:r"
+        )
+        .is_empty());
     assert!(none
         .fact(RecordLaunchOrphaned {}, "launch-orphaned:r")
         .is_empty());
@@ -1913,4 +1937,26 @@ fn test_a_turn_queued_on_a_run_never_enqueued_is_refused_no_run() {
     assert_eq!(code, "runs-no-run");
     let mut enqueued = Run::enqueued();
     assert!(enqueued.command(queue_turn()).is_ok());
+}
+
+/// A run lost owes again what its sweeper ended failed first (no longer open) with what it still
+/// holds open, once each.
+#[test]
+fn test_a_lost_runs_end_owes_the_sweepers_unfinished_with_its_own() {
+    let mut run = Run::enqueued();
+    run.command(QueueTurn {
+        message_ids: vec!["held".to_string()],
+        ..queue_turn()
+    })
+    .unwrap();
+    let events = run.fact(
+        RecordRunnerLost {
+            unfinished: vec!["swept".to_string(), "held".to_string()],
+        },
+        "runner-lost:r",
+    );
+    let [RunEvent::RunEnded(ended)] = events.as_slice() else {
+        panic!("one RunEnded, got {events:?}");
+    };
+    assert_eq!(ended.unfinished, ["held", "swept"]);
 }

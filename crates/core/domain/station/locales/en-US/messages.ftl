@@ -9,3 +9,5 @@ station-bootstrap-invalid = the bootstrap this station presented is not one this
 station-bootstrap-invalid-fix = Launch the station again, so that a fresh bootstrap is issued.
 station-ttl-invalid = an attachment needs a time to live above zero, so nothing attached
 station-site-retired = the site { $site } is retired, so nothing attaches to it again
+station-daemon-start-missing = this attach says the holder is silent without saying when the daemon that found it so started, so nothing attached
+station-daemon-start-missing-fix = Send the daemon's start with the evidence that the holder is silent.

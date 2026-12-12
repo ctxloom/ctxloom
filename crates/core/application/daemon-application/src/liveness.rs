@@ -54,11 +54,21 @@ impl Liveness {
     /// seen now (its time starts at its first sight); one no longer open is
     /// forgotten.
     pub fn lapsed(&self, open: &[Open]) -> Vec<(String, String)> {
+        self.lapsed_within("", open)
+    }
+
+    /// As [`Liveness::lapsed`] for the leases whose holder begins with
+    /// `kind` (`frontend:`, `station:<site>:`): one liveness serves every kind
+    /// of holder, so a watch over one forgets nothing of another's, and a
+    /// renewal (which names no kind) reaches whichever watch judges it.
+    pub fn lapsed_within(&self, kind: &str, open: &[Open]) -> Vec<(String, String)> {
         let now = self.clock.now();
         let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
         seen.retain(|(run, holder), _| {
-            open.iter()
-                .any(|lease| &lease.run == run && &lease.holder == holder)
+            !holder.starts_with(kind)
+                || open
+                    .iter()
+                    .any(|lease| &lease.run == run && &lease.holder == holder)
         });
         open.iter()
             .filter(|lease| {

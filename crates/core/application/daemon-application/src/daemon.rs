@@ -70,6 +70,8 @@ pub struct Folds {
     /// runner reads for the leases, the sweep, the adoption and its idle
     /// count.
     pub launches: pending_launches::PendingLaunches,
+    /// The sites' station attachments: what the station lapse watch reads.
+    pub stations: station_index::StationIndexes,
 }
 
 /// A child the daemon hosts: its run, the runner's identity and its control.
@@ -331,6 +333,7 @@ pub struct Daemon<E: Edge> {
     pub(crate) pending: CatchUp<PendingMessages>,
     index: CatchUp<SessionIndexes>,
     trusts: CatchUp<trust_index::TrustIndexes>,
+    pub(crate) stations: CatchUp<station_index::StationIndexes>,
     approvals: CatchUp<pending_approvals::PendingApprovals>,
     timelines: CatchUp<session_timeline::SessionTimelines>,
     checkouts: CatchUp<library_checkout::LibraryCheckouts>,
@@ -518,6 +521,7 @@ impl<E: Edge + 'static> Daemon<E> {
             pending: pending_messages::caught_up(folds.pending),
             index: session_index::SessionIndex::caught_up(folds.index),
             trusts: trust_index::caught_up(folds.trusts),
+            stations: station_index::caught_up(folds.stations),
             approvals: pending_approvals::caught_up(folds.approvals),
             timelines: session_timeline::caught_up(folds.timelines),
             checkouts: library_checkout::caught_up(folds.checkouts),
@@ -790,7 +794,10 @@ impl<E: Edge + 'static> Daemon<E> {
     }
 
     /// The daemon, ending the run of each frontend `liveness` has not heard
-    /// from within its lease's time.
+    /// from within its lease's time, and recording the lapse of each station
+    /// attachment (`station:<site>:<epoch>`) it has not heard from within its
+    /// time. The one liveness is the renewals' too, so a station's renewal
+    /// reaches the watch that judges it.
     pub fn keeping_liveness(mut self, liveness: Arc<crate::Liveness>) -> Daemon<E> {
         self.liveness = Some(liveness);
         self
@@ -980,6 +987,11 @@ impl<E: Edge + 'static> Daemon<E> {
             .await
             .map_err(|e| format!("the trust index's catch-up: {e:?}"))?;
         lap.said(&mut self.say, "the trust index's catch-up");
+        self.stations
+            .step(store, catalog)
+            .await
+            .map_err(|e| format!("the station index's catch-up: {e:?}"))?;
+        lap.said(&mut self.say, "the station index's catch-up");
         self.approvals
             .step(store, catalog)
             .await
@@ -1414,6 +1426,7 @@ impl<E: Edge + 'static> Daemon<E> {
     ) {
         let _ = self.index.step_if_changed(store, catalog).await;
         let _ = self.trusts.step_if_changed(store, catalog).await;
+        let _ = self.stations.step_if_changed(store, catalog).await;
         let _ = self.approvals.step_if_changed(store, catalog).await;
         let _ = self.timelines.step_if_changed(store, catalog).await;
         let _ = self.checkouts.step_if_changed(store, catalog).await;
@@ -1434,6 +1447,8 @@ impl<E: Edge + 'static> Daemon<E> {
         // The leases as the run streams say them: whose holder has gone
         // silent past its lease's time.
         busy |= self.watch_leases().await;
+        // The station attachments the same way: a holder silent past its time.
+        busy |= self.watch_stations().await;
         busy |= self.end_the_adopted().await;
         let board = self.board.step_if_changed(store, catalog).await;
         let pending = self.pending.step_if_changed(store, catalog).await;

@@ -109,3 +109,31 @@ fn a_renewal_by_one_that_does_not_hold_the_lease_keeps_nothing_alive() {
     clock.by(25);
     assert_eq!(live.lapsed(&[open("a")]).len(), 1);
 }
+
+/// One liveness serves frontends and stations: a watch over one kind forgets only that kind, so a
+/// station's first sight and renewals survive the frontends' rounds, and a renewal reaches the
+/// watch that judges it.
+#[test]
+fn a_watch_of_one_kind_forgets_nothing_of_the_other() {
+    let (clock, live) = liveness();
+    let station = |site: &str| Open {
+        run: site.to_string(),
+        holder: format!("station:{site}:1"),
+        ttl_seconds: 30,
+    };
+    assert!(live.lapsed_within("station:", &[station("h")]).is_empty());
+    clock.by(20);
+    // The frontends' round hands it no station lease.
+    assert!(live.lapsed_within("frontend:", &[]).is_empty());
+    live.renewed("h", "station:h:1");
+    clock.by(20);
+    assert!(
+        live.lapsed_within("station:", &[station("h")]).is_empty(),
+        "its renewal and its first sight survived the frontends' round"
+    );
+    clock.by(11);
+    assert_eq!(
+        live.lapsed_within("station:", &[station("h")]),
+        [("h".to_string(), "station:h:1".to_string())]
+    );
+}

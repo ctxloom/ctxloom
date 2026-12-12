@@ -806,6 +806,7 @@ async fn test_start_up_says_how_long_each_step_took() {
             "start-up: the pending messages' catch-up took 5 ms",
             "start-up: the session index's catch-up took 5 ms",
             "start-up: the trust index's catch-up took 5 ms",
+            "start-up: the station index's catch-up took 5 ms",
             "start-up: the pending approvals' catch-up took 5 ms",
             "start-up: the session timelines' catch-up took 5 ms",
             "start-up: the library checkouts' catch-up took 5 ms",
@@ -1745,4 +1746,248 @@ async fn a_launch_no_engine_hosts_ends_its_incarnation_launch_failed() {
         ended(&session_events(&edge, CHILD).await),
         [(1, "launch-failed".to_string())]
     );
+}
+
+// ------------------------------------------------------------ station lapse
+
+const SITE: &str = "host-1";
+const STATION_TTL: u32 = 30;
+
+fn station_cover() -> Cover {
+    Cover {
+        domain: station::STATION_DOMAIN.to_string(),
+        root: Some(station::station_root(SITE)),
+        edition: None,
+    }
+}
+
+/// The liveness holder of the attachment at `epoch`: `station:<site>:<epoch>`.
+fn station_holder(epoch: u32) -> String {
+    format!("station:{SITE}:{epoch}")
+}
+
+/// A fact on the site's station stream, as a holder delivers one.
+fn station_fact(fact: impl angzarr_embedded::markup::DomainMessage, key: &str) -> CommandBook {
+    use angzarr_embedded::v1::{command_page, CommandPage, Fact, FactOrigin};
+    CommandBook {
+        cover: Some(station_cover()),
+        page: Some(CommandPage {
+            body: Some(command_page::Body::Fact(Fact {
+                payload: Some(angzarr_embedded::Any::from_msg(&fact.to_wire()).unwrap()),
+                origin: Some(FactOrigin {
+                    external_id: key.to_string(),
+                    description: String::new(),
+                }),
+            })),
+            ..CommandPage::default()
+        }),
+    }
+}
+
+/// The site's station launched with a bootstrap and attached at epoch 1 for `STATION_TTL`.
+async fn a_station_attached(edge: &TestEdge) {
+    let digest = vec![7u8; station::DIGEST_LEN];
+    edge.handle(station_fact(
+        station::RecordStationCredential {
+            site: SITE.to_string(),
+            kind: station::StationCredentialKind::Bootstrap,
+            digest: digest.clone(),
+        },
+        &station::bootstrap_key(SITE, 1, &[7u8; station::DIGEST_LEN]),
+    ))
+    .await
+    .unwrap();
+    edge.handle(CommandBook::command_of(
+        station_cover(),
+        &station::StationCommand::from(station::AttachStation {
+            site: SITE.to_string(),
+            proof: digest,
+            ttl_seconds: STATION_TTL,
+            kind: station::StationKind::Host,
+            parent: String::new(),
+            seen_epoch: 0,
+            holder_silent: false,
+            take_over: false,
+            daemon_started: None,
+        }),
+    ))
+    .await
+    .unwrap();
+}
+
+/// The events of the site's station stream.
+async fn station_events(edge: &TestEdge) -> Vec<station::StationEvent> {
+    events(edge, &station_cover())
+        .await
+        .iter()
+        .map(|any| station::StationEvent::from_any(any).unwrap())
+        .collect()
+}
+
+/// How many lapses the site's stream records.
+async fn station_lapses(edge: &TestEdge) -> usize {
+    station_events(edge)
+        .await
+        .iter()
+        .filter(|event| matches!(event, station::StationEvent::StationLapsed(_)))
+        .count()
+}
+
+/// A daemon over a station attached at epoch 1, its station index the edge's kernel's, its
+/// station liveness on a clock the test moves, started `idle` seconds (on the store's clock)
+/// after the attach.
+async fn watching_a_station(
+    edge: &Arc<TestEdge>,
+    idle: u32,
+) -> (Daemon<TestEdge>, Passing, Arc<crate::Liveness>) {
+    a_station_attached(edge).await;
+    edge.advance(idle);
+    let clock = Passing::default();
+    let liveness = Arc::new(crate::Liveness::new(Arc::new(clock.clone())));
+    let mut daemon = Daemon::new(Ports {
+        folds: Folds {
+            stations: edge.stations(),
+            ..Folds::default()
+        },
+        ..ports(edge, Vec::new(), Plans::default(), Box::new(|_| {}))
+    })
+    .clocked(Arc::new(clock.clone()))
+    .dated(Arc::new(StoreClock(Arc::clone(edge))))
+    .keeping_liveness(Arc::clone(&liveness));
+    // The first sight of the attachment: its time starts here.
+    daemon.tick(&edge.store, edge.catalog(), false).await;
+    (daemon, clock, liveness)
+}
+
+/// A station that renews to the daemon never lapses, however many times its time passes: the
+/// rounds record nothing on its stream.
+#[tokio::test]
+async fn a_station_that_renews_never_lapses() {
+    let edge = Arc::new(TestEdge::new());
+    let (mut daemon, clock, liveness) = watching_a_station(&edge, 0).await;
+    let before = station_events(&edge).await.len();
+    for _ in 0..20 {
+        *clock.0.lock().unwrap() += run_ports::renew_every(STATION_TTL);
+        edge.advance(run_ports::renew_every(STATION_TTL).as_secs() as u32);
+        liveness.renewed(SITE, &station_holder(1));
+        daemon.tick(&edge.store, edge.catalog(), false).await;
+    }
+    assert_eq!(station_events(&edge).await.len(), before);
+    assert_eq!(station_lapses(&edge).await, 0);
+}
+
+/// A station that stops renewing lapses once its time has passed, not before, and exactly once
+/// however many rounds follow: the lapse and its credential's revocation are the only events,
+/// and the site is no longer live.
+#[tokio::test]
+async fn a_station_that_stops_renewing_lapses_exactly_once() {
+    let edge = Arc::new(TestEdge::new());
+    let (mut daemon, clock, _) = watching_a_station(&edge, 0).await;
+    let before = station_events(&edge).await.len();
+    *clock.0.lock().unwrap() += std::time::Duration::from_secs(u64::from(STATION_TTL));
+    edge.advance(STATION_TTL);
+    daemon.tick(&edge.store, edge.catalog(), false).await;
+    assert_eq!(station_lapses(&edge).await, 0, "not before its time");
+    *clock.0.lock().unwrap() += std::time::Duration::from_secs(1);
+    edge.advance(1);
+    daemon.tick(&edge.store, edge.catalog(), false).await;
+    assert_eq!(station_lapses(&edge).await, 1, "once its time has passed");
+    for _ in 0..5 {
+        *clock.0.lock().unwrap() += std::time::Duration::from_secs(u64::from(STATION_TTL));
+        edge.advance(STATION_TTL);
+        daemon.tick(&edge.store, edge.catalog(), false).await;
+    }
+    assert_eq!(station_lapses(&edge).await, 1, "exactly once");
+    assert_eq!(
+        station_events(&edge).await.len(),
+        before + 2,
+        "the lapse and the revocation"
+    );
+    assert!(!edge.stations().index().evidence(SITE).live);
+}
+
+/// A restarted daemon gives a holder it has not heard from a full time from its own start: a
+/// lapse its liveness finds, stamped on the store's clock before the daemon's start plus the
+/// attachment's time, records nothing, though the attachment itself expired long before.
+#[tokio::test]
+async fn a_lapse_before_the_daemons_start_plus_the_stations_time_records_nothing() {
+    let edge = Arc::new(TestEdge::new());
+    let (mut daemon, clock, _) = watching_a_station(&edge, 100).await;
+    *clock.0.lock().unwrap() += std::time::Duration::from_secs(u64::from(STATION_TTL) + 1);
+    edge.advance(10);
+    daemon.tick(&edge.store, edge.catalog(), false).await;
+    assert_eq!(
+        station_lapses(&edge).await,
+        0,
+        "before the daemon's start plus its time"
+    );
+    edge.advance(STATION_TTL);
+    daemon.tick(&edge.store, edge.catalog(), false).await;
+    assert_eq!(station_lapses(&edge).await, 1);
+}
+
+/// A daemon with no station liveness judges no attachment: a silent holder is left as it is.
+#[tokio::test]
+async fn a_daemon_with_no_station_liveness_lapses_nothing() {
+    let edge = Arc::new(TestEdge::new());
+    a_station_attached(&edge).await;
+    let clock = Passing::default();
+    let mut daemon = Daemon::new(Ports {
+        folds: Folds {
+            stations: edge.stations(),
+            ..Folds::default()
+        },
+        ..ports(&edge, Vec::new(), Plans::default(), Box::new(|_| {}))
+    })
+    .clocked(Arc::new(clock.clone()))
+    .dated(Arc::new(StoreClock(Arc::clone(&edge))));
+    *clock.0.lock().unwrap() += std::time::Duration::from_secs(1_000);
+    edge.advance(1_000);
+    daemon.tick(&edge.store, edge.catalog(), false).await;
+    assert_eq!(station_lapses(&edge).await, 0);
+}
+
+/// A frontend's lease and a station's attachment are judged apart by the one `keeping_liveness`:
+/// the frontend that renews keeps its run while the silent station lapses, and the lapse of one
+/// kind forgets nothing of the other.
+#[tokio::test]
+async fn a_station_and_a_frontend_are_judged_apart() {
+    {
+        let edge = Arc::new(TestEdge::new());
+        a_run(&edge, true).await;
+        a_station_attached(&edge).await;
+        let folds = Folds {
+            stations: edge.stations(),
+            ..Folds::default()
+        };
+        let clock = Passing::default();
+        let liveness = Arc::new(crate::Liveness::new(Arc::new(clock.clone())));
+        let mut daemon = Daemon::new(Ports {
+            folds: folds.clone(),
+            ..ports(&edge, Vec::new(), Plans::default(), Box::new(|_| {}))
+        })
+        .clocked(Arc::new(clock.clone()))
+        .dated(Arc::new(StoreClock(Arc::clone(&edge))))
+        .keeping_liveness(Arc::clone(&liveness));
+        folded_by_the_kernel(&folds.launches, &edge, session_cover(CHILD)).await;
+        folded_by_the_kernel(&folds.launches, &edge, run_cover()).await;
+        daemon.tick(&edge.store, edge.catalog(), false).await;
+        // The station's renewals reach the station liveness, which the daemon keeps beside the
+        // frontends': renew the frontend alone, as the API's `RenewLease` does.
+        for _ in 0..3 {
+            *clock.0.lock().unwrap() += std::time::Duration::from_secs(20);
+            edge.advance(20);
+            liveness.renewed(&run_text(), FRONTEND);
+            daemon.tick(&edge.store, edge.catalog(), false).await;
+        }
+        assert!(
+            run_ends(&edge).await.is_empty(),
+            "the renewing frontend's run stands"
+        );
+        assert_eq!(
+            station_lapses(&edge).await,
+            1,
+            "the station nobody renewed lapsed"
+        );
+    }
 }

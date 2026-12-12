@@ -83,6 +83,8 @@ impl Folded {
 pub struct StationIndex {
     /// Each station stream's fold, by its root.
     rows: BTreeMap<Vec<u8>, Folded>,
+    /// Each site's stream root, so a lookup by site is no scan.
+    roots: BTreeMap<String, Vec<u8>>,
 }
 
 fn root_of(cover: Option<&Cover>) -> Vec<u8> {
@@ -109,6 +111,7 @@ impl StationIndex {
         for page in &book.pages {
             if tombstone::is(page) {
                 self.rows.remove(&root);
+                self.roots.retain(|_, held| *held != root);
                 continue;
             }
             let Some(event_page::Body::Event(event)) = &page.body else {
@@ -123,6 +126,11 @@ impl StationIndex {
                 folded.attached_at = recorded;
             }
             apply(&mut folded.state, &event, recorded);
+            if !folded.state.site.is_empty() {
+                self.roots
+                    .entry(folded.state.site.clone())
+                    .or_insert_with(|| root.clone());
+            }
         }
         Ok(())
     }
@@ -130,10 +138,7 @@ impl StationIndex {
     /// The site `site`'s attachment, if any station ever attached to it or
     /// it was retired.
     pub fn site(&self, site: &str) -> Option<StationRow> {
-        self.rows
-            .values()
-            .find(|folded| folded.state.site == site)
-            .map(Folded::row)
+        self.rows.get(self.roots.get(site)?).map(Folded::row)
     }
 
     /// The evidence a command that needs `site`'s station carries: epoch 0,

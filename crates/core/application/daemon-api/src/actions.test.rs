@@ -331,6 +331,39 @@ async fn a_renewal_reaches_the_liveness_and_records_nothing() {
     );
 }
 
+/// A station's renewal (its site as the run, `station:<site>:<epoch>` as the holder) reaches the
+/// same liveness the daemon's watches judge by, and keeps the attachment alive past its time: the
+/// renewal path and the watch share one `Liveness`.
+#[tokio::test]
+async fn a_stations_renewal_reaches_the_liveness_the_stations_watch_judges_by() {
+    let f = fixture_folding(vec![]);
+    let clock = std::sync::Arc::new(Still(0.into()));
+    let liveness = std::sync::Arc::new(daemon_application::Liveness::new(clock.clone()));
+    let api = f.api.renewing(std::sync::Arc::clone(&liveness));
+    let open = daemon_application::Open {
+        run: "host-1".to_string(),
+        holder: "station:host-1:1".to_string(),
+        ttl_seconds: 30,
+    };
+    liveness.lapsed_within("station:", std::slice::from_ref(&open));
+    clock.0.store(25, std::sync::atomic::Ordering::SeqCst);
+    api.renew_lease(renewal("host-1", "station:host-1:1"))
+        .await
+        .unwrap();
+    clock.0.store(50, std::sync::atomic::Ordering::SeqCst);
+    assert!(liveness
+        .lapsed_within("station:", std::slice::from_ref(&open))
+        .is_empty());
+    clock.0.store(81, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(
+        liveness
+            .lapsed_within("station:", std::slice::from_ref(&open))
+            .len(),
+        1,
+        "and lapses a full time after its last renewal"
+    );
+}
+
 /// A lease renewal missing its run or its holder is refused.
 #[tokio::test]
 async fn a_renewal_with_no_run_or_holder_is_refused() {

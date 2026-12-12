@@ -107,6 +107,7 @@ pub(crate) fn closed(
         open_incarnation: held.open_incarnation,
         harp: held.harp.clone(),
         owner: held.owner.clone(),
+        project_id: held.project_id.clone(),
     }))
 }
 

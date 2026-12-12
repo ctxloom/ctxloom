@@ -1953,15 +1953,6 @@ fn a_runner_hosted_child_is_not_launched_by_the_plan() {
     assert!(World::admitted("port it").on_runner().plan().is_empty());
 }
 
-/// A runner-hosted child's pending wake is not given as a turn by the plan: the message-to-turn
-/// policy queues it, and its runner client is fed it from the run feed.
-#[test]
-fn a_runner_hosted_child_is_given_no_turn_by_the_plan() {
-    let mut world = World::with_child().on_runner().hosting(vec![enqueued()]);
-    world.child.push(sent("m1", Delivery::Wake, "go"));
-    assert!(world.plan().is_empty(), "{:?}", world.plan());
-}
-
 /// A closed owner's close of a runner-hosted child is the cascade policy's: the plan sends none
 /// (and tells the owner nothing of that child's end), while a child on another engine is closed
 /// by the plan as ever.

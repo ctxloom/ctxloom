@@ -7,6 +7,13 @@
 //! message the store already holds ([`Sent::message`]), which would only be
 //! answered DUPLICATE after loading its owner's stream.
 //!
+//! The children of an engine a runner hosts (`sessions::runner_hosts`) are
+//! claimed, minted, closed by cascade and told to their owner at a run's end
+//! by the policies (`ctxloom-policies`): the plan skips those steps for them.
+//! It still starts their runs, hands them what their run recorded and the
+//! turns it plans (the runner reads its turns from the daemon's push), and
+//! ends and stops them. Every other engine's children keep every step.
+//!
 //! The steps, in the order planned:
 //!
 //! - launch (K2): a child an owner holds whose session its store does not
@@ -767,17 +774,14 @@ fn runs(scene: &Scene<'_>, steps: &mut Vec<Step>) {
             .filter(|entry| !scene.done.contains(&fed_key(&at, entry)))
             .cloned()
             .collect();
-        // A runner-hosted child's turns are queued by the message-to-turn
-        // policy and fed by its runner client from the run feed.
-        let by_policy = sessions::runner_hosts(&session.engine);
-        if let Some(first) = unfed.first().filter(|_| !by_policy) {
+        if let Some(first) = unfed.first() {
             steps.push(Step::Feed {
                 key: fed_key(&at, first),
                 at: at.clone(),
                 entries: unfed,
             });
         }
-        if let Some(keyed) = deliver(&gate, &owed).filter(|_| !parked && !by_policy) {
+        if let Some(keyed) = deliver(&gate, &owed).filter(|_| !parked) {
             let messages = keyed
                 .command
                 .message_ids

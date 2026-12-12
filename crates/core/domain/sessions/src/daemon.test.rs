@@ -116,6 +116,7 @@ fn a_close_records_the_session_closed_and_a_second_records_nothing() {
             open_incarnation: Some(1),
             harp: HARP.to_string(),
             owner: None,
+            project_id: "calm-otter".to_string(),
         })]
     );
     let state = session.state();
@@ -140,6 +141,7 @@ fn a_close_records_who_asked_for_it() {
             open_incarnation: Some(1),
             harp: HARP.to_string(),
             owner: Some(at(OWNER)),
+            project_id: "calm-otter".to_string(),
         })]
     );
     assert_eq!(owned.state().closed_by, Some(at(OWNER)));

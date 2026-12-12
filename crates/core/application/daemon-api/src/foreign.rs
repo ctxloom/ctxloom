@@ -176,9 +176,6 @@ impl<E: Edge + 'static> Api<E> {
         Ok((site, observed))
     }
 
-    /// The steps of a foreign writer's intent from `start`, each made by its
-    /// operation (its content the plan's `files`, or, for a removal the
-    /// plan no longer holds, its intent alone) and recorded done.
     /// The foreign step `step` (number `at`) of the write `request_id` (the
     /// station's `Pipeline::foreign_step`).
     pub(crate) async fn foreign_step(

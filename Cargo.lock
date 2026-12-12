@@ -6450,6 +6450,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "station-index"
+version = "0.1.0"
+dependencies = [
+ "angzarr-embedded",
+ "held-projection",
+ "mutants",
+ "station",
+]
+
+[[package]]
 name = "station-proto"
 version = "0.1.0"
 dependencies = [

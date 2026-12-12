@@ -10,7 +10,7 @@ use crate::writes::{Lands, Scope};
 use crate::{Observed, Site, StationError};
 
 use super::{landing_of, request_bytes, step_path, Pipeline};
-use crate::Recording;
+use crate::fakes::Record;
 
 fn observed(tree: TreeName) -> Observed {
     Observed {
@@ -218,81 +218,16 @@ fn test_a_steps_path_is_its_kinds_own() {
 
 // ------------------------------------------------------ a writer's generation
 
-use std::sync::{Arc, Mutex};
-
-use angzarr_embedded::v1::CommandBook;
-use angzarr_embedded::{Answered, Failure, Rejected};
-use ctxloom_ports::{LibraryVcs, Operations};
+use std::sync::Arc;
 
 use crate::writes::Intended;
-use crate::ReadError;
-
-/// A record that holds what it is told, and keeps each book it is sent.
-struct Record {
-    generation: String,
-    pending: usize,
-    resume_holds: bool,
-    sent: Mutex<Vec<CommandBook>>,
-}
-
-impl Record {
-    fn new(resume_holds: bool) -> Record {
-        Record {
-            generation: "gen-2".to_string(),
-            pending: 0,
-            resume_holds,
-            sent: Mutex::default(),
-        }
-    }
-}
-
-impl Recording for Record {
-    async fn send(&self, book: CommandBook) -> Result<Answered, Failure<Rejected>> {
-        self.sent.lock().unwrap().push(book);
-        Ok(Answered::default())
-    }
-
-    fn known(&self, _: &str) -> Option<library_checkout::Known> {
-        None
-    }
-
-    fn held(&self, _: &TreeName) -> library_tree::Library {
-        library_tree::Library::default()
-    }
-
-    fn abandoned(&self, _: &TreeName, _: &str) -> bool {
-        false
-    }
-
-    async fn abandon(&self, _: &TreeName, _: &str, _: &str) -> Result<bool, ReadError> {
-        Ok(true)
-    }
-
-    async fn resume(&self, _: &TreeName, _: &str) -> Result<bool, ReadError> {
-        Ok(self.resume_holds)
-    }
-
-    fn generation(&self) -> &str {
-        &self.generation
-    }
-
-    fn pending(&self, _: &TreeName) -> usize {
-        self.pending
-    }
-
-    fn vcs(&self) -> Option<&Arc<dyn LibraryVcs>> {
-        None
-    }
-
-    fn operations(&self) -> Option<&Arc<dyn Operations>> {
-        None
-    }
-}
 
 fn pipeline(record: &Record) -> Pipeline<'_, Record> {
     Pipeline {
         recording: record,
         scanner: Arc::new(crate::fakes::Tree::default()),
+        operations: None,
+        vcs: None,
         dies_at: &|_: &str| {},
         say: &|_: &str| {},
     }

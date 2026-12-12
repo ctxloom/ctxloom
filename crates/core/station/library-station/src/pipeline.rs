@@ -10,7 +10,7 @@
 
 use std::sync::Arc;
 
-use ctxloom_ports::{LibraryScanner, Operated};
+use ctxloom_ports::{LibraryScanner, LibraryVcs, Operated, Operations};
 use library_checkout::End;
 use library_tree::{
     Evidence, LibraryTreeRejection, RecordStepDone, RecordStepFailed, Step, TreeName,
@@ -197,6 +197,11 @@ pub fn landing_of(seen: &[(Site, Observed)], lands: Lands) -> Option<Landing<'_>
 pub struct Pipeline<'a, R: Recording> {
     pub recording: &'a R,
     pub scanner: Arc<dyn LibraryScanner>,
+    /// The atomic operations a step is made through; none, no write is made.
+    pub operations: Option<Arc<dyn Operations>>,
+    /// The version control a step is recorded as a revision in; none, no
+    /// revision is recorded.
+    pub vcs: Option<Arc<dyn LibraryVcs>>,
     /// The test-support kill point a step reaches, told its word.
     pub dies_at: &'a (dyn Fn(&str) + Send + Sync),
     /// One line of the station's log.
@@ -265,8 +270,8 @@ impl<R: Recording> Pipeline<'_, R> {
         (self.dies_at)("intended");
         let tree = &landing.observed.tree;
         let operations = self
-            .recording
-            .operations()
+            .operations
+            .as_ref()
             .ok_or_else(|| StationError::Failed {
                 detail: "this daemon makes no library write".to_string(),
             })?;
@@ -415,7 +420,7 @@ impl<R: Recording> Pipeline<'_, R> {
         // is evidence, never the decision: the file is made, so a version
         // control that fails (a lock held, a rebase under way) leaves the step
         // recorded with none, and the log says so.
-        let (commit, revision_failed) = match self.recording.vcs() {
+        let (commit, revision_failed) = match self.vcs.as_ref() {
             Some(vcs) => match vcs.commit(made.dir, &commit_of(request_id, step)) {
                 Ok(revision) => (
                     revision

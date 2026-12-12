@@ -15,6 +15,7 @@ syntax = "proto3";
 package ctxloom.sessions.v1;
 
 import "google/protobuf/timestamp.proto";
+import "ctxloom/type/v1/type.proto";
 import "io/angzarr/v1/options.proto";
 
 // The user submitted a prompt. external_id
@@ -410,6 +411,36 @@ message RecordLibraryChanged {
   repeated string paths = 3;
   // The instant the change's event was recorded.
   google.protobuf.Timestamp recorded = 4;
+}
+
+// A library change the session is told BY CONTENT ID: the files it changed
+// in `tree` with the id each now holds (an empty id: removed), and, as the
+// EVIDENCE the decision is made on, the loadout the session's run recorded
+// (`runs.RecordLoadout`). The session owes itself the files a bundle of the
+// loadout draws on whose id is not the id the loadout holds, and records
+// `ContentOwed`. It holds no loadout and reads no projection (rule 5): the
+// caller puts the run's loadout in the fact. Absent evidence: nothing is
+// owed. external_id `owed-ids:<session>:<tree>:<H(the ids)>`, so a change
+// told again is a DUPLICATE. Never refused. Additive.
+message RecordContentChanged {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.sessions.v1.SessionState"
+    emits: ["ctxloom.sessions.v1.ContentOwed"]
+  };
+
+  string tree = 1;
+  repeated ctxloom.type.v1.LoadedFile changed = 2;
+  optional ctxloom.type.v1.Loadout loaded = 3;
+}
+
+message ContentOwed {
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+
+  string tree = 1;
+  // The loadout's bundles (and `config`) the owed files are in, sorted.
+  repeated string bundles = 2;
+  // The owed files, with the id each now holds.
+  repeated ctxloom.type.v1.LoadedFile changed = 3;
 }
 
 message ContextOwed {

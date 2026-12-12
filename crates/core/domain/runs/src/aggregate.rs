@@ -21,11 +21,11 @@ use crate::asks;
 use crate::refusal::refuse;
 use crate::{
     apply, run_root, CredentialKind, DistillWritten, EndCause, EnqueueRun, FinalReportedRecorded,
-    LaunchPrepared, QueueTurn, RecordDistillWritten, RecordFinalReported, RecordLaunchFailed,
-    RecordLaunchOrphaned, RecordLaunchPrepared, RecordRunCredential, RecordRunExited,
-    RecordRunNoticed, RecordRunnerAttached, RecordRunnerLost, RecordRunnerStarted,
-    RecordSummaryReported, RecordTitleWritten, RecordTurnCompleted, RecordTurnCut,
-    RecordTurnFailed, RecordTurnFed, RecordTurnStarted, RequestStop, RunCommand,
+    LaunchPrepared, LoadoutRecorded, QueueTurn, RecordDistillWritten, RecordFinalReported,
+    RecordLaunchFailed, RecordLaunchOrphaned, RecordLaunchPrepared, RecordLoadout,
+    RecordRunCredential, RecordRunExited, RecordRunNoticed, RecordRunnerAttached, RecordRunnerLost,
+    RecordRunnerStarted, RecordSummaryReported, RecordTitleWritten, RecordTurnCompleted,
+    RecordTurnCut, RecordTurnFailed, RecordTurnFed, RecordTurnStarted, RequestStop, RunCommand,
     RunCredentialIssued, RunDiagnosis, RunEnded, RunEnqueued, RunEvent, RunNoticed, RunRejection,
     RunState, RunnerAttachedRecorded, RunnerStartedRecorded, StopRequested,
     SummaryReportedRecorded, TitleWritten, TurnCompletedRecorded, TurnFailedRecorded, TurnFed,
@@ -422,6 +422,8 @@ pub(crate) fn anchor_of(run: &RunState) -> crate::generated::RunState {
         face: run.face,
         owner: run.owner.clone(),
         harp: run.harp.clone(),
+        loadout: run.loadout.clone(),
+        loadout_epoch: run.loadout_epoch,
         runner_attached: run.runner_attached,
         runner_started: run.runner_started.clone(),
         launch_prepared: run.launch_prepared,
@@ -476,6 +478,8 @@ pub(crate) fn state_of(anchor: crate::generated::RunState) -> RunState {
         face: anchor.face,
         owner: anchor.owner,
         harp: anchor.harp,
+        loadout: anchor.loadout,
+        loadout_epoch: anchor.loadout_epoch,
         runner_attached: anchor.runner_attached,
         runner_started: anchor.runner_started,
         launch_prepared: anchor.launch_prepared,
@@ -785,6 +789,17 @@ impl RunAggregate {
         recorded(self.enqueued().then_some(TurnFed {
             turn: fact.turn,
             message_ids: fact.message_ids,
+        }))
+    }
+
+    /// The loadout the run's context was assembled from, recorded on a live
+    /// run; nothing before the enqueue or after the end.
+    #[handles_fact(RecordLoadout)]
+    fn loadout(&self, fact: RecordLoadout, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        recorded(self.live().then_some(LoadoutRecorded {
+            epoch: fact.epoch,
+            loadout: fact.loadout,
         }))
     }
 
@@ -1175,6 +1190,16 @@ impl RunAggregate {
 
     #[applies(TurnStartedRecorded)]
     fn turn_started_recorded(&mut self, event: TurnStartedRecorded, page: &PageContext) {
+        apply(
+            &mut self.run,
+            &event.into(),
+            page.sequence,
+            recorded_of(page),
+        );
+    }
+
+    #[applies(LoadoutRecorded)]
+    fn loadout_recorded(&mut self, event: LoadoutRecorded, page: &PageContext) {
         apply(
             &mut self.run,
             &event.into(),

@@ -1707,6 +1707,16 @@ fn full_run() -> RunState {
         face: Some(crate::Face::Terminal),
         owner: Some(requester()),
         harp: "amber-swift-owl".to_string(),
+        loadout: Some(crate::Loadout {
+            trees: vec!["t".to_string()],
+            bundles: vec!["b".to_string()],
+            files: vec![crate::LoadedFile {
+                tree: "t".to_string(),
+                path: "p".to_string(),
+                content_id: "id".to_string(),
+            }],
+        }),
+        loadout_epoch: 4,
         runner_attached: true,
         bootstrap_digest: Some(vec![5; 32]),
         attach_digest: Some(vec![6; 32]),

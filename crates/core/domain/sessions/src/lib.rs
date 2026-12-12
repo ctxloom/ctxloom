@@ -30,6 +30,7 @@ mod shared {
     include!(concat!(env!("OUT_DIR"), "/ctxloom.type.v1.domain.rs"));
 }
 mod aggregate;
+mod content;
 mod context;
 mod daemon;
 mod deliveries;
@@ -82,7 +83,7 @@ pub use retry::{
     title_backoff_seconds, title_retry_alarm, title_retry_at, ArmsTitleRetry, DeliverToSessions,
     TITLE_RETRYABLE_ATTEMPTS, TITLE_RETRY_ALARM_PREFIX,
 };
-pub use shared::{Delivery, SessionRef};
+pub use shared::{Delivery, LoadedFile, Loadout, SessionRef};
 pub use state::{Child, NameClaimState, SessionState, NAMES_DOMAIN, SESSION_DOMAIN};
 #[cfg(any(test, feature = "test-support"))]
 pub use upcast::recorded_inform;
@@ -163,7 +164,8 @@ pub fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at: Timest
         | SessionEvent::TurnEnded(_)
         | SessionEvent::SessionEnded(_)
         | SessionEvent::CaptureGapped(_)
-        | SessionEvent::ContextOwed(_) => {}
+        | SessionEvent::ContextOwed(_)
+        | SessionEvent::ContentOwed(_) => {}
         // A new context: a clear, and a compaction once finished (its
         // BEFORE leaves the context as it was). What a hook's delivery of
         // messages is keyed by (`hook_delivery_key`).
@@ -576,6 +578,34 @@ pub fn loadout_key(session: &str, incarnation: u32) -> String {
 /// batch handed again is a DUPLICATE.
 pub fn redelivery_key(session: &str, cause: &str) -> String {
     let hashed = uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_URL, cause.as_bytes());
+    format!("reinject:{session}:{hashed}")
+}
+
+/// Files as one text, each `<tree>:<path>@<content id>`, sorted: what a
+/// content-id key hashes, so the key is the files' ids and nothing else.
+fn files_text(files: &[LoadedFile]) -> String {
+    let mut named: Vec<String> = files
+        .iter()
+        .map(|file| format!("{}:{}@{}", file.tree, file.path, file.content_id))
+        .collect();
+    named.sort();
+    named.join(",")
+}
+
+/// The external id of the change of `files` of `tree` owed to `session`:
+/// `owed-ids:<session>:<tree>:<H(files)>`, H the UUIDv5 of their text, so a
+/// change told again (a replay, a resend) is a DUPLICATE and an id that
+/// differs is another change.
+pub fn owed_content_key(session: &str, tree: &str, files: &[LoadedFile]) -> String {
+    let hashed = uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_URL, files_text(files).as_bytes());
+    format!("owed-ids:{session}:{tree}:{hashed}")
+}
+
+/// The external id of a context redelivered to `session` that covers `files`
+/// at the ids they hold: `reinject:<session>:<H(files)>`, so a batch handed
+/// again is a DUPLICATE.
+pub fn content_redelivery_key(session: &str, files: &[LoadedFile]) -> String {
+    let hashed = uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_URL, files_text(files).as_bytes());
     format!("reinject:{session}:{hashed}")
 }
 

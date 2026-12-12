@@ -800,12 +800,24 @@ const SESSION_START: &str = r#"{"session_id":"vendor-session-42","transcript_pat
 /// `hook claude-code execute SessionStart`: the marker on stdout (parsed ALONE as
 /// JSON, as context) and the binding in the index, delivered to the user's
 /// daemon as every capture fact is (owner 2026-11-15, H-Q9).
+/// The first run of the session whose resource name is `name`, as its engine's environment
+/// names it (`CTXLOOM_RUN`).
+fn run_of(name: &str) -> String {
+    let parsed = sessions::SessionName::parse(name).expect("a session name");
+    runs::run_text(&parsed.uid(), 1)
+}
+
 #[test]
 fn test_executing_session_start_binds_the_session_and_emits_the_marker() {
     let home = Home::new();
     home.seed("brisk-copper-moth", &[]);
     let name = home.name_of("brisk-copper-moth");
-    let vars = [("CTXLOOM_SESSION", name.as_str())];
+    let run = run_of(&name);
+    let vars = [
+        ("CTXLOOM_SESSION", name.as_str()),
+        ("CTXLOOM_RUN", run.as_str()),
+        ("CTXLOOM_INCARNATION", "1"),
+    ];
     let ran = home.env.run_hook(
         &["hook", "claude-code", "execute", "SessionStart"],
         SESSION_START,
@@ -846,7 +858,12 @@ fn test_a_second_bind_with_a_new_session_rotates_the_binding() {
     let home = Home::new();
     home.seed("brisk-copper-moth", &[]);
     let name = home.name_of("brisk-copper-moth");
-    let vars = [("CTXLOOM_SESSION", name.as_str())];
+    let run = run_of(&name);
+    let vars = [
+        ("CTXLOOM_SESSION", name.as_str()),
+        ("CTXLOOM_RUN", run.as_str()),
+        ("CTXLOOM_INCARNATION", "1"),
+    ];
     let bind = |payload: &str| {
         home.env.run_hook(
             &["hook", "claude-code", "execute", "SessionStart"],

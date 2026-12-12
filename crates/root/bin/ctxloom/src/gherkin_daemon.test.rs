@@ -3140,6 +3140,11 @@ fn ten_hooks_at_once(w: &mut World) {
     let name = named.stdout.trim().to_string();
     let events_before = session_events(w, &harp).len();
     let mut env = env_of(w);
+    // What the engine did is the session's first run's, as its environment names it.
+    if let Ok(parsed) = sessions::SessionName::parse(&name) {
+        env.push(("CTXLOOM_RUN".to_string(), runs::run_text(&parsed.uid(), 1)));
+        env.push(("CTXLOOM_INCARNATION".to_string(), "1".to_string()));
+    }
     env.push(("CTXLOOM_SESSION".to_string(), name));
     let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
     let started = Instant::now();

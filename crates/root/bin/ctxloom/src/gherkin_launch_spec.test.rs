@@ -4,9 +4,8 @@
 //! `ctxloom test record` and `ctxloom test library-events` print it; the rows
 //! carry each event's fields as JSON (the test build's, additive: a run's
 //! `RunEnqueued` row has its `spec` and `grant`, a `TurnCompletedRecorded` row
-//! its `answer`, a library `TreeObserved` row its `contents`, each with
-//! `{path, content_id, content, sealed_fields}`). Written first, RED: no row
-//! says any of it yet.
+//! its `answer`, a library `TreeObserved` row its changes by content id: the
+//! stream holds ids, never bytes). Written first, RED: no row says any of it yet.
 
 use cucumber::gherkin::Step;
 use cucumber::{given, then};
@@ -144,7 +143,7 @@ fn generated_seal_key(w: &mut World) {
     );
 }
 
-// ------------------------------------------------------- the library's bytes
+// ------------------------------------------------------- the library's ids
 
 /// The library tree's record, as `ctxloom test library-events` prints it.
 fn library_events(w: &World) -> Value {
@@ -153,59 +152,63 @@ fn library_events(w: &World) -> Value {
     ran.json()
 }
 
-/// The `contents` entry for the path ending `suffix`, the latest recorded.
-fn content_of(events: &Value, suffix: &str) -> Option<Value> {
+/// The content id each recorded change gave the path ending `suffix`, in order.
+fn ids_of(events: &Value, suffix: &str) -> Vec<String> {
     events["events"]
-        .as_array()?
-        .iter()
-        .filter_map(|e| e["contents"].as_array())
+        .as_array()
+        .into_iter()
         .flatten()
-        .rfind(|c| c["path"].as_str().is_some_and(|p| p.ends_with(suffix)))
-        .cloned()
+        .filter_map(|e| e["changes"].as_array())
+        .flatten()
+        .filter(|c| c["path"].as_str().is_some_and(|p| p.ends_with(suffix)))
+        .filter_map(|c| c["oid"].as_str().map(str::to_string))
+        .collect()
 }
 
-#[then(expr = "the library's record holds the bytes of {string}, containing {string}")]
-fn library_holds_bytes(w: &mut World, suffix: String, expected: String) {
+#[then(expr = "the library's record names {string} by one content id")]
+fn library_names_by_id(w: &mut World, suffix: String) {
     let events = library_events(w);
-    let content = content_of(&events, &suffix)
-        .unwrap_or_else(|| panic!("the tree's record holds no bytes of {suffix}: {events}"));
+    let ids = ids_of(&events, &suffix);
     assert!(
-        text_of(&content["content"]).contains(&expected),
-        "{suffix}: {content}"
+        !ids.is_empty(),
+        "the record names no id of {suffix}: {events}"
     );
-    assert_eq!(
-        content["content_id"].as_str().map(str::len),
-        Some(64),
-        "its content id is the SHA-256: {content}"
+    assert!(
+        ids.iter().all(|id| id.len() == 64),
+        "an id is the SHA-256: {ids:?}"
     );
 }
 
-#[then(expr = "the library's record holds the bytes of {string} once")]
-fn library_holds_bytes_once(w: &mut World, suffix: String) {
+#[then(expr = "the library's record names {string} once")]
+fn library_names_once(w: &mut World, suffix: String) {
     let events = library_events(w);
-    let count = events["events"].as_array().map_or(0, |events| {
-        events
-            .iter()
-            .filter_map(|e| e["contents"].as_array())
-            .flatten()
-            .filter(|c| c["path"].as_str().is_some_and(|p| p.ends_with(&suffix)))
-            .count()
-    });
+    let count = ids_of(&events, &suffix).len();
     assert_eq!(count, 1, "{suffix} recorded {count} times: {events}");
 }
 
-#[then(
-    expr = "the library's record holds {string} with {int} sealed value and not {string} in the clear"
-)]
-fn library_seals(w: &mut World, suffix: String, sealed: usize, secret: String) {
+#[then(expr = "the library's record names {string} by {int} different content ids")]
+fn library_names_by_ids(w: &mut World, suffix: String, different: usize) {
     let events = library_events(w);
-    let content = content_of(&events, &suffix)
-        .unwrap_or_else(|| panic!("the tree's record holds no bytes of {suffix}: {events}"));
-    let fields = content["sealed_fields"].as_array().map_or(0, Vec::len);
-    assert_eq!(fields, sealed, "{content}");
+    let mut ids = ids_of(&events, &suffix);
+    ids.sort();
+    ids.dedup();
+    assert_eq!(ids.len(), different, "{suffix}: {events}");
+}
+
+#[then(expr = "the library's record holds no byte of {string}")]
+fn library_holds_no_byte(w: &mut World, text: String) {
+    let events = library_events(w);
     assert!(
-        !events.to_string().contains(&secret),
-        "{secret:?} is in the record"
+        !events.to_string().contains(&text),
+        "{text:?} is in the record: {events}"
+    );
+    assert!(
+        events["events"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .all(|e| e.get("contents").is_none()),
+        "the record carries no contents: {events}"
     );
 }
 

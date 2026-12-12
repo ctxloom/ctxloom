@@ -70,6 +70,7 @@ fn intent(request: &str, steps: usize) -> LibraryEvent {
             steps: vec![step; steps],
             base_cause: String::new(),
             done: 0,
+            intended_at: Default::default(),
         },
     })
 }

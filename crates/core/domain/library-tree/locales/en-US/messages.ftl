@@ -10,6 +10,8 @@
 # 2026-11-16, night); raised once 10b sends the commands.
 library-tree-plan-stale = { $path } is not what this change was planned on (it held { $expected }, it holds { $found }), so nothing was written and what is there was kept
 library-tree-plan-stale-fix = look again at what is there now, then run the command again
+library-tree-path-pending = { $path } is being changed by another request ({ $request_id }) that has not finished, so nothing was written
+library-tree-path-pending-fix = wait for it to finish, then run the command again
 library-tree-resource-exists = { $path } already exists, so nothing was created over it
 library-tree-resource-exists-fix = choose another name, or remove the one there first
 library-tree-no-such-resource = there is nothing at { $path } to change

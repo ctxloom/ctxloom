@@ -19,8 +19,8 @@ use angzarr_embedded_macros::{aggregate, applies, handles_cmd, handles_fact};
 
 use crate::refusal::refuse;
 use crate::{
-    BuiltinReadOnly, NoSuchResource, NoSuchSlot, OneChangePerCall, PlanRejected, PlanStale,
-    ResourceExists, SlotNotDue,
+    BuiltinReadOnly, NoSuchResource, NoSuchSlot, OneChangePerCall, PathPending, PlanRejected,
+    PlanStale, ResourceExists, SlotNotDue,
 };
 use crate::{
     BundleExported, ChangeFailed, ChangeIntended, ChangeStatus, CreateDirectory, DirtyPath,
@@ -45,6 +45,16 @@ pub const FOREIGN_WRITERS: &[&str] = &[
     "bundle move",
 ];
 
+/// How long an intent not yet applied covers its paths against another
+/// request's write, in seconds of recorded time. Past it the intent is
+/// superseded: a writer that died mid-sequence frees its paths. The library's
+/// own steps carry no timeout (each is one filesystem operation); the longest
+/// existing bounds in a write's reach are a git invocation's 30 s
+/// (`worktree_git::DEFAULT_TIMEOUT`) and a run's lease of 60 s
+/// (`run_ports::LEASE_SECONDS`, the time a holder may be silent before it is
+/// taken to be gone). The bound is twice the first and equals the second.
+pub const PENDING_BOUND_SECONDS: i64 = 60;
+
 /// The code of a foreign step planned where no foreign writer's sequence
 /// holds it (protos.md §1.1: a bug of the plan, never the caller's).
 pub const FOREIGN_OUTSIDE_WRITER: &str = "library-tree-foreign-outside-writer";
@@ -68,6 +78,62 @@ impl LibraryAggregate {
     pub fn state(&self) -> &Library {
         &self.library
     }
+}
+
+/// Who is writing and when, as the command's context records it: its own
+/// request, which no pending intent of its own covers against it, and the
+/// recorded time its pending intents are aged against.
+struct Claim {
+    request: String,
+    at: i64,
+}
+
+/// The request id the command of `ctx` is: its command id as UUID text.
+fn request_of(ctx: &Context) -> String {
+    ctx.command
+        .command_id
+        .as_ref()
+        .and_then(|id| uuid::Uuid::from_slice(&id.value).ok())
+        .map(|id| id.to_string())
+        .unwrap_or_default()
+}
+
+fn claim(ctx: &Context) -> Claim {
+    Claim {
+        request: request_of(ctx),
+        at: ctx.recorded_at().seconds,
+    }
+}
+
+/// Whether `a` and `b` are one path, or one is below the other.
+fn overlaps(a: &str, b: &str) -> bool {
+    let below = |outer: &str, inner: &str| {
+        let outer = outer.trim_end_matches('/');
+        inner == outer || inner.starts_with(&format!("{outer}/"))
+    };
+    below(a, b) || below(b, a)
+}
+
+/// The library paths the not-yet-done `step` writes: the same paths
+/// [`overtakes`] reads an outside change against.
+fn written(step: &Step) -> Vec<&str> {
+    let mut paths = Vec::new();
+    if let Some(replace) = step.replace.as_ref().filter(|replace| !replace.foreign) {
+        paths.push(replace.path.as_str());
+    }
+    if let Some(create) = &step.create {
+        paths.push(create.path.as_str());
+    }
+    if let Some(trash) = &step.trash {
+        paths.push(trash.path.as_str());
+    }
+    if let Some(moved) = &step.r#move {
+        paths.push(moved.from.as_str());
+        if moved.to_tree.is_empty() {
+            paths.push(moved.to.as_str());
+        }
+    }
+    paths
 }
 
 /// Which of the evidence's checks a command answers to: each command
@@ -189,12 +255,52 @@ impl LibraryAggregate {
         Ok(())
     }
 
+    /// The request of a pending intent, recorded within
+    /// [`PENDING_BOUND_SECONDS`] of `at`, with a step not yet done that
+    /// writes at, above or below `path`: none of `except`'s own. An intent
+    /// with no recorded time (one an earlier build recorded) covers nothing.
+    fn pending_cover(&self, path: &str, at: i64, except: &str) -> Option<String> {
+        if !crate::in_library(path) {
+            return None;
+        }
+        self.library
+            .pending
+            .values()
+            .filter(|intent| intent.request_id != except)
+            .filter(|intent| {
+                let since = intent.intended_at.seconds;
+                since > 0 && at - since < PENDING_BOUND_SECONDS
+            })
+            .find(|intent| {
+                intent
+                    .steps
+                    .iter()
+                    .skip(intent.done as usize)
+                    .any(|step| written(step).into_iter().any(|held| overlaps(held, path)))
+            })
+            .map(|intent| intent.request_id.clone())
+    }
+
+    /// `path` refused when another request's pending intent covers it.
+    fn unclaimed(&self, path: &str, claim: &Claim) -> Result<(), LibraryTreeRejection> {
+        match self.pending_cover(path, claim.at, &claim.request) {
+            Some(request_id) => Err(LibraryTreeRejection::PathPending {
+                path: path.to_string(),
+                request_id,
+            }),
+            None => Ok(()),
+        }
+    }
+
     /// One step of a sequence judged on the content its plan read. Not on
     /// existence: a sequence refuses only what its `refuses` lists, and a
     /// retry resumes steps whose paths an earlier try already made or took
     /// away (T28), so the operation's own NOREPLACE is the word on that
     /// (10b, U8).
-    fn step(&self, step: &Step) -> Result<(), LibraryTreeRejection> {
+    fn step(&self, step: &Step, claim: &Claim) -> Result<(), LibraryTreeRejection> {
+        for path in written(step) {
+            self.unclaimed(path, claim)?;
+        }
         if let Some(replace) = step.replace.as_ref().filter(|replace| !replace.foreign) {
             return self.fresh(&replace.path, &replace.base_oid);
         }
@@ -209,13 +315,7 @@ impl LibraryAggregate {
 
     /// The intent of the command `ctx` carries, its steps `steps`.
     fn intent(&self, verb: String, steps: Vec<Step>, ctx: &Context) -> ChangeIntended {
-        let request_id = ctx
-            .command
-            .command_id
-            .as_ref()
-            .and_then(|id| uuid::Uuid::from_slice(&id.value).ok())
-            .map(|id| id.to_string())
-            .unwrap_or_default();
+        let request_id = request_of(ctx);
         ChangeIntended {
             intent: Intent {
                 request_id,
@@ -226,6 +326,8 @@ impl LibraryAggregate {
                 // A foreign writer's sequence lists its files (step 10c
                 // U10): `sequence` sets them.
                 foreign: Vec::new(),
+                // Set by the fold, from the page's recorded time.
+                intended_at: angzarr_embedded::Timestamp::default(),
             },
         }
     }
@@ -573,7 +675,13 @@ impl LibraryAggregate {
     /// plan, then on the content the plan read there.
     #[handles_cmd(
         ReplaceFile,
-        refuses(PlanStale, BuiltinReadOnly, PlanRejected, OneChangePerCall)
+        refuses(
+            PlanStale,
+            BuiltinReadOnly,
+            PlanRejected,
+            OneChangePerCall,
+            PathPending
+        )
     )]
     fn replace(
         &self,
@@ -592,6 +700,7 @@ impl LibraryAggregate {
                 Ok(())
             })
             .and_then(|()| self.one_file(&cmd.path))
+            .and_then(|()| self.unclaimed(&cmd.path, &claim(ctx)))
             .and_then(|()| self.fresh(&cmd.path, &cmd.base_oid))
             .map_err(|rejection| {
                 refuse!(
@@ -600,6 +709,7 @@ impl LibraryAggregate {
                     Refuses<Self, ReplaceFile>,
                     [
                         OneChangePerCall { paths } => OneChangePerCall,
+                        PathPending { path, request_id } => PathPending,
                         PlanStale { path, expected, found } => PlanStale,
                         BuiltinReadOnly { bundle } => BuiltinReadOnly,
                         PlanRejected { code, args } => PlanRejected,
@@ -620,7 +730,7 @@ impl LibraryAggregate {
     /// A new directory, never over something the record knows is there.
     #[handles_cmd(
         CreateDirectory,
-        refuses(ResourceExists, BuiltinReadOnly, PlanRejected)
+        refuses(ResourceExists, BuiltinReadOnly, PlanRejected, PathPending)
     )]
     fn create(
         &self,
@@ -632,6 +742,7 @@ impl LibraryAggregate {
             builtin: true,
         };
         judge(&cmd.evidence, &cmd.path, checks)
+            .and_then(|()| self.unclaimed(&cmd.path, &claim(ctx)))
             .and_then(|()| self.absent(&cmd.path))
             .map_err(|rejection| {
                 refuse!(
@@ -639,6 +750,7 @@ impl LibraryAggregate {
                     rejection,
                     Refuses<Self, CreateDirectory>,
                     [
+                        PathPending { path, request_id } => PathPending,
                         ResourceExists { path } => ResourceExists,
                         BuiltinReadOnly { bundle } => BuiltinReadOnly,
                         PlanRejected { code, args } => PlanRejected,
@@ -658,7 +770,10 @@ impl LibraryAggregate {
 
     /// A path into the trash: it must not be known gone, and its files
     /// must be the one the caller saw.
-    #[handles_cmd(TrashPath, refuses(NoSuchResource, PlanStale, BuiltinReadOnly))]
+    #[handles_cmd(
+        TrashPath,
+        refuses(NoSuchResource, PlanStale, BuiltinReadOnly, PathPending)
+    )]
     fn trash(
         &self,
         cmd: TrashPath,
@@ -670,6 +785,7 @@ impl LibraryAggregate {
         };
         judge(&cmd.evidence, &cmd.path, checks)
             .and_then(|()| self.present(&cmd.path))
+            .and_then(|()| self.unclaimed(&cmd.path, &claim(ctx)))
             .and_then(|()| self.fresh_under(&cmd.path, &cmd.bases))
             .map_err(|rejection| {
                 refuse!(
@@ -678,6 +794,7 @@ impl LibraryAggregate {
                     Refuses<Self, TrashPath>,
                     [
                         NoSuchResource { path } => NoSuchResource,
+                        PathPending { path, request_id } => PathPending,
                         PlanStale { path, expected, found } => PlanStale,
                         BuiltinReadOnly { bundle } => BuiltinReadOnly,
                     ]
@@ -696,7 +813,10 @@ impl LibraryAggregate {
 
     /// ctxloom's own move: from a path not known gone, to one not known
     /// there, `from`'s files the ones the plan read.
-    #[handles_cmd(MovePath, refuses(NoSuchResource, ResourceExists, PlanStale))]
+    #[handles_cmd(
+        MovePath,
+        refuses(NoSuchResource, ResourceExists, PlanStale, PathPending)
+    )]
     fn move_path(
         &self,
         cmd: MovePath,
@@ -707,6 +827,11 @@ impl LibraryAggregate {
         let here = cmd.to_tree.is_empty();
         judge(&cmd.evidence, &cmd.from, Checks::default())
             .and_then(|()| self.present(&cmd.from))
+            .and_then(|()| self.unclaimed(&cmd.from, &claim(ctx)))
+            .and_then(|()| match here {
+                true => self.unclaimed(&cmd.to, &claim(ctx)),
+                false => Ok(()),
+            })
             .and_then(|()| if here { self.absent(&cmd.to) } else { Ok(()) })
             .and_then(|()| self.fresh_under(&cmd.from, &cmd.bases))
             .map_err(|rejection| {
@@ -716,6 +841,7 @@ impl LibraryAggregate {
                     Refuses<Self, MovePath>,
                     [
                         NoSuchResource { path } => NoSuchResource,
+                        PathPending { path, request_id } => PathPending,
                         ResourceExists { path } => ResourceExists,
                         PlanStale { path, expected, found } => PlanStale,
                     ]
@@ -734,7 +860,7 @@ impl LibraryAggregate {
 
     /// A retryable sequence (T28): its evidence judged once, each step's
     /// content judged as its own command's; the steps kept in the intent.
-    #[handles_cmd(RunSequence, refuses(PlanStale, PlanRejected))]
+    #[handles_cmd(RunSequence, refuses(PlanStale, PlanRejected, PathPending))]
     fn sequence(
         &self,
         cmd: RunSequence,
@@ -756,13 +882,18 @@ impl LibraryAggregate {
                 }
                 Ok(())
             })
-            .and_then(|()| cmd.steps.iter().try_for_each(|step| self.step(step)))
+            .and_then(|()| {
+                cmd.steps
+                    .iter()
+                    .try_for_each(|step| self.step(step, &claim(ctx)))
+            })
             .map_err(|rejection| {
                 refuse!(
                     LibraryTreeRejection,
                     rejection,
                     Refuses<Self, RunSequence>,
                     [
+                        PathPending { path, request_id } => PathPending,
                         PlanStale { path, expected, found } => PlanStale,
                         PlanRejected { code, args } => PlanRejected,
                     ]

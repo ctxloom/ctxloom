@@ -140,6 +140,7 @@ fn intent(steps: Vec<library_tree::Step>) -> library_tree::Intent {
         base_cause: String::new(),
         done: 0,
         foreign: Vec::new(),
+        intended_at: Default::default(),
     }
 }
 

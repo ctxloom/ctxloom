@@ -1,20 +1,20 @@
 //! The recording port: how a station sends a fact or a command, and reads
 //! what the library record holds, without naming how it reaches the daemon.
+//! The files a station touches (its scanner, its operations, its version
+//! control) are not the record: they are the pipeline's own ports.
 //! In the daemon's own process it is the edge (`Observations`); in a runner
 //! or the site station it is the runner protocol's `Record` and `Send`.
 
 use std::future::Future;
-use std::sync::Arc;
 
 use angzarr_embedded::v1::CommandBook;
 use angzarr_embedded::{Answered, Failure, Rejected};
-use ctxloom_ports::{LibraryVcs, Operations};
 use library_tree::TreeName;
 
 use crate::{Observations, ReadError};
 use run_ports::Edge;
 
-/// What the write pipeline needs of the record and of the machine's ports.
+/// What the write pipeline needs of the library record.
 pub trait Recording: Send + Sync {
     /// `book`, a command or a fact of the library domain, sent.
     fn send(
@@ -57,12 +57,6 @@ pub trait Recording: Send + Sync {
 
     /// How many intents `tree` holds pending, by the read model.
     fn pending(&self, tree: &TreeName) -> usize;
-
-    /// The version control a step is recorded as a revision in, if any.
-    fn vcs(&self) -> Option<&Arc<dyn LibraryVcs>>;
-
-    /// The atomic operations a step is made through, if any.
-    fn operations(&self) -> Option<&Arc<dyn Operations>>;
 }
 
 impl<E: Edge + 'static> Recording for Observations<E> {
@@ -108,13 +102,5 @@ impl<E: Edge + 'static> Recording for Observations<E> {
 
     fn pending(&self, tree: &TreeName) -> usize {
         Observations::pending(self, tree)
-    }
-
-    fn vcs(&self) -> Option<&Arc<dyn LibraryVcs>> {
-        Observations::vcs(self)
-    }
-
-    fn operations(&self) -> Option<&Arc<dyn Operations>> {
-        Observations::operations(self)
     }
 }

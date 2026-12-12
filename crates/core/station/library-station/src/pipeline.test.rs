@@ -222,7 +222,6 @@ use std::sync::{Arc, Mutex};
 
 use angzarr_embedded::v1::CommandBook;
 use angzarr_embedded::{Answered, Failure, Rejected};
-use ctxloom_ports::{LibraryVcs, Operations};
 
 use crate::writes::Intended;
 use crate::ReadError;
@@ -279,20 +278,14 @@ impl Recording for Record {
     fn pending(&self, _: &TreeName) -> usize {
         self.pending
     }
-
-    fn vcs(&self) -> Option<&Arc<dyn LibraryVcs>> {
-        None
-    }
-
-    fn operations(&self) -> Option<&Arc<dyn Operations>> {
-        None
-    }
 }
 
 fn pipeline(record: &Record) -> Pipeline<'_, Record> {
     Pipeline {
         recording: record,
         scanner: Arc::new(crate::fakes::Tree::default()),
+        operations: None,
+        vcs: None,
         dies_at: &|_: &str| {},
         say: &|_: &str| {},
     }

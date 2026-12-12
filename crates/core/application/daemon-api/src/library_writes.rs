@@ -130,6 +130,24 @@ fn outside_of(
     }
 }
 
+/// The station's pipeline over `$api`'s observations (the recording port),
+/// its files and its log, bound as `$pipeline` (a macro, because it borrows
+/// locals of the call that makes it).
+macro_rules! station_pipeline {
+    ($api:expr, $pipeline:ident) => {
+        let (recording, scanner) = $api.station_parts()?;
+        let (dies_at, say) = (|p: &str| $api.dies_at(p), |l: &str| $api.say(l));
+        let $pipeline = library_station::Pipeline {
+            recording,
+            scanner,
+            operations: recording.operations().cloned(),
+            vcs: recording.vcs().cloned(),
+            dies_at: &dies_at,
+            say: &say,
+        };
+    };
+}
+
 impl<E: Edge + 'static> Api<E> {
     /// Serve the write `request`, its use case `plan` (given whether it is
     /// to apply: false for a preview), recorded as `verb` (step 10b U3).
@@ -316,14 +334,7 @@ impl<E: Edge + 'static> Api<E> {
         shaped: &writes::Shaped,
         (request_id, pending): (&str, Option<(u32, Vec<library_tree::Step>)>),
     ) -> Result<(String, Vec<v1::Notice>), ApiError> {
-        let (recording, scanner) = self.station_parts()?;
-        let (dies_at, say) = (|p: &str| self.dies_at(p), |l: &str| self.say(l));
-        let pipeline = library_station::Pipeline {
-            recording,
-            scanner,
-            dies_at: &dies_at,
-            say: &say,
-        };
+        station_pipeline!(self, pipeline);
         let (etag, notices) = pipeline
             .carry_out(landing, (verb, etag), shaped, (request_id, pending))
             .await
@@ -338,14 +349,7 @@ impl<E: Edge + 'static> Api<E> {
         intended: &writes::Intended,
         id: [u8; 16],
     ) -> Result<(), ApiError> {
-        let (recording, scanner) = self.station_parts()?;
-        let (dies_at, say) = (|p: &str| self.dies_at(p), |l: &str| self.say(l));
-        let pipeline = library_station::Pipeline {
-            recording,
-            scanner,
-            dies_at: &dies_at,
-            say: &say,
-        };
+        station_pipeline!(self, pipeline);
         pipeline
             .send_intent(tree, intended, id)
             .await
@@ -361,14 +365,7 @@ impl<E: Edge + 'static> Api<E> {
         request_id: &str,
         steps: &[library_tree::Step],
     ) -> Result<(), ApiError> {
-        let (recording, scanner) = self.station_parts()?;
-        let (dies_at, say) = (|p: &str| self.dies_at(p), |l: &str| self.say(l));
-        let pipeline = library_station::Pipeline {
-            recording,
-            scanner,
-            dies_at: &dies_at,
-            say: &say,
-        };
+        station_pipeline!(self, pipeline);
         pipeline
             .resume(tree, request_id, steps)
             .await
@@ -384,14 +381,7 @@ impl<E: Edge + 'static> Api<E> {
         (at, step): (u32, &library_tree::Step),
         planned: &writes::Shape,
     ) -> Result<(), ApiError> {
-        let (recording, scanner) = self.station_parts()?;
-        let (dies_at, say) = (|p: &str| self.dies_at(p), |l: &str| self.say(l));
-        let pipeline = library_station::Pipeline {
-            recording,
-            scanner,
-            dies_at: &dies_at,
-            say: &say,
-        };
+        station_pipeline!(self, pipeline);
         pipeline
             .make_step(made, operations, (at, step), planned)
             .await

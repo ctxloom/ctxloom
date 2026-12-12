@@ -1796,7 +1796,6 @@ dependencies = [
  "library-application",
  "library-tree",
  "mutants",
- "projects",
  "projects-proto",
  "prost",
  "prost-types",

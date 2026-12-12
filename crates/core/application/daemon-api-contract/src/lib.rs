@@ -17,10 +17,12 @@
 
 pub mod launch;
 mod library_refusals;
+mod project_refusal;
 mod refusal;
 mod revision;
 mod write_request;
 
+pub use project_refusal::ProjectRefusal;
 pub use refusal::{
     app_error, deps_error, library_refusal, notice_report, rejection_of, rejection_of_parts,
     setup_error, ApiError, ApiRefusal, ApiRejection, Rejection, RemovalRejection,

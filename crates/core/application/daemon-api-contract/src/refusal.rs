@@ -432,7 +432,7 @@ pub enum Rejection {
     /// The sessions domain's (a name's claim, a session command).
     Sessions(sessions::SessionRejection),
     /// The projects domain's (a project's registration, a harp's claim).
-    Projects(projects::ProjectRejection),
+    Projects(crate::ProjectRefusal),
     /// A removal's (`DeleteSession`'s `RemovalRefusal`), in the words of
     /// the use case that refused it.
     Removal(RemovalRejection),
@@ -723,7 +723,7 @@ pub fn rejection_of(refusal: &Any) -> Option<Rejection> {
         }),
         "ctxloom.projects.v1.ProjectIdentityMismatch" => {
             decode::<wire::ProjectIdentityMismatch>(refusal).and_then(|r| {
-                ours(projects::ProjectRejection::IdentityChanged {
+                ours(crate::ProjectRefusal::IdentityChanged {
                     project: r.project,
                     root: r.root,
                     registered_commit: r.registered_commit,
@@ -733,14 +733,14 @@ pub fn rejection_of(refusal: &Any) -> Option<Rejection> {
         }
         "ctxloom.projects.v1.ProjectHarpMismatch" => decode::<wire::ProjectHarpMismatch>(refusal)
             .and_then(|r| {
-                ours(projects::ProjectRejection::HarpMismatch {
+                ours(crate::ProjectRefusal::HarpMismatch {
                     project: r.project,
                     expected: r.expected,
                 })
             }),
         "ctxloom.projects.v1.UnnamedProject" => {
             decode::<wire::UnnamedProject>(refusal).and_then(|r| {
-                ours(projects::ProjectRejection::NotNamed {
+                ours(crate::ProjectRefusal::NotNamed {
                     project_id: r.project_id,
                 })
             })

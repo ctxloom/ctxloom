@@ -95,6 +95,19 @@ SLICES.md by the planner child unrevised-baffling-savor (a5c48a2d9, ac2b43565). 
 | W9-1..4 titler/distill as runs (Q2 runner client writes; Q4 derived names) | unlucky-oblivious-atom |
 
 ## Decisions waiting on the Captain (from tonight)
+**Status 2026-12-12 afternoon: all of the items below are answered or moot. Do not re-ask them.**
+- #0: no decision was needed.
+- #1: R-sandbox-marker, done in 31e054c63.
+- #2 and #8: R-purge-plain, which is NOT YET BUILT (plain-destroy-check does not name RemoveSession); it goes to the next free agent.
+- #3: the taskloom K4 adoption, done.
+- #4: R-runner-io.
+- #5: R-clear-loadout.
+- #6: R-hosted and D-hosted.
+- #7: R-routing.
+- #9: R-polling-pass, queued.
+
+OPEN now: none. The afternoon rulings are in RULINGS.md.
+
 0. **Client-boundary: contract → projects.** W8c-1 split ProjectRejection into the new projects crate, and the shrink-only transitive ledger (D20) refuses the new edge. Coordinator call: cut the edge rather than weaken the check (squishy-woozy-powwow is on it). No decision needed unless the cut proves large.
 1. **Sandbox can rewrite the project marker.** W8c-1 made `.ctxloom/project` an ordinary committed file, per K4. It used to be a read-only private-state mount in the container sandbox, so a sandboxed child can now rewrite it and change the project's identity. Recommendation: mount that one file read-only in the sandbox. It is a small change, and the marker should change only through `ctxloom project remint`.
 2. **"Behind purge" in the session domain.** Session removal's decide and fold in sessions are ungated. The generated command enum names `RemoveSession` regardless of features, so gating needs angzarr-build support. The destructive purge stays gated in sessions-application and daemon-api. Recommendation: accept for now, and ask angzarr for feature-gated commands in the generator.
@@ -207,3 +220,7 @@ Noted, no action tonight: MintChild is a quiet no-op without an admission, so un
   - Folded into S3: F2 (open_incarnation 0 means none open, refused), F3 (evidence on every opener), the F4 arm test, F5 (an owed incarnation with no run reads UNPROVEN), F6 if small, and nits F7–F9.
   - DEFERRED, to put to the Captain: the in-life orphan bound (F4/F5). A stand-down that leaves the run to an opener that died, or an owed incarnation with no run, wedges the session until the next daemon start. A bound needs a timing design.
   - Possible root of F1, being checked: the lapse watch may measure wall-clock time across a suspend.
+- 2026-12-12 afternoon: Captain rulings recorded in RULINGS.md (D-locations-session replaces L2; D-station settled; R-liveness; R-stuck-runs into S16, task unvisited-affection; R-commits; R-angzarr-bump after the wave; R-polling-pass queued; R-lost-report, task thumping-carol).
+  - S22's destructive half is CANCELLED, and S22 finishes additive only (squishy).
+  - Feed-only delivery (unlucky) is DONE at 0823ebf9f plus the give-back route at 63fa6c686. Next for unlucky, in order: retarget the 5 loop-path tests and delete the dead push path; then turn numbers >= 1 (QueueTurn refuses NoRun); then the lost-report scenario; then retiring pending-messages' give-back as its own slice.
+  - Review of the atomic_writes fix (review-atomic-writes.md): merge, with follow-ups F1–F3 and F5 queued to anemic after the S1 fix. "Abandoned" will be judged by the writer's generation, not by time.

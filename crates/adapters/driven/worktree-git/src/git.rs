@@ -109,13 +109,20 @@ impl Git {
 
     /// `git args` in `dir`: stdout on success, git's own words on failure.
     pub(crate) fn run(&self, dir: &Path, args: &[&str]) -> Result<String, GitError> {
+        self.run_bytes(dir, args)
+            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+    }
+
+    /// `git args` in `dir`: stdout whole, as bytes (a file's content is not
+    /// text), on success, git's own words on failure.
+    pub(crate) fn run_bytes(&self, dir: &Path, args: &[&str]) -> Result<Vec<u8>, GitError> {
         let label = subcommand(args);
         // Paths past Windows' MAX_PATH (a deep repository's checkout); other
         // platforms ignore it, and no repository's config changes.
         let mut all = vec!["-c", "core.longpaths=true"];
         all.extend_from_slice(args);
         match self.runner.run(&Invocation::new(Some(dir), &all)) {
-            Ok(ran) => Ok(String::from_utf8_lossy(&ran.stdout).into_owned()),
+            Ok(ran) => Ok(ran.stdout),
             // A spawn that finds nothing is the program missing or the
             // directory missing; only the directory can be checked here.
             Err(git_cli::Failure::Spawn(e)) => Err(if self.is_dir(dir) {

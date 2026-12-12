@@ -1,0 +1,115 @@
+//! The library's version control, behind a seam (D-vcs): what a station or
+//! the daemon asks of whatever keeps the library's history, git today, and
+//! never a git word. A [`Revision`] is the VCS's own id for one recorded
+//! change; the library stream carries it beside the content ids, and no
+//! bytes (D-ids-only).
+//!
+//! A tree is named by its directory (its `.ctxloom`, or the home library's
+//! root), as for [`crate::Operations`]. Every operation answers for a tree
+//! that is a repository ctxloom owns, which is one whose root IS the tree's
+//! directory (the home library, when it is a repository): a tree inside the
+//! human's own repository (a project's `.ctxloom`) is the human's, and ctxloom
+//! adds no commit to their history (D-cli-commit). For such a tree
+//! [`LibraryVcs::open`] says `None`, and every other operation does nothing
+//! and says nothing: no revision.
+//!
+//! Content ids here are ctxloom's (the SHA-256 of a file's bytes, never git's
+//! object id), so what the VCS lists is comparable with what the aggregate
+//! folded.
+
+use crate::{Base, Failure};
+
+/// One recorded change in the VCS: its own id for it (git's commit id).
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Revision(String);
+
+impl Revision {
+    /// The revision the VCS names `id`.
+    pub fn new(id: impl Into<String>) -> Revision {
+        Revision(id.into())
+    }
+
+    /// The id as the VCS spells it.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// One change to record: the paths of ONE step and who asked for it. The VCS
+/// adds only these paths, whatever else the tree holds changed, and carries
+/// the request and the run as metadata (git trailers `Ctxloom-Request` and
+/// `Ctxloom-Run`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Commit {
+    /// The request the change was made for.
+    pub request_id: String,
+    /// The run it was made for, when it was made for one.
+    pub run: Option<String>,
+    /// A line saying what the change is (the intent's verb).
+    pub subject: String,
+    /// The paths the step wrote, took away or moved, below the tree.
+    pub paths: Vec<String>,
+}
+
+/// A tree's working checkout, as [`LibraryVcs::open`] found it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Checkout {
+    /// Its directory.
+    pub dir: String,
+    /// The revision it stands at; none before the first change is recorded.
+    pub head: Option<Revision>,
+}
+
+/// What an integration came to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Integrated {
+    /// The canonical branch is now at the revision: its head.
+    Integrated(Revision),
+    /// The canonical branch has moved on by changes of its own to these
+    /// paths, which the revision changed too: nothing was changed, and the
+    /// work replans on what is there. Never merged.
+    Conflict(Vec<String>),
+    /// The repository could not be reached.
+    Unreachable,
+}
+
+/// The library's version control.
+pub trait LibraryVcs: Send + Sync {
+    /// The working checkout of `tree`, standing at `base` when one is named
+    /// (the same run's checkout, entered again on a re-host, is the same).
+    /// None where the tree is not a repository ctxloom owns.
+    fn open(&self, tree: &str, base: Option<&Revision>) -> Result<Option<Checkout>, Failure>;
+
+    /// The library's files at `at` (the checkout's own state when none is
+    /// named), each with its content id, sorted by path.
+    fn list(&self, tree: &str, at: Option<&Revision>) -> Result<Vec<Base>, Failure>;
+
+    /// `change` recorded as ONE revision of `tree`, adding only its paths
+    /// (what else is staged or changed is left as it is), under the tree's
+    /// lock so two steps never record at once. None where there is nothing
+    /// to record: the tree is not a repository ctxloom owns, or the paths
+    /// hold what the last revision held.
+    fn commit(&self, tree: &str, change: &Commit) -> Result<Option<Revision>, Failure>;
+
+    /// The canonical branch fast-forwarded to `revision`: for a tree
+    /// several runs share (the home library). Never a merge.
+    fn integrate(&self, tree: &str, revision: &Revision) -> Result<Integrated, Failure>;
+
+    /// The checkout moved forward to `to`, a descendant of where it stands
+    /// (a station's replan after another's change was integrated); where it
+    /// then stands.
+    fn advance(&self, tree: &str, to: &Revision) -> Result<Revision, Failure>;
+
+    /// The files that differ between `from` and `to`, each with its content
+    /// id at `to` (empty: gone there), sorted by path.
+    fn diff(&self, tree: &str, from: &Revision, to: &Revision) -> Result<Vec<Base>, Failure>;
+
+    /// The bytes of `path` as `revision` held them; none when it held no
+    /// such file.
+    fn show(&self, tree: &str, revision: &Revision, path: &str)
+        -> Result<Option<Vec<u8>>, Failure>;
+
+    /// The checkout given up, WIP-safe and never forced: a checkout that
+    /// is the tree itself (every one today) is given up by doing nothing.
+    fn release(&self, tree: &str) -> Result<(), Failure>;
+}

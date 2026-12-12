@@ -77,6 +77,7 @@ Straw man being built with the owner, 2026-12-11 (decisions so far):
   - The daemon's hosted table is retired.
 - **D-hook-runner: the hook is a thin runner.** Every session has an I/O port. For a hooks-only session, the hook process acts as the runner for its short life: it assembles context, writes, and records the loadout under the run's credential. Long-lived duties need `ctxloom run`.
 - **D-ids-only: the library stream carries content ids and commit ids, not file bytes.** This supersedes the 2026-11-25 bytes-in-stream ruling for the library. Daemon logic gets its inputs as recorded evidence, from client reads, or from ids alone.
+  - **Scope note (S4 review F2):** "the stream carries ids, never bytes" is true only of events written after S4. Stores from before it keep the old bytes on disk, left there by R-old-bytes. Once S4's F1 fix lands, the upcaster strips them from anything it hands a reader.
 - **D-home-repo: the home library's repo is rooted at ~/.ctxloom or lower (probably lower).** It never covers the whole ctxloom home. The layout recommendation is to be built in the design.
 - **D-cli-port: the CLI is effectively a thin I/O port at the runner's layer, but it is NOT a runner.** It needs a definition of its own (a trait or role) that never hosts an agent. Don't overload "runner"; design the shared layer properly. CLI writes are done by the CLI process, not the daemon.
 - **D-home-footprint: a run may read the home library. A small predefined, carefully controlled set of home paths is writable without an ask; any other home write is an ask (RequestGrant).** The predefined set is to be designed and its entries ruled one by one.
@@ -103,8 +104,8 @@ Straw man being built with the owner, 2026-12-11 (decisions so far):
 - **REOPENED: D-site and location-free sessions.** The Captain is conflicted: "this may not be its own aggregate (same with the filesystem)". He wants it measured and got right before it is settled. Leave D-site as provisional.
 - **Open: TLS on local-only endpoints.** The Captain leans towards removing TLS for everything local-only and using a token alone; pushback is welcome.
 - **D-tls-scope: endpoints bound only to loopback and never exported (the station, the hook sink) use a token with a challenge-response handshake and no TLS.** The daemon's endpoint keeps TLS, because container bridges and future remote sites reach it.
-- **D-locations (L2): locations live on the run, not the session.** Project dir, output dir and transcript path move to the run's start, and a `last_location` projection serves readers. A resume on another site becomes expressible. This costs about 28 readers repointed and 3 upcasters (aggregate-measure.md).
-- **D-station (leaning towards D, provisional): a small `station` aggregate keyed by a plain site id.** It holds only the attachment and its credential; kind and parent ride as evidence. The Captain's condition: a CLI may be called and live alongside a runner on the same site. That "shouldn't be a problem, but let's make sure we factor it in."
+- ~~D-locations (L2): locations live on the run, not the session.~~ **SUPERSEDED 2026-12-12, see D-locations-session below.** My question offered L2 as "project dir, output dir and transcript path move to the run's start" and never said that L2 removes them from the session, so the earlier answer rested on a misleading premise.
+- **D-station (SETTLED by the Captain, 2026-12-12): D, a small `station` aggregate keyed by a plain site id.** It holds only the attachment (epoch-fenced, lapsing like a run lease) and its credential; kind and parent travel as evidence. The CLI never takes the attachment, and runners keep their per-run attach (aggregate-measure.md §9). Unblocks S7, S8, S9, S20 and S24.
 - **D-pending-paths: the library-tree aggregate refuses a write to a path that a pending intent already covers.** A pending intent older than a bound is superseded, so a dead station can't block a path forever.
 - **D-cli-fallback (reversed by the Captain, 2026-12-12): the CLI may do library I/O in its own process without the station**, whether or not a station is attached. It does library reads and writes only, ordered by the aggregate like any other writer. Janitor and hook duties stay out of reach, by the crate rule and the gate.
 - **D-cli-observe (Captain, 2026-12-12): the CLI writes library files directly, then records what changed as observation facts**, like an external edit. It sends no intent command first, so the aggregate does not decide it.
@@ -112,3 +113,20 @@ Straw man being built with the owner, 2026-12-11 (decisions so far):
   - It works with the daemon down: the facts spool.
   - D-pending-paths still serialises intent-based writers (runners, and the janitor where relevant).
 - **D-cli-commit: the CLI commits its library edits only in repos ctxloom owns (the home library).** In a project's `.ctxloom/` it leaves the change uncommitted in the working tree, observed exactly as a hand edit is.
+
+## Rulings of 2026-12-12 (afternoon, Captain)
+
+- **D-locations-session: the session holds its locations and sends them to the run; the run starts there.** The run records where it started (`RunLocation` on `RunEnqueued`; `last_location` in `session-index`). The session keeps `project_dir` and `output_dir`, and `transcript_path` stays on `EngineSessionBound`. No fields are dropped and no upcasters are needed. A resume on another site will be a session command that changes the location; that design is deferred until needed.
+  - Repair of the record: I had also stretched D-ids-only, which is about file BYTES in the library stream, to forbid paths on launches. That was wrong; launches may carry the session's location.
+- **R-liveness: confirmed.** Liveness comes from the record only, in three states.
+  - LIVE: an open run.
+  - ENDED: a CONFIRMED end, one the holder or engine reported, or a stop that was requested and honoured.
+  - UNPROVEN: anything else, including an end by lapse, RunnerLoss or LaunchOrphaned.
+  - Remove, sweep and scratch-worktree removal refuse UNPROVEN, with the named escape.
+  - Accepted cost: crash leftovers need the explicit escape instead of being swept.
+- **R-stuck-runs: deferred to the run-lifecycle slices (S16/S18), and it must be WORKED there**, not only filed. A run no runner attaches, and an owed incarnation with no run, both wedge their session until a daemon restart. Task unvisited-affection; the work is written into S16's row.
+- **R-commits: confirmed.** ctxloom commits only in repositories it created and marked as its own. There, commits skip hooks (`--no-verify` plus an empty `core.hooksPath`) and are unsigned (`commit.gpgsign=false`). Accepted cost: the home library's history is unsigned, and the human's hooks do not run on ctxloom's commits.
+- **R-angzarr-bump: after the current wave lands** (S1–S5, S3, S22), as a slice of its own.
+- **R-polling-pass: queue it for the next free agent.** Replace polling waits in the gherkin suite with forced events, feature by feature, starting with cli::daemon and cli::run.
+- **R-lost-report: file it, plus a straw-man test.** Task thumping-carol covers the main-build defect. The acceptance scenario goes into the feed-only delivery slice.
+- **R-old-bytes: leave them** (Captain, 2026-12-12). After S4, older library events still hold file bytes, and secrets sealed to the daemon's key, on disk. The upcaster reads them as ids, and nothing reads the bytes. There is no purge and no compaction verb. Accepted cost: the store is larger than needed, and a stolen store together with the daemon's key would reveal old secret values.

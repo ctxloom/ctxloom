@@ -11,12 +11,15 @@ publish.workspace = true
 duration-text.workspace = true
 coded-diagnostic.workspace = true
 ctxloom-ports.workspace = true
+file-lock.workspace = true
 file-system.workspace = true
 git-cli.workspace = true
 isolation-ports.workspace = true
 os.workspace = true
+hex.workspace = true
 process-env.workspace = true
 run-within.workspace = true
+sha2.workspace = true
 session-ports.workspace = true
 
 [dev-dependencies]

@@ -7,7 +7,10 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-use ctxloom_ports::{Base, Failure, LibraryScanner, Operated, Operation, Operations, Point};
+use ctxloom_ports::{
+    Base, Checkout, Commit, Failure, Integrated, LibraryScanner, LibraryVcs, Operated, Operation,
+    Operations, Point, Revision,
+};
 use library_application::fakes::{Setup, CONFIG, ENVELOPE};
 use library_application::Library;
 
@@ -153,6 +156,62 @@ impl Operations for Recording {
     }
 }
 
+/// A version control that records each change asked of it into the operations' log, as
+/// `commit|<tree>|<request id>`, and names each revision `rev-<n>`.
+pub(crate) struct Versioned {
+    pub(crate) log: Log,
+    pub(crate) commits: Mutex<Vec<(String, Commit)>>,
+    /// Every commit asked of it fails, as git does with a lock held or a rebase under way.
+    pub(crate) failing: bool,
+}
+
+impl LibraryVcs for Versioned {
+    fn open(&self, _: &str, _: Option<&Revision>) -> Result<Option<Checkout>, Failure> {
+        Ok(None)
+    }
+
+    fn list(&self, _: &str, _: Option<&Revision>) -> Result<Vec<Base>, Failure> {
+        Ok(Vec::new())
+    }
+
+    fn commit(&self, tree: &str, change: &Commit) -> Result<Option<Revision>, Failure> {
+        if self.failing {
+            return Err(Box::new(
+                library_tree::LibraryTreeRejection::NoSuchResource {
+                    path: "index.lock".to_string(),
+                },
+            ));
+        }
+        let mut commits = self.commits.lock().unwrap();
+        commits.push((tree.to_string(), change.clone()));
+        self.log
+            .lock()
+            .unwrap()
+            .push(format!("commit|{tree}|{}", change.request_id));
+        Ok(Some(Revision::new(format!("rev-{}", commits.len()))))
+    }
+
+    fn integrate(&self, _: &str, _: &Revision) -> Result<Integrated, Failure> {
+        Ok(Integrated::Unreachable)
+    }
+
+    fn advance(&self, _: &str, to: &Revision) -> Result<Revision, Failure> {
+        Ok(to.clone())
+    }
+
+    fn diff(&self, _: &str, _: &Revision, _: &Revision) -> Result<Vec<Base>, Failure> {
+        Ok(Vec::new())
+    }
+
+    fn show(&self, _: &str, _: &Revision, _: &str) -> Result<Option<Vec<u8>>, Failure> {
+        Ok(None)
+    }
+
+    fn release(&self, _: &str) -> Result<(), Failure> {
+        Ok(())
+    }
+}
+
 /// A scanner that sees the in-memory tree.
 pub(crate) struct Tree(pub(crate) Files);
 
@@ -247,9 +306,33 @@ pub(crate) struct Writing {
     after_intent: OnIntended,
     /// The files outside the trees the library's user files hold.
     mems: Arc<Mutex<Vec<Arc<library_application::fakes::Mem>>>>,
+    /// The version control the writes record their changes in, when it has one.
+    pub(crate) versioned: Option<Arc<Versioned>>,
+    /// What the API said in the daemon's log.
+    pub(crate) said: Said,
+}
+
+/// The lines the API said in the daemon's log.
+pub(crate) type Said = Arc<Mutex<Vec<String>>>;
+
+struct Logged(Said);
+
+impl crate::server::DaemonLog for Logged {
+    fn say(&self, line: &str) {
+        self.0.lock().unwrap().push(line.to_string());
+    }
 }
 
 impl Writing {
+    /// The events of the stream `cover` names, as the kernel holds them.
+    pub(crate) async fn events(
+        &self,
+        cover: &angzarr_embedded::v1::Cover,
+    ) -> Vec<angzarr_embedded::v1::EventPage> {
+        use run_ports::Edge as _;
+        self._f.world.events(cover, 0).await.unwrap()
+    }
+
     /// The files made outside ctxloom's trees, through any library read.
     pub(crate) fn outside(&self) -> Vec<String> {
         self.mems
@@ -281,16 +364,32 @@ pub(crate) async fn writing() -> Writing {
     writing_killed_at("").await
 }
 
+/// As [`writing`], its trees under version control.
+pub(crate) async fn writing_versioned() -> Writing {
+    built("", |_| Arc::new(NoCaches), Some(false), 0).await
+}
+
+/// As [`writing_versioned`], its version control failing every commit.
+pub(crate) async fn writing_versioned_failing() -> Writing {
+    built("", |_| Arc::new(NoCaches), Some(true), 0).await
+}
+
+/// As [`writing_killed_at`], a daemon that began long after every recorded intent was made:
+/// what an earlier daemon left pending is abandoned.
+pub(crate) async fn writing_restarted_at(at: &str) -> Writing {
+    built(at, |_| Arc::new(NoCaches), None, 1_000_000).await
+}
+
 /// As [`writing`], the point `at` panicking (a daemon killed there) until
 /// [`Writing::revive`].
 pub(crate) async fn writing_killed_at(at: &str) -> Writing {
-    built(at, |_| Arc::new(NoCaches)).await
+    built(at, |_| Arc::new(NoCaches), None, 0).await
 }
 
 /// As [`writing`], its project cache the files of the in-memory tree below
 /// `cache/`: what a clean measures, reads and takes.
 pub(crate) async fn writing_with_a_cache() -> Writing {
-    built("", |files| Arc::new(DiskCaches(Arc::clone(files)))).await
+    built("", |files| Arc::new(DiskCaches(Arc::clone(files))), None, 0).await
 }
 
 /// The project cache of the in-memory tree.
@@ -323,7 +422,12 @@ impl ctxloom_ports::ProjectCache for DiskCache {
     }
 }
 
-async fn built(at: &str, caches: impl FnOnce(&Files) -> Arc<dyn crate::Caches>) -> Writing {
+async fn built(
+    at: &str,
+    caches: impl FnOnce(&Files) -> Arc<dyn crate::Caches>,
+    versioned: Option<bool>,
+    now: i64,
+) -> Writing {
     let f = fixture_folding(vec!["calm-quiet-heron"]);
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     f.catch_up().await;
@@ -345,12 +449,23 @@ async fn built(at: &str, caches: impl FnOnce(&Files) -> Arc<dyn crate::Caches>) 
     let kill = Arc::clone(&killing);
     let after_intent: OnIntended = Arc::default();
     let edit = Arc::clone(&after_intent);
+    let versioned = versioned.map(|failing| {
+        Arc::new(Versioned {
+            log: Arc::clone(&operations.log),
+            commits: Mutex::default(),
+            failing,
+        })
+    });
+    let said: Said = Arc::default();
     let observing = Observing {
+        versioning: versioned
+            .as_ref()
+            .map(|vcs| Arc::clone(vcs) as Arc<dyn LibraryVcs>),
         checkouts: f.world.checkouts.clone(),
         harps: Arc::new(OneHarp),
         observers: Arc::new(Seeing(Arc::clone(&operations.files))),
         operations: Arc::clone(&operations) as Arc<dyn Operations>,
-        clock: Arc::new(|| 0),
+        clock: Arc::new(move || now),
         caches: caches(&operations.files),
         sealing: None,
     };
@@ -359,6 +474,7 @@ async fn built(at: &str, caches: impl FnOnce(&Files) -> Arc<dyn crate::Caches>) 
         .await
         .reading(Arc::new(Opens(Arc::clone(&mems))))
         .observing(observing)
+        .logging(Arc::new(Logged(Arc::clone(&said))))
         .dying_at_writes(Arc::new(move |point: &str| {
             sink.lock().unwrap().push(point.to_string());
             if point == "intended" {
@@ -378,6 +494,8 @@ async fn built(at: &str, caches: impl FnOnce(&Files) -> Arc<dyn crate::Caches>) 
         killing,
         after_intent,
         mems,
+        versioned,
+        said,
     }
 }
 

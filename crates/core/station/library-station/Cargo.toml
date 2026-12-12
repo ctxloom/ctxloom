@@ -1,0 +1,24 @@
+[package]
+name = "library-station"
+version = "0.1.0"
+description = "The shared layer of a library station: the write pipeline's intent half (a plan shaped into its one step, its command, its recorded step) and its file-step and observe half, tree observation, and the recording port. Free of the runner and of the site station (runner-core, the janitor); the daemon calls it in process"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# What the plan reads and the step operates on (the scanner, the operations).
+# The command and fact books a step is sent as.
+angzarr-embedded.workspace = true
+ctxloom-ports.workspace = true
+# The use case a write is planned with, over recording ports.
+library-application.workspace = true
+# The library domain: its steps, its facts and its refusals.
+library-tree.workspace = true
+
+[dev-dependencies]
+mutants.workspace = true
+
+[lints]
+workspace = true

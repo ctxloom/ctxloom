@@ -1632,7 +1632,10 @@ pub mod move_bundle {
                     .unwrap_or_else(|| request.name.clone());
                 let dir = below_cwd(request.caller_cwd(), &request.destination);
                 let dir = dir.trim_end_matches(['/', '\\']);
-                let at = format!("{dir}/.ctxloom/{}/{bundle}", crate::writes::BUNDLES);
+                let at = format!(
+                    "{dir}/.ctxloom/{}/{bundle}",
+                    library_station::writes::BUNDLES
+                );
                 (String::new(), at)
             }
         };

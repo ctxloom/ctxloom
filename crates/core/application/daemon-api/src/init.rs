@@ -27,10 +27,10 @@ use daemon_proto::v1;
 use daemon_proto::Carries as _;
 use init_application::needs::{self, Given};
 use library::write::scaffold::Answered;
-use library_api::writes::{self, Shape};
 use library_api::Site;
 use library_application::ProjectInitialized;
 use library_checkout::End;
+use library_station::writes::{self, Shape};
 use library_tree::{Evidence, TreeName};
 use run_ports::Edge;
 use sessions::ProjectName;
@@ -133,7 +133,8 @@ pub(crate) fn with_checkout(shape: Shape, harp: &str) -> Shape {
 }
 
 /// What a plan shaped for the scaffold: its one create, if it made one.
-type PlannedShape = Result<Option<library_api::writes::Shaped>, library_tree::LibraryTreeRejection>;
+type PlannedShape =
+    Result<Option<library_station::writes::Shaped>, library_tree::LibraryTreeRejection>;
 
 /// An init's plan: its notices, what the scaffold came to, and what it shaped.
 type InitPlan = (
@@ -235,7 +236,7 @@ pub(crate) fn error_notice(error: &ApiError) -> v1::Notice {
 /// The scaffold's one create as the plan shaped it: an empty one where the
 /// plan made none; the plan's own refusal where it was refused.
 fn scaffold_shape(
-    shaped: Result<Option<library_api::writes::Shaped>, library_tree::LibraryTreeRejection>,
+    shaped: Result<Option<library_station::writes::Shaped>, library_tree::LibraryTreeRejection>,
 ) -> Result<Shape, ApiError> {
     match shaped.map_err(|rejection| ApiError::Refused(crate::library_refusal(&rejection)))? {
         Some(shaped) => Ok(shaped.shape),

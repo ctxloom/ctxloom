@@ -7,7 +7,7 @@
 //!    answered as it was applied, or finished from the step it got to;
 //! 3. PLANNED: the use case run over the library's recording ports, which
 //!    write nothing (`library_application::write::recording`), and its plan
-//!    shaped into the one step it is (`library_api::writes::shape`; more
+//!    shaped into the one step it is (`library_station::writes::shape`; more
 //!    than one file is `OneChangePerCall`);
 //! 4. INTENDED: the step's command (its path, the content ids of what it
 //!    writes, the content ids of what the plan READ at the paths it
@@ -33,10 +33,10 @@ use std::sync::Arc;
 use client_args::Flags;
 use daemon_proto::v1;
 use library_api::served_writes::Wrote;
-use library_api::writes::{self, Lands};
 use library_api::{Observed, Site};
 use library_application::{Library, Outcome};
 use library_checkout::End;
+use library_station::writes::{self, Lands};
 use library_tree::{Evidence, RecordStepDone, RecordStepFailed, TreeName};
 use run_ports::Edge;
 

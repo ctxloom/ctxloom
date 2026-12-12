@@ -1716,6 +1716,7 @@ dependencies = [
  "library-api",
  "library-application",
  "library-checkout",
+ "library-station",
  "library-tree",
  "mutants",
  "pending-approvals",
@@ -3768,6 +3769,7 @@ dependencies = [
  "library-application",
  "library-checkout",
  "library-domain-proto",
+ "library-station",
  "library-tree",
  "mutants",
  "presentation",
@@ -3843,6 +3845,17 @@ dependencies = [
  "angzarr-build",
  "prost",
  "prost-types",
+]
+
+[[package]]
+name = "library-station"
+version = "0.1.0"
+dependencies = [
+ "angzarr-embedded",
+ "ctxloom-ports",
+ "library-application",
+ "library-tree",
+ "mutants",
 ]
 
 [[package]]

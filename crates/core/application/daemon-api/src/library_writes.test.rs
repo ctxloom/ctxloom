@@ -1,7 +1,7 @@
 //! A write's landing among the trees observed, and its command id.
 
-use library_api::writes::{Lands, Scope};
 use library_api::{Observed, Site};
+use library_station::writes::{Lands, Scope};
 use library_tree::TreeName;
 use sessions::ProjectName;
 
@@ -209,7 +209,7 @@ fn test_an_operation_refused_stale_is_the_domains_plan_stale() {
 /// first); any other step says nothing.
 #[test]
 fn test_a_trash_step_says_where_its_path_is_kept() {
-    let trash = library_api::writes::Shape::Trash {
+    let trash = library_station::writes::Shape::Trash {
         path: "content/bundles/v2/demo".to_string(),
         bases: Vec::new(),
     };
@@ -223,7 +223,7 @@ fn test_a_trash_step_says_where_its_path_is_kept() {
         "{}",
         said.text
     );
-    let replace = library_api::writes::Shape::Replace {
+    let replace = library_station::writes::Shape::Replace {
         path: "config.yaml".to_string(),
         bytes: Vec::new(),
         executable: false,
@@ -245,7 +245,7 @@ fn test_a_trash_step_says_where_its_path_is_kept() {
 /// nothing, as it keeps none.
 #[test]
 fn test_a_sequence_says_where_each_kept_path_is_and_a_purging_one_nothing() {
-    use library_api::writes::Shape;
+    use library_station::writes::Shape;
     let trash = |path: &str| Shape::Trash {
         path: path.to_string(),
         bases: Vec::new(),
@@ -357,7 +357,11 @@ async fn test_an_export_made_before_is_answered_from_its_record() {
     };
     let tree = TreeName::home("brisk-copper-moth").unwrap();
     observations
-        .send(library_api::writes::step_book(&tree, &fact, "export:r-1"))
+        .send(library_station::writes::step_book(
+            &tree,
+            &fact,
+            "export:r-1",
+        ))
         .await
         .expect("recorded");
     let retried = answered_before::<()>(
@@ -444,7 +448,7 @@ async fn test_a_retry_of_a_superseded_write_is_refused_stale() {
         }
     };
     observations
-        .send(library_api::writes::step_book(
+        .send(library_station::writes::step_book(
             &tree,
             &sight(true, "", vec![]),
             "obs-0",
@@ -459,7 +463,7 @@ async fn test_a_retry_of_a_superseded_write_is_refused_stale() {
         from_path: String::new(),
     };
     observations
-        .send(library_api::writes::step_book(
+        .send(library_station::writes::step_book(
             &tree,
             &sight(false, "obs-0", vec![edit]),
             "obs-1",

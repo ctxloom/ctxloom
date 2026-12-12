@@ -25,7 +25,6 @@ pub mod premise;
 pub mod reads;
 pub mod resources;
 pub mod served_writes;
-pub mod writes;
 
 pub use name_refused::NameRefused;
 #[cfg(any(test, feature = "test-support"))]

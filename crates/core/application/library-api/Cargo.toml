@@ -30,6 +30,8 @@ library-tree.workspace = true
 uuid.workspace = true
 # The trees as last observed, what a read reconciles against.
 library-checkout.workspace = true
+# The write pipeline's shared layer: a plan shaped into its one step.
+library-station.workspace = true
 # The edge an observation is recorded through.
 run-ports.workspace = true
 sessions.workspace = true

@@ -404,7 +404,11 @@ impl<E: Edge> Observations<E> {
                 age_days,
             };
             self.edge
-                .handle(crate::writes::purge_book(tree, purge, id.into_bytes()))
+                .handle(library_station::writes::purge_book(
+                    tree,
+                    purge,
+                    id.into_bytes(),
+                ))
                 .await
                 .map_err(|failure| ReadError::Failed(Box::new(failure)))?;
             operations
@@ -418,7 +422,7 @@ impl<E: Edge> Observations<E> {
                 commit: String::new(),
             };
             self.edge
-                .handle(crate::writes::step_book(
+                .handle(library_station::writes::step_book(
                     tree,
                     &done,
                     &format!("done:{purger}:0"),

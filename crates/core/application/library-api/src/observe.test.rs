@@ -534,7 +534,7 @@ async fn with_a_slot(
     );
     let git = Tree::default();
     plain.observe(&git, &site()).await.unwrap();
-    let trash = crate::writes::Intended::Trash(library_tree::TrashPath {
+    let trash = library_station::writes::Intended::Trash(library_tree::TrashPath {
         name: tree().to_string(),
         verb: "bundle remove".to_string(),
         path: "content/bundles/v2/demo".to_string(),
@@ -548,7 +548,7 @@ async fn with_a_slot(
     });
     let id = uuid::Uuid::parse_str(REMOVAL).unwrap().into_bytes();
     world
-        .handle(crate::writes::command_book(&tree(), &trash, id))
+        .handle(library_station::writes::command_book(&tree(), &trash, id))
         .await
         .unwrap();
     let done = library_tree::RecordStepDone {
@@ -558,7 +558,11 @@ async fn with_a_slot(
         commit: String::new(),
     };
     world
-        .handle(crate::writes::step_book(&tree(), &done, "done:r:0"))
+        .handle(library_station::writes::step_book(
+            &tree(),
+            &done,
+            "done:r:0",
+        ))
         .await
         .unwrap();
     let slot = plain.held(&tree()).trashed[REMOVAL].clone();

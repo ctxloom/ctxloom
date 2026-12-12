@@ -5,3 +5,9 @@
 # into the trash (bundle remove, skill remove, clean); reviewed before
 # release with the rest, `connected-boil`.
 library-station-notice-trashed = { $path } is kept in { $slot } for 7 days, in case you want it back; after that ctxloom removes it
+
+# Why a write pipeline step did not complete.
+library-station-failed = the library write failed: { $detail }
+library-station-refused = the library refused the write: { $why }
+library-station-rejected = the write was rejected: { $why }
+library-station-request-id-invalid = "{ $id }" is not a request id: it must be a UUID

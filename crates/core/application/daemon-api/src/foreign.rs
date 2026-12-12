@@ -263,13 +263,8 @@ impl<E: Edge + 'static> Api<E> {
             None => {
                 let sequence = sequence_of(tree, verb, &files, evidence);
                 let steps = sequence.steps.clone();
-                self.send_intent(
-                    observations,
-                    tree,
-                    &Intended::Sequence(sequence),
-                    id.into_bytes(),
-                )
-                .await?;
+                self.send_intent(tree, &Intended::Sequence(sequence), id.into_bytes())
+                    .await?;
                 (0, steps)
             }
         };

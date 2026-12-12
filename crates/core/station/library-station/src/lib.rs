@@ -12,16 +12,22 @@
 //! This crate depends on neither the runner (`runner-core`) nor the site
 //! station's janitor duties (`just lint-arch`).
 
+mod error;
 mod notice;
 mod observe;
+mod pipeline;
+mod recording;
 pub mod writes;
 
+pub use error::StationError;
 #[cfg(any(test, feature = "test-support"))]
 pub use notice::diagnostic_samples;
 pub use notice::{StationNotice, EN_US};
 pub use observe::{
     listed_as_held, CheckoutHarps, Clock, Observations, Observed, Observers, ReadError, Site, Trees,
 };
+pub use pipeline::{landing_of, not_made, request_bytes, trashed_notice, Landing, Made, Pipeline};
+pub use recording::Recording;
 
 #[cfg(test)]
 #[path = "fakes.test.rs"]

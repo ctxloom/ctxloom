@@ -1,0 +1,384 @@
+//! The write pipeline's steps as a station performs them, over the
+//! [`Recording`] port: a step's command is intended, its one atomic operation
+//! made, the tree read back, and the step recorded done (or failed). The
+//! daemon calls this in process; a runner or the site station will call it
+//! beside its own files.
+//!
+//! The version control's revision is evidence, never the decision: a step
+//! made on disk is recorded done with no revision when the version control
+//! fails, and the failure is said.
+
+use std::sync::Arc;
+
+use ctxloom_ports::{LibraryScanner, Operated};
+use library_checkout::End;
+use library_tree::{
+    Evidence, LibraryTreeRejection, RecordStepDone, RecordStepFailed, Step, TreeName,
+};
+
+use crate::recording::Recording;
+use crate::writes::{self, Lands};
+use crate::{Observed, Site, StationError, StationNotice};
+
+/// The tree a write lands in, as it was observed.
+pub struct Landing<'a> {
+    pub site: &'a Site,
+    pub observed: &'a Observed,
+}
+
+/// The write a step is of: its tree's stream, its directory, its request.
+pub struct Made<'a> {
+    pub tree: &'a TreeName,
+    pub dir: &'a str,
+    pub request_id: &'a str,
+}
+
+/// The request id as the command id's bytes: the client's UUID, or (a
+/// client that named none) one minted for this call alone.
+pub fn request_bytes(request_id: &str) -> Result<[u8; 16], StationError> {
+    Ok(sessions::request_id(request_id)
+        .map_err(StationError::RequestIdInvalid)?
+        .into_bytes())
+}
+
+/// What a write that took paths into the trash to keep says: each path and
+/// the slot it is kept in, as the tree shows them (the tree directory's own
+/// name first, `.ctxloom/...`): a lone trash's, and each of a sequence's that
+/// purges no slot of its own (`clean`'s); none for any other step.
+pub fn trashed_notice(tree: &str, shape: &writes::Shape, made_under: &str) -> Vec<StationNotice> {
+    let kept: Vec<&str> = match shape {
+        writes::Shape::Trash { path, .. } => vec![path.as_str()],
+        writes::Shape::Sequence(steps) if !steps.contains(&writes::Shape::Purge) => steps
+            .iter()
+            .filter_map(|step| match step {
+                writes::Shape::Trash { path, .. } => Some(path.as_str()),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    let base = tree
+        .trim_end_matches(['/', '\\'])
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or_default();
+    kept.into_iter()
+        .map(|path| StationNotice::Trashed {
+            path: format!("{base}/{path}"),
+            slot: format!("{base}/state/trash/{made_under}/"),
+        })
+        .collect()
+}
+
+/// Why an operation made no change, as the domain refuses it: something at
+/// the path it creates (`ResourceExists`, NOREPLACE), or nothing at the path
+/// it takes (`NoSuchResource`), or content there other than the plan read
+/// (`PlanStale`: the file was left as it is). None when it is made.
+pub fn not_made(operated: Operated) -> Option<StationError> {
+    let rejection = match operated {
+        Operated::Done => return None,
+        Operated::Exists { path } => LibraryTreeRejection::ResourceExists { path },
+        Operated::Missing { path } => LibraryTreeRejection::NoSuchResource { path },
+        Operated::Stale {
+            path,
+            expected,
+            found,
+        } => LibraryTreeRejection::PlanStale {
+            path,
+            expected,
+            found,
+        },
+    };
+    Some(StationError::Refused(rejection))
+}
+
+/// The change `step` of the write `request_id` is, for the version control:
+/// its verb and the paths it wrote, took away or moved, below the tree.
+fn commit_of(request_id: &str, step: &Step) -> ctxloom_ports::Commit {
+    let mut paths = Vec::new();
+    let mut verb = String::new();
+    if let Some(replace) = &step.replace {
+        verb.clone_from(&replace.verb);
+        paths.push(replace.path.clone());
+    }
+    if let Some(create) = &step.create {
+        verb.clone_from(&create.verb);
+        paths.extend(
+            create
+                .entries
+                .iter()
+                .map(|entry| format!("{}/{}", create.path.trim_end_matches('/'), entry.path)),
+        );
+    }
+    if let Some(trash) = &step.trash {
+        verb.clone_from(&trash.verb);
+        paths.push(trash.path.clone());
+    }
+    if let Some(moved) = &step.r#move {
+        verb.clone_from(&moved.verb);
+        paths.push(moved.from.clone());
+        if moved.to_tree.is_empty() {
+            paths.push(moved.to.clone());
+        }
+    }
+    ctxloom_ports::Commit {
+        request_id: request_id.to_string(),
+        run: None,
+        subject: verb,
+        paths,
+    }
+}
+
+/// The observed tree a write landing `lands` changes: the content's is the
+/// project's checkout (else the home's), a layer's its scope's.
+pub fn landing_of(seen: &[(Site, Observed)], lands: Lands) -> Option<Landing<'_>> {
+    let checkout = || {
+        seen.iter()
+            .find(|(site, _)| matches!(site, Site::Checkout { .. }))
+    };
+    let home = || {
+        seen.iter()
+            .find(|(site, _)| matches!(site, Site::Home { .. }))
+    };
+    let found = match lands {
+        Lands::Content => checkout().or_else(home),
+        Lands::Layer(writes::Scope::Project) => checkout(),
+        Lands::Layer(writes::Scope::Home) => home(),
+    };
+    found.map(|(site, observed)| Landing { site, observed })
+}
+
+/// A station's write pipeline, over what it records through and the files it
+/// reads back with.
+pub struct Pipeline<'a, R: Recording> {
+    pub recording: &'a R,
+    pub scanner: Arc<dyn LibraryScanner>,
+    /// The test-support kill point a step reaches, told its word.
+    pub dies_at: &'a (dyn Fn(&str) + Send + Sync),
+    /// One line of the station's log.
+    pub say: &'a (dyn Fn(&str) + Send + Sync),
+}
+
+impl<R: Recording> Pipeline<'_, R> {
+    /// The write `shaped` intended under `request_id` (unless its intent is
+    /// recorded already: `pending`, the step it got to and its recorded
+    /// steps), made one step at a time from the first not done, each step one
+    /// atomic operation recorded done (a sequence resumed on a retry where it
+    /// stopped): the path's new token, and, for a lone step that took a path
+    /// into the trash, the notice of where it is kept.
+    pub async fn carry_out(
+        &self,
+        landing: &Landing<'_>,
+        (verb, etag): (&str, &str),
+        shaped: &writes::Shaped,
+        (request_id, pending): (&str, Option<(u32, Vec<Step>)>),
+    ) -> Result<(String, Vec<StationNotice>), StationError> {
+        let path = shaped.shape.path().to_string();
+        let evidence = Evidence {
+            tree_reads: true,
+            plan_rejection: None,
+            builtin: false,
+        };
+        let id = request_bytes(request_id)?;
+        let request_id = uuid::Uuid::from_bytes(id).to_string();
+        // A retry's plan reads the tree as the earlier try left it, so only
+        // a fresh write is held to the etag its preview named.
+        if pending.is_none() && !etag.is_empty() && etag != shaped.shape.etag() {
+            return Err(StationError::Refused(LibraryTreeRejection::PlanStale {
+                path,
+                expected: etag.to_string(),
+                found: shaped.shape.etag(),
+            }));
+        }
+        let intended = writes::intent_of(
+            &landing.observed.tree.to_string(),
+            verb,
+            &shaped.shape,
+            evidence,
+            &request_id,
+        );
+        let (start, steps) = match pending {
+            Some((done, steps)) => (done, steps),
+            None => {
+                self.send_intent(&landing.observed.tree, &intended, id)
+                    .await?;
+                let done = self
+                    .recording
+                    .known(&request_id)
+                    .and_then(|known| match known.end {
+                        End::Pending { done } => Some(done),
+                        _ => None,
+                    })
+                    .unwrap_or(0);
+                (done, intended.steps(&request_id))
+            }
+        };
+        (self.dies_at)("intended");
+        let tree = &landing.observed.tree;
+        let operations = self
+            .recording
+            .operations()
+            .ok_or_else(|| StationError::Failed {
+                detail: "this daemon makes no library write".to_string(),
+            })?;
+        for (at, step) in steps.iter().enumerate().skip(start as usize) {
+            let at = u32::try_from(at).unwrap_or(u32::MAX);
+            let step_of = Made {
+                tree,
+                dir: landing.site.tree(),
+                request_id: &request_id,
+            };
+            self.make_step(&step_of, operations.as_ref(), (at, step), &shaped.shape)
+                .await?;
+        }
+        let notices = trashed_notice(landing.site.tree(), &shaped.shape, &request_id);
+        (self.dies_at)("done");
+        Ok((self.recording.held(tree).etag_at(&path), notices))
+    }
+
+    /// `intended` sent to `tree`. A path another request's intent still
+    /// covers (`PathPending`) is held against it only if that intent's writer
+    /// is alive: one a daemon that is gone left (recorded before this daemon
+    /// began, the daemon being the one writer) is decided abandoned,
+    /// superseded by a recorded fact naming this request, and the intent sent
+    /// again; each such decision frees one more intent, so this ends.
+    pub async fn send_intent(
+        &self,
+        tree: &TreeName,
+        intended: &writes::Intended,
+        id: [u8; 16],
+    ) -> Result<(), StationError> {
+        let request_id = uuid::Uuid::from_bytes(id).to_string();
+        loop {
+            let book = writes::command_book(tree, intended, id);
+            let failure = match self.recording.send(book).await {
+                Ok(_) => return Ok(()),
+                Err(failure) => failure,
+            };
+            let angzarr_embedded::Failure::Rejected(rejected) = failure else {
+                return Err(StationError::failed(failure));
+            };
+            let left = rejected
+                .rejection::<angzarr_embedded::markup::TypedRefusal>()
+                .and_then(|typed| LibraryTreeRejection::try_from(typed).ok())
+                .and_then(|why| match why {
+                    LibraryTreeRejection::PathPending { request_id, .. } => Some(request_id),
+                    _ => None,
+                })
+                .filter(|pending| self.recording.abandoned(tree, pending));
+            let Some(left) = left else {
+                return Err(StationError::Rejected(Box::new(rejected)));
+            };
+            self.recording
+                .abandon(tree, &left, &request_id)
+                .await
+                .map_err(|error| match error {
+                    crate::ReadError::Failed(failure) => StationError::diagnosed(failure.as_ref()),
+                })?;
+        }
+    }
+
+    /// The step `step` (number `at`) of the write `made` makes: its one
+    /// atomic operation, its content the plan `planned`'s step for it, then
+    /// what it left read back and recorded done. A step that cannot be made,
+    /// or made nothing, is recorded failed (final).
+    pub async fn make_step(
+        &self,
+        made: &Made<'_>,
+        operations: &dyn ctxloom_ports::Operations,
+        (at, step): (u32, &Step),
+        planned: &writes::Shape,
+    ) -> Result<(), StationError> {
+        let request_id = made.request_id;
+        // The plan's step for it (this call's plan: a fresh write's, or the
+        // retry's re-plan of the tree as the earlier try left it).
+        let shape = writes::content_for(step, planned);
+        let Some(operation) = writes::operation_of(step, shape) else {
+            let why = StationError::Failed {
+                detail: format!(
+                    "the write {request_id} cannot be resumed: its step {at} writes what the plan no longer holds"
+                ),
+            };
+            self.step_failed(made.tree, request_id, at, &why).await?;
+            return Err(why);
+        };
+        let operated = operations
+            .operate(made.dir, request_id, &operation, &|point| {
+                (self.dies_at)(point.word());
+            })
+            .map_err(|failure| StationError::diagnosed(failure.as_ref()));
+        let refused = match operated {
+            Ok(operated) => not_made(operated),
+            Err(failure) => Some(failure),
+        };
+        if let Some(why) = refused {
+            self.step_failed(made.tree, request_id, at, &why).await?;
+            return Err(why);
+        }
+        (self.dies_at)("renamed");
+        // Recorded as a revision before the step is recorded done, so the
+        // record carries it: by the tree's own version control, adding only
+        // this step's paths (none where the tree is under none). The revision
+        // is evidence, never the decision: the file is made, so a version
+        // control that fails (a lock held, a rebase under way) leaves the step
+        // recorded with none, and the log says so.
+        let commit = match self.recording.vcs() {
+            Some(vcs) => match vcs.commit(made.dir, &commit_of(request_id, step)) {
+                Ok(revision) => revision
+                    .map(|revision| revision.as_str().to_string())
+                    .unwrap_or_default(),
+                Err(failure) => {
+                    (self.say)(&format!(
+                        "{request_id}: step {at} was made but not recorded as a revision: {failure}"
+                    ));
+                    String::new()
+                }
+            },
+            None => String::new(),
+        };
+        let observed = writes::left_by(
+            self.scanner.as_ref(),
+            made.dir,
+            &writes::expected_step(step, shape),
+        )
+        .map_err(|failure| StationError::diagnosed(failure.as_ref()))?;
+        let fact = RecordStepDone {
+            request_id: request_id.to_string(),
+            step: at,
+            observed,
+            commit,
+        };
+        let key = format!("done:{request_id}:{at}");
+        self.recording
+            .send(writes::step_book(made.tree, &fact, &key))
+            .await
+            .map_err(StationError::failed)?;
+        Ok(())
+    }
+
+    /// The step `step` of the write `request_id` failed (final): recorded, so
+    /// no intent stays owed.
+    pub async fn step_failed(
+        &self,
+        tree: &TreeName,
+        request_id: &str,
+        step: u32,
+        why: &StationError,
+    ) -> Result<(), StationError> {
+        let fact = RecordStepFailed {
+            request_id: request_id.to_string(),
+            step,
+            ext_err_txt: format!("{why:?}"),
+        };
+        let key = format!("failed:{request_id}:{step}");
+        self.recording
+            .send(writes::step_book(tree, &fact, &key))
+            .await
+            .map(|_| ())
+            .map_err(StationError::failed)
+    }
+}
+
+#[cfg(test)]
+#[path = "pipeline.test.rs"]
+mod tests;

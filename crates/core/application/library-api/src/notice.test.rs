@@ -1,5 +1,3 @@
-use coded_diagnostic::Diagnostic;
-
 use super::{diagnostic_samples, EN_US};
 
 /// Every library-api notice has a code prefixed library-api- and a catalog message referencing exactly the args it carries.

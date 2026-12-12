@@ -771,8 +771,7 @@ impl<E: Edge + 'static> Api<E> {
             None => {
                 let intended =
                     writes::intent_of(&tree.to_string(), verb, shape, evidence, &request_id);
-                self.send_intent(observations, tree, &intended, id.into_bytes())
-                    .await?;
+                self.send_intent(tree, &intended, id.into_bytes()).await?;
                 (0, intended.steps(&request_id))
             }
         };
@@ -784,14 +783,8 @@ impl<E: Edge + 'static> Api<E> {
         };
         for (at, step) in steps.iter().enumerate().skip(start as usize) {
             let at = u32::try_from(at).unwrap_or(u32::MAX);
-            self.make_step(
-                &made,
-                scanner.as_ref(),
-                operations.as_ref(),
-                (at, step),
-                shape,
-            )
-            .await?;
+            self.make_step(&made, operations.as_ref(), (at, step), shape)
+                .await?;
         }
         let project = match tree {
             TreeName::Checkout { project, .. } => project.clone(),

@@ -1,0 +1,132 @@
+//! What a terminal run owes its client, as the runner service reads it from
+//! the run feed: the items after the sequence the client handled, and nothing
+//! for a run that is not terminal-faced.
+
+use angzarr_embedded::v1::{event_page, Cover, EventBook, EventPage};
+use angzarr_embedded::Payload;
+use run_feed::Feed;
+use runs::{
+    run_root, Face, RunEnqueued, RunEvent, RunMode, StopRequested, TurnDelivery, TurnFed,
+    TurnQueued, RUN_DOMAIN,
+};
+
+use super::{dues, Due};
+
+const SESSION: &str = "11111111-1111-1111-1111-111111111111";
+
+fn run_text() -> String {
+    uuid::Uuid::from_slice(&run_root(SESSION, 1).value)
+        .unwrap()
+        .to_string()
+}
+
+fn enqueued(face: Face) -> RunEvent {
+    RunEvent::RunEnqueued(RunEnqueued {
+        face: Some(face),
+        session: SESSION.to_string(),
+        incarnation: 1,
+        mode: RunMode::Interactive,
+        grant: None,
+        spec: None,
+    })
+}
+
+fn queued(ids: &[&str]) -> RunEvent {
+    RunEvent::TurnQueued(TurnQueued {
+        prompt_ref: String::new(),
+        resume: false,
+        message_ids: ids.iter().map(|id| id.to_string()).collect(),
+        delivery: TurnDelivery::Wake,
+        session: SESSION.to_string(),
+    })
+}
+
+fn folded(events: Vec<RunEvent>) -> Feed {
+    let pages: Vec<EventPage> = events
+        .into_iter()
+        .enumerate()
+        .map(|(at, event)| EventPage {
+            sequence: at as u64,
+            body: Some(event_page::Body::Event(event.to_any())),
+            meta: None,
+        })
+        .collect();
+    let mut feed = Feed::new();
+    feed.project(&EventBook {
+        cover: Some(Cover {
+            domain: RUN_DOMAIN.to_string(),
+            root: Some(run_root(SESSION, 1)),
+            edition: None,
+        }),
+        next_sequence: pages.len() as u64,
+        pages,
+        snapshot: None,
+        ..Default::default()
+    })
+    .unwrap();
+    feed
+}
+
+fn turn(sequence: u64, ids: &[&str]) -> Due {
+    Due::Turn {
+        sequence,
+        session: SESSION.to_string(),
+        message_ids: ids.iter().map(|id| id.to_string()).collect(),
+        delivery: TurnDelivery::Wake as i32,
+    }
+}
+
+/// A client that handled none (after 0) is owed every queued turn of its terminal run, in order.
+#[test]
+fn test_dues_after_zero_lists_every_owed_turn() {
+    let feed = folded(vec![
+        enqueued(Face::Terminal),
+        queued(&["a"]),
+        queued(&["b", "c"]),
+    ]);
+    assert_eq!(
+        dues(&feed, &run_text(), 0),
+        Some(vec![turn(1, &["a"]), turn(2, &["b", "c"])])
+    );
+}
+
+/// A client that handled up to sequence s is owed only what comes after s.
+#[test]
+fn test_dues_after_a_sequence_lists_only_later_items() {
+    let feed = folded(vec![
+        enqueued(Face::Terminal),
+        queued(&["a"]),
+        queued(&["b"]),
+    ]);
+    assert_eq!(dues(&feed, &run_text(), 1), Some(vec![turn(2, &["b"])]));
+}
+
+/// A turn whose TurnFed was recorded is no longer owed, and a stop stays owed.
+#[test]
+fn test_dues_leave_a_fed_turn_and_keep_a_stop() {
+    let feed = folded(vec![
+        enqueued(Face::Terminal),
+        queued(&["a"]),
+        RunEvent::TurnFed(TurnFed {
+            turn: 1,
+            message_ids: vec!["a".to_string()],
+        }),
+        RunEvent::StopRequested(StopRequested {
+            reason: "closed".to_string(),
+            requester: None,
+            cause: "closed".to_string(),
+        }),
+    ]);
+    assert_eq!(
+        dues(&feed, &run_text(), 0),
+        Some(vec![Due::Stop { sequence: 3 }])
+    );
+}
+
+/// A run that is driven, or never seen, owes this service nothing: it is served by the old path.
+#[test]
+fn test_dues_of_a_driven_or_unseen_run_are_none() {
+    let driven = folded(vec![enqueued(Face::Driven), queued(&["a"])]);
+    assert_eq!(dues(&driven, &run_text(), 0), None);
+    assert_eq!(dues(&Feed::new(), &run_text(), 0), None);
+}

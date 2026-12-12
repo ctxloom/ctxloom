@@ -32,6 +32,7 @@ fn feed(id: &str) -> Feed {
             stream: format!("runs/{RUN}"),
             sequence: 4,
         }),
+        sequence: 4,
     }
 }
 
@@ -305,5 +306,303 @@ fn a_turn_ending_or_another_runner_detaching_leaves_the_other_turns_held() {
     match open.try_recv().map(|response| response.kind) {
         Ok(Some(turn_response::Kind::Feed(fed))) => assert_eq!(fed.message_id, "m1"),
         other => panic!("m1 down the open turn, not {other:?}"),
+    }
+}
+
+// The run feed's service: a terminal run's client is told what its run owes
+// it after its resume point, fed the turns it opens, and what it took is
+// recorded fed.
+
+mod feeding {
+    use std::sync::Mutex;
+
+    use angzarr_coordinator::angzarr_ports::BoxFuture;
+    use angzarr_coordinator::Credential;
+    use daemon_api::{Due, MessageTexts, RunOwed};
+    use daemon_proto::runner::{
+        Accepted, Closing, Queued, RecordRequest, RecordResponse, SendRequest, SendResponse,
+        WriteDelivery,
+    };
+
+    use super::*;
+    use crate::runner::tests::{daemon_serving, hello_after, turn_due, Owes, Texts};
+    use crate::RunnerWrites;
+
+    /// The facts recorded, in order, as the store would have them.
+    #[derive(Default)]
+    struct Recorded {
+        facts: Mutex<Vec<RecordRequest>>,
+        wrote: tokio::sync::Notify,
+    }
+
+    impl Recorded {
+        async fn until(&self, count: usize) -> Vec<RecordRequest> {
+            loop {
+                let wrote = self.wrote.notified();
+                tokio::pin!(wrote);
+                wrote.as_mut().enable();
+                let facts = self.facts.lock().unwrap().clone();
+                if facts.len() >= count {
+                    return facts;
+                }
+                wrote.await;
+            }
+        }
+    }
+
+    impl RunnerWrites for Recorded {
+        fn record<'a>(
+            &'a self,
+            _: &'a Credential,
+            request: RecordRequest,
+        ) -> BoxFuture<'a, Result<RecordResponse, tonic::Status>> {
+            Box::pin(async move {
+                self.facts.lock().unwrap().push(request);
+                self.wrote.notify_waiters();
+                Ok(RecordResponse {
+                    accepted: Some(Accepted {
+                        delivery: WriteDelivery::Applied.into(),
+                    }),
+                })
+            })
+        }
+
+        fn send<'a>(
+            &'a self,
+            _: &'a Credential,
+            _: SendRequest,
+        ) -> BoxFuture<'a, Result<SendResponse, tonic::Status>> {
+            Box::pin(async { Err(tonic::Status::unimplemented("no sends")) })
+        }
+    }
+
+    struct World {
+        daemon: Daemon,
+        owes: Arc<Owes>,
+        recorded: Arc<Recorded>,
+    }
+
+    async fn world(dues: Vec<Due>) -> World {
+        let owes = Arc::new(Owes::default());
+        owes.set(RUN, dues);
+        let recorded = Arc::new(Recorded::default());
+        let daemon = daemon_serving(
+            &store(),
+            Arc::clone(&recorded) as Arc<dyn RunnerWrites>,
+            Some((
+                Arc::clone(&owes) as Arc<dyn RunOwed>,
+                Arc::new(Texts) as Arc<dyn MessageTexts>,
+            )),
+        )
+        .await;
+        World {
+            daemon,
+            owes,
+            recorded,
+        }
+    }
+
+    /// Attach with `resume_after`, past the Welcome.
+    async fn attach_after(world: &World, resume_after: u64) -> Stream {
+        let mut runner = dial(
+            &world.daemon.channel,
+            &attach_key(),
+            hello_after(SESSION, resume_after),
+        )
+        .await
+        .unwrap();
+        runner.down.message().await.unwrap().unwrap(); // Welcome
+        runner
+    }
+
+    /// The next control message down, which must be a TurnReady, as the turn it names.
+    async fn next_ready(runner: &mut Stream) -> String {
+        match runner.down.message().await.unwrap().unwrap().kind {
+            Some(attach_response::Kind::TurnReady(ready)) => ready.turn.unwrap().turn,
+            other => panic!("a TurnReady, not {other:?}"),
+        }
+    }
+
+    fn took(id: &str) -> TurnRequest {
+        TurnRequest {
+            kind: Some(turn_request::Kind::Took(Took {
+                message_id: id.to_string(),
+                queued: Queued::Written.into(),
+            })),
+        }
+    }
+
+    fn open_turn(turn: &str) -> TurnRequest {
+        TurnRequest {
+            kind: Some(turn_request::Kind::Open(Open {
+                turn: Some(TurnRef {
+                    run: RUN.to_string(),
+                    turn: turn.to_string(),
+                }),
+            })),
+        }
+    }
+
+    /// A client attaching with resume_after 0 is told every turn its run owes, oldest first.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn a_client_attaching_with_resume_after_zero_is_told_every_owed_turn() {
+        let world = world(vec![turn_due(3, &["a"]), turn_due(5, &["b"])]).await;
+        let mut runner = attach_after(&world, 0).await;
+        assert_eq!(next_ready(&mut runner).await, "3");
+        assert_eq!(next_ready(&mut runner).await, "5");
+    }
+
+    /// A client attaching at sequence s is told only what comes after s.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn a_client_attaching_at_a_sequence_is_told_only_what_comes_after() {
+        let world = world(vec![turn_due(3, &["a"]), turn_due(5, &["b"])]).await;
+        let mut runner = attach_after(&world, 3).await;
+        assert_eq!(next_ready(&mut runner).await, "5");
+        let leaving = attach_response::Kind::Leaving(daemon_proto::runner::Leaving::default());
+        assert_eq!(
+            world.daemon.registry.send(RUN, leaving),
+            Ok(3),
+            "Welcome (1) and one TurnReady (2) only"
+        );
+    }
+
+    /// A turn the run comes to owe while the client is attached is told it when the feed moves,
+    /// and a turn already told is not told again.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn a_turn_queued_while_attached_is_told_when_the_feed_moves() {
+        let world = world(vec![turn_due(3, &["a"])]).await;
+        let mut runner = attach_after(&world, 0).await;
+        assert_eq!(next_ready(&mut runner).await, "3");
+        world
+            .owes
+            .set(RUN, vec![turn_due(3, &["a"]), turn_due(7, &["c"])]);
+        assert_eq!(next_ready(&mut runner).await, "7");
+    }
+
+    /// A stop owed is told as a Close citing its sequence, and the run's end as a dismissal.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn a_stop_is_told_as_a_close_and_the_end_as_a_dismissal() {
+        let world = world(vec![Due::Stop { sequence: 4 }, Due::End { sequence: 6 }]).await;
+        let mut runner = attach_after(&world, 0).await;
+        match runner.down.message().await.unwrap().unwrap().kind {
+            Some(attach_response::Kind::Close(close)) => {
+                assert_eq!(close.cause.unwrap().sequence, 4);
+            }
+            other => panic!("a Close, not {other:?}"),
+        }
+        assert!(matches!(
+            runner.down.message().await.unwrap().unwrap().kind,
+            Some(attach_response::Kind::Dismiss(ref dismiss))
+                if dismiss.why == i32::from(daemon_proto::runner::DismissReason::Closed)
+        ));
+    }
+
+    /// A run the feed does not know as terminal is told nothing.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn a_run_the_feed_does_not_serve_is_told_nothing() {
+        let world = world(vec![]).await;
+        world.owes.state.lock().unwrap().1.remove(RUN);
+        let _runner = attach_after(&world, 0).await;
+        let leaving = attach_response::Kind::Leaving(daemon_proto::runner::Leaving::default());
+        assert_eq!(world.daemon.registry.send(RUN, leaving), Ok(2));
+    }
+
+    /// An opened turn is fed message by message with its sequence, each as the run's own text, and
+    /// what the client took is recorded fed once, keyed by the run, sequence and messages.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn a_turn_opened_is_fed_and_what_was_taken_is_recorded_fed() {
+        let world = world(vec![turn_due(3, &["a", "b"])]).await;
+        let mut turn = dial_turn(&world.daemon, &attach_key(), open_turn("3"))
+            .await
+            .unwrap();
+        for id in ["a", "b"] {
+            match turn.down.message().await.unwrap().unwrap().kind {
+                Some(turn_response::Kind::Feed(feed)) => {
+                    assert_eq!(feed.message_id, id);
+                    assert_eq!(feed.text, format!("text of {id}"));
+                    assert_eq!(feed.sequence, 3);
+                    assert_eq!(feed.cause.unwrap().sequence, 3);
+                }
+                other => panic!("a feed, not {other:?}"),
+            }
+            turn.up.send(took(id)).await.unwrap();
+        }
+        let facts = world.recorded.until(1).await;
+        let ids = ["a".to_string(), "b".to_string()];
+        assert_eq!(facts[0].fact_id, runs::turn_fed_key(RUN, 3, &ids));
+        assert_eq!(
+            facts[0].stream,
+            i32::from(daemon_proto::runner::OwnStream::Run)
+        );
+        assert!(facts[0]
+            .fact
+            .as_ref()
+            .unwrap()
+            .type_url
+            .ends_with("RecordTurnFed"));
+        assert!(
+            turn.down.message().await.unwrap().is_none(),
+            "the turn's stream ends"
+        );
+        assert_eq!(world.recorded.facts.lock().unwrap().len(), 1);
+    }
+
+    /// A turn the feed no longer owes (fed already) is served an empty stream and records nothing;
+    /// a message whose text is unknown is not fed and not recorded fed.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn an_unowed_turn_is_empty_and_an_unknown_message_is_not_fed() {
+        let world = world(vec![turn_due(3, &["unknown", "a"])]).await;
+        let mut gone = dial_turn(&world.daemon, &attach_key(), open_turn("9"))
+            .await
+            .unwrap();
+        assert!(gone.down.message().await.unwrap().is_none());
+        let mut turn = dial_turn(&world.daemon, &attach_key(), open_turn("3"))
+            .await
+            .unwrap();
+        assert_eq!(next_fed(&mut turn).await, "a");
+        turn.up.send(took("a")).await.unwrap();
+        let facts = world.recorded.until(1).await;
+        assert_eq!(
+            facts[0].fact_id,
+            runs::turn_fed_key(RUN, 3, &["a".to_string()])
+        );
+    }
+
+    /// A client that closes its stream with a message unanswered has the answered ones recorded
+    /// fed, as a range of their own; the rest stays owed.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn a_stream_closed_early_records_the_answered_prefix() {
+        let world = world(vec![turn_due(3, &["a", "b"])]).await;
+        let mut turn = dial_turn(&world.daemon, &attach_key(), open_turn("3"))
+            .await
+            .unwrap();
+        assert_eq!(next_fed(&mut turn).await, "a");
+        turn.up.send(took("a")).await.unwrap();
+        turn.up
+            .send(TurnRequest {
+                kind: Some(turn_request::Kind::Closing(Closing::default())),
+            })
+            .await
+            .unwrap();
+        let facts = world.recorded.until(1).await;
+        assert_eq!(
+            facts[0].fact_id,
+            runs::turn_fed_key(RUN, 3, &["a".to_string()])
+        );
+    }
+
+    /// The gate refuses a client without the run's credential on the feed's Turn stream, and on
+    /// its Attach, and feeds it nothing.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn a_client_without_the_runs_credential_is_refused() {
+        let world = world(vec![turn_due(3, &["a"])]).await;
+        let other = Bearer::compose(RUN, &Token::from_bytes([1; 32]));
+        let refused = dial_turn(&world.daemon, &other, open_turn("3")).await.err();
+        assert_eq!(refused.map(|s| s.code()), Some(Code::Unauthenticated));
+        let refused = dial(&world.daemon.channel, &other, hello_after(SESSION, 0))
+            .await
+            .err();
+        assert_eq!(refused.map(|s| s.code()), Some(Code::Unauthenticated));
+        assert!(world.recorded.facts.lock().unwrap().is_empty());
     }
 }

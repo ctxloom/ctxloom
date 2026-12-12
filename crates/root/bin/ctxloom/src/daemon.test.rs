@@ -2279,6 +2279,96 @@ fn a_drain_steers_a_busy_child_to_end_its_turn_then_hands_it_over() {
     rehosted_resuming(&world);
 }
 
+/// `session send` to the busy child with `delivery`, as message `id`.
+fn sent_to_the_busy_child(world: &World, delivery: &str, text: &str, id: &str) {
+    world.ok(&[
+        "session",
+        "send",
+        "--session",
+        CHILD,
+        delivery,
+        text,
+        "--id",
+        id,
+        "--format",
+        "json",
+    ]);
+}
+
+// The delivery of a message into a runner-hosted child's turn in flight, end to
+// end through the real daemon and runner over the fake claude: what the daemon
+// feeds its engine and in what order. These hold on whichever path feeds the
+// runner (the loop's push or the run feed's turn stream): the run feed is to
+// carry them without changing what the engine is given.
+
+/// A steer to a child whose turn is in flight reaches its engine once, and
+/// does not cut the turn: no interrupt is given the engine for it.
+#[test]
+fn a_steer_into_a_busy_childs_turn_in_flight_is_given_to_its_engine_once() {
+    if !files::runs_scripts() {
+        return;
+    }
+    let world = World::new();
+    let _daemon = a_busy_child(&world, None);
+    sent_to_the_busy_child(&world, "steer", "STEER-FYI", "s1");
+    world.until("the steer given to the engine", |w| {
+        w.input().contains("STEER-FYI").then_some(())
+    });
+    let input = world.input();
+    assert_eq!(input.matches("STEER-FYI").count(), 1, "{input}");
+    assert!(
+        !input.contains("control_request"),
+        "a steer cuts nothing: {input}"
+    );
+}
+
+/// An interrupt to a child whose turn is in flight cuts it, and its message is
+/// the next turn: the engine is asked to interrupt first, then given the text,
+/// each once.
+#[test]
+fn an_interrupt_into_a_busy_childs_turn_in_flight_cuts_it_and_runs_next() {
+    if !files::runs_scripts() {
+        return;
+    }
+    let world = World::new();
+    let _daemon = a_busy_child(&world, None);
+    sent_to_the_busy_child(&world, "interrupt", "INTERRUPT-NOW", "i1");
+    world.until("the interrupt's message given", |w| {
+        w.input().contains("INTERRUPT-NOW").then_some(())
+    });
+    let input = world.input();
+    assert_eq!(input.matches("INTERRUPT-NOW").count(), 1, "{input}");
+    assert_eq!(input.matches("control_request").count(), 1, "{input}");
+    assert!(
+        input.find("control_request") < input.find("INTERRUPT-NOW"),
+        "the turn is cut before its replacement is given: {input}"
+    );
+}
+
+/// An urgent message to a child whose turn is in flight is given its engine once,
+/// flagged to take effect now (the engine's own priority), and cuts nothing by an
+/// interrupt of ctxloom's.
+#[test]
+fn an_urgent_message_into_a_busy_childs_turn_in_flight_is_given_to_its_engine_now() {
+    if !files::runs_scripts() {
+        return;
+    }
+    let world = World::new();
+    let _daemon = a_busy_child(&world, None);
+    sent_to_the_busy_child(&world, "urgent", "URGENT-NOW", "u1");
+    world.until("the urgent message given", |w| {
+        w.input().contains("URGENT-NOW").then_some(())
+    });
+    let input = world.input();
+    assert_eq!(input.matches("URGENT-NOW").count(), 1, "{input}");
+    let given = input
+        .lines()
+        .find(|line| line.contains("URGENT-NOW"))
+        .unwrap_or_default();
+    assert!(given.contains(r#""priority":"now""#), "{given}");
+    assert!(!input.contains("control_request"), "{input}");
+}
+
 /// OD-54 (2), end to end: a busy child that does not end its turn (it
 /// ignores the interrupt) is handed over automatically once the hand-over's
 /// period has passed (here two seconds, the daemon's own clock), its turn in

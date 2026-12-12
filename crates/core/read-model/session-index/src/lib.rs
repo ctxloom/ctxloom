@@ -333,6 +333,25 @@ struct Folded {
     epoch: u32,
 }
 
+impl Folded {
+    /// `entry` among the entries, after every one no later than it: runs'
+    /// streams are folded one after another, so a catch-up meets a later
+    /// run's lines before an earlier run's late ones, and the transcript is in
+    /// the order its lines happened whichever it met first. An entry placed
+    /// before the end moves the `seq` of those after it.
+    fn insert_by_time(&mut self, mut entry: daemon_proto::v1::LogEntry) {
+        let at = |entry: &daemon_proto::v1::LogEntry| {
+            entry.time.as_ref().map(|time| (time.seconds, time.nanos))
+        };
+        let place = self.entries.partition_point(|held| at(held) <= at(&entry));
+        entry.seq = place as u64;
+        self.entries.insert(place, entry);
+        for (seq, later) in self.entries.iter_mut().enumerate().skip(place + 1) {
+            later.seq = seq as u64;
+        }
+    }
+}
+
 impl SessionIndex {
     /// An empty index.
     pub fn new() -> SessionIndex {
@@ -553,9 +572,14 @@ impl SessionIndex {
                 epoch: 0,
             });
         if let Some(entry) = folded.projection.fold(run, sequence, recorded, event) {
-            folded.last = Some(recorded);
+            if folded
+                .last
+                .is_none_or(|last| (last.seconds, last.nanos) <= (recorded.seconds, recorded.nanos))
+            {
+                folded.last = Some(recorded);
+            }
             folded.printed += view::printed_len(&entry);
-            folded.entries.push(entry);
+            folded.insert_by_time(entry);
             // A new context: a clear, and a compaction once finished (its
             // BEFORE leaves the context as it was).
             match event {

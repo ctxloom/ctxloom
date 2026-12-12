@@ -733,6 +733,58 @@ fn a_sessions_transcript_follows_its_runs_and_the_epoch_counts_their_clears() {
     );
 }
 
+/// A session's transcript is in the order its lines happened, whichever run's stream a catch-up
+/// folds first: a line of the first run recorded after the second run began sits after the second
+/// run's, in a live index and in one rebuilt from the store, `seq` counting them in that order.
+#[test]
+fn a_transcript_is_ordered_by_time_across_runs_whatever_order_they_are_folded_in() {
+    use daemon_proto::v1::log_entry::Entry as Arm;
+    let texts = |index: &Index| -> Vec<(u64, String)> {
+        index
+            .projector()
+            .index()
+            .transcript(&id_text(FIRST))
+            .expect("a transcript")
+            .iter()
+            .map(|entry| {
+                let text = match &entry.entry {
+                    Some(Arm::Prompt(p)) => p.text.clone(),
+                    Some(Arm::Words(w)) => w.text.clone(),
+                    other => format!("{other:?}"),
+                };
+                (entry.seq, text)
+            })
+            .collect()
+    };
+    let mut project = Project::new();
+    let mut index = SessionIndex::catch_up();
+    project.run(&mut index, FIRST, mint("amber-swift-owl"));
+    project.run_book(&mut index, prompt(FIRST, "p1", "first run"));
+    project.run_on_run(&mut index, enqueue_run(FIRST, 2));
+    let [second, _] = second_runs_lines(FIRST, 2);
+    project.run_on_run(&mut index, second);
+    project.run_book(
+        &mut index,
+        words(FIRST, "p1", 0, "late line of the first run"),
+    );
+    let live = texts(&index);
+    assert_eq!(
+        live.iter()
+            .map(|(_, text)| text.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "first run",
+            "After the restart",
+            "late line of the first run"
+        ]
+    );
+    assert_eq!(
+        live.iter().map(|(seq, _)| *seq).collect::<Vec<_>>(),
+        [0, 1, 2]
+    );
+    assert_eq!(texts(&project.rebuilt()), live);
+}
+
 /// A session no hook has delivered for holds no transcript (it was never captured), and another session's lines are not its.
 #[test]
 fn a_session_with_no_capture_holds_no_transcript_and_none_of_anothers() {

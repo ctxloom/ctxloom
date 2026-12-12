@@ -169,6 +169,16 @@ Feature: library changes — the daemon records what changed in a library, once,
       And the home's ".ctxloom" repository's last commit is still "mine"
       And the home's file ".ctxloom/.gitignore" does not exist
 
+    Scenario: A library write in a home that is the human's own repository adds no commit to it
+      # new: D-cli-commit, ctxloom commits only in a repository it made and marked.
+      Given an initialized ctxloom project
+      And the home's ".ctxloom" is already a git repository with the commit "mine"
+      And a directory that is in no ctxloom project
+      When I run 'ctxloom bundle create notes --description "my notes"'
+      Then the command succeeds
+      And the home's file ".ctxloom/content/bundles/v2/notes/bundle.yaml" contains "notes"
+      And the home's ".ctxloom" repository's last commit is still "mine"
+
     Scenario: A home inside a dotfiles repository is used as it is, its ctxloom files alone observed
       # new: G2(a), a home already in a work tree.
       Given an initialized ctxloom project

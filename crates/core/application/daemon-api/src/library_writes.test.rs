@@ -1204,3 +1204,33 @@ async fn test_a_retry_of_the_killed_request_itself_resumes_it() {
         .expect("resumed");
     assert_eq!(answered.applied, Some(true));
 }
+
+/// A failure of the version control (a stale `index.lock`, a rebase under way, the tree's lock held)
+/// is no failure of the write: its file was made, so the step is recorded done with no revision,
+/// the write answers, and the daemon's log says what git could not do.
+#[tokio::test]
+async fn test_a_version_control_failure_does_not_fail_the_write() {
+    use crate::Calls;
+    let w = super::harness::writing_versioned_failing().await;
+    let id = "7a1f3c52-0d4e-4b6a-9f10-0123456789e1";
+    let answered = w
+        .api
+        .update_config(config_set(id, false, ""))
+        .await
+        .expect("the write succeeds");
+    assert_eq!(answered.applied, Some(true));
+    let steps = applied(&w, id).await;
+    assert_eq!(steps.len(), 1, "the step is recorded done");
+    assert_eq!(steps[0].commit, "", "with no revision");
+    let said = w.said.lock().unwrap().clone();
+    assert!(
+        said.iter()
+            .any(|line| line.contains(id) && line.contains("revision")),
+        "{said:?}"
+    );
+    let (observations, _) = w.api.observing.as_ref().unwrap();
+    assert!(matches!(
+        observations.known(id).unwrap().end,
+        library_checkout::End::Done
+    ));
+}

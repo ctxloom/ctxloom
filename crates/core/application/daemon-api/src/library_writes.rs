@@ -491,13 +491,24 @@ impl<E: Edge + 'static> Api<E> {
         self.dies_at("renamed");
         // Recorded as a revision before the step is recorded done, so the
         // record carries it: by the tree's own version control, adding only
-        // this step's paths (none where the tree is under none).
+        // this step's paths (none where the tree is under none). The revision
+        // is evidence, never the decision: the file is made, so a version
+        // control that fails (a lock held, a rebase under way) leaves the step
+        // recorded with none, and the log says so.
         let commit = match observations.vcs() {
-            Some(vcs) => vcs
-                .commit(made.dir, &commit_of(request_id, step))
-                .map_err(|failure| ApiError::diagnosed(failure.as_ref()))?
-                .map(|revision| revision.as_str().to_string())
-                .unwrap_or_default(),
+            Some(vcs) => match vcs.commit(made.dir, &commit_of(request_id, step)) {
+                Ok(revision) => revision
+                    .map(|revision| revision.as_str().to_string())
+                    .unwrap_or_default(),
+                Err(failure) => {
+                    if let Some(log) = &self.log {
+                        log.say(&format!(
+                            "{request_id}: step {at} was made but not recorded as a revision: {failure}"
+                        ));
+                    }
+                    String::new()
+                }
+            },
             None => String::new(),
         };
         let observed = writes::left_by(scanner, made.dir, &writes::expected_step(step, shape))

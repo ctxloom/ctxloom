@@ -102,6 +102,7 @@ fn run_events() -> Vec<Any> {
             spec: None,
             harp: String::new(),
             owner: None,
+            engine: String::new(),
         })
         .to_any(),
         RunEvent::TurnQueued(TurnQueued {
@@ -137,6 +138,7 @@ fn run_events() -> Vec<Any> {
             harp: String::new(),
             owner: None,
             session: String::new(),
+            engine: String::new(),
         })
         .to_any(),
     ]
@@ -251,6 +253,7 @@ fn a_turn_interrupted_is_folded_with_who_why_and_the_engines_output() {
         harp: String::new(),
         owner: None,
         session: String::new(),
+        engine: String::new(),
     })
     .to_any();
     let mut board = Board::new();
@@ -289,6 +292,7 @@ fn a_failed_turn_is_no_interruption_whatever_its_class() {
             harp: String::new(),
             owner: None,
             session: String::new(),
+            engine: String::new(),
         })
         .to_any();
         let mut board = Board::new();
@@ -608,6 +612,7 @@ fn a_run_keeps_how_its_last_turn_failed_until_one_completes_and_its_ends_words()
             harp: String::new(),
             owner: None,
             session: String::new(),
+            engine: String::new(),
         })
         .to_any(),
     );
@@ -740,6 +745,7 @@ fn a_stream_holding_only_its_launch_is_no_session() {
 
 fn distilling(answer: Option<&str>, written: bool) -> Board {
     let mut events = vec![RunEvent::RunEnqueued(RunEnqueued {
+        engine: String::new(),
         face: None,
         session: ID.to_string(),
         incarnation: 1,
@@ -839,6 +845,7 @@ fn the_live_runs_of_a_mode_are_those_enqueued_and_not_ended() {
             spec: None,
             harp: String::new(),
             owner: None,
+            engine: String::new(),
         })
         .to_any()
     };
@@ -1369,6 +1376,7 @@ fn an_automatic_titler_run_does_not_answer_a_later_retitle() {
 /// answered when `answer` is.
 fn titling(answer: Option<&str>, written: bool) -> Vec<Any> {
     let mut events = vec![RunEvent::RunEnqueued(RunEnqueued {
+        engine: String::new(),
         face: None,
         session: TITLER.to_string(),
         incarnation: 1,

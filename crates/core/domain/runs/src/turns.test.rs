@@ -368,6 +368,7 @@ fn a_cut_after_an_interrupt_is_recorded_interrupted_by_its_sender_with_the_outpu
             session: crate::aggregate::tests::SESSION.to_string(),
             owner: None,
             harp: String::new(),
+            engine: "claude-code".to_string(),
         })]
     );
     assert_eq!(run.state().turn_in_flight, Some(3));
@@ -396,6 +397,7 @@ fn a_cut_after_a_stop_is_recorded_with_the_stops_cause_and_requester() {
             session: crate::aggregate::tests::SESSION.to_string(),
             owner: None,
             harp: String::new(),
+            engine: "claude-code".to_string(),
         })]
     );
     assert_eq!(run.state().turn_in_flight, None);

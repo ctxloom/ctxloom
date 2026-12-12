@@ -117,8 +117,20 @@ impl Policy for OwnerTurnNotice {
 /// The owner's stream and the notice it is owed for the turn `event` ended on
 /// run `run`; none when the turn tells the owner nothing: no owner, no message
 /// it was given, a turn cut by the run's stop (told as the run's end), the
-/// owner's own interrupt, or an event that is no turn's end.
+/// owner's own interrupt, a child whose engine the daemon loop hosts (it tells
+/// those turns itself), or an event that is no turn's end.
 fn turn_notice(run: &str, event: &RunEvent) -> Option<(Uuid, SendMessage)> {
+    // Only a runner-hosted child is told here: the daemon loop tells the
+    // turns of the engines it hosts itself.
+    let engine = match event {
+        RunEvent::TurnCompletedRecorded(done) => &done.engine,
+        RunEvent::TurnFailedRecorded(failed) => &failed.engine,
+        RunEvent::TurnInterrupted(cut) => &cut.engine,
+        _ => return None,
+    };
+    if !sessions::runner_hosts(engine) {
+        return None;
+    }
     let (session, turn, ids, owner, harp, how) = match event {
         RunEvent::TurnCompletedRecorded(done) => (
             &done.session,

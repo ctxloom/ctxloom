@@ -314,6 +314,7 @@ fn interrupted(cause: &str, requester: Option<runs::Requester>) -> RunEvent {
         session: child(),
         owner: Some(run_owner()),
         harp: HARP.to_string(),
+        engine: "claude-code".to_string(),
     })
 }
 
@@ -344,6 +345,7 @@ fn test_failed_turn_tells_the_owner_it_failed() {
         session: child(),
         owner: Some(run_owner()),
         harp: HARP.to_string(),
+        engine: "claude-code".to_string(),
     });
     let (_, message) = super::turn_notice("run-1", &failed).unwrap();
     assert_eq!(message.text, "child amber-swift-owl failed its turn for m1");
@@ -510,4 +512,55 @@ fn test_end_of_a_child_no_runner_hosts_tells_nobody() {
     let mut other = ended("runner-exit", true, Some(owner_ref()));
     other.engine = "opencode".to_string();
     assert!(super::notice("child-1", &other).is_none());
+}
+
+/// A turn end on a run of an engine the daemon loop hosts is told by the loop, so the policy tells
+/// the owner nothing of it: completed, failed or cut, for opencode; a runner-hosted engine is told.
+#[test]
+fn an_opencode_childs_turn_end_gets_no_policy_notice() {
+    let on = |engine: &str, event: RunEvent| match event {
+        RunEvent::TurnCompletedRecorded(done) => {
+            RunEvent::TurnCompletedRecorded(TurnCompletedRecorded {
+                engine: engine.to_string(),
+                ..done
+            })
+        }
+        RunEvent::TurnFailedRecorded(failed) => RunEvent::TurnFailedRecorded(TurnFailedRecorded {
+            engine: engine.to_string(),
+            ..failed
+        }),
+        RunEvent::TurnInterrupted(cut) => RunEvent::TurnInterrupted(TurnInterrupted {
+            engine: engine.to_string(),
+            ..cut
+        }),
+        other => other,
+    };
+    let other = runs::Requester {
+        project_id: "calm-otter".to_string(),
+        session: "0e0e0e0e-0e0e-0e0e-0e0e-0e0e0e0e0e0e".to_string(),
+    };
+    let events = [
+        completed(Some(run_owner()), &["m1"]),
+        RunEvent::TurnFailedRecorded(TurnFailedRecorded {
+            turn: 4,
+            class: TurnFailureClass::EngineError,
+            detail: String::new(),
+            message_ids: vec!["m1".to_string()],
+            session: child(),
+            owner: Some(run_owner()),
+            harp: HARP.to_string(),
+            engine: "claude-code".to_string(),
+        }),
+        interrupted("interrupted", Some(other)),
+    ];
+    for event in events {
+        assert!(
+            super::turn_notice("r", &on("opencode", event.clone())).is_none(),
+            "opencode: {event:?}"
+        );
+        assert!(
+            super::turn_notice("r", &on("claude-code", event.clone())).is_some(),
+            "claude-code: {event:?}"
+        );
+    }
 }

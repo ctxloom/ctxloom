@@ -955,7 +955,7 @@ mod resume_at_start {
         StreamRef, Write, Written,
     };
     use angzarr_embedded::testing::MemoryStore;
-    use angzarr_embedded::v1::{Cover, EventPage, Snapshot, Uuid};
+    use angzarr_embedded::v1::{Cover, EventPage, Snapshot};
     use angzarr_embedded::EventStore;
     use run_ports::Edge as _;
 

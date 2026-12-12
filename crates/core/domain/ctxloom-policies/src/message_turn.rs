@@ -13,7 +13,10 @@ use angzarr_embedded::markup::{
 };
 use angzarr_embedded::{Any, Payload as _, Registry};
 use runs::{run_root, QueueTurn, Requester, RunAggregate, TurnDelivery};
-use sessions::{Delivery, MessageSent, RecordTurnRefused, SessionAggregate, SessionEvent};
+use sessions::{
+    Delivery, Face, MessageSent, RecordTurnRefused, SessionAggregate, SessionEvent,
+    RUNNER_HOSTED_ENGINES,
+};
 
 /// `MessageSent` on a session → `QueueTurn` on its run.
 pub(crate) struct MessageToTurn;
@@ -71,10 +74,17 @@ impl MessageToTurn {
     }
 }
 
+/// Whether the run `sent` is for is hosted by a runner process: a terminal's
+/// always, a driven session's when its engine is one a runner hosts. Another
+/// engine's driven child stays on the daemon loop's delivery.
+fn runner_hosted(sent: &MessageSent) -> bool {
+    sent.face != Face::Driven || RUNNER_HOSTED_ENGINES.contains(&sent.engine.as_str())
+}
+
 /// The run (its incarnation) and the turn `sent` owes: a message with a run
-/// open, whatever the session's face.
+/// open on a runner-hosted session.
 fn turn_for(sent: &MessageSent, session: &str) -> Option<(u32, QueueTurn)> {
-    (sent.run > 0).then(|| {
+    (sent.run > 0 && runner_hosted(sent)).then(|| {
         (
             sent.run,
             QueueTurn {

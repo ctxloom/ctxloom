@@ -160,6 +160,7 @@ fn sent(session: &mut Session, ids: &[&str]) {
             in_reply_to: None,
             run: 0,
             face: crate::Face::Driven,
+            engine: String::new(),
         })]);
     }
 }

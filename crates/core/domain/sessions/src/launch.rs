@@ -41,6 +41,11 @@ pub fn owned_child_grant() -> Grant {
     }
 }
 
+/// The engines whose DRIVEN children a runner process hosts, the daemon's
+/// policies and launch effect acting for them; every other engine's children
+/// stay on the daemon's own loop.
+pub const RUNNER_HOSTED_ENGINES: &[&str] = &["claude-code"];
+
 /// The key of the fact recording `session`'s launch: once per session.
 pub fn agent_launched_key(session: &str) -> String {
     format!("agent-launched:{session}")

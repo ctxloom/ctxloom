@@ -227,6 +227,7 @@ fn a_message_records_its_id_delivery_text_and_sender() {
             // A minted child has its first incarnation open.
             run: 1,
             face: Face::Driven,
+            engine: "claude-code".to_string(),
         })]
     );
 }

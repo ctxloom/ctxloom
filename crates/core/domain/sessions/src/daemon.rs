@@ -167,7 +167,7 @@ pub(crate) fn message_sent(
 
 /// The message `send` records, addressed with what its policy cannot read
 /// from the session: the incarnation open when it was decided (0: none, the
-/// message owes the next) and how the session is faced.
+/// message owes the next), how the session is faced and its engine.
 fn sent(held: &SessionState, send: &SendMessage) -> MessageSent {
     MessageSent {
         message_id: send.message_id.clone(),
@@ -181,6 +181,7 @@ fn sent(held: &SessionState, send: &SendMessage) -> MessageSent {
         } else {
             Face::Terminal
         },
+        engine: held.engine.clone(),
     }
 }
 

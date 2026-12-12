@@ -2013,7 +2013,12 @@ impl<E: Edge + 'static> Daemon<E> {
             .as_ref()
             .map(|of| of.of(project_id, project_dir, Some(&handed.env)));
         let workspace = self.workspace_of(project_id, &at, harp, &planned, &handed);
-        let bootstrap = self.bootstrap_of(&who).await;
+        // Only the engines a runner hosts are started under one; another's
+        // child is started by the daemon itself.
+        let bootstrap = match sessions::RUNNER_HOSTED_ENGINES.contains(&hosted_engine.name()) {
+            true => self.bootstrap_of(&who).await,
+            false => None,
+        };
         let started = self.spawn_child(
             &hosted_engine,
             Spawn {

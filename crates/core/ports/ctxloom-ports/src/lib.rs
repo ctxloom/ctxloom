@@ -79,6 +79,13 @@ pub trait ContentRepo {
         Ok(None)
     }
 
+    /// The overlay's path and mode (octal text) where others can read it: said to the user, never
+    /// a reason not to read it. None where it is private, is not there, or the host keeps no modes.
+    fn secret_overlay_looseness(&self, bundle: &str, server: &str) -> Option<(String, String)> {
+        let _ = (bundle, server);
+        None
+    }
+
     /// Whether the bundles directory is there at all.
     fn has_root(&self) -> Result<bool, Failure>;
 

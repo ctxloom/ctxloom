@@ -309,7 +309,6 @@ fn test_the_errors_carry_their_args_and_their_samples_are_all_of_them() {
             "content-fs-read-file",
             "content-fs-bad-name",
             "content-fs-bad-path",
-            "content-fs-overlay-not-private",
             "content-fs-write-file",
             "content-fs-remove-path",
             "content-fs-make-dir",
@@ -909,10 +908,10 @@ fn test_a_guarded_content_repo_refuses_every_read_when_the_guard_does() {
     assert_eq!(repo.bundle_names().unwrap(), ["real"]);
 }
 
-/// An overlay that others can read is refused, as ssh refuses a private key: its secrets are not
-/// handed on from a file that was never private (unix; elsewhere the mode is none and is not asked).
+/// An overlay that others can read is READ, and said to be loose: ctxloom does not police the
+/// user's files, it tells them (unix; elsewhere the mode is none and nothing is said).
 #[test]
-fn test_an_overlay_others_can_read_is_refused_not_read() {
+fn test_an_overlay_others_can_read_is_read_and_reported_loose() {
     if os::host().flavor() != os::Flavor::Unix {
         return;
     }
@@ -921,24 +920,23 @@ fn test_an_overlay_others_can_read_is_refused_not_read() {
     let at = app().join("secrets/demo/docs.yaml");
     fs.create_dir_all(at.parent().unwrap(), Mode::from_bits(0o700))
         .unwrap();
-    for (bits, readable) in [
-        (0o600, true),
-        (0o640, false),
-        (0o604, false),
-        (0o644, false),
-    ] {
+    for (bits, loose) in [(0o600, false), (0o640, true), (0o604, true), (0o644, true)] {
         fs.write_atomic(
             &at,
             b"headers:\n  A: v\n",
             file_system::Perms::Exact(Mode::from_bits(bits)),
         )
         .unwrap();
-        let read = repo.secret_overlay("demo", "docs");
-        if readable {
-            assert!(read.unwrap().is_some(), "{bits:o}");
-        } else {
-            let refused = read.expect_err(&format!("{bits:o} is refused"));
-            assert_eq!(refused.code(), "content-fs-overlay-not-private", "{bits:o}");
+        assert_eq!(
+            repo.secret_overlay("demo", "docs").unwrap().as_deref(),
+            Some("headers:\n  A: v\n"),
+            "{bits:o} is read"
+        );
+        let said = repo.secret_overlay_looseness("demo", "docs");
+        assert_eq!(said.is_some(), loose, "{bits:o}");
+        if let Some((path, mode)) = said {
+            assert!(path.ends_with("secrets/demo/docs.yaml"), "{path}");
+            assert_eq!(mode, format!("{bits:o}"));
         }
     }
 }

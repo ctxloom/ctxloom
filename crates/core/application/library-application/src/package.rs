@@ -290,6 +290,18 @@ impl Project {
             // A secret's reference is its value only here, at what a launch
             // carries; never in a file (D-secrets).
             let overlay = self.overlay_of(&served.bundle, &name);
+            if let Some((path, mode)) = self
+                .content
+                .secret_overlay_looseness(&served.bundle, name.rsplit('/').next().unwrap_or(&name))
+            {
+                let already = self.notices.iter().any(
+                    |n| matches!(n, crate::Notice::OverlayNotPrivate { path: held, .. } if *held == path),
+                );
+                if !already {
+                    self.notices
+                        .push(crate::Notice::OverlayNotPrivate { path, mode });
+                }
+            }
             let valued = |map: BTreeMap<String, String>| -> BTreeMap<String, String> {
                 map.into_iter()
                     .map(|(key, value)| {

@@ -158,23 +158,26 @@ impl ContentRepo for ContentFs {
         }
         let at = join_rel(&self.app_dir.join(SECRETS_BELOW_APP_DIR), bundle)
             .join(format!("{server}.yaml"));
-        // As ssh refuses a private key others can read: a secret is not taken from a file that was
-        // never private. A host that keeps no modes is not asked.
-        if let Ok(meta) = self.fs.metadata(&at) {
-            if let Some(mode) = meta.mode.map(|mode| mode.bits() & 0o777) {
-                if mode & 0o077 != 0 {
-                    return Err(Box::new(ContentError::OverlayNotPrivate {
-                        path: at.display().to_string(),
-                        mode: format!("{mode:o}"),
-                    }));
-                }
-            }
-        }
         match self.fs.read(&at) {
             Ok(bytes) => Ok(String::from_utf8(bytes).ok()),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(read_failure(&at, &e)),
         }
+    }
+
+    fn secret_overlay_looseness(&self, bundle: &str, server: &str) -> Option<(String, String)> {
+        if server.is_empty()
+            || server == ".."
+            || server.contains('/')
+            || server.contains('\\')
+            || !ctxloom_ports::is_plain_relative(bundle)
+        {
+            return None;
+        }
+        let at = join_rel(&self.app_dir.join(SECRETS_BELOW_APP_DIR), bundle)
+            .join(format!("{server}.yaml"));
+        let mode = self.fs.metadata(&at).ok()?.mode?.bits() & 0o777;
+        (mode & 0o077 != 0).then(|| (at.display().to_string(), format!("{mode:o}")))
     }
 
     fn has_root(&self) -> Result<bool, Failure> {

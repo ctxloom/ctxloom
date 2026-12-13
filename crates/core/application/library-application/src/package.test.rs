@@ -1019,3 +1019,33 @@ fn test_a_servers_secret_is_its_own_bundles_never_a_namesakes() {
         "the secret of the server's own bundle, at {url}"
     );
 }
+
+/// An overlay others can read is used all the same: the value is carried, and the launch says the
+/// overlay is loose, once.
+#[test]
+fn test_a_loose_overlay_is_used_and_said() {
+    let out = Setup {
+        bundles: &[("demo", DEMO), ("docs", DOCS), ("project", PROJECT_DOCS)],
+        layers: &[CONFIG],
+        overlays: &[(
+            "docs/docs",
+            "headers:\n  Authorization: Bearer LOOSE-VALUE\n",
+        )],
+        loose_overlays: &["docs/docs"],
+        ..Setup::default()
+    }
+    .library()
+    .package(&plain(), &PackageRequest::default());
+    let p = out.result.expect("a package");
+    let docs = p.mcp.iter().find(|m| m.name == "docs").expect("docs");
+    assert_eq!(
+        docs.headers.get("Authorization").map(String::as_str),
+        Some("Bearer LOOSE-VALUE")
+    );
+    let said = out
+        .notices
+        .iter()
+        .filter(|n| matches!(n, crate::Notice::OverlayNotPrivate { .. }))
+        .count();
+    assert_eq!(said, 1);
+}

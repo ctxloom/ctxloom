@@ -144,6 +144,7 @@ impl<R: Recording> Pipeline<'_, R> {
         let tree = &landing.observed.tree;
         let id = sessions::request_id(request_id).map_err(StationError::RequestIdInvalid)?;
         let request_id = id.to_string();
+        let _held = self.hold(dir)?;
         let (start, steps) = match pending {
             Some(pending) => {
                 self.resume(tree, &request_id, &pending.1).await?;

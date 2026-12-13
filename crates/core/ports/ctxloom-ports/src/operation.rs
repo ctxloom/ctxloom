@@ -39,6 +39,10 @@ pub const STATE_DIR: &str = "state";
 /// `state/locks/<id of the path>`, taken for the compare and the rename.
 pub const LOCK_DIR: &str = "state/locks";
 
+/// The tree's write lock, below the tree: one `flock` held for a whole
+/// write, from its intent to its last step, so writers on one tree take turns.
+pub const WRITE_LOCK: &str = "state/locks/write.lock";
+
 /// Where a write's files are built before they are renamed in: one
 /// directory per request, `state/staging/<request id>/`. Swept when a
 /// daemon starts (S50).
@@ -145,9 +149,34 @@ pub enum Operated {
     },
 }
 
+/// A tree's write lock, held while this lives and released when it drops.
+pub struct WriteHold {
+    _lock: Option<Box<dyn std::any::Any + Send>>,
+}
+
+impl WriteHold {
+    /// A guard over `lock`, which is released when the guard drops.
+    pub fn over(lock: impl std::any::Any + Send) -> WriteHold {
+        WriteHold {
+            _lock: Some(Box::new(lock)),
+        }
+    }
+
+    /// A guard that holds nothing.
+    pub fn unheld() -> WriteHold {
+        WriteHold { _lock: None }
+    }
+}
+
 /// The atomic operations on ctxloom's trees, each tree named by its
 /// directory (its `.ctxloom`).
 pub trait Operations: Send + Sync {
+    /// The tree's write lock, taken (waiting a bounded time) and held until
+    /// the returned guard drops.
+    fn hold(&self, _tree: &str) -> Result<WriteHold, Failure> {
+        Ok(WriteHold::unheld())
+    }
+
     /// Carry out `operation` in `tree` for the request `request_id` (its
     /// staging and its trash slot are the request's), telling `at` each
     /// point it reaches. A request's earlier staging is dropped first, so

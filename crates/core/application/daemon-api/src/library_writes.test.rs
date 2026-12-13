@@ -678,6 +678,70 @@ async fn test_two_concurrent_writes_of_one_file_are_serialised_and_the_second_is
     assert_eq!((applied, stale), (1, 1), "{a:?} / {b:?}");
 }
 
+/// A write takes its tree's lock before it intends and lets it go only after
+/// its last step is done: the kill points between are reached with it held.
+#[tokio::test]
+async fn test_a_write_holds_its_tree_from_its_intent_to_its_last_step() {
+    use crate::Calls;
+    let w = super::harness::writing().await;
+    w.api
+        .update_config(config_set(
+            "7a1f3c52-0d4e-4b6a-9f10-0123456789c8",
+            false,
+            "",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(
+        *w.operations.trace.lock().unwrap(),
+        [
+            "hold",
+            "intended@1",
+            "staged@1",
+            "renamed@1",
+            "done@1",
+            "release"
+        ]
+    );
+}
+
+/// Writers on one tree take it in turn: however two writes are scheduled, one
+/// is done and has let the tree go before the other takes it. (The loser's
+/// plan was read before the winner wrote, so the writer refuses it stale: the
+/// pair is the one applied and the one stale, never a blend.)
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn test_concurrent_writes_to_one_tree_hold_it_one_after_the_other() {
+    use crate::Calls;
+    let w = std::sync::Arc::new(super::harness::writing().await);
+    let call = |id: &'static str| {
+        let w = std::sync::Arc::clone(&w);
+        let handle = tokio::runtime::Handle::current();
+        held_projection::blocking_side::spawn_blocking(move || {
+            handle.block_on(w.api.update_config(config_set(id, false, "")))
+        })
+    };
+    let first = call("7a1f3c52-0d4e-4b6a-9f10-0123456789c9");
+    let second = call("7a1f3c52-0d4e-4b6a-9f10-0123456789ca");
+    let (a, b) = (first.await.unwrap(), second.await.unwrap());
+    let trace = w.operations.trace.lock().unwrap().clone();
+    let holds = trace.iter().filter(|line| *line == "hold").count();
+    assert_eq!(holds, 2, "each write took the tree: {trace:?}");
+    let mut open = 0;
+    for line in &trace {
+        match line.as_str() {
+            "hold" => open += 1,
+            "release" => open -= 1,
+            _ => {}
+        }
+        assert!((0..=1).contains(&open), "never two inside: {trace:?}");
+    }
+    assert_eq!(
+        [&a, &b].iter().filter(|r| r.is_ok()).count(),
+        1,
+        "{a:?} / {b:?}"
+    );
+}
+
 /// A preview's etag names what its plan read: an apply that sends it back is
 /// refused `PlanStale` before anything is intended when its own plan read
 /// other content, and made when the content is what the preview read.

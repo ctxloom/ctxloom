@@ -5,11 +5,11 @@
 //! reads back is the kernel's record of the write and the files left.
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 
 use ctxloom_ports::{
     Base, Checkout, Commit, Failure, Integrated, LibraryScanner, LibraryVcs, Operated, Operation,
-    Operations, Point, Revision,
+    Operations, Point, Revision, WriteHold,
 };
 use library_application::fakes::{Setup, CONFIG, ENVELOPE};
 use library_application::Library;
@@ -82,9 +82,49 @@ pub(crate) struct Recording {
     pub(crate) files: Files,
     pub(crate) log: Log,
     pub(crate) exists: Mutex<bool>,
+    /// The tree's write lock as the port promises it: one holder at a time.
+    gate: Arc<(Mutex<bool>, Condvar)>,
+    /// `hold` and `release` as the lock was taken and let go, and each kill
+    /// point a write reached as `<point>@<held>` (how many holds were up).
+    pub(crate) trace: Log,
+}
+
+/// A held tree lock: let go when it drops.
+struct Held {
+    gate: Arc<(Mutex<bool>, Condvar)>,
+    trace: Log,
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        self.trace.lock().unwrap().push("release".to_string());
+        *self.gate.0.lock().unwrap() = false;
+        self.gate.1.notify_all();
+    }
+}
+
+impl Recording {
+    /// A kill point reached, with whether the tree's lock was held then.
+    pub(crate) fn reached(&self, point: &str) {
+        let held = u8::from(*self.gate.0.lock().unwrap());
+        self.trace.lock().unwrap().push(format!("{point}@{held}"));
+    }
 }
 
 impl Operations for Recording {
+    fn hold(&self, _: &str) -> Result<WriteHold, Failure> {
+        let mut taken = self.gate.0.lock().unwrap();
+        while *taken {
+            taken = self.gate.1.wait(taken).unwrap();
+        }
+        *taken = true;
+        self.trace.lock().unwrap().push("hold".to_string());
+        Ok(WriteHold::over(Held {
+            gate: Arc::clone(&self.gate),
+            trace: Arc::clone(&self.trace),
+        }))
+    }
+
     fn operate(
         &self,
         tree: &str,
@@ -531,6 +571,7 @@ async fn api_of(f: &Fixture, wiring: &Wiring<'_>) -> Api<crate::server::tests::W
         Arc::clone(wiring.after_intent),
     );
     let now = wiring.now;
+    let reached = Arc::clone(wiring.operations);
     let observing = Observing {
         versioning: wiring
             .versioned
@@ -549,6 +590,7 @@ async fn api_of(f: &Fixture, wiring: &Wiring<'_>) -> Api<crate::server::tests::W
         .logging(Arc::new(Logged(Arc::clone(wiring.said))))
         .dying_at_writes(Arc::new(move |point: &str| {
             sink.lock().unwrap().push(point.to_string());
+            reached.reached(point);
             if point == "intended" {
                 if let Some(edit) = edit.lock().unwrap().take() {
                     edit();

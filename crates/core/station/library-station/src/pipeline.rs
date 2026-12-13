@@ -349,6 +349,8 @@ impl<R: Recording> Pipeline<'_, R> {
                 found: shaped.shape.etag(),
             }));
         }
+        // The tree is this write's from its intent to its last step.
+        let _held = self.hold(landing.site.tree())?;
         let intended = writes::intent_of(
             &landing.observed.tree.to_string(),
             verb,
@@ -397,6 +399,20 @@ impl<R: Recording> Pipeline<'_, R> {
         let notices = trashed_notice(landing.site.tree(), &shaped.shape, &request_id);
         (self.dies_at)("done");
         Ok((self.recording.held(tree).etag_at(&path), notices))
+    }
+
+    /// The write lock of the tree at `dir`, taken for a whole write and let
+    /// go when the guard drops. A station that makes no write holds none.
+    pub fn hold(&self, dir: &str) -> Result<ctxloom_ports::WriteHold, StationError> {
+        let operations = self
+            .operations
+            .as_ref()
+            .ok_or_else(|| StationError::Failed {
+                detail: "this daemon makes no library write".to_string(),
+            })?;
+        operations
+            .hold(dir)
+            .map_err(|failure| StationError::diagnosed(failure.as_ref()))
     }
 
     /// The pending intent `request_id` of `tree` (its recorded `steps`)

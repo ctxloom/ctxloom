@@ -281,14 +281,6 @@ impl ChildEngine for Scripted {
 struct Plans;
 
 impl ChildPlans for Plans {
-    fn output_root(
-        &self,
-        project_dir: &str,
-        _: &BTreeMap<String, String>,
-    ) -> Result<String, String> {
-        Ok(format!("{project_dir}/the-outputs"))
-    }
-
     fn preview(
         &self,
         engine: &str,
@@ -1266,14 +1258,6 @@ fn child_document_denying(document: Option<&str>, denied: &[run_ports::NativeToo
 }
 
 impl ChildPlans for Permitted {
-    fn output_root(
-        &self,
-        project_dir: &str,
-        env: &BTreeMap<String, String>,
-    ) -> Result<String, String> {
-        Plans.output_root(project_dir, env)
-    }
-
     fn preview(
         &self,
         engine: &str,
@@ -1387,14 +1371,6 @@ async fn a_hosted_childs_run_journals_where_it_is() {
 struct Surfaced;
 
 impl ChildPlans for Surfaced {
-    fn output_root(
-        &self,
-        project_dir: &str,
-        env: &BTreeMap<String, String>,
-    ) -> Result<String, String> {
-        Plans.output_root(project_dir, env)
-    }
-
     fn preview(
         &self,
         engine: &str,
@@ -2226,14 +2202,6 @@ async fn ending_all_ends_each_hosted_child() {
 async fn an_owner_is_told_its_childs_launch_failed() {
     struct Failing;
     impl ChildPlans for Failing {
-        fn output_root(
-            &self,
-            project_dir: &str,
-            env: &BTreeMap<String, String>,
-        ) -> Result<String, String> {
-            Plans.output_root(project_dir, env)
-        }
-
         fn preview(
             &self,
             _: &str,
@@ -2294,14 +2262,6 @@ async fn a_hosted_child_is_live_and_never_swept_as_another_processs() {
 struct ForAgent(Arc<Mutex<Vec<String>>>);
 
 impl ChildPlans for ForAgent {
-    fn output_root(
-        &self,
-        project_dir: &str,
-        env: &BTreeMap<String, String>,
-    ) -> Result<String, String> {
-        Plans.output_root(project_dir, env)
-    }
-
     fn preview(
         &self,
         engine: &str,
@@ -2564,14 +2524,6 @@ impl crate::ChildWorkspaces for AllCheckouts {
 struct TrustSeen(Arc<Mutex<Vec<bool>>>);
 
 impl ChildPlans for TrustSeen {
-    fn output_root(
-        &self,
-        project_dir: &str,
-        env: &BTreeMap<String, String>,
-    ) -> Result<String, String> {
-        Plans.output_root(project_dir, env)
-    }
-
     fn preview(
         &self,
         engine: &str,
@@ -2636,14 +2588,6 @@ async fn a_hosted_child_is_planned_with_its_projects_trust() {
 struct WorktreePlans;
 
 impl ChildPlans for WorktreePlans {
-    fn output_root(
-        &self,
-        project_dir: &str,
-        env: &BTreeMap<String, String>,
-    ) -> Result<String, String> {
-        Plans.output_root(project_dir, env)
-    }
-
     fn preview(
         &self,
         engine: &str,
@@ -3926,97 +3870,15 @@ async fn a_one_shot_still_running_after_the_period_is_asked_to_stop() {
     );
 }
 
-/// Each output root's read: its project and the handed `PATH`.
-type RootsRead = Arc<Mutex<Vec<(String, Option<String>)>>>;
-
-/// A plan of the child whose projects' output roots are read: each read's
-/// project and handed `PATH` recorded; `root` none, the read fails.
-struct Outputs {
-    asked: RootsRead,
-    root: Option<&'static str>,
-}
-
-impl ChildPlans for Outputs {
-    fn output_root(
-        &self,
-        project_dir: &str,
-        env: &BTreeMap<String, String>,
-    ) -> Result<String, String> {
-        self.asked
-            .lock()
-            .unwrap()
-            .push((project_dir.to_string(), env.get("PATH").cloned()));
-        self.root
-            .map(str::to_string)
-            .ok_or_else(|| "library-application-config-unreadable".to_string())
-    }
-
-    fn preview(
-        &self,
-        engine: &str,
-        agent: &str,
-        project_dir: &str,
-        env: &BTreeMap<String, String>,
-        trusted: bool,
-    ) -> Result<Previewed, String> {
-        Plans.preview(engine, agent, project_dir, env, trusted)
-    }
-
-    fn git_user(&self, _: &str, _: &BTreeMap<String, String>) -> Option<run_ports::GitUser> {
-        None
-    }
-}
-
-/// A world whose owner launched its child into the project `far-heron` at
-/// `/far` (trusted), its output roots read by `outputs`, ticked thrice.
-async fn launched_across(outputs: Outputs) -> World {
-    launched_into(outputs, "far-heron", "/far", false).await
-}
-
-/// A world whose owner launched its child into the project `project` at
-/// `root` (its own when `same_project`), its output roots read by
-/// `outputs`, ticked thrice.
-async fn launched_into(outputs: Outputs, project: &str, root: &str, same_project: bool) -> World {
-    let mut world = World::new(Box::new(outputs));
-    world.name_project().await;
-    world.mint(OWNER, "boss", None).await;
-    world
-        .record_launch(CHILD, world.inputs.launch(CHILD, "kid"))
-        .await;
-    world
-        .handle(
-            OWNER,
-            sessions::LaunchChild {
-                child_project_id: project.to_string(),
-                child_root: root.to_string(),
-                trust: sessions::TargetTrust {
-                    same_project,
-                    trusted: true,
-                },
-                delegation_limit: 1,
-                ..world.inputs.command(CHILD)
-            },
-        )
-        .await;
-    for _ in 0..3 {
-        world.tick().await;
-    }
-    world
-}
-
 /// An admission stamped with the child's outputs folder (the gate's stamp: beside its owner's) is
-/// minted with exactly that folder, and the daemon reads no project config to place it, whether
-/// the child is in its owner's project or in another.
+/// minted with exactly that folder, whether the child is in its owner's project or in another (the
+/// plan port has no output-folder read left to ask).
 #[tokio::test]
 async fn a_stamped_outputs_folder_survives_to_the_mint_and_nothing_is_read() {
     for (project, root, same_project) in
         [("calm-otter", "/work", true), ("far-heron", "/far", false)]
     {
-        let asked = Arc::new(Mutex::new(Vec::new()));
-        let mut world = World::new(Box::new(Outputs {
-            asked: Arc::clone(&asked),
-            root: Some("/config/says"),
-        }));
+        let mut world = World::new(Box::new(Plans));
         world.name_project().await;
         world.mint(OWNER, "boss", None).await;
         world
@@ -4051,10 +3913,6 @@ async fn a_stamped_outputs_folder_survives_to_the_mint_and_nothing_is_read() {
             })
             .collect();
         assert_eq!(minted, ["/stamped/kid".to_string()], "{project}");
-        assert!(
-            asked.lock().unwrap().is_empty(),
-            "{project}: no config read"
-        );
     }
 }
 
@@ -4150,14 +4008,6 @@ async fn a_hosted_childs_loadout_covers_the_home_and_its_projects_trees_only() {
 struct DevPlans;
 
 impl ChildPlans for DevPlans {
-    fn output_root(
-        &self,
-        project_dir: &str,
-        env: &BTreeMap<String, String>,
-    ) -> Result<String, String> {
-        Plans.output_root(project_dir, env)
-    }
-
     fn preview(
         &self,
         engine: &str,
@@ -4669,14 +4519,6 @@ async fn a_hosted_childs_enqueue_records_what_its_plan_decided() {
 struct Remodelled(String);
 
 impl ChildPlans for Remodelled {
-    fn output_root(
-        &self,
-        project_dir: &str,
-        env: &BTreeMap<String, String>,
-    ) -> Result<String, String> {
-        Plans.output_root(project_dir, env)
-    }
-
     fn preview(
         &self,
         engine: &str,

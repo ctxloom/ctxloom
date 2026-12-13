@@ -459,11 +459,6 @@ pub(crate) fn child_delivery(message: Delivery) -> agent_feed_port::MessageDeliv
     }
 }
 
-/// The id of the owner a child's mint names, if it names one.
-fn owner_of(mint: &sessions::MintSession) -> Option<&str> {
-    mint.owner.as_ref().map(|owner| owner.session.as_str())
-}
-
 /// What a start-up flush did not deliver, as the log says it.
 fn not_whole(flushed: &crate::HoldFlushed) -> String {
     let mut parts = Vec::new();

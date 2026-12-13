@@ -278,6 +278,13 @@ fn a_reads_home_is_ctxloom_s_own() {
     let gits = super::CallerGits {
         fs: fixtures::fs(),
         home: home.clone(),
+        vcs: std::sync::Arc::new(worktree_git::GitLibraryVcs::new(
+            fixtures::fs(),
+            worktree_git::Git::on(
+                fixtures::fs(),
+                std::sync::Arc::new(process_env::EnvSnapshot::from_process()),
+            ),
+        )),
         scanner: std::sync::Arc::new(super::TreeScanner::new(fixtures::fs())),
     };
     assert_eq!(gits.home_tree(), None, "no data directory, no tree");
@@ -302,6 +309,13 @@ fn a_home_not_yet_migrated_is_not_given_a_library() {
     let gits = super::CallerGits {
         fs: fixtures::fs(),
         home: home.clone(),
+        vcs: std::sync::Arc::new(worktree_git::GitLibraryVcs::new(
+            fixtures::fs(),
+            worktree_git::Git::on(
+                fixtures::fs(),
+                std::sync::Arc::new(process_env::EnvSnapshot::from_process()),
+            ),
+        )),
         scanner: std::sync::Arc::new(super::TreeScanner::new(fixtures::fs())),
     };
     assert_eq!(gits.home_tree(), None);

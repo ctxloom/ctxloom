@@ -755,31 +755,94 @@ fn test_creating_the_owned_library_never_touches_a_repository_that_is_there() {
     assert!(!exists(tree.join(".gitignore")), "nothing written into it");
 }
 
-/// The tree the version control may make its own is made one by its first commit, so a home
-/// library that a write creates is versioned from that write; any other tree is never made one.
+/// A library the version control did not make whole is never made a repository by a commit: a tree
+/// with no repository is no one's, so a write into it records nothing.
 #[test]
-fn test_the_tree_it_may_own_is_made_ownable_by_its_first_commit_and_no_other_is() {
+fn test_a_commit_never_makes_a_repository_of_a_tree_that_has_none() {
     let root = root();
     let tree = bare_library(root.root());
-    let other = root.root().join("elsewhere");
-    mkdirs(other.join("content/bundles/v2/demo/fragments"));
-    put(other.join(FILE), "one\n");
-    let owning = vcs().owning(tree.clone());
     put(tree.join(FILE), "two\n");
-    let revision = owning
-        .commit(&dir(&tree), &change("req-9", &[FILE]))
-        .unwrap()
-        .expect("a revision of the first write");
-    assert_eq!(revision.as_str(), git(&tree, &["rev-parse", "HEAD"]).trim());
-    let message = git(&tree, &["log", "-1", "--format=%B"]);
-    assert!(message.contains("Ctxloom-Request: req-9"), "{message}");
-    put(other.join(FILE), "two\n");
     assert_eq!(
-        owning
-            .commit(&dir(&other), &change("req-10", &[FILE]))
+        vcs()
+            .commit(&dir(&tree), &change("req-9", &[FILE]))
             .unwrap(),
-        None,
-        "a tree it may not own is not committed into"
+        None
     );
-    assert!(!exists(other.join(".git")));
+    assert!(!exists(tree.join(".git")));
+}
+
+/// A fresh library appears whole by one rename: marked, its secrets ignored, its first revision
+/// made, and no staging left beside it.
+#[test]
+fn test_a_fresh_library_appears_whole_and_leaves_no_staging() {
+    let root = root();
+    let library = root.root().join("library");
+    assert!(vcs().create_library(&library).unwrap(), "it made one");
+    assert_eq!(
+        git(&library, &["config", "--local", "--get", "ctxloom.owned"]).trim(),
+        "true"
+    );
+    assert!(slurp(library.join(".gitignore"))
+        .lines()
+        .any(|l| l == "secrets/"));
+    assert_eq!(git(&library, &["log", "--format=%s"]).lines().count(), 1);
+    assert!(
+        !exists(root.root().join("library.new")),
+        "no staging is left"
+    );
+    assert!(
+        !vcs().create_library(&library).unwrap(),
+        "a library that is there is left as it is"
+    );
+}
+
+/// A stale staging directory (a kill before the rename) is replaced, never reused half-built.
+#[test]
+fn test_a_stale_staging_directory_is_rebuilt_not_reused() {
+    let root = root();
+    let library = root.root().join("library");
+    mkdirs(root.root().join("library.new"));
+    git(&root.root().join("library.new"), &["init", "-q"]);
+    assert!(vcs().create_library(&library).unwrap());
+    assert_eq!(
+        git(&library, &["config", "--local", "--get", "ctxloom.owned"]).trim(),
+        "true",
+        "a repository left by the kill, unmarked, did not become the library"
+    );
+}
+
+/// A library made inside a human's repository (a dotfiles home) is its own repository, its first
+/// revision is its own, and the enclosing repository is not touched.
+#[test]
+fn test_a_library_made_inside_an_enclosing_repository_is_its_own_and_leaves_it_alone() {
+    let root = root();
+    let enclosing = root.root().join("dotfiles");
+    mkdirs(&enclosing);
+    git(&enclosing, &["init", "-q", "-b", "main"]);
+    put(enclosing.join("rc"), "x\n");
+    git(&enclosing, &["add", "rc"]);
+    git(
+        &enclosing,
+        &[
+            "-c",
+            "user.name=h",
+            "-c",
+            "user.email=h@x",
+            "commit",
+            "-q",
+            "-m",
+            "mine",
+        ],
+    );
+    let before = git(&enclosing, &["rev-parse", "HEAD"]);
+    let library = enclosing.join(".ctxloom/library");
+    mkdirs(library.parent().unwrap());
+    assert!(vcs().create_library(&library).unwrap());
+    let top = git(&library, &["rev-parse", "--show-toplevel"]);
+    assert_eq!(
+        std::fs::canonicalize(top.trim()).unwrap(),
+        std::fs::canonicalize(&library).unwrap()
+    );
+    assert_eq!(git(&enclosing, &["rev-parse", "HEAD"]), before);
+    assert!(git(&enclosing, &["ls-files"]).lines().all(|l| l == "rc"));
 }

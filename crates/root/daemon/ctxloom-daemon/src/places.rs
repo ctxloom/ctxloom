@@ -231,6 +231,8 @@ fn pairs(env: &[(String, String)]) -> impl Iterator<Item = (&str, &str)> {
 pub(crate) struct CallerGits {
     pub(crate) fs: Arc<dyn Fs>,
     pub(crate) home: PathBuf,
+    /// Makes the home library whole when a read finds it missing.
+    pub(crate) vcs: Arc<worktree_git::GitLibraryVcs>,
     /// The one scanner every read sees a tree through (step 10c U13
     /// rework), its memo shared.
     pub(crate) scanner: Arc<TreeScanner>,
@@ -257,9 +259,7 @@ impl library_station::Observers for CallerGits {
             if config_files::holds_old_layout(self.fs.as_ref(), &self.home) {
                 return None;
             }
-            self.fs
-                .create_dir_all(&library, os::Mode::from_bits(0o755))
-                .ok()?;
+            self.vcs.create_library(&library).ok()?;
         }
         Some(library.display().to_string())
     }

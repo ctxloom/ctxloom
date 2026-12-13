@@ -1453,6 +1453,8 @@ impl<E: Edge + 'static> Daemon<E> {
         let board = self.board.step_if_changed(store, catalog).await;
         let pending = self.pending.step_if_changed(store, catalog).await;
         busy |= self.follow_up_lapsed().await;
+        // What no one visits is bounded by the same liveness, on the board just stepped.
+        busy |= self.watch_unvisited().await;
         self.step_the_other_models(store, catalog).await;
         if any_handed(handed(&board), handed(&pending)) {
             self.refused.clear();

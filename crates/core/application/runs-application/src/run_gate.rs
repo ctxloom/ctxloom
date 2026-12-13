@@ -27,7 +27,7 @@ use angzarr_coordinator::angzarr_ports::BoxFuture;
 use angzarr_coordinator::{
     Allowlist, Arrival, BodyKind, Credential, Gate, Principal, Scheme, Unauthenticated,
 };
-use angzarr_embedded::v1::{command_page, CommandBook, Cover};
+use angzarr_embedded::v1::{command_page, CommandBook, CommandPage, Cover};
 use angzarr_embedded::Payload;
 use library_tree::LibraryCommand;
 use run_ports::{Bearer, HolderKind, Token, TokenDigest, TokenSource};
@@ -323,13 +323,29 @@ impl RunGate {
             return None;
         }
         let root = cover.root.as_ref()?;
-        let writable = runner.footprint.iter().flat_map(|f| &f.trees).any(|grant| {
-            grant.access == runs::GrantAccess::Write
-                && library_tree::tree_root(&grant.tree).value == root.value
-        });
-        (!writable).then(|| Denied::NoGrant {
-            tree: uuid_text(&root.value),
-        })
+        let writes: Vec<&runs::TreeGrant> = runner
+            .footprint
+            .iter()
+            .flat_map(|f| &f.trees)
+            .filter(|grant| {
+                grant.access == runs::GrantAccess::Write
+                    && library_tree::tree_root(&grant.tree).value == root.value
+            })
+            .collect();
+        if writes.is_empty() {
+            return Some(Denied::NoGrant {
+                tree: uuid_text(&root.value),
+            });
+        }
+        // A step done restates what the step left: only paths a write grant
+        // of the tree covers.
+        let Some(command_page::Body::Fact(fact)) =
+            book.page.as_ref().and_then(|page| page.body.as_ref())
+        else {
+            return None;
+        };
+        let payload = fact.payload.as_ref()?;
+        crate::footprint::observed_denial(&writes, payload)
     }
 
     /// `asked` with its evidence replaced by what the daemon derives.
@@ -406,6 +422,9 @@ impl Gate for RunGate {
 
     fn stamp(&self, runner: &Runner, mut book: CommandBook) -> CommandBook {
         let refused = self.denial(runner, &book).is_some();
+        if !refused {
+            namespaced(runner, &mut book);
+        }
         let identity = runner.identity();
         let Some(page) = book.page.as_mut() else {
             return book;
@@ -459,6 +478,92 @@ impl Gate for RunGate {
         command.payload = Some(stamped.to_any());
         book
     }
+}
+
+/// The request id of the intent a run's id `given` names: derived from the run
+/// and the id, so each run's intents are its own and a run naming another's
+/// id names an intent of its own that is not there. The gate sends every id a
+/// run names a library intent by through this: a command's own id (the
+/// intent's request id), a step fact's `request_id`, an abandon's.
+pub fn run_request_id(run: &str, given: &str) -> String {
+    uuid::Uuid::new_v5(
+        &uuid::Uuid::NAMESPACE_URL,
+        format!("ctxloom:run:{run}:intent:{given}").as_bytes(),
+    )
+    .hyphenated()
+    .to_string()
+}
+
+/// The writer a run's decisions are stamped with: the run, never the
+/// sender's word.
+pub(crate) fn run_writer(run: &str) -> String {
+    format!("run:{run}")
+}
+
+/// A run's library intents put into the run's own namespace: its command
+/// ids, the request ids of its step facts, and an abandon's (which also names
+/// the run as the writer that decides, whatever it sent).
+fn namespaced(runner: &Runner, book: &mut CommandBook) {
+    let run = runner.run_id();
+    let Some(CommandPage {
+        command_id, body, ..
+    }) = book.page.as_mut()
+    else {
+        return;
+    };
+    match body {
+        Some(command_page::Body::Command(command)) => {
+            let Some(Ok(library)) = command.payload.as_ref().map(LibraryCommand::from_any) else {
+                return;
+            };
+            if let Some(id) = command_id.as_mut() {
+                let given = uuid_text(&id.value);
+                let mapped = uuid::Uuid::parse_str(&run_request_id(&run, &given))
+                    .expect("a derived id is a UUID");
+                id.value = mapped.as_bytes().to_vec().into();
+            }
+            if let LibraryCommand::AbandonIntent(mut abandon) = library {
+                abandon.request_id = run_request_id(&run, &abandon.request_id);
+                abandon.writer = run_writer(&run);
+                command.payload = Some(LibraryCommand::AbandonIntent(abandon).to_any());
+            }
+        }
+        Some(command_page::Body::Fact(fact)) => {
+            let Some(payload) = fact.payload.as_mut() else {
+                return;
+            };
+            if let Some(mapped) = step_fact_in_namespace(&run, payload) {
+                *payload = mapped;
+            }
+        }
+        None => {}
+    }
+}
+
+/// `payload` as a step fact (done or failed) whose request id is in `run`'s
+/// namespace; none for any other message.
+fn step_fact_in_namespace(
+    run: &str,
+    payload: &angzarr_embedded::Any,
+) -> Option<angzarr_embedded::Any> {
+    use angzarr_embedded::markup::DomainMessage;
+    type DoneWire = <library_tree::RecordStepDone as DomainMessage>::Wire;
+    type FailedWire = <library_tree::RecordStepFailed as DomainMessage>::Wire;
+    if payload.type_url == crate::gate::url::<library_tree::RecordStepDone>() {
+        let mut wire = prost::Message::decode(payload.value.as_ref())
+            .ok()
+            .map(|w: DoneWire| w)?;
+        wire.request_id = run_request_id(run, &wire.request_id);
+        return angzarr_embedded::Any::from_msg(&wire).ok();
+    }
+    if payload.type_url == crate::gate::url::<library_tree::RecordStepFailed>() {
+        let mut wire = prost::Message::decode(payload.value.as_ref())
+            .ok()
+            .map(|w: FailedWire| w)?;
+        wire.request_id = run_request_id(run, &wire.request_id);
+        return angzarr_embedded::Any::from_msg(&wire).ok();
+    }
+    None
 }
 
 fn uuid_text(bytes: &[u8]) -> String {

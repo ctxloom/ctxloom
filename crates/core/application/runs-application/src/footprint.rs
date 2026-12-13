@@ -329,6 +329,34 @@ fn judged(footprint: Option<&Footprint>, touched: &Intent) -> Result<(), Denied>
     Ok(())
 }
 
+/// Why the step done `payload` carries cannot be recorded under the write
+/// `grants` of its tree: a path it observed that none covers, or that is not
+/// plain. None for any other fact, or a step done within the grants.
+pub(crate) fn observed_denial(
+    grants: &[&TreeGrant],
+    payload: &angzarr_embedded::Any,
+) -> Option<Denied> {
+    use angzarr_embedded::markup::DomainMessage;
+    type DoneWire = <library_tree::RecordStepDone as DomainMessage>::Wire;
+    if payload.type_url != <DoneWire as prost::Name>::type_url() {
+        return None;
+    }
+    let done: DoneWire = prost::Message::decode(payload.value.as_ref()).ok()?;
+    let tree = grants.first()?.tree.clone();
+    done.observed.iter().find_map(|seen| {
+        let Some(path) = normalised(&seen.path) else {
+            return Some(Denied::PathNotNormal {
+                path: seen.path.clone(),
+            });
+        };
+        let covered = grants.iter().any(|grant| covers(&grant.paths, &path));
+        (!covered).then(|| Denied::PathOutside {
+            tree: tree.clone(),
+            path,
+        })
+    })
+}
+
 /// Whether the footprint holds a write grant on `tree`, any path.
 fn writes_tree(footprint: Option<&Footprint>, tree: &str) -> Result<(), Denied> {
     let writes = footprint

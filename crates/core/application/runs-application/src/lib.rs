@@ -77,8 +77,8 @@ pub use identity::{Identity, Role};
 #[cfg(any(test, feature = "test-support"))]
 pub use memory_records::MemoryRunRecords;
 pub use run_gate::{
-    run_allowlist, ChildEvidence, ChildPlans, Issued, RunFacts, RunGate, RunRecord, RunRecords,
-    Runner,
+    run_allowlist, run_request_id, ChildEvidence, ChildPlans, Issued, RunFacts, RunGate, RunRecord,
+    RunRecords, Runner,
 };
 /// The edge port the listener serves the kernel through, for the driving adapter
 /// that holds one without depending on the ports.

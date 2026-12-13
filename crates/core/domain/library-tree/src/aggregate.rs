@@ -892,7 +892,7 @@ impl LibraryAggregate {
     /// A writer that met another request's intent over its path decides it
     /// abandoned: its writer is gone, so it is superseded. Refused
     /// `IntentLive` when the intent is stamped with the deciding writer's own
-    /// generation, so the judgement is made on the state it judges. An intent
+    /// generation, or when the decision names no writer, so the judgement is made on the state it judges. An intent
     /// not pending (settled meanwhile) records nothing.
     #[handles_cmd(AbandonIntent, refuses(IntentLive))]
     fn abandon(
@@ -904,7 +904,9 @@ impl LibraryAggregate {
         let Some(intent) = self.library.pending.get(&cmd.request_id) else {
             return Ok(None);
         };
-        if !cmd.writer.is_empty() && intent.writer == cmd.writer {
+        // A decision that names no writer is evidence of nothing: it is
+        // refused as live, as a decision by the holder is.
+        if cmd.writer.is_empty() || intent.writer == cmd.writer {
             return Err(refuse!(
                 LibraryTreeRejection,
                 LibraryTreeRejection::IntentLive {

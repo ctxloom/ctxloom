@@ -1030,6 +1030,26 @@ impl Ctxloom for Served {
         .await
     }
 
+    async fn list_home_writes(
+        &self,
+        request: Request<v1::ListHomeWritesRequest>,
+    ) -> Result<Response<v1::ListHomeWritesResponse>, Status> {
+        self.answer(request, |calls, message| async move {
+            calls.list_home_writes(message).await
+        })
+        .await
+    }
+
+    async fn update_home_write(
+        &self,
+        request: Request<v1::UpdateHomeWriteRequest>,
+    ) -> Result<Response<v1::UpdateHomeWriteResponse>, Status> {
+        self.answer(request, |calls, message| async move {
+            calls.update_home_write(message).await
+        })
+        .await
+    }
+
     async fn create_run(
         &self,
         request: Request<v1::CreateRunRequest>,

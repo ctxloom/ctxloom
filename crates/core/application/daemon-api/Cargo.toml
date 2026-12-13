@@ -76,6 +76,9 @@ session-timeline.workspace = true
 projects.workspace = true
 sessions.workspace = true
 sessions-application.workspace = true
+# The predefined home write set and the user's narrowing of it (`ListHomeWrites`, `UpdateHomeWrite`).
+runs-application.workspace = true
+user-settings.workspace = true
 sessions-proto.workspace = true
 uuid.workspace = true
 # A write's atomic operations (step 10b U8).
@@ -100,7 +103,6 @@ angzarr-coordinator.workspace = true
 mutants.workspace = true
 # The destroy tests read the launches the kernel folds inline.
 pending-launches.workspace = true
-runs-application.workspace = true
 run-ports = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "sync", "time"] }
 prost-types.workspace = true

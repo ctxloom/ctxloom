@@ -1755,6 +1755,7 @@ dependencies = [
  "trust",
  "trust-index",
  "trust-proto",
+ "user-settings",
  "uuid",
 ]
 

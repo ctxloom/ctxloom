@@ -26,9 +26,18 @@ pub trait Stations: Send + Sync {
 }
 
 impl<E> Api<E> {
-    /// The API, the station RPCs served by `stations`.
+    /// The API, the station RPCs served by the use cases `make` builds from
+    /// the API's own edge and liveness. None are served when the API keeps no
+    /// liveness (`renewing`), which a station's attachment is judged by.
     #[must_use]
-    pub fn stationing(self, stations: Arc<dyn Stations>) -> Api<E> {
+    pub fn stationing_with(
+        self,
+        make: impl FnOnce(&Arc<E>, &Arc<daemon_application::Liveness>) -> Arc<dyn Stations>,
+    ) -> Api<E> {
+        let Some(liveness) = self.liveness.clone() else {
+            return self;
+        };
+        let stations = make(&self.parts.edge, &liveness);
         Api {
             stations: Some(stations),
             ..self

@@ -88,8 +88,8 @@ pub trait Served {
         even_if_live: bool,
     ) -> Result<v1::TakeOverStationResponse, Failure>;
 
-    /// What answers at the address this machine's station published, for the
-    /// site named (none for a site this machine does not run).
+    /// What answers at the address this machine's station published: the host
+    /// site's, so none when another site is named.
     fn endpoint(&self, site: Option<&str>) -> Option<Endpoint>;
 }
 

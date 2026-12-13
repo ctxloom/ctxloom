@@ -163,3 +163,7 @@ pub fn probe_endpoint(fs: &dyn Fs, home: &Path) -> EndpointStatus {
 #[cfg(test)]
 #[path = "station.test.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "takeover.test.rs"]
+mod takeover_tests;

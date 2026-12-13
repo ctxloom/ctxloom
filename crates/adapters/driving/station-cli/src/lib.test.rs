@@ -52,7 +52,6 @@ impl Served for Fake {
             .borrow_mut()
             .push(format!("take-over {site:?} {even_if_live}"));
         self.taken
-            .clone()
             .map_err(|code| Failure::new(Declined(code), Exit::REFUSED))
     }
 

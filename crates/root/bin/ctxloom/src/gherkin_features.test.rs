@@ -536,6 +536,7 @@ mod features {
             session_worktrees,
             skill,
             startup_boundaries,
+            station,
             trust,
             util,
             version,

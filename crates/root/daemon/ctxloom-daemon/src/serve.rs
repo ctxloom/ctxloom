@@ -1104,9 +1104,6 @@ async fn start(
     .watching(watches)
     .holding(holders.clone())
     .renewing(Arc::clone(&liveness))
-    // A site's station attachment read, and taken over by the human: the
-    // process is started as the runners' are, this binary's hidden verb.
-    .stationing(station_desk(&edge, kept, &liveness, (fs, home, env)))
     // Each older session's MCP server it admits, said in its log.
     .logging(Arc::new(DaemonSays(Arc::clone(say))))
     .running_containers(super::container_work::workers(home, temp, env))
@@ -1655,6 +1652,10 @@ fn served(
             }))
             // The trusts it reads (step 8 U1).
             .trusting(trusting(kept, (home, temp)))
+            // A site's station attachment read, and taken over by the human:
+            // the process is started as the runners' are, this binary's
+            // hidden verb.
+            .stationing_with(|edge, liveness| station_desk(edge, kept, liveness, (fs, home, env)))
             // The asks it records and reads (step 8 U4).
             .approving(daemon_api::Approving {
                 index: kept.approvals.clone().unwrap_or_default(),

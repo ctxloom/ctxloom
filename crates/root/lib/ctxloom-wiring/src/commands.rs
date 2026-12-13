@@ -274,6 +274,7 @@ impl Extension for Commands {
         nouns.extend(surface_cli::nouns());
         nouns.extend(setup_cli::nouns());
         nouns.extend(container_cli::nouns());
+        nouns.extend(station_cli::nouns());
         nouns.push(project_noun());
         nouns.extend(sessions::nouns());
         nouns.push(crate::daemon::cli::noun());
@@ -440,6 +441,15 @@ impl Commands {
                 || Wiring::new(env),
                 &self.version,
                 (self.samples, self.entry.store_tests.hook()),
+                call,
+                speaker,
+                out,
+            ));
+        }
+        if noun == crate::station::NOUN {
+            return Some(crate::station::run(
+                &self.env,
+                &self.version,
                 call,
                 speaker,
                 out,

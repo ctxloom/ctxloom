@@ -73,6 +73,14 @@ fn records(attach: Option<run_ports::TokenDigest>) -> Arc<MemoryRunRecords> {
     records_with(attach, None)
 }
 
+/// The step facts a deliberate widening would list on a run's record: the fixture's own, never what the store derives (it lists none).
+fn step_fact_urls() -> [String; 2] {
+    [
+        message_url::<library_tree::RecordStepDone>(),
+        message_url::<library_tree::RecordStepFailed>(),
+    ]
+}
+
 /// [`records`], the run enqueued with `footprint`.
 fn records_with(
     attach: Option<run_ports::TokenDigest>,
@@ -100,7 +108,7 @@ fn records_with(
                 message_url::<runs::RecordTurnFed>(),
             ]
             .into_iter()
-            .chain(runs_application::library_fact_urls())
+            .chain(step_fact_urls())
             .collect(),
             bootstrap: bootstrap().digest(),
             attach,
@@ -970,4 +978,75 @@ async fn a_tree_fact_sent_twice_is_a_duplicate_and_one_with_no_key_is_refused() 
         .await
         .expect_err("a fact needs its key");
     assert_ne!(refused.code(), Code::Ok);
+}
+
+/// A run that holds a write grant on a tree is refused, at the gate and on the wire, each of the four messages that would bind it to an intent: the step's record, its failure, the tree's observation and the abandon of an intent. The record is the one the store derives (it lists none of them), and each is answered as the kernel answers a domain it does not serve, so a runner learns nothing of what exists; nothing is written.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_run_is_refused_the_step_facts_the_observation_and_the_abandon_on_the_wire() {
+    let records = records_with(Some(key().digest()), Some(footprint(false)));
+    let mut record = records.get(&run()).expect("the run's record");
+    record
+        .fact_urls
+        .retain(|url| !step_fact_urls().contains(url));
+    records.launched(&run(), record);
+    let world = World::over(records).await;
+    let before = world.run_pages().await;
+    let unserved = angzarr_coordinator_grpc::status_of(
+        &EdgeCommands::new(Arc::clone(&world.edge)).unknown_domain(library_tree::LIBRARY_DOMAIN),
+    );
+    let fact = |fact: Any| RecordRequest {
+        stream: OwnStream::Tree.into(),
+        fact_id: "k".to_string(),
+        fact: Some(fact),
+        tree: OWN.to_string(),
+    };
+    let observed = library_tree::RecordTreeObserved {
+        name: OWN.to_string(),
+        kind: library_tree::TreeKind::Checkout,
+        base_cause: String::new(),
+        head_before: String::new(),
+        head_after: String::new(),
+        tree_after: String::new(),
+        changes: Vec::new(),
+        dirty_after: Vec::new(),
+        baseline: false,
+    };
+    for refused in [
+        fact(any_of(&library_tree::RecordStepDone::default())),
+        fact(any_of(&library_tree::RecordStepFailed::default())),
+        fact(any_of(&observed)),
+    ] {
+        let status = world
+            .client()
+            .record(presenting(refused, &key()))
+            .await
+            .expect_err("refused");
+        assert_eq!(status.code(), unserved.code());
+        assert_eq!(status.message(), unserved.message());
+    }
+    let abandon: library_tree::LibraryCommand = library_tree::AbandonIntent {
+        name: OWN.to_string(),
+        request_id: "5f0c7a52-aaaa-5aaa-8aaa-000000000001".to_string(),
+        by_cause: "c".to_string(),
+        writer: "w".to_string(),
+    }
+    .into();
+    let packed = abandon.to_any();
+    let status = world
+        .client()
+        .send(presenting(
+            send_to_tree(
+                OWN,
+                Any {
+                    type_url: packed.type_url,
+                    value: packed.value,
+                },
+            ),
+            &key(),
+        ))
+        .await
+        .expect_err("refused");
+    assert_eq!(status.code(), unserved.code());
+    assert_eq!(status.message(), unserved.message());
+    assert_eq!(world.run_pages().await, before, "nothing was written");
 }

@@ -1011,9 +1011,9 @@ fn test_a_gate_over_run_records_alone_admits_runs_and_no_site() {
     assert!(identify(&gate, &credential(&site(), &key())).is_none());
 }
 
-/// A station acting for a run may send exactly the six library commands a run's list holds, read from every command any domain handles, and no fact: its list is not "every library command".
+/// A station acting for a run may send exactly the five library commands a run's list holds, read from every command any domain handles, and no fact: its list is not "every library command".
 #[test]
-fn test_the_acting_list_is_exactly_the_runs_six_library_commands() {
+fn test_the_acting_list_is_exactly_the_runs_five_library_commands() {
     let (_, gate) = world();
     let station_key = credential(&site(), &key());
     let acting =
@@ -1030,7 +1030,6 @@ fn test_the_acting_list_is_exactly_the_runs_six_library_commands() {
         url::<library_tree::TrashPath>(),
         url::<library_tree::MovePath>(),
         url::<library_tree::RunSequence>(),
-        url::<library_tree::AbandonIntent>(),
     ];
     commands.sort();
     wanted.sort();

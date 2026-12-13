@@ -1,8 +1,15 @@
-//! A run's library FACTS (design 5, S13): the step's record, its failure
-//! and the tree observed after a step, each on the
-//! library stream of a tree the footprint WRITES, and nowhere else. Each
-//! refusal is forced through `stamp` and `owns`, the re-check the listener
-//! makes, and answered with the code and class the runner acts on.
+//! A run's library intents and facts (design 5, S13). A run is allowed NONE of
+//! the four messages that would bind it to an intent (`RecordStepDone`,
+//! `RecordStepFailed`, `RecordTreeObserved`, `AbandonIntent`): each is refused at
+//! the gate by the allowlist, and `test_a_run_is_refused_each_of_the_four_at_the_gate`
+//! pins it, so a widening is deliberate.
+//!
+//! Below that line the tests hold the BINDING MACHINERY a deliberate widening
+//! switches on, with a fixture whose record lists the two step facts: the
+//! per-run derivation of intent ids, the stamped writer, the grant-path check of
+//! an observed path, and the refusals forced through `stamp` and `owns`, the
+//! re-check the listener makes, answered with the code and class the runner
+//! acts on.
 
 use std::sync::Arc;
 
@@ -18,7 +25,16 @@ use sessions::LaunchChild;
 use crate::footprint::DenialClass;
 use crate::gate::url;
 use crate::run_gate::{ChildEvidence, ChildPlans, RunFacts, RunGate, RunRecord};
-use crate::{library_fact_urls, Identity, MemoryRunRecords, RunRecords, Runner};
+use crate::{Identity, MemoryRunRecords, RunRecords, Runner};
+
+/// The step facts a deliberate widening would list on a run's record: the
+/// fixture's own, never what the store derives.
+fn step_fact_urls() -> Vec<String> {
+    vec![
+        url::<library_tree::RecordStepDone>(),
+        url::<library_tree::RecordStepFailed>(),
+    ]
+}
 
 const RUN: &str = "5f0c7a52-1111-5111-8111-000000000001";
 const OWN: &str = "projects/calm-otter/checkouts/amber-owl/library";
@@ -73,6 +89,23 @@ fn admitted() -> (RunGate, Runner) {
 
 /// A run whose id is `byte` repeated, enqueued with `footprint`.
 fn admitted_as(byte: u8, footprint: Footprint) -> (RunGate, Runner) {
+    let (gate, principal) = admitted_listing(byte, footprint, step_fact_urls());
+    assert!(
+        step_fact_urls().iter().all(|fact| principal
+            .allowlist()
+            .permits_body(BodyKind::Fact, fact)
+            .is_ok()),
+        "the fixture's list admits each step fact"
+    );
+    (gate, principal.identity().clone())
+}
+
+/// A run whose record lists `fact_urls`.
+fn admitted_listing(
+    byte: u8,
+    footprint: Footprint,
+    fact_urls: Vec<String>,
+) -> (RunGate, angzarr_coordinator::Principal<Runner>) {
     let store = Arc::new(MemoryRunRecords::default());
     store.launched(
         RUN,
@@ -88,7 +121,7 @@ fn admitted_as(byte: u8, footprint: Footprint) -> (RunGate, Runner) {
                 project_id: "calm-otter".to_string(),
             },
             delegation_limit: 3,
-            fact_urls: library_fact_urls(),
+            fact_urls,
             bootstrap: Token::from_bytes([42; 32]).digest(),
             attach: Some(key().digest()),
             footprint: Some(footprint),
@@ -105,14 +138,7 @@ fn admitted_as(byte: u8, footprint: Footprint) -> (RunGate, Runner) {
         .unwrap()
         .block_on(gate.identify(Arrival::Loopback, Some(&credential)))
         .expect("admitted");
-    assert!(
-        library_fact_urls().iter().all(|fact| principal
-            .allowlist()
-            .permits_body(BodyKind::Fact, fact)
-            .is_ok()),
-        "the record's list admits each library fact"
-    );
-    (gate, principal.identity().clone())
+    (gate, principal)
 }
 
 fn fact_on(tree: &str, fact: angzarr_embedded::Any, id: &str) -> CommandBook {
@@ -154,22 +180,31 @@ fn owned_after_stamp(book: CommandBook) -> bool {
     gate.owns(&runner, &stamped.cover.expect("addressed"))
 }
 
-/// The library facts a run may record are exactly these two (a run does not restate the tree: the daemon and the scanner observe it), and none is a session's or a run's fact.
+/// A run is refused each of the four at the gate: the step's record, its failure, the tree's observation and the abandon of an intent are on no run's list, whatever its footprint, so a later widening is a deliberate edit of the allowlist and not a side effect. The record is the one the store derives for a run with a write grant: it lists none.
 #[test]
-fn test_the_library_fact_list_is_exactly_the_two_and_adds_no_other_domain() {
-    let mut listed = library_fact_urls();
-    let mut wanted = vec![
+fn test_a_run_is_refused_each_of_the_four_at_the_gate() {
+    let (_, principal) = admitted_listing(1, footprint(), Vec::new());
+    for fact in [
         url::<library_tree::RecordStepDone>(),
         url::<library_tree::RecordStepFailed>(),
-    ];
-    listed.sort();
-    wanted.sort();
-    assert_eq!(listed, wanted);
-    let others: Vec<String> = <sessions::SessionAggregate as Domain>::Fact::type_urls()
-        .into_iter()
-        .chain(<runs::RunAggregate as Domain>::Fact::type_urls())
-        .collect();
-    assert!(listed.iter().all(|fact| !others.contains(fact)));
+        url::<library_tree::RecordTreeObserved>(),
+    ] {
+        assert!(
+            principal
+                .allowlist()
+                .permits_body(BodyKind::Fact, &fact)
+                .is_err(),
+            "{fact}"
+        );
+    }
+    let abandon = url::<library_tree::AbandonIntent>();
+    assert!(
+        principal
+            .allowlist()
+            .permits_body(BodyKind::Command, &abandon)
+            .is_err(),
+        "{abandon}"
+    );
 }
 
 /// Each library fact on the run's own writable tree is owned: the stamp leaves its cover.
@@ -263,9 +298,9 @@ fn test_an_abandon_addressed_to_another_trees_stream_is_refused() {
     assert!(!owned_after_stamp(book));
 }
 
-/// The library commands a run may send are exactly these six, read from every command the library handles.
+/// The library commands a run may send are exactly these five, read from every command the library handles: its writes, never the abandon of an intent.
 #[test]
-fn test_the_run_list_of_library_commands_is_exactly_the_six() {
+fn test_the_run_list_of_library_commands_is_exactly_the_five() {
     let (_, runner) = admitted();
     let _ = runner;
     let list = crate::run_allowlist();
@@ -280,7 +315,6 @@ fn test_the_run_list_of_library_commands_is_exactly_the_six() {
         url::<library_tree::TrashPath>(),
         url::<library_tree::MovePath>(),
         url::<library_tree::RunSequence>(),
-        url::<library_tree::AbandonIntent>(),
     ];
     permitted.sort();
     wanted.sort();

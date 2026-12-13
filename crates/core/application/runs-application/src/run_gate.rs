@@ -92,8 +92,24 @@ pub fn run_allowlist() -> Allowlist {
 }
 
 /// The library commands a run may send, judged against its footprint by the
-/// stamp: its writes, and the abandon of an intent of its own. The one list a
-/// station acting for a run is allowed too.
+/// stamp: its writes. The one list a station acting for a run is allowed too.
+///
+/// A run is allowed NONE of the four messages that bind it to an intent:
+/// `RecordStepDone`, `RecordStepFailed`, `RecordTreeObserved` (facts) and
+/// `AbandonIntent` (a command). The binding machinery below the allowlist is
+/// built, tested and switched off: `run_request_id` derives each run's intent
+/// ids (a run naming another's names an intent of its own), `namespaced`
+/// applies it to a command's id, a step fact's and an abandon's and stamps the
+/// abandon's `writer` from the run, `fact_denial` holds a step done's observed
+/// paths to the grant's, and the library aggregate refuses an abandon that
+/// names no writer. A deliberate widening lists the facts on a run's record
+/// and this command here, after the two gaps are closed: (5) the aggregate
+/// still refuses a run abandoning its own intent when the intent's evidence
+/// writer is the run's, and cannot tell a run's decision from the daemon's, so
+/// it needs a typed own-marker on the abandon; (6i) the aggregate does not
+/// check a step fact's observed paths against the intent's own step paths, so
+/// a run can restate ids inside its grant that its step did not write, which
+/// matters where two runs' grants overlap.
 pub(crate) fn run_library_commands() -> Vec<String> {
     vec![
         url::<library_tree::ReplaceFile>(),
@@ -101,10 +117,8 @@ pub(crate) fn run_library_commands() -> Vec<String> {
         url::<library_tree::TrashPath>(),
         url::<library_tree::MovePath>(),
         url::<library_tree::RunSequence>(),
-        url::<library_tree::AbandonIntent>(),
     ]
 }
-
 /// What the daemon's records hold of one run: whom it speaks for, the grant
 /// it was launched with, and the digests of its two credentials. Never a
 /// credential's value.

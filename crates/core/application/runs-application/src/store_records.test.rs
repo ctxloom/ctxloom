@@ -403,31 +403,35 @@ fn footprinted(footprint: runs::Footprint) -> runs::Grant {
     }
 }
 
-/// A run enqueued with a footprint that writes a tree may record the library facts of its steps, on top of what its session's grant gives; one whose footprint only reads, and one with none, may not.
+/// A run's record lists no library fact, whatever its footprint: the step's record, its failure and the tree's observation are the daemon's and the station's, and the abandon of an intent is no run's command. Writing a tree gives a run the commands its footprint judges and nothing that binds it to an intent.
 #[tokio::test]
-async fn a_run_with_a_write_grant_may_record_library_facts_and_others_may_not() {
-    use crate::library_fact_urls;
-    let writes = StoreRunRecords::new(bootstrapped_grant(footprinted(footprint())).await);
-    let urls = writes.record(&run_text()).await.unwrap().fact_urls;
-    // The run's session holds no grant, so these are its facts beyond none.
-    assert_eq!(urls, library_fact_urls());
+async fn a_run_with_a_write_grant_is_listed_no_library_fact() {
+    let library = [
+        crate::message_url::<library_tree::RecordStepDone>(),
+        crate::message_url::<library_tree::RecordStepFailed>(),
+        crate::message_url::<library_tree::RecordTreeObserved>(),
+    ];
     let mut reads = footprint();
     reads.trees[0].access = runs::GrantAccess::Read;
-    let reading = StoreRunRecords::new(bootstrapped_grant(footprinted(reads)).await);
-    assert!(reading
+    for edge in [
+        bootstrapped_grant(footprinted(footprint())).await,
+        bootstrapped_grant(footprinted(reads)).await,
+        bootstrapped().await,
+    ] {
+        let urls = StoreRunRecords::new(edge)
+            .record(&run_text())
+            .await
+            .unwrap()
+            .fact_urls;
+        assert!(urls.iter().all(|url| !library.contains(url)), "{urls:?}");
+    }
+    let writes = StoreRunRecords::new(bootstrapped_grant(footprinted(footprint())).await);
+    assert!(writes
         .record(&run_text())
         .await
         .unwrap()
         .fact_urls
         .is_empty());
-    let none = StoreRunRecords::new(bootstrapped().await);
-    assert!(none
-        .record(&run_text())
-        .await
-        .unwrap()
-        .fact_urls
-        .iter()
-        .all(|url| !library_fact_urls().contains(url)));
 }
 
 /// A distill run may record what its write came to, whatever else its grant says; no other run may.

@@ -43,11 +43,10 @@
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::sync::mpsc;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 use std::thread::JoinHandle;
 
 use file_system::Fs;
-use process_env::EnvSnapshot;
 use run_ports::{
     Exit, LaunchFailure, Limits, PipedProcess, ProcessControl, ProcessError, ProgramNotFound,
     RunnerLauncher, Running, TurnCommand, TurnOutput, Waited,
@@ -56,9 +55,6 @@ pub use run_within::Stop;
 use run_within::{run_piped, run_terminal, run_within_stopped_by, Piped, RunError, Spec, Within};
 
 mod find;
-pub mod scope;
-
-use scope::Reach;
 
 /// Launches a command on this host.
 #[derive(Clone, Debug, Default)]
@@ -67,46 +63,29 @@ pub struct HostLauncher {
     /// The filesystem a command's program is looked for on; none, the
     /// program is spawned as named ([`RunnerLauncher::find_program`]).
     fs: Option<Arc<dyn Fs>>,
-    /// Each command in a memory-capped scope of its own, where one can be
-    /// had; none, commands run as they are.
-    cap: Option<Capped>,
+    /// Where each command is placed before it is run; none, commands run as
+    /// they are.
+    place: Option<Placing>,
 }
 
-/// What a launcher that caps its commands holds: the cap, how it says it
-/// cannot be had, and whether it can (found at the first command).
+/// A [`Place`], shown as what it is.
 #[derive(Clone)]
-struct Capped {
-    fs: Arc<dyn Fs>,
-    env: Arc<EnvSnapshot>,
-    say: Arc<dyn Fn(&str) + Send + Sync>,
-    memory_max: String,
-    swap_max: String,
-    reach: Arc<OnceLock<Option<Reach>>>,
-}
+struct Placing(Place);
 
-impl std::fmt::Debug for Capped {
+impl std::fmt::Debug for Placing {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Capped")
-            .field("memory_max", &self.memory_max)
-            .field("swap_max", &self.swap_max)
-            .finish_non_exhaustive()
+        f.write_str("Placing")
     }
 }
 
-impl Capped {
-    /// The manager commands are placed by, or none (said once, in words).
-    fn reach(&self) -> Option<&Reach> {
-        self.reach
-            .get_or_init(|| match Reach::on_host(self.fs.as_ref(), &self.env) {
-                Ok(reach) => Some(reach),
-                Err(uncapped) => {
-                    (self.say)(&scope::said(&uncapped));
-                    None
-                }
-            })
-            .as_ref()
-    }
-}
+/// How a command is placed before it is run: the program and arguments it
+/// is to be run as, given the program, its arguments and its WHOLE
+/// environment (which it may add to). A caller that puts commands in a
+/// cgroup of their own (`scope-systemd`) supplies it; this crate knows
+/// nothing of how.
+pub type Place = Arc<
+    dyn Fn(&str, &[String], &mut BTreeMap<String, String>) -> (String, Vec<String>) + Send + Sync,
+>;
 
 impl HostLauncher {
     /// A launcher whose turns and terminal sessions end when `stop` is
@@ -117,7 +96,7 @@ impl HostLauncher {
         HostLauncher {
             stop,
             fs: None,
-            cap: None,
+            place: None,
         }
     }
 
@@ -129,53 +108,35 @@ impl HostLauncher {
         self
     }
 
-    /// The same, each command run in a transient systemd user scope of its
-    /// own capped at [`scope::ENGINE_MEMORY_MAX`] of memory and
-    /// [`scope::ENGINE_SWAP_MAX`] of swap, so a runaway is OOM-killed alone
-    /// and never stops the scope its launcher lives in. Where no user
-    /// manager is reachable the command runs as it is, and `say` is told
-    /// why, once. `fs` and `env` are where `systemd-run` and the user bus are looked for.
-    pub fn capped(
-        mut self,
-        (fs, env): (Arc<dyn Fs>, Arc<EnvSnapshot>),
-        say: Arc<dyn Fn(&str) + Send + Sync>,
-    ) -> HostLauncher {
-        self.cap = Some(Capped {
-            fs,
-            env,
-            say,
-            memory_max: scope::ENGINE_MEMORY_MAX.to_string(),
-            swap_max: scope::ENGINE_SWAP_MAX.to_string(),
-            reach: Arc::default(),
-        });
+    /// The same, each command placed by `place` before it is run (a
+    /// memory-capped cgroup of its own, say).
+    pub fn placed(mut self, place: Place) -> HostLauncher {
+        self.place = Some(Placing(place));
         self
     }
 
-    /// The same, with the cap `memory_max` and `swap_max` (a systemd size:
-    /// `8G`, `512M`) in place of the defaults.
-    pub fn capped_at(mut self, memory_max: &str, swap_max: &str) -> HostLauncher {
-        if let Some(cap) = &mut self.cap {
-            cap.memory_max = memory_max.to_string();
-            cap.swap_max = swap_max.to_string();
+    /// Whether the program of `command`, when it is named by a path, is
+    /// there: a placement would turn the spawn's NotFound into the placer's
+    /// own exit status, so a program that is not there is run as it is and
+    /// fails as it always did. A bare name is found beforehand
+    /// ([`RunnerLauncher::find_program`]).
+    fn is_there(&self, command: &TurnCommand) -> bool {
+        let named_by_path = command.program.contains(['/', '\\']);
+        match (&self.fs, named_by_path) {
+            (Some(fs), true) => fs
+                .exists(std::path::Path::new(&command.program))
+                .unwrap_or(true),
+            _ => true,
         }
-        self
     }
 
-    /// `command` as a run spec: placed in its own capped scope when this
-    /// launcher caps and a manager is reachable.
+    /// `command` as a run spec, placed when this launcher places.
     fn spec(&self, command: &TurnCommand) -> Spec {
-        let reach = self.cap.as_ref().and_then(|cap| Some((cap, cap.reach()?)));
-        let Some((cap, reach)) = reach else {
+        let Some(Placing(place)) = self.place.as_ref().filter(|_| self.is_there(command)) else {
             return spec_of(command, &command.program, &command.args, &command.env);
         };
         let mut env = command.env.clone();
-        let (program, args) = reach.engine(
-            &scope::unit_name("engine"),
-            (&cap.memory_max, &cap.swap_max),
-            &command.program,
-            &command.args,
-            &mut env,
-        );
+        let (program, args) = place(&command.program, &command.args, &mut env);
         spec_of(command, &program, &args, &env)
     }
 }

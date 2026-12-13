@@ -601,6 +601,17 @@ impl Config {
         self.text("daemon.broker") == "on"
     }
 
+    /// What the home config says of the scopes, as written, empty where it
+    /// says nothing: `daemon.scope`, `daemon.engine_memory_max` and
+    /// `daemon.engine_swap_max`, in that order.
+    pub fn scope_words(&self) -> [String; 3] {
+        [
+            self.text("daemon.scope"),
+            self.text("daemon.engine_memory_max"),
+            self.text("daemon.engine_swap_max"),
+        ]
+    }
+
     /// Where a session's outputs go, as written: `output.dir`, else
     /// [`OUTPUT_DIR_DEFAULT`] (rulings 89, 106). Relative to the project
     /// root unless absolute; the caller knows the root.

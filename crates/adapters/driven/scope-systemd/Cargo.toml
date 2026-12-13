@@ -1,0 +1,26 @@
+[package]
+name = "scope-systemd"
+version = "0.1.0"
+description = "Transient systemd user scopes: the one place a process is placed in a cgroup of its own, an engine's capped and the daemon's uncapped, and the switches that turn them off or size them"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+coded-diagnostic.workspace = true
+file-system.workspace = true
+presentation.workspace = true
+process-env.workspace = true
+
+[dev-dependencies]
+os = { workspace = true, features = ["test-support"] }
+presentation = { workspace = true, features = ["test-support"] }
+file-system = { workspace = true, features = ["test-support"] }
+
+[features]
+# `diagnostic_samples`, for other crates' catalog tests.
+test-support = []
+
+[lints]
+workspace = true

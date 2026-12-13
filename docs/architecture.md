@@ -316,6 +316,31 @@ say whether NOT_SERVING means starting or leaving. `daemon status` shows it.
   no stream and publishes and subscribes nothing until angzarr's catch-up from
   the store lands, and is not yet handed to angzarr's App. With the switch off
   or no record the daemon is as it was.
+- **The scopes (`daemon.scope`, `daemon.engine_memory_max`, `daemon.engine_swap_max`).**
+  A process shares its launcher's cgroup, so when memory runs out and one
+  runaway is killed, systemd's default `OOMPolicy=stop` stops the WHOLE scope
+  the launcher lives in (a terminal's, with the daemon and every session in
+  it). The `scope-systemd` crate is the only one that knows `systemd-run`: it
+  starts the daemon in a transient user scope of its own (`OOMPolicy=continue`)
+  and places each engine process in one of its own capped at `MemoryMax` and
+  `MemorySwapMax` with `OOMPolicy=continue`, so a runaway engine meets its own
+  cap and dies alone. `systemd-run --scope` execs, so the pid, stdio and
+  signals are the command's. The home config's alone: `daemon.scope: on|off`
+  (default `on`), `daemon.engine_memory_max` (default `8G`; a systemd size, or
+  `none` for no cap and no engine scope) and `daemon.engine_swap_max` (default
+  `1G`; `none` lifts the limit); the variables `CTXLOOM_DAEMON_SCOPE`,
+  `CTXLOOM_ENGINE_MEMORY_MAX` and `CTXLOOM_ENGINE_SWAP_MAX` override them, and
+  a word that is no setting is named (`scope-systemd-bad-setting`) and the
+  defaults hold. They are read when the daemon is started, and handed to it
+  and to each runner in their environment. Where no systemd user manager is
+  reachable (no `systemd-run`, no user bus: a container, macOS) the command
+  runs as it is, and the daemon's log or the command's stderr says so once
+  (`scope-systemd-no-systemd-run`, `scope-systemd-no-user-bus`); a launch
+  never fails for want of a cap. A cap-killed engine ends as any killed
+  process does (signal 9). Not covered: engines inside a container, which sit
+  in the container runtime's own cgroup. Outside the product, `scripts/engine-cap.sh`
+  and `just guard-user-oom` do the same for engines ctxloom does not start and
+  for the user manager's default.
 - **The stalled-stop kill.** A plain `daemon stop` of a daemon that holds the
   store but does not answer its health check waits `stalled::GRACE`, then kills
   its pid without verifying what the process is (`stalled::Ended`: `Recovered`,

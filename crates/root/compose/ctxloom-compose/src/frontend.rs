@@ -299,9 +299,9 @@ impl Tty {
     /// The terminal's engine, in a memory-capped scope of its own where one
     /// can be had.
     fn capped(stop: host_launcher::Stop, wiring: &Wiring) -> Tty {
-        Tty(HostLauncher::stopped_by(stop).capped(
-            (wiring.fs(), Arc::clone(wiring.env())),
-            host_launcher::scope::on_stderr(),
+        Tty(crate::engine_scope::placed_by_home(
+            HostLauncher::stopped_by(stop),
+            wiring,
         ))
     }
 }

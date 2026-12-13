@@ -17,6 +17,7 @@ pub mod container_launcher;
 pub mod containers;
 pub mod daemon;
 pub mod devcontainer;
+pub mod engine_scope;
 pub mod error;
 pub mod frontend;
 pub mod frontend_asks;
@@ -217,7 +218,7 @@ pub fn catalog_sources() -> Vec<presentation::Source> {
         setup_application::EN_US,
         cache_files::EN_US,
         reclaim_application::EN_US,
-        host_launcher::scope::EN_US,
+        scope_systemd::EN_US,
         held_projection::EN_US,
     ]);
     sources

@@ -18,20 +18,20 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use coded_diagnostic::{code, Arg, Diagnostic};
 use file_system::Fs;
 use process_env::EnvSnapshot;
 
-/// How much memory an engine's scope may hold (`MemoryMax`).
-pub const ENGINE_MEMORY_MAX: &str = "8G";
-/// How much swap an engine's scope may hold (`MemorySwapMax`).
-pub const ENGINE_SWAP_MAX: &str = "1G";
+use crate::settings::Settings;
 
 /// The name `systemd-run` goes by.
 const SYSTEMD_RUN: &str = "systemd-run";
 /// The variable naming the user's runtime directory, where the user bus is.
 pub const RUNTIME_DIR_VARIABLE: &str = "XDG_RUNTIME_DIR";
+/// The variable systemd adds to the processes of a unit.
+const INVOCATION_VARIABLE: &str = "INVOCATION_ID";
 
 /// Why a command runs uncapped: no systemd user manager is reachable.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -84,10 +84,8 @@ impl Reach {
         runtime_dir: &Path,
         exists: impl Fn(&Path) -> bool,
     ) -> Result<Reach, Uncapped> {
-        // `:` separates a unix PATH; `systemd-run` exists on no other.
-        let systemd_run = path
-            .split(':')
-            .map(|dir| Path::new(dir).join(SYSTEMD_RUN))
+        let systemd_run = std::env::split_paths(path)
+            .map(|dir| dir.join(SYSTEMD_RUN))
             .find(|candidate| exists(candidate))
             .ok_or(Uncapped::NoSystemdRun)?;
         match exists(&runtime_dir.join("bus")) {
@@ -122,12 +120,17 @@ impl Reach {
             format!("MemorySwapMax={swap_max}"),
             "--".to_string(),
         ]);
+        // The engine's environment is its own whole: what systemd adds to a
+        // scope's processes (INVOCATION_ID) and what `systemd-run` needed
+        // (the runtime directory, when the command had none) is taken out
+        // again before the program runs.
+        run.extend(["/usr/bin/env", "-u", INVOCATION_VARIABLE].map(String::from));
         if !env.contains_key(RUNTIME_DIR_VARIABLE) {
             env.insert(
                 RUNTIME_DIR_VARIABLE.to_string(),
                 self.runtime_dir.display().to_string(),
             );
-            run.extend(["/usr/bin/env", "-u", RUNTIME_DIR_VARIABLE].map(String::from));
+            run.extend(["-u", RUNTIME_DIR_VARIABLE].map(String::from));
         }
         run.push(program.to_string());
         run.extend(args.iter().cloned());
@@ -148,8 +151,20 @@ impl Reach {
     /// for `systemd-run`, the runtime directory (`XDG_RUNTIME_DIR`, else
     /// `/run/user/<uid>` of the process's own user) holding the user bus.
     pub fn on_host(fs: &dyn Fs, env: &EnvSnapshot) -> Result<Reach, Uncapped> {
-        let path = env.utf8("PATH").unwrap_or_default();
-        let from_variable = env.utf8(RUNTIME_DIR_VARIABLE);
+        Reach::on_host_of(
+            fs,
+            env.utf8("PATH").unwrap_or_default(),
+            env.utf8(RUNTIME_DIR_VARIABLE),
+        )
+    }
+
+    /// [`Reach::on_host`] for a `PATH` and a runtime-directory variable
+    /// already read.
+    pub fn on_host_of(
+        fs: &dyn Fs,
+        path: &str,
+        from_variable: Option<&str>,
+    ) -> Result<Reach, Uncapped> {
         let status = fs
             .read_to_string(Path::new("/proc/self/status"))
             .unwrap_or_default();
@@ -198,6 +213,123 @@ fn runtime_dir_of(variable: Option<&str>, status: &str) -> PathBuf {
     }
 }
 
+/// How a command is placed: its program, arguments and whole environment in,
+/// the program and arguments to run out.
+pub type Placer = Arc<dyn Fn(&str, &[String], &mut BTreeMap<String, String>) -> Argv + Send + Sync>;
+
+/// What says a notice: one line, in words.
+pub type Say = Arc<dyn Fn(&str) + Send + Sync>;
+
+/// An engine's placement: each command in a scope of its own capped at the
+/// settings' memory and swap, where a systemd user manager answers; run as it
+/// is, once said why, where none does. Found at the first command.
+pub struct EngineScope {
+    fs: Arc<dyn Fs>,
+    path: String,
+    runtime_dir: Option<String>,
+    memory_max: String,
+    swap_max: String,
+    say: Say,
+    reach: OnceLock<Option<Reach>>,
+}
+
+impl EngineScope {
+    /// The placement `settings` ask for over `fs` and `env`; none when they
+    /// turn the memory cap off.
+    pub fn new(
+        (fs, env): (Arc<dyn Fs>, &EnvSnapshot),
+        settings: &Settings,
+        say: Say,
+    ) -> Option<EngineScope> {
+        let memory_max = settings.memory_max.clone()?;
+        Some(EngineScope {
+            fs,
+            path: env.utf8("PATH").unwrap_or_default().to_string(),
+            runtime_dir: env.utf8(RUNTIME_DIR_VARIABLE).map(str::to_string),
+            memory_max,
+            swap_max: settings.swap_max.clone(),
+            say,
+            reach: OnceLock::new(),
+        })
+    }
+
+    /// `program` and `args` as to be run: in their scope, or as they are.
+    /// `env` is the command's whole environment, which a scope may need to
+    /// add to (and the program is not told of).
+    pub fn place(
+        &self,
+        program: &str,
+        args: &[String],
+        env: &mut BTreeMap<String, String>,
+    ) -> Argv {
+        let reach = self.reach.get_or_init(|| {
+            match Reach::on_host_of(self.fs.as_ref(), &self.path, self.runtime_dir.as_deref()) {
+                Ok(reach) => Some(reach),
+                Err(uncapped) => {
+                    (self.say)(&said(&uncapped));
+                    None
+                }
+            }
+        });
+        match reach {
+            Some(reach) => reach.engine(
+                &unit_name("engine"),
+                (&self.memory_max, &self.swap_max),
+                program,
+                args,
+                env,
+            ),
+            None => (program.to_string(), args.to_vec()),
+        }
+    }
+
+    /// This placement as the function a launcher takes.
+    pub fn placer(self) -> Placer {
+        Arc::new(move |program, args, env| self.place(program, args, env))
+    }
+}
+
+/// The daemon's command, placed.
+#[derive(Debug, PartialEq, Eq)]
+pub struct DaemonPlaced {
+    pub program: String,
+    pub args: Vec<String>,
+    /// The runtime directory `systemd-run` needs in the daemon's environment.
+    pub runtime_dir: Option<PathBuf>,
+    /// Why it is not in a scope of its own, when the settings asked for one.
+    pub uncapped: Option<Uncapped>,
+}
+
+/// `exe` and `args` as the daemon is started: in a scope of its own where
+/// `settings` ask for one and a user manager answers, else as they are.
+pub fn place_daemon(
+    (fs, env): (&dyn Fs, &EnvSnapshot),
+    settings: &Settings,
+    (exe, args): (&str, &[String]),
+) -> DaemonPlaced {
+    let plain = |uncapped| DaemonPlaced {
+        program: exe.to_string(),
+        args: args.to_vec(),
+        runtime_dir: None,
+        uncapped,
+    };
+    if !settings.daemon_scope {
+        return plain(None);
+    }
+    match Reach::on_host(fs, env) {
+        Ok(reach) => {
+            let (program, args) = reach.daemon(&unit_name("daemon"), exe, args);
+            DaemonPlaced {
+                program,
+                args,
+                runtime_dir: Some(reach.runtime_dir().to_path_buf()),
+                uncapped: None,
+            }
+        }
+        Err(uncapped) => plain(Some(uncapped)),
+    }
+}
+
 /// A scope name no other of this process's is: `<kind>-<pid>-<n>`.
 pub fn unit_name(kind: &str) -> String {
     static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -208,14 +340,14 @@ pub fn unit_name(kind: &str) -> String {
     )
 }
 
-/// `uncapped` in words, with its remedy, from this crate's catalog.
-pub fn said(uncapped: &Uncapped) -> String {
+/// `notice` in words, with its remedy, from this crate's catalog.
+pub fn said(notice: &dyn Diagnostic) -> String {
     match presentation::Catalog::en_us(&[EN_US]) {
-        Ok(catalog) => match catalog.fix(uncapped) {
-            Some(fix) => format!("{}: {fix}", catalog.message(uncapped)),
-            None => catalog.message(uncapped),
+        Ok(catalog) => match catalog.fix(notice) {
+            Some(fix) => format!("{}: {fix}", catalog.message(notice)),
+            None => catalog.message(notice),
         },
-        Err(_) => uncapped.to_string(),
+        Err(_) => notice.code().to_string(),
     }
 }
 
@@ -240,6 +372,11 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(Uncapped::NoSystemdRun),
         Box::new(Uncapped::NoUserBus {
             runtime_dir: PathBuf::from("/run/user/1000"),
+        }),
+        Box::new(crate::settings::BadSetting {
+            source: "daemon.engine_memory_max".to_string(),
+            value: "lots".to_string(),
+            wanted: "a size such as 8G or 512M, or none",
         }),
     ]
 }

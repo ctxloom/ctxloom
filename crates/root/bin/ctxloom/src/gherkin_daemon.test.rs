@@ -3633,8 +3633,7 @@ fn started_detached(w: &mut World) {
 /// runs as it did, and this says so.
 fn in_a_scope_of_its_own(pid: u32) {
     let fs = file_system::Os::new(os::host(), Path::new("/")).expect("the host's filesystem");
-    if host_launcher::scope::Reach::on_host(&fs, &process_env::EnvSnapshot::from_process()).is_err()
-    {
+    if scope_systemd::Reach::on_host(&fs, &process_env::EnvSnapshot::from_process()).is_err() {
         eprintln!("SKIP daemon scope: no systemd user manager answers here");
         return;
     }

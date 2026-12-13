@@ -1899,6 +1899,16 @@ fn runner_env(env: &process_env::EnvSnapshot) -> Vec<(std::ffi::OsString, std::f
     if let Some(path) = env.var("PATH") {
         kept.push(("PATH".into(), path.to_os_string()));
     }
+    // The settings of the engines' scopes travel to the runner, which places
+    // its engine as the daemon places its own.
+    for name in [
+        scope_systemd::settings::ENGINE_MEMORY_MAX_VARIABLE,
+        scope_systemd::settings::ENGINE_SWAP_MAX_VARIABLE,
+    ] {
+        if let Some(value) = env.non_empty(name) {
+            kept.push((name.into(), value.to_os_string()));
+        }
+    }
     #[cfg(feature = "test-support")]
     if let Some(line) = env.non_empty(run_ports::LIFELINE_VARIABLE) {
         kept.push((run_ports::LIFELINE_VARIABLE.into(), line.to_os_string()));
@@ -2237,14 +2247,11 @@ fn launcher(
     // started, where no runner hosts it, in a memory-capped scope of its own:
     // a runaway engine meets its cap and dies alone, never taking the
     // daemon and every other session with it.
-    .finding(Arc::new(
-        host_launcher::HostLauncher::default()
-            .searching(Arc::clone(fs))
-            .capped(
-                (Arc::clone(fs), Arc::clone(env)),
-                Arc::new(move |line: &str| said(&cap_say, line)),
-            ),
-    ))
+    .finding(Arc::new(ctxloom_compose::engine_scope::placed_by_env(
+        host_launcher::HostLauncher::default().searching(Arc::clone(fs)),
+        (Arc::clone(fs), env),
+        Arc::new(move |line: &str| said(&cap_say, line)),
+    )))
     // A child follows its agent's `workspace` (s4-Q11): its checkout under
     // ctxloom's home, let go WIP-safe at its exit and, lost, at the next
     // start's sweep (OD-19).

@@ -68,14 +68,11 @@ pub fn main(args: Vec<OsString>, env: &EnvSnapshot) -> u8 {
     };
     // Its engine runs in a memory-capped scope of its own: a runaway meets
     // its cap and dies alone, and the runner and the daemon go on.
-    let launcher = Arc::new(
-        host_launcher::HostLauncher::default()
-            .searching(Arc::clone(&fs))
-            .capped(
-                (Arc::clone(&fs), Arc::new(EnvSnapshot::of(env.vars_utf8()))),
-                Arc::new(move |line: &str| say(line.to_string())),
-            ),
-    );
+    let launcher = Arc::new(crate::engine_scope::placed_by_env(
+        host_launcher::HostLauncher::default().searching(Arc::clone(&fs)),
+        (Arc::clone(&fs), env),
+        Arc::new(move |line: &str| say(line.to_string())),
+    ));
     let args = RunnerArgs {
         endpoint: cli.endpoint,
         cert: cli.cert,

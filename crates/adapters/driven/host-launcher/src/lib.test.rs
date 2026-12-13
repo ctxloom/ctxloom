@@ -728,87 +728,114 @@ fn start_child_starts_a_child_launch_and_no_other() {
     assert!(HostLauncher::default().start_child(&turn).is_err());
 }
 
-/// What a capped launcher says, collected.
-type Said = std::sync::Arc<std::sync::Mutex<Vec<String>>>;
-
-type Say = std::sync::Arc<dyn Fn(&str) + Send + Sync>;
-
-fn listening() -> (Said, Say) {
-    let said = Said::default();
-    let into = std::sync::Arc::clone(&said);
-    (
-        said,
-        std::sync::Arc::new(move |line: &str| into.lock().unwrap().push(line.to_string())),
-    )
+/// A command is run as the placement made it, not as it was given: a launcher that places runs what `place` answers, with the environment `place` leaves.
+#[test]
+fn a_placed_command_runs_as_the_placement_made_it() {
+    if !runs_scripts() {
+        return;
+    }
+    let launcher = HostLauncher::default().placed(std::sync::Arc::new(|program, args, env| {
+        env.insert("PLACED".to_string(), "yes".to_string());
+        (
+            "/bin/sh".to_string(),
+            vec![
+                "-c".to_string(),
+                "echo \"$PLACED $1 $2\"".to_string(),
+                "sh".to_string(),
+                program.to_string(),
+                args.join(","),
+            ],
+        )
+    }));
+    let mut command = TurnCommand::new("claude");
+    command.args = vec!["a".to_string(), "b".to_string()];
+    let output = over(answer(launcher.launch(&command, &limits())).1);
+    assert_eq!(output.stdout, b"yes claude a,b\n");
 }
 
-/// A launcher over the real host, capped at `memory_max` and `swap_max`, when a systemd user manager answers here; none (and the asking test skipped, saying so) elsewhere.
-fn capped_here(memory_max: &str, swap_max: &str) -> Option<HostLauncher> {
+/// A program given by a path that is not there is still a program not found, deterministically, as without a placement: the placement is not asked, so the exec failure is never a placer's exit status.
+#[test]
+fn a_placed_launcher_still_reports_a_missing_program_as_not_found() {
+    if !runs_scripts() {
+        return;
+    }
+    let asked = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let seen = std::sync::Arc::clone(&asked);
+    let fs: std::sync::Arc<dyn Fs> = std::sync::Arc::new(Rooted::temp().unwrap());
+    let launcher = HostLauncher::default()
+        .searching(fs)
+        .placed(std::sync::Arc::new(move |program, args, _| {
+            seen.store(true, std::sync::atomic::Ordering::SeqCst);
+            (
+                "/bin/sh".to_string(),
+                vec![
+                    "-c".to_string(),
+                    format!("echo placed {program} {}", args.len()),
+                ],
+            )
+        }));
+    let command = TurnCommand::new("/no-such-dir-engine-guard/claude");
+    let TurnLaunch::NotStarted(failure) = answer(launcher.launch(&command, &limits())).1 else {
+        panic!("a program that is not there started");
+    };
+    assert!(failure.deterministic, "{failure:?}");
+    assert!(
+        !asked.load(std::sync::atomic::Ordering::SeqCst),
+        "the placement was asked for a program that is not there"
+    );
+}
+
+/// A launcher that places nothing runs the command as given.
+#[test]
+fn an_unplaced_launcher_runs_the_command_as_given() {
+    if !runs_scripts() {
+        return;
+    }
+    let (_dir, command) = program("#!/bin/sh\necho as-given\n");
+    let output = over(launch(&command, &limits()));
+    assert_eq!(output.stdout, b"as-given\n");
+}
+
+/// Composed with scope-systemd's placement, where a systemd user manager answers: the command runs in a ctxloom-engine scope, its own environment and nothing the placement needed; and a runaway among such commands is OOM-killed alone while the next runs. Skipped, saying so, elsewhere.
+#[test]
+fn a_command_placed_by_scope_systemd_runs_in_its_own_capped_scope() {
     let fs: std::sync::Arc<dyn Fs> =
         std::sync::Arc::new(file_system::Os::new(os::host(), std::path::Path::new("/")).unwrap());
-    let env = std::sync::Arc::new(process_env::EnvSnapshot::from_process());
-    if !runs_scripts() || crate::scope::Reach::on_host(fs.as_ref(), &env).is_err() {
+    let env = process_env::EnvSnapshot::from_process();
+    if !runs_scripts() || scope_systemd::Reach::on_host(fs.as_ref(), &env).is_err() {
         let test = std::thread::current();
         eprintln!(
             "SKIP {}: no systemd user manager answers here",
             test.name().unwrap_or("a test")
         );
-        return None;
-    }
-    Some(
-        HostLauncher::default()
-            .capped((fs, env), listening().1)
-            .capped_at(memory_max, swap_max),
-    )
-}
-
-/// Where no user manager can be reached (no `systemd-run` on the filesystem it is looked on), a capped launcher still runs the command, as it is, and says once, in words, that it runs uncapped.
-#[test]
-fn a_capped_launcher_with_no_user_manager_runs_uncapped_and_says_so_once() {
-    if !runs_scripts() {
         return;
     }
-    let bare: std::sync::Arc<dyn Fs> = std::sync::Arc::new(Rooted::temp().unwrap());
-    let (said, say) = listening();
-    let env = std::sync::Arc::new(process_env::EnvSnapshot::from_process());
-    let launcher = HostLauncher::default().capped((bare, env), say);
-    let (_dir, command) = program("#!/bin/sh\necho ran\n");
-    for _ in 0..2 {
-        let output = over(answer(launcher.launch(&command, &limits())).1);
-        assert_eq!(output.stdout, b"ran\n");
-    }
-    let said = said.lock().unwrap();
-    assert_eq!(said.len(), 1, "{said:?}");
-    assert!(said[0].contains("without a memory cap"), "{said:?}");
-}
-
-/// A capped command runs in a transient scope of ctxloom's own, and nothing of the environment the wrapper needed reaches it.
-#[test]
-fn a_capped_command_runs_in_a_scope_of_its_own_with_its_own_whole_environment() {
-    let Some(launcher) = capped_here("8G", "1G") else {
-        return;
+    let settings = scope_systemd::settings::Settings {
+        memory_max: Some("64M".to_string()),
+        swap_max: "0".to_string(),
+        ..Default::default()
     };
+    let say: scope_systemd::scope::Say = std::sync::Arc::new(|_: &str| {});
+    let place = scope_systemd::scope::EngineScope::new((fs, &env), &settings, say)
+        .unwrap()
+        .placer();
+    let launcher = HostLauncher::default().placed(place);
+
     let (_dir, mut command) = program(
-        "#!/bin/sh\n/bin/cat /proc/self/cgroup\necho \"runtime=${XDG_RUNTIME_DIR-unset}\"\n",
+        "#!/bin/sh\n/bin/cat /proc/self/cgroup\necho \"runtime=${XDG_RUNTIME_DIR-unset}\"\necho \"invocation=${INVOCATION_ID-unset}\"\n",
     );
     command.env.insert("PATH".into(), "/usr/bin:/bin".into());
     let output = over(answer(launcher.launch(&command, &limits())).1);
     let text = String::from_utf8_lossy(&output.stdout);
     assert!(text.contains("ctxloom-engine-"), "{text}");
     assert!(text.contains("runtime=unset"), "{text}");
-}
+    assert!(text.contains("invocation=unset"), "systemd adds INVOCATION_ID to a scope's processes; the engine's environment is its own whole: {text}");
 
-/// A command that runs away with memory meets its own cap and dies alone: the launcher and its scope go on, and the scope's name is free for the next command.
-#[test]
-fn a_runaway_command_is_oom_killed_by_its_own_cap_alone() {
-    let Some(launcher) = capped_here("64M", "0") else {
-        return;
-    };
-    let (_dir, mut command) = program(
+    let (_dir, mut runaway) = program(
         "#!/bin/sh\nx=$(/usr/bin/head -c 400000000 /dev/zero | /usr/bin/tr '\\0' a)\necho survived\n",
     );
-    command.env.insert("PATH".into(), "/usr/bin:/bin".into());
-    let output = over(answer(launcher.launch(&command, &limits())).1);
+    runaway.env.insert("PATH".into(), "/usr/bin:/bin".into());
+    let output = over(answer(launcher.launch(&runaway, &limits())).1);
     assert!(
         output.exit.signal == Some(9) || output.exit.code == Some(137),
         "{output:?}"

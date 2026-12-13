@@ -16,6 +16,8 @@ use crate::station_attach::fact_book;
 use crate::{station_holder, Liveness, Monotonic, Presented, StationAttach, StationHosts};
 
 const SITE: &str = "host-1";
+/// How long a takeover's attachment lasts without a renewal.
+const TTL: u32 = 30;
 
 /// Tokens that differ by a counter: each mint is the next.
 #[derive(Default)]
@@ -87,6 +89,7 @@ impl World {
             Arc::clone(&self.liveness),
             Arc::new(Counting::default()),
             self.spawns.clone(),
+            TTL,
             started,
         )
     }
@@ -121,10 +124,26 @@ impl World {
                 kind: StationKind::Host,
                 parent: "",
                 take_over: false,
+                request: "",
             })
             .await
             .unwrap();
         self.liveness.renewed(SITE, &station_holder(SITE, 1));
+    }
+
+    /// The site's stream as one book, as a projector is handed it.
+    async fn station_book(&self) -> angzarr_embedded::v1::EventBook {
+        let cover = angzarr_embedded::v1::Cover {
+            domain: station::STATION_DOMAIN.to_string(),
+            root: Some(station::station_root(SITE)),
+            edition: None,
+        };
+        let pages = self.edge.events(&cover, 0).await.unwrap();
+        angzarr_embedded::v1::EventBook {
+            cover: Some(cover),
+            pages,
+            ..angzarr_embedded::v1::EventBook::default()
+        }
     }
 
     async fn events(&self) -> Vec<StationEvent> {
@@ -220,6 +239,7 @@ async fn test_a_takeover_past_a_lapse_needs_no_force_and_before_it_is_refused() 
         Arc::new(Liveness::new(Arc::new(w.clock.clone()))),
         Arc::new(Counting::default()),
         w.spawns.clone(),
+        TTL,
         started,
     );
     w.edge.advance(5);
@@ -244,20 +264,125 @@ async fn test_a_takeover_past_a_lapse_needs_no_force_and_before_it_is_refused() 
         .any(|event| matches!(event, StationEvent::StationLapsed(over) if over.epoch == 1)));
 }
 
-/// The same request twice is one takeover: the second is a DUPLICATE, answered as such, and
-/// starts no second process and attaches no second time.
+/// The same request again, once it took effect, is a DUPLICATE answered from the site: its
+/// status, not a refusal that the new holder renews (a retry sends the flags of the first), no
+/// second process and no second attach.
 #[tokio::test]
-async fn test_a_takeover_asked_twice_by_one_request_happens_once() {
+async fn test_a_takeover_asked_again_after_it_took_effect_answers_the_site_and_does_nothing() {
     let w = world();
     let first = w.takeover(None).take_over(SITE, false, "req-1").await;
     assert!(matches!(first, Ok(TakenOver::Started { epoch: 1, .. })));
-    // The holder just attached is renewing: forced, so only the request's key can stop it.
+    // The station it started renews: an unforced retry would be refused as held, were it new.
     w.liveness.renewed(SITE, &station_holder(SITE, 1));
-    let again = w.takeover(None).take_over(SITE, true, "req-1").await;
-    assert_eq!(again, Ok(TakenOver::Duplicate));
+    let again = w.takeover(None).take_over(SITE, false, "req-1").await;
+    assert_eq!(
+        again,
+        Ok(TakenOver::Duplicate {
+            epoch: 1,
+            attached: true
+        })
+    );
     assert_eq!(w.spawns.started.lock().unwrap().len(), 1, "one process");
     let status = site_status(&w.edge.stations(), &w.liveness, SITE);
     assert_eq!(status.row.map(|row| row.epoch), Some(1), "one attach");
+}
+
+/// A takeover the daemon died in before its attach (the bootstrap recorded, nothing attached),
+/// retried under the same request on the next daemon, is carried out: nothing in the site says
+/// the request took effect, so it is not answered as done.
+#[tokio::test]
+async fn test_a_takeover_cut_short_before_its_attach_is_completed_by_its_retry() {
+    let w = world();
+    // What the first attempt recorded before the daemon died: a bootstrap, and nothing after.
+    let lost = Token::from_bytes([0x77; 32]);
+    w.edge
+        .handle(fact_book(
+            SITE,
+            station::RecordStationCredential {
+                site: SITE.to_string(),
+                kind: station::StationCredentialKind::Bootstrap,
+                digest: lost.digest().as_bytes().to_vec(),
+            },
+            station::bootstrap_key(SITE, 1, lost.digest().as_bytes()),
+        ))
+        .await
+        .unwrap();
+    let retried = w.takeover(None).take_over(SITE, false, "req-1").await;
+    assert_eq!(
+        retried,
+        Ok(TakenOver::Started {
+            epoch: 1,
+            pid: 777,
+            ended: None
+        })
+    );
+    assert_eq!(w.spawns.started.lock().unwrap().len(), 1, "its process");
+}
+
+/// A takeover whose process would not start left its attachment, which names the request: the
+/// retry is answered from the site (held at epoch 1, silent until it lapses) and starts none,
+/// since the attach key died with the first attempt. A new request takes it after the lapse.
+#[tokio::test]
+async fn test_a_takeover_cut_short_after_its_attach_is_answered_from_the_site_not_started_twice() {
+    let mut w = world();
+    w.spawns.refuse = true;
+    let first = w.takeover(None).take_over(SITE, false, "req-1").await;
+    assert_eq!(first, Err(TakeOverError::Failed("no process".to_string())));
+    w.spawns.refuse = false;
+    let retried = w.takeover(None).take_over(SITE, false, "req-1").await;
+    assert_eq!(
+        retried,
+        Ok(TakenOver::Duplicate {
+            epoch: 1,
+            attached: true
+        })
+    );
+    assert!(w.spawns.started.lock().unwrap().is_empty());
+}
+
+/// The attach key is recorded under the epoch the attach took, which is the one its caller saw
+/// plus one, whatever the index says by then: a daemon whose index lags the kernel still keys
+/// the takeover's attach key at the new epoch, and the stream holds its digest.
+#[tokio::test]
+async fn test_a_takeover_keys_its_attach_key_by_the_epoch_it_took_not_by_a_lagging_index() {
+    let w = world();
+    let first = w.takeover(None).take_over(SITE, false, "req-1").await;
+    assert!(matches!(first, Ok(TakenOver::Started { epoch: 1, .. })));
+    // An index that has folded only the first attach, as one behind the kernel would.
+    let lagging = station_index::StationIndexes::default();
+    angzarr_embedded::ProjectorHandler::dispatch(
+        &lagging,
+        &angzarr_embedded::angzarr_router::hpb::ProjectRequest {
+            events: Some(w.station_book().await),
+        },
+    )
+    .await
+    .expect("the stream folds");
+    let takeover = TakeOver::new(
+        Arc::clone(&w.edge),
+        lagging,
+        Arc::clone(&w.liveness),
+        Arc::new(Counting::default()),
+        w.spawns.clone(),
+        TTL,
+        None,
+    );
+    let second = takeover.take_over(SITE, true, "req-2").await;
+    assert!(matches!(second, Ok(TakenOver::Started { epoch: 2, .. })));
+    let attach_keys: Vec<u32> = w
+        .events()
+        .await
+        .into_iter()
+        .filter_map(|event| match event {
+            StationEvent::StationCredentialIssued(issued)
+                if issued.kind == station::StationCredentialKind::Attach =>
+            {
+                Some(issued.epoch)
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(attach_keys, [1, 2], "each epoch's attach key recorded once");
 }
 
 /// A retired site is not taken over.

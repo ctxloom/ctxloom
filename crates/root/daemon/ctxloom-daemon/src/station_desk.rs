@@ -76,11 +76,13 @@ impl<E: Edge + 'static, H: StationHosts + 'static> Stations for StationDesk<E, H
                     epoch,
                     ended_epoch: ended,
                     duplicate: false,
+                    attached: true,
                 },
-                TakenOver::Duplicate => v1::TakeOverStationResponse {
-                    epoch: 0,
+                TakenOver::Duplicate { epoch, attached } => v1::TakeOverStationResponse {
+                    epoch,
                     ended_epoch: None,
                     duplicate: true,
+                    attached,
                 },
             })
         })

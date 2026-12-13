@@ -1,6 +1,6 @@
 //! A site's stream is the same stream wherever it is named from.
 
-use super::{host_site, station_name, station_root, takeover_key};
+use super::{host_site, station_name, station_root};
 
 /// A site's stream is named `stations/{site}`, and its root is the same for the same site and
 /// differs between sites.
@@ -40,24 +40,5 @@ fn the_host_site_is_the_pinned_uuid_of_sites_host() {
         host_site(),
         sessions::root_of("sites/host").to_string(),
         "derived, not typed"
-    );
-}
-
-/// A takeover's bootstrap is keyed by the site and the request that asked for it, and not by an
-/// epoch, so the same request again is the same key even after the first moved the epoch, and
-/// another request is a takeover of its own.
-#[test]
-fn a_takeovers_key_is_its_site_and_request() {
-    assert_eq!(
-        takeover_key("host-1", "req-1"),
-        "station:host-1:takeover:req-1"
-    );
-    assert_ne!(
-        takeover_key("host-1", "req-1"),
-        takeover_key("host-1", "req-2")
-    );
-    assert_ne!(
-        takeover_key("host-1", "req-1"),
-        takeover_key("host-2", "req-1")
     );
 }

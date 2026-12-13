@@ -11,12 +11,15 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use daemon_application::{Liveness, Monotonic, StationHosts, TakeOver, TakenOver};
+use file_system::Fs;
 use run_launcher::fakes::TestEdge;
 use run_ports::{Token, TokenSource};
 use site_station::{
     Attachment, Clock, Config, EndpointFile, EndpointRecord, Exit, Link, Station, StationError,
     Usage,
 };
+
+use super::{endpoint_path, FileEndpoint};
 
 const SITE: &str = "host-1";
 
@@ -109,6 +112,7 @@ async fn test_a_station_taken_over_stops_itself_at_its_next_renewal() {
         Arc::new(Liveness::new(Arc::new(Still))),
         Arc::new(Fresh),
         Spawns::default(),
+        30,
         None,
     );
     let first = takeover.take_over(SITE, false, "req-1").await;
@@ -148,5 +152,67 @@ async fn test_a_station_taken_over_stops_itself_at_its_next_renewal() {
         old.tick(false),
         Some(Exit::Failed(StationError::Superseded { epoch: 1 })),
         "its renewal at epoch 1 is stale: the station stops itself"
+    );
+}
+
+/// The same takeover with the real endpoint file: the old station is superseded and retracts,
+/// and the file, which the NEW station published to the same path, still names the new one. A
+/// retract that deleted the path unconditionally would leave the site with no endpoint though a
+/// station holds it.
+#[tokio::test]
+async fn test_a_superseded_stations_retract_leaves_the_new_stations_endpoint() {
+    let edge = Arc::new(TestEdge::new());
+    let takeover = TakeOver::new(
+        Arc::clone(&edge),
+        edge.stations(),
+        Arc::new(Liveness::new(Arc::new(Still))),
+        Arc::new(Fresh),
+        Spawns::default(),
+        30,
+        None,
+    );
+    let root = file_system::Rooted::temp().unwrap();
+    let home = root.root().join("site");
+    let fs: Arc<dyn Fs> = Arc::new(file_system::Os::new(os::host(), root.root()).unwrap());
+    assert!(matches!(
+        takeover.take_over(SITE, false, "req-1").await,
+        Ok(TakenOver::Started { epoch: 1, .. })
+    ));
+    let now = Rc::new(Cell::new(Duration::ZERO));
+    let mut old = Station::new(
+        Gated {
+            edge: Arc::clone(&edge),
+            attachment: Attachment {
+                epoch: 1,
+                ttl_seconds: 30,
+            },
+        },
+        FileEndpoint::new(Arc::clone(&fs), &home),
+        Moved(Rc::clone(&now)),
+        Busy,
+        Config {
+            idle_after: Duration::from_secs(900),
+            endpoint: EndpointRecord::loopback(41001),
+        },
+    );
+    assert_eq!(old.tick(false), None, "attached, its endpoint published");
+    assert!(takeover
+        .take_over(SITE, true, "req-2")
+        .await
+        .is_ok_and(|taken| matches!(taken, TakenOver::Started { epoch: 2, .. })));
+    // The new station attaches and publishes its own address to the same path.
+    FileEndpoint::new(Arc::clone(&fs), &home)
+        .publish(&EndpointRecord::loopback(41002))
+        .unwrap();
+    now.set(Duration::from_secs(11));
+    assert_eq!(
+        old.tick(false),
+        Some(Exit::Failed(StationError::Superseded { epoch: 1 }))
+    );
+    let held = fs.read_to_string(&endpoint_path(&home)).unwrap();
+    assert_eq!(
+        EndpointRecord::parse(&held),
+        Some(EndpointRecord::loopback(41002)),
+        "the endpoint is still the new station's"
     );
 }

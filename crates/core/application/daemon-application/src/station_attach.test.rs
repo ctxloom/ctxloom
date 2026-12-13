@@ -106,6 +106,7 @@ fn presented(bootstrap: &Token) -> Presented<'_> {
         kind: StationKind::Host,
         parent: "",
         take_over: false,
+        request: "",
     }
 }
 

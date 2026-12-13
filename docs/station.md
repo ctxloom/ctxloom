@@ -6,7 +6,7 @@ housekeeping), and the daemon holds the site's **attachment**: which station
 process is the one. The attachment has an **epoch** that rises by one at each
 attach; every call a station makes carries its epoch, and a station whose
 epoch is stale stops itself. A station that stops renewing lapses: after its
-time (30 seconds) the daemon records the lapse and the site is free again.
+time (the daemon's lease time, 60 seconds) the daemon records the lapse and the site is free again.
 
 The command line is not a client of the station. It asks the daemon, and
 probes the address a station published.
@@ -49,8 +49,15 @@ epoch is stale at its next renewal and stops.
   to exit or lapse, or take it from a hung station that still renews with
   `--even-if-live` (the same word `ctxloom daemon stop` uses for a stop that
   ignores live work).
-- The same takeover asked twice (a retry, a second daemon) is one takeover.
-  The answer to the second says nothing more was done.
+- The same takeover asked twice (a retry, a second daemon) is one takeover. The
+  attachment records the request that made it, so a request seen again is told
+  apart by reading the site: if it took effect, the answer is the site as it is
+  now ("held at epoch N", or "no station holds it now") and nothing more is
+  done; if the first attempt was cut short before its attach, nothing says it
+  took effect, and the retry carries it out. A takeover cut short after its
+  attach is answered from the site too, and starts no process (the attach key
+  died with the first attempt): the attachment lapses unrenewed and a new
+  request takes the site.
 
 A takeover is the user's alone: a run's or a station's credential is refused
 it. It destroys nothing: an attachment ends, no record does, so the verb is in

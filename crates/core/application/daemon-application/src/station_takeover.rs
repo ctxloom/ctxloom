@@ -5,34 +5,38 @@
 //! the aggregate ends the old attachment only inside a new attach
 //! (`AttachStation`), so the takeover is a launch whose attach carries the
 //! human's `take_over`. It is the USER's alone: no run's or site's
-//! allowlist carries it. The order is the one rule 3 asks for, each step
-//! keyed so a resend is a DUPLICATE and never a second takeover:
+//! allowlist carries it. The order is the one rule 3 asks for:
 //!
-//! 1. refuse while the holder renews and no `force` was given;
-//! 2. record a fresh bootstrap, keyed by the request (a request seen again
-//!    stops here, answered [`TakenOver::Duplicate`]);
-//! 3. attach with `take_over` (or on the evidence the holder is silent, which
-//!    needs no force), and record the attach key's digest;
-//! 4. start the process with the attach key.
+//! 1. a request the site's attachment already names (`StationAttached.request`)
+//!    is DONE: it is answered from the site and nothing is recorded or started,
+//!    whatever its flags would now be (a retry sends the first one's);
+//! 2. refuse while the holder renews and no `force` was given;
+//! 3. record a fresh bootstrap, keyed by its digest, BEFORE the attach and the
+//!    spawn;
+//! 4. attach, the request on the command (or on the evidence the holder is
+//!    silent, which needs no force), and record the attach key's digest;
+//! 5. start the process.
+//!
+//! What is idempotent is the attachment, not a fact of the takeover's own: a
+//! takeover cut short before its attach left nothing that says the request took
+//! effect, so its retry carries it out, and one cut short after the attach is
+//! answered from the site. The attach key is a secret only the first attempt
+//! held, so a process the first attempt did not start is not started by the
+//! retry: the attachment lapses unrenewed and a new request takes the site.
 //!
 //! The process is handed the attach key in the file a launch hands its
 //! bootstrap in: the station that reads an attach key where it expected a
-//! bootstrap is the holder admission's (S7), which is not in yet.
+//! bootstrap is the holder admission's (S7).
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use angzarr_embedded::v1::DeliveryOutcome;
 use run_ports::{Edge, TokenSource};
 use station::{StationCredentialKind, StationKind, StationRejection};
 use station_index::{StationIndexes, StationRow};
 
 use crate::station_attach::{fact_book, station_holder, AttachError, Presented, StationAttach};
 use crate::{Liveness, StationHosts};
-
-/// The time a takeover's new attachment lasts without a renewal when the site
-/// has no earlier attachment to take it from.
-const TTL_SECONDS: u32 = 30;
 
 /// What a site's attachment is, as the daemon sees it.
 #[derive(Clone, Debug, PartialEq)]
@@ -80,8 +84,8 @@ pub enum TakenOver {
         pid: u32,
         ended: Option<u32>,
     },
-    /// This request was served before: nothing was done again.
-    Duplicate,
+    /// This request took effect before: nothing was done again. The site as it is now.
+    Duplicate { epoch: u32, attached: bool },
 }
 
 /// Why a takeover did not happen.
@@ -104,6 +108,8 @@ pub struct TakeOver<E: Edge, H: StationHosts> {
     liveness: Arc<Liveness>,
     keys: Arc<dyn TokenSource>,
     hosts: H,
+    /// How long the attachment a takeover makes lasts without a renewal.
+    ttl_seconds: u32,
     attach: StationAttach<E>,
 }
 
@@ -117,6 +123,7 @@ impl<E: Edge, H: StationHosts> TakeOver<E, H> {
         liveness: Arc<Liveness>,
         keys: Arc<dyn TokenSource>,
         hosts: H,
+        ttl_seconds: u32,
         started: Option<angzarr_embedded::Timestamp>,
     ) -> TakeOver<E, H> {
         let attach = StationAttach::new(
@@ -132,6 +139,7 @@ impl<E: Edge, H: StationHosts> TakeOver<E, H> {
             liveness,
             keys,
             hosts,
+            ttl_seconds,
             attach,
         }
     }
@@ -150,48 +158,45 @@ impl<E: Edge, H: StationHosts> TakeOver<E, H> {
         if row.as_ref().is_some_and(|row| row.retired) {
             return Err(TakeOverError::Retired);
         }
+        if let Some(row) = row.as_ref().filter(|row| row.attach_request == request) {
+            return Ok(TakenOver::Duplicate {
+                epoch: row.epoch,
+                attached: row.live,
+            });
+        }
         let holder = row.as_ref().filter(|row| row.live).map(|row| row.epoch);
         if let Some(epoch) = holder.filter(|_| !force && !status.silent) {
             return Err(TakeOverError::Held { epoch });
         }
         let bootstrap = self.keys.mint();
         let digest = bootstrap.digest().as_bytes().to_vec();
-        let recorded = self
-            .edge
+        self.edge
             .handle(fact_book(
                 site,
                 station::RecordStationCredential {
                     site: site.to_string(),
                     kind: StationCredentialKind::Bootstrap,
-                    digest,
+                    digest: digest.clone(),
                 },
-                station::takeover_key(site, request),
+                station::bootstrap_key(site, row.as_ref().map_or(1, |row| row.epoch + 1), &digest),
             ))
             .await
             .map_err(|failure| {
                 TakeOverError::Failed(format!("its bootstrap was not recorded: {failure:?}"))
             })?;
-        if recorded.delivery == DeliveryOutcome::Duplicate {
-            return Ok(TakenOver::Duplicate);
-        }
         let attached = self
             .attach
             .exchange(Presented {
                 site,
                 bootstrap: &bootstrap,
-                ttl_seconds: row.as_ref().map_or(TTL_SECONDS, |row| {
-                    if row.ttl_seconds == 0 {
-                        TTL_SECONDS
-                    } else {
-                        row.ttl_seconds
-                    }
-                }),
+                ttl_seconds: self.ttl_seconds,
                 kind: row
                     .as_ref()
                     .and_then(|row| row.kind)
                     .unwrap_or(StationKind::Host),
                 parent: row.as_ref().map_or("", |row| row.parent.as_str()),
                 take_over: force && holder.is_some(),
+                request,
             })
             .await
             .map_err(|error| match error {

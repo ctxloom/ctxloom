@@ -65,10 +65,20 @@ pub(crate) fn taken_over(
     out: &mut dyn Write,
 ) -> io::Result<()> {
     if taken.duplicate {
-        return writeln!(
-            out,
-            "This takeover was already done; nothing more was done."
-        );
+        // Said from the site, not asserted: a request seen again did take effect
+        // (the attachment names it), and what is true now is the site's.
+        return match taken.attached {
+            true => writeln!(
+                out,
+                "This takeover was seen before and took effect: the site is held at epoch {}; nothing more was done.",
+                taken.epoch
+            ),
+            false => writeln!(
+                out,
+                "This takeover was seen before and took effect: no station holds the site now (last at epoch {}); nothing more was done.",
+                taken.epoch
+            ),
+        };
     }
     match taken.ended_epoch {
         Some(ended) => writeln!(

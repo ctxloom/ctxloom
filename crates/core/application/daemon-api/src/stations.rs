@@ -47,7 +47,9 @@ impl<E> Api<E> {
     fn stations(&self, method: &str) -> Result<&Arc<dyn Stations>, crate::ApiError> {
         self.stations
             .as_ref()
-            .ok_or_else(|| crate::ApiError::failed(format!("this daemon serves no {method}")))
+            .ok_or_else(|| crate::ApiError::Unimplemented {
+                method: method.to_string(),
+            })
     }
 
     /// `GetSiteStatus`.
@@ -66,3 +68,7 @@ impl<E> Api<E> {
         self.stations("TakeOverStation")?.take_over(request).await
     }
 }
+
+#[cfg(test)]
+#[path = "stations.test.rs"]
+mod tests;

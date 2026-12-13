@@ -21,14 +21,6 @@ pub fn bootstrap_key(site: &str, epoch: u32, digest: &[u8]) -> String {
     format!("station:{site}:{epoch}:bootstrap:{}", hex::encode(digest))
 }
 
-/// The key of the bootstrap fact a takeover records: `station:{site}:takeover:{request}`. The
-/// request's id is in it, and neither the epoch nor the digest, so a request sent twice (a
-/// retry, a replay) is the same key after the first one moved the epoch, and its second is a
-/// DUPLICATE: no second takeover follows it.
-pub fn takeover_key(site: &str, request: &str) -> String {
-    format!("station:{site}:takeover:{request}")
-}
-
 /// The site of the machine's ctxloom home: the UUIDv5 of `sites/host`, one id for every home.
 /// Each data directory is its own store (K2), so two homes share the id without sharing a stream,
 /// and the id does not move with the directory.

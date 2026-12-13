@@ -53,6 +53,7 @@ fn desk() -> (StationDesk<TestEdge, Spawns>, Spawns) {
         Arc::clone(&liveness),
         Arc::new(Counting::default()),
         spawns.clone(),
+        30,
         None,
     );
     (
@@ -140,8 +141,11 @@ async fn test_a_takeover_of_a_renewing_holder_is_refused_station_held_and_forced
 async fn test_a_takeover_request_seen_again_is_a_duplicate_and_a_bad_id_is_refused() {
     let (desk, spawns) = desk();
     desk.take_over(takeover("", false, REQUEST)).await.unwrap();
-    let again = desk.take_over(takeover("", true, REQUEST)).await.unwrap();
-    assert!(again.duplicate);
+    let again = desk.take_over(takeover("", false, REQUEST)).await.unwrap();
+    assert!(
+        again.duplicate && again.attached && again.epoch == 1,
+        "{again:?}"
+    );
     assert_eq!(spawns.0.lock().unwrap().len(), 1, "one process");
     let bad = desk.take_over(takeover("", false, "not-an-id")).await;
     assert!(matches!(bad, Err(ApiError::Refused(_))), "{bad:?}");

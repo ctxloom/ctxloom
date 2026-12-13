@@ -1815,6 +1815,7 @@ fn station_desk(
             Arc::clone(liveness),
             Arc::new(OsTokenSource),
             hosts,
+            ctxloom_compose::daemon::lease_seconds(env),
             Some(SystemClock.now()),
         ),
         stations,

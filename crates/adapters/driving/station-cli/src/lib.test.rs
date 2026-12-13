@@ -78,6 +78,7 @@ fn fake() -> Fake {
             epoch: 4,
             ended_epoch: Some(3),
             duplicate: false,
+            attached: true,
         }),
         endpoint: Some(Endpoint::Listening {
             host: "127.0.0.1".to_string(),
@@ -183,18 +184,29 @@ fn test_takeover_asks_the_daemon_and_says_the_new_epoch_and_the_ended_holder() {
     assert!(out.contains("epoch 3"), "{out}");
 }
 
-/// A takeover the daemon already did for this request says it did nothing again.
+/// A request that took effect before is answered with the site as it is now, in words that say
+/// it was seen before and what the site is: held at an epoch, or no longer held.
 #[test]
-fn test_a_takeover_seen_before_says_nothing_was_done_again() {
+fn test_a_takeover_seen_before_says_the_site_as_it_is_now() {
     let mut uses = fake();
     uses.taken = Ok(v1::TakeOverStationResponse {
-        epoch: 0,
+        epoch: 3,
         ended_epoch: None,
         duplicate: true,
+        attached: true,
     });
     let (result, out) = go(&uses, &["station", "takeover"], Some(Format::Text));
     assert_eq!(result.unwrap(), Exit::OK);
-    assert!(out.contains("already"), "{out}");
+    assert!(out.contains("seen before"), "{out}");
+    assert!(out.contains("held at epoch 3"), "{out}");
+    uses.taken = Ok(v1::TakeOverStationResponse {
+        epoch: 3,
+        ended_epoch: None,
+        duplicate: true,
+        attached: false,
+    });
+    let (_, out) = go(&uses, &["station", "takeover"], Some(Format::Text));
+    assert!(out.contains("no station holds the site now"), "{out}");
 }
 
 /// The daemon's refusal (a holder that still renews) is the command's failure, in the daemon's own code, so

@@ -64,6 +64,9 @@ pub struct Presented<'a> {
     /// this attach, live or not. Only the takeover sets it; a station's own attach
     /// never does.
     pub take_over: bool,
+    /// The request this attach answers: a takeover's own id, recorded on the attachment so
+    /// the same request seen again is known done; empty for a station's own attach.
+    pub request: &'a str,
 }
 
 /// What an attach gives back: its epoch, and the attach key whose digest the
@@ -135,6 +138,7 @@ impl<E: Edge> StationAttach<E> {
             holder_silent,
             take_over: presented.take_over,
             daemon_started: holder_silent.then_some(self.started).flatten(),
+            request: presented.request.to_string(),
         };
         // Silence without the daemon's start is refused by the aggregate: a
         // daemon that does not know its start leaves the holder held.

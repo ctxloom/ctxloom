@@ -27,9 +27,14 @@ Feature: station — look at this machine's station, and take it over when it ha
 
   Rule: A takeover attaches the next epoch, and a holder inside its time is taken from only when forced
 
+    # The station a takeover starts never renews here (its process cannot attach before the
+    # gate admits it), so the daemon has not heard it: the second takeover is refused by the
+    # attachment's own fence, the daemon's start plus the lease's time. The lease lasts an hour,
+    # so the scenario is inside the fence however slow the machine is.
     Scenario: A takeover attaches, a second is refused with its fix, and a forced one takes the site
       # new: runner-io S24.
       Given an initialized ctxloom project
+      And the lease of a run lasts 3600 seconds
       When I run "ctxloom station takeover --format text"
       Then the command succeeds
       And the output contains "epoch 1"
@@ -40,6 +45,21 @@ Feature: station — look at this machine's station, and take it over when it ha
       And the output contains "another station holds"
       And the output contains "Wait for it to exit"
       When I run "ctxloom station takeover --even-if-live --format text"
+      Then the command succeeds
+      And the output contains "epoch 2"
+
+  Rule: A holder past its time is replaced without force
+
+    # The lease lasts two seconds: the daemon's watch lapses the station that never renews,
+    # and the next takeover finds the site free.
+    Scenario: A takeover after the holder lapsed needs no force
+      # new: runner-io S24.
+      Given an initialized ctxloom project
+      And the lease of a run lasts 2 seconds
+      When I run "ctxloom station takeover --format text"
+      Then the command succeeds
+      When the daemon has lapsed the site's station
+      And I run "ctxloom station takeover --format text"
       Then the command succeeds
       And the output contains "epoch 2"
 

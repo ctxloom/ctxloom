@@ -420,6 +420,7 @@ impl DaemonApi for Fake {
             epoch: 4,
             ended_epoch: Some(3),
             duplicate: false,
+            attached: true,
         })
     }
 

@@ -3158,12 +3158,17 @@ message TakeOverStationRequest {
 
 // What a takeover did.
 message TakeOverStationResponse {
-  // The epoch the new station attached at; 0 on a DUPLICATE.
+  // The epoch the new station attached at; on a DUPLICATE, the epoch the site is
+  // at now.
   uint32 epoch = 1;
   // The epoch of the holder it replaced, if there was one.
   optional uint32 ended_epoch = 2;
-  // This request was served before: nothing was done again.
+  // This request took effect before, and nothing was done again: the answer is
+  // the site as it is now (`epoch`, `attached`).
   bool duplicate = 3;
+  // A station holds the site now. Meaningful on a DUPLICATE; true when this call
+  // attached one.
+  bool attached = 4;
 }
 
 // (-- endregion --)

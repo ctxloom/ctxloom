@@ -33,6 +33,7 @@ mod approval_types {
 mod aggregate;
 mod answers;
 mod asks;
+mod grants;
 mod lease;
 #[cfg(test)]
 #[path = "loadout.test.rs"]
@@ -56,6 +57,7 @@ pub use asks::{
     ASK_EXPIRY_ALARM_PREFIX,
 };
 pub use generated::*;
+pub use grants::{normalised, GRANT_ASK_SECONDS, GRANT_TOOL};
 pub use lease::{lease_expires, DeliverToRuns, Lease, DAEMON_HOLDERS, LEASE_EXPIRED, LOST_TURN};
 pub use options::{
     bounded, claude_options, kind_word, Bounded, ALLOW_ALWAYS, ALLOW_ONCE, ALLOW_SESSION, DENY,
@@ -70,6 +72,18 @@ pub use shared::{
     Delivery as TurnDelivery, LoadedFile, Loadout, SessionRef as Requester, TurnFailureClass,
 };
 pub use state::{apply, OpenTurn, RunState, RUN_DOMAIN};
+
+/// How many times in a row the engine may refuse one message before the run
+/// gives it up: the session then holds it as a new delivery, so a message an
+/// engine refuses for good leaves a bounded number of events.
+pub const FEED_GIVE_UP_AFTER: u32 = 3;
+
+/// The attempt number that keys the refusal recorded when an engine exits
+/// holding messages, its `ordinal`th such exit (0 for the first): counted down
+/// from the top, so no refusal of the feed's own, which counts up, reaches it.
+pub fn held_lost_attempt(ordinal: u32) -> u32 {
+    u32::MAX - ordinal
+}
 
 /// The root of the run stream for `session`'s `incarnation`: UUIDv5 of the
 /// incarnation's decimal text in the session's own UUID namespace. FIXED once
@@ -98,6 +112,46 @@ pub fn run_text(session: &str, incarnation: u32) -> String {
 pub fn turn_fed_key(run: &str, turn: u64, message_ids: &[String]) -> String {
     let first = message_ids.first().map_or("", String::as_str);
     format!("fed:{run}:{turn}:{first}:{}", message_ids.len())
+}
+
+/// [`turn_fed_key`] for the `attempt`th hand-over of the same messages (0 for
+/// the first, whose key it is): after the engine refused or held them, the
+/// re-send is recorded fed under its own key, or a DUPLICATE answer would leave
+/// them un-fed and owed for good.
+pub fn turn_fed_key_attempt(run: &str, turn: u64, message_ids: &[String], attempt: u32) -> String {
+    let base = turn_fed_key(run, turn, message_ids);
+    match attempt {
+        0 => base,
+        attempt => format!("{base}:{attempt}"),
+    }
+}
+
+/// The external id of the fact that `message_ids` of `run`, recorded fed and
+/// then recorded refused, were handed to the engine after all: `refed:<run>:
+/// <turn>:<first message id>:<count>`. Another key than [`turn_fed_key`], whose
+/// record stands already.
+pub fn turn_refed_key(run: &str, turn: u64, message_ids: &[String]) -> String {
+    let first = message_ids.first().map_or("", String::as_str);
+    format!("refed:{run}:{turn}:{first}:{}", message_ids.len())
+}
+
+/// The external id of the fact that the engine of `run` (its root as text)
+/// refused `message_ids` of the turn `turn` the feed gave it, the
+/// `attempt`th time (0 for the first): `refused:<run>:<turn>:<first message
+/// id>:<count>:<attempt>`. A resend of the same refusal is a DUPLICATE; a
+/// refusal of the same range again is another.
+pub fn feed_refused_key(run: &str, turn: u64, message_ids: &[String], attempt: u32) -> String {
+    let first = message_ids.first().map_or("", String::as_str);
+    format!(
+        "refused:{run}:{turn}:{first}:{}:{attempt}",
+        message_ids.len()
+    )
+}
+
+/// The external id of the fact that the clear `clear_id` was handed to the
+/// runner of `run` (its root as text): `clear-fed:<run>:<clear id>`.
+pub fn clear_fed_key(run: &str, clear_id: &str) -> String {
+    format!("clear-fed:{run}:{clear_id}")
 }
 
 /// The external id of the fact that `run` (its root as text) holds `loadout`

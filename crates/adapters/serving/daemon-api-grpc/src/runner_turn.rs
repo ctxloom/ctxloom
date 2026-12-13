@@ -2,80 +2,24 @@
 //! per turn of a driven session, dialled by the runner when the control
 //! stream says `TurnReady`.
 //!
-//! The registry holds a turn's feeds until its runner opens the turn, then
-//! sends them down the Turn stream and the turn's later feeds after them.
-//! What the runner's engine would not take comes back up as `Refused`, and
-//! is GIVEN BACK: the daemon, whose plan it is, sends it again. So is
-//! whatever the registry cannot vouch was fed: a feed sent down a stream that
-//! ended before the runner answered it, and a feed still waiting when its
-//! runner detached. A resend of a message the engine did take is answered
-//! `Already` by its conversation, so nothing reaches the LLM twice. The
-//! durable record of a feed is the runner's `TurnFed`, never this.
+//! Each turn the run feed owes is served here: the runner dials its Turn
+//! stream when the control stream says `TurnReady`, each message the turn
+//! names is fed down it, and what the runner's engine took or refused comes
+//! back up and is recorded on the run (`RecordTurnFed`, `RecordFeedRefused`),
+//! after which the feed owes the refused again. The durable record of a feed
+//! is those facts, never this.
 
-use std::collections::{BTreeMap, BTreeSet};
-
-use angzarr_coordinator::angzarr_proto::v1::{command_page, Uuid};
+use angzarr_coordinator::angzarr_proto::v1::{command_page, CommandBook, Uuid};
 use angzarr_coordinator::Credential;
 use daemon_proto::google::protobuf::Any;
 use daemon_proto::runner::{
-    attach_response, turn_request, turn_response, Cause, Feed, OwnStream, Queued, RecordRequest,
-    TurnReady, TurnRef, TurnRequest, TurnResponse,
+    turn_request, turn_response, Cause, Feed, OwnStream, RecordRequest, TurnRequest, TurnResponse,
 };
 use tokio::sync::mpsc;
 use tonic::Streaming;
 
-use super::{Feeding, Registry, RunnerWrites, Table, Unsent, TURN_BACKLOG};
-use daemon_api::{Backlogged, Due, NotAttached};
-
-/// One turn of one run, as the registry holds it.
-#[derive(Default)]
-struct Turn {
-    /// Feeds waiting for the runner to open the turn.
-    waiting: Vec<Feed>,
-    /// Ids sent down the open stream the runner has not answered.
-    unanswered: BTreeSet<String>,
-    /// The open stream, and the epoch of the open that holds it.
-    stream: Option<(u64, mpsc::Sender<TurnResponse>)>,
-}
-
-impl Turn {
-    fn idle(&self) -> bool {
-        self.waiting.is_empty() && self.unanswered.is_empty() && self.stream.is_none()
-    }
-}
-
-/// The turns of the attached runners, and what is given back, by run.
-#[derive(Default)]
-pub(super) struct Turns {
-    next_epoch: u64,
-    /// By run and turn (the `TurnRef`'s two texts).
-    open: BTreeMap<(String, String), Turn>,
-    given_back: BTreeMap<String, Vec<String>>,
-}
-
-impl Turns {
-    fn give_back(&mut self, run: &str, ids: impl IntoIterator<Item = String>) {
-        self.given_back
-            .entry(run.to_string())
-            .or_default()
-            .extend(ids);
-    }
-
-    /// The runner of `run` detached: every feed still waiting for it is
-    /// given back.
-    pub(super) fn detached(&mut self, run: &str) {
-        let mut back = Vec::new();
-        for ((of, _), turn) in &mut self.open {
-            if of == run {
-                back.extend(turn.waiting.drain(..).map(|feed| feed.message_id));
-            }
-        }
-        self.open.retain(|_, turn| !turn.idle());
-        if !back.is_empty() {
-            self.give_back(run, back);
-        }
-    }
-}
+use super::{Feeding, RunnerWrites};
+use daemon_api::Due;
 
 fn wrapped(feed: Feed) -> TurnResponse {
     TurnResponse {
@@ -83,144 +27,60 @@ fn wrapped(feed: Feed) -> TurnResponse {
     }
 }
 
-impl Registry {
-    /// Feed `feed` to turn `turn` of the runner of `run`: down the turn's open
-    /// stream, else held until the runner opens it, the first held announced
-    /// with `TurnReady` down the control stream. Never waits: a runner that is
-    /// not attached, or has not opened or read its turn, is refused and the
-    /// daemon keeps the message.
-    pub fn feed(&self, run: &str, turn: &str, feed: Feed) -> Result<(), Unsent> {
-        let mut table = self.table.lock().unwrap_or_else(|e| e.into_inner());
-        if !table.runs.contains_key(run) {
-            return Err(Unsent::NotAttached(NotAttached {
-                run: run.to_string(),
-            }));
-        }
-        let backlogged = || {
-            Unsent::Backlogged(Backlogged {
-                run: run.to_string(),
-            })
-        };
-        let key = (run.to_string(), turn.to_string());
-        let entry = table.turns.open.entry(key.clone()).or_default();
-        if let Some((_, sender)) = &entry.stream {
-            let id = feed.message_id.clone();
-            match sender.try_send(wrapped(feed.clone())) {
-                Ok(()) => {
-                    entry.unanswered.insert(id);
-                    return Ok(());
-                }
-                Err(mpsc::error::TrySendError::Full(_)) => return Err(backlogged()),
-                Err(mpsc::error::TrySendError::Closed(_)) => entry.stream = None,
-            }
-        }
-        if entry.waiting.len() >= TURN_BACKLOG {
-            return Err(backlogged());
-        }
-        let announce = entry.waiting.is_empty();
-        entry.waiting.push(feed);
-        if announce {
-            let ready = attach_response::Kind::TurnReady(TurnReady {
-                turn: Some(TurnRef {
-                    run: run.to_string(),
-                    turn: turn.to_string(),
-                }),
-            });
-            if let Err(unsent) = table.send_down(run, ready) {
-                if let Some(entry) = table.turns.open.get_mut(&key) {
-                    entry.waiting.pop();
-                }
-                table.turns.open.retain(|_, turn| !turn.idle());
-                return Err(unsent);
-            }
-        }
-        Ok(())
-    }
-
-    /// The ids given back for `run` since last asked, each once: refused by
-    /// its runner's engine, or not vouched fed.
-    pub fn refused(&self, run: &str) -> Vec<String> {
-        let mut table = self.table.lock().unwrap_or_else(|e| e.into_inner());
-        table.turns.given_back.remove(run).unwrap_or_default()
-    }
-
-    /// The runner of `run` opened turn `turn`: what waits for it is sent
-    /// down, and the stream holds the turn's later feeds. The receiver is
-    /// what the Turn stream reads.
-    pub(super) fn opened(&self, run: &str, turn: &str) -> (u64, mpsc::Receiver<TurnResponse>) {
-        let (sender, receiver) = mpsc::channel(TURN_BACKLOG);
-        let mut table = self.table.lock().unwrap_or_else(|e| e.into_inner());
-        table.turns.next_epoch += 1;
-        let epoch = table.turns.next_epoch;
-        let entry = table
-            .turns
-            .open
-            .entry((run.to_string(), turn.to_string()))
-            .or_default();
-        // The channel holds a whole backlog: what waits fits.
-        for feed in entry.waiting.drain(..) {
-            entry.unanswered.insert(feed.message_id.clone());
-            let _ = sender.try_send(wrapped(feed));
-        }
-        entry.stream = Some((epoch, sender));
-        (epoch, receiver)
-    }
-
-    /// Read the runner's answers up turn `turn`'s stream until it ends; then
-    /// give back what it left unanswered, unless a later open of the turn
-    /// holds it.
-    pub(super) async fn answered(
-        &self,
-        run: &str,
-        turn: &str,
-        epoch: u64,
-        mut incoming: Streaming<TurnRequest>,
-    ) {
-        let key = (run.to_string(), turn.to_string());
-        while let Ok(Some(message)) = incoming.message().await {
-            let mut table = self.table.lock().unwrap_or_else(|e| e.into_inner());
-            match message.kind {
-                Some(turn_request::Kind::Took(took)) => {
-                    if let Some(entry) = table.turns.open.get_mut(&key) {
-                        entry.unanswered.remove(&took.message_id);
-                    }
-                }
-                Some(turn_request::Kind::Refused(refused)) => {
-                    if let Some(entry) = table.turns.open.get_mut(&key) {
-                        entry.unanswered.remove(&refused.message_id);
-                    }
-                    table.turns.give_back(run, [refused.message_id]);
-                    self.told_given_back();
-                }
-                Some(turn_request::Kind::Closing(_)) => break,
-                // Live output has no watcher yet, and a second Open says
-                // nothing new.
-                Some(turn_request::Kind::Output(_) | turn_request::Kind::Open(_)) | None => {}
-            }
-        }
-        let mut table = self.table.lock().unwrap_or_else(|e| e.into_inner());
-        ended(&mut table, run, &key, epoch);
-        drop(table);
-        self.told_given_back();
-    }
-
-    /// Wake whoever waits on what is given back: the tests.
-    pub(super) fn told_given_back(&self) {
-        #[cfg(test)]
-        self.given_back.notify_waiters();
-    }
+/// A book's fact as the runner's `Record` of it on `stream`.
+fn record_of_book(stream: OwnStream, book: CommandBook) -> Option<RecordRequest> {
+    let Some(command_page::Body::Fact(fact)) = book.page?.body else {
+        return None;
+    };
+    let payload = fact.payload?;
+    Some(RecordRequest {
+        stream: stream.into(),
+        fact_id: fact.origin?.external_id,
+        fact: Some(Any {
+            type_url: payload.type_url,
+            value: payload.value,
+        }),
+        tree: String::new(),
+    })
 }
 
-/// The Turn stream of a terminal run's turn `turn` (the sequence of the
-/// `TurnQueued` that owes it), served from the run feed: each message the
-/// turn names, whose text is known, is fed down it with that sequence. What
-/// the client took is recorded fed (`RecordTurnFed`) once every message is
-/// answered, or when its stream ends; the record is keyed by the run, the
-/// sequence and the messages (`runs::turn_fed_key`), so the same turn
-/// answered again, as a client that re-attaches does, is a DUPLICATE and
-/// changes nothing. A turn that is no longer owed answers an empty stream.
-/// What the client refuses is not recorded fed and so is not given back: the
-/// feed still owes the turn's messages.
+/// The `Record` that the clear `clear_id` of `session` is about to be handed
+/// (recorded before the hand, on the session's stream); none for ids that
+/// are no UUIDs.
+pub(super) fn clear_handed_record(session: &str, clear_id: &str) -> Option<RecordRequest> {
+    let root = uuid::Uuid::parse_str(session).ok()?;
+    let root = Uuid {
+        value: root.as_bytes().to_vec().into(),
+    };
+    record_of_book(
+        OwnStream::Session,
+        runs_application::clear_handed_book(&root, session, clear_id),
+    )
+}
+
+/// The `Record` that the clear `clear_id` was handed to `run`'s runner, on the
+/// run's stream: the feed owes it no more.
+pub(super) fn clear_fed_record(run: &str, clear_id: &str) -> Option<RecordRequest> {
+    let root = uuid::Uuid::parse_str(run).ok()?;
+    let root = Uuid {
+        value: root.as_bytes().to_vec().into(),
+    };
+    record_of_book(
+        OwnStream::Run,
+        runs_application::clear_fed_book(&root, clear_id),
+    )
+}
+
+/// The Turn stream of a run's turn `turn` (the sequence of the `TurnQueued`
+/// that owes it), served from the run feed: each message the turn names, whose
+/// text is known, is fed down it with that sequence, after its fed record
+/// (`RecordTurnFed`, keyed by the run, the sequence and the message,
+/// `runs::turn_fed_key`), so a turn answered again, as a client that
+/// re-attaches does, is a DUPLICATE and changes nothing. A turn that is no
+/// longer owed answers an empty stream.
+/// Each message is recorded fed BEFORE it is sent (rule 6); what the engine
+/// refuses, or only holds, is recorded refused (`RecordFeedRefused`), which
+/// un-feeds it, and the feed owes those messages again at the turn's place.
 pub(super) async fn fed_from_feed(
     feeding: &Feeding,
     writes: std::sync::Arc<dyn RunnerWrites>,
@@ -229,7 +89,8 @@ pub(super) async fn fed_from_feed(
     turn: &str,
     mut incoming: Streaming<TurnRequest>,
 ) -> mpsc::Receiver<TurnResponse> {
-    let Some((session, ids, delivery, sequence)) = owed_turn(feeding, run, turn).await else {
+    let Some((session, ids, delivery, sequence, attempts)) = owed_turn(feeding, run, turn).await
+    else {
         return mpsc::channel(1).1;
     };
     let mut feeds = Vec::new();
@@ -248,13 +109,32 @@ pub(super) async fn fed_from_feed(
         }
     }
     let (sender, receiver) = mpsc::channel(feeds.len().max(1));
-    let mut pending: Vec<String> = feeds.iter().map(|feed| feed.message_id.clone()).collect();
-    for feed in feeds {
-        let _ = sender.try_send(wrapped(feed));
-    }
     let run = run.to_string();
     tokio::spawn(async move {
-        let mut fed = Vec::new();
+        // Rule 6, record before the hand: each message is recorded fed before
+        // it is sent down the stream, so a host lost between the two has it
+        // consumed (lost, accepted) and never owed to a run that resumes the
+        // conversation that may hold it. One whose record fails is not sent,
+        // nor are the ones behind it: the feed still owes them.
+        let mut pending: Vec<String> = Vec::new();
+        for feed in feeds {
+            let ids = [feed.message_id.clone()];
+            let Some(request) = fed_record(&run, sequence, &ids, attempts) else {
+                break;
+            };
+            if writes.record(&credential, None, request).await.is_err() {
+                break;
+            }
+            if sender.send(wrapped(feed)).await.is_err() {
+                break;
+            }
+            pending.push(ids[0].clone());
+        }
+        // What came back refused is not handed over: owed again. One the engine
+        // only HELD stays recorded fed: its adapter writes it itself when the
+        // turn ends, so a host lost after that write must not owe it again
+        // (rule 6; the runner un-feeds it when its engine exits holding it).
+        let mut unhanded = Vec::new();
         while !pending.is_empty() {
             let Ok(Some(message)) = incoming.message().await else {
                 break;
@@ -263,25 +143,23 @@ pub(super) async fn fed_from_feed(
                 Some(turn_request::Kind::Took(took)) => {
                     if let Some(at) = pending.iter().position(|id| *id == took.message_id) {
                         pending.remove(at);
-                        // A message the engine only holds is not fed: its own
-                        // turn start records it.
-                        if took.queued != i32::from(Queued::Held) {
-                            fed.push(took.message_id);
-                        }
                     }
                 }
                 Some(turn_request::Kind::Refused(refused)) => {
-                    pending.retain(|id| *id != refused.message_id);
+                    if let Some(at) = pending.iter().position(|id| *id == refused.message_id) {
+                        pending.remove(at);
+                        unhanded.push(refused.message_id);
+                    }
                 }
                 Some(turn_request::Kind::Closing(_)) => break,
                 Some(turn_request::Kind::Output(_) | turn_request::Kind::Open(_)) | None => {}
             }
         }
-        let fed: Vec<String> = ids.into_iter().filter(|id| fed.contains(id)).collect();
-        if let Some(request) = fed_record(&run, sequence, &fed) {
-            // At least once: a record that fails leaves the turn owed, and
-            // the next attach is told it again.
-            let _ = writes.record(&credential, request).await;
+        let unhanded: Vec<String> = ids.into_iter().filter(|id| unhanded.contains(id)).collect();
+        // At least once: a record that fails leaves the message recorded fed,
+        // lost to the next run, as the ruling accepts.
+        if let Some(request) = refused_record(&run, sequence, &unhanded, attempts) {
+            let _ = writes.record(&credential, None, request).await;
         }
         drop(sender);
     });
@@ -295,7 +173,7 @@ async fn owed_turn(
     feeding: &Feeding,
     run: &str,
     turn: &str,
-) -> Option<(String, Vec<String>, i32, u64)> {
+) -> Option<(String, Vec<String>, i32, u64, u32)> {
     let sequence: u64 = turn.parse().ok()?;
     let owed = feeding.owed.owed(run, sequence.saturating_sub(1)).await?;
     owed.into_iter().find_map(|due| match due {
@@ -304,14 +182,54 @@ async fn owed_turn(
             session,
             message_ids,
             delivery,
-        } if at == sequence => Some((session, message_ids, delivery, sequence)),
+            attempts,
+        } if at == sequence => Some((session, message_ids, delivery, sequence, attempts)),
+        // A steer joined to a turn in flight is fed as a steer.
+        Due::Join {
+            sequence: at,
+            session,
+            message_ids,
+            attempts,
+            ..
+        } if at == sequence => Some((
+            session,
+            message_ids,
+            daemon_proto::ctxloom::r#type::v1::Delivery::Steer as i32,
+            sequence,
+            attempts,
+        )),
         _ => None,
     })
 }
 
 /// The `Record` of `ids` of `run`'s turn `sequence` fed; none when no
 /// message was.
-fn fed_record(run: &str, sequence: u64, ids: &[String]) -> Option<RecordRequest> {
+fn fed_record(run: &str, sequence: u64, ids: &[String], attempts: u32) -> Option<RecordRequest> {
+    record_of(run, ids, |root| {
+        runs_application::turn_fed_book_attempt(root, sequence, ids, attempts)
+    })
+}
+
+/// The `Record` of `ids` of `run`'s turn `sequence` the engine refused, which
+/// the feed then owes again; none when it refused none.
+fn refused_record(
+    run: &str,
+    sequence: u64,
+    ids: &[String],
+    attempts: u32,
+) -> Option<RecordRequest> {
+    record_of(run, ids, |root| {
+        runs_application::feed_refused_book(root, sequence, ids, attempts)
+    })
+}
+
+/// The run-stream `Record` of the fact `book_of` builds for `run`; none when
+/// `ids` is empty.
+fn record_of(
+    run: &str,
+    ids: &[String],
+    book_of: impl FnOnce(&Uuid) -> CommandBook,
+) -> Option<RecordRequest> {
     if ids.is_empty() {
         return None;
     }
@@ -319,7 +237,7 @@ fn fed_record(run: &str, sequence: u64, ids: &[String]) -> Option<RecordRequest>
     let root = Uuid {
         value: root.as_bytes().to_vec().into(),
     };
-    let book = runs_application::turn_fed_book(&root, sequence, ids);
+    let book = book_of(&root);
     let Some(command_page::Body::Fact(fact)) = book.page?.body else {
         return None;
     };
@@ -331,24 +249,8 @@ fn fed_record(run: &str, sequence: u64, ids: &[String]) -> Option<RecordRequest>
             type_url: payload.type_url,
             value: payload.value,
         }),
+        tree: String::new(),
     })
-}
-
-/// The stream of `key` opened at `epoch` ended: if it still holds the turn,
-/// what it left unanswered is given back.
-fn ended(table: &mut Table, run: &str, key: &(String, String), epoch: u64) {
-    let Some(entry) = table.turns.open.get_mut(key) else {
-        return;
-    };
-    if entry.stream.as_ref().map(|(at, _)| *at) != Some(epoch) {
-        return;
-    }
-    entry.stream = None;
-    let back: Vec<String> = std::mem::take(&mut entry.unanswered).into_iter().collect();
-    table.turns.open.retain(|_, turn| !turn.idle());
-    if !back.is_empty() {
-        table.turns.give_back(run, back);
-    }
 }
 
 #[cfg(test)]

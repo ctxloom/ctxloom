@@ -22,6 +22,7 @@ fn pending(id: &str, delivery: Delivery) -> PendingMessage {
         text: String::new(),
         sender: None,
         in_reply_to: None,
+        sender_turn: None,
     }
 }
 

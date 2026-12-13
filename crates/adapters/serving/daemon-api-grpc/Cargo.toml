@@ -14,9 +14,13 @@ coded-diagnostic.workspace = true
 daemon-api.workspace = true
 daemon-proto = { workspace = true, features = ["server"] }
 held-projection.workspace = true
+# The tree a runner's library write is addressed to, and the args a refusal is flattened to.
+library-tree.workspace = true
+run-control.workspace = true
 prost.workspace = true
 prost-types.workspace = true
 run-ports.workspace = true
+runs.workspace = true
 runs-application.workspace = true
 sessions.workspace = true
 tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
@@ -34,7 +38,6 @@ daemon-proto = { workspace = true, features = ["server", "client"] }
 angzarr-embedded.workspace = true
 mutants.workspace = true
 run-launcher = { workspace = true, features = ["test-support"] }
-runs.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net", "time", "sync"] }
 tokio-stream = { version = "0.1", features = ["net"] }
 tonic = { version = "0.14", default-features = false, features = ["channel", "codegen", "router", "server"] }

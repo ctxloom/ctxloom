@@ -35,6 +35,7 @@ const ADMITTED: &[&str] = &[
     "GetProject",
     "ResolveProject",
     "GetTrust",
+    "GetTreeState",
 ];
 
 /// The run-scope table holds exactly the RPCs design 8.1 admits to a run's bearer, so any change to the table is also a change to the design list.
@@ -61,6 +62,17 @@ fn a_listed_rpc_is_admitted_by_name_and_by_its_grpc_path() {
 #[test]
 fn export_import_and_replace_seal_key_are_not_admitted_to_a_run_token() {
     for rpc in ["ExportSealKey", "ImportSealKey", "ReplaceSealKey"] {
+        assert!(!run_scoped(rpc), "{rpc}");
+        assert!(!run_scoped(&format!("{SERVICE}{rpc}")), "{rpc} by path");
+    }
+}
+
+/// A station's status and its takeover are the user's alone: a run's bearer is refused each,
+/// and so no run's allowlist carries the takeover (the station holders' own list is the gate's,
+/// closed and separate from a run's).
+#[test]
+fn the_station_status_and_takeover_are_not_admitted_to_a_run_token() {
+    for rpc in ["GetSiteStatus", "TakeOverStation"] {
         assert!(!run_scoped(rpc), "{rpc}");
         assert!(!run_scoped(&format!("{SERVICE}{rpc}")), "{rpc} by path");
     }

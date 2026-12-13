@@ -323,7 +323,9 @@ impl<E: Edge> Observations<E> {
     /// taken up by this daemon's generation (`RecordIntentResumed`, keyed by
     /// the request and the generation): no other writer then takes it for
     /// abandoned. An intent this generation holds already records nothing.
-    pub async fn resume(&self, tree: &TreeName, request_id: &str) -> Result<(), ReadError> {
+    /// Whether this generation holds the intent afterwards: false when it is
+    /// no longer pending (an abandon superseded it first).
+    pub async fn resume(&self, tree: &TreeName, request_id: &str) -> Result<bool, ReadError> {
         let fact = library_tree::RecordIntentResumed {
             request_id: request_id.to_string(),
             writer: self.generation.clone(),
@@ -335,8 +337,12 @@ impl<E: Edge> Observations<E> {
                 &format!("resumed:{request_id}:{}", self.generation),
             ))
             .await
-            .map(drop)
-            .map_err(|failure| ReadError::Failed(Box::new(failure)))
+            .map_err(|failure| ReadError::Failed(Box::new(failure)))?;
+        Ok(self
+            .held(tree)
+            .pending
+            .get(request_id)
+            .is_some_and(|intent| intent.writer == self.generation))
     }
 
     /// The operations a write makes its change through, if any.
@@ -401,6 +407,7 @@ impl<E: Edge> Observations<E> {
                 name: tree.to_string(),
                 request_id: request.clone(),
                 age_days,
+                writer: self.generation.clone(),
             };
             self.edge
                 .handle(crate::writes::purge_book(tree, purge, id.into_bytes()))

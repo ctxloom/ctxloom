@@ -11,13 +11,12 @@
 //! run, in stream order. The `TurnFed` that says its messages were handed to
 //! the child (recorded BEFORE the feed, rule 6) drops them from what the feed
 //! reads, a partial feed's record dropping the prefix, and the rest is fed as
-//! steers; they stay HANDED until the engine's own `TurnStartedRecorded` or
-//! turn end names them (it took them: they are owed no more; a turn failed by
-//! the loss of its host is no take, the sweep and a lapsed lease record it
-//! for turns never taken too). A run that ENDS with entries unfed or handed
-//! and not taken (a crash or a refusal between the record and the feed, or an
-//! engine that exited holding the message) gives its messages back as pending,
-//! for the session's next run to carry. [`Pending::unfed`] and
+//! steers. Whether the child took them is the run's own record; a run that
+//! ENDS owes again what `RunEnded.unfinished` names (the messages of its turns
+//! the engine never started, and the steers joined to its turns): they are
+//! carried by none, so pending again for the session's next run. That is the
+//! one decision of redelivery, and the session's requeue takes the same ids.
+//! [`Pending::unfed`] and
 //! [`Pending::unfed_runs`] are what
 //! the daemon feeds from; an entry whose `MessageSent` is not folded yet is
 //! withheld, and so is every entry behind it (the feed's order is the
@@ -63,6 +62,9 @@ pub struct PendingMessage {
     pub sender: Option<SessionRef>,
     /// The id of the message it answers.
     pub in_reply_to: Option<String>,
+    /// The turn its sender was in when it sent it, as the daemon stamped it;
+    /// none when unknown.
+    pub sender_turn: Option<sessions::SenderTurn>,
 }
 
 /// A turn recorded (`TurnQueued`, or a steer `MessagesJoined`) whose messages
@@ -122,8 +124,6 @@ struct Entry {
     steers: bool,
     /// The turn its messages go into: its own page, or the turn joined.
     into_turn: u64,
-    /// A fed record named these ids already: handed, not taken.
-    recorded: bool,
 }
 
 /// Drop `ids` from `entries`. An entry that loses some but not all of its
@@ -146,17 +146,8 @@ struct Carried {
     session: String,
     ids: BTreeSet<String>,
     unfed: Vec<Entry>,
-    /// What a fed record dropped from `unfed` and the engine has not taken
-    /// (no turn start or end names it): the record precedes the feed, so it
-    /// says the daemon handed the message, not that the child has it. A run
-    /// that ends with it gives it back.
-    handed: Vec<Entry>,
-    /// The run ended: what it never took is in `given_back`.
+    /// The run ended: it feeds no more.
     ended: bool,
-    /// The entries the run ended with, unfed: their messages are pending
-    /// again for the session's next run, until a fed record (the run ended
-    /// between the feed and its record) says they were fed.
-    given_back: Vec<Entry>,
     /// The ids `ids` gained (`true`) or lost (`false`) since the fold last
     /// drained it: what keeps [`Pending::carrying`] right.
     delta: Vec<(String, bool)>,
@@ -180,7 +171,6 @@ impl Carried {
             ids,
             steers,
             into_turn,
-            recorded: false,
         });
     }
 
@@ -188,52 +178,29 @@ impl Carried {
     /// owed no more.
     fn fed(&mut self, ids: &[String]) {
         drop_ids(&mut self.unfed, ids);
-        drop_ids(&mut self.handed, ids);
     }
 
-    /// A fed record, which states the past. While the run lives it moves
-    /// `ids` from the buffer the feed reads to `handed`; after the run's end
-    /// it takes the messages back from the next run's.
+    /// A fed record: the daemon handed `ids`, so the feed reads them no
+    /// more (a partial feed's record drops the prefix, and the rest is fed as
+    /// steers). Whether the child took them is the run's own record of its
+    /// turns, and what the run's end owes again is its `unfinished`.
     fn recorded_fed(&mut self, ids: &[String]) {
-        if self.ended {
-            drop_ids(&mut self.given_back, ids);
-            for id in ids {
-                self.carry(id.clone());
-            }
-            return;
+        if !self.ended {
+            drop_ids(&mut self.unfed, ids);
         }
-        for entry in &mut self.unfed {
-            let (moved, kept): (Vec<String>, Vec<String>) =
-                entry.ids.drain(..).partition(|id| ids.contains(id));
-            entry.ids = kept;
-            if !moved.is_empty() {
-                entry.steers = true;
-                self.handed.push(Entry {
-                    turn: entry.turn,
-                    ids: moved,
-                    steers: false,
-                    into_turn: entry.into_turn,
-                    recorded: true,
-                });
-            }
-        }
-        self.unfed.retain(|entry| !entry.ids.is_empty());
     }
 
-    /// The run ended: what it never took is carried by none, so it is
-    /// pending again for the session's next run.
-    fn end(&mut self) {
+    /// The run ended: it feeds no more, and `unfinished`, the messages of its
+    /// turns recorded and never taken or completed (the ONE decision of what
+    /// is owed again, also the session's requeue), are carried by none, so
+    /// they are pending again for the session's next run.
+    fn end(&mut self, unfinished: &[String]) {
         self.ended = true;
-        let owed = std::mem::take(&mut self.handed)
-            .into_iter()
-            .chain(std::mem::take(&mut self.unfed));
-        for entry in owed {
-            for id in &entry.ids {
-                if self.ids.remove(id) {
-                    self.delta.push((id.clone(), false));
-                }
+        self.unfed.clear();
+        for id in unfinished {
+            if self.ids.remove(id) {
+                self.delta.push((id.clone(), false));
             }
-            self.given_back.push(entry);
         }
     }
 }
@@ -347,7 +314,7 @@ impl Pending {
                 run.fed(&failed.message_ids);
             }
             RunEvent::TurnInterrupted(cut) => run.fed(&cut.message_ids),
-            RunEvent::RunEnded(_) => run.end(),
+            RunEvent::RunEnded(ended) => run.end(&ended.unfinished),
             _ => {}
         }
         let delta = std::mem::take(&mut run.delta);
@@ -455,6 +422,7 @@ impl Pending {
                     text: sent.text,
                     sender: sent.sender,
                     in_reply_to: sent.in_reply_to,
+                    sender_turn: sent.sender_turn,
                 });
             }
             SessionEvent::SessionClosed(_) => {
@@ -551,19 +519,15 @@ impl Pending {
             .collect()
     }
 
-    /// Every run with an entry no fed record has dropped, live or ended (an
-    /// ended run's are those it gave back), by its root as text: what the
-    /// migration of the buffer records fed.
+    /// Every live run with an entry no fed record has dropped, by its root as
+    /// text: what the migration of the buffer records fed.
     pub fn buffered_runs(&self) -> BTreeMap<String, Vec<Buffered>> {
         self.runs
             .iter()
             .map(|(root, carried)| {
-                let entries = carried
+                let buffered = carried
                     .unfed
                     .iter()
-                    .chain(&carried.given_back)
-                    .filter(|entry| !entry.recorded);
-                let buffered = entries
                     .map(|entry| Buffered {
                         turn: entry.turn,
                         message_ids: entry.ids.clone(),

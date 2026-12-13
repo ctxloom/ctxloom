@@ -92,7 +92,14 @@ fn test_a_mate_the_session_already_invoked_is_not_named_again() {
 fn test_a_hook_under_an_unknown_engine_is_refused_by_name() {
     let project = Project::initialized();
     project
-        .run_input(&["hook", "nosuch", "execute", "PostToolUse"], "{}", &[])
+        .run_input(
+            &["hook", "nosuch", "execute", "PostToolUse"],
+            "{}",
+            &[(
+                "CTXLOOM_SESSION",
+                "projects/amber-quiet-heron/sessions/brisk-copper-moth",
+            )],
+        )
         .fails()
         .contains("nosuch");
 }

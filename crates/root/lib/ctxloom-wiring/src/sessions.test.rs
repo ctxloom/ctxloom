@@ -154,8 +154,10 @@ fn test_an_unknown_session_verb_is_refused_by_the_parser_with_a_suggestion() {
 fn test_the_hud_hook_writes_its_statusline_to_stdout_only() {
     // The payload is read from stdin, which is not a document here: the
     // statusline hook answers with the bare name.
+    let mut world = World::new("hud-no-document");
+    world.set("CTXLOOM_SESSION", NAMED);
     let (code, out, err) = run(
-        &mut commands(),
+        &mut world.commands(),
         &["hook", "claude-code", "execute", "statusline"],
     )
     .ok()
@@ -169,7 +171,8 @@ fn test_the_hud_hook_writes_its_statusline_to_stdout_only() {
 /// not a ctxloom-shaped document.
 #[test]
 fn test_each_session_hook_answers_through_the_engines_codec() {
-    let world = World::new("hook-codec");
+    let mut world = World::new("hook-codec");
+    world.set("CTXLOOM_SESSION", NAMED);
     for native in ["PostToolUse", "Stop"] {
         let line = ["hook", "claude-code", "execute", native];
         let (code, out, _) = run_with(&mut world.commands(), r#"{"skill":"x"}"#, &line)
@@ -194,11 +197,68 @@ fn test_a_session_start_with_no_harp_is_silent() {
     assert_eq!((code, out.as_str()), (16, ""));
 }
 
+/// A hook in a session ctxloom did not launch (`CTXLOOM_SESSION` absent: the human typed `claude`
+/// in a project whose settings carry ctxloom's hooks) does nothing, on every event, as R-hand-started-
+/// paused rules: it exits 0 with no stdout and no stderr, starts no daemon, mints and writes no
+/// project id (nothing at all is made in its home or its project), warns of nothing, and blocks no
+/// prompt.
+#[test]
+fn test_a_hook_with_no_launch_environment_does_nothing_on_every_event() {
+    let payloads = [
+        ("SessionStart", r#"{"session_id":"s1","source":"startup"}"#),
+        (
+            "UserPromptSubmit",
+            r#"{"session_id":"s1","prompt_id":"p1","prompt":"hello"}"#,
+        ),
+        ("PostToolUse", r#"{"skill":"x","tool_name":"Skill"}"#),
+        ("Stop", r#"{"session_id":"s1"}"#),
+        ("statusline", r#"{"model":{"display_name":"M"}}"#),
+    ];
+    for (native, payload) in payloads {
+        let world = World::new("hand-started");
+        let (code, out, err) = run_with(
+            &mut world.commands(),
+            payload,
+            &["hook", "claude-code", "execute", native],
+        )
+        .ok()
+        .unwrap();
+        assert_eq!(code, Exit::OK.code(true), "{native}");
+        assert_eq!((out.as_str(), err.as_str()), ("", ""), "{native}");
+        assert!(
+            ctxloom_compose::fixtures::entries(world.dir().join("home")).is_empty(),
+            "{native}: nothing is made in the home (no daemon, no spool)"
+        );
+        assert!(
+            ctxloom_compose::fixtures::entries(world.dir().join("work")).is_empty(),
+            "{native}: no project id is minted or written"
+        );
+    }
+}
+
+/// A session start with an EMPTY `CTXLOOM_SESSION` is as unlaunched: it warns of nothing and makes
+/// nothing either.
+#[test]
+fn test_a_hook_with_an_empty_session_variable_does_nothing_too() {
+    let mut world = World::new("hand-started-empty");
+    world.set("CTXLOOM_SESSION", "");
+    let (code, out, err) = run_with(
+        &mut world.commands(),
+        "{}",
+        &["hook", "claude-code", "execute", "SessionStart"],
+    )
+    .ok()
+    .unwrap();
+    assert_eq!((code, out.as_str(), err.as_str()), (16, "", ""));
+    assert!(ctxloom_compose::fixtures::entries(world.dir().join("home")).is_empty());
+}
+
 /// A hook for an engine ctxloom does not know is refused with the refused exit instead of answering
 /// as if it were one.
 #[test]
 fn test_a_hook_for_an_engine_nobody_knows_is_refused_with_exit_20() {
-    let world = World::new("hook-unknown-engine");
+    let mut world = World::new("hook-unknown-engine");
+    world.set("CTXLOOM_SESSION", NAMED);
     let failure = run(
         &mut world.commands(),
         &["hook", "nosuch", "execute", "Stop"],

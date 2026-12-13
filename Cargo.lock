@@ -1234,6 +1234,7 @@ dependencies = [
  "sessions-application",
  "setup-application",
  "setup-cli",
+ "station-cli",
  "surface-ports",
  "tasks-ports",
  "time",
@@ -1350,6 +1351,8 @@ dependencies = [
  "sessions-application",
  "setup-application",
  "sha2 0.10.9",
+ "site-station",
+ "station",
  "surface-files",
  "surface-ports",
  "taskloom-cli-client",
@@ -1460,6 +1463,8 @@ dependencies = [
  "sessions-application",
  "setup-api",
  "setup-application",
+ "station",
+ "station-index",
  "surface-api",
  "surface-files",
  "surface-ports",
@@ -1598,6 +1603,7 @@ dependencies = [
  "sessions",
  "setup-application",
  "setup-cli",
+ "station-cli",
  "surface-cli",
  "surface-ports",
  "time",
@@ -1751,6 +1757,7 @@ dependencies = [
  "trust",
  "trust-index",
  "trust-proto",
+ "user-settings",
  "uuid",
 ]
 
@@ -1829,9 +1836,11 @@ dependencies = [
  "daemon-api-grpc",
  "daemon-proto",
  "held-projection",
+ "library-tree",
  "mutants",
  "prost",
  "prost-types",
+ "run-control",
  "run-launcher",
  "run-ports",
  "runs",
@@ -1848,6 +1857,7 @@ name = "daemon-application"
 version = "0.1.0"
 dependencies = [
  "agent-feed-port",
+ "angzarr-coordinator",
  "angzarr-embedded",
  "client-args",
  "coded-diagnostic",
@@ -1878,6 +1888,8 @@ dependencies = [
  "session-policies",
  "session-timeline",
  "sessions",
+ "station",
+ "station-index",
  "tokio",
  "trust",
  "trust-index",
@@ -3853,10 +3865,12 @@ dependencies = [
  "angzarr-embedded",
  "coded-diagnostic",
  "ctxloom-ports",
+ "daemon-proto",
  "library-application",
  "library-checkout",
  "library-tree",
  "mutants",
+ "prost",
  "run-ports",
  "sessions",
  "tokio",
@@ -5305,6 +5319,8 @@ dependencies = [
  "runs-application",
  "serde_json",
  "sessions",
+ "station",
+ "station-index",
  "surface-ports",
  "tokio",
  "tree-viewers",
@@ -5365,6 +5381,8 @@ dependencies = [
  "angzarr-embedded-macros",
  "coded-diagnostic",
  "hex",
+ "isolation-axes",
+ "library-tree",
  "mutants",
  "prost",
  "runs-proto",
@@ -5392,9 +5410,11 @@ dependencies = [
  "runs",
  "sessions",
  "sha2 0.10.9",
+ "station",
  "surface-ports",
  "tokio",
  "trust",
+ "user-settings",
  "uuid",
 ]
 
@@ -6187,6 +6207,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "site-station"
+version = "0.1.0"
+dependencies = [
+ "coded-diagnostic",
+ "mutants",
+ "run-ports",
+]
+
+[[package]]
 name = "slab"
 version = "0.4.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6464,9 +6493,25 @@ dependencies = [
  "angzarr-embedded",
  "angzarr-embedded-macros",
  "coded-diagnostic",
+ "hex",
  "mutants",
  "sessions",
  "station-proto",
+]
+
+[[package]]
+name = "station-cli"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "cli-support",
+ "coded-diagnostic",
+ "ctxloom-presentation",
+ "daemon-proto",
+ "mutants",
+ "presentation",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

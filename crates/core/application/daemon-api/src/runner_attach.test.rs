@@ -42,6 +42,8 @@ fn queued(ids: &[&str]) -> RunEvent {
         message_ids: ids.iter().map(|id| id.to_string()).collect(),
         delivery: TurnDelivery::Wake,
         session: SESSION.to_string(),
+
+        requester: None,
     })
 }
 
@@ -76,7 +78,8 @@ fn turn(sequence: u64, ids: &[&str]) -> Due {
         sequence,
         session: SESSION.to_string(),
         message_ids: ids.iter().map(|id| id.to_string()).collect(),
-        delivery: TurnDelivery::Wake as i32,
+        delivery: super::wire_delivery(TurnDelivery::Wake),
+        attempts: 0,
     }
 }
 
@@ -127,12 +130,43 @@ fn test_dues_leave_a_fed_turn_and_keep_a_stop() {
     );
 }
 
-/// A run that is driven, or never seen, owes this service nothing: it is served by the old path.
+/// A queued turn is served with the wire number of its delivery, not the runs enum's own, so an
+/// urgent turn reaches the runner as urgent.
 #[test]
-fn test_dues_of_a_driven_or_unseen_run_are_none() {
-    let driven = folded(vec![enqueued(Face::Driven), queued(&["a"])]);
-    assert_eq!(dues(&driven, &run_text(), 0), None);
+fn test_dues_carry_each_deliverys_wire_number() {
+    use daemon_proto::ctxloom::r#type::v1::Delivery as Wire;
+    for (delivery, wire) in [
+        (TurnDelivery::Wake, Wire::Wake),
+        (TurnDelivery::Steer, Wire::Steer),
+        (TurnDelivery::Interrupt, Wire::Interrupt),
+        (TurnDelivery::Urgent, Wire::Urgent),
+    ] {
+        assert_eq!(super::wire_delivery(delivery), wire as i32, "{delivery:?}");
+    }
+}
+
+/// A run never seen owes this service nothing: it is served by the old path.
+#[test]
+fn test_dues_of_an_unseen_run_are_none() {
     assert_eq!(dues(&Feed::new(), &run_text(), 0), None);
+}
+
+/// A driven run's turns are announced one at a time: a later turn waits until
+/// the earlier one is fed, and its stop is left to the daemon's own paths.
+#[test]
+fn test_a_driven_runs_dues_are_gated_in_order_and_leave_the_stop() {
+    let driven = folded(vec![
+        enqueued(Face::Driven),
+        queued(&["a"]),
+        queued(&["b"]),
+        RunEvent::StopRequested(::runs::StopRequested::default()),
+    ]);
+    let owed = dues(&driven, &run_text(), 0).unwrap();
+    assert_eq!(owed.len(), 1, "{owed:?}");
+    assert!(matches!(&owed[0], Due::Turn { message_ids, .. } if message_ids == &["a"]));
+    // The head announced and told, the next turn is still withheld.
+    let told = owed[0].sequence();
+    assert_eq!(dues(&driven, &run_text(), told), Some(Vec::new()));
 }
 
 /// The projection itself is a `RunOwed`: what its inline fold recorded is what the service reads, and a fold wakes a waiter on `changed`.
@@ -183,5 +217,100 @@ async fn test_the_run_feed_projection_serves_dues_and_wakes_on_a_fold() {
     assert_eq!(
         RunOwed::owed(&model, &run_text(), 0).await,
         Some(vec![turn(1, &["a"])])
+    );
+}
+
+/// A steer joined to a turn and an interrupt asked of it are owed as their own items, each at the
+/// sequence of the event that owes it, the steer naming its turn, its session and its messages.
+#[test]
+fn test_dues_carry_a_joined_steer_and_an_asked_interrupt() {
+    let feed = folded(vec![
+        enqueued(Face::Terminal),
+        queued(&["m1"]),
+        RunEvent::MessagesJoined(runs::MessagesJoined {
+            turn: 1,
+            message_ids: vec!["m2".to_string()],
+
+            requester: None,
+        }),
+        RunEvent::InterruptRequested(runs::InterruptRequested {
+            turn: 1,
+            message_ids: Vec::new(),
+            requester: None,
+        }),
+    ]);
+    let owed = dues(&feed, &run_text(), 0).unwrap();
+    assert_eq!(
+        owed[1..],
+        [
+            Due::Join {
+                sequence: 2,
+                turn: 1,
+                session: SESSION.to_string(),
+                message_ids: vec!["m2".to_string()],
+                attempts: 0,
+            },
+            Due::Interrupt {
+                sequence: 3,
+                turn: 1
+            },
+        ]
+    );
+}
+
+/// A clear owed is announced as a due, and gates a driven run's items like a turn: nothing queued
+/// behind it is announced until the clear is recorded fed, so no turn lands in the old conversation.
+#[test]
+fn test_a_clear_gates_the_items_behind_it_on_a_driven_run() {
+    let clear = RunEvent::ClearQueued(::runs::ClearQueued {
+        clear_id: "c1".to_string(),
+        session: SESSION.to_string(),
+    });
+    let feed = folded(vec![enqueued(Face::Driven), clear, queued(&["after"])]);
+    let owed = dues(&feed, &run_text(), 0).unwrap();
+    assert_eq!(owed.len(), 1, "{owed:?}");
+    assert!(
+        matches!(&owed[0], Due::Clear { clear_id, session, .. } if clear_id == "c1" && session == SESSION),
+        "{owed:?}"
+    );
+}
+
+fn refused_turn(turn: u64, ids: &[&str]) -> RunEvent {
+    RunEvent::FeedRefused(::runs::FeedRefused {
+        turn,
+        message_ids: ids.iter().map(ToString::to_string).collect(),
+
+        held_lost: false,
+    })
+}
+
+/// A turn the engine refused keeps its place and is not told until a turn ends: nothing queued after it
+/// is told before it, and told again it carries how many times it was refused.
+#[test]
+fn test_a_refused_turn_holds_its_place_and_is_told_again_after_a_turn_ends() {
+    let events = vec![
+        enqueued(Face::Driven),
+        queued(&["a"]),
+        queued(&["b"]),
+        refused_turn(1, &["a"]),
+    ];
+    let feed = folded(events.clone());
+    assert_eq!(
+        dues(&feed, &run_text(), 0),
+        Some(Vec::new()),
+        "held, and b behind it"
+    );
+    let mut released = events;
+    released.push(RunEvent::TurnCompletedRecorded(
+        ::runs::TurnCompletedRecorded {
+            turn: 9,
+            ..Default::default()
+        },
+    ));
+    let owed = dues(&folded(released), &run_text(), 0).unwrap();
+    assert_eq!(owed.len(), 1, "{owed:?}");
+    assert!(
+        matches!(&owed[0], Due::Turn { message_ids, attempts: 1, .. } if message_ids == &["a"]),
+        "{owed:?}"
     );
 }

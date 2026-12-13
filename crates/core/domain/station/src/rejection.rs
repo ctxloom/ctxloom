@@ -16,6 +16,8 @@ pub enum StationRejection {
     TtlInvalid,
     /// The site is retired: nothing attaches to it again.
     SiteRetired { site: String },
+    /// An attach over a silent holder carries no start of the daemon that found it silent.
+    DaemonStartMissing,
 }
 
 impl fmt::Display for StationRejection {
@@ -32,6 +34,7 @@ impl Diagnostic for StationRejection {
             StationRejection::BootstrapInvalid => code!("bootstrap-invalid"),
             StationRejection::TtlInvalid => code!("ttl-invalid"),
             StationRejection::SiteRetired { .. } => code!("site-retired"),
+            StationRejection::DaemonStartMissing => code!("daemon-start-missing"),
         }
     }
 
@@ -45,7 +48,9 @@ impl Diagnostic for StationRejection {
                 ("current", Arg::Uint(u64::from(*current))),
             ],
             StationRejection::SiteRetired { site } => vec![("site", site.as_str().into())],
-            StationRejection::BootstrapInvalid | StationRejection::TtlInvalid => Vec::new(),
+            StationRejection::BootstrapInvalid
+            | StationRejection::TtlInvalid
+            | StationRejection::DaemonStartMissing => Vec::new(),
         }
     }
 }
@@ -67,6 +72,7 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(StationRejection::BootstrapInvalid),
         Box::new(StationRejection::TtlInvalid),
+        Box::new(StationRejection::DaemonStartMissing),
         Box::new(StationRejection::SiteRetired {
             site: "container-7".to_string(),
         }),

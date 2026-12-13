@@ -146,6 +146,7 @@ impl Rig {
                 session: TUI.to_string(),
                 owner: None,
                 harp: String::new(),
+                footprint: Default::default(),
                 open_incarnation: None,
                 incarnation: 1,
                 mode: runs::RunMode::Interactive,
@@ -210,6 +211,20 @@ impl Rig {
             .collect()
     }
 
+    /// The notices of each `RunNoticed` the run's stream holds (the codes).
+    async fn noticed(&self) -> Vec<Vec<String>> {
+        events(&self.edge, &self.run())
+            .await
+            .into_iter()
+            .filter_map(|any| match RunEvent::from_any(&any).unwrap() {
+                RunEvent::RunNoticed(noticed) => {
+                    Some(noticed.notices.into_iter().map(|n| n.code).collect())
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
     async fn incarnations_ended(&self) -> Vec<(u32, String)> {
         ended(&session_events(&self.edge, TUI).await)
     }
@@ -263,6 +278,37 @@ async fn test_a_new_daemon_adopts_a_live_tuis_run_and_its_exit_ends_the_incarnat
     assert_eq!(rig.removed().len(), 1);
     let said = rig.said.lock().unwrap().join("\n");
     assert!(said.contains("adopted"), "{said}");
+}
+
+/// What a watch of a terminal session's run waits for: its end is told with what its daemon said
+/// after the exit (`RunNoticed`), which the hosting thread of the daemon that prepared the session
+/// records. That thread died with its daemon, so the daemon that adopted the run says it (nothing
+/// to say but the word): once, and without a notice the first daemon's checkout let go would not
+/// have made either. Without it a frontend that outlived its daemon waits out its last word for an
+/// end that cannot come.
+#[tokio::test]
+async fn test_an_adopted_terminal_run_that_ended_is_noticed_so_its_watch_is_told_its_end() {
+    let rig = Rig::new();
+    rig.prepared(true).await;
+    let mut daemon = rig.daemon();
+    daemon
+        .start_up(&rig.edge.store, rig.edge.catalog())
+        .await
+        .unwrap();
+    assert!(
+        rig.noticed().await.is_empty(),
+        "nothing noticed while it runs"
+    );
+    rig.report_exited().await;
+    assert!(daemon.end_the_adopted().await);
+    assert_eq!(
+        rig.noticed().await,
+        [Vec::<String>::new()],
+        "the daemon spoke once, with nothing to say"
+    );
+    // Rounds after: the same once.
+    assert!(!daemon.end_the_adopted().await);
+    assert_eq!(rig.noticed().await.len(), 1);
 }
 
 /// The adopted run's lease is judged from the new daemon's first sight of it,

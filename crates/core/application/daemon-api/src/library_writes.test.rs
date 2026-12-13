@@ -5,7 +5,8 @@ use library_station::{Observed, Site};
 use library_tree::TreeName;
 use sessions::ProjectName;
 
-use super::{answered_before, export_source, step_path};
+use super::answered_before;
+use library_station::{done_before, export_source};
 
 fn observed(tree: TreeName) -> Observed {
     Observed {
@@ -30,39 +31,6 @@ fn seen(with_project: bool) -> Vec<(Site, Observed)> {
         observed(TreeName::home("calm-otter-run").unwrap()),
     ));
     seen
-}
-
-/// A step's path is the path its kind names: a trash step its path, a purge step its slot under `state/trash`.
-#[test]
-fn test_a_steps_path_is_its_kinds_own() {
-    let step = library_tree::Step {
-        replace: None,
-        create: None,
-        trash: Some(library_tree::TrashPath {
-            name: String::new(),
-            verb: String::new(),
-            path: "content/bundles/v2/demo".to_string(),
-            bases: Vec::new(),
-            evidence: library_tree::Evidence {
-                tree_reads: true,
-                plan_rejection: None,
-                builtin: false,
-                writer: String::new(),
-            },
-            keep: true,
-        }),
-        r#move: None,
-        purge: None,
-    };
-    assert_eq!(step_path(&step), "content/bundles/v2/demo");
-    let purge = library_tree::Step {
-        trash: None,
-        purge: Some(library_tree::PurgeSlot {
-            request_id: "r-0".to_string(),
-        }),
-        ..step
-    };
-    assert_eq!(step_path(&purge), "state/trash/r-0");
 }
 
 /// E1, extended to the writes: a write's directory is the one its caller
@@ -110,36 +78,6 @@ fn test_a_bundle_edit_writes_the_bundle_it_names_against_its_etag() {
     assert_eq!(edit.target(), "projects/p/bundles/demo");
     assert_eq!(edit.bundle.unwrap().name, "projects/p/bundles/demo");
     assert_eq!(edit.etag, "5");
-}
-
-/// Step 10b (D2's EXCEPTION): a tree written outside ctxloom's trees is
-/// taken aside, the write itself, no step of any tree; beside a tree's
-/// change it is more than one change, refused.
-#[test]
-fn test_a_tree_outside_is_taken_aside_alone_and_refused_beside_a_change() {
-    use library_application::write::recording::Planned;
-    let outside = Planned::Outside {
-        dir: "/work/exported/demo".to_string(),
-        files: vec![ctxloom_ports::Put::file("bundle.yaml", "x")],
-    };
-    let (rest, taken) = super::outside_of(vec![outside.clone()]);
-    assert!(rest.is_empty());
-    let (dir, files) = taken.unwrap().expect("taken aside");
-    assert_eq!(dir, "/work/exported/demo");
-    assert_eq!(files.len(), 1);
-    let layer = Planned::Layer {
-        scope: ctxloom_ports::Scope::Project,
-        text: "a: b\n".to_string(),
-        base_oid: String::new(),
-    };
-    let (rest, taken) = super::outside_of(vec![layer.clone()]);
-    assert_eq!(rest, std::slice::from_ref(&layer));
-    assert_eq!(taken.unwrap(), None);
-    let (_, taken) = super::outside_of(vec![outside, layer]);
-    assert!(matches!(
-        taken,
-        Err(library_tree::LibraryTreeRejection::OneChangePerCall { .. })
-    ));
 }
 
 fn evidence() -> library_tree::Evidence {
@@ -412,7 +350,7 @@ fn test_a_write_done_before_answers_its_trees_etag_and_place() {
         end: library_checkout::End::Done,
     };
     assert_eq!(
-        super::done_before(&seen, &known, observations),
+        done_before(&seen, &known, observations),
         (
             library_tree::etag_of(&[]),
             "/home/alice/.ctxloom/config.yaml".to_string()
@@ -423,7 +361,7 @@ fn test_a_write_done_before_answers_its_trees_etag_and_place() {
         ..known
     };
     assert_eq!(
-        super::done_before(&seen, &nowhere, observations),
+        done_before(&seen, &nowhere, observations),
         (String::new(), String::new())
     );
 }
@@ -1191,4 +1129,70 @@ async fn test_a_request_another_meets_while_it_is_resumed_is_refused_and_complet
         observations.known(a).unwrap().end,
         library_checkout::End::Done
     ));
+}
+
+/// An error the library read port gives crosses the station as the same error: a refusal keeps its status and its packed typed message, a diagnostic its code and args, a failure its detail, an unimplemented call its method, so nothing is lost where the station's errors cross a process.
+#[test]
+fn test_every_error_a_library_read_gives_round_trips_through_the_station() {
+    use daemon_api_contract::{ApiError, ApiRefusal};
+    let stale = library_tree::LibraryTreeRejection::PlanStale {
+        path: "config.yaml".to_string(),
+        expected: "a".to_string(),
+        found: "b".to_string(),
+    };
+    let shapes = [
+        ApiError::Refused(crate::library_refusal(&stale)),
+        ApiError::Refused(ApiRefusal::of(&daemon_proto::v1::RequestIdInvalid {
+            request_id: "nope".to_string(),
+        })),
+        ApiError::Failed {
+            detail: "the library does not read".to_string(),
+        },
+        ApiError::Diagnosed {
+            code: "library-application-config-unreadable".to_string(),
+            args: vec![
+                daemon_proto::v1::NeedArg {
+                    name: "path".to_string(),
+                    value: "/w/config.yaml".to_string(),
+                },
+                daemon_proto::v1::NeedArg {
+                    name: "cause".to_string(),
+                    value: "disk-full".to_string(),
+                },
+            ],
+        },
+        ApiError::Unimplemented {
+            method: "CreateRun".to_string(),
+        },
+    ];
+    for shape in shapes {
+        let through = super::api_error(super::station_error(shape.clone()));
+        assert_eq!(through, shape);
+    }
+}
+
+/// A diagnostic crosses into the station with its args in the order it gave them, each as its name and value, so a reordering or a dropped arg changes what a client reads.
+#[test]
+fn test_a_diagnosed_error_enters_the_station_with_its_args_in_order() {
+    use daemon_api_contract::ApiError;
+    use library_station::StationError;
+    let arg = |name: &str, value: &str| daemon_proto::v1::NeedArg {
+        name: name.to_string(),
+        value: value.to_string(),
+    };
+    let entered = super::station_error(ApiError::Diagnosed {
+        code: "x-code".to_string(),
+        args: vec![arg("first", "1"), arg("second", "2")],
+    });
+    let StationError::Diagnosed { code, args } = entered else {
+        panic!("not diagnosed: {entered:?}")
+    };
+    assert_eq!(code, "x-code");
+    assert_eq!(
+        args,
+        vec![
+            ("first".to_string(), "1".to_string()),
+            ("second".to_string(), "2".to_string())
+        ]
+    );
 }

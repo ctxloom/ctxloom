@@ -32,6 +32,10 @@ runs-application.workspace = true
 # The facts a hosted child's observations are written as, shared with the runner.
 runner-core.workspace = true
 session-index.workspace = true
+# The sites' station attachments, caught up each round: what the lapse watch
+# reads (S8b).
+station.workspace = true
+station-index.workspace = true
 # The trust index the API reads, caught up at the start and each round
 # (step 8 U1).
 trust-index.workspace = true
@@ -49,6 +53,8 @@ sessions.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+# The holder records' tests admit a station through the gate.
+angzarr-coordinator.workspace = true
 # The hosted suite's switch to runner hosting, read from the test's environment.
 process-env.workspace = true
 angzarr-embedded = { workspace = true, features = ["test-support"] }

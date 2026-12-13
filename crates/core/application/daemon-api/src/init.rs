@@ -769,7 +769,7 @@ impl<E: Edge + 'static> Api<E> {
         };
         let (start, steps) = match pending {
             Some(pending) => {
-                self.resume_intent(tree, &request_id).await?;
+                self.resume_intent(tree, &request_id, &pending.1).await?;
                 pending
             }
             None => {

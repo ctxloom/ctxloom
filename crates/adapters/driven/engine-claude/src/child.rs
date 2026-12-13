@@ -18,7 +18,6 @@
 //! ends after the turn it is on (claude exits on its input's end).
 
 use agent_feed_port::FeedError;
-use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -187,36 +186,6 @@ pub fn transcripts_of(spec: &ChildSpec) -> Option<String> {
         "{config}/{}/{slug}",
         crate::relocate::TRANSCRIPTS_DIR
     ))
-}
-
-/// What a launching client sends the user daemon as a child's environment
-/// (S6, D-N45): the variables of `caller` a child may be given under
-/// `settings` (the curated allowlist, the variables the engine block's `env`
-/// entries read, the configured credential's variables) and the
-/// `CTXLOOM_CHILD_*` carriers of a session's credentials; never the primary's
-/// token unless an entry names it, nor `HOME` or the caller's own `CTXLOOM_*`
-/// home and hook variables, which the daemon sets for the child.
-pub fn launcher_environment(
-    settings: &run_ports::EngineSettings,
-    caller: &BTreeMap<String, String>,
-) -> BTreeMap<String, String> {
-    let theirs: Vec<&str> = run_ports::HOOK_VARIABLES
-        .iter()
-        .copied()
-        .chain([
-            run_ports::DATA_DIR_VARIABLE,
-            run_ports::DELEGATION_LIMIT_VARIABLE,
-        ])
-        .collect();
-    caller
-        .iter()
-        .filter(|(name, _)| {
-            name.starts_with(run_ports::CARRIER_PREFIX)
-                || (!theirs.contains(&name.as_str())
-                    && drive::child_may_have(&Claude::new(), settings, name))
-        })
-        .map(|(name, value)| (name.clone(), value.clone()))
-        .collect()
 }
 
 /// What the control and the reader share.

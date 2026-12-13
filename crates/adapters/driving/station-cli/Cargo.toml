@@ -1,0 +1,29 @@
+[package]
+name = "station-cli"
+version = "0.1.0"
+description = "The `station` commands (status, takeover) of a site's station: arguments in, answers out, no logic"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+coded-diagnostic.workspace = true
+presentation.workspace = true
+cli-support.workspace = true
+clap.workspace = true
+ctxloom-presentation.workspace = true
+daemon-proto.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+presentation = { workspace = true, features = ["test-support"] }
+mutants.workspace = true
+
+[features]
+# `diagnostic_samples`, for other crates' catalog tests.
+test-support = []
+
+[lints]
+workspace = true

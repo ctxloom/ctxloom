@@ -14,7 +14,7 @@ use angzarr_embedded::markup::{
 use angzarr_embedded::{Any, Payload as _, Registry};
 use runs::{run_root, QueueTurn, Requester, RunAggregate, TurnDelivery};
 use sessions::{
-    runner_hosts, Delivery, Face, MessageSent, RecordTurnRefused, SessionAggregate, SessionEvent,
+    Delivery, MessageSent, RecordTurnRefused, SessionAggregate, SessionEvent, SessionRef,
 };
 
 /// `MessageSent` on a session → `QueueTurn` on its run.
@@ -49,7 +49,7 @@ impl MessageToTurn {
     /// A refused turn answered as the session's `RecordTurnRefused`, naming
     /// the message, the run that refused and its typed refusal. `None` for a
     /// refusal of a command that is not a turn of one message.
-    fn refusal_answer(refused: &Refused) -> Option<Any> {
+    pub(crate) fn refusal_answer(refused: &Refused) -> Option<Any> {
         let turn = refused.command::<QueueTurn>()?;
         let message_id = turn.message_ids.first()?.clone();
         let run = refused
@@ -69,21 +69,19 @@ impl MessageToTurn {
             message_id,
             run,
             reason,
+            delivery: session_delivery(turn.delivery),
+            sender: turn.requester.as_ref().map(|requester| SessionRef {
+                project_id: requester.project_id.clone(),
+                session: requester.session.clone(),
+            }),
         }))
     }
-}
-
-/// Whether the run `sent` is for is hosted by a runner process: a terminal's
-/// always, a driven session's when its engine is one a runner hosts. Another
-/// engine's driven child stays on the daemon loop's delivery.
-fn runner_hosted(sent: &MessageSent) -> bool {
-    sent.face != Face::Driven || runner_hosts(&sent.engine)
 }
 
 /// The run (its incarnation) and the turn `sent` owes: a message with a run
 /// open on a runner-hosted session.
 fn turn_for(sent: &MessageSent, session: &str) -> Option<(u32, QueueTurn)> {
-    (sent.run > 0 && runner_hosted(sent)).then(|| {
+    (sent.run > 0).then(|| {
         (
             sent.run,
             QueueTurn {
@@ -103,12 +101,23 @@ fn turn_for(sent: &MessageSent, session: &str) -> Option<(u32, QueueTurn)> {
 
 /// The runs domain's name for the delivery the sessions domain recorded: each
 /// domain keeps its own enum over the shared wire type.
-fn turn_delivery(delivery: Delivery) -> TurnDelivery {
+pub(crate) fn turn_delivery(delivery: Delivery) -> TurnDelivery {
     match delivery {
         Delivery::Wake => TurnDelivery::Wake,
         Delivery::Steer => TurnDelivery::Steer,
         Delivery::Interrupt => TurnDelivery::Interrupt,
         Delivery::Urgent => TurnDelivery::Urgent,
+    }
+}
+
+/// The sessions domain's name for the delivery a turn carries: the inverse of
+/// [`turn_delivery`].
+pub(crate) fn session_delivery(delivery: TurnDelivery) -> Delivery {
+    match delivery {
+        TurnDelivery::Wake => Delivery::Wake,
+        TurnDelivery::Steer => Delivery::Steer,
+        TurnDelivery::Interrupt => Delivery::Interrupt,
+        TurnDelivery::Urgent => Delivery::Urgent,
     }
 }
 

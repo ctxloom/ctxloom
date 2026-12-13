@@ -49,16 +49,48 @@ impl Liveness {
             .insert((run.to_string(), holder.to_string()), now);
     }
 
-    /// Of the leases `open`, the run and holder of each whose holder was last
-    /// heard from more than its time ago. An open lease not seen before is
-    /// seen now (its time starts at its first sight); one no longer open is
-    /// forgotten.
-    pub fn lapsed(&self, open: &[Open]) -> Vec<(String, String)> {
+    /// How long ago `holder` of the lease on `run` was last heard from, on the
+    /// daemon's clock; none for one this daemon has not heard since it started.
+    pub fn heard_ago(&self, run: &str, holder: &str) -> Option<Duration> {
+        let now = self.clock.now();
+        let seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+        seen.get(&(run.to_string(), holder.to_string()))
+            .map(|last| now.saturating_sub(*last))
+    }
+
+    /// Whether `holder` of the lease on `run` was last heard from more than
+    /// `ttl_seconds` ago, or never: the evidence that it is silent. A restarted
+    /// daemon has heard no one, so every holder is silent to it; whoever decides
+    /// on this fences it with the daemon's start.
+    pub fn is_silent(&self, run: &str, holder: &str, ttl_seconds: u32) -> bool {
+        let now = self.clock.now();
+        let seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+        seen.get(&(run.to_string(), holder.to_string()))
+            .is_none_or(|last| {
+                now.saturating_sub(*last) > Duration::from_secs(u64::from(ttl_seconds))
+            })
+    }
+
+    /// Of the leases `open`, the run and holder of each whose holder begins
+    /// with `kind` (`frontend:`, `station:`) and was last heard from more than
+    /// its time ago. An open lease not seen before is seen now (its time
+    /// starts at its first sight); one of this kind no longer open is
+    /// forgotten. One liveness serves every kind of holder, so a watch over
+    /// one forgets nothing of another's, and a renewal (which names no kind)
+    /// reaches whichever watch judges it. The kind must name one: an empty
+    /// one would match every holder and bring the interference back.
+    pub fn lapsed_within(&self, kind: &str, open: &[Open]) -> Vec<(String, String)> {
+        debug_assert!(
+            !kind.is_empty(),
+            "a watch names the kind of holder it judges"
+        );
         let now = self.clock.now();
         let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
         seen.retain(|(run, holder), _| {
-            open.iter()
-                .any(|lease| &lease.run == run && &lease.holder == holder)
+            !holder.starts_with(kind)
+                || open
+                    .iter()
+                    .any(|lease| &lease.run == run && &lease.holder == holder)
         });
         open.iter()
             .filter(|lease| {

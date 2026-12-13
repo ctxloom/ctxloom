@@ -81,3 +81,38 @@ fn test_its_losses_are_the_events_the_plugin_has_no_trigger_for_and_say_why() {
         "ctxloom's opencode plugin runs no post_tool_batch hook"
     );
 }
+
+/// What a launcher sends for an opencode child keeps opencode's provider keys and the carriers of its credentials, and
+/// never the variables opencode's own relocation sets (`OPENCODE_*`, `HOME`, `XDG_*`), the caller's hook variables nor a
+/// variable nothing names: the filter is the engine's, not claude's.
+#[test]
+fn the_environment_a_launcher_sends_for_an_opencode_child_keeps_its_provider_keys() {
+    let caller: std::collections::BTreeMap<String, String> = [
+        ("PATH", "/bin"),
+        ("OPENAI_API_KEY", "o"),
+        ("ANTHROPIC_API_KEY", "a"),
+        ("OPENCODE_PURE", "1"),
+        ("HOME", "/home/u"),
+        ("XDG_DATA_HOME", "/home/u/.local/share"),
+        ("CTXLOOM_CHILD_FOO", "f"),
+        ("CTXLOOM_ENDPOINT", "https://127.0.0.1:1"),
+        ("SECRET_ELSE", "x"),
+    ]
+    .iter()
+    .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+    .collect();
+    let sent = run_ports::launcher_environment(
+        &Opencode::new(),
+        &run_ports::EngineSettings::default(),
+        &caller,
+    );
+    assert_eq!(
+        sent.keys().map(String::as_str).collect::<Vec<_>>(),
+        [
+            "ANTHROPIC_API_KEY",
+            "CTXLOOM_CHILD_FOO",
+            "OPENAI_API_KEY",
+            "PATH"
+        ]
+    );
+}

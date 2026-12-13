@@ -8,7 +8,7 @@
 //! daemon that restarts mid-run feeds on from where the client was, and a
 //! feed already handled is answered and not posted twice.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -16,55 +16,60 @@ use std::time::Duration;
 use daemon_proto::v1;
 use file_system::Fs;
 use run_control::frontend::{follow_feeds, Fed, FeedsEnd, ResumeHold, WakePoster};
-use run_ports::{Launch, TerminalWake as _};
+use run_ports::{Launch, TerminalWake};
 
 use crate::daemon::Reach;
 use crate::frontend::{first, First, Over, StopCause};
 use crate::runner::{attach_run, post_cited, Unlinked, DIAL_TIMEOUT};
 use crate::Wiring;
 
-/// The engine this client feeds.
-const ENGINE: &str = "claude-code";
+/// The engines whose terminal can be fed; an engine not among them, or that
+/// answers none, has no run client.
+fn engines() -> [&'static dyn TerminalWake; 2] {
+    [&engine_claude::TerminalWake, &engine_opencode::TerminalWake]
+}
 
-/// The flag that names the socket claude listens for messages on.
-const SOCKET_FLAG: &str = "--messaging-socket-path";
-
-/// How often the TUI's socket is looked for, until it is bound.
+/// How often the TUI's rendezvous is looked for, until it is bound.
 const SOCKET_LOOK: Duration = Duration::from_millis(100);
 
 /// What a terminal run's client feeds from: its run and session, the
 /// credential it attaches with, and the socket it posts on.
 pub(crate) struct Feeding {
     credential: String,
-    run: String,
     session: String,
     socket: PathBuf,
+    poster: SocketWake,
     resume: Arc<DiskResume>,
 }
 
 impl Feeding {
     /// The client of the run `answer` names, when the daemon gave it a
-    /// credential and its engine is claude: its `launch` told where claude
-    /// listens, and that a run client feeds it (so its MCP server posts no
-    /// wake of its own).
+    /// credential and whose engine has a feed: its `launch` told where the
+    /// engine takes a fed message, and that a run client feeds it (so its MCP
+    /// server posts no wake of its own). None for an engine with no feed.
     pub(crate) fn of(wiring: &Wiring, answer: &v1::Run, launch: &mut Launch) -> Option<Feeding> {
-        if answer.attach_credential.is_empty() || launch.engine != ENGINE {
+        Feeding::among(&engines(), wiring, answer, launch)
+    }
+
+    /// `of`, over the engines given.
+    fn among(
+        engines: &[&dyn TerminalWake],
+        wiring: &Wiring,
+        answer: &v1::Run,
+        launch: &mut Launch,
+    ) -> Option<Feeding> {
+        if answer.attach_credential.is_empty() {
             return None;
         }
         let (run, session) = (launch.at.run.clone(), launch.at.session.clone());
         let socket = wiring.env().temp_dir().join(format!("ctxloom-{run}.sock"));
-        launch.args.push(SOCKET_FLAG.to_string());
-        launch.args.push(socket.display().to_string());
-        launch
-            .env
-            .insert(run_ports::RUN_CLIENT_VARIABLE.to_string(), "1".to_string());
-        let spool = fact_spool::Spool::at_home(wiring.fs(), wiring.home());
         let hold = sessions::parse_id(&session)
-            .map(|id| spool.hold_path(&id))
+            .map(|id| fact_spool::Spool::at_home(wiring.fs(), wiring.home()).hold_path(&id))
             .ok()?;
+        let feed = run_ports::feed_of(engines, launch, &socket)?;
         Some(Feeding {
             credential: answer.attach_credential.clone(),
-            run,
+            poster: SocketWake::new(feed, &run),
             session,
             socket,
             resume: Arc::new(DiskResume::at(wiring.fs(), hold.with_extension("resumed"))),
@@ -114,23 +119,19 @@ impl ResumeHold for DiskResume {
     }
 }
 
-/// Posts a fed message to claude's messaging socket as the turn it queued.
+/// Posts a fed message by the engine's feed, as the turn it queued.
 pub(crate) struct SocketWake {
     feed: Arc<dyn agent_feed_port::AgentFeed>,
     run: String,
 }
 
 impl SocketWake {
-    /// A poster on the socket at `socket`, for the run `run`.
-    pub(crate) fn at(socket: &Path, run: &str) -> Option<SocketWake> {
-        let path = socket.display().to_string();
-        let exported = |name: &str| (name == engine_claude::SOCKET_VARIABLE).then(|| path.clone());
-        engine_claude::TerminalWake
-            .bind(&exported)
-            .map(|feed| SocketWake {
-                feed,
-                run: run.to_string(),
-            })
+    /// A poster on `feed`, for the run `run`.
+    pub(crate) fn new(feed: Arc<dyn agent_feed_port::AgentFeed>, run: &str) -> SocketWake {
+        SocketWake {
+            feed,
+            run: run.to_string(),
+        }
     }
 }
 
@@ -155,9 +156,7 @@ pub(crate) async fn follow_run(
     over: &Over,
 ) {
     let Some(feeding) = feeding else { return };
-    let Some(poster) = SocketWake::at(&feeding.socket, &feeding.run) else {
-        return;
-    };
+    let poster = &feeding.poster;
     let mut ended: crate::frontend_asks_watch::Until<'_> = Box::pin(over.ended());
     while !wiring.fs().exists(&feeding.socket).unwrap_or(false) {
         let look = Box::pin(tokio::time::sleep(SOCKET_LOOK));
@@ -189,7 +188,7 @@ pub(crate) async fn follow_run(
             First::Left(Some(Ok(mut link))) => {
                 backoff.restart();
                 credential = link.attach_key().to_string();
-                let fed = follow_feeds(&mut link, &poster, feeding.resume.as_ref());
+                let fed = follow_feeds(&mut link, poster, feeding.resume.as_ref());
                 match first(Box::pin(fed), &mut ended).await {
                     First::Right(()) => return,
                     First::Left(FeedsEnd::Stopped) => {

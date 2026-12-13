@@ -13,6 +13,21 @@ pub fn station_root(site: &str) -> angzarr_embedded::v1::Uuid {
     angzarr_embedded::v1::Uuid::from_bytes(*sessions::root_of(&station_name(site)).as_bytes())
 }
 
+/// The key of the fact that records a bootstrap digest for the attach that takes `epoch`:
+/// `station:{site}:{epoch}:bootstrap:{digest hex}`. The digest is in it, so the relaunch of a
+/// station that died before attaching (the same epoch, another bootstrap) is a key of its own
+/// and replaces the unspent one; the same digest again is a DUPLICATE.
+pub fn bootstrap_key(site: &str, epoch: u32, digest: &[u8]) -> String {
+    format!("station:{site}:{epoch}:bootstrap:{}", hex::encode(digest))
+}
+
+/// The site of the machine's ctxloom home: the UUIDv5 of `sites/host`, one id for every home.
+/// Each data directory is its own store (K2), so two homes share the id without sharing a stream,
+/// and the id does not move with the directory.
+pub fn host_site() -> String {
+    sessions::root_of("sites/host").to_string()
+}
+
 #[cfg(test)]
 #[path = "name.test.rs"]
 mod tests;

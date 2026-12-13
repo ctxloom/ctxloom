@@ -160,7 +160,7 @@ fn test_session_start_warning_is_an_envelope_under_json() {
             "SessionStart",
         ],
         "{}",
-        &[],
+        &[("CTXLOOM_SESSION", "has\"quote")],
     );
     assert_eq!(ran.code, 0, "{}", ran.said());
     assert_eq!(ran.stdout, "");
@@ -232,7 +232,7 @@ fn test_execute_statusline_on_garbage_is_the_sentinel_and_exit_0() {
     let ran = env.run_hook(
         &["hook", "claude-code", "execute", "statusline"],
         "not json",
-        &[],
+        &[("CTXLOOM_SESSION", RECORDED_SESSION)],
     );
     assert_eq!(ran.code, 0, "{}", ran.said());
     assert_eq!(ran.stdout, "ctxloom");
@@ -252,7 +252,7 @@ fn test_execute_under_an_unknown_engine_is_refused_listing_the_known_ones() {
             "Stop",
         ],
         "{}",
-        &[],
+        &[("CTXLOOM_SESSION", RECORDED_SESSION)],
     );
     assert_eq!(ran.code, 48, "{}", ran.said());
     assert_eq!(ran.stdout, "");
@@ -357,8 +357,12 @@ fn test_execute_of_the_data_events_answers_silence_and_notes_what_it_did_not_rec
 }
 
 const STOP: &str = r#"{"session_id":"s","prompt_id":"p","hook_event_name":"Stop","last_assistant_message":"done"}"#;
-/// A well formed bearer: `<run>.<64 hex>`.
-const A_BEARER: &str = "0a1b2c3d-0000-4000-8000-000000000001.\
+/// A well formed bearer: `<kind>.<root>.<64 hex>`, kind `r` for a run.
+const A_BEARER: &str = "r.0a1b2c3d-0000-4000-8000-000000000001.\
+    abababababababababababababababababababababababababababababababab"; // gitleaks:allow
+
+/// The bearer in the form before holders were named: `<run>.<64 hex>`. No longer a bearer.
+const AN_OLD_BEARER: &str = "0a1b2c3d-0000-4000-8000-000000000001.\
     abababababababababababababababababababababababababababababababab"; // gitleaks:allow
 
 /// The session a run's hook is told by its resource name (`CTXLOOM_SESSION`,
@@ -490,6 +494,33 @@ fn test_a_hook_whose_endpoint_is_dead_says_it_could_not_reach_the_listener() {
     assert!(!ran.stderr.contains(A_BEARER), "{}", ran.stderr);
 }
 
+/// The bearer's old two-part form names no holder, so it is no bearer: the hook names no usable
+/// listener, says the listener is not running, and exits 0 (it fails open), however good the
+/// endpoint. A fixture still in that form made every endpoint check below report this instead.
+#[test]
+fn test_a_hook_with_the_old_two_part_bearer_names_no_listener() {
+    let env = Env::new();
+    let ran = env.run_hook(
+        &["hook", "claude-code", "execute", "Stop"],
+        STOP,
+        &[
+            ("CTXLOOM_SESSION", RECORDED_SESSION),
+            ("CTXLOOM_RUN", RECORDED_RUN.as_str()),
+            ("CTXLOOM_INCARNATION", "1"),
+            ("CTXLOOM_ENDPOINT", &closed_endpoint()),
+            ("CTXLOOM_BEARER", AN_OLD_BEARER),
+            ("CTXLOOM_TLS_CERT", A_CERT),
+        ],
+    );
+    assert_eq!(ran.code, 0, "{}", ran.said());
+    assert!(
+        ran.stderr.contains("the listener is not running"),
+        "{}",
+        ran.stderr
+    );
+    assert!(!ran.stderr.contains("cannot reach"), "{}", ran.stderr);
+}
+
 /// A certificate in the form the run sets (base64 of a DER SEQUENCE); a hook
 /// that reaches no handshake needs no real one.
 const A_CERT: &str = "MAMBAgM=";
@@ -546,10 +577,10 @@ fn test_a_hook_with_a_plaintext_endpoint_is_refused_and_says_so() {
     assert!(!ran.stderr.contains(A_BEARER), "{}", ran.stderr);
 }
 
-/// A hook with no harp has no session to address: it attempts no observation
-/// and warns of none (not a warning with an empty name).
+/// A hook with no harp is in a session ctxloom did not launch: it does nothing (R-hand-started-
+/// paused), so it attempts no observation, warns of none and answers nothing.
 #[test]
-fn test_a_hook_with_no_harp_attempts_no_recording() {
+fn test_a_hook_with_no_harp_does_nothing() {
     let env = Env::new();
     let ran = env.run_hook(
         &["hook", "claude-code", "execute", "Stop"],
@@ -557,14 +588,14 @@ fn test_a_hook_with_no_harp_attempts_no_recording() {
         &[],
     );
     assert_eq!(ran.code, 0, "{}", ran.said());
-    assert_eq!(ran.stdout.trim(), "{}");
+    assert_eq!(ran.stdout, "");
     assert_eq!(ran.stderr, "", "{}", ran.said());
 }
 
-/// session_hooks.feature: "With no active harp the hook stays silent on stdout
-/// and warns instead", now as SessionStart.
+/// A session start in a session ctxloom did not launch is silent on both streams (it once warned
+/// of no usable harp: R-hand-started-paused).
 #[test]
-fn test_execute_session_start_with_no_harp_is_silent_on_stdout_and_warns() {
+fn test_execute_session_start_with_no_harp_is_silent_on_both_streams() {
     let env = Env::new();
     let ran = env.run_hook(
         &["hook", "claude-code", "execute", "SessionStart"],
@@ -573,7 +604,97 @@ fn test_execute_session_start_with_no_harp_is_silent_on_stdout_and_warns() {
     );
     assert_eq!(ran.code, 0, "{}", ran.said());
     assert_eq!(ran.stdout, "", "nothing truthful to emit");
+    assert_eq!(ran.stderr, "", "and nothing to warn of: {}", ran.said());
+}
+
+/// A launched session whose `CTXLOOM_SESSION` names a harp that cannot be a marker (it holds a
+/// quote) still warns of no usable harp, and emits nothing.
+#[test]
+fn test_execute_session_start_with_an_unusable_harp_warns() {
+    let env = Env::new();
+    let ran = env.run_hook(
+        &["hook", "claude-code", "execute", "SessionStart"],
+        r#"{"session_id":"vendor-session-42","hook_event_name":"SessionStart"}"#,
+        &[("CTXLOOM_SESSION", "has\"quote")],
+    );
+    assert_eq!(ran.code, 0, "{}", ran.said());
+    assert_eq!(ran.stdout, "", "nothing truthful to emit");
     assert!(ran.stderr.contains("no usable harp"), "{}", ran.said());
+}
+
+/// A hook process started by hand, as the engine runs it: `payload_bytes` of payload on a pipe
+/// it writes whole, `vars` and the home's `HOME` in its environment, working in `cwd`. What it
+/// ran as, and whether the whole payload was taken off the pipe (an engine that is refused
+/// its write reports the hook as failed).
+fn run_hand_started(
+    env: &Env,
+    cwd: &Path,
+    payload_bytes: usize,
+    vars: &[(&str, &Path)],
+) -> (Ran, bool) {
+    let mut command = Command::new(binary());
+    command
+        .args(["hook", "claude-code", "execute", "UserPromptSubmit"])
+        .env_clear()
+        .env("HOME", env.home())
+        .env("USERPROFILE", env.home())
+        .env("TMPDIR", crate::tests::temp_root())
+        .env(crate::tests::LIFELINE, crate::tests::lifeline())
+        .current_dir(cwd)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    for name in ["PATH", "SystemRoot"] {
+        if let Some(value) = crate::tests::host_var(name) {
+            command.env(name, value);
+        }
+    }
+    for (name, value) in vars {
+        command.env(name, value);
+    }
+    let mut child = command.spawn().expect("ctxloom runs");
+    let stdin = child.stdin.take().expect("stdin");
+    let writer = std::thread::spawn(move || crate::tests::feed(stdin, &"x".repeat(payload_bytes)));
+    let ran = Ran::of(child.wait_with_output().expect("ctxloom finishes"));
+    (ran, writer.join().expect("the writer finishes"))
+}
+
+/// A hand-started hook decides before it reads its payload: one over the hook's bound (16 MiB)
+/// is taken off the pipe whole and unbuffered, not refused, and the hook exits 0 with both
+/// streams empty and its home and its project untouched. The engine writing the payload is
+/// not left with a closed pipe (some engines report a hook failed when it is).
+#[test]
+fn test_a_hand_started_hook_with_an_oversized_payload_is_drained_and_does_nothing() {
+    let env = Env::new();
+    let project = env.home().join("project");
+    files::mkdirs(&project);
+    let before = tree(env.home());
+    let (ran, written) = run_hand_started(&env, &project, 17 * 1024 * 1024, &[]);
+    assert_eq!(ran.code, 0, "{}", ran.said());
+    assert_eq!((ran.stdout.as_str(), ran.stderr.as_str()), ("", ""));
+    assert!(written, "the whole payload was read off the pipe");
+    assert_eq!(
+        tree(env.home()),
+        before,
+        "its home and project are untouched"
+    );
+}
+
+/// A hand-started hook with `CTXLOOM_ROOT` exported to another repository than its working
+/// directory's says nothing of the override: the decision to do nothing comes before the note.
+#[test]
+fn test_a_hand_started_hook_says_nothing_of_an_overridden_root() {
+    let env = Env::new();
+    let (inherited, here) = (env.home().join("inherited"), env.home().join("here"));
+    for repository in [&inherited, &here] {
+        files::mkdirs(repository.join(".git"));
+        files::mkdirs(repository.join(".ctxloom"));
+    }
+    let before = tree(env.home());
+    let (ran, _) = run_hand_started(&env, &here, 16, &[("CTXLOOM_ROOT", &inherited)]);
+    assert_eq!(ran.code, 0, "{}", ran.said());
+    assert_eq!((ran.stdout.as_str(), ran.stderr.as_str()), ("", ""));
+    assert_eq!(tree(env.home()), before, "nothing is made");
 }
 
 /// The hook name is a verb of the engine, not of ctxloom: the old verbs and the
@@ -647,7 +768,7 @@ fn test_a_hook_process_with_no_home_at_all_is_refused_naming_both_variables() {
     let ran = env.run_hook_without_home(
         &["--format", "json", "hook", "claude-code", "execute", "Stop"],
         "{}",
-        &[],
+        &[("CTXLOOM_SESSION", RECORDED_SESSION)],
     );
     assert_eq!(ran.code, 32, "{}", ran.said());
     let err = ran.envelope();

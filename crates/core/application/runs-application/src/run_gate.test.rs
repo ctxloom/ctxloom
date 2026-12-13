@@ -91,6 +91,7 @@ fn record(attach: Option<&Token>) -> RunRecord {
         fact_urls: vec![url::<runs::RecordRunnerStarted>()],
         bootstrap: bootstrap().digest(),
         attach: attach.map(Token::digest),
+        footprint: None,
     }
 }
 
@@ -625,6 +626,8 @@ fn stamp_forces_the_requester() {
             requester: forged(),
             in_reply_to: None,
             record_unwakeable: false,
+            sender_turn: None,
+            notice_of: None,
         }
         .into(),
         SetSessionTitle {

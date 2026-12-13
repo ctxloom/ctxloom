@@ -520,6 +520,10 @@ enum OwnStream {
   OWN_STREAM_RUN = 1;
   // Its session: what the session is, beside its launch.
   OWN_STREAM_SESSION = 2;
+  // The library stream of one tree the run's footprint names, `tree` on the
+  // request: library facts (a step done or failed, a tree observed), judged
+  // by the footprint.
+  OWN_STREAM_TREE = 3;
 }
 
 // One fact for `Record`.
@@ -531,6 +535,8 @@ message RecordRequest {
   // The fact: one of the run's or the session's domain messages, as the
   // stream it is recorded on takes them.
   google.protobuf.Any fact = 3;
+  // The tree's name, for `OWN_STREAM_TREE`; empty for the others.
+  string tree = 4;
 }
 
 // What the daemon did with one delivery of an accepted write.
@@ -562,6 +568,9 @@ message SendRequest {
   string command_id = 2;
   // The command: one of the session domain's messages.
   google.protobuf.Any command = 3;
+  // The tree whose library stream the command is for, by name; empty is the
+  // session's stream. Not both a session and a tree.
+  string tree = 4;
 }
 
 // Why the session a command was for refused it.

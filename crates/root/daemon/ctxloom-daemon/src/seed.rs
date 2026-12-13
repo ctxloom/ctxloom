@@ -207,7 +207,7 @@ fn seed_error(detail: impl ToString) -> TestError {
     clippy::disallowed_methods,
     reason = "the daemon crate's test-support seed plants before any daemon serves: it writes the store as the daemon's composition does"
 )]
-async fn write_run_books<S: Store>(
+pub(crate) async fn write_run_books<S: Store>(
     store: &S,
     books: Vec<CommandBook>,
     at: Timestamp,
@@ -644,6 +644,8 @@ fn incarnation_ended(cover: &Cover) -> CommandBook {
         incarnation: 1,
         cause: "runner-exit".to_string(),
         unfinished: Vec::new(),
+
+        unfinished_messages: Vec::new(),
     };
     CommandBook {
         cover: Some(cover.clone()),
@@ -688,7 +690,7 @@ fn lease_book(cover: &Cover, session: &str) -> Result<CommandBook, TestError> {
 }
 
 /// The run's exit, as its runner would report it.
-fn exit_book(cover: &Cover, session: &str) -> Result<CommandBook, TestError> {
+pub(crate) fn exit_book(cover: &Cover, session: &str) -> Result<CommandBook, TestError> {
     use angzarr_embedded::markup::DomainMessage;
     use angzarr_embedded::v1::{Fact, FactOrigin};
     let exited = runs::RecordRunExited {
@@ -738,7 +740,8 @@ fn first_run(session: &str) -> runs::EnqueueRun {
         face: None,
         owner: None,
         harp: String::new(),
-        open_incarnation: None,
+        // The session was minted just before, with its first incarnation open.
+        open_incarnation: Some(1),
         location: None,
     }
 }

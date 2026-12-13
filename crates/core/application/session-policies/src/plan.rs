@@ -1,28 +1,23 @@
 //! The daemon's policy runner, planned (D28 S-d, S-e): what the holder of the
-//! policy lock does next for one project, from the project's [`Board`] and
-//! [`Pending`] messages (owed state, never an event's arrival) and what this
-//! daemon hosts now. Pure: the daemon sends what [`plan`] answers, and marks a
+//! policy lock does next for one project, from the project's [`Board`]
+//! (owed state, never an event's arrival) and what this daemon hosts now. Pure: the daemon sends what [`plan`] answers, and marks a
 //! step's key done once it took effect, so a step is not tried again in this
 //! process; a restart plans from 0, and the daemon drops from the plan each
 //! message the store already holds ([`Sent::message`]), which would only be
 //! answered DUPLICATE after loading its owner's stream.
 //!
-//! The children of an engine a runner hosts (`sessions::runner_hosts`) are
-//! claimed, minted, closed by cascade and told to their owner at a run's end
-//! by the policies (`ctxloom-policies`): the plan skips those steps for them.
-//! It still starts their runs, hands them what their run recorded and the
-//! turns it plans (the runner reads its turns from the daemon's push), and
-//! ends and stops them. Every other engine's children keep every step.
+//! Children are claimed, minted, closed by cascade and told to their owner at
+//! a run's end by the policies (`ctxloom-policies`), whatever their engine.
+//! The plan starts their runs, and ends and stops them; their turns and their
+//! clears are the run feed's (the runner reads them from it), so it plans no
+//! clear, feed or delivery.
 //!
 //! The steps, in the order planned:
 //!
-//! - launch (K2): a child an owner holds whose session its store does not
-//!   hold yet is claimed and minted ([`crate::launch`]); its launch's prompt
-//!   then goes to it as a wake, `launch:<child>`;
-//! - cascade (D29) and child ended: a closed owner closes each child it
-//!   holds; a closed child is ended on its owner;
-//! - notice: each turn a child's run ended is told to its owner, a message
-//!   `notice:<child>:<incarnation>:<turn>`, a wake;
+//! - launch (K2): a launched child's first task goes to it as a wake,
+//!   `launch:<child>`;
+//! - child ended: a closed child is ended on its owner;
+//! - notice: a child's failed titler is told to its owner, once;
 //! - re-host (T19, s4-Q9): a child whose last incarnation was lost (ended
 //!   `orphaned`: its host, a killed daemon, was lost) is owed its next
 //!   incarnation, `rehost:<child>:<n+1>`, the daemon counting its recent
@@ -31,18 +26,6 @@
 //! - start (D2): a child with an incarnation owed and no run enqueued for it
 //!   is started, a long-lived child the daemon hosts, resuming its engine's
 //!   own conversation from its second incarnation on;
-//! - clear (M1): each clear asked of a hosted child is handed to it once, and
-//!   is planned AHEAD of feed and delivery, so a task sent after it follows it;
-//! - feed (rule 6, owner redesign 2026-12-05): what a hosted run recorded
-//!   (`TurnQueued`, `MessagesJoined`) and no `TurnFed` has dropped, the buffer
-//!   `pending-messages` holds, is handed to its child in the order recorded,
-//!   and each entry then recorded fed (`fed:<run>:<turn>:<first id>:<count>`);
-//!   an entry fed in this process is left out until its record is folded;
-//! - delivery (S-a): a session the daemon hosts with messages pending is
-//!   given its next turn ([`crate::deliver`]), `send:<message_id>`, and the
-//!   messages that turn carries are handed to the child in the same step; it
-//!   is planned AFTER the feed, so what was recorded earlier reaches the
-//!   child first;
 //! - end (D13, D14): a hosted child whose session closed is ended;
 //! - stop (S19, OD-57): a hosted child whose run was asked to stop has its
 //!   run stopped, the child left open;
@@ -56,18 +39,14 @@
 //! plan launches and closes its child there, a child's plan tells and ends
 //! it on its owner there. Each step is planned by one project alone.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use angzarr_embedded::v1::CommandBook;
 use angzarr_embedded::Timestamp;
 use daemon_board::{run_text, Board, TitleOwed};
-use pending_messages::{PendingMessage, Unfed};
 use sessions::{Delivery, SendMessage, SessionRef, SessionState};
 
-use crate::{
-    cascade, child_ended, deliver, launch, launch_failed, session_cover, Keyed, KeyedFact, Mint,
-    RunGate,
-};
+use crate::{child_ended, session_cover, Keyed, KeyedFact};
 
 /// The engines with a child adapter (OD-58): a child the daemon hosts on one
 /// takes the deliveries its engine honours over its stream (D15). The composition
@@ -78,14 +57,6 @@ pub const CHILD_ENGINES: &[&str] = &["claude-code", "opencode"];
 /// The engine a child runs on when neither its launch nor its daemon names
 /// one.
 pub const CHILD_ENGINE: &str = "claude-code";
-
-/// Whether the session `id` on `board` is a runner-hosted child; one the
-/// board does not hold is not.
-fn hosted_by_runner(board: &Board, id: &str) -> bool {
-    board
-        .session(id)
-        .is_some_and(|session| sessions::runner_hosts(&session.engine))
-}
 
 /// A command (or a fact) to send to `project_id`'s store, under `key`.
 #[derive(Clone, Debug, PartialEq)]
@@ -155,12 +126,6 @@ impl RunAt {
 pub enum Step {
     /// Send a keyed command or fact.
     Send(Sent),
-    /// Claim and mint a child; either refused, record `failed` instead.
-    Launch {
-        key: String,
-        mint: Box<Mint>,
-        failed: Sent,
-    },
     /// Host a run for a child: enqueue it and start its engine, resuming
     /// the engine's own session `resume` (its bound native id) when there
     /// is one to resume (an incarnation after the first).
@@ -185,27 +150,6 @@ pub enum Step {
         /// never counted).
         cause: String,
     },
-    /// Hand the hosted child what its run recorded and no fed record has
-    /// dropped (the buffer of `pending-messages`), in the order recorded.
-    Feed {
-        key: String,
-        at: RunAt,
-        entries: Vec<Unfed>,
-    },
-    /// Give the hosted child's run its next turn: send `queue` (a
-    /// `QueueTurn`), then hand the child `messages`, the ones it carries.
-    Deliver {
-        key: String,
-        at: RunAt,
-        queue: Sent,
-        messages: Vec<PendingMessage>,
-    },
-    /// Hand the clear `clear_id` to the hosted child.
-    Clear {
-        key: String,
-        at: RunAt,
-        clear_id: String,
-    },
     /// End the hosted child, its session closed (by `closed_by`: absent, the
     /// user).
     End {
@@ -221,24 +165,12 @@ pub enum Step {
 }
 
 impl Step {
-    /// Whether it delivers a session's pending messages to its run as its
-    /// next turn ([`crate::deliver`], keyed `send:<message_id>`): what a
-    /// draining daemon no longer does (s4-Q4), the messages left pending
-    /// for the daemon that re-hosts the child.
-    pub fn delivers(&self) -> bool {
-        matches!(self, Step::Deliver { .. })
-    }
-
     /// The step's key: what the daemon marks done.
     pub fn key(&self) -> &str {
         match self {
             Step::Send(sent) => &sent.key,
-            Step::Launch { key, .. }
-            | Step::Start { key, .. }
+            Step::Start { key, .. }
             | Step::Rehost { key, .. }
-            | Step::Feed { key, .. }
-            | Step::Deliver { key, .. }
-            | Step::Clear { key, .. }
             | Step::End { key, .. }
             | Step::Stop { key, .. }
             | Step::Title { key, .. } => key,
@@ -248,21 +180,9 @@ impl Step {
 
 /// What a plan is made from.
 pub struct Scene<'a> {
-    /// The project planned for: whose store `board` and `pending` are of.
+    /// The project planned for: whose store `board` is of.
     pub project_id: &'a str,
     pub board: &'a Board,
-    /// What each session (stable id) is owed, copied out of the pending
-    /// messages (`Pending::owed`) before the board is locked, so a plan holds
-    /// no second projection's lock; one with nothing owed is absent.
-    pub pending: &'a BTreeMap<String, Vec<PendingMessage>>,
-    /// What each run (its root's text) recorded and no fed record dropped,
-    /// copied out of the pending messages likewise (`Pending::unfed_runs`);
-    /// a run with none is absent.
-    pub unfed: &'a BTreeMap<String, Vec<Unfed>>,
-    /// The keys of the notices the holds of the children's reports wait on
-    /// ([`awaited_notices`]) that their owners' streams hold, copied out of
-    /// the pending messages likewise.
-    pub told: &'a BTreeSet<String>,
     /// The runs (their roots' text) this daemon hosts now.
     pub hosted: &'a BTreeSet<String>,
     /// The keys of the steps already taken in this process.
@@ -319,39 +239,18 @@ fn titles(scene: &Scene<'_>, steps: &mut Vec<Step>) {
     );
 }
 
-/// The launches owed, and each launched child's first task: its owner's
-/// plan's, a child in another project's too (step 8 Q1), minted in its own
-/// project (one store holds every project's, T14).
+/// Each launched child's first task: its owner's plan's, a child in another
+/// project's too (step 8 Q1; one store holds every project's, T14).
 fn launches(scene: &Scene<'_>, steps: &mut Vec<Step>) {
-    for (owner_id, owner) in scene.sessions() {
-        let owner_ref = here(scene.project_id, owner_id);
+    for (owner_id, _) in scene.sessions() {
         for admitted in scene.board.admitted(owner_id) {
             let child = &admitted.child;
-            let held = owner
-                .children
-                .iter()
-                .any(|c| c.session.as_ref() == Some(child));
             // The child's launch is recorded before its owner admits it; one
             // not yet folded waits for the next round.
             let Some(launched) = scene.board.launch_of(&child.session) else {
                 continue;
             };
             match scene.board.session(&child.session) {
-                // A runner-hosted child is claimed and minted by the policies.
-                None if held && sessions::runner_hosts(&launched.engine) => {}
-                None if held => {
-                    let (Some(mint), Some(failed)) = (
-                        launch(&owner_ref, admitted, &launched),
-                        launch_failed(&owner_ref, child, "sessions-launch-refused"),
-                    ) else {
-                        continue;
-                    };
-                    steps.push(Step::Launch {
-                        key: mint.mint.key.clone(),
-                        mint: Box::new(mint),
-                        failed: failed.into(),
-                    });
-                }
                 Some(state) if !state.closed && !launched.prompt.trim().is_empty() => {
                     if let Some(sent) = prompt(child, &launched.prompt) {
                         steps.push(Step::Send(sent));
@@ -378,36 +277,19 @@ fn prompt(child: &SessionRef, text: &str) -> Option<Sent> {
                 requester: None,
                 in_reply_to: None,
                 record_unwakeable: false,
+                sender_turn: None,
+                notice_of: None,
             },
         }
         .into(),
     )
 }
 
-/// The cascade of each closed owner, and the end of each closed child on its
-/// owner.
+/// The end of each closed child on its owner (the cascade of a closed owner
+/// to its children is the policies').
 fn closes(scene: &Scene<'_>, steps: &mut Vec<Step>) {
     for (id, session) in scene.sessions().filter(|(_, s)| s.closed) {
         let me = here(scene.project_id, id);
-        // Every child it holds, one in another project too (step 8 U2b):
-        // its close is sent to that project's store (one board, T14).
-        // A runner-hosted child's close is the cascade policy's.
-        let cascaded: Vec<_> = session
-            .children
-            .iter()
-            .filter(|child| {
-                child
-                    .session
-                    .as_ref()
-                    .is_none_or(|held| !hosted_by_runner(scene.board, &held.session))
-            })
-            .cloned()
-            .collect();
-        steps.extend(
-            cascade(&me, &cascaded)
-                .into_iter()
-                .map(|k| Step::Send(k.into())),
-        );
         let Some(owner) = session.owner.as_ref() else {
             continue;
         };
@@ -448,81 +330,23 @@ fn interrupted_line(
     Some(format!("child {child}'s turn was interrupted by {who}"))
 }
 
-/// Each turn a child's run ended, told to its open owner, in this project
-/// or another (step 8 U2b): the child's project's plan tells it.
+/// A child's failed titler, told to its open owner, in this project or
+/// another (step 8 U2b): the child's project's plan tells it.
 fn notices(scene: &Scene<'_>, steps: &mut Vec<Step>) {
     for (id, child) in scene.sessions() {
         let Some(owner_ref) = child.owner.as_ref() else {
             continue;
         };
-        let Some(owner) = scene
+        if scene
             .board
             .session(&owner_ref.session)
-            .filter(|o| !o.closed)
-        else {
+            .is_none_or(|o| o.closed)
+        {
             continue;
-        };
+        }
         let Some(cover) = session_cover(&owner_ref.session) else {
             continue;
         };
-        let owner_takes = sessions::told_by_the_daemon(owner);
-        // Each incarnation its run ended, but one a re-host continues.
-        let me = here(scene.project_id, id);
-        for ended in scene.board.ends(id) {
-            // A lost child with a native session is re-hosted, and a drain or
-            // restart is continued: none is news. A lost child with none is
-            // started fresh, or, its budget spent, left ended and told once
-            // (its end says so in `notice_parent`).
-            let continued = match ended.cause.as_str() {
-                ORPHANED => !child.native_id.is_empty(),
-                ENDED_DRAINED | ENDED_RESTARTED => true,
-                _ => false,
-            };
-            if continued {
-                continue;
-            }
-            // A close its own owner asked for is no news to the owner.
-            if ended.cause == ENDED_CLOSED && child.closed_by.as_ref() == Some(owner_ref) {
-                continue;
-            }
-            // A runner-hosted child's end is told by the owner-notice policy.
-            if sessions::runner_hosts(&child.engine) {
-                continue;
-            }
-            if let Some(told) = crate::notice(&me, &child.harp, owner_ref, ended, &owner_takes) {
-                steps.push(Step::Send(told.into()));
-            }
-        }
-        // A runner-hosted child's turn ends are told by the owner-notice policy.
-        let told_by_the_loop = !sessions::runner_hosts(&child.engine);
-        for incarnation in (1..=child.incarnation).filter(|_| told_by_the_loop) {
-            let Some(run) = scene.board.run(id, incarnation) else {
-                continue;
-            };
-            for ended in &run.ended_turns {
-                let Some((key, text)) =
-                    turn_notice(scene.board, id, &child.harp, owner_ref, incarnation, ended)
-                else {
-                    continue;
-                };
-                steps.push(Step::Send(
-                    Keyed {
-                        project_id: owner_ref.project_id.clone(),
-                        cover: cover.clone(),
-                        key: key.clone(),
-                        command: SendMessage {
-                            message_id: key,
-                            delivery: Delivery::Wake,
-                            text,
-                            requester: None,
-                            in_reply_to: None,
-                            record_unwakeable: true,
-                        },
-                    }
-                    .into(),
-                ));
-            }
-        }
         // Its titler failed: its owner is told once, by a notice keyed to the
         // attempt.
         if let Some(retitle) = child.title_failed_for.as_deref() {
@@ -542,6 +366,8 @@ fn notices(scene: &Scene<'_>, steps: &mut Vec<Step>) {
                         requester: None,
                         in_reply_to: None,
                         record_unwakeable: true,
+                        sender_turn: None,
+                        notice_of: None,
                     },
                 }
                 .into(),
@@ -562,9 +388,11 @@ fn turn_notice(
     incarnation: u32,
     ended: &daemon_board::EndedTurn,
 ) -> Option<(String, String)> {
+    // Keyed as the owner-notice policy keys the same notice: by the run's id.
     let key = format!(
-        "{}{child}:{incarnation}:{}",
+        "{}{child}:{}:{}",
         crate::NOTICE_PREFIX,
+        run_text(child, incarnation),
         ended.turn
     );
     let text = match &ended.interruption {
@@ -589,11 +417,21 @@ pub(crate) fn last_turn_notice(
     session: &SessionState,
 ) -> Option<String> {
     let owner = session.owner.as_ref()?;
-    let (incarnation, ended) = (1..=session.incarnation).rev().find_map(|incarnation| {
+    let (incarnation, ended) = last_ended_turn(board, child, session)?;
+    turn_notice(board, child, &session.harp, owner, incarnation, ended).map(|(key, _)| key)
+}
+
+/// The last turn `child` (its state `session`) ended, with the incarnation
+/// of the run it ended in.
+pub(crate) fn last_ended_turn<'a>(
+    board: &'a Board,
+    child: &str,
+    session: &SessionState,
+) -> Option<(u32, &'a daemon_board::EndedTurn)> {
+    (1..=session.incarnation).rev().find_map(|incarnation| {
         let last = board.run(child, incarnation)?.ended_turns.last()?;
         Some((incarnation, last))
-    })?;
-    turn_notice(board, child, &session.harp, owner, incarnation, ended).map(|(key, _)| key)
+    })
 }
 
 /// The keys of the notices `owner`'s children's reports wait on: for each
@@ -686,7 +524,7 @@ fn rehosts(scene: &Scene<'_>, steps: &mut Vec<Step>) {
     }
 }
 
-/// The steps on the children's runs: start, deliver, feed, clear, end.
+/// The steps on the children's runs: start, end and stop.
 fn runs(scene: &Scene<'_>, steps: &mut Vec<Step>) {
     for (id, session) in scene.sessions() {
         if session.owner.is_none() {
@@ -734,86 +572,8 @@ fn runs(scene: &Scene<'_>, steps: &mut Vec<Step>) {
                 key: format!("stop:{}", at.run()),
                 at,
             });
-            continue;
-        }
-        // A clear is handed to the child before anything delivered or fed
-        // in this plan: the engine holds its one queue in the order it is
-        // given, so a task sent after a clear (`child_repurpose`) is in the
-        // new conversation, never swallowed by the cleared one.
-        for clear in scene.board.clears(id) {
-            steps.push(Step::Clear {
-                key: format!("clear-child:{id}:{clear}"),
-                at: at.clone(),
-                clear_id: clear.clone(),
-            });
-        }
-        let gate = RunGate {
-            session: here(scene.project_id, id),
-            incarnation,
-            live: true,
-            in_flight: !run.state.turns.is_empty(),
-        };
-        // A restart owed waits for the turn in flight, and a delivery that
-        // would start a turn waits for the resumed session (a steer still
-        // reaches the turn in flight, step 10e Stage 2a).
-        let parked = session.restart_owed.is_some() && !gate.in_flight;
-        let owed = crate::unheld(
-            scene.board,
-            id,
-            scene.pending.get(id).map_or(&[][..], Vec::as_slice),
-            scene.told,
-        );
-        // What the run recorded and no fed record has dropped goes first, in
-        // the order recorded, then the turn this plan records: the child's one
-        // queue holds them in the order they happened. An entry fed in this
-        // process (its record not folded yet) is left out.
-        let run_key = at.run();
-        let unfed: Vec<Unfed> = scene
-            .unfed
-            .get(&run_key)
-            .into_iter()
-            .flatten()
-            .filter(|entry| !scene.done.contains(&fed_key(&at, entry)))
-            .cloned()
-            .collect();
-        if let Some(first) = unfed.first() {
-            steps.push(Step::Feed {
-                key: fed_key(&at, first),
-                at: at.clone(),
-                entries: unfed,
-            });
-        }
-        if let Some(keyed) = deliver(&gate, &owed).filter(|_| !parked) {
-            let messages = keyed
-                .command
-                .message_ids
-                .iter()
-                .filter_map(|id| owed.iter().find(|m| &m.message_id == id).cloned())
-                .collect();
-            steps.push(Step::Deliver {
-                // The daemon notes a taken step by this key for its whole
-                // process: a run's own, or a message given back by it would
-                // be filtered from every later run's plan. The command's
-                // key stays the policy's, so a resend is a DUPLICATE.
-                key: format!("{run_key}/{}", keyed.key),
-                at: at.clone(),
-                queue: keyed.into(),
-                messages,
-            });
         }
     }
-}
-
-/// The key of the fed record of `entry`, an entry of `at`'s run: the step's
-/// key and what the daemon marks done once it recorded it
-/// (`runs::turn_fed_key`).
-pub fn fed_key(at: &RunAt, entry: &Unfed) -> String {
-    let ids: Vec<String> = entry
-        .messages
-        .iter()
-        .map(|m| m.message_id.clone())
-        .collect();
-    runs::turn_fed_key(&at.run(), entry.turn, &ids)
 }
 
 #[cfg(test)]

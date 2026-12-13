@@ -35,7 +35,7 @@ use surface_ports::{
 #[cfg(any(test, feature = "test-support"))]
 pub use advice::diagnostic_samples;
 pub use advice::{ClaudeNotice, EN_US};
-pub use child::{launcher_environment, transcripts_of};
+pub use child::transcripts_of;
 pub use codec::Codec;
 pub use drive::{
     mcp_tool_timeout, APPROVAL_PROMPT_TOOL, CONTEXT_PROMPT_FILE, COPY_IN_ALLOWLIST, ENV_ALLOWLIST,

@@ -80,6 +80,9 @@ pub(crate) fn run(
         StoreVerb::SeedRehosts { harp, count } => {
             harness.seed_rehosts(&harp, count).map_err(failed)
         }
+        StoreVerb::EndRun { harp, native_id } => {
+            harness.end_run(&harp, native_id.as_deref()).map_err(failed)
+        }
     }
 }
 

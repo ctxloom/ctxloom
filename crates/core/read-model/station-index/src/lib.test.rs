@@ -20,6 +20,7 @@ fn attached(site: &str, epoch: u32, kind: StationKind, parent: &str) -> StationE
         ttl_seconds: 30,
         kind,
         parent: parent.to_string(),
+        request: String::new(),
     })
 }
 
@@ -265,4 +266,29 @@ fn the_projector_folds_under_its_name_and_gives_no_view() {
     };
     assert!(StationIndex::new().view(&cover).is_none());
     let _ = caught_up(model);
+}
+
+/// The row names the request that made the last attach, so a request seen again is told from a
+/// new one by reading the site: empty for a station's own attach.
+#[test]
+fn test_the_row_names_the_request_of_the_last_attach() {
+    let mut index = StationIndex::new();
+    let with = |request: &str| {
+        StationEvent::StationAttached(StationAttached {
+            site: "s".to_string(),
+            epoch: 1,
+            ttl_seconds: 30,
+            kind: StationKind::Host,
+            parent: String::new(),
+            request: request.to_string(),
+        })
+    };
+    index
+        .project(&on("s", STATION_DOMAIN, 0, vec![with("req-1")]))
+        .unwrap();
+    assert_eq!(index.site("s").unwrap().attach_request, "req-1");
+    index
+        .project(&on("s", STATION_DOMAIN, 1, vec![lapsed("s", 1), with("")]))
+        .unwrap();
+    assert_eq!(index.site("s").unwrap().attach_request, "");
 }

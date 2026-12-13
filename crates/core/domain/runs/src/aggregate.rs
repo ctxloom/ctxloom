@@ -18,11 +18,13 @@ use angzarr_embedded::markup::{
 use angzarr_embedded_macros::{aggregate, applies, handles_cmd, handles_fact};
 
 use crate::asks;
+use crate::grants;
 use crate::refusal::refuse;
 use crate::DistillAnswered;
 use crate::{
-    apply, run_root, CredentialKind, DistillWritten, EndCause, EnqueueRun, FinalReportedRecorded,
-    LaunchPrepared, LoadoutRecorded, QueueTurn, RecordDistillWritten, RecordFinalReported,
+    apply, run_root, ClearFed, ClearQueued, CredentialKind, DistillWritten, EndCause, EnqueueRun,
+    FeedGaveUp, FeedRefused, FinalReportedRecorded, LaunchPrepared, LoadoutRecorded, QueueClear,
+    QueueTurn, RecordClearFed, RecordDistillWritten, RecordFeedRefused, RecordFinalReported,
     RecordLaunchFailed, RecordLaunchOrphaned, RecordLaunchPrepared, RecordLoadout,
     RecordRunCredential, RecordRunExited, RecordRunNoticed, RecordRunnerAttached, RecordRunnerLost,
     RecordRunnerStarted, RecordSummaryReported, RecordTitleWritten, RecordTurnCompleted,
@@ -54,8 +56,8 @@ use crate::{
 };
 use crate::{
     AnswerRunAsk, AskIsSettled, AskMessageNotRelayed, AskOptionNotOffered, AskUnknown,
-    RecordRunAskWithdrawn, RecordRunAsked, RunAskAnswered, RunAskExpired, RunAskWithdrawn,
-    RunAsked,
+    GrantExtended, GrantMalformed, NeedsRelaunch, RecordRunAskWithdrawn, RecordRunAsked,
+    RequestGrant, RunAskAnswered, RunAskExpired, RunAskWithdrawn, RunAsked,
 };
 use crate::{
     CredentialEvidence, FileOnlyCredential, LaunchRefusals, NoCredential, NoPrompt, Refusal,
@@ -130,6 +132,9 @@ impl RunAggregate {
     /// once; a wake waits, unless the run is a terminal's, whose turns are
     /// observed and not gated.
     fn decide_turn(&self, cmd: QueueTurn) -> Result<TurnDecision, RunRejection> {
+        if !self.enqueued() {
+            return Err(RunRejection::NoRun);
+        }
         if self.run.ended.is_some() {
             return Err(RunRejection::Ended);
         }
@@ -140,6 +145,7 @@ impl RunAggregate {
                 return Ok(TurnDecision::Join(MessagesJoined {
                     turn: head.turn,
                     message_ids: cmd.message_ids,
+                    requester: cmd.requester,
                 }));
             }
             Some(head)
@@ -160,6 +166,7 @@ impl RunAggregate {
             message_ids: cmd.message_ids,
             delivery: cmd.delivery,
             session: cmd.session,
+            requester: cmd.requester,
         };
         Ok(TurnDecision::Queue(interrupt, queued))
     }
@@ -198,6 +205,7 @@ impl RunAggregate {
             native_bound: self.run.native_bound,
             incarnation: self.run.incarnation,
             unfinished: self.run.unfinished(),
+            unfinished_messages: self.run.unfinished_messages(),
             viewed_trees: self.run.viewed_trees.clone(),
         })
     }
@@ -427,6 +435,11 @@ fn launch_refused(
     }
     message
 }
+/// The shape of the anchor this build writes and restores: 2 held each open
+/// turn's `started` and `fed`, 3 held the clears queued, 4 held each open turn's messages with their delivery and requester, 5 holds the refusal counts. An anchor of a lower one is refused, and the run
+/// refolds from its events.
+const ANCHOR_SCHEMA: u32 = 5;
+
 /// Snapshots the folded run as its anchor, which holds every field of it.
 impl Snapshots for RunAggregate {
     type Anchor = crate::generated::RunState;
@@ -436,6 +449,15 @@ impl Snapshots for RunAggregate {
     }
 
     fn restore(&mut self, anchor: Self::Anchor) -> Result<(), Report> {
+        if anchor.schema < ANCHOR_SCHEMA {
+            // A snapshot of an earlier shape lacks what the fold of the open
+            // turns now holds (`started`, `fed`): the run refolds from its
+            // events instead. A snapshot is derived data, so nothing is
+            // migrated.
+            return Err(Report::of(&angzarr_embedded::NotSnapshotted::of::<
+                <<Self as Snapshots>::Anchor as angzarr_embedded::markup::DomainMessage>::Wire,
+            >()));
+        }
         self.run = state_of(anchor);
         Ok(())
     }
@@ -451,6 +473,7 @@ pub(crate) fn anchor_of(run: &RunState) -> crate::generated::RunState {
         owner: run.owner.clone(),
         harp: run.harp.clone(),
         engine: run.engine.clone(),
+        schema: ANCHOR_SCHEMA,
         loadout: run.loadout.clone(),
         loadout_epoch: run.loadout_epoch,
         viewed_trees: run.viewed_trees.clone(),
@@ -468,12 +491,17 @@ pub(crate) fn anchor_of(run: &RunState) -> crate::generated::RunState {
                 delivery: open.delivery,
                 interrupt_requested: open.interrupt_requested,
                 interrupted_by: open.interrupted_by.clone(),
+                started: open.started,
+                fed: open.fed.clone(),
+                messages: open.messages.clone(),
             })
             .collect(),
         stop_requested: run.stop_requested,
         stop_cause: run.stop_cause.clone(),
         stop_requester: run.stop_requester.clone(),
         summaries: run.summaries,
+        clears: run.clears.clone(),
+        refusals: run.refusals.clone().into_iter().collect(),
         final_reported: run.final_reported,
         ended: run.ended,
         grant: run.grant.clone(),
@@ -526,12 +554,17 @@ pub(crate) fn state_of(anchor: crate::generated::RunState) -> RunState {
                 delivery: open.delivery,
                 interrupt_requested: open.interrupt_requested,
                 interrupted_by: open.interrupted_by,
+                started: open.started,
+                fed: open.fed,
+                messages: open.messages,
             })
             .collect(),
         stop_requested: anchor.stop_requested,
         stop_cause: anchor.stop_cause,
         stop_requester: anchor.stop_requester,
         summaries: anchor.summaries,
+        clears: anchor.clears,
+        refusals: anchor.refusals.into_iter().collect(),
         final_reported: anchor.final_reported,
         ended: anchor.ended,
         grant: anchor.grant,
@@ -587,9 +620,10 @@ impl RunAggregate {
         decide_enqueue(self.enqueued(), self.run.stop_requested, ctx, cmd).map_err(enqueue_refusal)
     }
 
-    /// Queue a turn: one in flight, a steer joining it, an interrupt or an
-    /// urgent behind it cutting it, and none after the end.
-    #[handles_cmd(QueueTurn, refuses(RunIsEnded, TurnInFlight))]
+    /// Queue a turn: none before the run is enqueued or after its end, one in
+    /// flight, a steer joining it, an interrupt or an urgent behind it
+    /// cutting it.
+    #[handles_cmd(QueueTurn, refuses(RunIsEnded, TurnInFlight, NoRun))]
     fn queue_turn(
         &self,
         cmd: QueueTurn,
@@ -601,7 +635,7 @@ impl RunAggregate {
                 RunRejection,
                 rejection,
                 Refuses<Self, QueueTurn>,
-                [Ended => RunIsEnded, TurnInFlight{turn} => TurnInFlight]
+                [NoRun => NoRun, Ended => RunIsEnded, TurnInFlight{turn} => TurnInFlight]
             )
         })?;
         Ok(match decision {
@@ -652,6 +686,47 @@ impl RunAggregate {
         }
         let again = self.run.told.as_deref() == Some(cmd.text.as_str());
         Ok((!again).then_some(HolderNotified { text: cmd.text }))
+    }
+
+    /// Queue a clear of the engine's conversation: once per clear id, on a live
+    /// run.
+    #[handles_cmd(QueueClear, refuses(RunIsEnded, NoRun))]
+    fn queue_clear(
+        &self,
+        cmd: QueueClear,
+        ctx: &Context,
+    ) -> Result<Option<ClearQueued>, Failed<Refuses<Self, QueueClear>>> {
+        let _ = ctx;
+        let refused = if !self.enqueued() {
+            Some(RunRejection::NoRun)
+        } else if self.run.ended.is_some() {
+            Some(RunRejection::Ended)
+        } else {
+            None
+        };
+        if let Some(rejection) = refused {
+            return Err(refuse!(
+                RunRejection,
+                rejection,
+                Refuses<Self, QueueClear>,
+                [NoRun => NoRun, Ended => RunIsEnded]
+            ));
+        }
+        let again = self.run.clears.contains(&cmd.clear_id);
+        Ok((!again).then_some(ClearQueued {
+            clear_id: cmd.clear_id,
+            session: cmd.session,
+        }))
+    }
+
+    /// The clear was handed to the runner: a fact of the run, recorded on an
+    /// enqueued run, ended or not, as the fed record is.
+    #[handles_fact(RecordClearFed)]
+    fn clear_fed(&self, fact: RecordClearFed, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        recorded(self.enqueued().then_some(ClearFed {
+            clear_id: fact.clear_id,
+        }))
     }
 
     #[handles_fact(RecordRunnerAttached)]
@@ -846,6 +921,51 @@ impl RunAggregate {
         }))
     }
 
+    /// The engine refused messages the feed gave it: recorded on an enqueued
+    /// run, ended or not, as the fed record is. The aggregate folds nothing
+    /// from it; the run feed owes the messages again.
+    #[handles_fact(RecordFeedRefused)]
+    fn feed_refused(&self, fact: RecordFeedRefused, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        if !self.enqueued() {
+            return recorded::<FeedRefused>(None);
+        }
+        // A message refused `FEED_GIVE_UP_AFTER` times in a row is given up:
+        // the session holds it as a new delivery.
+        let given_up: Vec<String> = fact
+            .message_ids
+            .iter()
+            .filter(|id| {
+                self.run.refusals.get(*id).copied().unwrap_or(0) + 1 >= crate::FEED_GIVE_UP_AFTER
+            })
+            .cloned()
+            .collect();
+        let gave = (!given_up.is_empty()).then(|| FeedGaveUp {
+            turn: fact.turn,
+            messages: given_up
+                .iter()
+                .filter_map(|id| {
+                    self.run
+                        .turns
+                        .iter()
+                        .flat_map(|open| open.messages.iter())
+                        .find(|message| &message.message_id == id)
+                        .cloned()
+                })
+                .collect(),
+            message_ids: given_up,
+            session: self.run.session.clone(),
+        });
+        let refused = FeedRefused {
+            turn: fact.turn,
+            message_ids: fact.message_ids,
+            held_lost: fact.held_lost,
+        };
+        Ok(FactEmit::of(
+            std::iter::once(pack_message(&refused)).chain(gave.map(|gave| pack_message(&gave))),
+        ))
+    }
+
     /// The loadout the run's context was assembled from, recorded on a live
     /// run; nothing before the enqueue or after the end.
     #[handles_fact(RecordLoadout)]
@@ -880,6 +1000,7 @@ impl RunAggregate {
             owner: self.run.owner.clone(),
             harp: self.run.harp.clone(),
             engine: self.run.engine.clone(),
+            incarnation: self.run.incarnation,
             ..Default::default()
         };
         Ok(FactEmit::of(
@@ -900,6 +1021,7 @@ impl RunAggregate {
             owner: self.run.owner.clone(),
             harp: self.run.harp.clone(),
             engine: self.run.engine.clone(),
+            incarnation: self.run.incarnation,
         }))
     }
 
@@ -934,6 +1056,7 @@ impl RunAggregate {
                 owner: self.run.owner.clone(),
                 harp: self.run.harp.clone(),
                 engine: self.run.engine.clone(),
+                incarnation: self.run.incarnation,
             })),
             None => recorded(Some(TurnFailedRecorded {
                 turn,
@@ -948,6 +1071,7 @@ impl RunAggregate {
                 owner: self.run.owner.clone(),
                 harp: self.run.harp.clone(),
                 engine: self.run.engine.clone(),
+                incarnation: self.run.incarnation,
             })),
         }
     }
@@ -993,16 +1117,24 @@ impl RunAggregate {
     /// runner loss, once.
     #[handles_fact(RecordRunnerLost)]
     fn runner_lost(&self, fact: RecordRunnerLost, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
-        let _ = (fact, ctx);
-        asks::recorded_end(
-            &self.run,
-            self.end(
+        let _ = ctx;
+        let ended = self
+            .end(
                 EndCause::RunnerLoss,
                 None,
                 String::new(),
                 RunDiagnosis::default(),
-            ),
-        )
+            )
+            .map(|mut ended| {
+                for owed in fact.unfinished {
+                    if !ended.unfinished.contains(&owed.message_id) {
+                        ended.unfinished.push(owed.message_id.clone());
+                        ended.unfinished_messages.push(owed);
+                    }
+                }
+                ended
+            });
+        asks::recorded_end(&self.run, ended)
     }
 
     /// A run owed a runner whose launcher died before starting one (ruling
@@ -1126,6 +1258,7 @@ impl RunAggregate {
                 owner: self.run.owner.clone(),
                 harp: self.run.harp.clone(),
                 engine: self.run.engine.clone(),
+                incarnation: self.run.incarnation,
             })
         });
         Ok(FactEmit::of(
@@ -1158,9 +1291,36 @@ impl RunAggregate {
         &self,
         cmd: AnswerRunAsk,
         ctx: &Context,
-    ) -> Result<RunAskAnswered, Failed<Refuses<Self, AnswerRunAsk>>> {
+    ) -> Result<Emit<Self>, Failed<Refuses<Self, AnswerRunAsk>>> {
         let _ = ctx;
-        asks::decide_answer(&self.run, cmd).map_err(asks::answer_refused)
+        let answered = asks::decide_answer(&self.run, cmd).map_err(asks::answer_refused)?;
+        // An allow of a grant ask extends the run's footprint in the same
+        // decision that settles it.
+        Ok(match grants::extended_by(&self.run, &answered) {
+            Some(extended) => Emit::of(answered).then(move |_: &Self, _: &Context| {
+                Ok::<_, Failed<Refuses<Self, AnswerRunAsk>>>(extended)
+            }),
+            None => Emit::of(answered),
+        })
+    }
+
+    /// The run asks for more than its footprint: held as an ask the user
+    /// answers (`grants`).
+    #[handles_cmd(RequestGrant, refuses(RunIsEnded, NeedsRelaunch, GrantMalformed))]
+    fn request_grant(
+        &self,
+        cmd: RequestGrant,
+        ctx: &Context,
+    ) -> Result<Option<RunAsked>, Failed<Refuses<Self, RequestGrant>>> {
+        let _ = ctx;
+        grants::decide_request(&self.run, self.live(), cmd).map_err(|rejection| {
+            refuse!(
+                RunRejection,
+                rejection,
+                Refuses<Self, RequestGrant>,
+                [Ended => RunIsEnded, NeedsRelaunch{tree} => NeedsRelaunch, GrantMalformed{why} => GrantMalformed]
+            )
+        })
     }
 
     /// The engine asked for permission: held by its request id (`asks`).
@@ -1267,6 +1427,46 @@ impl RunAggregate {
 
     #[applies(LoadoutRecorded)]
     fn loadout_recorded(&mut self, event: LoadoutRecorded, page: &PageContext) {
+        apply(
+            &mut self.run,
+            &event.into(),
+            page.sequence,
+            recorded_of(page),
+        );
+    }
+
+    #[applies(ClearQueued)]
+    fn clear_queued(&mut self, event: ClearQueued, page: &PageContext) {
+        apply(
+            &mut self.run,
+            &event.into(),
+            page.sequence,
+            recorded_of(page),
+        );
+    }
+
+    #[applies(ClearFed)]
+    fn clear_fed_recorded(&mut self, event: ClearFed, page: &PageContext) {
+        apply(
+            &mut self.run,
+            &event.into(),
+            page.sequence,
+            recorded_of(page),
+        );
+    }
+
+    #[applies(FeedGaveUp)]
+    fn feed_gave_up_recorded(&mut self, event: FeedGaveUp, page: &PageContext) {
+        apply(
+            &mut self.run,
+            &event.into(),
+            page.sequence,
+            recorded_of(page),
+        );
+    }
+
+    #[applies(FeedRefused)]
+    fn feed_refused_recorded(&mut self, event: FeedRefused, page: &PageContext) {
         apply(
             &mut self.run,
             &event.into(),
@@ -1387,6 +1587,16 @@ impl RunAggregate {
 
     #[applies(LeaseGraced)]
     fn lease_graced_applied(&mut self, event: LeaseGraced, page: &PageContext) {
+        apply(
+            &mut self.run,
+            &event.into(),
+            page.sequence,
+            recorded_of(page),
+        );
+    }
+
+    #[applies(GrantExtended)]
+    fn grant_extended_applied(&mut self, event: GrantExtended, page: &PageContext) {
         apply(
             &mut self.run,
             &event.into(),

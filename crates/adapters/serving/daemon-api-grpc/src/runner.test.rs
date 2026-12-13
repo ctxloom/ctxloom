@@ -86,6 +86,7 @@ fn launched(attach: Option<run_ports::TokenDigest>) -> Arc<MemoryRunRecords> {
             fact_urls: Vec::new(),
             bootstrap: bootstrap().digest(),
             attach,
+            footprint: None,
         },
     );
     store
@@ -137,6 +138,7 @@ impl crate::RunnerWrites for Unwritten {
     fn record<'a>(
         &'a self,
         _: &'a angzarr_coordinator::Credential,
+        _: Option<&'a str>,
         _: daemon_proto::runner::RecordRequest,
     ) -> angzarr_coordinator::angzarr_ports::BoxFuture<
         'a,
@@ -148,6 +150,7 @@ impl crate::RunnerWrites for Unwritten {
     fn send<'a>(
         &'a self,
         _: &'a angzarr_coordinator::Credential,
+        _: Option<&'a str>,
         _: daemon_proto::runner::SendRequest,
     ) -> angzarr_coordinator::angzarr_ports::BoxFuture<
         'a,
@@ -283,6 +286,7 @@ pub(crate) fn turn_due(sequence: u64, ids: &[&str]) -> Due {
         session: SESSION.to_string(),
         message_ids: ids.iter().map(|id| id.to_string()).collect(),
         delivery: Delivery::Wake.into(),
+        attempts: 0,
     }
 }
 

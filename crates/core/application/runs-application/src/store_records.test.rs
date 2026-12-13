@@ -39,6 +39,20 @@ async fn launched() -> Arc<KernelEdge> {
 
 /// [`launched`], its run enqueued with `face`.
 async fn launched_faced(face: Option<runs::Face>) -> Arc<KernelEdge> {
+    launched_with(face, None).await
+}
+
+/// [`launched_faced`], its run enqueued with `grant`.
+async fn launched_with(face: Option<runs::Face>, grant: Option<runs::Grant>) -> Arc<KernelEdge> {
+    launched_for(face, grant, None).await
+}
+
+/// [`launched_with`], the run enqueued for `distill`.
+async fn launched_for(
+    face: Option<runs::Face>,
+    grant: Option<runs::Grant>,
+    distill: Option<runs::DistillPurpose>,
+) -> Arc<KernelEdge> {
     let edge = Arc::new(KernelEdge::new());
     let session_cover = Cover {
         domain: sessions::SESSION_DOMAIN.to_string(),
@@ -82,13 +96,14 @@ async fn launched_faced(face: Option<runs::Face>) -> Arc<KernelEdge> {
             },
             fatal_findings: 0,
             fatal: Vec::new(),
-            grant: None,
+            grant,
             untrusted_settings: Vec::new(),
             spec: Some(runs::LaunchSpec {
                 client_program: runs::ClientProgram {
                     name: "ctxloom".to_string(),
                     directory: "/opt/ctx".to_string(),
                 },
+                distill,
                 ..Default::default()
             }),
             session_runtime: String::new(),
@@ -258,8 +273,8 @@ async fn two_issues_in_flight_record_one_key() {
     assert_eq!(recorded, 1);
 }
 
-/// The fact types a granted runner may write are every runner fact plus the fed record and the
-/// engine's clear, so a new runner fact cannot be missed.
+/// The fact types a granted runner may write are every runner fact plus the fed and refused
+/// records, the clear's records and the engine's clear, so a new runner fact cannot be missed.
 #[test]
 fn the_runners_facts_are_every_runner_fact_its_fed_record_and_its_clear() {
     let mut expected: Vec<String> = crate::RunnerFact::samples()
@@ -267,6 +282,9 @@ fn the_runners_facts_are_every_runner_fact_its_fed_record_and_its_clear() {
         .map(crate::RunnerFact::type_url)
         .collect();
     expected.push(crate::message_url::<runs::RecordTurnFed>());
+    expected.push(crate::message_url::<runs::RecordFeedRefused>());
+    expected.push(crate::message_url::<runs::RecordClearFed>());
+    expected.push(crate::message_url::<sessions::RecordClearHanded>());
     expected.push(crate::message_url::<runs::RecordConversationCleared>());
     let mut urls = crate::runner_fact_urls();
     expected.sort();
@@ -274,16 +292,181 @@ fn the_runners_facts_are_every_runner_fact_its_fed_record_and_its_clear() {
     assert_eq!(urls, expected);
 }
 
-/// A terminal run with no grant (a primary's) may still record that it fed a turn, and nothing else; a driven run with none records nothing.
+/// A terminal run with no grant (a primary's) may still record that it fed a turn or that its engine refused one, and nothing else; a driven run with none records nothing.
 #[tokio::test]
 async fn a_terminal_run_with_no_grant_may_record_only_its_fed_turns() {
     let terminal = StoreRunRecords::new(bootstrapped_faced(Some(runs::Face::Terminal)).await);
     let record = terminal.record(&run_text()).await.expect("a record");
     assert_eq!(
         record.fact_urls,
-        vec![crate::message_url::<runs::RecordTurnFed>()]
+        vec![
+            crate::message_url::<runs::RecordTurnFed>(),
+            crate::message_url::<runs::RecordFeedRefused>()
+        ]
     );
     let driven = StoreRunRecords::new(bootstrapped_faced(Some(runs::Face::Driven)).await);
     let record = driven.record(&run_text()).await.expect("a record");
     assert!(record.fact_urls.is_empty());
+}
+
+fn footprint() -> runs::Footprint {
+    runs::Footprint {
+        trees: vec![runs::TreeGrant {
+            tree: "projects/calm-otter/checkouts/kid/library".to_string(),
+            paths: vec!["content/".to_string()],
+            access: runs::GrantAccess::Write,
+            ops: vec![runs::GrantOp::ReplaceFile],
+            etag_required: false,
+            max_changes: 0,
+            origin: "default".to_string(),
+        }],
+    }
+}
+
+/// The footprint a run was enqueued with is the record's, and a run enqueued without one has none.
+#[tokio::test]
+async fn a_runs_record_carries_the_footprint_its_enqueue_recorded() {
+    let granted = runs::Grant {
+        mcp_servers: Vec::new(),
+        permissions: String::new(),
+        footprint: Some(footprint()),
+    };
+    let edge = launched_with(None, Some(granted)).await;
+    edge.handle(credential_book(
+        &runs::run_root(SESSION, 1),
+        runs::CredentialKind::Bootstrap,
+        digest(7).as_bytes(),
+    ))
+    .await
+    .unwrap();
+    let record = StoreRunRecords::new(edge)
+        .record(&run_text())
+        .await
+        .unwrap();
+    assert_eq!(record.footprint, Some(footprint()));
+    let plain = StoreRunRecords::new(bootstrapped().await);
+    assert_eq!(plain.record(&run_text()).await.unwrap().footprint, None);
+}
+
+/// A grant ask the user answers allow widens the footprint the next read of the record holds; one answered deny does not.
+#[tokio::test]
+async fn an_answered_grant_ask_widens_the_record_and_a_denied_one_does_not() {
+    let edge = bootstrapped().await;
+    let ask = |id: &str| runs::RequestGrant {
+        request_id: id.to_string(),
+        grant: runs::GrantRequest {
+            want: footprint().trees[0].clone(),
+            reason: "to write".to_string(),
+        },
+        engine: "claude-code".to_string(),
+    };
+    let answer = |id: &str, option: &str| runs::AnswerRunAsk {
+        request_id: id.to_string(),
+        option: option.to_string(),
+        message: String::new(),
+    };
+    for (id, option) in [("g1", "allow-once"), ("g2", "deny")] {
+        edge.handle(command_book(run_cover(), ask(id)))
+            .await
+            .unwrap();
+        edge.handle(command_book(run_cover(), answer(id, option)))
+            .await
+            .unwrap();
+    }
+    let record = StoreRunRecords::new(edge)
+        .record(&run_text())
+        .await
+        .unwrap();
+    let trees = record.footprint.expect("extended").trees;
+    assert_eq!(trees.len(), 1, "only the allowed ask extends");
+    assert_eq!(trees[0].origin, "ask:g1");
+}
+
+fn bootstrapped_grant(grant: runs::Grant) -> impl std::future::Future<Output = Arc<KernelEdge>> {
+    bootstrapped_for(Some(grant), None)
+}
+
+async fn bootstrapped_for(
+    grant: Option<runs::Grant>,
+    distill: Option<runs::DistillPurpose>,
+) -> Arc<KernelEdge> {
+    let edge = launched_for(None, grant, distill).await;
+    edge.handle(credential_book(
+        &runs::run_root(SESSION, 1),
+        runs::CredentialKind::Bootstrap,
+        digest(7).as_bytes(),
+    ))
+    .await
+    .unwrap();
+    edge
+}
+
+fn footprinted(footprint: runs::Footprint) -> runs::Grant {
+    runs::Grant {
+        mcp_servers: Vec::new(),
+        permissions: String::new(),
+        footprint: Some(footprint),
+    }
+}
+
+/// A run's record lists no library fact, whatever its footprint: the step's record, its failure and the tree's observation are the daemon's and the station's, and the abandon of an intent is no run's command. Writing a tree gives a run the commands its footprint judges and nothing that binds it to an intent.
+#[tokio::test]
+async fn a_run_with_a_write_grant_is_listed_no_library_fact() {
+    let library = [
+        crate::message_url::<library_tree::RecordStepDone>(),
+        crate::message_url::<library_tree::RecordStepFailed>(),
+        crate::message_url::<library_tree::RecordTreeObserved>(),
+    ];
+    let mut reads = footprint();
+    reads.trees[0].access = runs::GrantAccess::Read;
+    for edge in [
+        bootstrapped_grant(footprinted(footprint())).await,
+        bootstrapped_grant(footprinted(reads)).await,
+        bootstrapped().await,
+    ] {
+        let urls = StoreRunRecords::new(edge)
+            .record(&run_text())
+            .await
+            .unwrap()
+            .fact_urls;
+        assert!(urls.iter().all(|url| !library.contains(url)), "{urls:?}");
+    }
+    let writes = StoreRunRecords::new(bootstrapped_grant(footprinted(footprint())).await);
+    assert!(writes
+        .record(&run_text())
+        .await
+        .unwrap()
+        .fact_urls
+        .is_empty());
+}
+
+/// A distill run may record what its write came to, whatever else its grant says; no other run may.
+#[tokio::test]
+async fn a_distill_run_may_record_its_distill_written_and_no_other_run_may() {
+    let written = crate::message_url::<runs::RecordDistillWritten>();
+    let purpose = runs::DistillPurpose {
+        reference: "frag".to_string(),
+        kind: "fragment".to_string(),
+        digest: "d".to_string(),
+        etag: "e".to_string(),
+        cwd: "/work".to_string(),
+        tree: "users/me/library".to_string(),
+        path: "content/a.md".to_string(),
+        base_oid: "b".to_string(),
+        source_chars: 0,
+    };
+    let distilling = StoreRunRecords::new(bootstrapped_for(None, Some(purpose)).await);
+    assert!(distilling
+        .record(&run_text())
+        .await
+        .unwrap()
+        .fact_urls
+        .contains(&written));
+    let plain = StoreRunRecords::new(bootstrapped_grant(footprinted(footprint())).await);
+    assert!(!plain
+        .record(&run_text())
+        .await
+        .unwrap()
+        .fact_urls
+        .contains(&written));
 }

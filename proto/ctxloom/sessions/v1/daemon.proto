@@ -94,6 +94,32 @@ message SendMessage {
   // at its next turn. Every other send to such a primary is refused
   // `SessionNotWakeable`.
   bool record_unwakeable = 7;
+  // The turn the requester was in when it sent this, stamped by the daemon
+  // from the sender's run (no client sets it). Absent: unknown, and a policy
+  // reading it treats the send as belonging to no turn.
+  optional SenderTurn sender_turn = 8;
+  // Set by a policy's notice of a child's turn: the turn it tells of. The
+  // session records the notice as nothing when that turn already sent it a
+  // message (a `MessageSent` whose sender and `sender_turn` name it), the
+  // message having told it. A turn whose messages carried no stamp is not
+  // known to have sent one, so its notice is recorded.
+  optional ChildTurn notice_of = 9;
+}
+
+// A turn of a child session's run: the child, the run's incarnation and the
+// turn's number.
+message ChildTurn {
+  string session = 1;
+  uint32 incarnation = 2;
+  uint64 turn = 3;
+}
+
+// A turn of a session's run: the run's incarnation and the turn's number
+// (its position in the run's stream, which restarts with each incarnation, so
+// the number alone names a turn of no incarnation).
+message SenderTurn {
+  uint32 incarnation = 1;
+  uint64 turn = 2;
 }
 
 // Ask the session to clear its conversation between tasks (D16, D17, M1):
@@ -391,6 +417,10 @@ message RecordTurnRefused {
   // The name of the run's typed refusal, as the policy read it
   // (`RunIsEnded`, `TurnInFlight`).
   string reason = 3;
+  // The delivery and sender of the message whose turn was refused: what the
+  // session needs to hand it again.
+  ctxloom.type.v1.Delivery delivery = 4;
+  optional ctxloom.type.v1.SessionRef sender = 5;
 }
 
 // endregion facts
@@ -453,6 +483,9 @@ message MessageSent {
   // that turns it into a turn knows who hosts the run without reading the
   // session.
   string engine = 8;
+  // The turn its sender was in, as `SendMessage` carried it; absent when the
+  // sender's turn was unknown or the sender is the user.
+  optional SenderTurn sender_turn = 9;
 }
 
 // How a message's addressee is faced, as the policy that turns the message
@@ -686,6 +719,77 @@ message TurnRefused {
   string message_id = 1;
   string run = 2;
   string reason = 3;
+  // The delivery and sender of the message the run refused, so the session
+  // keeps it for the next run that can take it.
+  ctxloom.type.v1.Delivery delivery = 4;
+  optional ctxloom.type.v1.SessionRef sender = 5;
+}
+
+// A message owed a run, as the session keeps it: what the turn that takes it
+// is made from.
+message UnhandedMessage {
+  string message_id = 1;
+  ctxloom.type.v1.Delivery delivery = 2;
+  // Who sent it; absent: the user.
+  optional ctxloom.type.v1.SessionRef sender = 3;
+}
+
+// The session hands the messages it holds unhanded to its run: decided where
+// a run becomes able to take them (the next incarnation owed, a turn's end),
+// so no reader needs to read the session. A policy turns each into a turn on
+// the run, as it does a message sent while the run was open. Clears what it
+// hands.
+message PendingHanded {
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+
+  // The incarnation (the run) the messages are handed to.
+  uint32 run = 1;
+  // The session's engine, so the policy knows who hosts the run.
+  string engine = 2;
+  repeated UnhandedMessage messages = 3;
+}
+
+// The clears the session still owes its engine, handed to the run of
+// incarnation `run` to queue: a policy queues each on the run, once per clear
+// id, so the run feed orders it with the turns. Emitted with the request and
+// at every hand-over trigger while a clear is owed; a run that cannot take it
+// yet refuses (`ClearRefused`) and the next trigger hands it again. Only a
+// session whose engine a runner hosts is handed clears this way.
+message ClearsDue {
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+
+  uint32 run = 1;
+  string engine = 2;
+  repeated string clear_ids = 3;
+}
+
+// The run refused to queue clear `clear_id` (not enqueued yet, or ended): the
+// next hand-over hands it again. A fact of the policy, never refused.
+message RecordClearRefused {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.sessions.v1.SessionState"
+    emits: ["ctxloom.sessions.v1.ClearRefused"]
+  };
+
+  string clear_id = 1;
+}
+
+message ClearRefused {
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+
+  string clear_id = 1;
+}
+
+// A turn of the session's run ended: the session hands what it holds
+// unhanded, to the open incarnation, unless a restart is owed. A fact the
+// policy on the run's turn-end events records, never refused: recorded once
+// per turn end (keyed by the policy and the event), and nothing when nothing
+// is held or no run is open.
+message RecordRunTurnEnded {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.sessions.v1.SessionState"
+    emits: ["ctxloom.sessions.v1.PendingHanded"]
+  };
 }
 
 // endregion events

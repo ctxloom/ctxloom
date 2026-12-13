@@ -107,6 +107,8 @@ fn ended_by(cause: EndCause) -> RunEvent {
         incarnation: 1,
         unfinished: Vec::new(),
         viewed_trees: Vec::new(),
+
+        unfinished_messages: Vec::new(),
     })
 }
 
@@ -389,6 +391,7 @@ fn a_book_after_the_first_page_does_not_start_its_stream_afresh() {
         owner: None,
         session: String::new(),
         engine: String::new(),
+        incarnation: 0,
     });
     let model = fold(&[enqueued(1, 1, RunMode::OneShot), later(1, 1, 1, failed)]);
     assert_eq!(
@@ -645,6 +648,7 @@ fn a_launchable_run_carries_what_the_sessions_events_say_of_the_launch() {
     let grant = runs::Grant {
         mcp_servers: vec!["ctxloom".to_string()],
         permissions: "{\"defaultMode\":\"plan\"}".to_string(),
+        footprint: None,
         ..Default::default()
     };
     let run = |incarnation| {

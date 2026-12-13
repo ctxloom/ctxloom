@@ -20,34 +20,10 @@ use library_application::{
     BundleCreated, ItemCreated, ItemEdited, ItemKind, ItemRemoved, Library, Outcome, Removal,
 };
 
-use crate::names::{self, parent_of};
+/// What a write came to: the station's, which the served writes answer with.
+pub use library_station::Wrote;
 
-/// What a write came to (the daemon's `library_write`).
-#[derive(Clone, Debug, PartialEq)]
-pub struct Wrote<T> {
-    /// The use case's answer: a preview's, or a write's planned in this
-    /// call; none for the retry of a write already applied.
-    pub answer: Option<T>,
-    /// Whether the write is applied (by this call or the one it repeats).
-    pub applied: bool,
-    /// The token of the path the write changes (or, on a preview, would):
-    /// the etag a confirmed apply sends back (AIP-154).
-    pub etag: String,
-    /// The path the write changes, where it is on disk; empty when nothing
-    /// was to change.
-    pub at: String,
-    /// The parent its resources are named under (`projects/{harp}`,
-    /// `users/me`).
-    pub parent: String,
-    /// What the observation and the use case said, in order.
-    pub notices: Vec<v1::Notice>,
-    /// Where a write done before read from, when it was an export (its
-    /// retry's answer, AIP-155: the record's); empty otherwise.
-    pub source: String,
-    /// The tree the write lands in, by its resource name (what a `ReplaceFile`
-    /// on it names); empty when nothing lands.
-    pub tree: String,
-}
+use crate::names::{self, parent_of};
 
 /// The library writes the daemon serves (step 10b U3, D12), in the shape
 /// of `daemon_proto::library_writes!`'s rows with each one's verb, handed

@@ -120,7 +120,7 @@ pub const EN_US: (&str, &str) = (
 /// One value of every error, for the catalog test.
 #[cfg(any(test, feature = "test-support"))]
 pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
-    vec![
+    let own: Vec<Box<dyn Diagnostic>> = vec![
         Box::new(AppError::Denied(Unserved::Hidden {
             domain: "runs".to_string(),
         })),
@@ -131,7 +131,10 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(AppError::Failed {
             reason: "unavailable".to_string(),
         }),
-    ]
+    ];
+    own.into_iter()
+        .chain(crate::footprint::denied_samples())
+        .collect()
 }
 
 #[cfg(test)]

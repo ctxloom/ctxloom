@@ -34,6 +34,12 @@ use runs::{EndCause, Face, Requester, RunEvent, TurnDelivery, RUN_DOMAIN};
 pub struct Owed {
     pub sequence: u64,
     pub item: Owing,
+    /// Refused by the engine and owed again once a turn ends or the engine
+    /// starts one: kept at its position, so nothing queued after it
+    /// overtakes it, and not told until then.
+    pub held: bool,
+    /// How many times the engine refused it (0: never).
+    pub attempts: u32,
 }
 
 /// What is owed.
@@ -41,6 +47,12 @@ pub struct Owed {
 pub enum Owing {
     /// A queued turn, not yet fed.
     Turn(OwedTurn),
+    /// Messages joined to the turn in flight, not yet fed: a steer.
+    Join(OwedJoin),
+    /// The turn in flight is asked to be cut, and has not ended yet.
+    Interrupt(OwedInterrupt),
+    /// A clear of the engine's conversation, not yet handed.
+    Clear(OwedClear),
     /// A stop the run was asked for.
     Stop(OwedStop),
     /// The run's end.
@@ -55,6 +67,31 @@ pub struct OwedTurn {
     pub message_ids: Vec<String>,
     pub delivery: TurnDelivery,
     /// The session the turn is addressed to.
+    pub session: String,
+}
+
+/// A steer as its `MessagesJoined` recorded it: the messages, and the turn
+/// they ride (the sequence of its `TurnQueued`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct OwedJoin {
+    pub turn: u64,
+    pub message_ids: Vec<String>,
+    /// The session the turn is addressed to.
+    pub session: String,
+}
+
+/// An interrupt as its `InterruptRequested` recorded it: the turn to cut
+/// (the sequence of its `TurnQueued`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct OwedInterrupt {
+    pub turn: u64,
+}
+
+/// A clear as its `ClearQueued` recorded it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OwedClear {
+    pub clear_id: String,
+    /// The session whose conversation is cleared.
     pub session: String,
 }
 
@@ -81,6 +118,20 @@ struct Run {
     /// Turns and stops owed, by the sequence that owes them.
     owed: BTreeMap<u64, Owing>,
     ended: Option<Owed>,
+    /// The turns queued and not ended, oldest first, by the sequence of their
+    /// `TurnQueued`: the first is the turn in flight.
+    open: Vec<u64>,
+    /// The session each queued turn is addressed to, by that sequence, so a
+    /// steer joined to it names it.
+    sessions: BTreeMap<u64, String>,
+    /// Each turn and steer as it was owed, by the sequence that owed it, kept
+    /// after it is fed so a refusal of part of it owes that part as it was.
+    shapes: BTreeMap<u64, Owing>,
+    /// The owed turns and steers the engine refused, until a turn ends or the
+    /// engine starts one.
+    held: std::collections::BTreeSet<u64>,
+    /// How many times the engine refused each owed turn or steer.
+    attempts: BTreeMap<u64, u32>,
 }
 
 /// The feeds of every run, by run stream root.
@@ -142,8 +193,17 @@ impl Feed {
             .map(|(sequence, item)| Owed {
                 sequence: *sequence,
                 item: item.clone(),
+                held: run.held.contains(sequence),
+                attempts: run.attempts.get(sequence).copied().unwrap_or(0),
             })
             .collect()
+    }
+
+    /// The turn in flight of `run`: the oldest queued turn not yet ended (the
+    /// sequence of its `TurnQueued`); none when none is open or the run is
+    /// not seen.
+    pub fn in_flight(&self, run: &Uuid) -> Option<u64> {
+        self.runs.get(&run.value[..])?.open.first().copied()
     }
 
     /// How the run is faced: its enqueue's, driven where it recorded none;
@@ -154,13 +214,76 @@ impl Feed {
 }
 
 impl Run {
+    /// The turn `turn` ended (completed, failed or cut): it is no longer open,
+    /// and an interrupt asked of it is moot.
+    fn turn_ended(&mut self, turn: u64) {
+        self.held.clear();
+        self.open.retain(|open| *open != turn);
+        self.owed
+            .retain(|_, item| !matches!(item, Owing::Interrupt(cut) if cut.turn == turn));
+    }
+
+    /// `ids` of the owed turn or steer at `turn` are owed no more (fed, or
+    /// given up): the rest stays owed.
+    fn give_up(&mut self, turn: u64, ids: &[String]) {
+        let emptied = match self.owed.get_mut(&turn) {
+            Some(Owing::Turn(owed)) => {
+                owed.message_ids.retain(|id| !ids.contains(id));
+                owed.message_ids.is_empty()
+            }
+            Some(Owing::Join(owed)) => {
+                owed.message_ids.retain(|id| !ids.contains(id));
+                owed.message_ids.is_empty()
+            }
+            _ => false,
+        };
+        if emptied {
+            self.owed.remove(&turn);
+            self.held.remove(&turn);
+            self.attempts.remove(&turn);
+        }
+    }
+
+    /// The engine refused `refused.message_ids` of the turn or steer at
+    /// `refused.turn`: it is owed again at that position with just those
+    /// messages, held, and counted.
+    fn refuse(&mut self, refused: runs::FeedRefused) {
+        let again = match self.shapes.get(&refused.turn) {
+            Some(Owing::Turn(turn)) => Owing::Turn(OwedTurn {
+                message_ids: refused.message_ids,
+                ..turn.clone()
+            }),
+            Some(Owing::Join(join)) => Owing::Join(OwedJoin {
+                message_ids: refused.message_ids,
+                ..join.clone()
+            }),
+            _ => return,
+        };
+        self.owed.insert(refused.turn, again);
+        // An engine that refused the feed is told again after a turn ends; one
+        // that exited holding them is a new engine, offered them at once.
+        if !refused.held_lost {
+            self.held.insert(refused.turn);
+        }
+        *self.attempts.entry(refused.turn).or_insert(0) += 1;
+    }
+
+    /// Owe `item` at `sequence`, remembering a turn's or steer's shape so that
+    /// a refusal of part of it can owe the refused part as it was.
+    fn owe(&mut self, sequence: u64, item: Owing) {
+        self.shapes.insert(sequence, item.clone());
+        self.owed.insert(sequence, item);
+    }
+
     fn fold(&mut self, sequence: u64, event: RunEvent) {
         match event {
             RunEvent::RunEnqueued(enqueued) => {
                 self.face = Some(enqueued.face.unwrap_or(Face::Driven));
             }
             RunEvent::TurnQueued(queued) => {
-                self.owed.insert(
+                self.open.push(sequence);
+                self.sessions.insert(sequence, queued.session.clone());
+                self.owe(
                     sequence,
                     Owing::Turn(OwedTurn {
                         prompt_ref: queued.prompt_ref,
@@ -171,11 +294,47 @@ impl Run {
                     }),
                 );
             }
-            RunEvent::TurnFed(fed) => {
-                if matches!(self.owed.get(&fed.turn), Some(Owing::Turn(_))) {
-                    self.owed.remove(&fed.turn);
-                }
+            RunEvent::MessagesJoined(joined) => {
+                let session = self.sessions.get(&joined.turn).cloned().unwrap_or_default();
+                self.owe(
+                    sequence,
+                    Owing::Join(OwedJoin {
+                        turn: joined.turn,
+                        message_ids: joined.message_ids,
+                        session,
+                    }),
+                );
             }
+            RunEvent::ClearQueued(queued) => self.owe(
+                sequence,
+                Owing::Clear(OwedClear {
+                    clear_id: queued.clear_id,
+                    session: queued.session,
+                }),
+            ),
+            RunEvent::ClearFed(fed) => self
+                .owed
+                .retain(|_, item| !matches!(item, Owing::Clear(c) if c.clear_id == fed.clear_id)),
+            RunEvent::InterruptRequested(interrupt) => {
+                self.owed.insert(
+                    sequence,
+                    Owing::Interrupt(OwedInterrupt {
+                        turn: interrupt.turn,
+                    }),
+                );
+            }
+            // The engine refused messages of a turn it was fed: they stay owed
+            // at the turn's own position, held until a turn ends or the engine
+            // starts one, so nothing queued after them overtakes them.
+            RunEvent::FeedRefused(refused) => self.refuse(refused),
+            RunEvent::FeedGaveUp(gave) => self.give_up(gave.turn, &gave.message_ids),
+            RunEvent::TurnFed(fed) => self.give_up(fed.turn, &fed.message_ids),
+            // A turn's end frees the gate and ends the cut asked of it.
+            // The engine started a turn: what it refused is told again.
+            RunEvent::TurnStartedRecorded(_) => self.held.clear(),
+            RunEvent::TurnCompletedRecorded(done) => self.turn_ended(done.turn),
+            RunEvent::TurnFailedRecorded(failed) => self.turn_ended(failed.turn),
+            RunEvent::TurnInterrupted(cut) => self.turn_ended(cut.turn),
             RunEvent::StopRequested(stop) => {
                 self.owed.insert(
                     sequence,
@@ -190,6 +349,8 @@ impl Run {
                 self.ended = Some(Owed {
                     sequence,
                     item: Owing::End(OwedEnd { cause: ended.cause }),
+                    held: false,
+                    attempts: 0,
                 });
             }
             _ => {}

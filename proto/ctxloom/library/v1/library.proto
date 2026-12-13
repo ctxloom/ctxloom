@@ -488,6 +488,10 @@ message PurgeTrash {
   string request_id = 2;
   // Whole days since `trashed_at`, by the daemon's clock.
   uint32 age_days = 3;
+  // The generation of the writer that sent the purge: the intent it records
+  // is stamped with it, so a purge in flight is live to that writer and not
+  // another's to supersede. Additive; empty reads as a gone writer's.
+  string writer = 4;
 }
 
 // ctxloom's own move: one rename, recorded as such (L7).

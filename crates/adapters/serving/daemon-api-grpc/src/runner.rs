@@ -34,9 +34,6 @@ use tonic::{Request, Response, Status, Streaming};
 /// How many control messages may wait unread by a runner before the daemon
 /// refuses to queue another: it never blocks on a runner.
 const CONTROL_BACKLOG: usize = 64;
-/// How many feeds of one turn may wait for its runner to open or read the
-/// turn before the daemon refuses to queue another.
-const TURN_BACKLOG: usize = 64;
 
 #[path = "runner_turn.rs"]
 mod turn;
@@ -47,6 +44,7 @@ mod writes;
 /// How long a terminal client has to end its TUI after a stop is owed.
 const STOP_GRACE_SECONDS: i64 = 5;
 
+pub(crate) use writes::denied_status;
 pub use writes::{CoordinatedWrites, RunnerWrites};
 
 /// What a runner's control stream tells the daemon, after the daemon has
@@ -107,7 +105,6 @@ struct Entry {
 struct Table {
     next_epoch: u64,
     runs: BTreeMap<String, Entry>,
-    turns: turn::Turns,
     /// The launch context offered for each run: sent to its runner on every
     /// attach whose `Hello` holds another incarnation's, or none.
     contexts: BTreeMap<String, LaunchContext>,
@@ -142,13 +139,31 @@ impl Table {
     }
 }
 
+/// A reserved place on a runner's control stream ([`Registry::reserve`]).
+pub(crate) struct Slot {
+    permit: mpsc::OwnedPermit<AttachResponse>,
+    run: String,
+}
+
+impl Slot {
+    /// Send `kind` into the reserved place, numbered as a send would.
+    pub(crate) fn send(self, registry: &Registry, kind: attach_response::Kind) {
+        let mut table = registry.table.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(entry) = table.runs.get_mut(&self.run) {
+            let number = entry.sent + 1;
+            entry.sent = number;
+            self.permit.send(AttachResponse {
+                number,
+                kind: Some(kind),
+            });
+        }
+    }
+}
+
 /// The runners attached to this daemon, by run (UUID text), and their turns.
 #[derive(Default)]
 pub struct Registry {
     table: Mutex<Table>,
-    /// Woken when something is given back: the tests wait on it.
-    #[cfg(test)]
-    given_back: tokio::sync::Notify,
 }
 
 /// One runner's place in the registry: while it is held the runner is
@@ -172,9 +187,6 @@ impl Drop for Attachment {
             .is_some_and(|e| e.epoch == self.epoch)
         {
             table.runs.remove(&self.run);
-            table.turns.detached(&self.run);
-            drop(table);
-            self.registry.told_given_back();
         }
     }
 }
@@ -236,6 +248,33 @@ impl Registry {
             .contains_key(run)
     }
 
+    /// Reserve a place on the control stream of the runner of `run`, so what
+    /// is sent into it later cannot be refused: for a message the daemon may
+    /// only record after it is sure to tell it (a clear is recorded handed
+    /// before it is told, and a record whose tell failed is lost for good).
+    /// Never waits: a runner that is not attached, or has not read what it was
+    /// sent, is refused.
+    pub(crate) fn reserve(&self, run: &str) -> Result<Slot, Unsent> {
+        let table = self.table.lock().unwrap_or_else(|e| e.into_inner());
+        let entry = table.runs.get(run).ok_or_else(|| {
+            Unsent::NotAttached(NotAttached {
+                run: run.to_string(),
+            })
+        })?;
+        match entry.sender.clone().try_reserve_owned() {
+            Ok(permit) => Ok(Slot {
+                permit,
+                run: run.to_string(),
+            }),
+            Err(mpsc::error::TrySendError::Full(_)) => Err(Unsent::Backlogged(Backlogged {
+                run: run.to_string(),
+            })),
+            Err(mpsc::error::TrySendError::Closed(_)) => Err(Unsent::NotAttached(NotAttached {
+                run: run.to_string(),
+            })),
+        }
+    }
+
     /// Send `kind` down the control stream of the runner of `run`, and the
     /// number it was given. Never waits: a runner that is not attached, or has
     /// not read what it was sent, is refused and the caller keeps the work.
@@ -262,8 +301,8 @@ pub struct RunnerServer {
 /// owes its client, and the text of the messages a turn names.
 #[derive(Clone)]
 pub(crate) struct Feeding {
-    owed: Arc<dyn RunOwed>,
-    texts: Arc<dyn MessageTexts>,
+    pub(crate) owed: Arc<dyn RunOwed>,
+    pub(crate) texts: Arc<dyn MessageTexts>,
 }
 
 /// The attach key a request presents, as the gate's credential; none when
@@ -274,6 +313,21 @@ fn presented(metadata: &tonic::metadata::MetadataMap) -> Result<Credential, Stat
         .flatten()
         .ok_or_else(|| status_of(&Unauthenticated.coded()))?;
     Ok(Credential::bearer(presented.secret().as_bytes()))
+}
+
+/// The run a station says it acts for ([`runs_application::ACTING_FOR_METADATA`]):
+/// request metadata the gate reads, never the body; none when absent. A value
+/// that is not text is unauthenticated, as a bearer that is not.
+fn acting_for(metadata: &tonic::metadata::MetadataMap) -> Result<Option<String>, Status> {
+    metadata
+        .get(runs_application::ACTING_FOR_METADATA)
+        .map(|value| {
+            value
+                .to_str()
+                .map(str::to_string)
+                .map_err(|_| status_of(&Unauthenticated.coded()))
+        })
+        .transpose()
 }
 
 impl RunnerServer {
@@ -340,14 +394,22 @@ async fn moved(feeding: &Option<Feeding>, since: Option<u64>) {
     }
 }
 
-/// Tell the runner of `run` what its run owes after `told`, oldest first, and
-/// move `told` to the last told: a turn as `TurnReady` naming it by its
+/// What the control stream acts with: the runner's own write path and its
+/// attach key, the credential its records are made under.
+pub(crate) struct Acting {
+    pub(crate) writes: Arc<dyn RunnerWrites>,
+    pub(crate) credential: Credential,
+}
+
+/// Tell the runner of `run` what its run owes after `told` (0: nothing
+/// handled), oldest first, and move `told` to the last told: a turn as `TurnReady` naming it by its
 /// sequence, a stop as `Close`, the run's end as `Dismiss`. A run the feed
 /// does not know as terminal is told nothing. A runner whose control stream
 /// is backed up is told the rest at the feed's next move; one that is gone
 /// is an error, and ends the task.
-async fn tell_owed(
+pub(crate) async fn tell_owed(
     feeding: &Feeding,
+    acting: &Acting,
     registry: &Registry,
     run: &str,
     told: &mut u64,
@@ -362,12 +424,63 @@ async fn tell_owed(
             sequence,
         };
         let kind = match due {
-            daemon_api::Due::Turn { .. } => attach_response::Kind::TurnReady(TurnReady {
-                turn: Some(TurnRef {
-                    run: run.to_string(),
-                    turn: sequence.to_string(),
-                }),
-            }),
+            // A steer is fed as a turn of its own, named by the sequence that
+            // owes it.
+            daemon_api::Due::Turn { .. } | daemon_api::Due::Join { .. } => {
+                attach_response::Kind::TurnReady(TurnReady {
+                    turn: Some(TurnRef {
+                        run: run.to_string(),
+                        turn: sequence.to_string(),
+                    }),
+                })
+            }
+            // The cut rides the turn that asked it: that turn's first message
+            // is fed with the interrupt delivery, and the engine cuts by it.
+            // An order of its own would cut twice.
+            daemon_api::Due::Interrupt { .. } => {
+                *told = sequence;
+                continue;
+            }
+            // A clear is handed at most once: recorded handed first (a DUPLICATE
+            // answer says it was handed already, and nothing is handed), then
+            // told, then recorded fed so the feed owes it no more and what was
+            // queued behind it is told.
+            daemon_api::Due::Clear {
+                clear_id, session, ..
+            } => {
+                let Some(handed) = turn::clear_handed_record(&session, &clear_id) else {
+                    *told = sequence;
+                    continue;
+                };
+                // A place on the control stream first: a clear recorded handed
+                // and then not told is lost, its retry answered DUPLICATE, and
+                // the messages held behind it would be fed into the
+                // conversation that was not cleared.
+                let slot = match registry.reserve(run) {
+                    Ok(slot) => slot,
+                    Err(Unsent::Backlogged(_)) => return Ok(()),
+                    Err(Unsent::NotAttached(_)) => return Err(()),
+                };
+                let Ok(answered) = acting.writes.record(&acting.credential, None, handed).await
+                else {
+                    return Ok(());
+                };
+                let applied = answered.accepted.is_some_and(|accepted| {
+                    accepted.delivery == i32::from(daemon_proto::runner::WriteDelivery::Applied)
+                });
+                if applied {
+                    let clear = attach_response::Kind::Clear(daemon_proto::runner::Clear {
+                        clear_id: clear_id.clone(),
+                        cause: Some(cause),
+                    });
+                    slot.send(registry, clear);
+                }
+                if let Some(fed) = turn::clear_fed_record(run, &clear_id) {
+                    let _ = acting.writes.record(&acting.credential, None, fed).await;
+                }
+                *told = sequence;
+                continue;
+            }
             daemon_api::Due::Stop { .. } => attach_response::Kind::Close(Close {
                 cause: Some(cause),
                 grace: Some(daemon_proto::google::protobuf::Duration {
@@ -440,7 +553,7 @@ impl RunnerService for RunnerServer {
                 &run,
                 attach_response::Kind::Welcome(Welcome {
                     resume_after: 0,
-                    attach_key,
+                    attach_key: attach_key.clone(),
                 }),
             )
             .map_err(|unsent| crate::infrastructure(Infrastructure::Unavailable, unsent.code()))?;
@@ -456,12 +569,21 @@ impl RunnerService for RunnerServer {
         let feeding = self.feeding.clone();
         let registry = Arc::clone(&self.registry);
         let mut told = hello.resume_after;
+        let acting = Acting {
+            writes: Arc::clone(&self.writes),
+            // The bootstrap token is spent by its exchange: what follows acts
+            // under the attach key.
+            credential: match first {
+                true => Credential::bearer(attach_key.as_bytes()),
+                false => credential.clone(),
+            },
+        };
         tokio::spawn(async move {
             loop {
                 // Read before the list: a change between them is not lost.
                 let position = feeding.as_ref().map(|feeding| feeding.owed.position());
                 if let Some(feeding) = &feeding {
-                    if tell_owed(feeding, &registry, &run, &mut told)
+                    if tell_owed(feeding, &acting, &registry, &run, &mut told)
                         .await
                         .is_err()
                     {
@@ -536,13 +658,9 @@ impl RunnerService for RunnerServer {
                 )));
             }
         }
-        let (epoch, receiver) = self.registry.opened(&run, &turn.turn);
-        let registry = Arc::clone(&self.registry);
-        tokio::spawn(async move {
-            registry.answered(&run, &turn.turn, epoch, incoming).await;
-        });
+        // A run the feed does not know owes no turn.
         Ok(Response::new(Box::pin(
-            ReceiverStream::new(receiver).map(Ok),
+            ReceiverStream::new(mpsc::channel(1).1).map(Ok),
         )))
     }
 
@@ -552,9 +670,10 @@ impl RunnerService for RunnerServer {
         request: Request<RecordRequest>,
     ) -> Result<Response<RecordResponse>, Status> {
         let credential = presented(request.metadata())?;
+        let acting_for = acting_for(request.metadata())?;
         let answered = self
             .writes
-            .record(&credential, request.into_inner())
+            .record(&credential, acting_for.as_deref(), request.into_inner())
             .await?;
         Ok(Response::new(answered))
     }
@@ -562,7 +681,11 @@ impl RunnerService for RunnerServer {
     /// A command of the runner's, with its attach key.
     async fn send(&self, request: Request<SendRequest>) -> Result<Response<SendResponse>, Status> {
         let credential = presented(request.metadata())?;
-        let answered = self.writes.send(&credential, request.into_inner()).await?;
+        let acting_for = acting_for(request.metadata())?;
+        let answered = self
+            .writes
+            .send(&credential, acting_for.as_deref(), request.into_inner())
+            .await?;
         Ok(Response::new(answered))
     }
 }

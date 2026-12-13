@@ -350,6 +350,8 @@ impl<E: Edge + 'static> Api<E> {
                 session_runtime: String::new(),
                 owner: None,
                 harp: String::new(),
+                // Only `pre_launch_refusal` reads this command: it is never sent, so no run
+                // is enqueued from it and no incarnation is open to state.
                 open_incarnation: None,
                 location: None,
             };

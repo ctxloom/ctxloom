@@ -182,6 +182,7 @@ fn grant() -> Grant {
     Grant {
         mcp_servers: vec!["ctxloom".to_string(), "fix-tools".to_string()],
         permissions: r#"{"defaultMode":"acceptEdits"}"#.to_string(),
+        footprint: None,
         ..Default::default()
     }
 }
@@ -409,17 +410,17 @@ fn fed(turn: u64, ids: &[&str]) -> RecordTurnFed {
     }
 }
 
-/// The record that a turn's messages were fed is a fact of the run, and no part of the
-/// run's own state moves by it.
+/// The record that a turn's messages were fed is a fact of the run, and the only part of the
+/// run's own state it moves is the fed set of the open turn that holds them.
 #[test]
-fn a_turn_fed_is_recorded_on_a_live_run_and_changes_its_state_not() {
+fn a_turn_fed_is_recorded_on_a_live_run_and_marks_its_messages_fed() {
     let mut run = Run::enqueued();
     run.command(QueueTurn {
         message_ids: vec!["m-1".to_string()],
         ..queue_turn()
     })
     .unwrap();
-    let before = run.state();
+    let mut before = run.state();
     let events = run.fact(fed(1, &["m-1"]), "fed:r:1:m-1:1");
     let [RunEvent::TurnFed(recorded)] = events.as_slice() else {
         panic!("one TurnFed, got {events:?}");
@@ -428,6 +429,7 @@ fn a_turn_fed_is_recorded_on_a_live_run_and_changes_its_state_not() {
         (recorded.turn, recorded.message_ids.clone()),
         (1, vec!["m-1".to_string()])
     );
+    before.turns[0].fed = vec!["m-1".to_string()];
     assert_eq!(run.state(), before);
 }
 
@@ -604,7 +606,12 @@ fn runner_lost_ends_a_started_run_for_runner_loss_once() {
         },
         "started:r",
     );
-    let ended = run.fact(RecordRunnerLost {}, "runner-lost:r");
+    let ended = run.fact(
+        RecordRunnerLost {
+            unfinished: Vec::new(),
+        },
+        "runner-lost:r",
+    );
     assert_eq!(
         ended,
         [RunEvent::RunEnded(RunEnded {
@@ -622,12 +629,19 @@ fn runner_lost_ends_a_started_run_for_runner_loss_once() {
             incarnation: 1,
             unfinished: Vec::new(),
             viewed_trees: Vec::new(),
+
+            unfinished_messages: Vec::new(),
         })]
     );
     assert_eq!(run.state().ended, Some(EndCause::RunnerLoss));
     let handled = run
         .harness
-        .when_book(fact_book(RecordRunnerLost {}, "runner-lost:r"))
+        .when_book(fact_book(
+            RecordRunnerLost {
+                unfinished: Vec::new(),
+            },
+            "runner-lost:r",
+        ))
         .handled()
         .unwrap();
     assert!(matches!(handled, Handled::Duplicate(..)));
@@ -657,6 +671,8 @@ fn launch_orphaned_ends_a_waiting_run_orphaned_and_claims_no_launch_failure() {
             incarnation: 1,
             unfinished: Vec::new(),
             viewed_trees: Vec::new(),
+
+            unfinished_messages: Vec::new(),
         })]
     );
     assert_eq!(run.state().ended, Some(EndCause::LaunchOrphaned));
@@ -674,12 +690,26 @@ fn launch_orphaned_ends_a_waiting_run_orphaned_and_claims_no_launch_failure() {
 fn an_orphan_fact_on_an_ended_or_unenqueued_run_records_nothing() {
     let mut ended = Run::enqueued();
     ended.fact(exited(0), "exit:r");
-    assert!(ended.fact(RecordRunnerLost {}, "runner-lost:r").is_empty());
+    assert!(ended
+        .fact(
+            RecordRunnerLost {
+                unfinished: Vec::new()
+            },
+            "runner-lost:r"
+        )
+        .is_empty());
     assert!(ended
         .fact(RecordLaunchOrphaned {}, "launch-orphaned:r")
         .is_empty());
     let mut none = Run::new();
-    assert!(none.fact(RecordRunnerLost {}, "runner-lost:r").is_empty());
+    assert!(none
+        .fact(
+            RecordRunnerLost {
+                unfinished: Vec::new()
+            },
+            "runner-lost:r"
+        )
+        .is_empty());
     assert!(none
         .fact(RecordLaunchOrphaned {}, "launch-orphaned:r")
         .is_empty());
@@ -1790,6 +1820,18 @@ fn full_asks() -> Vec<crate::RunAsk> {
                 seconds: 402,
                 nanos: 5,
             }),
+            grant: Some(crate::GrantRequest {
+                want: crate::TreeGrant {
+                    tree: "users/me/library".to_string(),
+                    paths: vec!["content/a.md".to_string()],
+                    access: crate::GrantAccess::Write,
+                    ops: vec![crate::GrantOp::ReplaceFile],
+                    etag_required: true,
+                    max_changes: 1,
+                    origin: String::new(),
+                },
+                reason: "notes".to_string(),
+            }),
         },
         crate::RunAsk {
             request_id: "toolu_2".to_string(),
@@ -1800,16 +1842,62 @@ fn full_asks() -> Vec<crate::RunAsk> {
             status: crate::AskStatus::Withdrawn,
             alarm_id: String::new(),
             expires: None,
+            grant: None,
         },
     ]
 }
 
+/// A footprint that reads the home library.
+fn read_footprint() -> crate::Footprint {
+    crate::Footprint {
+        trees: vec![crate::TreeGrant {
+            tree: "users/me/library".to_string(),
+            paths: vec!["content/".to_string()],
+            access: crate::GrantAccess::Read,
+            ops: Vec::new(),
+            etag_required: false,
+            max_changes: 0,
+            origin: "default".to_string(),
+        }],
+    }
+}
+
 /// A run with every field of its state set to something its default is not.
-fn full_run() -> RunState {
-    let requester = || crate::Requester {
+fn open_turns() -> Vec<crate::OpenTurn> {
+    vec![
+        crate::OpenTurn {
+            turn: 9,
+            message_ids: vec!["m-1".to_string()],
+            joined: vec!["m-2".to_string(), "m-3".to_string()],
+            delivery: crate::TurnDelivery::Steer,
+            interrupt_requested: true,
+            interrupted_by: Some(requester()),
+            started: true,
+            fed: vec!["m-2".to_string()],
+            messages: Vec::new(),
+        },
+        crate::OpenTurn {
+            turn: 12,
+            message_ids: Vec::new(),
+            joined: Vec::new(),
+            delivery: crate::TurnDelivery::Wake,
+            interrupt_requested: false,
+            interrupted_by: None,
+            started: false,
+            fed: Vec::new(),
+            messages: Vec::new(),
+        },
+    ]
+}
+
+fn requester() -> crate::Requester {
+    crate::Requester {
         project_id: "p-1".to_string(),
         session: "s-2".to_string(),
-    };
+    }
+}
+
+fn full_run() -> RunState {
     RunState {
         session: SESSION.to_string(),
         incarnation: 3,
@@ -1840,33 +1928,19 @@ fn full_run() -> RunState {
         }),
         launch_prepared: true,
         turn_in_flight: Some(9),
-        turns: vec![
-            crate::OpenTurn {
-                turn: 9,
-                message_ids: vec!["m-1".to_string()],
-                joined: vec!["m-2".to_string(), "m-3".to_string()],
-                delivery: crate::TurnDelivery::Steer,
-                interrupt_requested: true,
-                interrupted_by: Some(requester()),
-            },
-            crate::OpenTurn {
-                turn: 12,
-                message_ids: Vec::new(),
-                joined: Vec::new(),
-                delivery: crate::TurnDelivery::Wake,
-                interrupt_requested: false,
-                interrupted_by: None,
-            },
-        ],
+        turns: open_turns(),
         stop_requested: true,
         stop_cause: "drained".to_string(),
         stop_requester: Some(requester()),
         summaries: 4,
+        clears: vec!["c-1".to_string()],
+        refusals: std::collections::BTreeMap::from([("m-2".to_string(), 2)]),
         final_reported: Some(9),
         ended: Some(crate::EndCause::Drained),
         grant: Some(Grant {
             mcp_servers: vec!["ctxloom".to_string()],
             permissions: "{}".to_string(),
+            footprint: Some(read_footprint()),
             ..Default::default()
         }),
         lease: Some(crate::Lease {
@@ -1931,4 +2005,393 @@ fn a_run_restored_from_its_snapshot_is_the_run_the_fold_made() {
     let mut restored = RunAggregate::default();
     restored.restore(anchor).unwrap();
     assert_eq!(restored.state(), folded.state());
+}
+
+/// A snapshot written before the open turns held `started` and `fed` is refused, so the run
+/// refolds from its events instead of owing again what an old snapshot forgot was consumed; a
+/// snapshot of this build restores.
+#[test]
+fn test_a_snapshot_of_an_earlier_shape_is_not_restored() {
+    use angzarr_embedded::markup::Snapshots;
+    let mut run = Run::enqueued();
+    run.command(queue_turn()).unwrap();
+    let mut anchor = run.harness.state().snapshot().expect("a snapshot");
+    assert!(RunAggregate::default().restore(anchor.clone()).is_ok());
+    anchor.schema = 0;
+    assert!(RunAggregate::default().restore(anchor).is_err());
+}
+
+/// A run's end owes again the messages of a turn recorded and not started (handed, not taken),
+/// and the steers joined to a started turn, but not the own messages of a turn the engine started.
+#[test]
+fn test_unfinished_leaves_out_the_own_messages_of_a_started_turn() {
+    let mut run = Run::enqueued();
+    let turn = |id: &str| QueueTurn {
+        message_ids: vec![id.to_string()],
+        ..queue_turn()
+    };
+    run.command(turn("taken")).unwrap();
+    run.fact(
+        RecordTurnStarted {
+            turn: 0,
+            message_ids: vec!["taken".to_string()],
+        },
+        "turn:r:taken:started",
+    );
+    run.command(QueueTurn {
+        delivery: crate::TurnDelivery::Steer,
+        ..turn("steer")
+    })
+    .unwrap();
+    run.command(QueueTurn {
+        delivery: crate::TurnDelivery::Interrupt,
+        ..turn("handed")
+    })
+    .unwrap();
+    assert_eq!(run.state().unfinished(), ["steer", "handed"]);
+}
+
+/// A turn queued on a run that was never enqueued is refused `NoRun`, so a turn is always
+/// numbered by a page after the run's enqueue (>= 1), and 0 stays the "unnamed" turn.
+#[test]
+fn test_a_turn_queued_on_a_run_never_enqueued_is_refused_no_run() {
+    let mut run = Run::new();
+    let (code, _) = run.command(queue_turn()).unwrap_err();
+    assert_eq!(code, "runs-no-run");
+    let mut enqueued = Run::enqueued();
+    assert!(enqueued.command(queue_turn()).is_ok());
+}
+
+/// A run lost owes again what its sweeper ended failed first (no longer open) with what it still
+/// holds open, once each.
+#[test]
+fn test_a_lost_runs_end_owes_the_sweepers_unfinished_with_its_own() {
+    let mut run = Run::enqueued();
+    run.command(QueueTurn {
+        message_ids: vec!["held".to_string()],
+        ..queue_turn()
+    })
+    .unwrap();
+    let events = run.fact(
+        RecordRunnerLost {
+            unfinished: vec![owed("swept"), owed("held")],
+        },
+        "runner-lost:r",
+    );
+    let [RunEvent::RunEnded(ended)] = events.as_slice() else {
+        panic!("one RunEnded, got {events:?}");
+    };
+    assert_eq!(ended.unfinished, ["held", "swept"]);
+}
+
+/// A steer joined to a turn and recorded fed (the runner handed it to the engine) is consumed:
+/// the run's end, whether the runner is lost or not, does not owe it again, so a re-host that
+/// resumes the same conversation is never handed it a second time.
+#[test]
+fn test_a_fed_steer_is_not_owed_again_when_the_run_ends() {
+    let mut run = Run::enqueued();
+    let turn = |id: &str, delivery| QueueTurn {
+        message_ids: vec![id.to_string()],
+        delivery,
+        ..queue_turn()
+    };
+    run.command(turn("head", crate::TurnDelivery::Wake))
+        .unwrap();
+    run.command(turn("steer", crate::TurnDelivery::Steer))
+        .unwrap();
+    run.command(turn("unfed-steer", crate::TurnDelivery::Steer))
+        .unwrap();
+    run.fact(
+        RecordTurnFed {
+            turn: 0,
+            message_ids: vec!["steer".to_string()],
+        },
+        "fed:steer",
+    );
+    let events = run.fact(
+        RecordRunnerLost {
+            unfinished: Vec::new(),
+        },
+        "runner-lost:r",
+    );
+    let [RunEvent::RunEnded(ended)] = events.as_slice() else {
+        panic!("one RunEnded, got {events:?}");
+    };
+    assert_eq!(ended.unfinished, ["head", "unfed-steer"]);
+}
+
+/// A turn recorded fed whose engine start never landed is "recorded fed but never taken": lost,
+/// not re-sent. Only what was never fed is owed again.
+#[test]
+fn test_a_turn_fed_but_not_started_is_not_owed_again_when_the_run_ends() {
+    let mut run = Run::enqueued();
+    run.command(QueueTurn {
+        message_ids: vec!["fed".to_string()],
+        ..queue_turn()
+    })
+    .unwrap();
+    run.fact(
+        RecordTurnFed {
+            turn: 0,
+            message_ids: vec!["fed".to_string()],
+        },
+        "fed:fed",
+    );
+    assert!(run.state().unfinished().is_empty());
+}
+
+/// A message recorded fed and then recorded refused (the engine would not take it, or only held it)
+/// was never handed over: the run's end owes it again, as a new delivery; a refused message later
+/// recorded fed again (the refusal was retried and taken) is consumed.
+#[test]
+fn test_a_fed_message_the_engine_refused_is_owed_again_until_it_is_fed_again() {
+    let mut run = Run::enqueued();
+    run.command(QueueTurn {
+        message_ids: vec!["m1".to_string()],
+        ..queue_turn()
+    })
+    .unwrap();
+    run.fact(fed(1, &["m1"]), "fed:r:1:m1:1");
+    assert!(run.state().unfinished().is_empty());
+    run.fact(
+        crate::RecordFeedRefused {
+            turn: 1,
+            message_ids: vec!["m1".to_string()],
+
+            held_lost: false,
+        },
+        "refused:r:1:m1:1",
+    );
+    assert_eq!(run.state().unfinished(), ["m1"]);
+    run.fact(fed(1, &["m1"]), "refed:r:1:m1");
+    assert!(run.state().unfinished().is_empty());
+}
+
+/// A clear queued on a live run is recorded once per clear id, so a hand-over repeated at
+/// every trigger queues it once; a run never enqueued or ended refuses it.
+#[test]
+fn test_a_clear_is_queued_once_on_a_live_run_and_refused_on_none() {
+    let queue = |id: &str| crate::QueueClear {
+        clear_id: id.to_string(),
+        session: SESSION.to_string(),
+    };
+    let mut never = Run::new();
+    let (code, _) = never.command(queue("c1")).unwrap_err();
+    assert_eq!(code, "runs-no-run");
+
+    let mut run = Run::enqueued();
+    let events = run.command(queue("c1")).unwrap();
+    assert!(
+        matches!(&events[..], [RunEvent::ClearQueued(q)] if q.clear_id == "c1" && q.session == SESSION),
+        "{events:?}"
+    );
+    assert!(run.command(queue("c1")).unwrap().is_empty(), "once per id");
+    assert_eq!(run.command(queue("c2")).unwrap().len(), 1);
+}
+
+/// A clear recorded fed (handed to the engine) is a fact of the run, recorded on an enqueued run.
+#[test]
+fn test_a_clear_recorded_fed_is_a_fact_of_the_run() {
+    let mut run = Run::enqueued();
+    let events = run.fact(
+        crate::RecordClearFed {
+            clear_id: "c1".to_string(),
+        },
+        "clear-fed:r:c1",
+    );
+    assert!(
+        matches!(&events[..], [RunEvent::ClearFed(f)] if f.clear_id == "c1"),
+        "{events:?}"
+    );
+    let mut never = Run::new();
+    assert!(never
+        .fact(
+            crate::RecordClearFed {
+                clear_id: "c1".to_string()
+            },
+            "clear-fed:r:c1"
+        )
+        .is_empty());
+}
+
+fn owed(id: &str) -> crate::OwedMessage {
+    crate::OwedMessage {
+        message_id: id.to_string(),
+        delivery: crate::TurnDelivery::Wake,
+        requester: None,
+    }
+}
+
+/// What a run's end owes again keeps each message's delivery and requester: a parent's steer comes
+/// back as that parent's steer, an urgent message as urgent, a plain wake from the user as a wake.
+#[test]
+fn test_a_run_end_owes_each_message_with_its_delivery_and_requester() {
+    let parent = crate::Requester {
+        project_id: "p".to_string(),
+        session: "parent".to_string(),
+    };
+    let mut run = Run::enqueued();
+    let queue = |id: &str, delivery, requester: Option<crate::Requester>| QueueTurn {
+        message_ids: vec![id.to_string()],
+        delivery,
+        requester,
+        ..queue_turn()
+    };
+    run.command(queue("head", crate::TurnDelivery::Wake, None))
+        .unwrap();
+    run.command(queue(
+        "steer",
+        crate::TurnDelivery::Steer,
+        Some(parent.clone()),
+    ))
+    .unwrap();
+    run.command(queue(
+        "urgent",
+        crate::TurnDelivery::Urgent,
+        Some(parent.clone()),
+    ))
+    .unwrap();
+    let events = run.fact(
+        RecordRunnerLost {
+            unfinished: Vec::new(),
+        },
+        "runner-lost:r",
+    );
+    let [RunEvent::RunEnded(ended)] = events.as_slice() else {
+        panic!("one RunEnded, got {events:?}");
+    };
+    let kept: Vec<_> = ended
+        .unfinished_messages
+        .iter()
+        .map(|m| (m.message_id.as_str(), m.delivery, m.requester.clone()))
+        .collect();
+    assert_eq!(
+        kept,
+        [
+            ("head", crate::TurnDelivery::Wake, None),
+            ("steer", crate::TurnDelivery::Steer, Some(parent.clone())),
+            ("urgent", crate::TurnDelivery::Urgent, Some(parent)),
+        ]
+    );
+}
+
+/// A message the engine refuses `FEED_GIVE_UP_AFTER` times in a row is given up: the run records
+/// that it owes it no more, with its delivery and requester, so the session holds it as a new
+/// delivery; a fed record in between starts the count again. A refusal that never stops leaves a
+/// bounded number of events.
+#[test]
+fn test_a_message_refused_too_many_times_in_a_row_is_given_up() {
+    let mut run = Run::enqueued();
+    run.command(QueueTurn {
+        message_ids: vec!["m1".to_string()],
+        delivery: crate::TurnDelivery::Steer,
+        ..queue_turn()
+    })
+    .unwrap();
+    let refuse = |run: &mut Run, n: u32| {
+        run.fact(
+            crate::RecordFeedRefused {
+                turn: 1,
+                message_ids: vec!["m1".to_string()],
+
+                held_lost: false,
+            },
+            &format!("refused:r:1:m1:{n}"),
+        )
+    };
+    for n in 1..crate::FEED_GIVE_UP_AFTER {
+        let events = refuse(&mut run, n);
+        assert!(
+            matches!(&events[..], [RunEvent::FeedRefused(_)]),
+            "{events:?}"
+        );
+    }
+    run.fact(fed(1, &["m1"]), "fed:r:1:m1:again");
+    for n in 1..crate::FEED_GIVE_UP_AFTER {
+        let events = refuse(&mut run, 100 + n);
+        assert!(
+            matches!(&events[..], [RunEvent::FeedRefused(_)]),
+            "{events:?}"
+        );
+    }
+    let events = refuse(&mut run, 200);
+    let [RunEvent::FeedRefused(_), RunEvent::FeedGaveUp(gave)] = events.as_slice() else {
+        panic!("a refusal and a give-up, got {events:?}");
+    };
+    assert_eq!(gave.message_ids, ["m1"]);
+    assert_eq!(gave.session, SESSION);
+    assert_eq!(gave.messages[0].delivery, crate::TurnDelivery::Steer);
+}
+
+/// A steer joined to a turn, handed over and then held by the engine (recorded unhanded), is consumed
+/// once the engine takes it (its turn start names it): the run's end never owes it again, so it is
+/// never re-sent into the conversation that already holds it.
+#[test]
+fn test_a_held_steer_the_engine_later_takes_is_not_owed_again_when_the_run_ends() {
+    let mut run = Run::enqueued();
+    let turn = |id: &str, delivery| QueueTurn {
+        message_ids: vec![id.to_string()],
+        delivery,
+        ..queue_turn()
+    };
+    run.command(turn("head", crate::TurnDelivery::Wake))
+        .unwrap();
+    run.command(turn("steer", crate::TurnDelivery::Steer))
+        .unwrap();
+    run.fact(fed(1, &["steer"]), "fed:steer");
+    run.fact(
+        crate::RecordFeedRefused {
+            turn: 2,
+            message_ids: vec!["steer".to_string()],
+
+            held_lost: false,
+        },
+        "refused:steer",
+    );
+    assert!(
+        run.state().unfinished().contains(&"steer".to_string()),
+        "held: owed"
+    );
+    run.fact(
+        RecordTurnStarted {
+            turn: 0,
+            message_ids: vec!["steer".to_string()],
+        },
+        "started:steer",
+    );
+    assert!(
+        !run.state().unfinished().contains(&"steer".to_string()),
+        "taken: consumed"
+    );
+}
+
+/// A message refused (or held) and then handed again is recorded fed under the key of its attempt, so
+/// the second record is not a DUPLICATE: it folds, the run's end owes nothing, and the refusal count
+/// starts again. Under the first attempt's key it would be dropped and the message owed for good.
+#[test]
+fn test_a_refused_message_handed_again_is_recorded_fed_under_its_attempts_key() {
+    let mut run = Run::enqueued();
+    run.command(QueueTurn {
+        message_ids: vec!["m1".to_string()],
+        ..queue_turn()
+    })
+    .unwrap();
+    let ids = ["m1".to_string()];
+    let key = |attempt| crate::turn_fed_key_attempt("r", 1, &ids, attempt);
+    run.fact(fed(1, &["m1"]), &key(0));
+    run.fact(
+        crate::RecordFeedRefused {
+            turn: 1,
+            message_ids: vec!["m1".to_string()],
+
+            held_lost: false,
+        },
+        "refused:r:1:m1:1:0",
+    );
+    assert_eq!(run.state().unfinished(), ["m1"]);
+    assert_ne!(key(0), key(1), "another attempt, another key");
+    let events = run.fact(fed(1, &["m1"]), &key(1));
+    assert!(matches!(&events[..], [RunEvent::TurnFed(_)]), "{events:?}");
+    assert!(run.state().unfinished().is_empty());
+    assert!(run.state().refusals.is_empty(), "the count starts again");
 }

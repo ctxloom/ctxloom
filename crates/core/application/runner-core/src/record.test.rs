@@ -273,6 +273,7 @@ fn url_of(record: &Written) -> String {
     match record {
         Written::Runner(fact) => fact.type_url(),
         Written::Fed(_) => runs_application::message_url::<runs::RecordTurnFed>(),
+        Written::Unhanded(..) => runs_application::message_url::<runs::RecordFeedRefused>(),
         Written::Observed(Observation::Cleared(_)) => {
             runs_application::message_url::<runs::RecordConversationCleared>()
         }

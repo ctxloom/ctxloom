@@ -79,9 +79,9 @@ pub use held::{
 };
 pub use hook::{
     endpoint_url, hook_environment, name_the_run, parse_endpoint, Bearer, BearerError, Dial,
-    EndpointError, RedactedEnv, BEARER_VARIABLE, DELEGATION_LIMIT_VARIABLE, ENDPOINT_VARIABLE,
-    HOOK_VARIABLES, INCARNATION_VARIABLE, LISTENER_VARIABLES, RUN_VARIABLE, SESSION_VARIABLE,
-    TLS_CERT_VARIABLE,
+    EndpointError, HolderId, HolderKind, RedactedEnv, BEARER_VARIABLE, DELEGATION_LIMIT_VARIABLE,
+    ENDPOINT_VARIABLE, HOOK_VARIABLES, INCARNATION_VARIABLE, LISTENER_VARIABLES, RUN_VARIABLE,
+    SESSION_VARIABLE, TLS_CERT_VARIABLE,
 };
 pub use host::{
     is_absolute, search_path_led_by, search_path_separator, session_profile, WINDOWS,
@@ -102,7 +102,9 @@ pub use login::{LinkState, LoginLinks};
 pub use native_env::{
     handed_on, native_names, native_references, without_governed, Spelling, Withheld,
 };
-pub use permit::{carried, carriers_for, credential_set, owned_names, CARRIER_PREFIX};
+pub use permit::{
+    carried, carriers_for, credential_set, launcher_environment, owned_names, CARRIER_PREFIX,
+};
 #[cfg(any(test, feature = "test-support"))]
 pub use process::NeverStarted;
 pub use process::{PipedProcess, ProcessControl, ProcessError, Waited};
@@ -134,7 +136,9 @@ pub const EN_US: (&str, &str) = (
 pub use tool_homes::{tool_homes, CARGO_HOME, NPM_CACHE, RUSTUP_HOME, TOOL_HOME_VARIABLES};
 pub use user_files::{SettingsFile, SettingsFileKind, SettingsFiles};
 pub use version::newer;
-pub use wake::{wake_line, wake_nonce, wake_of, TerminalWake, NONCE_DIGITS, RUN_CLIENT_VARIABLE};
+pub use wake::{
+    feed_of, wake_line, wake_nonce, wake_of, TerminalWake, NONCE_DIGITS, RUN_CLIENT_VARIABLE,
+};
 
 /// One value of every error, for the catalog test.
 #[cfg(any(test, feature = "test-support"))]

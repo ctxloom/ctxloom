@@ -34,6 +34,11 @@ impl<E: Edge> Recorder<E> {
                 Written::Runner(fact) => facts.record(who, fact).await,
                 Written::Observed(observation) => facts.observe(who, &observation).await,
                 Written::Fed(fed) => facts.turn_fed(&who.run, fed.turn, &fed.message_ids).await,
+                Written::Unhanded(lost, ordinal) => {
+                    facts
+                        .held_lost(&who.run, lost.turn, &lost.message_ids, ordinal)
+                        .await
+                }
             };
             if let Err(error) = recorded {
                 said.push(format!("{}: not recorded: {error:?}", who.harp));

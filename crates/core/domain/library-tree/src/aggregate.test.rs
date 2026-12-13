@@ -1469,6 +1469,7 @@ fn purge(request: &str, age_days: u32) -> PurgeTrash {
         name: TREE.to_string(),
         request_id: request.to_string(),
         age_days,
+        writer: String::new(),
     }
 }
 
@@ -1511,6 +1512,32 @@ fn a_slot_seven_days_old_is_purged_by_its_one_step() {
     let library = tree.library();
     assert!(library.trashed.is_empty(), "{:?}", library.trashed);
     assert!(library.pending.is_empty());
+}
+
+/// A purge is the daemon's own intent: stamped with the generation of the writer that sent it, it is live to
+/// that writer (a decision it makes is refused), where one stamped with none is a gone writer's.
+#[test]
+fn a_purge_is_held_by_the_writer_that_sent_it() {
+    let mut tree = Tree::baselined();
+    let (request, _) = trashed(&mut tree, BUNDLE, true);
+    let events = tree
+        .command(PurgeTrash {
+            writer: "gen-1".to_string(),
+            ..purge(&request, KEEP_DAYS)
+        })
+        .unwrap();
+    let [LibraryEvent::ChangeIntended(intended)] = &events[..] else {
+        panic!("{events:?}")
+    };
+    assert_eq!(intended.intent.writer, "gen-1");
+    let purger = intended.intent.request_id.clone();
+    assert_eq!(
+        tree.command(abandon(&purger, "gen-1")).unwrap_err(),
+        LibraryTreeRejection::IntentLive {
+            request_id: purger.clone()
+        }
+    );
+    assert!(tree.library().pending.contains_key(&purger));
 }
 
 /// A purge is refused for a slot younger than the keep period or one that is not there,
@@ -1978,6 +2005,21 @@ fn an_intent_another_writer_holds_is_superseded_by_the_decision() {
     );
     assert!(tree.library().pending.is_empty());
     tree.command(replace(FILE, "f1")).unwrap();
+}
+
+/// A decision that names no writer is evidence of nothing: the abandon of a pending intent is refused as live, so a sender cannot supply a gone writer by leaving its own out.
+#[test]
+fn an_abandon_naming_no_writer_is_refused_and_the_intent_stays_pending() {
+    let mut tree = Tree::baselined();
+    tree.observe(edit(FILE, "f1"));
+    let first = request_of(&tree.command(replace_by(FILE, "f1", "gen-1")).unwrap());
+    assert_eq!(
+        tree.command(abandon(&first, "")).unwrap_err(),
+        LibraryTreeRejection::IntentLive {
+            request_id: first.clone()
+        }
+    );
+    assert!(tree.library().pending.contains_key(&first));
 }
 
 /// The intent its deciding writer holds is live: the decision is refused, whatever the sender

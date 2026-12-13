@@ -13,6 +13,8 @@ publish.workspace = true
 angzarr-embedded.workspace = true
 coded-diagnostic.workspace = true
 ctxloom-ports.workspace = true
+# The notice a write says, a wire type.
+daemon-proto.workspace = true
 # The trees as last observed, what an observation reconciles against.
 library-checkout.workspace = true
 # The use case a write is planned with, over recording ports.
@@ -30,6 +32,7 @@ angzarr-embedded = { workspace = true, features = ["test-support"] }
 library-application = { workspace = true, features = ["test-support"] }
 library-tree = { workspace = true, features = ["test-support"] }
 mutants.workspace = true
+prost.workspace = true
 run-ports = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["macros", "rt"] }
 

@@ -112,6 +112,8 @@ fn run_events() -> Vec<Any> {
             resume: true,
             message_ids: vec!["m1".to_string()],
             delivery: TurnDelivery::Wake,
+
+            requester: None,
         })
         .to_any(),
         RunEvent::TurnCompletedRecorded(TurnCompletedRecorded {
@@ -128,6 +130,8 @@ fn run_events() -> Vec<Any> {
             resume: true,
             message_ids: vec!["m2".to_string()],
             delivery: TurnDelivery::Wake,
+
+            requester: None,
         })
         .to_any(),
         RunEvent::TurnInterrupted(runs::TurnInterrupted {
@@ -140,6 +144,7 @@ fn run_events() -> Vec<Any> {
             owner: None,
             session: String::new(),
             engine: String::new(),
+            incarnation: 0,
         })
         .to_any(),
     ]
@@ -255,6 +260,7 @@ fn a_turn_interrupted_is_folded_with_who_why_and_the_engines_output() {
         owner: None,
         session: String::new(),
         engine: String::new(),
+        incarnation: 0,
     })
     .to_any();
     let mut board = Board::new();
@@ -294,6 +300,7 @@ fn a_failed_turn_is_no_interruption_whatever_its_class() {
             owner: None,
             session: String::new(),
             engine: String::new(),
+            incarnation: 0,
         })
         .to_any();
         let mut board = Board::new();
@@ -456,6 +463,7 @@ fn a_session_keeps_its_admissions_and_clears() {
             text: "hello".to_string(),
             sender: None,
             in_reply_to: None,
+            sender_turn: None,
         })
         .to_any(),
         SessionEvent::ClearRequested(ClearRequested {
@@ -614,6 +622,7 @@ fn a_run_keeps_how_its_last_turn_failed_until_one_completes_and_its_ends_words()
             owner: None,
             session: String::new(),
             engine: String::new(),
+            incarnation: 0,
         })
         .to_any(),
     );
@@ -634,6 +643,8 @@ fn a_run_keeps_how_its_last_turn_failed_until_one_completes_and_its_ends_words()
             resume: true,
             message_ids: vec!["m3".to_string()],
             delivery: TurnDelivery::Wake,
+
+            requester: None,
         })
         .to_any(),
         RunEvent::TurnCompletedRecorded(TurnCompletedRecorded {
@@ -659,6 +670,8 @@ fn a_run_keeps_how_its_last_turn_failed_until_one_completes_and_its_ends_words()
             incarnation: 1,
             unfinished: Vec::new(),
             viewed_trees: Vec::new(),
+
+            unfinished_messages: Vec::new(),
         })
         .to_any(),
     ];
@@ -776,6 +789,8 @@ fn distilling(answer: Option<&str>, written: bool) -> Board {
                 resume: false,
                 message_ids: Vec::new(),
                 delivery: TurnDelivery::Wake,
+
+                requester: None,
             })
             .to_any(),
         );
@@ -884,6 +899,8 @@ fn the_live_runs_of_a_mode_are_those_enqueued_and_not_ended() {
                 incarnation: 1,
                 unfinished: Vec::new(),
                 viewed_trees: Vec::new(),
+
+                unfinished_messages: Vec::new(),
             })
             .to_any(),
         ],
@@ -914,6 +931,8 @@ fn lapse(cause: runs::EndCause, detail: &str) -> Vec<Any> {
             incarnation: 1,
             unfinished: Vec::new(),
             viewed_trees: Vec::new(),
+
+            unfinished_messages: Vec::new(),
         })
         .to_any(),
     ]
@@ -1410,6 +1429,8 @@ fn titling(answer: Option<&str>, written: bool) -> Vec<Any> {
                 resume: false,
                 message_ids: Vec::new(),
                 delivery: TurnDelivery::Wake,
+
+                requester: None,
             })
             .to_any(),
         );
@@ -1520,6 +1541,8 @@ fn attempt_run(attempt: u32, end: Option<runs::EndCause>, answered: bool) -> Vec
                 incarnation: 1,
                 unfinished: Vec::new(),
                 viewed_trees: Vec::new(),
+
+                unfinished_messages: Vec::new(),
             })
             .to_any(),
         );
@@ -1814,6 +1837,7 @@ fn a_session_has_a_run_open_from_the_incarnation_owed_until_its_run_ends() {
         args: Vec::new(),
         refusals: Vec::new(),
         notices: Vec::new(),
+        unfinished_messages: Vec::new(),
         exit_status: 0,
         session: ID.to_string(),
         stop_cause: String::new(),
@@ -1860,6 +1884,51 @@ fn a_session_with_no_run_and_no_end_on_record_is_unproven() {
         None,
         "minted, no incarnation owed, no end"
     );
+}
+
+/// A session that ended once and is owed its next run (resumed or woken, the launch not yet
+/// enqueued) is unproven, not ended: the end it holds is the earlier run's, and nothing on the
+/// record proves the next one's. A move of its project waits for it, and the listing does not read
+/// it ended.
+#[test]
+fn a_session_that_ended_once_and_is_owed_its_next_run_is_unproven() {
+    let mut events = minted(None);
+    events.push(
+        SessionEvent::EndRecorded(sessions::EndRecorded {
+            at: Timestamp {
+                seconds: 1_700_000_000,
+                nanos: 0,
+            },
+        })
+        .to_any(),
+    );
+    let mut board = Board::new();
+    board
+        .project(&book(SESSION_DOMAIN, root(), 0, events.clone()))
+        .unwrap();
+    assert_eq!(
+        board.run_open("calm-otter", "kid-harp"),
+        None,
+        "the first incarnation is owed and has no run: unproven even with an end on record"
+    );
+    events.push(
+        SessionEvent::IncarnationOwed(IncarnationOwed {
+            incarnation: 2,
+            reason: "resume".to_string(),
+            runtime: String::new(),
+        })
+        .to_any(),
+    );
+    let mut board = Board::new();
+    board
+        .project(&book(SESSION_DOMAIN, root(), 0, events))
+        .unwrap();
+    assert_eq!(
+        board.run_open("calm-otter", "kid-harp"),
+        None,
+        "the next incarnation is owed and has no run: the earlier end proves nothing"
+    );
+    assert_eq!(board.unsettled("calm-otter"), ["kid-harp"]);
 }
 
 /// A session older than the runs aggregate has no incarnation, only an end its own stream
@@ -1912,6 +1981,7 @@ fn a_run_ended_by_lapse_loss_or_orphaning_is_unproven_and_one_the_holder_reporte
             args: Vec::new(),
             refusals: Vec::new(),
             notices: Vec::new(),
+            unfinished_messages: Vec::new(),
             exit_status: 0,
             session: ID.to_string(),
             stop_cause: String::new(),
@@ -1979,6 +2049,7 @@ fn a_project_move_waits_for_every_session_not_proven_settled() {
             args: Vec::new(),
             refusals: Vec::new(),
             notices: Vec::new(),
+            unfinished_messages: Vec::new(),
             exit_status: 0,
             session: ID.to_string(),
             stop_cause: String::new(),
@@ -2004,5 +2075,34 @@ fn a_project_move_waits_for_every_session_not_proven_settled() {
             waited,
             "{cause:?}: unproven iff waited for"
         );
+    }
+}
+
+/// ENDED is a confirmed end only, so the causes that confirm one are listed and every other
+/// reads unproven. The match below names every cause, so a cause added to the run aggregate
+/// fails to compile here until someone decides whether its end is confirmed: the holder or the
+/// engine reported it, or a requested stop (a drain's included) was honoured.
+#[test]
+fn only_a_confirmed_cause_reads_ended_and_every_other_reads_unproven() {
+    use runs::EndCause;
+    let confirmed = |cause: EndCause| match cause {
+        EndCause::Stopped
+        | EndCause::RunnerExit
+        | EndCause::LaunchFailed
+        | EndCause::IdleReaped
+        | EndCause::Drained => true,
+        EndCause::RunnerLoss | EndCause::LaunchOrphaned | EndCause::DrainInterrupted => false,
+    };
+    for cause in [
+        EndCause::Stopped,
+        EndCause::RunnerExit,
+        EndCause::RunnerLoss,
+        EndCause::LaunchFailed,
+        EndCause::IdleReaped,
+        EndCause::Drained,
+        EndCause::DrainInterrupted,
+        EndCause::LaunchOrphaned,
+    ] {
+        assert_eq!(crate::confirmed_end(&cause), confirmed(cause), "{cause:?}");
     }
 }

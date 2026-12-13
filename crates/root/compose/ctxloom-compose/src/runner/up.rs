@@ -19,6 +19,9 @@ pub fn record_of(written: &Written, who: &Identity) -> RecordRequest {
         Written::Runner(fact) => fact.book(who),
         Written::Observed(observation) => observation.book(&who.session, &who.run),
         Written::Fed(fed) => runs_application::turn_fed_book(&who.run, fed.turn, &fed.message_ids),
+        Written::Unhanded(lost, ordinal) => {
+            runs_application::held_lost_book(&who.run, lost.turn, &lost.message_ids, *ordinal)
+        }
     };
     request_of(&book)
 }
@@ -46,6 +49,7 @@ fn request_of(book: &CommandBook) -> RecordRequest {
                 type_url: payload.type_url.clone(),
                 value: payload.value.clone(),
             }),
+        tree: String::new(),
     }
 }
 

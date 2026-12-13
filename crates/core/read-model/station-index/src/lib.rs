@@ -42,6 +42,9 @@ pub struct StationRow {
     pub ttl_seconds: u32,
     /// When the last attach was recorded.
     pub attached_at: Option<Timestamp>,
+    /// The request that made the last attach (the human's takeover names one); empty for a
+    /// station's own.
+    pub attach_request: String,
 }
 
 /// What a command that needs a station carries: the site, the epoch it read
@@ -61,6 +64,7 @@ struct Folded {
     kind: Option<StationKind>,
     parent: String,
     attached_at: Option<Timestamp>,
+    request: String,
 }
 
 impl Folded {
@@ -74,6 +78,7 @@ impl Folded {
             parent: self.parent.clone(),
             ttl_seconds: self.state.ttl_seconds,
             attached_at: self.attached_at,
+            attach_request: self.request.clone(),
         }
     }
 }
@@ -83,6 +88,8 @@ impl Folded {
 pub struct StationIndex {
     /// Each station stream's fold, by its root.
     rows: BTreeMap<Vec<u8>, Folded>,
+    /// Each site's stream root, so a lookup by site is no scan.
+    roots: BTreeMap<String, Vec<u8>>,
 }
 
 fn root_of(cover: Option<&Cover>) -> Vec<u8> {
@@ -109,6 +116,7 @@ impl StationIndex {
         for page in &book.pages {
             if tombstone::is(page) {
                 self.rows.remove(&root);
+                self.roots.retain(|_, held| *held != root);
                 continue;
             }
             let Some(event_page::Body::Event(event)) = &page.body else {
@@ -121,8 +129,14 @@ impl StationIndex {
                 folded.kind = Some(attached.kind);
                 folded.parent = attached.parent.clone();
                 folded.attached_at = recorded;
+                folded.request.clone_from(&attached.request);
             }
             apply(&mut folded.state, &event, recorded);
+            if !folded.state.site.is_empty() {
+                self.roots
+                    .entry(folded.state.site.clone())
+                    .or_insert_with(|| root.clone());
+            }
         }
         Ok(())
     }
@@ -130,10 +144,7 @@ impl StationIndex {
     /// The site `site`'s attachment, if any station ever attached to it or
     /// it was retired.
     pub fn site(&self, site: &str) -> Option<StationRow> {
-        self.rows
-            .values()
-            .find(|folded| folded.state.site == site)
-            .map(Folded::row)
+        self.rows.get(self.roots.get(site)?).map(Folded::row)
     }
 
     /// The evidence a command that needs `site`'s station carries: epoch 0,

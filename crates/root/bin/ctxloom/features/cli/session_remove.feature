@@ -10,8 +10,9 @@
 #   earlier design of this file (a `--force` override; a session holding a
 #   person's files refused whole) is dropped (owner ruling 104): the built
 #   verb's one override is `--even-if-live`, and a person's files go with the
-#   session after a warning that names each. `session remove` is built only
-#   with the `purge` feature, which the acceptance tests turn on.
+#   session after a warning that names each. `session remove` runs only
+#   with the `purge` feature, which the acceptance tests turn on; the default build shows
+#   it and refuses it (session_remove_plain.feature).
 @purge
 Feature: session remove — the one destroyer, and a removed session is gone
 

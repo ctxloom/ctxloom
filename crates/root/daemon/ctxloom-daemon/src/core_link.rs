@@ -30,6 +30,7 @@ use projects::{ProjectAggregate, ProjectNameAggregate};
 use runs::RunAggregate;
 use scheduler::SchedulerAggregate;
 use sessions::{session_upcaster, NameClaimAggregate, SessionAggregate};
+use station::StationAggregate;
 use std::num::NonZeroU32;
 use trust::TrustAggregate;
 
@@ -186,6 +187,9 @@ pub struct Projectors {
     pub index: Option<session_index::SessionIndexes>,
     /// The projects' trusts (step 8 U1).
     pub trusts: Option<trust_index::TrustIndexes>,
+    /// The sites' station attachments (S8b): what the lapse watch and a
+    /// command's station evidence read.
+    pub stations: Option<station_index::StationIndexes>,
     /// The permission asks (step 8 U4).
     pub approvals: Option<pending_approvals::PendingApprovals>,
     /// Each session's timeline, `ctxloom deck`'s log.
@@ -214,6 +218,7 @@ impl Projectors {
             pending: Some(pending_messages::PendingMessages::filled(fill())),
             index: Some(session_index::SessionIndexes::filled(fill())),
             trusts: Some(trust_index::TrustIndexes::filled(fill())),
+            stations: Some(station_index::StationIndexes::filled(fill())),
             approvals: Some(pending_approvals::PendingApprovals::filled(fill())),
             timelines: Some(session_timeline::SessionTimelines::filled(fill())),
             due: Some(crate::scheduling::SchedulerDues::filled(fill())),
@@ -237,6 +242,7 @@ impl Projectors {
             each(&self.pending),
             each(&self.index),
             each(&self.trusts),
+            each(&self.stations),
             each(&self.approvals),
             each(&self.timelines),
             each(&self.due),
@@ -272,6 +278,11 @@ impl Projectors {
             registry
                 .projector_handler(&trust_index::SOURCES, trusts)
                 .expect("the trust index registers");
+        }
+        if let Some(stations) = self.stations {
+            registry
+                .projector_handler(&station_index::SOURCES, stations)
+                .expect("the station index registers");
         }
         if let Some(approvals) = self.approvals {
             registry
@@ -506,6 +517,12 @@ where
         registry
             .aggregate::<TrustAggregate>(TrustAggregate::default)
             .expect("the trust aggregate registers");
+        // A site's station attachment (S8b): epoch-fenced, lapsing like a run's
+        // lease; written by the daemon's own edge, so it is exposed to nobody
+        // until the gate admits a station (S7).
+        registry
+            .aggregate::<StationAggregate>(StationAggregate::default)
+            .expect("the station aggregate registers");
         // A library tree (step 10a U0): what the daemon observed of it, and
         // what it intends to change there; the daemon's and the user's, on
         // loopback alone.

@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use agent_feed_port::{Gate, Recorded};
 use angzarr_embedded::angzarr_ports::Changes;
-use angzarr_embedded::v1::{Cover, DeliveryOutcome, Uuid};
+use angzarr_embedded::v1::{Cover, Uuid};
 use angzarr_embedded::{Catalog, CatchUp, Failure, Payload, Processed, ReadStore, Store};
 use daemon_board::{run_text, Boards};
 use pending_launches::{PendingLaunch, PendingLaunches, StartedRun};
@@ -18,7 +18,7 @@ use runs::{RunEvent, RunMode};
 use runs_application::{EnqueueError, EnqueueRequest, Enqueuer, Facts, Identity, RunnerFact};
 use session_index::SessionIndexes;
 use session_policies::{plan, RunAt, Scene, Sent, Step};
-use sessions::{Delivery, SessionEvent};
+use sessions::SessionEvent;
 
 use crate::one_shot::{OneShots, STOP_SIGNAL};
 use crate::ports::{
@@ -70,6 +70,8 @@ pub struct Folds {
     /// runner reads for the leases, the sweep, the adoption and its idle
     /// count.
     pub launches: pending_launches::PendingLaunches,
+    /// The sites' station attachments: what the station lapse watch reads.
+    pub stations: station_index::StationIndexes,
 }
 
 /// A child the daemon hosts: its run, the runner's identity and its control.
@@ -80,21 +82,6 @@ pub(crate) struct Hosted {
     pub(crate) control: Box<dyn ChildControl>,
     /// The checkout it works in, let go WIP-safe once it exits (s4-Q11).
     checkout: Option<Placed>,
-    /// The ids its engine took and only HELD behind a turn in flight: not
-    /// fed (no fed record), and not sent again while held. The engine
-    /// writing one says so itself (its turn starts); the engine exiting with
-    /// one held leaves it unfed, so the run's end gives it back. Each by the
-    /// done key of the buffered turn it was held in, which its runner's
-    /// refusal undoes.
-    pub(crate) held: BTreeMap<String, String>,
-    /// Its runner records what its engine takes, so the daemon's feed
-    /// records nothing for it; a child the daemon hosts itself is recorded
-    /// fed by the feed, before each send.
-    pub(crate) runner: bool,
-    /// What the feed recorded fed and its engine refused, as entries of the
-    /// messages left to send: the buffer no longer holds them, so the next
-    /// round sends them first.
-    pub(crate) owed: Vec<pending_messages::Unfed>,
 }
 
 /// A hosted child's checkout: where the launch placed it, what it wrote
@@ -331,6 +318,7 @@ pub struct Daemon<E: Edge> {
     pub(crate) pending: CatchUp<PendingMessages>,
     index: CatchUp<SessionIndexes>,
     trusts: CatchUp<trust_index::TrustIndexes>,
+    pub(crate) stations: CatchUp<station_index::StationIndexes>,
     approvals: CatchUp<pending_approvals::PendingApprovals>,
     timelines: CatchUp<session_timeline::SessionTimelines>,
     checkouts: CatchUp<library_checkout::LibraryCheckouts>,
@@ -446,21 +434,6 @@ pub struct Ports<E: Edge> {
     pub say: Box<dyn FnMut(&str) + Send>,
 }
 
-/// A message's delivery as a child takes it: one to one.
-pub(crate) fn child_delivery(message: Delivery) -> agent_feed_port::MessageDelivery {
-    match message {
-        Delivery::Wake => agent_feed_port::MessageDelivery::Wake,
-        Delivery::Steer => agent_feed_port::MessageDelivery::Steer,
-        Delivery::Urgent => agent_feed_port::MessageDelivery::Urgent,
-        Delivery::Interrupt => agent_feed_port::MessageDelivery::Interrupt,
-    }
-}
-
-/// The id of the owner a child's mint names, if it names one.
-fn owner_of(mint: &sessions::MintSession) -> Option<&str> {
-    mint.owner.as_ref().map(|owner| owner.session.as_str())
-}
-
 /// What a start-up flush did not deliver, as the log says it.
 fn not_whole(flushed: &crate::HoldFlushed) -> String {
     let mut parts = Vec::new();
@@ -518,6 +491,7 @@ impl<E: Edge + 'static> Daemon<E> {
             pending: pending_messages::caught_up(folds.pending),
             index: session_index::SessionIndex::caught_up(folds.index),
             trusts: trust_index::caught_up(folds.trusts),
+            stations: station_index::caught_up(folds.stations),
             approvals: pending_approvals::caught_up(folds.approvals),
             timelines: session_timeline::caught_up(folds.timelines),
             checkouts: library_checkout::caught_up(folds.checkouts),
@@ -790,7 +764,10 @@ impl<E: Edge + 'static> Daemon<E> {
     }
 
     /// The daemon, ending the run of each frontend `liveness` has not heard
-    /// from within its lease's time.
+    /// from within its lease's time, and recording the lapse of each station
+    /// attachment (`station:<site>:<epoch>`) it has not heard from within its
+    /// time. The one liveness is the renewals' too, so a station's renewal
+    /// reaches the watch that judges it.
     pub fn keeping_liveness(mut self, liveness: Arc<crate::Liveness>) -> Daemon<E> {
         self.liveness = Some(liveness);
         self
@@ -980,6 +957,11 @@ impl<E: Edge + 'static> Daemon<E> {
             .await
             .map_err(|e| format!("the trust index's catch-up: {e:?}"))?;
         lap.said(&mut self.say, "the trust index's catch-up");
+        self.stations
+            .step(store, catalog)
+            .await
+            .map_err(|e| format!("the station index's catch-up: {e:?}"))?;
+        lap.said(&mut self.say, "the station index's catch-up");
         self.approvals
             .step(store, catalog)
             .await
@@ -1203,17 +1185,6 @@ impl<E: Edge + 'static> Daemon<E> {
             .any(|message| &message.message_id == id)
     }
 
-    /// Whether `step` (a delivery) is to a run whose drain's guidance is
-    /// still pending: the one delivery a draining daemon makes.
-    fn guides(&self, step: &Step) -> bool {
-        let Step::Deliver { at, .. } = step else {
-            return false;
-        };
-        self.guided
-            .keys()
-            .any(|run| *run == at.run() && self.guidance_pending(run))
-    }
-
     /// The drain's guidance (OD-54), once, at the hand-over's first round:
     /// each hosted child with a turn in flight is sent the approved
     /// guidance as its session's own steer (the one delivery path), and the
@@ -1414,6 +1385,7 @@ impl<E: Edge + 'static> Daemon<E> {
     ) {
         let _ = self.index.step_if_changed(store, catalog).await;
         let _ = self.trusts.step_if_changed(store, catalog).await;
+        let _ = self.stations.step_if_changed(store, catalog).await;
         let _ = self.approvals.step_if_changed(store, catalog).await;
         let _ = self.timelines.step_if_changed(store, catalog).await;
         let _ = self.checkouts.step_if_changed(store, catalog).await;
@@ -1434,10 +1406,14 @@ impl<E: Edge + 'static> Daemon<E> {
         // The leases as the run streams say them: whose holder has gone
         // silent past its lease's time.
         busy |= self.watch_leases().await;
+        // The station attachments the same way: a holder silent past its time.
+        busy |= self.watch_stations().await;
         busy |= self.end_the_adopted().await;
         let board = self.board.step_if_changed(store, catalog).await;
         let pending = self.pending.step_if_changed(store, catalog).await;
         busy |= self.follow_up_lapsed().await;
+        // What no one visits is bounded by the same liveness, on the board just stepped.
+        busy |= self.watch_unvisited().await;
         self.step_the_other_models(store, catalog).await;
         if any_handed(handed(&board), handed(&pending)) {
             self.refused.clear();
@@ -1477,30 +1453,13 @@ impl<E: Edge + 'static> Daemon<E> {
     /// refused.
     async fn take_the_plan(&mut self, draining: bool) -> bool {
         let mut busy = false;
-        // The runs whose buffered turns were not all fed this round: a turn
-        // is given none of them until the buffer is, so the child's one queue
-        // keeps the order things were recorded in.
-        let mut behind: BTreeSet<String> = BTreeSet::new();
-        self.unhold_the_refused();
-        behind.extend(self.feed_owed().await);
         for (project_id, step) in self.plan() {
-            // Draining, it starts no child and gives none a turn but the
-            // drain's guidance: what is pending is the next daemon's to
-            // deliver. What was recorded is still fed.
-            let held = step.delivers() && !self.guides(&step);
-            if draining && (matches!(step, Step::Start { .. }) || held) {
+            // Draining, it starts no child: what is pending is the next
+            // daemon's.
+            if draining && matches!(step, Step::Start { .. }) {
                 continue;
             }
-            if let Step::Deliver { at, .. } = &step {
-                if behind.contains(&at.run()) {
-                    continue;
-                }
-            }
             let key = step.key().to_string();
-            let fed_run = match &step {
-                Step::Feed { at, .. } => Some(at.run()),
-                _ => None,
-            };
             match self.take(&project_id, step).await {
                 Taken::Done => {
                     busy = true;
@@ -1510,9 +1469,7 @@ impl<E: Edge + 'static> Daemon<E> {
                     busy = true;
                     self.refused.insert(key);
                 }
-                Taken::Again => {
-                    behind.extend(fed_run);
-                }
+                Taken::Again => {}
             }
         }
         busy
@@ -1523,35 +1480,6 @@ impl<E: Edge + 'static> Daemon<E> {
     pub(crate) fn plan(&self) -> Vec<(String, Step)> {
         let hosted: BTreeSet<String> = self.hosted.keys().cloned().collect();
         let skip: BTreeSet<String> = self.done.union(&self.refused).cloned().collect();
-        // One projection's lock at a time (held-projection's `Lock`): the
-        // notices the holds on children's reports wait on are read off the
-        // board, then what is owed, and which of those notices each owner's
-        // stream holds, are copied out of the pending messages, before the
-        // board is locked again to plan.
-        let awaited: Vec<(String, String)> = {
-            let board = self.board.projector().board();
-            board
-                .sessions()
-                .flat_map(|(owner, _)| {
-                    session_policies::awaited_notices(&board, owner)
-                        .into_iter()
-                        .map(move |key| (owner.to_string(), key))
-                })
-                .collect()
-        };
-        let (pending, unfed, told): (
-            BTreeMap<String, Vec<pending_messages::PendingMessage>>,
-            _,
-            _,
-        ) = {
-            let held = self.pending.projector().pending();
-            let told: BTreeSet<String> = awaited
-                .into_iter()
-                .filter(|(owner, key)| held.has_sent(owner, key))
-                .map(|(_, key)| key)
-                .collect();
-            (held.owed().into_iter().collect(), held.unfed_runs(), told)
-        };
         let now = self
             .dated
             .as_ref()
@@ -1568,9 +1496,6 @@ impl<E: Edge + 'static> Daemon<E> {
                 plan(&Scene {
                     project_id: &project,
                     board: &board,
-                    pending: &pending,
-                    unfed: &unfed,
-                    told: &told,
                     hosted: &hosted,
                     done: &skip,
                     now,
@@ -1624,47 +1549,6 @@ impl<E: Edge + 'static> Daemon<E> {
     async fn take(&mut self, project_id: &str, step: Step) -> Taken {
         match step {
             Step::Send(sent) => self.send(&sent).await,
-            Step::Launch {
-                mut mint, failed, ..
-            } => {
-                // Its output folder, which its plan leaves to its project:
-                // that project's `output.dir`, as its config says, and its
-                // OWN harp, whether its owner's project or another (step 8
-                // U2b; owner ruling 2026-11-16: one rule for every
-                // session). One that cannot be read is a launch that cannot
-                // be made.
-                {
-                    let session = mint.claim.command.session.clone();
-                    match self.output_of(&session, &mint.mint.command) {
-                        Ok(dir) => mint.mint.command.output_dir = dir,
-                        Err(code) => {
-                            (self.say)(&format!(
-                                "{}: its output folder not read: {code}",
-                                mint.mint.command.harp
-                            ));
-                            return self.send(&failed).await;
-                        }
-                    }
-                }
-                let claim = Sent {
-                    key: mint.claim.key.clone(),
-                    project_id: mint.claim.project_id.clone(),
-                    book: mint.claim.book(),
-                };
-                let made = Sent {
-                    key: mint.mint.key.clone(),
-                    project_id: mint.mint.project_id.clone(),
-                    book: mint.mint.book(),
-                };
-                let mut outcome = self.send(&claim).await;
-                if matches!(outcome, Taken::Done) {
-                    outcome = self.send(&made).await;
-                }
-                match outcome {
-                    Taken::Refused => self.send(&failed).await,
-                    other => other,
-                }
-            }
             Step::Start {
                 at,
                 harp,
@@ -1688,14 +1572,6 @@ impl<E: Edge + 'static> Daemon<E> {
                 cause,
                 ..
             } => self.rehost(project_id, &at, &harp, &owner, &cause).await,
-            Step::Feed { at, entries, .. } => self.feed(&at, &entries).await,
-            Step::Deliver {
-                at,
-                queue,
-                messages,
-                ..
-            } => self.deliver(&at, &queue, &messages).await,
-            Step::Clear { at, clear_id, .. } => self.clear(&at, &clear_id).await,
             // Its run asked to stop (S19): its engine ended, the child left
             // open, its hand-off kept for its next run.
             Step::Title { owed, .. } => self.host_title(&owed).await,
@@ -1712,74 +1588,6 @@ impl<E: Edge + 'static> Daemon<E> {
             },
             Step::End { at, closed_by, .. } => self.end_closed(&at, closed_by).await,
         }
-    }
-
-    /// Hand a clear to its hosted child, once. The coordinator's answer to
-    /// `ClearHanded`, recorded BEFORE the hand (owner ruling 2026-12-04, rule
-    /// 6), is the token: a DUPLICATE (handed in a life this one replays, or
-    /// by a restart that read the board before it folded the record) is none,
-    /// and nothing reaches the engine. A clear the engine then refuses is
-    /// lost, never handed again.
-    ///
-    /// A clear is handed at most once, and a record that COMMITTED is handed:
-    /// a `Projection` or `Downstream` failure is the first recording (as in
-    /// `deliver`), because its retry is answered DUPLICATE and would hand
-    /// nothing. Only a failure that committed nothing is retried. The session
-    /// aggregate never refuses this fact (a fact, recorded on a live session
-    /// and nothing on any other), so there is no rejection to end the step on.
-    async fn clear(&mut self, at: &RunAt, clear_id: &str) -> Taken {
-        if !self.hosted.contains_key(&at.run()) {
-            return Taken::Again;
-        }
-        let Ok(root) = uuid::Uuid::parse_str(&at.session) else {
-            return Taken::Done;
-        };
-        let cover = Cover {
-            domain: sessions::SESSION_DOMAIN.to_string(),
-            root: Some(Uuid::from_bytes(*root.as_bytes())),
-            edition: None,
-        };
-        let fact = sessions::RecordClearHanded {
-            clear_id: clear_id.to_string(),
-        };
-        let handed = sessions::clear_handed_key(&at.session, clear_id);
-        let outcome = match self
-            .edge
-            .handle(sessions::fact_book(cover, &fact, &handed))
-            .await
-        {
-            Ok(answered) => answered.delivery,
-            Err(Failure::Projection { .. } | Failure::Downstream { .. }) => {
-                DeliveryOutcome::Applied
-            }
-            Err(failure) => {
-                if self.complained.insert(handed.clone()) {
-                    (self.say)(&format!("{handed} failed: {failure:?}"));
-                }
-                return Taken::Again;
-            }
-        };
-        let Some(token) = Recorded::answered(Gate::ClearHanded, outcome) else {
-            return Taken::Done;
-        };
-        let cover = Cover {
-            domain: sessions::SESSION_DOMAIN.to_string(),
-            root: Some(Uuid::from_bytes(*root.as_bytes())),
-            edition: None,
-        };
-        let handed_page = self
-            .page_of(&cover, |any| {
-                matches!(SessionEvent::from_any(any), Ok(SessionEvent::ClearHanded(h)) if h.clear_id == clear_id)
-            })
-            .await;
-        if let Some(hosted) = self.hosted.get(&at.run()) {
-            let clearing = agent_feed_port::Clearing {
-                clear_id: clear_id.to_string(),
-                cause: handed_page.unwrap_or_default(),
-            };
-            let _ = hosted.control.clear(token, &clearing);
-        }
-        Taken::Done
     }
 
     /// Its session was closed: the run records why its turn in flight is cut
@@ -1804,8 +1612,7 @@ impl<E: Edge + 'static> Daemon<E> {
 
     /// The enqueue of the run of the child `at` names, judged on the child's
     /// evidence and recorded with what it was given (step 9, the grant), what
-    /// its plan decided (the spec) and where it is. Boxed: a test runs
-    /// `start`'s large future on 2 MiB.
+    /// its plan decided (the spec) and where it is.
     async fn enqueue_child(
         &self,
         at: &RunAt,
@@ -1814,8 +1621,8 @@ impl<E: Edge + 'static> Daemon<E> {
         spec: runs::LaunchSpec,
         (owner, open_incarnation): (Option<runs::Requester>, u32),
     ) -> Result<runs_application::Enqueued, runs_application::EnqueueError> {
-        Box::pin(
-            Enqueuer::new(Arc::clone(&self.edge)).enqueue(EnqueueRequest {
+        Enqueuer::new(Arc::clone(&self.edge))
+            .enqueue(EnqueueRequest {
                 session: at.session.clone(),
                 incarnation: at.incarnation,
                 mode: RunMode::Structured,
@@ -1825,11 +1632,13 @@ impl<E: Edge + 'static> Daemon<E> {
                 owner,
                 harp: harp.to_string(),
                 // The incarnation it has open, stated (0: none, refused).
+                // The footprint is the daemon's to stamp at the enqueue; the child
+                // brings no evidence of its own tree yet.
+                footprint: Box::default(),
                 open_incarnation: Some(open_incarnation),
                 location: Some(self.child_location(at, project_dir)),
-            }),
-        )
-        .await
+            })
+            .await
     }
 
     /// Where the run of the child `at` names is (ruling D-locations-session): its
@@ -2038,12 +1847,7 @@ impl<E: Edge + 'static> Daemon<E> {
             .as_ref()
             .map(|of| of.of(project_id, project_dir, Some(&handed.env)));
         let workspace = self.workspace_of(project_id, &at, harp, &planned, &handed);
-        // Only the engines a runner hosts are started under one; another's
-        // child is started by the daemon itself.
-        let bootstrap = match sessions::RUNNER_HOSTED_ENGINES.contains(&hosted_engine.name()) {
-            true => self.bootstrap_of(&who).await,
-            false => None,
-        };
+        let bootstrap = self.bootstrap_of(&who).await;
         let started = self.spawn_child(
             &hosted_engine,
             Spawn {
@@ -2107,19 +1911,6 @@ impl<E: Edge + 'static> Daemon<E> {
         Taken::Done
     }
 
-    /// The output folder of the child `session` that `mint` makes: its
-    /// project's root of session outputs, read in that project with the
-    /// environment its launcher handed (none handed, an empty one), then
-    /// its harp.
-    fn output_of(&self, session: &str, mint: &sessions::MintSession) -> Result<String, String> {
-        let env = self
-            .child_inputs(session, owner_of(mint))
-            .map(|handed| handed.env)
-            .unwrap_or_default();
-        let root = self.plans.output_root(&mint.project_dir, &env)?;
-        Ok(format!("{}/{}", root.trim_end_matches('/'), mint.harp))
-    }
-
     /// What the child asks of the workspace axis: the axis its session was
     /// minted on (its own, so a re-host re-enters its checkout), else its
     /// plan's; its checkouts directory under ctxloom's home; its agent.
@@ -2168,7 +1959,6 @@ impl<E: Edge + 'static> Daemon<E> {
         locks: Locks,
     ) {
         let run = at.run();
-        let runner = matches!(child, Spawned::Runner { .. });
         let control: Box<dyn ChildControl> = match child {
             Spawned::Engine(started) => {
                 let recording = crate::recorder::Recorder {
@@ -2192,9 +1982,6 @@ impl<E: Edge + 'static> Daemon<E> {
                 who,
                 control,
                 checkout: locks.checkout,
-                held: BTreeMap::new(),
-                runner,
-                owed: Vec::new(),
             },
         );
     }
@@ -2536,7 +2323,10 @@ impl<E: Edge + 'static> Daemon<E> {
             effort: child.effort.clone(),
             settings: child.settings.clone(),
             dotenv: child.dotenv.clone(),
-            // claude asks no permission over its stream: unused here.
+            // The posture of a child's engine toward its own permission
+            // asks: refused, there being no human to ask. The runner's
+            // `ChildSpec` carries it (claude, which asks over its stream,
+            // never reads it; opencode answers each ask from it).
             child_permissions: run_ports::ChildPermissions::default(),
             session_lock: String::new(),
         }
@@ -2603,23 +2393,6 @@ impl<E: Edge + 'static> Daemon<E> {
             )
         })
         .await
-    }
-
-    /// What each hosted child's runner refused since last asked is no
-    /// longer held, and the turn it was held in is owed again: the daemon,
-    /// whose plan it is, sends it again.
-    fn unhold_the_refused(&mut self) {
-        let Some(runners) = &self.runners else {
-            return;
-        };
-        let streams = runners.hosts.streams();
-        for (run, hosted) in &mut self.hosted {
-            for id in streams.refused(run) {
-                if let Some(key) = hosted.held.remove(&id) {
-                    self.done.remove(&key);
-                }
-            }
-        }
     }
 
     /// The runner `launch` is for, spawned by `runners`.
@@ -2798,3 +2571,7 @@ impl<E: Edge + 'static> Daemon<E> {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "daemon_frames.test.rs"]
+pub(crate) mod frames;

@@ -330,17 +330,6 @@ pub fn daemon_home(env: &EnvSnapshot) -> Option<PathBuf> {
 #[cfg(feature = "test-support")]
 pub const START_VARIABLE: &str = "CTXLOOM_TEST_DAEMON_START";
 
-/// What a test's daemon hosts its driven children with (session-runner
-/// design, step R4): `runner`, each under a `ctxloom runner` process of its
-/// own; unset or anything else, the daemon itself. The switch is off in
-/// every build but a test's. Passed on to a daemon a command starts.
-#[cfg(feature = "test-support")]
-pub const HOSTING_VARIABLE: &str = "CTXLOOM_TEST_HOSTING";
-
-/// The word [`HOSTING_VARIABLE`] says to host under runners.
-#[cfg(feature = "test-support")]
-pub const HOSTING_RUNNER: &str = "runner";
-
 /// The variable a client passes on as the spawned daemon's idle time, in
 /// seconds (the tests' short one).
 const IDLE_VARIABLE: &str = "CTXLOOM_DAEMON_IDLE_SECONDS";
@@ -1241,6 +1230,17 @@ pub fn child_caller<'a>(
     caller_in_project(wiring, stamp, None)
 }
 
+/// The USER's caller for the verbs of the machine's own site (`station`):
+/// no project is looked for, registered or minted, wherever it is run, and
+/// each write's id is minted per call.
+pub fn site_caller<'a>(wiring: &'a Wiring, stamp: &str) -> daemon_api_client::Caller<Reach<'a>> {
+    daemon_api_client::Caller::user_anywhere(
+        Reach::new(wiring, stamp),
+        caller_of(wiring.env(), daemon_proto::v1::client::Kind::Cli, stamp),
+        Box::new(request_id),
+    )
+}
+
 /// The user's caller for the permission asks (owner ruling 2026-11-30): in
 /// her project when her directory is in one, and from anywhere else a caller
 /// that names an ask by its full name alone ([`daemon_api_client::Caller::
@@ -1258,6 +1258,16 @@ pub fn approvals_caller<'a>(
             Box::new(request_id),
         )),
     }
+}
+
+/// The user's caller for what is hers alone, in no project (`home-write`):
+/// resolves nothing from the working directory, so it works from anywhere.
+pub fn user_caller<'a>(wiring: &'a Wiring, stamp: &str) -> daemon_api_client::Caller<Reach<'a>> {
+    daemon_api_client::Caller::user_anywhere(
+        Reach::new(wiring, stamp),
+        caller_of(wiring.env(), daemon_proto::v1::client::Kind::Cli, stamp),
+        Box::new(request_id),
+    )
 }
 
 fn caller_in_project<'a>(
@@ -1818,11 +1828,6 @@ fn spawn_daemon(
     #[cfg(feature = "test-support")]
     if let Some(start) = env.non_empty(START_VARIABLE) {
         kept.push((START_VARIABLE.into(), start.to_os_string()));
-    }
-    // A test's hosting switch is its daemon's (session-runner R4).
-    #[cfg(feature = "test-support")]
-    if let Some(hosting) = env.non_empty(HOSTING_VARIABLE) {
-        kept.push((HOSTING_VARIABLE.into(), hosting.to_os_string()));
     }
     // The daemon runs in its home, so a home not made yet (`just install`'s
     // `~/.ctxloom-rs` on a new machine) is made first, 0700 as the daemon

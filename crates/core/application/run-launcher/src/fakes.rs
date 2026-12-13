@@ -41,6 +41,7 @@ pub struct TestEdge {
     /// run decided it: its mint's engine, its loadout, its spec.
     pub recorded: Mutex<Option<Order>>,
     launches: pending_launches::PendingLaunches,
+    stations: station_index::StationIndexes,
 }
 
 /// What the edge's store clock has been moved by and last read.
@@ -79,6 +80,10 @@ impl TestEdge {
         registry
             .aggregate::<trust::TrustAggregate>(trust::TrustAggregate::default)
             .unwrap();
+        // A site's station attachment, which the daemon's station index folds.
+        registry
+            .aggregate::<station::StationAggregate>(station::StationAggregate::default)
+            .unwrap();
         // A library tree (step 10a U0), which the daemon's checkouts fold.
         registry
             .aggregate_upcast::<library_tree::LibraryAggregate>(
@@ -102,9 +107,15 @@ impl TestEdge {
         registry
             .projector_handler(&pending_launches::SOURCES, launches.clone())
             .unwrap();
+        // The station index, folded inline as the daemon's kernel folds it.
+        let stations = station_index::StationIndexes::default();
+        registry
+            .projector_handler(&station_index::SOURCES, stations.clone())
+            .unwrap();
         TestEdge {
             registry,
             launches,
+            stations,
             store: MemoryStore::default(),
             samples: Mutex::new(Samples::starting_at(1_000)),
             clock: Mutex::new(StoreClock { skew: 0, at: 1_000 }),
@@ -131,6 +142,13 @@ impl TestEdge {
             seconds: self.clock.lock().unwrap().at,
             nanos: 0,
         }
+    }
+
+    /// The station index this edge's kernel folds inline.
+    // A test double shipped for tests only; its tests are the callers', not its own.
+    #[cfg_attr(test, mutants::skip)]
+    pub fn stations(&self) -> station_index::StationIndexes {
+        self.stations.clone()
     }
 
     /// The pending launches this edge's kernel folds inline.
@@ -170,7 +188,9 @@ impl Edge for TestEdge {
             ..OnRetryable::default()
         });
         let cover = book.cover.clone();
-        let handled: Handled = kernel.handle_any(&self.store, book, &sampled).await?;
+        // Boxed: the kernel's future is large, and every caller that awaits
+        // this method holds it in its own, so the test threads' 2 MiB.
+        let handled: Handled = Box::pin(kernel.handle_any(&self.store, book, &sampled)).await?;
         let events = handled
             .books()
             .into_iter()
@@ -314,6 +334,7 @@ pub async fn enqueued_by(edge: &TestEdge, session: &str, harp: &str, holder: &st
     let grant = order.as_ref().map(|order| runs::Grant {
         mcp_servers: Vec::new(),
         permissions: order.permissions.clone().unwrap_or_default(),
+        footprint: None,
         withheld_servers: Vec::new(),
     });
     let enqueue: runs::RunCommand = runs::EnqueueRun {

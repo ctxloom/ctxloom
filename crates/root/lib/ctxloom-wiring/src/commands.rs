@@ -274,7 +274,9 @@ impl Extension for Commands {
         nouns.extend(surface_cli::nouns());
         nouns.extend(setup_cli::nouns());
         nouns.extend(container_cli::nouns());
+        nouns.extend(station_cli::nouns());
         nouns.push(project_noun());
+        nouns.push(ctxloom_cli::shaped(session_cli::home_write_noun()));
         nouns.extend(sessions::nouns());
         nouns.push(crate::daemon::cli::noun());
         nouns.push(crate::library_migrate::noun());
@@ -319,6 +321,14 @@ impl Extension for Commands {
         out: &mut dyn Write,
         err: &mut dyn Write,
     ) -> Result<Exit, Failure> {
+        // A hook in a session ctxloom did not launch does nothing (R-hand-started-paused):
+        // decided before the root is applied, a note made or a payload buffered. Its
+        // payload is drained to a sink, unbuffered and unbounded, never read: the engine
+        // writing it to the pipe would otherwise find it closed and report the hook failed.
+        if self.is_hook(noun) && self.hand_started() {
+            let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
+            return Ok(cli_support::Exit::OK);
+        }
         // The project root the flag names, as `CTXLOOM_ROOT` for everything
         // wired after this (and the daemon, which reads the caller's whole
         // environment).
@@ -449,6 +459,15 @@ impl Commands {
         if noun == crate::library_migrate::NOUN {
             return Some(crate::library_migrate::run(&self.env, speaker, out));
         }
+        if noun == crate::station::NOUN {
+            return Some(crate::station::run(
+                &self.env,
+                &self.version,
+                call,
+                speaker,
+                out,
+            ));
+        }
         if noun == crate::daemon::NOUN {
             return Some(crate::daemon::cli::run(
                 self.entry.serve,
@@ -472,6 +491,12 @@ impl Commands {
             return Some(crate::mcp::serve(&self.env, &self.version, wakes, out));
         }
         None
+    }
+
+    /// Whether `noun`'s call is an engine's hook: the `hook` noun alone. The route is no test: the
+    /// sessions' route also carries `session` and `deck`, which a person runs by hand.
+    fn is_hook(&self, noun: &str) -> bool {
+        noun == crate::sessions::HOOK_NOUN
     }
 
     /// [`Extension::run`]'s command, before what its flush set aside is said.
@@ -500,6 +525,9 @@ impl Commands {
         }
         if noun == sessions::DECK_NOUN {
             return self.deck(call, speaker, out, err);
+        }
+        if noun == session_cli::HOME_WRITE_NOUN {
+            return self.home_write(call, speaker, out);
         }
         if route == Route::Sessions {
             if noun == "session" {

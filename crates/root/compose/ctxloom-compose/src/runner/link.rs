@@ -93,12 +93,65 @@ pub(crate) async fn attach(
             pid: std::process::id(),
             ..Hello::default()
         },
+        Awaiting::LaunchContext,
     )
     .await
 }
 
+/// What an attach waits for before it is made.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Awaiting {
+    /// The runner of a hosted child: the daemon's welcome, then the launch
+    /// context it offers.
+    LaunchContext,
+    /// A terminal run's client: the welcome alone. The daemon offers a launch
+    /// to the runners it spawned, and it spawned none for this run.
+    Welcome,
+}
+
+/// Where an attach stands once it has heard `kind`.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Settled {
+    /// More must be heard first.
+    Waiting,
+    /// The link is made, with the launch context heard (none when the attach
+    /// waited for none).
+    Made(Option<Box<v1::LaunchContext>>),
+    /// The daemon sent the runner away.
+    Away(i32),
+}
+
+/// `kind` heard, `attach_key` kept (set by the welcome): what the attach has
+/// come to, for an attach that `awaiting`.
+pub(crate) fn settled(
+    kind: Option<attach_response::Kind>,
+    attach_key: &mut Option<String>,
+    awaiting: Awaiting,
+) -> Result<Settled, Unlinked> {
+    Ok(match kind {
+        Some(attach_response::Kind::Welcome(welcome)) => {
+            *attach_key = Some(welcome.attach_key);
+            match awaiting {
+                Awaiting::Welcome => Settled::Made(None),
+                Awaiting::LaunchContext => Settled::Waiting,
+            }
+        }
+        Some(attach_response::Kind::LaunchContext(context)) => {
+            attach_key.as_ref().ok_or(Unlinked::NoWelcome)?;
+            Settled::Made(Some(Box::new(context)))
+        }
+        Some(attach_response::Kind::Dismiss(dismiss)) => Settled::Away(dismiss.why),
+        _ => Settled::Waiting,
+    })
+}
+
 /// Attach with `hello` as the first message up.
-async fn attach_as(channel: Channel, bootstrap: &str, hello: Hello) -> Result<Attached, Unlinked> {
+async fn attach_as(
+    channel: Channel,
+    bootstrap: &str,
+    hello: Hello,
+    awaiting: Awaiting,
+) -> Result<Attached, Unlinked> {
     let (up, receiver) = mpsc::channel(CONTROL_UP);
     let hello = AttachRequest {
         kind: Some(attach_request::Kind::Hello(hello)),
@@ -117,21 +170,17 @@ async fn attach_as(channel: Channel, bootstrap: &str, hello: Hello) -> Result<At
             .await
             .map_err(Unlinked::Attach)?
             .ok_or(Unlinked::NoWelcome)?;
-        match message.kind {
-            Some(attach_response::Kind::Welcome(welcome)) => attach_key = Some(welcome.attach_key),
-            Some(attach_response::Kind::LaunchContext(context)) => {
-                let attach_key = attach_key.ok_or(Unlinked::NoWelcome)?;
+        match settled(message.kind, &mut attach_key, awaiting)? {
+            Settled::Waiting => {}
+            Settled::Away(why) => return Err(Unlinked::Dismissed(why)),
+            Settled::Made(context) => {
                 return Ok(Attached {
-                    attach_key,
-                    context,
+                    attach_key: attach_key.ok_or(Unlinked::NoWelcome)?,
+                    context: context.map(|boxed| *boxed).unwrap_or_default(),
                     down,
                     up,
-                });
+                })
             }
-            Some(attach_response::Kind::Dismiss(dismiss)) => {
-                return Err(Unlinked::Dismissed(dismiss.why))
-            }
-            _ => {}
         }
     }
 }
@@ -336,7 +385,13 @@ pub(crate) async fn attach_run(
     session: &str,
     resume_after: u64,
 ) -> Result<GrpcRunLink, Unlinked> {
-    let attached = attach_as(channel.clone(), credential, hello_of(session, resume_after)).await?;
+    let attached = attach_as(
+        channel.clone(),
+        credential,
+        hello_of(session, resume_after),
+        Awaiting::Welcome,
+    )
+    .await?;
     // A first attach is answered the attach key; a later one, made with it,
     // is answered none: the key in hand is the one to keep presenting.
     let attach_key = match attached.attach_key.is_empty() {
@@ -431,3 +486,7 @@ async fn run_feeds(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "link.test.rs"]
+mod tests;

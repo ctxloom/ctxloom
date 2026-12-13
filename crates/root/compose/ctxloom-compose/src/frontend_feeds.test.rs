@@ -3,8 +3,10 @@
 
 use run_control::frontend::{Fed, ResumeHold, WakePoster};
 
-use super::{DiskResume, SocketWake};
+use super::{DiskResume, Feeding};
 use crate::fixtures;
+use daemon_proto::v1;
+use run_ports::{Launch, LaunchAt, LaunchKind, Stdio, TurnCommand};
 
 fn fed(sequence: u64, text: &str) -> Fed {
     Fed {
@@ -28,10 +30,64 @@ fn test_the_resume_hold_survives_a_restart_and_moves_forward_only() {
     assert_eq!(DiskResume::at(fixtures::fs(), path).after(), 7);
 }
 
-/// A socket nothing listens on refuses the post, which the client answers as a refusal.
+fn terminal_launch(engine: &str) -> Launch {
+    let mut launch = Launch::new(
+        LaunchKind::Terminal,
+        engine,
+        Stdio::Inherit,
+        TurnCommand::new("engine"),
+    );
+    launch.at = LaunchAt {
+        session: "6f1f0c3e-9a47-4a52-8a2e-0c7a8b0e1d11".to_string(),
+        run: "run-1".to_string(),
+        ..LaunchAt::default()
+    };
+    launch
+}
+
+fn answer(credential: &str) -> v1::Run {
+    v1::Run {
+        attach_credential: credential.to_string(),
+        ..v1::Run::default()
+    }
+}
+
+/// claude's terminal run gets a client: its launch names the socket it listens on, and the feed
+/// posts there; a socket nothing listens on refuses the post, which the client answers as a refusal.
 #[test]
-fn test_a_post_to_a_socket_nothing_listens_on_is_refused() {
-    let root = fixtures::root();
-    let poster = SocketWake::at(&root.root().join("none.sock"), "run-1").unwrap();
-    assert!(poster.post(&fed(1, "hi")).is_err());
+fn test_a_claude_terminal_has_a_client_and_a_post_to_a_dead_socket_is_refused() {
+    let world = fixtures::World::new("feeding");
+    let wiring = world.wiring();
+    let mut launch = terminal_launch(engine_claude::NAME);
+    let feeding = Feeding::of(&wiring, &answer("secret"), &mut launch).unwrap();
+    assert!(launch.args.contains(&"--messaging-socket-path".to_string()));
+    assert_eq!(
+        launch
+            .env
+            .get(run_ports::RUN_CLIENT_VARIABLE)
+            .map(String::as_str),
+        Some("1")
+    );
+    assert!(feeding.poster.post(&fed(1, "hi")).is_err());
+}
+
+/// An engine with no feed has no run client, and its launch is left as it was.
+#[test]
+fn test_an_engine_with_no_feed_has_no_run_client() {
+    let world = fixtures::World::new("nofeed");
+    let wiring = world.wiring();
+    let mut launch = terminal_launch(engine_opencode::NAME);
+    assert!(Feeding::of(&wiring, &answer("secret"), &mut launch).is_none());
+    assert!(launch.args.is_empty());
+    assert!(!launch.env.contains_key(run_ports::RUN_CLIENT_VARIABLE));
+}
+
+/// A run the daemon gave no credential has no client, even on claude.
+#[test]
+fn test_a_run_without_a_credential_has_no_run_client() {
+    let world = fixtures::World::new("nocred");
+    let wiring = world.wiring();
+    let mut launch = terminal_launch(engine_claude::NAME);
+    assert!(Feeding::of(&wiring, &answer(""), &mut launch).is_none());
+    assert!(launch.args.is_empty());
 }

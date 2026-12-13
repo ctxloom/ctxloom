@@ -218,7 +218,7 @@ to = "held-projection"
 reason = "owner ruling 2026-12-08: the edge runs everything that takes a read-model lock on the blocking side (held_projection::blocking_side), which marks the thread the lock guard checks"
 
 # STATION: the whole set of crates that may depend on site-station. The hidden
-# `ctxloom station` verb is run from ctxloom-compose, as `ctxloom runner` is; no
+# `ctxloom station-process` verb is run from ctxloom-compose, as `ctxloom runner` is; no
 # command path of the CLI (adapters/driving, root/lib) names it. A new one is
 # an owner's decision, and one that no longer depends on it is stale and fails.
 

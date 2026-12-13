@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use config_files::{home_library, HOME_LIBRARY_DIR, SECRETS_DIR};
+use config_files::{home_library, HOME_LIBRARY_DIR, MIGRATION_BACKUP_DIR, SECRETS_DIR};
 use ctxloom_ports::Failure;
 use file_system::{Fs, Kind, Perms};
 use os::Mode;
@@ -22,7 +22,7 @@ use os::Mode;
 use crate::LibError;
 
 /// Where the originals are kept, beside the library, with their manifest.
-pub const BACKUP_DIR: &str = "library-pre-migrate";
+pub const BACKUP_DIR: &str = MIGRATION_BACKUP_DIR;
 /// The manifest in the backup: what moved, what was split, how to go back.
 pub const MANIFEST: &str = "MIGRATED";
 /// The library as it is built, before it is put in place.
@@ -47,6 +47,30 @@ pub enum Migration {
     Done(Migrated),
 }
 
+/// A step a migration has completed: where a kill can land, and where a test says it did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Step {
+    /// The library is built in staging, its repository made.
+    Staged,
+    /// The backup directory and its manifest are there.
+    Prepared,
+    /// The library is in place.
+    Placed,
+    /// One original is in the backup.
+    Moved(String),
+}
+
+/// What a migration asks of the world, each a seam a test replaces.
+pub struct Seams<'a> {
+    /// Makes the tree a repository of ctxloom's own, whether it did; an error is a repository
+    /// that could not be made, which ends the migration before anything is changed.
+    pub own: &'a dyn Fn(&str) -> Result<bool, Failure>,
+    /// The pid of a daemon serving the home, if one is.
+    pub serving: &'a dyn Fn() -> Option<u32>,
+    /// Told of each completed step; an error is the process dying there.
+    pub reached: &'a dyn Fn(&Step) -> Result<(), String>,
+}
+
 /// A migration that moved a home's library.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Migrated {
@@ -59,44 +83,73 @@ pub struct Migrated {
     pub unsplit: Vec<String>,
     /// Where the originals are.
     pub backup: PathBuf,
-    /// Whether the library was made a repository of ctxloom's own.
+    /// Whether the library is a repository of ctxloom's own.
     pub repository: bool,
+    /// Whether this finished a migration an earlier run was cut off in.
+    pub resumed: bool,
 }
 
+/// A failure before the library is in place: nothing of the user's was changed.
 fn failed(step: &str, detail: impl ToString) -> LibError {
     LibError::LibraryMigrate {
         step: step.to_string(),
         detail: detail.to_string(),
+        placed: false,
+    }
+}
+
+/// A failure after the library is in place: the originals are partly moved, and the next run
+/// finishes them.
+fn failed_placed(step: &str, detail: impl ToString) -> LibError {
+    LibError::LibraryMigrate {
+        step: step.to_string(),
+        detail: detail.to_string(),
+        placed: true,
     }
 }
 
 /// Move the library files of the data directory `home` into its library
-/// directory. `own` makes the library a repository ctxloom owns (the version
-/// control's own, the only writer of the mark) and says whether it did.
+/// directory, or finish moving them where an earlier run was cut off.
+///
+/// The order is the way back: the library is built whole in staging (copies,
+/// the secrets split out, its repository made and marked); the backup
+/// directory and its manifest are made; the library is renamed into place;
+/// and only then is each original renamed into the backup. A cut anywhere
+/// leaves either the home as it was (before the rename: the next run
+/// rebuilds) or the library in place with some originals still at the root,
+/// beside a backup directory, which readers refuse until the next run has
+/// moved them.
 pub fn migrate_home(
     fs: &Arc<dyn Fs>,
     home: &Path,
-    own: &dyn Fn(&str) -> Result<bool, Failure>,
-    serving: &dyn Fn() -> Option<u32>,
+    seams: &Seams<'_>,
 ) -> Result<Migration, LibError> {
     let library = home_library(home);
+    let backup = home.join(BACKUP_DIR);
     let library_there = fs.metadata(&library).is_ok();
-    if library_there && !config_files::holds_old_layout(fs.as_ref(), home) {
-        return Ok(Migration::AlreadyMigrated);
-    }
+    let backup_there = fs.symlink_metadata(&backup).is_ok();
     let present: Vec<&str> = MOVED
         .iter()
         .copied()
         .filter(|name| fs.symlink_metadata(&home.join(name)).is_ok())
         .collect();
+    // Beside a backup directory, anything of the library still at the root is an unfinished move
+    // (the state and the cache included, which readers do not refuse for).
+    let unfinished = backup_there && !present.is_empty();
+    if library_there && !unfinished && !config_files::holds_old_layout(fs.as_ref(), home) {
+        return Ok(Migration::AlreadyMigrated);
+    }
     if present.is_empty() {
         return Ok(Migration::NothingToMigrate);
     }
-    if let Some(pid) = serving() {
+    if let Some(pid) = (seams.serving)() {
         return Err(failed(
             "daemon",
             format!("the daemon (pid {pid}) is serving this home and its writes would recreate files at the old root: run `ctxloom daemon stop`, then migrate"),
         ));
+    }
+    if library_there && backup_there {
+        return finish(fs, home, &present, seams);
     }
     if library_there {
         // Old files beside a library directory: an empty one (made by
@@ -112,15 +165,8 @@ pub fn migrate_home(
             )
         })?;
     }
-    let backup = home.join(BACKUP_DIR);
-    if fs.symlink_metadata(&backup).is_ok() {
-        return Err(failed(
-            "backup",
-            format!(
-                "{} is there already: a migration's originals are kept, never overwritten; move it aside",
-                backup.display()
-            ),
-        ));
+    if backup_there {
+        clear_unplaced_backup(fs.as_ref(), &backup)?;
     }
     let staging = home.join(STAGING);
     if fs.symlink_metadata(&staging).is_ok() {
@@ -142,46 +188,159 @@ pub fn migrate_home(
         )?;
     }
     write_overlays(fs.as_ref(), &staging, &secrets)?;
-    // The library is in place by one rename; only then are the originals
-    // renamed into the backup.
+    // The repository is made here, in what nobody reads yet, so the library
+    // appears whole: files, mark, ignore list and first revision at once.
+    let repository =
+        (seams.own)(&staging.display().to_string()).map_err(|e| failed("repository", e))?;
+    reached(seams, Step::Staged, false)?;
+    prepare_backup(fs.as_ref(), home, &present, &split)?;
+    reached(seams, Step::Prepared, false)?;
     fs.rename_noreplace(&staging, &library)
         .map_err(|e| failed("library", e))?;
-    fs.create_dir_all(&backup, Mode::from_bits(0o700))
-        .map_err(|e| failed("backup", e))?;
-    fs.set_permissions(&backup, Mode::from_bits(0o700))
-        .map_err(|e| failed("backup", e))?;
-    for name in &present {
-        fs.rename(&home.join(name), &backup.join(name))
-            .map_err(|e| failed("backup", e))?;
-    }
-    fs.write_atomic(
-        &backup.join(MANIFEST),
-        manifest(home, &present, &split).as_bytes(),
-        Perms::Exact(Mode::PRIVATE_FILE),
-    )
-    .map_err(|e| failed("manifest", e))?;
-    let repository = own(&library.display().to_string()).unwrap_or(false);
+    reached(seams, Step::Placed, true)?;
+    let moved = move_originals(fs.as_ref(), home, &present, seams)?;
     Ok(Migration::Done(Migrated {
-        moved: present.iter().map(ToString::to_string).collect(),
+        moved,
         split,
         unsplit,
         backup,
         repository,
+        resumed: false,
     }))
+}
+
+/// Tell the seam a step is reached; its error is the process dying there.
+fn reached(seams: &Seams<'_>, step: Step, placed: bool) -> Result<(), LibError> {
+    (seams.reached)(&step).map_err(|died| {
+        if placed {
+            failed_placed("interrupted", died)
+        } else {
+            failed("interrupted", died)
+        }
+    })
+}
+
+/// The originals still at the root renamed into the backup, each reported as it lands.
+fn move_originals(
+    fs: &dyn Fs,
+    home: &Path,
+    present: &[&str],
+    seams: &Seams<'_>,
+) -> Result<Vec<String>, LibError> {
+    let backup = home.join(BACKUP_DIR);
+    for name in present {
+        if fs.symlink_metadata(&backup.join(name)).is_ok() {
+            return Err(failed_placed(
+                "backup",
+                format!(
+                    "{name} is at the root of the home and in {} too: move one of them aside, then run the migration again",
+                    backup.display()
+                ),
+            ));
+        }
+        fs.rename(&home.join(name), &backup.join(name))
+            .map_err(|e| failed_placed("backup", e))?;
+        reached(seams, Step::Moved((*name).to_string()), true)?;
+    }
+    Ok(present.iter().map(ToString::to_string).collect())
+}
+
+/// A migration cut off after its library was put in place: the originals still at the root are
+/// moved into the backup, whose manifest is made again if it is not there.
+fn finish(
+    fs: &Arc<dyn Fs>,
+    home: &Path,
+    present: &[&str],
+    seams: &Seams<'_>,
+) -> Result<Migration, LibError> {
+    let backup = home.join(BACKUP_DIR);
+    if fs.symlink_metadata(&backup.join(MANIFEST)).is_err() {
+        write_manifest(fs.as_ref(), home, present, &[])
+            .map_err(|e| failed_placed("manifest", e))?;
+    }
+    let moved = move_originals(fs.as_ref(), home, present, seams)?;
+    let library = home_library(home);
+    Ok(Migration::Done(Migrated {
+        moved,
+        split: Vec::new(),
+        unsplit: Vec::new(),
+        backup,
+        repository: fs.symlink_metadata(&library.join(".git")).is_ok(),
+        resumed: true,
+    }))
+}
+
+/// A backup directory left by a run cut off before its library was put in place holds nothing but
+/// its manifest, and is removed; one that holds anything else is somebody's and is never touched.
+fn clear_unplaced_backup(fs: &dyn Fs, backup: &Path) -> Result<(), LibError> {
+    let names: Vec<_> = fs
+        .read_dir(backup)
+        .map_err(|e| failed("backup", e))?
+        .into_iter()
+        .map(|entry| entry.name)
+        .collect();
+    if names.iter().all(|name| name.to_string_lossy() == MANIFEST) {
+        fs.remove_dir_all(backup).map_err(|e| failed("backup", e))
+    } else {
+        Err(failed(
+            "backup",
+            format!(
+                "{} is there already, holding files: a migration's originals are kept, never overwritten; move it aside",
+                backup.display()
+            ),
+        ))
+    }
+}
+
+/// The backup directory, private, and its manifest.
+fn prepare_backup(
+    fs: &dyn Fs,
+    home: &Path,
+    moving: &[&str],
+    split: &[String],
+) -> Result<(), LibError> {
+    let backup = home.join(BACKUP_DIR);
+    fs.create_dir_all(&backup, Mode::from_bits(0o700))
+        .map_err(|e| failed("backup", e))?;
+    fs.set_permissions(&backup, Mode::from_bits(0o700))
+        .map_err(|e| failed("backup", e))?;
+    write_manifest(fs, home, moving, split).map_err(|e| failed("manifest", e))
+}
+
+fn write_manifest(
+    fs: &dyn Fs,
+    home: &Path,
+    moving: &[&str],
+    split: &[String],
+) -> std::io::Result<()> {
+    fs.write_atomic(
+        &home.join(BACKUP_DIR).join(MANIFEST),
+        manifest(home, moving, split).as_bytes(),
+        Perms::Exact(Mode::PRIVATE_FILE),
+    )
 }
 
 /// `ctxloom library migrate`: this process's home migrated, its library made
 /// a repository ctxloom owns through the version control (git, as the
-/// caller's environment finds it; none, no repository, said).
+/// caller's environment finds it; none, no repository, said). A repository
+/// that cannot be made ends the migration before anything is changed.
 pub fn run(wiring: &crate::Wiring) -> Result<Migration, LibError> {
     let fs = wiring.fs();
     let vcs = worktree_git::GitLibraryVcs::new(
         Arc::clone(&fs),
         worktree_git::Git::on(Arc::clone(&fs), Arc::clone(wiring.env())),
     );
-    migrate_home(&fs, wiring.home(), &|tree| vcs.create_owned(tree), &|| {
-        crate::daemon::serving_patient(wiring)
-    })
+    let own = |tree: &str| vcs.create_owned(tree);
+    let serving = || crate::daemon::serving_patient(wiring);
+    migrate_home(
+        &fs,
+        wiring.home(),
+        &Seams {
+            own: &own,
+            serving: &serving,
+            reached: &|_| Ok(()),
+        },
+    )
 }
 
 /// `from` copied to `to` (a file, or a directory whole), where `rel` is its
@@ -325,7 +484,7 @@ fn write_overlays(
 /// The backup's manifest.
 fn manifest(home: &Path, moved: &[&str], split: &[String]) -> String {
     let mut text = format!(
-        "ctxloom library migrate moved this home's library into {}.\n\nThe originals are here, whole, as they were:\n",
+        "ctxloom library migrate is moving this home's library into {}.\n\nThe originals are moved here, whole, as they were; one that is not here yet is still at the root of the home, and `ctxloom library migrate` run again finishes moving it:\n",
         home.join(HOME_LIBRARY_DIR).display()
     );
     for name in moved {

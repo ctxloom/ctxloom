@@ -59,6 +59,8 @@ struct Said<'a> {
     unsplit: &'a [String],
     backup: String,
     repository: bool,
+    /// Whether this finished a migration an earlier run was cut off in.
+    resumed: bool,
 }
 
 struct View(Migration);
@@ -73,6 +75,7 @@ impl Render for View {
                 unsplit: &done.unsplit,
                 backup: done.backup.display().to_string(),
                 repository: done.repository,
+                resumed: done.resumed,
             },
             Migration::AlreadyMigrated => said_nothing("already-migrated"),
             Migration::NothingToMigrate => said_nothing("nothing-to-migrate"),
@@ -98,10 +101,17 @@ fn said_nothing(outcome: &'static str) -> Said<'static> {
         unsplit: &[],
         backup: String::new(),
         repository: false,
+        resumed: false,
     }
 }
 
 fn text_of(done: &Migrated, out: &mut dyn Write) -> std::io::Result<()> {
+    if done.resumed {
+        writeln!(
+            out,
+            "finished a migration that an earlier run was cut off in"
+        )?;
+    }
     writeln!(
         out,
         "moved the home library into its library directory: {}",
@@ -129,7 +139,7 @@ fn text_of(done: &Migrated, out: &mut dyn Write) -> std::io::Result<()> {
     if done.repository {
         writeln!(out, "the library is a git repository of ctxloom's own now")?;
     } else {
-        writeln!(out, "the library is not a git repository (git was not found): its changes are not recorded as commits")?;
+        writeln!(out, "the library is not a repository of ctxloom's own: its changes are not recorded as commits")?;
     }
     writeln!(out, "a ctxloom daemon already running keeps the old layout in memory: `ctxloom daemon stop`, and the next command starts a new one")
 }

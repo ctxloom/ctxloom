@@ -1262,3 +1262,24 @@ fn test_an_empty_library_directory_does_not_hide_the_old_layout() {
     let refused = files_of(fs, project_app()).layers().unwrap_err();
     assert_eq!(refused.code(), "config-files-home-not-migrated");
 }
+
+/// A migration cut off after its library was put in place leaves originals at the root beside the
+/// backup directory: the home is refused until the next migrate finishes it.
+#[test]
+fn test_originals_left_beside_a_backup_are_the_old_layout_even_with_a_library() {
+    let fs = rooted();
+    dir(&fs, "/home/u/.ctxloom/library");
+    file(
+        &fs,
+        "/home/u/.ctxloom/library/config.yaml",
+        "schema_version: 8\n",
+    );
+    file(&fs, "/home/u/.ctxloom/config.yaml", "schema_version: 8\n");
+    assert!(
+        files_of(fs.clone(), project_app()).layers().unwrap().len() == 1,
+        "no backup: the library wins"
+    );
+    dir(&fs, "/home/u/.ctxloom/library-pre-migrate");
+    let refused = files_of(fs, project_app()).layers().unwrap_err();
+    assert_eq!(refused.code(), "config-files-home-not-migrated");
+}

@@ -72,6 +72,9 @@ Feature: library layout — the home library is a directory of its own, a reposi
     Scenario: A write to the home library is a commit with its request, and its bytes are readable from it
       # new: S6, ruling R-commits: commits only in a repository ctxloom made.
       Given an initialized ctxloom project
+      And the home keeps its library files at its root, as before the library directory
+      When I run "ctxloom library migrate"
+      Then the command succeeds
       When I run "ctxloom agent create reviewer --engine claude-code --home"
       Then the command succeeds
       And the home library is a repository of ctxloom's own

@@ -65,12 +65,22 @@ const OLD_LAYOUT: [&str; 4] = ["config.yaml", "remotes.yaml", "lock.yaml", "cont
 /// too: the home that `ctxloom library migrate` moves. A library directory
 /// that exists but lacks what the root holds (made empty by anything) does not
 /// hide the old files: a home that moved is never read as empty.
+///
+/// A migration cut off after its library was put in place leaves the originals
+/// at the root beside a backup directory: that home is refused too, until the
+/// next `ctxloom library migrate` finishes moving them.
 pub fn holds_old_layout(fs: &dyn Fs, home: &Path) -> bool {
     let library = home_library(home);
+    let unfinished = fs.metadata(&home.join(MIGRATION_BACKUP_DIR)).is_ok();
     OLD_LAYOUT.iter().any(|name| {
-        fs.metadata(&home.join(name)).is_ok() && fs.metadata(&library.join(name)).is_err()
+        fs.metadata(&home.join(name)).is_ok()
+            && (unfinished || fs.metadata(&library.join(name)).is_err())
     })
 }
+
+/// Where `ctxloom library migrate` keeps the originals it moved, beside the library, with the
+/// manifest that says the way back.
+pub const MIGRATION_BACKUP_DIR: &str = "library-pre-migrate";
 
 /// The home library of the data directory `home`: where the home layer's
 /// config and the home's bundles are, and the app dir when there is no project.

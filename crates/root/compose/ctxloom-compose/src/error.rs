@@ -104,7 +104,12 @@ pub enum LibError {
     /// `ctxloom library migrate` could not move the home's library at `step`;
     /// what it had made is a staging directory it removes on its next run, and
     /// the originals are untouched.
-    LibraryMigrate { step: String, detail: String },
+    LibraryMigrate {
+        step: String,
+        detail: String,
+        /// Whether the library was in place when it failed: some originals may have been moved.
+        placed: bool,
+    },
     /// A hook's payload on standard input is longer than the bound
     /// ([`crate::hook_input::MAX_HOOK_INPUT_BYTES`]); it is refused.
     HookInputTooLarge { limit: u64 },
@@ -204,9 +209,14 @@ impl Diagnostic for LibError {
                 ("ext_err_txt", detail.as_str().into()),
             ],
             LibError::HookInputTooLarge { limit } => vec![("limit", limit.to_string().into())],
-            LibError::LibraryMigrate { step, detail } => vec![
+            LibError::LibraryMigrate {
+                step,
+                detail,
+                placed,
+            } => vec![
                 ("step", step.as_str().into()),
                 ("detail", detail.as_str().into()),
+                ("placed", Arg::Uint(u64::from(*placed))),
             ],
             LibError::DaemonInstanceHeld { lock } => vec![("lock", lock.as_str().into())],
             LibError::DaemonConfigUnreadable { path, cause } => vec![
@@ -285,6 +295,7 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(LibError::LibraryMigrate {
             step: "copy".to_string(),
             detail: "permission denied".to_string(),
+            placed: false,
         }),
         Box::new(LibError::DaemonConfigUnreadable {
             path: "/home/u/.ctxloom/config.yaml".to_string(),

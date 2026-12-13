@@ -1,4 +1,5 @@
 # world: base
+# NOT ported: nothing
 # new: the default build shows `session remove` and its sweep form and refuses them
 #   (owner ruling 2026-12-12, amending "absent, not merely disabled"). The destroying
 #   scenarios are session_remove.feature's, run only by the `purge` flavour; these run
@@ -16,6 +17,7 @@ Feature: the destroy verbs in the default build — shown, and refused
   Rule: The verb is shown with its disclaimer
 
     Scenario: The session help lists remove and says where it exists
+      # new: the default build shows and refuses the destroy verbs (owner ruling 2026-12-12)
       Given an initialized ctxloom project
       When I run "ctxloom session --help"
       Then the command succeeds
@@ -25,6 +27,7 @@ Feature: the destroy verbs in the default build — shown, and refused
   Rule: Running it refuses and destroys nothing
 
     Scenario: Removing one session is refused and the session stays
+      # new: the default build shows and refuses the destroy verbs (owner ruling 2026-12-12)
       Given a finished session "amber-swift-owl" with a transcript
       When I run "ctxloom session remove --session amber-swift-owl --yes"
       Then the command exits with code 48
@@ -33,6 +36,7 @@ Feature: the destroy verbs in the default build — shown, and refused
       Then the output contains "amber-swift-owl"
 
     Scenario: The sweep form is refused too
+      # new: the default build shows and refuses the destroy verbs (owner ruling 2026-12-12)
       Given a finished session "amber-swift-owl" with a transcript
       When I run "ctxloom session remove --older-than 90d --yes"
       Then the command exits with code 48
@@ -41,6 +45,7 @@ Feature: the destroy verbs in the default build — shown, and refused
       Then the output contains "amber-swift-owl"
 
     Scenario: The key import help shows --replace and says where it exists
+      # new: the default build shows and refuses the destroy verbs (owner ruling 2026-12-12)
       Given an initialized ctxloom project
       When I run "ctxloom project key import --help"
       Then the command succeeds
@@ -48,6 +53,7 @@ Feature: the destroy verbs in the default build — shown, and refused
       And the output contains "this verb exists only in `ctxloom-purge`"
 
     Scenario: Replacing a key is refused
+      # new: the default build shows and refuses the destroy verbs (owner ruling 2026-12-12)
       Given an initialized ctxloom project
       When I run "ctxloom project key import --replace /nonexistent/demo.key"
       Then the command exits with code 48

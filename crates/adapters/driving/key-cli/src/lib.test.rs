@@ -271,8 +271,10 @@ fn the_export_help_says_it_never_overwrites_and_replace_says_it_is_purge_only() 
         .unwrap()
         .render_long_help()
         .to_string();
+    // clap wraps long help at the terminal width: compare with whitespace folded.
+    let folded = import.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(
-        import.contains(
+        folded.contains(
             "Not available in the default `ctxloom` build; this verb exists only in `ctxloom-purge`."
         ),
         "{import}"

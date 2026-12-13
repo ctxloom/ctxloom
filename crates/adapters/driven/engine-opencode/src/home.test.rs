@@ -734,8 +734,14 @@ fn test_loading_the_plugin_makes_the_rendezvous_a_terminal_launch_names() {
             String::from_utf8_lossy(&out.stderr)
         );
     }
-    assert!(ready.exists(), "the rendezvous is made");
-    assert!(!silent.exists(), "a launch that names none makes none");
+    assert!(
+        dir.exists(&os::fixture("/out/r.ready")).unwrap(),
+        "the rendezvous is made"
+    );
+    assert!(
+        !dir.exists(&os::fixture("/out/never")).unwrap(),
+        "a launch that names none makes none"
+    );
 }
 
 /// On Windows an `XDG_STATE_HOME` with a drive letter counts as absolute and moves the model file, while a rooted path without a drive does not.

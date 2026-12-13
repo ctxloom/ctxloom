@@ -35,6 +35,15 @@ struct Seen {
     body: String,
 }
 
+/// The value of header `name` in a raw request, whatever its case.
+fn header(raw: &str, name: &str) -> Option<String> {
+    raw.lines().find_map(|line| {
+        let (key, value) = line.split_once(':')?;
+        key.eq_ignore_ascii_case(name)
+            .then(|| value.trim().to_string())
+    })
+}
+
 /// A stub opencode server: answers each request by `answer`, and keeps what it saw.
 struct Stub {
     port: u16,

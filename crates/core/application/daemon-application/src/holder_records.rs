@@ -80,6 +80,12 @@ impl<E: Edge + 'static> StoreHolderRecords<E> {
             .get(site)
             .cloned()
             .unwrap_or_default();
+        // A stream the store purged and recreated has fewer events than were
+        // folded: what was held is of the old one, and the new is folded
+        // from its start.
+        if self.edge.head(&cover).await.ok()? < held.next {
+            held = Folded::default();
+        }
         let pages = self.edge.events(&cover, held.next).await.ok()?;
         for page in &pages {
             held.next = page.sequence + 1;

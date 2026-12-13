@@ -81,21 +81,28 @@ pub fn run_allowlist() -> Allowlist {
         url::<sessions::SetSessionTitle>(),
         url::<sessions::RequestRetitle>(),
         url::<sessions::DeliverMessages>(),
-        // A run's library intents, judged against its footprint by the stamp,
-        // and its ask for more than that footprint.
+        // A run's ask for more than its footprint.
+        url::<runs::RequestGrant>(),
+    ]
+    .into_iter()
+    .chain(run_library_commands())
+    .fold(Allowlist::none(), |list, url| {
+        list.send(BodyKind::Command, url)
+    })
+}
+
+/// The library commands a run may send, judged against its footprint by the
+/// stamp: its writes, and the abandon of an intent of its own. The one list a
+/// station acting for a run is allowed too.
+pub(crate) fn run_library_commands() -> Vec<String> {
+    vec![
         url::<library_tree::ReplaceFile>(),
         url::<library_tree::CreateDirectory>(),
         url::<library_tree::TrashPath>(),
         url::<library_tree::MovePath>(),
         url::<library_tree::RunSequence>(),
-        // An intent a gone writer left, put to the aggregate as abandoned.
         url::<library_tree::AbandonIntent>(),
-        url::<runs::RequestGrant>(),
     ]
-    .into_iter()
-    .fold(Allowlist::none(), |list, url| {
-        list.send(BodyKind::Command, url)
-    })
 }
 
 /// What the daemon's records hold of one run: whom it speaks for, the grant

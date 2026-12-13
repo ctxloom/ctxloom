@@ -1010,3 +1010,61 @@ fn test_a_gate_over_run_records_alone_admits_runs_and_no_site() {
     ));
     assert!(identify(&gate, &credential(&site(), &key())).is_none());
 }
+
+/// A station acting for a run may send exactly the six library commands a run's list holds, read from every command any domain handles, and no fact: its list is not "every library command".
+#[test]
+fn test_the_acting_list_is_exactly_the_runs_six_library_commands() {
+    let (_, gate) = world();
+    let station_key = credential(&site(), &key());
+    let acting =
+        block(gate.admit(Arrival::Loopback, Some(&station_key), Some(RUN))).expect("acting");
+    let permitted: Vec<(BodyKind, String)> = permitted(acting.allowlist());
+    let mut commands: Vec<String> = permitted
+        .iter()
+        .filter(|(kind, _)| *kind == BodyKind::Command)
+        .map(|(_, url)| url.clone())
+        .collect();
+    let mut wanted = vec![
+        url::<library_tree::ReplaceFile>(),
+        url::<library_tree::CreateDirectory>(),
+        url::<library_tree::TrashPath>(),
+        url::<library_tree::MovePath>(),
+        url::<library_tree::RunSequence>(),
+        url::<library_tree::AbandonIntent>(),
+    ];
+    commands.sort();
+    wanted.sort();
+    assert_eq!(commands, wanted);
+    assert!(
+        permitted.iter().all(|(kind, _)| *kind == BodyKind::Command),
+        "no fact"
+    );
+    let purge = url::<library_tree::PurgeTrash>();
+    assert!(!allows(&acting, BodyKind::Command, &purge));
+}
+
+/// No run is fronted by a station until a run records its site: the run records of a store of runs alone name none, so acting for one is refused, and the day a run does must change this on purpose.
+#[test]
+fn test_a_run_record_over_run_records_is_fronted_by_no_station() {
+    use crate::{MemoryRunRecords, RunRecord, RunRecords};
+    let store = Arc::new(MemoryRunRecords::default());
+    let HolderPrincipalView(facts, limit, footprint) = view(&run_principal(None, true));
+    store.launched(
+        RUN,
+        RunRecord {
+            facts,
+            delegation_limit: limit,
+            fact_urls: Vec::new(),
+            bootstrap: bootstrap().digest(),
+            attach: Some(key().digest()),
+            footprint,
+        },
+    );
+    let held =
+        block(super::RunsAsHolders(store as Arc<dyn RunRecords>).record(&run())).expect("a record");
+    let HolderPrincipal::Run(principal) = held.principal else {
+        panic!("a run")
+    };
+    assert_eq!(principal.fronted_by, None);
+    assert!(principal.live);
+}

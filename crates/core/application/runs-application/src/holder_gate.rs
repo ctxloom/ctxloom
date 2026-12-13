@@ -160,7 +160,7 @@ pub const ACTING_FOR_METADATA: &str = "ctxloom-acting-for";
 /// What a station acting for a run may send: the library's commands the run's
 /// footprint judges, and nothing else a run's list holds.
 fn acting_allowlist() -> Allowlist {
-    <library_tree::LibraryAggregate as angzarr_embedded::Domain>::Command::type_urls()
+    crate::run_gate::run_library_commands()
         .into_iter()
         .fold(Allowlist::none(), |list, command| {
             list.send(BodyKind::Command, command)

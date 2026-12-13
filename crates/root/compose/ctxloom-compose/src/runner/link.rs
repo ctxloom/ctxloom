@@ -116,7 +116,7 @@ pub(crate) enum Settled {
     Waiting,
     /// The link is made, with the launch context heard (none when the attach
     /// waited for none).
-    Made(Option<v1::LaunchContext>),
+    Made(Option<Box<v1::LaunchContext>>),
     /// The daemon sent the runner away.
     Away(i32),
 }
@@ -138,7 +138,7 @@ pub(crate) fn settled(
         }
         Some(attach_response::Kind::LaunchContext(context)) => {
             attach_key.as_ref().ok_or(Unlinked::NoWelcome)?;
-            Settled::Made(Some(context))
+            Settled::Made(Some(Box::new(context)))
         }
         Some(attach_response::Kind::Dismiss(dismiss)) => Settled::Away(dismiss.why),
         _ => Settled::Waiting,
@@ -176,7 +176,7 @@ async fn attach_as(
             Settled::Made(context) => {
                 return Ok(Attached {
                     attach_key: attach_key.ok_or(Unlinked::NoWelcome)?,
-                    context: context.unwrap_or_default(),
+                    context: context.map(|boxed| *boxed).unwrap_or_default(),
                     down,
                     up,
                 })

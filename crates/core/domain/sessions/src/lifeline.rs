@@ -195,7 +195,7 @@ const CAUSE_IDLE_REAPED: &str = "idle-reaped";
 
 /// The cause a sweep ends a run with when its host was lost: the one loss an
 /// unbound child is started fresh after.
-const CAUSE_ORPHANED: &str = "orphaned";
+pub const CAUSE_ORPHANED: &str = "orphaned";
 
 /// Why an incarnation owed to an unbound child, after its host was lost, is
 /// owed: it starts fresh (no native session to resume), and counts against

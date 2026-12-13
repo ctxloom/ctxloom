@@ -51,6 +51,7 @@ mod station_watch;
 mod tail;
 mod terminal;
 mod unlaunched;
+mod unvisited;
 mod watches;
 
 pub use daemon::{record_bootstrap, Daemon, Folds, Place, Ports, Taken};

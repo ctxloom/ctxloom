@@ -727,3 +727,92 @@ fn start_child_starts_a_child_launch_and_no_other() {
     let turn = Launch::new(LaunchKind::OneShot, "claude-code", Stdio::Piped, command);
     assert!(HostLauncher::default().start_child(&turn).is_err());
 }
+
+/// What a capped launcher says, collected.
+type Said = std::sync::Arc<std::sync::Mutex<Vec<String>>>;
+
+fn listening() -> (Said, std::sync::Arc<dyn Fn(&str) + Send + Sync>) {
+    let said = Said::default();
+    let into = std::sync::Arc::clone(&said);
+    (
+        said,
+        std::sync::Arc::new(move |line: &str| into.lock().unwrap().push(line.to_string())),
+    )
+}
+
+/// A launcher over the real host, capped at `memory_max` and `swap_max`, when a systemd user manager answers here; none (and the asking test skipped, saying so) elsewhere.
+fn capped_here(memory_max: &str, swap_max: &str) -> Option<HostLauncher> {
+    let fs: std::sync::Arc<dyn Fs> = std::sync::Arc::new(
+        file_system::Os::new(os::host(), &std::env::current_dir().unwrap()).unwrap(),
+    );
+    if !runs_scripts() || crate::scope::Reach::on_host(fs.as_ref()).is_err() {
+        let test = std::thread::current();
+        eprintln!(
+            "SKIP {}: no systemd user manager answers here",
+            test.name().unwrap_or("a test")
+        );
+        return None;
+    }
+    Some(
+        HostLauncher::default()
+            .capped(fs, listening().1)
+            .capped_at(memory_max, swap_max),
+    )
+}
+
+/// Where no user manager can be reached (no `systemd-run` on the filesystem it is looked on), a capped launcher still runs the command, as it is, and says once, in words, that it runs uncapped.
+#[test]
+fn a_capped_launcher_with_no_user_manager_runs_uncapped_and_says_so_once() {
+    if !runs_scripts() {
+        return;
+    }
+    let bare: std::sync::Arc<dyn Fs> = std::sync::Arc::new(Rooted::temp().unwrap());
+    let (said, say) = listening();
+    let launcher = HostLauncher::default().capped(bare, say);
+    let (_dir, command) = program("#!/bin/sh\necho ran\n");
+    for _ in 0..2 {
+        let output = over(answer(launcher.launch(&command, &limits())).1);
+        assert_eq!(output.stdout, b"ran\n");
+    }
+    let said = said.lock().unwrap();
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].contains("without a memory cap"), "{said:?}");
+}
+
+/// A capped command runs in a transient scope of ctxloom's own, and nothing of the environment the wrapper needed reaches it.
+#[test]
+fn a_capped_command_runs_in_a_scope_of_its_own_with_its_own_whole_environment() {
+    let Some(launcher) = capped_here("8G", "1G") else {
+        return;
+    };
+    let (_dir, mut command) = program(
+        "#!/bin/sh\n/bin/cat /proc/self/cgroup\necho \"runtime=${XDG_RUNTIME_DIR-unset}\"\n",
+    );
+    command.env.insert("PATH".into(), "/usr/bin:/bin".into());
+    let output = over(answer(launcher.launch(&command, &limits())).1);
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains("ctxloom-engine-"), "{text}");
+    assert!(text.contains("runtime=unset"), "{text}");
+}
+
+/// A command that runs away with memory meets its own cap and dies alone: the launcher and its scope go on, and the scope's name is free for the next command.
+#[test]
+fn a_runaway_command_is_oom_killed_by_its_own_cap_alone() {
+    let Some(launcher) = capped_here("64M", "0") else {
+        return;
+    };
+    let (_dir, mut command) = program(
+        "#!/bin/sh\nx=$(/usr/bin/head -c 400000000 /dev/zero | /usr/bin/tr '\\0' a)\necho survived\n",
+    );
+    command.env.insert("PATH".into(), "/usr/bin:/bin".into());
+    let output = over(answer(launcher.launch(&command, &limits())).1);
+    assert!(
+        output.exit.signal == Some(9) || output.exit.code == Some(137),
+        "{output:?}"
+    );
+    assert!(!output.stdout.starts_with(b"survived"), "{output:?}");
+    let (_dir, mut after) = program("#!/bin/sh\necho again\n");
+    after.env.insert("PATH".into(), "/usr/bin:/bin".into());
+    let output = over(answer(launcher.launch(&after, &limits())).1);
+    assert_eq!(output.stdout, b"again\n");
+}

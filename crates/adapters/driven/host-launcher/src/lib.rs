@@ -41,8 +41,9 @@
 //! requests the [`Stop`].
 
 use std::cell::Cell;
+use std::collections::BTreeMap;
 use std::sync::mpsc;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::thread::JoinHandle;
 
 use file_system::Fs;
@@ -56,6 +57,8 @@ use run_within::{run_piped, run_terminal, run_within_stopped_by, Piped, RunError
 mod find;
 pub mod scope;
 
+use scope::Reach;
+
 /// Launches a command on this host.
 #[derive(Clone, Debug, Default)]
 pub struct HostLauncher {
@@ -63,6 +66,44 @@ pub struct HostLauncher {
     /// The filesystem a command's program is looked for on; none, the
     /// program is spawned as named ([`RunnerLauncher::find_program`]).
     fs: Option<Arc<dyn Fs>>,
+    /// Each command in a memory-capped scope of its own, where one can be
+    /// had; none, commands run as they are.
+    cap: Option<Capped>,
+}
+
+/// What a launcher that caps its commands holds: the cap, how it says it
+/// cannot be had, and whether it can (found at the first command).
+#[derive(Clone)]
+struct Capped {
+    fs: Arc<dyn Fs>,
+    say: Arc<dyn Fn(&str) + Send + Sync>,
+    memory_max: String,
+    swap_max: String,
+    reach: Arc<OnceLock<Option<Reach>>>,
+}
+
+impl std::fmt::Debug for Capped {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Capped")
+            .field("memory_max", &self.memory_max)
+            .field("swap_max", &self.swap_max)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Capped {
+    /// The manager commands are placed by, or none (said once, in words).
+    fn reach(&self) -> Option<&Reach> {
+        self.reach
+            .get_or_init(|| match Reach::on_host(self.fs.as_ref()) {
+                Ok(reach) => Some(reach),
+                Err(uncapped) => {
+                    (self.say)(&scope::said(&uncapped));
+                    None
+                }
+            })
+            .as_ref()
+    }
 }
 
 impl HostLauncher {
@@ -71,7 +112,11 @@ impl HostLauncher {
     /// terminal session's direct child asked to stop, then killed after the
     /// grace.
     pub fn stopped_by(stop: Stop) -> HostLauncher {
-        HostLauncher { stop, fs: None }
+        HostLauncher {
+            stop,
+            fs: None,
+            cap: None,
+        }
     }
 
     /// The same, finding each command's program on its own `PATH` through
@@ -80,6 +125,51 @@ impl HostLauncher {
     pub fn searching(mut self, fs: Arc<dyn Fs>) -> HostLauncher {
         self.fs = Some(fs);
         self
+    }
+
+    /// The same, each command run in a transient systemd user scope of its
+    /// own capped at [`scope::ENGINE_MEMORY_MAX`] of memory and
+    /// [`scope::ENGINE_SWAP_MAX`] of swap, so a runaway is OOM-killed alone
+    /// and never stops the scope its launcher lives in. Where no user
+    /// manager is reachable the command runs as it is, and `say` is told
+    /// why, once. `fs` is where `systemd-run` and the user bus are looked for.
+    pub fn capped(mut self, fs: Arc<dyn Fs>, say: Arc<dyn Fn(&str) + Send + Sync>) -> HostLauncher {
+        self.cap = Some(Capped {
+            fs,
+            say,
+            memory_max: scope::ENGINE_MEMORY_MAX.to_string(),
+            swap_max: scope::ENGINE_SWAP_MAX.to_string(),
+            reach: Arc::default(),
+        });
+        self
+    }
+
+    /// The same, with the cap `memory_max` and `swap_max` (a systemd size:
+    /// `8G`, `512M`) in place of the defaults.
+    pub fn capped_at(mut self, memory_max: &str, swap_max: &str) -> HostLauncher {
+        if let Some(cap) = &mut self.cap {
+            cap.memory_max = memory_max.to_string();
+            cap.swap_max = swap_max.to_string();
+        }
+        self
+    }
+
+    /// `command` as a run spec: placed in its own capped scope when this
+    /// launcher caps and a manager is reachable.
+    fn spec(&self, command: &TurnCommand) -> Spec {
+        let reach = self.cap.as_ref().and_then(|cap| Some((cap, cap.reach()?)));
+        let Some((cap, reach)) = reach else {
+            return spec_of(command, &command.program, &command.args, &command.env);
+        };
+        let mut env = command.env.clone();
+        let (program, args) = reach.engine(
+            &scope::unit_name("engine"),
+            (&cap.memory_max, &cap.swap_max),
+            &command.program,
+            &command.args,
+            &mut env,
+        );
+        spec_of(command, &program, &args, &env)
     }
 }
 
@@ -143,10 +233,13 @@ fn failure(error: &RunError) -> LaunchFailure {
     }
 }
 
-fn spec(command: &TurnCommand) -> Spec {
-    let mut spec = Spec::new(&command.program)
-        .args(&command.args)
-        .envs(&command.env);
+fn spec_of(
+    command: &TurnCommand,
+    program: &str,
+    args: &[String],
+    env: &BTreeMap<String, String>,
+) -> Spec {
+    let mut spec = Spec::new(program).args(args).envs(env);
     if !command.stdin.is_empty() {
         spec = spec.stdin(command.stdin.clone());
     }
@@ -215,7 +308,7 @@ impl RunnerLauncher for HostLauncher {
         command: &TurnCommand,
         limits: &Limits,
     ) -> Result<Box<dyn Running>, LaunchFailure> {
-        let spec = spec(command);
+        let spec = self.spec(command);
         let within = Within::new(limits.deadline)
             .drain_grace(limits.drain_grace)
             .max_bytes(limits.max_bytes);
@@ -239,7 +332,8 @@ impl RunnerLauncher for HostLauncher {
     }
 
     fn launch_piped(&self, command: &TurnCommand) -> Result<PipedProcess, LaunchFailure> {
-        let (piped, pipes) = run_piped(&spec(command), |_| {}).map_err(|error| failure(&error))?;
+        let (piped, pipes) =
+            run_piped(&self.spec(command), |_| {}).map_err(|error| failure(&error))?;
         Ok(PipedProcess {
             stdin: Box::new(pipes.stdin),
             stdout: Box::new(pipes.stdout),
@@ -256,7 +350,7 @@ impl RunnerLauncher for HostLauncher {
     }
 
     fn launch_terminal(&self, command: &TurnCommand) -> Result<Box<dyn Running>, LaunchFailure> {
-        let spec = spec(command);
+        let spec = self.spec(command);
         let stop = self.stop.clone();
         spawn_on_thread(move |started| {
             run_terminal(&spec, &stop, started).map(|outcome| TurnOutput {

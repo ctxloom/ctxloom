@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use coded_diagnostic::{code, Arg, Diagnostic};
+use file_system::Fs;
 
 /// How much memory an engine's scope may hold (`MemoryMax`).
 pub const ENGINE_MEMORY_MAX: &str = "8G";
@@ -123,7 +124,7 @@ impl Reach {
                 RUNTIME_DIR_VARIABLE.to_string(),
                 self.runtime_dir.display().to_string(),
             );
-            run.extend(["env", "-u", RUNTIME_DIR_VARIABLE].map(String::from));
+            run.extend(["/usr/bin/env", "-u", RUNTIME_DIR_VARIABLE].map(String::from));
         }
         run.push(program.to_string());
         run.extend(args.iter().cloned());
@@ -138,6 +139,19 @@ impl Reach {
         run.push(program.to_string());
         run.extend(args.iter().cloned());
         (self.systemd_run.display().to_string(), run)
+    }
+
+    /// The manager this host answers with: `PATH` (the process's) searched
+    /// for `systemd-run`, the runtime directory (`XDG_RUNTIME_DIR`, else
+    /// `/run/user/<uid>` of the process's own user) holding the user bus.
+    pub fn on_host(fs: &dyn Fs) -> Result<Reach, Uncapped> {
+        let path = std::env::var("PATH").unwrap_or_default();
+        let from_variable = std::env::var(RUNTIME_DIR_VARIABLE).ok();
+        let status = fs
+            .read_to_string(Path::new("/proc/self/status"))
+            .unwrap_or_default();
+        let runtime_dir = runtime_dir_of(from_variable.as_deref(), &status);
+        Reach::probe(&path, &runtime_dir, |at| fs.exists(at).unwrap_or(false))
     }
 
     /// The runtime directory the manager is reached through.
@@ -164,6 +178,23 @@ impl Reach {
     }
 }
 
+/// The runtime directory: the variable when it is set, else
+/// `/run/user/<uid>` of the real user `status` (a `/proc/<pid>/status`) names;
+/// with neither, a path nothing is at.
+fn runtime_dir_of(variable: Option<&str>, status: &str) -> PathBuf {
+    if let Some(dir) = variable.filter(|dir| !dir.is_empty()) {
+        return PathBuf::from(dir);
+    }
+    let uid = status
+        .lines()
+        .find_map(|line| line.strip_prefix("Uid:"))
+        .and_then(|rest| rest.split_whitespace().next());
+    match uid {
+        Some(uid) => PathBuf::from("/run/user").join(uid),
+        None => PathBuf::from("/nonexistent"),
+    }
+}
+
 /// A scope name no other of this process's is: `<kind>-<pid>-<n>`.
 pub fn unit_name(kind: &str) -> String {
     static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -172,6 +203,17 @@ pub fn unit_name(kind: &str) -> String {
         std::process::id(),
         NEXT.fetch_add(1, Ordering::Relaxed)
     )
+}
+
+/// `uncapped` in words, with its remedy, from this crate's catalog.
+pub fn said(uncapped: &Uncapped) -> String {
+    match presentation::Catalog::en_us(&[EN_US]) {
+        Ok(catalog) => match catalog.fix(uncapped) {
+            Some(fix) => format!("{}: {fix}", catalog.message(uncapped)),
+            None => catalog.message(uncapped),
+        },
+        Err(_) => uncapped.to_string(),
+    }
 }
 
 /// This crate's en-US messages, its name first.

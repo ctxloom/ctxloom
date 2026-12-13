@@ -51,14 +51,14 @@ fn test_engine_argv_adds_the_runtime_dir_only_when_absent_and_takes_it_out_again
     assert_eq!(without[RUNTIME_DIR_VARIABLE], "/run/user/1000");
     assert!(
         args.join(" ")
-            .ends_with("-- env -u XDG_RUNTIME_DIR claude -p hi"),
+            .ends_with("-- /usr/bin/env -u XDG_RUNTIME_DIR claude -p hi"),
         "{args:?}"
     );
 
     let mut with = BTreeMap::from([(RUNTIME_DIR_VARIABLE.to_string(), "/elsewhere".into())]);
     let (_, args) = engine_argv(&mut with);
     assert_eq!(with[RUNTIME_DIR_VARIABLE], "/elsewhere");
-    assert!(!args.contains(&"env".to_string()), "{args:?}");
+    assert!(!args.contains(&"/usr/bin/env".to_string()), "{args:?}");
 }
 
 /// The daemon's scope has no cap, only OOMPolicy=continue, so a runaway elsewhere never stops it and nothing it hosts is stopped with its launcher.
@@ -122,4 +122,20 @@ fn test_each_uncapped_notice_has_a_code_args_and_a_message() {
 fn test_unit_names_are_unique_within_a_process() {
     assert_ne!(unit_name("engine"), unit_name("engine"));
     assert!(unit_name("engine").starts_with("ctxloom-engine-"));
+}
+
+/// The runtime directory is the variable's when set and not empty, else the one of the real user the process's status names, else a path nothing is at.
+#[test]
+fn test_runtime_dir_prefers_the_variable_then_the_users_own() {
+    let status = "Name:\tx\nUid:\t1234\t1234\t1234\t1234\n";
+    assert_eq!(runtime_dir_of(Some("/v"), status), PathBuf::from("/v"));
+    assert_eq!(
+        runtime_dir_of(Some(""), status),
+        PathBuf::from("/run/user/1234")
+    );
+    assert_eq!(
+        runtime_dir_of(None, status),
+        PathBuf::from("/run/user/1234")
+    );
+    assert_eq!(runtime_dir_of(None, ""), PathBuf::from("/nonexistent"));
 }

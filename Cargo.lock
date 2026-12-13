@@ -6471,6 +6471,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "station-cli"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "cli-support",
+ "coded-diagnostic",
+ "ctxloom-presentation",
+ "daemon-proto",
+ "mutants",
+ "presentation",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "station-index"
 version = "0.1.0"
 dependencies = [

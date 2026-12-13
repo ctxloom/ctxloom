@@ -647,7 +647,7 @@ fn why(status: &tonic::Status) -> (String, String) {
 async fn a_library_command_to_a_tree_says_ask_replan_or_never() {
     let world = World::over(records_with(Some(key().digest()), Some(footprint(true)))).await;
     let before = world.run_pages().await;
-    let mut send = |tree: &str, command: Any| {
+    let send = |tree: &str, command: Any| {
         let mut client = world.client();
         let request = presenting(send_to_tree(tree, command), &key());
         async move { client.send(request).await.expect_err("refused") }

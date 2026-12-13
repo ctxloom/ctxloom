@@ -20,6 +20,8 @@ pub enum ContentError {
     ListDir { path: String, detail: String },
     /// A file could not be read.
     ReadFile { path: String, detail: String },
+    /// A secrets overlay that others can read: its secrets are not read from it.
+    OverlayNotPrivate { path: String, mode: String },
     /// A name that is no bundle's path (it climbs, or is absolute).
     BadName { name: String },
     /// A path inside a bundle that is absolute, climbs out, or goes through a link.
@@ -93,6 +95,7 @@ impl Diagnostic for ContentError {
             ContentError::ReadFile { .. } => code!("read-file"),
             ContentError::BadName { .. } => code!("bad-name"),
             ContentError::BadPath { .. } => code!("bad-path"),
+            ContentError::OverlayNotPrivate { .. } => code!("overlay-not-private"),
             ContentError::WriteFile { .. } => code!("write-file"),
             ContentError::RemovePath { .. } => code!("remove-path"),
             ContentError::MakeDir { .. } => code!("make-dir"),
@@ -119,6 +122,10 @@ impl Diagnostic for ContentError {
                 ("ext_err_txt", detail.as_str().into()),
             ],
             ContentError::BadName { name } => vec![("name", name.as_str().into())],
+            ContentError::OverlayNotPrivate { path, mode } => vec![
+                ("path", path.as_str().into()),
+                ("mode", mode.as_str().into()),
+            ],
             ContentError::BadPath { path } | ContentError::StateLink { path } => {
                 vec![("path", path.as_str().into())]
             }
@@ -168,6 +175,10 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(ContentError::BadPath {
             path: "../x".to_string(),
+        }),
+        Box::new(ContentError::OverlayNotPrivate {
+            path: "/p/.ctxloom/secrets/demo/docs.yaml".to_string(),
+            mode: "644".to_string(),
         }),
         Box::new(ContentError::WriteFile {
             path: path.clone(),

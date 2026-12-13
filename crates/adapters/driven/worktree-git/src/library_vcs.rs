@@ -90,7 +90,12 @@ impl GitLibraryVcs {
                     why: e.to_string(),
                 })
             })?;
-        self.run("create", dir, &["init", "--quiet", "--initial-branch=main"])?;
+        self.mutating(
+            "create",
+            dir,
+            &[],
+            &["init", "--quiet", "--initial-branch=main"],
+        )?;
         self.check_own_repository(dir)?;
         self.own(tree)?;
         let _locked = self.locked(dir)?;
@@ -229,9 +234,10 @@ impl GitLibraryVcs {
     /// repository and by no one else, so ctxloom never commits into one a
     /// human made.
     pub fn own(&self, tree: &str) -> Result<(), Failure> {
-        self.run(
+        self.mutating(
             "own",
             Path::new(tree),
+            &[],
             &["config", "--local", OWNED_KEY, "true"],
         )
         .map(drop)

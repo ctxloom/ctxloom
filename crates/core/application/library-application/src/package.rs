@@ -290,11 +290,9 @@ impl Project {
             // A secret's reference is its value only here, at what a launch
             // carries; never in a file (D-secrets).
             let overlay = self.overlay_of(&served.bundle, &name);
-            let valued = |map: BTreeMap<String, String>, kind: &str| -> BTreeMap<String, String> {
+            let valued = |map: BTreeMap<String, String>| -> BTreeMap<String, String> {
                 map.into_iter()
                     .map(|(key, value)| {
-                        let at = format!("{kind}.{key}");
-                        let _ = at;
                         (key, library::mcp_secrets::resolve_value(&value, &overlay))
                     })
                     .collect()
@@ -303,9 +301,9 @@ impl Project {
                 name,
                 command: s.command,
                 args: s.args,
-                env: valued(s.env, "env"),
+                env: valued(s.env),
                 url: s.url,
-                headers: valued(s.headers, "headers"),
+                headers: valued(s.headers),
                 served_by: s.served_by,
             });
         }

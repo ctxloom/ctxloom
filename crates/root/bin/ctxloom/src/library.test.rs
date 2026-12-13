@@ -137,6 +137,26 @@ pub(crate) fn home_path(rel: &str) -> String {
     }
 }
 
+/// Every place a home path may be: as named, and where the library directory moved it. A step that
+/// says a home file is NOT there must look in both, or it passes for the wrong reason.
+pub(crate) fn home_places(rel: &str) -> Vec<String> {
+    let moved = home_path(rel);
+    if moved == rel {
+        vec![rel.to_string()]
+    } else {
+        vec![rel.to_string(), moved]
+    }
+}
+
+#[test]
+fn test_a_path_the_library_directory_moved_is_looked_for_in_both_places() {
+    assert_eq!(
+        home_places(".ctxloom/config.yaml"),
+        [".ctxloom/config.yaml", ".ctxloom/library/config.yaml"]
+    );
+    assert_eq!(home_places(".ctxloom/ctxloom.db"), [".ctxloom/ctxloom.db"]);
+}
+
 impl Project {
     /// Go's "an initialized ctxloom project": a config at the current
     /// schema, in the project and (with a no-op editor) in the home, and the

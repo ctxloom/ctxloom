@@ -309,6 +309,7 @@ fn test_the_errors_carry_their_args_and_their_samples_are_all_of_them() {
             "content-fs-read-file",
             "content-fs-bad-name",
             "content-fs-bad-path",
+            "content-fs-overlay-not-private",
             "content-fs-write-file",
             "content-fs-remove-path",
             "content-fs-make-dir",
@@ -906,4 +907,38 @@ fn test_a_guarded_content_repo_refuses_every_read_when_the_guard_does() {
     let allowing: ctxloom_ports::LayoutGuard = Arc::new(|| Ok(()));
     let repo = ContentFs::new(fs, &app()).guarded(allowing);
     assert_eq!(repo.bundle_names().unwrap(), ["real"]);
+}
+
+/// An overlay that others can read is refused, as ssh refuses a private key: its secrets are not
+/// handed on from a file that was never private (unix; elsewhere the mode is none and is not asked).
+#[test]
+fn test_an_overlay_others_can_read_is_refused_not_read() {
+    if os::host().flavor() != os::Flavor::Unix {
+        return;
+    }
+    let fs = rooted();
+    let repo = ContentFs::new(fs.clone(), &app());
+    let at = app().join("secrets/demo/docs.yaml");
+    fs.create_dir_all(at.parent().unwrap(), Mode::from_bits(0o700))
+        .unwrap();
+    for (bits, readable) in [
+        (0o600, true),
+        (0o640, false),
+        (0o604, false),
+        (0o644, false),
+    ] {
+        fs.write_atomic(
+            &at,
+            b"headers:\n  A: v\n",
+            file_system::Perms::Exact(Mode::from_bits(bits)),
+        )
+        .unwrap();
+        let read = repo.secret_overlay("demo", "docs");
+        if readable {
+            assert!(read.unwrap().is_some(), "{bits:o}");
+        } else {
+            let refused = read.expect_err(&format!("{bits:o} is refused"));
+            assert_eq!(refused.code(), "content-fs-overlay-not-private", "{bits:o}");
+        }
+    }
 }

@@ -781,15 +781,12 @@ fn home_exists(w: &mut World, rel: String) {
 
 #[then(expr = "the home file {string} does not exist")]
 fn home_absent(w: &mut World, rel: String) {
-    assert!(
-        !files::exists(
-            w.common
-                .project
-                .home()
-                .join(crate::tests::library::home_path(&rel))
-        ),
-        "{rel} should not exist"
-    );
+    for place in crate::tests::library::home_places(&rel) {
+        assert!(
+            !files::exists(w.common.project.home().join(&place)),
+            "{rel} should not exist (at {place})"
+        );
+    }
 }
 
 #[then(expr = "the home file {string} contains {string}")]

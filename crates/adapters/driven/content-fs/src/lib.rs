@@ -158,6 +158,18 @@ impl ContentRepo for ContentFs {
         }
         let at = join_rel(&self.app_dir.join(SECRETS_BELOW_APP_DIR), bundle)
             .join(format!("{server}.yaml"));
+        // As ssh refuses a private key others can read: a secret is not taken from a file that was
+        // never private. A host that keeps no modes is not asked.
+        if let Ok(meta) = self.fs.metadata(&at) {
+            if let Some(mode) = meta.mode.map(|mode| mode.bits() & 0o777) {
+                if mode & 0o077 != 0 {
+                    return Err(Box::new(ContentError::OverlayNotPrivate {
+                        path: at.display().to_string(),
+                        mode: format!("{mode:o}"),
+                    }));
+                }
+            }
+        }
         match self.fs.read(&at) {
             Ok(bytes) => Ok(String::from_utf8(bytes).ok()),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),

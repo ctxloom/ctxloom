@@ -143,6 +143,7 @@ async fn send(f: &Fixture, id: &str, text: &str) {
         requester: None,
         in_reply_to: None,
         record_unwakeable: false,
+        sender_turn: None,
     };
     let book = sessions::keyed_book(cover, &send, &format!("send:{id}"));
     f.world.handle(book).await.unwrap();

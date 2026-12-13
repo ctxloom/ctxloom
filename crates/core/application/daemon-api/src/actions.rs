@@ -124,13 +124,20 @@ impl<E: Edge + 'static> Api<E> {
             }))
         })?;
         let message_id = id_or_minted(&request.request_id);
+        let requester = self.requester_of(&request.requester).await?;
+        // The turn the sender is in, read from the run's record: the client
+        // names none, so no client can claim another's.
+        let sender_turn = requester
+            .as_ref()
+            .and_then(|from| self.parts.board.board().turn_of(&from.session));
         let command = SendMessage {
             message_id: message_id.clone(),
             delivery,
             text: request.text,
-            requester: self.requester_of(&request.requester).await?,
+            requester,
             in_reply_to: Some(request.in_reply_to).filter(|id| !id.is_empty()),
             record_unwakeable: false,
+            sender_turn,
         };
         let applied = self.command_session(&target, &command, &message_id).await?;
         Ok(v1::SendMessageResponse {

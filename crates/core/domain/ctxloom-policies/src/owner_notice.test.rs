@@ -267,6 +267,7 @@ fn test_child_run_end_tells_the_owner_once_even_when_resent() {
             requester: None,
             in_reply_to: None,
             record_unwakeable: true,
+            sender_turn: None,
         }),
     ));
     assert_eq!(world.notices().len(), 1);
@@ -505,6 +506,7 @@ fn test_child_turn_end_tells_the_owner_once_even_when_resent() {
             requester: None,
             in_reply_to: None,
             record_unwakeable: true,
+            sender_turn: None,
         }),
     ));
     assert_eq!(world.notices().len(), 1);

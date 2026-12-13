@@ -12,8 +12,8 @@ use runs::{
 };
 use sessions::{
     AgentLaunch, AgentLaunched, ChildAdmitted, ClearHanded, ClearRequested, Delivery,
-    IncarnationOwed, MessageSent, Origin, SessionClosed, SessionEvent, SessionMinted, SessionRef,
-    SESSION_DOMAIN,
+    IncarnationOwed, MessageSent, Origin, SenderTurn, SessionClosed, SessionEvent, SessionMinted,
+    SessionRef, SESSION_DOMAIN,
 };
 
 use crate::{catch_up, run_text, Admission, Board, Boards, EndedTurn, Interruption, TurnFailure};
@@ -460,6 +460,7 @@ fn a_session_keeps_its_admissions_and_clears() {
             text: "hello".to_string(),
             sender: None,
             in_reply_to: None,
+            sender_turn: None,
         })
         .to_any(),
         SessionEvent::ClearRequested(ClearRequested {
@@ -2100,4 +2101,56 @@ fn only_a_confirmed_cause_reads_ended_and_every_other_reads_unproven() {
     ] {
         assert_eq!(crate::confirmed_end(&cause), confirmed(cause), "{cause:?}");
     }
+}
+
+const SENDER: &str = "sender-session";
+
+/// A message a session sent, in `turn` of its incarnation 1 when known.
+fn sent_by_sender(id: &str, turn: Option<u64>) -> Any {
+    SessionEvent::MessageSent(MessageSent {
+        run: 1,
+        face: sessions::Face::Driven,
+        engine: String::new(),
+        message_id: id.to_string(),
+        delivery: Delivery::Wake,
+        text: "done".to_string(),
+        sender: Some(SessionRef {
+            project_id: "calm-otter".to_string(),
+            session: SENDER.to_string(),
+        }),
+        in_reply_to: None,
+        sender_turn: turn.map(|turn| SenderTurn {
+            incarnation: 1,
+            turn,
+        }),
+    })
+    .to_any()
+}
+
+/// The turns a session sent another are folded from that other's stream: a
+/// stamped message names its turn, an unstamped one (written before the stamp
+/// existed) names none, and a purge of the recipient forgets them.
+#[test]
+fn the_turns_that_sent_a_session_something_are_folded_from_its_stream() {
+    let mut board = Board::new();
+    let mut events = minted(None);
+    events.extend([sent_by_sender("m1", Some(3)), sent_by_sender("m2", None)]);
+    board
+        .project(&book(SESSION_DOMAIN, root(), 0, events))
+        .unwrap();
+    assert!(board.sent_in_turn(ID, SENDER, 1, 3));
+    assert!(!board.sent_in_turn(ID, SENDER, 1, 2), "another turn");
+    assert!(!board.sent_in_turn(ID, SENDER, 2, 3), "another incarnation");
+    assert!(!board.sent_in_turn(ID, "other", 1, 3), "another sender");
+    assert!(
+        !board.sent_in_turn("nobody", SENDER, 1, 3),
+        "another recipient"
+    );
+    board
+        .project(&after_tombstone(SESSION_DOMAIN, root(), 9, minted(None)))
+        .unwrap();
+    assert!(
+        !board.sent_in_turn(ID, SENDER, 1, 3),
+        "forgotten with its stream"
+    );
 }

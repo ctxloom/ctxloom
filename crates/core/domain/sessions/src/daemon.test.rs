@@ -4,7 +4,6 @@
 //! order the race would, never by waiting.
 
 use crate::aggregate::tests::{mint, Session, HARP};
-use crate::Face;
 use crate::{
     AdmitInternalChild, AgentLaunch, AgentLaunched, Child, ChildAdmitted, ChildEnded,
     ChildForgotten, ChildLaunchFailed, ClearChild, ClearRequested, CloseSession, Delivery,
@@ -13,6 +12,7 @@ use crate::{
     RecordTurnRefused, SendMessage, SessionClosed, SessionEvent, SessionRef, TargetTrust,
     TurnRefused,
 };
+use crate::{Face, SenderTurn};
 
 /// The stream the harness addresses: root `[7; 16]`, as text.
 const ME: &str = "07070707-0707-0707-0707-070707070707";
@@ -64,6 +64,7 @@ fn send(id: &str, delivery: Delivery, requester: Option<&str>) -> SendMessage {
         requester: requester.map(at),
         in_reply_to: None,
         record_unwakeable: false,
+        sender_turn: None,
     }
 }
 
@@ -231,7 +232,33 @@ fn a_message_records_its_id_delivery_text_and_sender() {
             run: 1,
             face: Face::Driven,
             engine: "claude-code".to_string(),
+            sender_turn: None,
         })]
+    );
+}
+
+/// The turn the daemon stamped on a send is recorded with the message, and a
+/// send with none records none.
+#[test]
+fn a_message_records_the_turn_its_sender_was_in() {
+    let mut session = child();
+    let stamped = SendMessage {
+        sender_turn: Some(SenderTurn {
+            incarnation: 2,
+            turn: 7,
+        }),
+        ..send("m1", Delivery::Wake, Some(OWNER))
+    };
+    let events = session.run(stamped).unwrap();
+    let [SessionEvent::MessageSent(sent)] = events.as_slice() else {
+        panic!("one MessageSent expected: {events:?}");
+    };
+    assert_eq!(
+        sent.sender_turn,
+        Some(SenderTurn {
+            incarnation: 2,
+            turn: 7
+        })
     );
 }
 

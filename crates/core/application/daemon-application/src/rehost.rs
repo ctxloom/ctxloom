@@ -121,6 +121,7 @@ impl<E: Edge + 'static> Daemon<E> {
                 requester: None,
                 in_reply_to: None,
                 record_unwakeable: true,
+                sender_turn: None,
             },
         });
         match self.send(&told).await {

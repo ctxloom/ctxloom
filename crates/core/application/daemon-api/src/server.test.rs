@@ -790,6 +790,7 @@ impl Fixture {
             }),
             in_reply_to: None,
             record_unwakeable: false,
+            sender_turn: None,
         };
         let book = sessions::keyed_book(cover(owner), &send, &format!("send:{id}"));
         self.world.handle(book).await.unwrap();

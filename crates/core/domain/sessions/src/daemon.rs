@@ -193,6 +193,7 @@ fn sent(held: &SessionState, send: &SendMessage) -> MessageSent {
             Face::Terminal
         },
         engine: held.engine.clone(),
+        sender_turn: send.sender_turn.clone(),
     }
 }
 

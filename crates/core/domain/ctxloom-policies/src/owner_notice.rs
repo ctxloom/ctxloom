@@ -88,6 +88,7 @@ fn addressed(owner: &str, key: String, text: String) -> Option<(Uuid, SendMessag
             requester: None,
             in_reply_to: None,
             record_unwakeable: true,
+            sender_turn: None,
         },
     ))
 }

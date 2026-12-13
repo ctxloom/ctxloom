@@ -379,6 +379,7 @@ fn prompt(child: &SessionRef, text: &str) -> Option<Sent> {
                 requester: None,
                 in_reply_to: None,
                 record_unwakeable: false,
+                sender_turn: None,
             },
         }
         .into(),
@@ -518,6 +519,7 @@ fn notices(scene: &Scene<'_>, steps: &mut Vec<Step>) {
                             requester: None,
                             in_reply_to: None,
                             record_unwakeable: true,
+                            sender_turn: None,
                         },
                     }
                     .into(),
@@ -543,6 +545,7 @@ fn notices(scene: &Scene<'_>, steps: &mut Vec<Step>) {
                         requester: None,
                         in_reply_to: None,
                         record_unwakeable: true,
+                        sender_turn: None,
                     },
                 }
                 .into(),
@@ -554,7 +557,10 @@ fn notices(scene: &Scene<'_>, steps: &mut Vec<Step>) {
 /// The notice `owner` is told of `child`'s (harp `harp`) turn `ended` of its
 /// run `incarnation`: its key, `notice:<child>:<incarnation>:<turn>`, and its
 /// line; none when the turn tells the owner nothing. A turn cut on purpose is
-/// no failure: told only when someone else cut it, as one line.
+/// no failure: told only when someone else cut it, as one line. A turn that
+/// sent the owner a message is told by that message: the notice exists for the
+/// child that stopped silently. A message whose sender's turn was not stamped
+/// belongs to no turn, so it does not silence one.
 fn turn_notice(
     board: &Board,
     child: &str,
@@ -563,6 +569,9 @@ fn turn_notice(
     incarnation: u32,
     ended: &daemon_board::EndedTurn,
 ) -> Option<(String, String)> {
+    if board.sent_in_turn(&owner.session, child, incarnation, ended.turn) {
+        return None;
+    }
     let key = format!(
         "{}{child}:{incarnation}:{}",
         crate::NOTICE_PREFIX,

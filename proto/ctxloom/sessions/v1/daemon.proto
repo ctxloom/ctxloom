@@ -94,6 +94,18 @@ message SendMessage {
   // at its next turn. Every other send to such a primary is refused
   // `SessionNotWakeable`.
   bool record_unwakeable = 7;
+  // The turn the requester was in when it sent this, stamped by the daemon
+  // from the sender's run (no client sets it). Absent: unknown, and a policy
+  // reading it treats the send as belonging to no turn.
+  optional SenderTurn sender_turn = 8;
+}
+
+// A turn of a session's run: the run's incarnation and the turn's number
+// (its position in the run's stream, which restarts with each incarnation, so
+// the number alone names a turn of no incarnation).
+message SenderTurn {
+  uint32 incarnation = 1;
+  uint64 turn = 2;
 }
 
 // Ask the session to clear its conversation between tasks (D16, D17, M1):
@@ -457,6 +469,9 @@ message MessageSent {
   // that turns it into a turn knows who hosts the run without reading the
   // session.
   string engine = 8;
+  // The turn its sender was in, as `SendMessage` carried it; absent when the
+  // sender's turn was unknown or the sender is the user.
+  optional SenderTurn sender_turn = 9;
 }
 
 // How a message's addressee is faced, as the policy that turns the message

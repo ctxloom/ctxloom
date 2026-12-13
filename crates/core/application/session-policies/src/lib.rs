@@ -344,6 +344,7 @@ pub fn notice(
             requester: None,
             in_reply_to: None,
             record_unwakeable: true,
+            sender_turn: None,
         },
     })
 }
@@ -380,6 +381,7 @@ pub fn drain_guidance(
             requester: None,
             in_reply_to: None,
             record_unwakeable: false,
+            sender_turn: None,
         },
     })
 }

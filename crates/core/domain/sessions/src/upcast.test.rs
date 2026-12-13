@@ -87,6 +87,7 @@ fn an_old_inform_replays_as_a_wake_marked_as_one_once_an_inform() {
             run: 0,
             face: Face::Driven,
             engine: String::new(),
+            sender_turn: None,
         }]
     );
 }
@@ -123,6 +124,7 @@ fn a_command_loads_a_stream_holding_an_old_inform() {
         requester: None,
         in_reply_to: None,
         record_unwakeable: true,
+        sender_turn: None,
     });
     assert!(sent.result().is_ok(), "the stream with an old inform loads");
 }
@@ -140,6 +142,7 @@ fn a_wake_and_other_events_are_read_as_stored() {
         run: 0,
         face: Face::Driven,
         engine: String::new(),
+        sender_turn: None,
     };
     let pages = [page(
         0,
@@ -164,6 +167,7 @@ fn a_message_in_the_current_shape_keeps_its_run_face_and_engine() {
         run: 2,
         face: Face::Terminal,
         engine: "claude-code".to_string(),
+        sender_turn: None,
     };
     let pages = [page(
         0,
@@ -171,6 +175,38 @@ fn a_message_in_the_current_shape_keeps_its_run_face_and_engine() {
     )];
     let stream = Stream::<SessionAggregate>::replay(cover(), &pages, &registry()).unwrap();
     assert_eq!(sent_in(&stream), [current]);
+}
+
+/// A message recorded before the turn stamp existed (its bytes hold no turn)
+/// is read with none, so it names no turn; one recorded with the stamp keeps
+/// it, though every `MessageSent` is read through version 0.
+#[test]
+fn a_message_keeps_the_turn_stamp_it_was_recorded_with_and_one_before_it_has_none() {
+    let stamped = MessageSent {
+        message_id: "m4".to_string(),
+        delivery: Delivery::Wake,
+        text: "done".to_string(),
+        sender: None,
+        in_reply_to: None,
+        run: 1,
+        face: Face::Driven,
+        engine: "claude-code".to_string(),
+        sender_turn: Some(crate::SenderTurn {
+            incarnation: 2,
+            turn: 9,
+        }),
+    };
+    let unstamped = MessageSent {
+        message_id: "m5".to_string(),
+        sender_turn: None,
+        ..stamped.clone()
+    };
+    let pages = [
+        page(0, &sessions_proto::v1::MessageSent::from(stamped.clone())),
+        page(1, &sessions_proto::v1::MessageSent::from(unstamped.clone())),
+    ];
+    let stream = Stream::<SessionAggregate>::replay(cover(), &pages, &registry()).unwrap();
+    assert_eq!(sent_in(&stream), [stamped, unstamped]);
 }
 
 const RETITLE: &str = "r1";
@@ -302,6 +338,7 @@ fn current_versions_come_back_byte_identical() {
         run: 0,
         face: sessions_proto::v1::Face::Driven.into(),
         engine: String::new(),
+        sender_turn: None,
     });
     sent.value.extend_from_slice(&[0x78, 0x01]);
     assert_eq!(super::message_sent().recast(&sent).unwrap(), sent);
@@ -463,8 +500,10 @@ fn test_each_registrys_version_0_covers_the_current_messages_fields() {
 #[test]
 fn test_the_field_probe_tells_a_missing_field() {
     let current = field_numbers::<sessions_proto::v1::MessageSent>();
-    assert!(current.contains(&8), "engine is field 8: {current:?}");
+    assert!(current.contains(&9), "sender_turn is field 9: {current:?}");
     let v0 = field_numbers::<super::MessageSentV0>();
-    assert!(v0.contains(&8));
-    assert!(!v0.contains(&9), "no field 9: {v0:?}");
+    assert!(v0.contains(&9));
+    assert!(!v0.contains(&10), "no field 10: {v0:?}");
+    let first = field_numbers::<sessions_proto::v1::SenderTurn>();
+    assert!(!first.contains(&3), "a type with two fields has no field 3");
 }

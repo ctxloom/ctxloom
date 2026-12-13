@@ -169,6 +169,7 @@ fn incarnation_owed_records_the_runtime_it_is_given() {
             requester: None,
             in_reply_to: None,
             record_unwakeable: false,
+            sender_turn: None,
         })
         .unwrap();
     assert_eq!(owed_of(&events).runtime, "host");

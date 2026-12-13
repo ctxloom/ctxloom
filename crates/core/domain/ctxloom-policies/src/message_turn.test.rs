@@ -154,6 +154,7 @@ impl World {
             requester: None,
             in_reply_to: None,
             record_unwakeable: false,
+            sender_turn: None,
         };
         self.handle_session(
             CommandBook::command_of(session_cover(), &SessionCommand::from(command)),

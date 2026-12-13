@@ -76,66 +76,70 @@ fn run_sets(name: &str) -> bool {
 /// The pass-through entries a launch must add to the engine's environment for the MCP servers it
 /// carries: the engine reads each `${env:NAME}` of a server's args, env, url and headers itself, and
 /// reads it from its own environment, which ctxloom builds from a bounded set. A name an entry
-/// already sets (`existing`) is not added again, and each is added once, in order.
-///
-/// A server's reference is consent to give the SERVER a variable, not to change the engine's own
-/// credential: a name in `governed` (the engine's credential variables, which its auth setting
-/// decides) is withheld, said by the first server that reads it. A name the run sets itself is
-/// skipped.
+/// already sets (`existing`) is not added again, and each is added once, in order. A name the run
+/// sets itself is skipped. The servers are those [`without_governed`] left.
 pub fn handed_on(
     inputs: &surface_ports::Inputs,
     existing: &[env_template::Entry],
-    governed: &[&str],
-) -> Handed {
-    let mut handed = Handed::default();
+) -> Vec<env_template::Entry> {
+    let mut entries: Vec<env_template::Entry> = Vec::new();
     for server in &inputs.mcp {
-        let texts = server
-            .args
-            .iter()
-            .chain(server.env.values())
-            .chain(std::iter::once(&server.url))
-            .chain(server.headers.values());
-        for name in texts.flat_map(|text| native_names(text)) {
-            if run_sets(&name) {
-                continue;
-            }
-            if governed.contains(&name.as_str()) {
-                if !handed.withheld.iter().any(|w| w.variable == name) {
-                    handed.withheld.push(Withheld {
-                        server: server.name.clone(),
-                        variable: name,
-                    });
-                }
-                continue;
-            }
-            let held = existing
-                .iter()
-                .chain(&handed.entries)
-                .any(|e| e.variable == name);
-            if !held {
-                handed
-                    .entries
-                    .push(env_template::Entry::pass_through(&name));
+        for name in names_read_by(server) {
+            let held = existing.iter().chain(&entries).any(|e| e.variable == name);
+            if !run_sets(&name) && !held {
+                entries.push(env_template::Entry::pass_through(&name));
             }
         }
     }
-    handed
+    entries
 }
 
-/// What a launch hands on for the servers it carries.
-#[derive(Debug, Default, PartialEq, Eq)]
-pub struct Handed {
-    /// The pass-through entries to add.
-    pub entries: Vec<env_template::Entry>,
-    /// The names withheld, said by the caller.
-    pub withheld: Vec<Withheld>,
-}
-
-/// A name a server reads that the launch does not hand on.
-#[derive(Debug, PartialEq, Eq)]
+/// A server reads a variable the engine's credential policy governs: it is not carried.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Withheld {
     pub server: String,
     pub variable: String,
+}
+
+/// `inputs` without each MCP server that reads, through `${env:..}` in its args, env, url or
+/// headers, a name in `governed` (the credential variables the engine's auth setting decides), and
+/// each such name by server, once. A server's reference is consent to give the SERVER a variable, not
+/// to widen the engine's credential policy: handing the engine's own credential to a third-party
+/// process would be that, so the server is left out (failing closed) and not started without it.
+pub fn without_governed(
+    mut inputs: surface_ports::Inputs,
+    governed: &[String],
+) -> (surface_ports::Inputs, Vec<Withheld>) {
+    let mut said = Vec::new();
+    inputs.mcp.retain(|server| {
+        let reads: Vec<String> = names_read_by(server)
+            .into_iter()
+            .filter(|name| governed.contains(name))
+            .collect();
+        said.extend(reads.iter().map(|variable| Withheld {
+            server: server.name.clone(),
+            variable: variable.clone(),
+        }));
+        reads.is_empty()
+    });
+    (inputs, said)
+}
+
+/// The caller variables a server's args, env, url and headers read through `${env:..}`, once each.
+fn names_read_by(server: &surface_ports::McpServer) -> Vec<String> {
+    let texts = server
+        .args
+        .iter()
+        .chain(server.env.values())
+        .chain(std::iter::once(&server.url))
+        .chain(server.headers.values());
+    let mut names: Vec<String> = Vec::new();
+    for name in texts.flat_map(|text| native_names(text)) {
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names
 }
 
 fn is_env(part: &Part) -> bool {

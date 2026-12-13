@@ -594,8 +594,8 @@ pub enum Notice {
         cause: String,
     },
     /// A server reads a variable the engine's credential policy governs
-    /// (`${env:NAME}`): it is not handed to the engine, whose auth setting
-    /// decides it. By server and name, never a value.
+    /// (`${env:NAME}`): the server is not carried, for a server's reference
+    /// does not widen the policy. By server and name, never a value.
     EnvServerWithheld { variable: String, server: String },
     /// An `env` entry of the project's own config reads a secret file
     /// (`${file:PATH}`) and the user has not trusted the project: the entry

@@ -1594,7 +1594,7 @@ async fn a_one_shot_with_an_env_credential_runs() {
 fn file_only() -> Script {
     let mut script = needing_a_token();
     script.drive.auth = library_application::Sourced {
-        value: library_application::AuthSource::Credential {
+        value: AuthSource::Credential {
             env: Vec::new(),
             file: Some("~/.claude/.credentials.json".to_string()),
         },
@@ -4064,7 +4064,7 @@ fn the_names_the_servers_read_ride_the_launch_as_pass_throughs() {
             ..Default::default()
         },
     ];
-    let settings = crate::one_shot::settings_of(&plan, &plan.engine, run_ports::Credentials::NONE);
+    let settings = crate::one_shot::settings_of(&plan, &plan.engine);
     let names: Vec<&str> = settings.env.iter().map(|e| e.variable.as_str()).collect();
     assert_eq!(names, ["HELD", "API_KEY"]);
 }
@@ -4101,36 +4101,60 @@ fn plan_reading(variable: &str) -> library_application::DryRun {
     plan
 }
 
-/// A server that reads a variable the engine's credential policy governs is not handed it: the child's engine stays signed in as its own auth setting says, and the launch says the name once.
+/// A server that reads a variable the engine's credential policy governs is not carried at all: the plan holds no such server, no pass-through is made for it, and one notice names the server and the variable.
 #[test]
-fn a_server_reading_a_governed_credential_is_not_handed_it_and_it_is_said() {
+fn a_server_reading_a_governed_credential_is_not_carried_and_it_is_said() {
     let base = run_ports::Credentials {
         child_env: &["CLAUDE_CODE_OAUTH_TOKEN"],
         primary_env: &["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_AUTH_TOKEN"],
         ..run_ports::Credentials::NONE
     };
-    let plan = plan_reading("ANTHROPIC_AUTH_TOKEN");
-    let settings = crate::one_shot::settings_of(&plan, &plan.engine, base);
-    let names: Vec<&str> = settings.env.iter().map(|e| e.variable.as_str()).collect();
-    assert_eq!(names, ["OTHER"]);
-    let said = crate::one_shot::withheld_notices(&plan, &plan.engine, base);
-    assert_eq!(said.len(), 1);
-    assert!(matches!(
-        &said[0],
-        Notice::EnvServerWithheld { variable, server }
-            if variable == "ANTHROPIC_AUTH_TOKEN" && server == "docs"
-    ));
+    for governed in ["ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"] {
+        let mut plan = plan_reading(governed);
+        let engine = plan.engine.clone();
+        let said = crate::one_shot::withhold_governed(&mut plan, &engine, base);
+        assert!(plan.surfaces.mcp.is_empty(), "{governed}");
+        assert_eq!(
+            said,
+            [run_ports::Withheld {
+                server: "docs".into(),
+                variable: governed.into()
+            }]
+        );
+        let settings = crate::one_shot::settings_of(&plan, &engine);
+        assert!(settings.env.is_empty(), "{governed}: nothing is handed on");
+    }
 }
 
-/// Where the engine governs nothing the name is handed on, and nothing is said.
+/// The names the plan's resolved auth setting appoints (`auth: {source: {env: [WORK_KEY]}}`) are governed too, though the engine's own names do not hold them.
 #[test]
-fn a_server_reading_an_ungoverned_name_is_handed_it_and_nothing_is_said() {
-    let plan = plan_reading("API_KEY");
-    let none = run_ports::Credentials::NONE;
-    let settings = crate::one_shot::settings_of(&plan, &plan.engine, none);
+fn a_server_reading_the_configured_credential_source_is_not_carried() {
+    let mut plan = plan_reading("WORK_KEY");
+    plan.drive.auth = Sourced {
+        value: AuthSource::Credential {
+            env: vec!["WORK_KEY".to_string()],
+            file: None,
+        },
+        layer: "home".to_string(),
+    };
+    let engine = plan.engine.clone();
+    let said = crate::one_shot::withhold_governed(&mut plan, &engine, run_ports::Credentials::NONE);
+    assert!(plan.surfaces.mcp.is_empty());
+    assert_eq!(said.len(), 1);
+    assert_eq!(said[0].variable, "WORK_KEY");
+}
+
+/// Where the engine governs nothing the server is carried, its name is handed on, and nothing is said.
+#[test]
+fn a_server_reading_an_ungoverned_name_is_carried_and_handed_it() {
+    let mut plan = plan_reading("API_KEY");
+    let engine = plan.engine.clone();
+    let said = crate::one_shot::withhold_governed(&mut plan, &engine, run_ports::Credentials::NONE);
+    assert!(said.is_empty());
+    assert_eq!(plan.surfaces.mcp.len(), 1);
+    let settings = crate::one_shot::settings_of(&plan, &engine);
     let names: Vec<&str> = settings.env.iter().map(|e| e.variable.as_str()).collect();
     assert_eq!(names, ["OTHER", "API_KEY"]);
-    assert!(crate::one_shot::withheld_notices(&plan, &plan.engine, none).is_empty());
 }
 
 /// A one-shot whose plan carries a server reading the primary-only token is not handed it, and the notice says so by server and name.
@@ -4141,6 +4165,20 @@ async fn a_one_shot_says_the_credential_a_server_reads_is_not_handed_on() {
     script.server_reads = Some("ANTHROPIC_AUTH_TOKEN");
     let mut rig = rig(script);
     let done = rig.runs.one_shot(&Flags::default(), &ask()).await;
+    assert!(done.result.is_ok());
+    assert!(done.notices.iter().any(|n| matches!(n,
+        Notice::EnvServerWithheld { variable, server }
+        if variable == "ANTHROPIC_AUTH_TOKEN" && server == "docs")));
+}
+
+/// The human's terminal session is told the same, in its own launch's notices.
+#[tokio::test]
+async fn an_interactive_run_says_the_server_it_did_not_carry() {
+    let mut script = needing_a_token();
+    script.env = vec![("HOME", "/home/u"), ("CLAUDE_CODE_OAUTH_TOKEN", "t")]; // gitleaks:allow
+    script.server_reads = Some("ANTHROPIC_AUTH_TOKEN");
+    let mut rig = rig(script);
+    let done = rig.runs.interactive(&Flags::default(), &ask()).await;
     assert!(done.result.is_ok());
     assert!(done.notices.iter().any(|n| matches!(n,
         Notice::EnvServerWithheld { variable, server }

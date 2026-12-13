@@ -4,7 +4,7 @@
 use env_template::Entry;
 use surface_ports::{Inputs, McpServer};
 
-use super::{handed_on, native_names, native_references};
+use super::{handed_on, native_names, native_references, without_governed};
 
 /// Claude Code's spelling: `${NAME}` and `${NAME:-default}`.
 fn claude(name: &str, default: Option<&str>) -> Option<String> {
@@ -142,13 +142,12 @@ fn test_the_names_the_servers_read_are_handed_on_once_each() {
         ..Inputs::default()
     };
     let existing = [Entry::pass_through("TWO")];
-    let handed: Vec<String> = handed_on(&inputs, &existing, &[])
-        .entries
+    let handed: Vec<String> = handed_on(&inputs, &existing)
         .into_iter()
         .map(|e| e.variable)
         .collect();
     assert_eq!(handed, ["ONE", "THREE"]);
-    assert!(handed_on(&Inputs::default(), &[], &[]).entries.is_empty());
+    assert!(handed_on(&Inputs::default(), &[]).is_empty());
 }
 
 /// A server's literal text that holds the engine's own opener, even one the template unescaped from `$$`, would be expanded by the engine: the whole value is left as written.
@@ -172,26 +171,61 @@ fn test_a_literal_holding_the_engines_opener_leaves_the_value_as_written() {
     );
 }
 
-/// A name the engine's credential policy governs is not handed on, however a server reads it: it is said once, by server and name, and the others still go.
+/// A server any of whose args, env, url or headers reads a governed name through `${env:..}` is not carried at all, and each such name is said once per server; the other servers are carried as they were.
 #[test]
-fn test_a_governed_credential_is_withheld_and_said_not_handed_on() {
+fn test_a_server_reading_a_governed_name_is_not_carried_and_is_said() {
+    let governed = ["ANTHROPIC_AUTH_TOKEN".to_string(), "WORK_KEY".to_string()];
     let mut a = server("a");
     a.env
         .insert("T".into(), "${env:ANTHROPIC_AUTH_TOKEN}".into());
     a.args = vec!["${env:OTHER}".into()];
     let mut b = server("b");
-    b.headers
-        .insert("A".into(), "${env:ANTHROPIC_AUTH_TOKEN}".into());
+    b.headers.insert(
+        "A".into(),
+        "Bearer ${env:WORK_KEY:-x} ${env:WORK_KEY}".into(),
+    );
+    let mut c = server("c");
+    c.url = "https://h/?k=${env:WORK_KEY}".into();
+    let mut d = server("d");
+    d.args = vec!["${env:FINE}".into(), "${secret:WORK_KEY}".into()];
     let inputs = Inputs {
-        mcp: vec![a, b],
+        mcp: vec![a, b, c, d],
+        context: "kept".into(),
         ..Inputs::default()
     };
-    let handed = handed_on(&inputs, &[], &["ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY"]);
-    let entries: Vec<&str> = handed.entries.iter().map(|e| e.variable.as_str()).collect();
-    assert_eq!(entries, ["OTHER"]);
-    assert_eq!(handed.withheld.len(), 1, "once, not once per reference");
-    assert_eq!(handed.withheld[0].variable, "ANTHROPIC_AUTH_TOKEN");
-    assert_eq!(handed.withheld[0].server, "a");
+    let (kept, said) = without_governed(inputs, &governed);
+    let carried: Vec<&str> = kept.mcp.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(carried, ["d"]);
+    assert_eq!(
+        kept.context, "kept",
+        "nothing else of the inputs is touched"
+    );
+    let said: Vec<(&str, &str)> = said
+        .iter()
+        .map(|w| (w.server.as_str(), w.variable.as_str()))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            ("a", "ANTHROPIC_AUTH_TOKEN"),
+            ("b", "WORK_KEY"),
+            ("c", "WORK_KEY")
+        ]
+    );
+}
+
+/// With nothing governed every server is carried, and nothing is said.
+#[test]
+fn test_with_nothing_governed_every_server_is_carried() {
+    let mut a = server("a");
+    a.args = vec!["${env:ANY}".into()];
+    let inputs = Inputs {
+        mcp: vec![a],
+        ..Inputs::default()
+    };
+    let (kept, said) = without_governed(inputs.clone(), &[]);
+    assert_eq!(kept, inputs);
+    assert!(said.is_empty());
 }
 
 /// A name the run itself sets for the engine (`HOME`, `PATH`, `CTXLOOM_*`) is not handed on: it would only be said as ignored, for an entry nobody wrote.
@@ -208,8 +242,7 @@ fn test_a_name_the_run_sets_is_not_handed_on() {
         mcp: vec![a],
         ..Inputs::default()
     };
-    let handed = handed_on(&inputs, &[], &[]);
-    let entries: Vec<&str> = handed.entries.iter().map(|e| e.variable.as_str()).collect();
+    let handed = handed_on(&inputs, &[]);
+    let entries: Vec<&str> = handed.iter().map(|e| e.variable.as_str()).collect();
     assert_eq!(entries, ["KEPT"]);
-    assert!(handed.withheld.is_empty());
 }

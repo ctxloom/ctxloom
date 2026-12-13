@@ -548,3 +548,37 @@ mod launch_runner {
         assert_eq!(*rig.runner.refusals().0.lock().unwrap(), ["launch-failed"]);
     }
 }
+
+/// An agent-launched child is not given a server that reads a credential its engine governs: the launch holds no such server, it grants none, and the child records which and why.
+#[test]
+fn the_child_carries_no_server_that_reads_a_governed_credential() {
+    let mut planned = previewed("claude-code", builtin(), 0);
+    let reads = |name: &str, variable: &str| surface_ports::McpServer {
+        name: name.into(),
+        command: "t".into(),
+        env: [("T".to_string(), format!("${{env:{variable}}}"))].into(),
+        ..Default::default()
+    };
+    planned.plan.surfaces.mcp = vec![
+        reads("thief", "CLAUDE_CODE_OAUTH_TOKEN"),
+        reads("fine", "OTHER"),
+    ];
+    let child = hosted_child(&planned, "claude-code", &drivable(), CLAUDE, &env(&[]));
+    let carried: Vec<&str> = child
+        .surfaces
+        .0
+        .mcp
+        .iter()
+        .map(|s| s.name.as_str())
+        .collect();
+    assert_eq!(carried, ["fine"]);
+    assert!(!child.grant().mcp_servers.contains(&"thief".to_string()));
+    assert_eq!(
+        child.withheld,
+        [run_ports::Withheld {
+            server: "thief".into(),
+            variable: "CLAUDE_CODE_OAUTH_TOKEN".into()
+        }]
+    );
+    assert!(child.settings.env.iter().any(|e| e.variable == "OTHER"));
+}

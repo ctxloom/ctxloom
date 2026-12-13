@@ -286,7 +286,6 @@ fn chosen_engine(plan: &library_application::DryRun, request: &OneShot) -> Strin
 pub(crate) fn settings_of(
     plan: &library_application::DryRun,
     engine: &str,
-    base: run_ports::Credentials,
 ) -> run_ports::EngineSettings {
     if plan.engine != engine {
         return run_ports::EngineSettings::default();
@@ -296,7 +295,7 @@ pub(crate) fn settings_of(
     // when it starts the server, from its own environment: they ride the launch
     // as pass-through entries, so they reach it (and are said by name when unset).
     let mut env = drive.env.clone();
-    env.extend(run_ports::handed_on(&plan.surfaces, &drive.env, &base.governed_env()).entries);
+    env.extend(run_ports::handed_on(&plan.surfaces, &drive.env));
     run_ports::EngineSettings {
         command: drive.command.clone(),
         session_home: if drive.session_home == "host" {
@@ -323,24 +322,39 @@ pub(crate) fn settings_of(
     }
 }
 
-/// What a launch says of the servers' references it does not hand on: one notice per governed
-/// credential a server reads (the engine's auth setting decides those, a server's reference does not).
-pub(crate) fn withheld_notices(
-    plan: &library_application::DryRun,
+/// The plan without the MCP servers that read a credential variable the engine's auth setting
+/// governs, and one notice for each server and name (R-env-ref-policy: a server's reference does
+/// not widen the credential policy). The governed names are the engine's own (`base`) and those
+/// the plan's resolved auth setting names (`auth: {source: {env: [..]}}`), whichever the setting
+/// leaves in force.
+pub(crate) fn withhold_governed(
+    plan: &mut library_application::DryRun,
     engine: &str,
     base: run_ports::Credentials,
-) -> Vec<Notice> {
-    if plan.engine != engine {
-        return Vec::new();
-    }
-    run_ports::handed_on(&plan.surfaces, &plan.drive.env, &base.governed_env())
-        .withheld
+) -> Vec<run_ports::Withheld> {
+    let policy = settings_of(plan, engine).credentials(base);
+    let mut governed: Vec<String> = base
+        .governed_env()
         .into_iter()
-        .map(|w| Notice::EnvServerWithheld {
-            variable: w.variable,
-            server: w.server,
-        })
-        .collect()
+        .map(ToString::to_string)
+        .collect();
+    for name in policy.child_env.into_iter().chain(policy.primary_env) {
+        if !governed.contains(&name) {
+            governed.push(name);
+        }
+    }
+    let (surfaces, withheld) =
+        run_ports::without_governed(std::mem::take(&mut plan.surfaces), &governed);
+    plan.surfaces = surfaces;
+    withheld
+}
+
+/// What a launch says of a server it does not carry.
+pub(crate) fn withheld_notice(withheld: &run_ports::Withheld) -> Notice {
+    Notice::EnvServerWithheld {
+        variable: withheld.variable.clone(),
+        server: withheld.server.clone(),
+    }
 }
 
 /// Everything [`Runs`] is made of.
@@ -650,19 +664,18 @@ where
     /// and its session's incarnation.
     async fn ready(
         &mut self,
-        (previewed, seen): (Previewed, Option<crate::Snapshot>),
+        (mut previewed, seen): (Previewed, Option<crate::Snapshot>),
         request: &OneShot,
         resume: Option<Resume>,
         interactive: bool,
         notices: &mut Vec<Notice>,
     ) -> Result<Started, RunError> {
         let engine = chosen_engine(&previewed.plan, request);
-        let settings = self.settings(&previewed.plan, &engine);
-        notices.extend(withheld_notices(
-            &previewed.plan,
-            &engine,
-            self.base_of(&engine),
-        ));
+        // Before anything reads the plan's servers (the settings, the grant, the launch's
+        // packaging), so none of them sees one that is not carried.
+        let withheld = withhold_governed(&mut previewed.plan, &engine, self.base_of(&engine));
+        notices.extend(withheld.iter().map(withheld_notice));
+        let settings = settings_of(&previewed.plan, &engine);
         let axis = run_launcher::Axis::of(&previewed.plan.axes.0);
         let origin = origin_of(request, interactive);
         let derived = match origin {
@@ -984,16 +997,6 @@ where
         ))
     }
 
-    /// The settings the plan resolved for `engine`, met with how the engine
-    /// is handed a credential (an engine nobody drives governs none).
-    fn settings(
-        &self,
-        plan: &library_application::DryRun,
-        engine: &str,
-    ) -> run_ports::EngineSettings {
-        settings_of(plan, engine, self.base_of(engine))
-    }
-
     fn base_of(&self, engine: &str) -> run_ports::Credentials {
         self.launcher
             .credentials(engine)
@@ -1149,7 +1152,7 @@ where
     ) -> Order {
         let plan = previewed.plan.clone();
         let engine = chosen_engine(&plan, request);
-        let settings = self.settings(&plan, &engine);
+        let settings = settings_of(&plan, &engine);
         let workspace = self.workspace(&plan, &placed.harp);
         // The engine's environment names its run and session (the terminal
         // session's and a one-shot child's alike, ruling 51), and the
@@ -1245,7 +1248,7 @@ where
         )
         .map_err(|error| RunError::Sealing(Box::new(error)))?;
         spec.user_settings_sequence = user_settings_sequence;
-        let settings = self.settings(&previewed.plan, &order.engine);
+        let settings = settings_of(&previewed.plan, &order.engine);
         self.enqueue(
             previewed,
             placed,

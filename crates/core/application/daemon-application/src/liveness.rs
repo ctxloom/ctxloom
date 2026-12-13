@@ -62,19 +62,19 @@ impl Liveness {
             })
     }
 
-    /// Of the leases `open`, the run and holder of each whose holder was last
-    /// heard from more than its time ago. An open lease not seen before is
-    /// seen now (its time starts at its first sight); one no longer open is
-    /// forgotten.
-    pub fn lapsed(&self, open: &[Open]) -> Vec<(String, String)> {
-        self.lapsed_within("", open)
-    }
-
-    /// As [`Liveness::lapsed`] for the leases whose holder begins with
-    /// `kind` (`frontend:`, `station:<site>:`): one liveness serves every kind
-    /// of holder, so a watch over one forgets nothing of another's, and a
-    /// renewal (which names no kind) reaches whichever watch judges it.
+    /// Of the leases `open`, the run and holder of each whose holder begins
+    /// with `kind` (`frontend:`, `station:`) and was last heard from more than
+    /// its time ago. An open lease not seen before is seen now (its time
+    /// starts at its first sight); one of this kind no longer open is
+    /// forgotten. One liveness serves every kind of holder, so a watch over
+    /// one forgets nothing of another's, and a renewal (which names no kind)
+    /// reaches whichever watch judges it. The kind must name one: an empty
+    /// one would match every holder and bring the interference back.
     pub fn lapsed_within(&self, kind: &str, open: &[Open]) -> Vec<(String, String)> {
+        debug_assert!(
+            !kind.is_empty(),
+            "a watch names the kind of holder it judges"
+        );
         let now = self.clock.now();
         let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
         seen.retain(|(run, holder), _| {

@@ -166,7 +166,12 @@ enum EndCause {
   END_CAUSE_RUNNER_LOSS = 3;
   END_CAUSE_LAUNCH_FAILED = 4;
   END_CAUSE_IDLE_REAPED = 5;
+  // A stop the daemon asked for in a drain, which the run honoured: its end is
+  // the run's own, so liveness reads it ended.
   END_CAUSE_DRAINED = 6;
+  // A drain that gave up on the run before it ended by itself: the end is the
+  // daemon's, not the holder's or its engine's, so liveness reads it unproven
+  // (R-liveness), as a lapse is. Nothing records it yet.
   END_CAUSE_DRAIN_INTERRUPTED = 7;
   // Value 8 was FINAL_REPORTED. Owner ruling 2026-11-04 (S5 review item 16): a
   // final report is a model's CLAIM, advisory, and never ends a run; the end is

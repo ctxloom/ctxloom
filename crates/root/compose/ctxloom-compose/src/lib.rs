@@ -38,6 +38,7 @@ pub mod root_flag;
 pub mod runner;
 pub mod setup;
 pub mod signals;
+pub mod station_process;
 #[cfg(feature = "test-support")]
 pub mod store_verb;
 pub mod sweep_config;
@@ -180,6 +181,7 @@ pub fn catalog_sources() -> Vec<presentation::Source> {
         bearer_token::EN_US,
         agent_feed_port::EN_US,
         station::EN_US,
+        site_station::EN_US,
         trust::EN_US,
         run_application::EN_US,
         run_control::EN_US,

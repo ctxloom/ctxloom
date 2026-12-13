@@ -319,14 +319,16 @@ async fn a_renewal_reaches_the_liveness_and_records_nothing() {
         holder: "frontend:7".to_string(),
         ttl_seconds: 30,
     };
-    liveness.lapsed(std::slice::from_ref(&open));
+    liveness.lapsed_within("frontend:", std::slice::from_ref(&open));
     clock.0.store(25, std::sync::atomic::Ordering::SeqCst);
     api.renew_lease(renewal("run-1", "frontend:7"))
         .await
         .unwrap();
     clock.0.store(50, std::sync::atomic::Ordering::SeqCst);
     assert!(
-        liveness.lapsed(std::slice::from_ref(&open)).is_empty(),
+        liveness
+            .lapsed_within("frontend:", std::slice::from_ref(&open))
+            .is_empty(),
         "kept alive by the renewal"
     );
 }

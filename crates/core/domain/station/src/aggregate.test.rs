@@ -261,9 +261,9 @@ fn a_bootstrap_is_recorded_once_and_folds_unspent() {
 fn a_new_bootstrap_replaces_an_unspent_one_so_a_dead_launch_wedges_nothing() {
     let mut site = Site::launched();
     assert_eq!(
-        site.bootstrap(2, D2).len(),
+        site.bootstrap(1, D2).len(),
         1,
-        "a second bootstrap is recorded"
+        "a second bootstrap for the same epoch is recorded"
     );
     assert_eq!(site.state().bootstrap_digest, D2);
     assert!(site.state().bootstrap_unspent());

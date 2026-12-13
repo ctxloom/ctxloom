@@ -1350,6 +1350,7 @@ dependencies = [
  "sessions-application",
  "setup-application",
  "sha2 0.10.9",
+ "site-station",
  "station",
  "surface-files",
  "surface-ports",
@@ -6198,6 +6199,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d2f8bec09ae8fae0f4f265a4559a9334be3929d8504e9b536df0a41302bd1733"
 dependencies = [
  "bstr",
+]
+
+[[package]]
+name = "site-station"
+version = "0.1.0"
+dependencies = [
+ "coded-diagnostic",
+ "mutants",
+ "run-ports",
 ]
 
 [[package]]

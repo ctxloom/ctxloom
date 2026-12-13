@@ -106,3 +106,40 @@ fn the_terminal_wake_port_posts_on_claudes_socket() {
         "{failed}"
     );
 }
+
+fn terminal_launch(engine: &str) -> run_ports::Launch {
+    run_ports::Launch::new(
+        run_ports::LaunchKind::Terminal,
+        engine,
+        run_ports::Stdio::Inherit,
+        run_ports::TurnCommand::new("claude"),
+    )
+}
+
+/// claude's terminal is claimed with its messaging socket flag naming the rendezvous, and a poster
+/// on that socket comes back.
+#[test]
+fn claude_claims_its_terminal_and_names_the_socket_it_listens_on() {
+    use run_ports::TerminalWake as _;
+    let mut launch = terminal_launch(crate::NAME);
+    let poster = TerminalWake.prepare(&mut launch, std::path::Path::new("/tmp/r.sock"));
+    assert!(poster.is_some());
+    assert_eq!(
+        launch.args,
+        vec![
+            "--messaging-socket-path".to_string(),
+            "/tmp/r.sock".to_string()
+        ]
+    );
+}
+
+/// Another engine's terminal is not claude's to claim, and its launch is left as it was.
+#[test]
+fn claude_leaves_another_engines_terminal_alone() {
+    use run_ports::TerminalWake as _;
+    let mut launch = terminal_launch("opencode");
+    assert!(TerminalWake
+        .prepare(&mut launch, std::path::Path::new("/tmp/r.sock"))
+        .is_none());
+    assert!(launch.args.is_empty());
+}

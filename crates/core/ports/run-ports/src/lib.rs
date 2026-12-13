@@ -130,7 +130,9 @@ pub const EN_US: (&str, &str) = (
 pub use tool_homes::{tool_homes, CARGO_HOME, NPM_CACHE, RUSTUP_HOME, TOOL_HOME_VARIABLES};
 pub use user_files::{SettingsFile, SettingsFileKind, SettingsFiles};
 pub use version::newer;
-pub use wake::{wake_line, wake_nonce, wake_of, TerminalWake, NONCE_DIGITS, RUN_CLIENT_VARIABLE};
+pub use wake::{
+    feed_of, wake_line, wake_nonce, wake_of, TerminalWake, NONCE_DIGITS, RUN_CLIENT_VARIABLE,
+};
 
 /// One value of every error, for the catalog test.
 #[cfg(any(test, feature = "test-support"))]

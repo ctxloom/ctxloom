@@ -51,12 +51,32 @@ fn messaging_wake(exported: &dyn Fn(&str) -> Option<String>) -> Option<Messaging
     })
 }
 
+/// The flag that names the socket claude listens for messages on.
+const SOCKET_FLAG: &str = "--messaging-socket-path";
+
 /// claude's terminal wake: its messaging socket, where it exported one.
 pub struct TerminalWake;
 
 impl run_ports::TerminalWake for TerminalWake {
     fn bind(&self, exported: &dyn Fn(&str) -> Option<String>) -> Option<Arc<dyn AgentFeed>> {
         messaging_wake(exported).map(|wake| Arc::new(wake) as Arc<dyn AgentFeed>)
+    }
+
+    /// claude's TUI listens on the socket its `--messaging-socket-path` names;
+    /// a fed message is a user line posted there.
+    fn prepare(
+        &self,
+        launch: &mut run_ports::Launch,
+        rendezvous: &std::path::Path,
+    ) -> Option<Arc<dyn AgentFeed>> {
+        if launch.engine != crate::NAME {
+            return None;
+        }
+        let socket = rendezvous.display().to_string();
+        let wake = messaging_wake(&|name| (name == SOCKET_VARIABLE).then(|| socket.clone()))?;
+        launch.args.push(SOCKET_FLAG.to_string());
+        launch.args.push(socket);
+        Some(Arc::new(wake) as Arc<dyn AgentFeed>)
     }
 }
 

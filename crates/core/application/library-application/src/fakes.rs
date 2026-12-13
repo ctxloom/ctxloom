@@ -352,8 +352,12 @@ fn clean(path: &str) -> Result<(), Failure> {
 }
 
 impl ContentRepo for Mem {
-    fn secret_overlay(&self, server: &str) -> Result<Option<String>, Failure> {
-        Ok(self.lock().overlays.get(server).cloned())
+    fn secret_overlay(&self, bundle: &str, server: &str) -> Result<Option<String>, Failure> {
+        Ok(self
+            .lock()
+            .overlays
+            .get(&format!("{bundle}/{server}"))
+            .cloned())
     }
 
     fn has_root(&self) -> Result<bool, Failure> {
@@ -711,8 +715,8 @@ pub struct Setup<'a> {
     pub dotenv: Option<&'a str>,
     /// The secret files there are, by path as a template writes it.
     pub secret_files: &'a [(&'a str, &'a str)],
-    /// The tree's MCP secrets overlay (D-secrets), by server: the text of
-    /// `secrets/<server>.yaml`.
+    /// The tree's MCP secrets overlay (D-secrets), by `<bundle>/<server>`: the
+    /// text of `secrets/<bundle>/<server>.yaml`.
     pub overlays: &'a [(&'a str, &'a str)],
 }
 

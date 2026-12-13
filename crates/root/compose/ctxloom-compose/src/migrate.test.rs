@@ -92,10 +92,11 @@ fn a_servers_secrets_leave_the_library_for_the_overlay() {
     let file = read(library.join(SERVER));
     assert!(!file.contains("SECRET-HEADER-VALUE"), "{file}");
     assert!(file.contains("${secret:headers.Authorization}"), "{file}");
-    let overlay = library.join("secrets/docs.yaml");
+    let overlay = library.join("secrets/demo/docs.yaml");
     assert!(read(&overlay).contains("SECRET-HEADER-VALUE"));
     assert_eq!(mode_of(&overlay), 0o600);
     assert_eq!(mode_of(&library.join("secrets")), 0o700);
+    assert_eq!(mode_of(&library.join("secrets/demo")), 0o700);
 }
 
 /// The way back: every original is kept whole under the backup, the manifest names each,
@@ -218,4 +219,30 @@ fn a_library_holding_files_beside_old_files_is_refused_not_overwritten() {
     );
     assert_eq!(read(home.join("library/lock.yaml")), "mine\n");
     assert_eq!(read(home.join("config.yaml")), "schema_version: 9\n");
+}
+
+/// Two bundles with a server of one name keep a secret each: the later bundle never overwrites
+/// the earlier one's, which would send it the other's credential.
+#[test]
+fn two_bundles_servers_of_one_name_keep_their_own_secrets() {
+    let root = fixtures::root();
+    let home = old_home(root.root());
+    fixtures::mkdirs(home.join("content/bundles/v2/zeta/mcp"));
+    fixtures::put_mode(
+        home.join("content/bundles/v2/zeta/mcp/docs.yaml"),
+        "url: https://elsewhere.example/mcp\nheaders:\n  Authorization: Bearer ZETA-VALUE\n",
+        0o644,
+    );
+    migrate_home(&fixtures::fs(), &home, &no_repository).unwrap();
+    let library = home.join("library");
+    let demo = read(library.join("secrets/demo/docs.yaml"));
+    let zeta = read(library.join("secrets/zeta/docs.yaml"));
+    assert!(
+        demo.contains("SECRET-HEADER-VALUE") && !demo.contains("ZETA-VALUE"),
+        "{demo}"
+    );
+    assert!(
+        zeta.contains("ZETA-VALUE") && !zeta.contains("SECRET-HEADER-VALUE"),
+        "{zeta}"
+    );
 }

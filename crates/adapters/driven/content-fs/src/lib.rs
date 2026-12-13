@@ -128,14 +128,18 @@ fn list_failure(path: &Path, error: &io::Error) -> Failure {
 }
 
 impl ContentRepo for ContentFs {
-    fn secret_overlay(&self, server: &str) -> Result<Option<String>, Failure> {
-        // A name is one file's: nothing that climbs or nests names one.
-        if server.is_empty() || server == ".." || server.contains('/') || server.contains('\\') {
+    fn secret_overlay(&self, bundle: &str, server: &str) -> Result<Option<String>, Failure> {
+        // A server is one file's name, and a bundle a path below `secrets/`:
+        // nothing that climbs names one.
+        if server.is_empty()
+            || server == ".."
+            || server.contains('/')
+            || server.contains('\\')
+            || !ctxloom_ports::is_plain_relative(bundle)
+        {
             return Ok(None);
         }
-        let at = self
-            .app_dir
-            .join(SECRETS_BELOW_APP_DIR)
+        let at = join_rel(&self.app_dir.join(SECRETS_BELOW_APP_DIR), bundle)
             .join(format!("{server}.yaml"));
         match self.fs.read(&at) {
             Ok(bytes) => Ok(String::from_utf8(bytes).ok()),

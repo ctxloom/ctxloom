@@ -240,7 +240,8 @@ fn split_server(
     secrets: &mut BTreeMap<String, BTreeMap<String, String>>,
     split: &mut Vec<String>,
 ) -> Option<String> {
-    let name = server_of(rel)?;
+    let (bundle, server) = server_of(rel)?;
+    let name = format!("{bundle}/{server}");
     let read = library::mcp_secrets::current(text);
     if read.overlay.is_empty() {
         return None;
@@ -255,18 +256,19 @@ fn split_server(
     Some(read.file)
 }
 
-/// The server a library path names: `content/bundles/v2/<bundle>/mcp/<server>.yaml`.
-fn server_of(rel: &str) -> Option<String> {
+/// The bundle and the server a library path names:
+/// `content/bundles/v2/<bundle>/mcp/<server>.yaml`. A bundle's name may be a path of its own, so
+/// the server is the last `mcp/` below it.
+fn server_of(rel: &str) -> Option<(String, String)> {
     let rest = rel.strip_prefix("content/bundles/v2/")?;
-    let (_, below) = rest.split_once('/')?;
-    below
-        .strip_prefix("mcp/")?
+    let (bundle, below) = rest.split_once("/mcp/")?;
+    let server = below
         .strip_suffix(".yaml")
-        .filter(|name| !name.contains('/'))
-        .map(str::to_string)
+        .filter(|name| !name.contains('/'))?;
+    Some((bundle.to_string(), server.to_string()))
 }
 
-/// Each server's secrets as `secrets/<server>.yaml`, private.
+/// Each server's secrets as `secrets/<bundle>/<server>.yaml`, private.
 fn write_overlays(
     fs: &dyn Fs,
     staging: &Path,
@@ -280,9 +282,20 @@ fn write_overlays(
         .map_err(|e| failed("secrets", e))?;
     fs.set_permissions(&dir, Mode::from_bits(0o700))
         .map_err(|e| failed("secrets", e))?;
-    for (server, overlay) in secrets {
+    for (key, overlay) in secrets {
+        let at = dir.join(format!("{key}.yaml"));
+        let below = at.parent().unwrap_or(&dir);
+        fs.create_dir_all(below, Mode::from_bits(0o700))
+            .map_err(|e| failed("secrets", e))?;
+        // Each directory made on the way down is private, as `secrets/` is.
+        let mut climb = below;
+        while climb != dir {
+            fs.set_permissions(climb, Mode::from_bits(0o700))
+                .map_err(|e| failed("secrets", e))?;
+            climb = climb.parent().unwrap_or(&dir);
+        }
         fs.write_atomic(
-            &dir.join(format!("{server}.yaml")),
+            &at,
             library::mcp_secrets::overlay_text(overlay).as_bytes(),
             Perms::Exact(Mode::PRIVATE_FILE),
         )

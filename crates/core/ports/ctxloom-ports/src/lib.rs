@@ -64,11 +64,13 @@ pub enum Change {
 /// where a directory holding a `bundle.yaml` is a bundle (and everything
 /// below it is its items), however deep its name's path is.
 pub trait ContentRepo {
-    /// The text of the tree's MCP secrets overlay for the server `server`
-    /// (`secrets/<server>.yaml` beside the bundles, D-secrets), none where
-    /// there is none. A tree without an overlay (every project's) holds none.
-    fn secret_overlay(&self, server: &str) -> Result<Option<String>, Failure> {
-        let _ = server;
+    /// The text of the tree's MCP secrets overlay for the server `server` of
+    /// the bundle `bundle` (`secrets/<bundle>/<server>.yaml` beside the
+    /// bundles, D-secrets), none where there is none. Two bundles' servers of
+    /// one name have overlays of their own. A tree without an overlay (every
+    /// project's) holds none.
+    fn secret_overlay(&self, bundle: &str, server: &str) -> Result<Option<String>, Failure> {
+        let _ = (bundle, server);
         Ok(None)
     }
 

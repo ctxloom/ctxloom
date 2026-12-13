@@ -55,7 +55,7 @@ Feature: library layout — the home library is a directory of its own, a reposi
       And the home's file ".ctxloom/library/config.yaml" exists
       And the home's file ".ctxloom/config.yaml" does not exist
       And the home's file ".ctxloom/library-pre-migrate/MIGRATED" exists
-      And the home library's file "secrets/docs.yaml" is private and holds "SECRET-HEADER-VALUE"
+      And the home library's file "secrets/demo/docs.yaml" is private and holds "SECRET-HEADER-VALUE"
       And no file of the home library holds "SECRET-HEADER-VALUE" but its secrets overlay
       When I run "ctxloom bundle list"
       Then the command succeeds

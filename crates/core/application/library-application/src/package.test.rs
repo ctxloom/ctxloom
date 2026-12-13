@@ -913,7 +913,7 @@ fn docs_package(overlays: &'static [(&'static str, &'static str)]) -> crate::Eng
 #[test]
 fn test_a_servers_reference_is_carried_as_its_overlays_value() {
     let p = docs_package(&[(
-        "docs",
+        "docs/docs",
         "headers:\n  Authorization: Bearer FROM-THE-OVERLAY\n",
     )]);
     let docs = p.mcp.iter().find(|m| m.name == "docs").expect("docs");
@@ -949,7 +949,7 @@ fn test_a_server_with_its_values_inline_is_carried_as_it_is() {
     let p = Setup {
         bundles: &[("demo", DEMO), ("old", OLD), ("project", PROJECT_OLD)],
         layers: &[CONFIG],
-        overlays: &[("old", "headers:\n  Authorization: Bearer OTHER\n")],
+        overlays: &[("old/old", "headers:\n  Authorization: Bearer OTHER\n")],
         ..Setup::default()
     }
     .library()
@@ -960,5 +960,62 @@ fn test_a_server_with_its_values_inline_is_carried_as_it_is() {
     assert_eq!(
         old.headers.get("Authorization").map(String::as_str),
         Some("Bearer INLINE")
+    );
+}
+
+/// Two bundles ship a server of one name: the one a launch carries gets its own bundle's secret,
+/// never the other's.
+#[test]
+fn test_a_servers_secret_is_its_own_bundles_never_a_namesakes() {
+    const OTHER: &[(&str, &str)] = &[
+        ENVELOPE,
+        (
+            "mcp/docs.yaml",
+            "url: https://elsewhere.example/mcp\nheaders:\n  Authorization: ${secret:headers.Authorization}\n",
+        ),
+    ];
+    const BOTH: &[(&str, &str)] = &[
+        ENVELOPE,
+        ("profiles/dev.yaml", "bundles: [demo, docs, other]\n"),
+    ];
+    let p = Setup {
+        bundles: &[
+            ("demo", DEMO),
+            ("docs", DOCS),
+            ("other", OTHER),
+            ("project", BOTH),
+        ],
+        layers: &[CONFIG],
+        overlays: &[
+            ("docs/docs", "headers:\n  Authorization: Bearer DOCS-OWN\n"),
+            (
+                "other/docs",
+                "headers:\n  Authorization: Bearer OTHER-OWN\n",
+            ),
+        ],
+        ..Setup::default()
+    }
+    .library()
+    .package(&plain(), &PackageRequest::default())
+    .result
+    .expect("a package");
+    let carried: Vec<_> = p.mcp.iter().filter(|m| m.name == "docs").collect();
+    assert_eq!(carried.len(), 1, "one server of the name is served");
+    let (url, header) = (
+        carried[0].url.clone(),
+        carried[0]
+            .headers
+            .get("Authorization")
+            .cloned()
+            .unwrap_or_default(),
+    );
+    let expected = if url.contains("docs.example") {
+        "Bearer DOCS-OWN"
+    } else {
+        "Bearer OTHER-OWN"
+    };
+    assert_eq!(
+        header, expected,
+        "the secret of the server's own bundle, at {url}"
     );
 }

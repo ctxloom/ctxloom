@@ -289,7 +289,7 @@ impl Project {
             let s = served.server;
             // A secret's reference is its value only here, at what a launch
             // carries; never in a file (D-secrets).
-            let overlay = self.overlay_of(&name);
+            let overlay = self.overlay_of(&served.bundle, &name);
             let valued = |map: BTreeMap<String, String>, kind: &str| -> BTreeMap<String, String> {
                 map.into_iter()
                     .map(|(key, value)| {
@@ -316,13 +316,13 @@ impl Project {
         package
     }
 
-    /// The tree's secrets overlay for the server `name` (a bare name, or
-    /// `<bundle>#mcp/<name>`): what its file's references name. None where the
-    /// tree has none or it does not read: the references then stay as written.
-    fn overlay_of(&self, name: &str) -> BTreeMap<String, String> {
+    /// The tree's secrets overlay for the server `name` of the bundle
+    /// `bundle`: what its file's references name. None where the tree has
+    /// none or it does not read: the references then stay as written.
+    fn overlay_of(&self, bundle: &str, name: &str) -> BTreeMap<String, String> {
         let server = name.rsplit('/').next().unwrap_or(name);
         self.content
-            .secret_overlay(server)
+            .secret_overlay(bundle, server)
             .ok()
             .flatten()
             .map(|text| library::mcp_secrets::parse_overlay(&text))

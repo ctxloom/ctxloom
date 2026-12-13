@@ -2,7 +2,7 @@
 //! file `mcp/<server>.yaml` keeps a reference where a header's or an
 //! environment variable's value was, `${secret:<map>.<name>}`
 //! (`${secret:headers.Authorization}`); the values are the library's secrets
-//! overlay, `secrets/<server>.yaml`, mode 0600 and untracked.
+//! overlay, `secrets/<bundle>/<server>.yaml`, mode 0600 and untracked.
 //!
 //! Pure: text in, text out. The overlay's reading, writing and mode are the
 //! caller's, and so is where a resolved value goes (a launch, never a file).

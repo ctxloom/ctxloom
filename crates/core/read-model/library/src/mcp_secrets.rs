@@ -100,27 +100,6 @@ pub fn current(text: &str) -> McpFileV1 {
         )
 }
 
-/// The fields of a server's file that hold a value a secret could be in and
-/// that a launch does not seal: `url` and `args`, as the file has them set.
-pub fn unsealed_fields(file: &str) -> Vec<&'static str> {
-    let Ok(Value::Map(entries)) = angzarr_yaml::parse(file) else {
-        return Vec::new();
-    };
-    ["url", "args"]
-        .into_iter()
-        .filter(|name| {
-            entries.iter().any(|(key, value)| {
-                key == name
-                    && match value {
-                        Value::Scalar(text) => !text.is_empty(),
-                        Value::Seq(items) => !items.is_empty(),
-                        _ => false,
-                    }
-            })
-        })
-        .collect()
-}
-
 /// `file` with each reference replaced by its value in `overlay`: what a
 /// launch is given, never written. A reference with no value is left as
 /// written, so a missing secret is seen and not silently empty.

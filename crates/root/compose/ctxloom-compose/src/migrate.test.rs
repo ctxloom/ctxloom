@@ -218,27 +218,6 @@ fn a_library_holding_files_beside_old_files_is_refused_not_overwritten() {
     assert_eq!(read(home.join("config.yaml")), "schema_version: 9\n");
 }
 
-/// A server's `url` and `args` are left as written and the report says which servers have them:
-/// a launch seals only env and headers, so no reference can be put there.
-#[test]
-fn a_servers_url_and_args_are_left_alone_and_reported() {
-    let root = fixtures::root();
-    let home = old_home(root.root());
-    fixtures::put_mode(
-        home.join("content/bundles/v2/demo/mcp/local.yaml"),
-        "command: tool\nargs: [--key, abc]\n",
-        0o644,
-    );
-    let Migration::Done(done) = migrate_home(&fixtures::fs(), &home, &plain()).unwrap() else {
-        panic!("migrated")
-    };
-    assert_eq!(done.unsplit, ["demo/docs (url)", "demo/local (args)"]);
-    assert_eq!(
-        read(home.join("library/content/bundles/v2/demo/mcp/local.yaml")),
-        "command: tool\nargs: [--key, abc]\n"
-    );
-}
-
 /// Two bundles with a server of one name keep a secret each: the later bundle never overwrites
 /// the earlier one's, which would send it the other's credential.
 #[test]

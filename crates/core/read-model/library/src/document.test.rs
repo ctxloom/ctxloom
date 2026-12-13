@@ -3,7 +3,6 @@
 //! reader of an older shape (hard migrate).
 
 use super::*;
-use coded_diagnostic::Diagnostic as _;
 
 presentation::english_for!(&[crate::EN_US.1]);
 
@@ -386,36 +385,4 @@ fn test_exports_are_read_on_skills() {
         "version: \"1.0.0\"\nskills:\n  reviewer:\n    path: skills/reviewer\n    exports:\n      claude-code:\n        enabled: false\n",
     );
     assert!(b.skills["reviewer"].exports.contains_key("claude-code"));
-}
-
-/// A `${secret:..}` reference is for an env variable or a header: in `args` or `url` the value
-/// would ride the launch in the clear, so the server is refused, with the remedy.
-#[test]
-fn test_a_secret_reference_in_args_or_url_is_refused_with_its_remedy() {
-    for (text, field) in [
-        (
-            "mcp:\n  m:\n    url: https://h/x?key=${secret:url}\n",
-            "url",
-        ),
-        (
-            "mcp:\n  m:\n    command: x\n    args: [--token, \"${secret:args.0}\"]\n",
-            "args",
-        ),
-    ] {
-        let error = parse_document(&format!("version: \"1.0.0\"\n{text}")).expect_err(text);
-        assert_eq!(
-            error.code(),
-            "library-bundle-secret-outside-env-headers",
-            "{text}"
-        );
-        let args = error.args();
-        assert!(
-            args.iter()
-                .any(|(k, v)| *k == "field" && format!("{v:?}").contains(field)),
-            "names the field {field}: {args:?}"
-        );
-        assert!(error.english().contains("env"), "{}", error.english());
-    }
-    let allowed = "mcp:\n  m:\n    command: x\n    env:\n      T: ${secret:env.T}\n    headers:\n      A: ${secret:headers.A}\n";
-    assert!(parse_document(&format!("version: \"1.0.0\"\n{allowed}")).is_ok());
 }

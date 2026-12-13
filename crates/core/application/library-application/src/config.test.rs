@@ -294,51 +294,52 @@ mod loading {
 
     const SECRET_ENV: &str = "schema_version: 10\nengines:\n  opencode:\n    env:\n      OPENCODE_API_KEY: sk-ant-oat01-Zx9Qw3Lm7Rt2Vb5Nc8Hd1Kf4Gj6\n"; // gitleaks:allow
 
-    /// owner ruling 2026-11-27 (Q6): a literal that looks like a secret is
-    /// refused in the project's config and said of the home's, by path alone
+    /// R-secrets-warn-only: a literal that looks like a secret in an `env` entry is said, by path
+    /// alone, in the project's config as in the home's, and loaded as written: nothing refuses it.
     #[test]
-    fn test_a_secret_looking_literal_is_refused_in_the_project_and_said_of_the_home() {
-        let (_, mem) = Setup {
-            layers: &["schema_version: 10\n", SECRET_ENV],
-            ..Setup::default()
+    fn test_a_secret_looking_literal_is_said_in_the_project_and_the_home_and_never_refused() {
+        for layers in [
+            ["schema_version: 10\n", SECRET_ENV],
+            [SECRET_ENV, "schema_version: 10\n"],
+        ] {
+            let (_, mem) = Setup {
+                layers: &layers,
+                ..Setup::default()
+            }
+            .fixture();
+            let files: &dyn ConfigFiles = mem.as_ref();
+            let mut notices = Vec::new();
+            let loaded = load(
+                files,
+                &[],
+                &Flags {
+                    trusted: true,
+                    ..Flags::default()
+                },
+                &crate::fakes::declared(),
+                &mut notices,
+            )
+            .expect("a literal secret is a warning, never a refusal");
+            let said: Vec<&Notice> = notices
+                .iter()
+                .filter(|n| matches!(n, Notice::EnvSecretLiteral { .. }))
+                .collect();
+            assert_eq!(said.len(), 1, "once: {notices:?}");
+            assert!(
+                matches!(said[0], Notice::EnvSecretLiteral { path, .. } if path == "engines.opencode.env.OPENCODE_API_KEY"),
+                "{notices:?}"
+            );
+            assert!(!format!("{notices:?}").contains("Zx9Qw3Lm7")); // gitleaks:allow
+            let drive = library::config::engines::engine_drive(&loaded.evaluated, "opencode")
+                .expect("the engine's block");
+            assert!(
+                drive
+                    .env
+                    .iter()
+                    .any(|entry| entry.variable == "OPENCODE_API_KEY"),
+                "loaded as written"
+            );
         }
-        .fixture();
-        let files: &dyn ConfigFiles = mem.as_ref();
-        let refused = load(
-            files,
-            &[],
-            &Flags::default(),
-            &crate::fakes::declared(),
-            &mut Vec::new(),
-        )
-        .expect_err("a project's secret literal is refused");
-        let said = format!("{refused:?}");
-        assert!(
-            said.contains("engines.opencode.env.OPENCODE_API_KEY"),
-            "{said}"
-        );
-        assert!(!said.contains("Zx9Qw3Lm7"), "never the value: {said}"); // gitleaks:allow
-
-        let (_, mem) = Setup {
-            layers: &[SECRET_ENV, "schema_version: 10\n"],
-            ..Setup::default()
-        }
-        .fixture();
-        let files: &dyn ConfigFiles = mem.as_ref();
-        let mut notices = Vec::new();
-        load(
-            files,
-            &[],
-            &Flags::default(),
-            &crate::fakes::declared(),
-            &mut notices,
-        )
-        .expect("the home's is a warning");
-        assert!(
-            notices.iter().any(|n| matches!(n, Notice::EnvSecretLiteral { path, .. } if path == "engines.opencode.env.OPENCODE_API_KEY")),
-            "{notices:?}"
-        );
-        assert!(!format!("{notices:?}").contains("Zx9Qw3Lm7")); // gitleaks:allow
     }
 
     /// owner ruling 2026-11-17: `--raw` (GetConfig's SET) is what the layers

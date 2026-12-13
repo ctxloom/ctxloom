@@ -579,9 +579,9 @@ pub enum Notice {
     /// An interactive session's TUI is over and the session can be resumed:
     /// its harp names it for `ctxloom run --session <harp>`.
     SessionEnded { harp: String },
-    /// An `env` entry of a config's literal value looks like a secret (the
-    /// home config's: a project's is refused). By path and file, never the
-    /// value.
+    /// A literal value looks like a secret: an `env` entry of a config (the
+    /// home's or a project's), or an `env` or `headers` value of an MCP server.
+    /// Said, never refused or rewritten. By path and file, never the value.
     EnvSecretLiteral { path: String, file: String },
     /// A secrets overlay others can read: read all the same, and said. By path and mode, never a
     /// value.

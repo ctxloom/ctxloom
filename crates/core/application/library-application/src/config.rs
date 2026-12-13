@@ -176,22 +176,15 @@ fn judge_layer(
     let Some(mut value) = read_layer(layer, notices)? else {
         return Ok(None);
     };
-    // A literal that looks like a secret in an `env` entry: refused in the
-    // project's config (it is committed), said of the home's. Judged
+    // A literal that looks like a secret in an `env` entry is said, in the
+    // project's config as in the home's, and loaded as written: nothing
+    // refuses or rewrites what the user wrote (R-secrets-warn-only). Judged
     // before anything is held back, so trusting changes nothing here.
-    let mut secrets = Vec::new();
     for path in schema::secret_literals(&value) {
-        if is_project {
-            secrets.push(Violation::Breaks {
-                path,
-                detail: "holds a literal that looks like a secret; keep the secret in your environment and name it with a reference such as ${env:NAME}".to_string(),
-            });
-        } else {
-            notices.push(Notice::EnvSecretLiteral {
-                path,
-                file: layer.path.clone(),
-            });
-        }
+        notices.push(Notice::EnvSecretLiteral {
+            path,
+            file: layer.path.clone(),
+        });
     }
     if is_project && !flags.trusted {
         // A secret file a project's own entry names is never opened until
@@ -215,7 +208,7 @@ fn judge_layer(
             });
         }
     }
-    let mut home_only = Vec::new();
+    let mut home_only: Vec<Violation> = Vec::new();
     if is_project {
         // Refused, never merged (under --degraded, said and dropped).
         for key in schema::take_home_only(&mut value) {
@@ -236,7 +229,6 @@ fn judge_layer(
             });
         }
     }
-    home_only.extend(secrets);
     let found = found_in(layer, &value, home_only, flags.degraded, notices);
     found_all.shape_failure |= found.iter().any(Violation::is_shape);
     if flags.degraded {

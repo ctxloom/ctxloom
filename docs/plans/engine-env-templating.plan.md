@@ -285,8 +285,9 @@ A resolved value is a credential as often as not.
   `env:MY_KEY`, `env:A,B` for a composed entry, `ctxloom:user_home`, or
   `literal`; never a value, never a literal's text. Text says `env  ANTHROPIC_API_KEY
   (from env:MY_KEY)  (engines.claude-code)`.
-- Config hygiene (Q6): a literal that `secret-mask` judges random-looking is
-  refused in a PROJECT layer (committed), with a fix naming `${env:NAME}`.
+- Config hygiene (Q6, as amended by R-secrets-warn-only): a literal that
+  `secret-mask` judges random-looking is said in any layer, project or home,
+  with a fix naming `${env:NAME}`, and loaded as written. Nothing refuses it.
 
 ## 5. Retiring `CTXLOOM_PERMIT_<NAME>`
 
@@ -385,8 +386,8 @@ that lists env names today (Q7).
    (the same change that makes them owned names).
 5. Credential evidence on the resolved environment (section 3). Recommend
    yes, else a renamed key can never satisfy a child's credential.
-6. Refuse a random-looking literal in a project layer. Recommend yes
-   (warning in the home layer).
+6. A random-looking literal in a project layer: said, not refused (R-secrets-warn-only
+   overrode the recommendation to refuse; the home layer warns the same way).
 7. Env joins the trust set (section 7). Recommend yes; it closes an existing
    exposure and is the only way a project-layer rename is safe.
 8. Static owned-name refusal at load beyond `CTXLOOM_*`. Recommend NO: the

@@ -942,8 +942,8 @@ fn env_entries(doc: &Value) -> Vec<(String, String)> {
 
 /// The dotted paths of `env` entries whose value is a literal that looks like
 /// a secret (a random-looking token: `secret_mask`'s judgement), in document
-/// order. A reference is never one; a project's config refuses them (it is
-/// committed), the home's warns.
+/// order. A reference is never one. A config that holds one is said, never
+/// refused (R-secrets-warn-only).
 pub fn secret_literals(doc: &Value) -> Vec<String> {
     env_entries(doc)
         .into_iter()

@@ -388,3 +388,32 @@ fn test_the_daemons_own_verbs_say_their_failure_on_the_error_stream() {
         ctxloom_presentation::Answering::Document
     );
 }
+
+/// Only the `hook` noun is an engine's hook. `deck` is routed with the sessions as `hook` is,
+/// but it is a command a person runs at a terminal that no engine launched: taking it for a hook
+/// made a hand-started `ctxloom deck` do nothing at all, exit 0, whatever its flags.
+#[test]
+fn test_only_the_hook_noun_is_a_hook_though_deck_and_session_share_its_route() {
+    let commands = Commands::new(
+        Arc::new(crate::fixtures::host_snapshot()),
+        crate::fixtures::VERSION,
+    );
+    let is_hook = |line: &[&str]| {
+        let matches = clap::Command::new("ctxloom")
+            .subcommand_required(true)
+            .subcommands(commands.nouns())
+            .try_get_matches_from(line)
+            .unwrap();
+        let noun = matches.subcommand_name().expect("a noun").to_string();
+        commands.is_hook(&noun)
+    };
+    assert!(is_hook(&[
+        "ctxloom",
+        "hook",
+        "claude-code",
+        "execute",
+        "Stop"
+    ]));
+    assert!(!is_hook(&["ctxloom", "deck"]));
+    assert!(!is_hook(&["ctxloom", "session", "list"]));
+}

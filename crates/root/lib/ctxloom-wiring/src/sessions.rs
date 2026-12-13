@@ -17,6 +17,8 @@ use crate::{Commands, HoldingRecording, HookRecording, HookSink, RunIds, Wiring}
 
 /// The deck noun (DRAFT): a client of the daemon's `WatchTop`.
 pub const DECK_NOUN: &str = "deck";
+/// The noun engines call back by: the one that is a hook.
+pub(crate) const HOOK_NOUN: &str = "hook";
 
 /// The nouns, shaped like the command line's own.
 pub fn nouns() -> Vec<Command> {

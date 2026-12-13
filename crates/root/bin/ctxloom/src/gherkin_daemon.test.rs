@@ -1757,7 +1757,7 @@ fn alive(pid: u32) -> bool {
 }
 
 /// The types of the events of `harp`'s first run, as the store holds them.
-fn run_events(w: &World, harp: &str) -> Vec<String> {
+pub(super) fn run_events(w: &World, harp: &str) -> Vec<String> {
     let ran = run_now(w, &["test", "session-events", harp, "--run", "1"]);
     if ran.code != 0 {
         return Vec::new();

@@ -35,6 +35,19 @@ Feature: a message sent to a child reaches its engine once, on every engine
         | opencode    | quiet-silver-fern | steer     |
         | opencode    | quiet-silver-fern | interrupt |
 
+  Rule: A child runs under a runner process, whatever its engine
+
+    Scenario Outline: A child's run records its runner started
+      # new: the one hosting path for every engine; a child the daemon hosted itself records none.
+      Given an initialized ctxloom project
+      And an open, idle child "<child>" on engine "<engine>"
+      Then the run of "<child>" records its runner started
+
+      Examples:
+        | engine      | child             |
+        | claude-code | brisk-copper-moth |
+        | opencode    | quiet-silver-fern |
+
   Rule: A message the engine already received is not told to it again by the daemon that comes after a restart
 
     Scenario: A claude-code child is not told a received message again after its daemon is restarted

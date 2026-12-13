@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use cucumber::{given, then};
 
-use super::daemon_spec::{self, until, DAEMON_WAIT};
+use super::daemon_spec::{self, run_events, until, DAEMON_WAIT};
 use super::World;
 use crate::tests::files;
 
@@ -115,4 +115,15 @@ fn child_has_not_received(w: &mut World, text: String) {
     std::thread::sleep(SETTLE);
     let seen = prompts(w);
     assert_eq!(receipts(w, &text), 0, "its prompts: {seen:?}");
+}
+
+/// A child whatever its engine runs under a runner process: its run records the runner's start, which
+/// the daemon records for a child it hosts under a runner and never for one it hosts itself.
+#[then(expr = "the run of {string} records its runner started")]
+fn run_records_its_runner_started(w: &mut World, child: String) {
+    until(w, "the child's runner started", DAEMON_WAIT, |w| {
+        run_events(w, &child)
+            .contains(&"RunnerStartedRecorded".to_string())
+            .then_some(())
+    });
 }

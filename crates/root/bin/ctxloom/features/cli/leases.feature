@@ -78,13 +78,11 @@ Feature: leases — a runner holds its run by recorded facts, its stop and notic
       And the session's human was told at once "ctxloom is shutting down: this session will be stopped in 2s; finish and exit"
       And the session's run records the holder told, then the stop requested, in that order
 
-  Rule: A session of an engine no runner hosts is wakeable while a watch of it is recorded open
+  Rule: A watch of a session is a recorded fact, whatever the session's engine
 
-    # A claude primary is wakeable with no watch (its run's feed holds a message's turn until a
-    # client attaches), so these scenarios run on an opencode primary, whose wakeability still
-    # rides on the watch. The server that opens the watch is given claude's socket, the only
-    # wake an engine exports today: the watch's recording does not depend on the session's engine.
-    Scenario: A server's watch is a recorded fact, and it makes the session wakeable
+    # The server that opens the watch is given claude's socket, the only wake an engine
+    # exports today: the watch's recording does not depend on the session's engine.
+    Scenario: A server's watch is a recorded fact, and the session is wakeable
       # new: P5 (replaces `SessionWatches`: the daemon's in-memory count of open `WatchSession` calls).
       Given an initialized ctxloom project
       And Alice's opencode session "amber-quiet-heron" is running
@@ -92,23 +90,27 @@ Feature: leases — a runner holds its run by recorded facts, its stop and notic
       Then the session's stream records a watch opened
       And "amber-quiet-heron" is wakeable
 
-    Scenario: A watch that ends is recorded closed, and the session is no longer wakeable
+    Scenario: A watch that ends is recorded closed
       # new: P5 (replaces `SessionWatches`).
       Given an initialized ctxloom project
       And Alice's opencode session "amber-quiet-heron" is running
       And Alice's session "amber-quiet-heron" is idle in her terminal, the ctxloom MCP server its engine started watching it
       When her engine ends and its server's input closes
       Then the session's stream records that watch closed
-      And "amber-quiet-heron" is not wakeable
 
-  Rule: A session of an engine a runner hosts is wakeable with no watch
+  Rule: A session with an engine is wakeable with no watch
 
-    Scenario: A claude primary is wakeable before any watch of it is recorded
-      # new: the run client feeds a claude terminal, so acceptance does not wait on a watch.
+    Scenario Outline: A primary is wakeable before any watch of it is recorded
+      # new: a run client feeds a terminal, so acceptance does not wait on a watch.
       Given an initialized ctxloom project
-      And Alice's session "amber-quiet-heron" is running
+      And Alice's <session> "amber-quiet-heron" is running
       Then "amber-quiet-heron" is wakeable
       And the session's stream records no watch opened
+
+      Examples:
+        | session          |
+        | session          |
+        | opencode session |
 
   Rule: A daemon that starts closes the watches the daemon before it left open
 

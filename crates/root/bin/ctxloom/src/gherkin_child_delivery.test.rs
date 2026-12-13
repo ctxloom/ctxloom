@@ -156,7 +156,7 @@ fn engine_refuses_prompts(w: &mut World, count: u32, text: String) {
     let (prompts, ..) = daemon_spec::opencode_logs(w).expect("an opencode stand-in");
     files::put(
         prompts.parent().expect("beside its program").join("refuse"),
-        &format!("{count} {text}"),
+        format!("{count} {text}"),
     );
 }
 

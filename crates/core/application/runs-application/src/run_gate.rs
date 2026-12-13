@@ -71,12 +71,10 @@ pub trait ChildPlans: Send + Sync {
     fn plan(&self, run: &RunFacts, asked: &LaunchChild) -> Option<ChildEvidence>;
 
     /// Where the session the run speaks for is, as its record says: what a
-    /// child of its own project is placed beside. None: not recorded, which
-    /// leaves the child to its plan's config.
-    fn owner_place(&self, run: &RunFacts) -> Option<crate::OwnerPlace> {
-        let _ = run;
-        None
-    }
+    /// child of its own project is placed beside. None: not recorded, and a
+    /// same-project child is then placed nowhere (the launch is refused).
+    /// Required, so an impl decides.
+    fn owner_place(&self, run: &RunFacts) -> Option<crate::OwnerPlace>;
 }
 
 /// The commands a run may send: deny by default. Each is one of the

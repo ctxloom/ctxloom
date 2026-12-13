@@ -397,10 +397,10 @@ pub struct Mint {
 /// The launch (K2): the owner's admission of a child mints it, for its
 /// owner, from its own `AgentLaunched` (`launched`), in the target store, its
 /// name claimed first (as every mint's is).
-/// Its output folder is left empty: every child keeps its outputs in its
-/// OWN folder, `<output.dir>/<its harp>` of the project it is minted in,
-/// its owner's project or another (owner ruling 2026-11-16), which the
-/// daemon reads from that project's config (step 8 U2b). Keyed
+/// Its output folder is the one its admission was stamped with: beside its
+/// owner's for a child of its owner's project, its target project's own for
+/// another (R-xproj-config), its own harp in either. An admission is refused
+/// without one, so nothing is derived or read here. Keyed
 /// `claim:<owner>:<child>` and `mint:<owner>:<child>`.
 pub fn launch(owner: &SessionRef, admitted: &Admission, launched: &AgentLaunch) -> Option<Mint> {
     let child = &admitted.child;

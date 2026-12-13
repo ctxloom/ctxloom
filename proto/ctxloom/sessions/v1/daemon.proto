@@ -133,6 +133,7 @@ message LaunchChild {
     refuses: "ctxloom.sessions.v1.ChildTargetMissing"
     refuses: "ctxloom.sessions.v1.IsolationAxisInvalid"
     refuses: "ctxloom.sessions.v1.LessContainedChild"
+    refuses: "ctxloom.sessions.v1.ChildOutputUnplaced"
   };
 
   reserved 4, 5, 9 to 14;
@@ -820,6 +821,17 @@ message ChildTargetMissing {
   option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   string field = 1;
+}
+
+// A launch whose child's outputs folder the gate could not place: its owner
+// records no folder to sit beside, its harp cannot name a folder, or its
+// target project's config could not be read. The command carries an empty
+// `output_dir`, and a child is never minted with none, nor left to a
+// config read at its mint.
+message ChildOutputUnplaced {
+  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+
+  string harp = 1;
 }
 
 // An isolation axis a command names empty or as no word of its vocabulary:

@@ -33,12 +33,11 @@ pub enum Source {
     TargetConfig,
 }
 
-/// Whether `harp` is one ordinary path segment: what a folder under the
-/// outputs root may be named.
+/// Whether `harp` can name a folder under the outputs root: the session
+/// domain's own rule for what a harp may be (`sessions::validate`), which a
+/// client's choice must meet before it is joined to a path.
 pub fn harp_segment(harp: &str) -> Result<(), HarpNotASegment> {
-    let one_segment =
-        !harp.is_empty() && harp != "." && harp != ".." && !harp.contains(['/', '\\', '\0']);
-    one_segment.then_some(()).ok_or_else(|| HarpNotASegment {
+    sessions::validate(harp).map_err(|_| HarpNotASegment {
         harp: harp.to_string(),
     })
 }

@@ -477,7 +477,7 @@ impl Inputs {
             runtime: self.axis_runtime(),
             workspace: self.axis_workspace(),
             harp: String::new(),
-            output_dir: String::new(),
+            output_dir: "/work/the-outputs/kid".to_string(),
         }
     }
 }
@@ -4004,66 +4004,6 @@ async fn launched_into(outputs: Outputs, project: &str, root: &str, same_project
     world
 }
 
-/// Step 8 U2b: a child launched into another project keeps its outputs in
-/// THAT project's output folder, as its config says, under its own harp:
-/// read in its project with the environment its launcher handed.
-#[tokio::test]
-async fn a_child_in_another_project_keeps_its_outputs_in_its_projects_folder() {
-    let asked = Arc::new(Mutex::new(Vec::new()));
-    let world = launched_across(Outputs {
-        asked: Arc::clone(&asked),
-        root: Some("/far/notes/"),
-    })
-    .await;
-    let minted: Vec<(String, String)> = world
-        .session_events(CHILD)
-        .await
-        .into_iter()
-        .filter_map(|event| match event {
-            SessionEvent::SessionMinted(minted) => Some((minted.project_id, minted.output_dir)),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(
-        minted,
-        [("far-heron".to_string(), "/far/notes/kid".to_string())]
-    );
-    assert_eq!(
-        *asked.lock().unwrap(),
-        [("/far".to_string(), Some("/usr/bin".to_string()))]
-    );
-}
-
-/// Owner ruling 2026-11-16: a child of its owner's own project keeps its
-/// outputs in its OWN folder, `<output.dir>/<its harp>`, never its owner's
-/// (`/work/out`): one rule for every child, as for every session.
-#[tokio::test]
-async fn a_child_in_its_owners_project_keeps_its_outputs_in_its_own_folder() {
-    let asked = Arc::new(Mutex::new(Vec::new()));
-    let world = launched_into(
-        Outputs {
-            asked: Arc::clone(&asked),
-            root: Some("/work/ctxloom"),
-        },
-        "calm-otter",
-        "/work",
-        true,
-    )
-    .await;
-    let minted: Vec<String> = world
-        .session_events(CHILD)
-        .await
-        .into_iter()
-        .filter_map(|event| match event {
-            SessionEvent::SessionMinted(minted) => Some(minted.output_dir),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(minted, ["/work/ctxloom/kid".to_string()]);
-    assert_eq!(asked.lock().unwrap().len(), 1, "read in its project once");
-    assert_eq!(asked.lock().unwrap()[0].0, "/work");
-}
-
 /// An admission stamped with the child's outputs folder (the gate's stamp: beside its owner's) is
 /// minted with exactly that folder, and the daemon reads no project config to place it, whether
 /// the child is in its owner's project or in another.
@@ -4116,36 +4056,6 @@ async fn a_stamped_outputs_folder_survives_to_the_mint_and_nothing_is_read() {
             "{project}: no config read"
         );
     }
-}
-
-/// Step 8 U2b: a child whose project's output folder cannot be read is not
-/// minted: its owner is told the launch failed, and holds it no longer.
-#[tokio::test]
-async fn a_child_whose_projects_output_folder_cannot_be_read_is_not_launched() {
-    let world = launched_across(Outputs {
-        asked: Arc::default(),
-        root: None,
-    })
-    .await;
-    assert!(
-        !world
-            .session_events(CHILD)
-            .await
-            .iter()
-            .any(|event| matches!(event, SessionEvent::SessionMinted(_))),
-        "not minted"
-    );
-    let failed = world
-        .session_events(OWNER)
-        .await
-        .into_iter()
-        .any(|event| matches!(event, SessionEvent::ChildLaunchFailed(_)));
-    assert!(failed, "the owner was told");
-    let said = world.said.lock().unwrap().join("\n");
-    assert!(
-        said.contains("kid: its output folder not read: library-application-config-unreadable"),
-        "{said}"
-    );
 }
 
 /// Step 8 U4: a hosted child's loadout records the agent it was launched for,
@@ -5945,7 +5855,7 @@ async fn two_concurrent_launches_at_the_limit_admit_exactly_one() {
                 runtime: "host".to_string(),
                 workspace: "none".to_string(),
                 harp: String::new(),
-                output_dir: String::new(),
+                output_dir: "/work/out/kid".to_string(),
             }),
         );
         world.edge.handle(book)

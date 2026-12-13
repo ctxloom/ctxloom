@@ -1922,6 +1922,10 @@ impl runs_application::ChildPlans for NoPlans {
     ) -> Option<runs_application::ChildEvidence> {
         None
     }
+
+    fn owner_place(&self, _: &runs_application::RunFacts) -> Option<runs_application::OwnerPlace> {
+        None
+    }
 }
 
 fn run_bearer() -> String {

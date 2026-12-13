@@ -856,6 +856,22 @@ fn a_launch_into_an_untrusted_repository_is_refused() {
         if c.child.as_ref().map(|r| r.project_id.as_str()) == Some("far-heron")));
 }
 
+/// A launch the gate could not place (it left the outputs folder empty) is refused, typed, and
+/// admits no child: a child is never minted with no folder or left to a config read.
+#[test]
+fn a_launch_with_no_outputs_folder_is_refused_unplaced_and_admits_no_child() {
+    let mut owner = Session::minted();
+    let (code, args) = owner
+        .run(LaunchChild {
+            output_dir: String::new(),
+            ..launch(CHILD, None)
+        })
+        .unwrap_err();
+    assert_eq!(code, "sessions-child-output-unplaced");
+    assert_eq!(args["harp"], "brisk-wren");
+    assert!(owner.state().children.is_empty());
+}
+
 /// K2, M3: the owner stops holding a child that ended, that failed to launch
 /// or that is forgotten (its destroy); a child it does not hold records
 /// nothing.

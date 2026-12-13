@@ -1640,29 +1640,12 @@ impl<E: Edge + 'static> Daemon<E> {
     async fn take(&mut self, project_id: &str, step: Step) -> Taken {
         match step {
             Step::Send(sent) => self.send(&sent).await,
-            Step::Launch {
-                mut mint, failed, ..
-            } => {
+            Step::Launch { mint, failed, .. } => {
                 // Its output folder is the one its admission was stamped with
                 // (beside its owner's for a child of its owner's project, its
                 // target project's own for another), which survives to its
-                // mint: nothing is re-derived for it. Only a launch admitted
-                // with none leaves its plan to its project: that project's
-                // `output.dir`, as its config says, and its OWN harp. One
-                // that cannot be read is a launch that cannot be made.
-                if mint.mint.command.output_dir.is_empty() {
-                    let session = mint.claim.command.session.clone();
-                    match self.output_of(&session, &mint.mint.command) {
-                        Ok(dir) => mint.mint.command.output_dir = dir,
-                        Err(code) => {
-                            (self.say)(&format!(
-                                "{}: its output folder not read: {code}",
-                                mint.mint.command.harp
-                            ));
-                            return self.send(&failed).await;
-                        }
-                    }
-                }
+                // mint: an admission with none was refused, so nothing is read
+                // or derived here.
                 let claim = Sent {
                     key: mint.claim.key.clone(),
                     project_id: mint.claim.project_id.clone(),
@@ -2123,19 +2106,6 @@ impl<E: Edge + 'static> Daemon<E> {
         (self.say)(&format!("{harp}: started, pid {pid}"));
         self.host(child, transcripts, at, who, Locks { checkout });
         Taken::Done
-    }
-
-    /// The output folder of the child `session` that `mint` makes: its
-    /// project's root of session outputs, read in that project with the
-    /// environment its launcher handed (none handed, an empty one), then
-    /// its harp.
-    fn output_of(&self, session: &str, mint: &sessions::MintSession) -> Result<String, String> {
-        let env = self
-            .child_inputs(session, owner_of(mint))
-            .map(|handed| handed.env)
-            .unwrap_or_default();
-        let root = self.plans.output_root(&mint.project_dir, &env)?;
-        Ok(format!("{}/{}", root.trim_end_matches('/'), mint.harp))
     }
 
     /// What the child asks of the workspace axis: the axis its session was

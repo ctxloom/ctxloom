@@ -2286,3 +2286,39 @@ fn an_owners_place_is_its_outputs_folder_and_its_project_id() {
         }
     );
 }
+
+/// An owner the session index holds no record of is read as another project's: the launch takes
+/// the target project's config, not a folder beside nothing.
+#[test]
+fn an_owner_with_no_record_leaves_the_childs_outputs_to_the_target_projects_config() {
+    use runs_application::ChildOutputs as _;
+    let root = fixtures::root();
+    let (mut outputs, project) = outputs_of(root.root(), None);
+    outputs.places = Some(Arc::new(Placed(None)));
+    let folder = outputs
+        .output_dir(
+            &angzarr_embedded::v1::Uuid::from_bytes([1; 16]),
+            &launch_of(&project, "calm-otter", "kid"),
+        )
+        .expect("the target's default root");
+    assert_eq!(
+        std::path::Path::new(&folder),
+        project.join("ctxloom").join("kid")
+    );
+}
+
+/// A same-project child whose owner records no outputs folder is placed nowhere (empty, which the
+/// session refuses `child-output-unplaced`), never by a config read.
+#[test]
+fn an_owner_with_no_outputs_folder_places_its_same_project_child_nowhere() {
+    use runs_application::ChildOutputs as _;
+    let root = fixtures::root();
+    let (outputs, project) = outputs_of(root.root(), Some(("", "calm-otter")));
+    assert_eq!(
+        outputs.output_dir(
+            &angzarr_embedded::v1::Uuid::from_bytes([1; 16]),
+            &launch_of(&project, "calm-otter", "kid"),
+        ),
+        None
+    );
+}

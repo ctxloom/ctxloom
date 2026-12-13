@@ -32,7 +32,9 @@ fn test_an_owner_with_no_folder_to_sit_beside_gives_none() {
 /// outside the outputs root and is refused, by a typed error naming it.
 #[test]
 fn test_a_harp_that_is_not_one_segment_is_refused() {
-    for harp in ["", ".", "..", "../x", "a/b", "/abs", "a\\b", "a\0b"] {
+    for harp in [
+        "", ".", "..", "../x", "a/b", "/abs", "a\\b", "a\0b", "a:b", " a", "a ", "a\nb",
+    ] {
         assert_eq!(
             beside("/p/ctxloom/amber", harp),
             Err(HarpNotASegment {

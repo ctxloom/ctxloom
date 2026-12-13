@@ -619,6 +619,16 @@ fn serving_patiently(
     })
 }
 
+/// The pid of a daemon of this home that is alive (warming or ready), asked patiently, else none:
+/// what a command that must not run beside a daemon (`library migrate`) refuses on. A daemon of
+/// another home is not this home's, and an unreadable discovery is none.
+pub fn serving_patient(wiring: &Wiring) -> Option<u32> {
+    serving_patiently(wiring, &files_of(wiring))
+        .ok()
+        .flatten()
+        .map(|found| found.pid)
+}
+
 fn serving_by(
     wiring: &Wiring,
     files: &DaemonFiles,

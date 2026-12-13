@@ -77,12 +77,28 @@ pub fn migrate_home(
     fs: &Arc<dyn Fs>,
     home: &Path,
     own: &dyn Fn(&str) -> Result<bool, Failure>,
+    serving: &dyn Fn() -> Option<u32>,
 ) -> Result<Migration, LibError> {
     let library = home_library(home);
-    if fs.metadata(&library).is_ok() {
-        if !config_files::holds_old_layout(fs.as_ref(), home) {
-            return Ok(Migration::AlreadyMigrated);
-        }
+    let library_there = fs.metadata(&library).is_ok();
+    if library_there && !config_files::holds_old_layout(fs.as_ref(), home) {
+        return Ok(Migration::AlreadyMigrated);
+    }
+    let present: Vec<&str> = MOVED
+        .iter()
+        .copied()
+        .filter(|name| fs.symlink_metadata(&home.join(name)).is_ok())
+        .collect();
+    if present.is_empty() {
+        return Ok(Migration::NothingToMigrate);
+    }
+    if let Some(pid) = serving() {
+        return Err(failed(
+            "daemon",
+            format!("the daemon (pid {pid}) is serving this home and its writes would recreate files at the old root: run `ctxloom daemon stop`, then migrate"),
+        ));
+    }
+    if library_there {
         // Old files beside a library directory: an empty one (made by
         // anything) is moved into; one holding files is never merged or
         // overwritten.
@@ -95,14 +111,6 @@ pub fn migrate_home(
                 ),
             )
         })?;
-    }
-    let present: Vec<&str> = MOVED
-        .iter()
-        .copied()
-        .filter(|name| fs.symlink_metadata(&home.join(name)).is_ok())
-        .collect();
-    if present.is_empty() {
-        return Ok(Migration::NothingToMigrate);
     }
     let backup = home.join(BACKUP_DIR);
     if fs.symlink_metadata(&backup).is_ok() {
@@ -171,7 +179,9 @@ pub fn run(wiring: &crate::Wiring) -> Result<Migration, LibError> {
         Arc::clone(&fs),
         worktree_git::Git::on(Arc::clone(&fs), Arc::clone(wiring.env())),
     );
-    migrate_home(&fs, wiring.home(), &|tree| vcs.create_owned(tree))
+    migrate_home(&fs, wiring.home(), &|tree| vcs.create_owned(tree), &|| {
+        crate::daemon::serving_patient(wiring)
+    })
 }
 
 /// `from` copied to `to` (a file, or a directory whole), where `rel` is its

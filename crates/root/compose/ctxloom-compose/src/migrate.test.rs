@@ -38,6 +38,10 @@ fn no_repository(_: &str) -> Result<bool, Failure> {
     Ok(false)
 }
 
+fn not_serving() -> Option<u32> {
+    None
+}
+
 fn read(path: impl AsRef<Path>) -> String {
     fixtures::fs().read_to_string(path.as_ref()).unwrap()
 }
@@ -57,7 +61,7 @@ fn mode_of(path: &Path) -> u32 {
 fn the_library_files_move_into_the_library_directory_and_the_daemons_stay() {
     let root = fixtures::root();
     let home = old_home(root.root());
-    let done = migrate_home(&fixtures::fs(), &home, &no_repository).unwrap();
+    let done = migrate_home(&fixtures::fs(), &home, &no_repository, &not_serving).unwrap();
     assert!(matches!(done, Migration::Done(_)), "{done:?}");
     let library = home.join("library");
     assert_eq!(read(library.join("config.yaml")), "schema_version: 9\n");
@@ -87,7 +91,7 @@ fn the_library_files_move_into_the_library_directory_and_the_daemons_stay() {
 fn a_servers_secrets_leave_the_library_for_the_overlay() {
     let root = fixtures::root();
     let home = old_home(root.root());
-    migrate_home(&fixtures::fs(), &home, &no_repository).unwrap();
+    migrate_home(&fixtures::fs(), &home, &no_repository, &not_serving).unwrap();
     let library = home.join("library");
     let file = read(library.join(SERVER));
     assert!(!file.contains("SECRET-HEADER-VALUE"), "{file}");
@@ -105,7 +109,7 @@ fn a_servers_secrets_leave_the_library_for_the_overlay() {
 fn the_originals_are_kept_whole_with_a_manifest_naming_the_way_back() {
     let root = fixtures::root();
     let home = old_home(root.root());
-    migrate_home(&fixtures::fs(), &home, &no_repository).unwrap();
+    migrate_home(&fixtures::fs(), &home, &no_repository, &not_serving).unwrap();
     let backup = home.join(BACKUP_DIR);
     assert_eq!(read(backup.join("config.yaml")), "schema_version: 9\n");
     assert_eq!(read(backup.join(SERVER)), INLINE);
@@ -130,9 +134,9 @@ fn the_originals_are_kept_whole_with_a_manifest_naming_the_way_back() {
 fn a_home_that_has_its_library_is_left_as_it_is() {
     let root = fixtures::root();
     let home = old_home(root.root());
-    migrate_home(&fixtures::fs(), &home, &no_repository).unwrap();
+    migrate_home(&fixtures::fs(), &home, &no_repository, &not_serving).unwrap();
     fixtures::put_mode(home.join("library/config.yaml"), "edited since\n", 0o644);
-    let again = migrate_home(&fixtures::fs(), &home, &no_repository).unwrap();
+    let again = migrate_home(&fixtures::fs(), &home, &no_repository, &not_serving).unwrap();
     assert!(matches!(again, Migration::AlreadyMigrated), "{again:?}");
     assert_eq!(read(home.join("library/config.yaml")), "edited since\n");
 }
@@ -144,7 +148,7 @@ fn a_home_with_no_library_files_has_nothing_to_migrate() {
     let home = root.root().join("home").join(".ctxloom");
     fixtures::mkdirs(&home);
     fixtures::put_mode(home.join("ctxloom.db"), "the store", 0o600);
-    let nothing = migrate_home(&fixtures::fs(), &home, &no_repository).unwrap();
+    let nothing = migrate_home(&fixtures::fs(), &home, &no_repository, &not_serving).unwrap();
     assert!(
         matches!(nothing, Migration::NothingToMigrate),
         "{nothing:?}"
@@ -160,7 +164,7 @@ fn a_cut_off_migration_is_done_again_from_the_originals() {
     let home = old_home(root.root());
     fixtures::mkdirs(home.join("library.migrating/content"));
     fixtures::put_mode(home.join("library.migrating/config.yaml"), "half\n", 0o644);
-    migrate_home(&fixtures::fs(), &home, &no_repository).unwrap();
+    migrate_home(&fixtures::fs(), &home, &no_repository, &not_serving).unwrap();
     assert_eq!(
         read(home.join("library/config.yaml")),
         "schema_version: 9\n"
@@ -180,7 +184,8 @@ fn the_library_is_offered_to_the_version_control_to_own() {
         seen.lock().unwrap().push(tree.to_string());
         Ok(true)
     };
-    let Migration::Done(done) = migrate_home(&fixtures::fs(), &home, &own).unwrap() else {
+    let Migration::Done(done) = migrate_home(&fixtures::fs(), &home, &own, &not_serving).unwrap()
+    else {
         panic!("migrated")
     };
     assert!(done.repository);
@@ -196,7 +201,7 @@ fn an_empty_library_directory_beside_old_files_is_migrated_into() {
     let root = fixtures::root();
     let home = old_home(root.root());
     fixtures::mkdirs(home.join("library"));
-    let done = migrate_home(&fixtures::fs(), &home, &no_repository).unwrap();
+    let done = migrate_home(&fixtures::fs(), &home, &no_repository, &not_serving).unwrap();
     assert!(matches!(done, Migration::Done(_)), "{done:?}");
     assert_eq!(
         read(home.join("library/config.yaml")),
@@ -212,7 +217,7 @@ fn a_library_holding_files_beside_old_files_is_refused_not_overwritten() {
     let home = old_home(root.root());
     fixtures::mkdirs(home.join("library"));
     fixtures::put_mode(home.join("library/lock.yaml"), "mine\n", 0o644);
-    let err = migrate_home(&fixtures::fs(), &home, &no_repository).unwrap_err();
+    let err = migrate_home(&fixtures::fs(), &home, &no_repository, &not_serving).unwrap_err();
     assert_eq!(
         coded_diagnostic::Diagnostic::code(&err),
         "ctxloom-compose-library-migrate"
@@ -232,7 +237,8 @@ fn a_servers_url_and_args_are_left_alone_and_reported() {
         "command: tool\nargs: [--key, abc]\n",
         0o644,
     );
-    let Migration::Done(done) = migrate_home(&fixtures::fs(), &home, &no_repository).unwrap()
+    let Migration::Done(done) =
+        migrate_home(&fixtures::fs(), &home, &no_repository, &not_serving).unwrap()
     else {
         panic!("migrated")
     };
@@ -255,7 +261,7 @@ fn two_bundles_servers_of_one_name_keep_their_own_secrets() {
         "url: https://elsewhere.example/mcp\nheaders:\n  Authorization: Bearer ZETA-VALUE\n",
         0o644,
     );
-    migrate_home(&fixtures::fs(), &home, &no_repository).unwrap();
+    migrate_home(&fixtures::fs(), &home, &no_repository, &not_serving).unwrap();
     let library = home.join("library");
     let demo = read(library.join("secrets/demo/docs.yaml"));
     let zeta = read(library.join("secrets/zeta/docs.yaml"));
@@ -267,4 +273,26 @@ fn two_bundles_servers_of_one_name_keep_their_own_secrets() {
         zeta.contains("ZETA-VALUE") && !zeta.contains("SECRET-HEADER-VALUE"),
         "{zeta}"
     );
+}
+
+/// A daemon serving the home ends the migration before anything is touched: its writes in flight
+/// would recreate files at the old root. The refusal names `ctxloom daemon stop`.
+#[test]
+fn a_migration_is_refused_while_a_daemon_is_serving_and_changes_nothing() {
+    let root = fixtures::root();
+    let home = old_home(root.root());
+    let err = migrate_home(&fixtures::fs(), &home, &no_repository, &|| Some(4242)).unwrap_err();
+    assert_eq!(
+        coded_diagnostic::Diagnostic::code(&err),
+        "ctxloom-compose-library-migrate"
+    );
+    let said = format!("{err:?}");
+    assert!(
+        said.contains("daemon stop") && said.contains("4242"),
+        "{said}"
+    );
+    assert_eq!(read(home.join("config.yaml")), "schema_version: 9\n");
+    for made in ["library", "library.migrating", BACKUP_DIR] {
+        assert!(fixtures::fs().metadata(&home.join(made)).is_err(), "{made}");
+    }
 }

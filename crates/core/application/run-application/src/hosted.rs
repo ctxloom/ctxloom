@@ -19,7 +19,7 @@ use runs::RunRejection;
 use runs_application::{EnqueueError, EnqueueRequest, Enqueuer, Evidence};
 
 use crate::credential::credential_evidence;
-use crate::one_shot::settings_of;
+use crate::one_shot::{settings_of, withhold_governed};
 
 /// How a hosted child is started, and what its enqueue is judged on.
 #[derive(Clone, Debug, PartialEq)]
@@ -41,6 +41,9 @@ pub struct HostedChild {
     /// commands, skills, hooks and servers), as every launch's plan does.
     pub surfaces: run_ports::LaunchSurfaces,
     pub evidence: Evidence,
+    /// The servers the plan carries none of, for reading a credential the engine's auth setting
+    /// governs, each with the name it reads.
+    pub withheld: Vec<run_ports::Withheld>,
 }
 
 /// The hosted child on `engine` that `previewed` plans, `drivable` the
@@ -54,7 +57,11 @@ pub fn hosted_child(
     base: Credentials,
     env: &BTreeMap<String, String>,
 ) -> HostedChild {
-    let plan = &previewed.plan;
+    // A server that reads a credential the engine's auth setting governs is not carried, as at
+    // every launch.
+    let mut carried = previewed.plan.clone();
+    let withheld = withhold_governed(&mut carried, engine, base);
+    let plan = &carried;
     let settings = settings_of(plan, engine);
     let policy = settings.credentials(base);
     let evidence = Evidence {
@@ -93,6 +100,7 @@ pub fn hosted_child(
         settings,
         dotenv: plan.dotenv.clone(),
         evidence,
+        withheld,
     }
 }
 
@@ -101,14 +109,22 @@ impl HostedChild {
     /// owner ruling 2026-11-17): its servers' names and its permissions
     /// document, never a server's command or environment.
     pub fn grant(&self) -> runs::Grant {
-        grant_of(&self.surfaces.0, self.permissions.as_deref())
+        grant_of(
+            &self.surfaces.0,
+            self.permissions.as_deref(),
+            &self.withheld,
+        )
     }
 }
 
 /// What a launch carrying `surfaces` and the permissions document is
 /// given, as the enqueue journals it: shared by a hosted child's and a
 /// one-shot's.
-pub(crate) fn grant_of(surfaces: &surface_ports::Inputs, permissions: Option<&str>) -> runs::Grant {
+pub(crate) fn grant_of(
+    surfaces: &surface_ports::Inputs,
+    permissions: Option<&str>,
+    withheld: &[run_ports::Withheld],
+) -> runs::Grant {
     // As the engine carries them: none without context (OD-38), else
     // ctxloom's own, which shadows one of its name (OD-6), and the rest.
     let mut mcp_servers = std::collections::BTreeSet::new();
@@ -121,6 +137,13 @@ pub(crate) fn grant_of(surfaces: &surface_ports::Inputs, permissions: Option<&st
         permissions: permissions.unwrap_or_default().to_string(),
         // Stamped at the enqueue, from what its enqueuer evidenced.
         footprint: None,
+        withheld_servers: withheld
+            .iter()
+            .map(|w| runs::WithheldServer {
+                server: w.server.clone(),
+                variable: w.variable.clone(),
+            })
+            .collect(),
     }
 }
 

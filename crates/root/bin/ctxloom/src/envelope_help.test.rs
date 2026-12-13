@@ -113,7 +113,7 @@ fn test_a_nested_verbs_help_under_json_lists_its_flags_with_their_shorts() {
     );
     assert_eq!(
         help["about"],
-        "Destroy a session: every event of it and of its runs, its directory and its lock; its name stays taken",
+        "Destroy a session: every event of it and of its runs, its directory and its lock; its name stays taken. Not available in the default `ctxloom` build; this verb exists only in `ctxloom-purge`",
         "{help}"
     );
     assert_eq!(help["arguments"], serde_json::json!([]), "{help}");

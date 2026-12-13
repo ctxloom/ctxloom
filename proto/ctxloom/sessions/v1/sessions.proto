@@ -180,6 +180,10 @@ message SessionState {
   // (`ClearRequested` without its `ClearHanded`), in the order asked: a
   // message sent while one is owed waits behind it, in `unhanded`.
   repeated string clears_owed = 57;
+  // The turns of other sessions that sent this one a message, as the sender's
+  // stamp named them (`MessageSent.sender_turn`): what a notice of such a turn
+  // is checked against. A message with no stamp adds none. Additive.
+  repeated ChildTurn heard_in = 58;
 }
 
 

@@ -142,6 +142,7 @@ impl crate::RunnerWrites for Unwritten {
     fn record<'a>(
         &'a self,
         _: &'a angzarr_coordinator::Credential,
+        _: Option<&'a str>,
         _: daemon_proto::runner::RecordRequest,
     ) -> angzarr_coordinator::angzarr_ports::BoxFuture<
         'a,
@@ -153,6 +154,7 @@ impl crate::RunnerWrites for Unwritten {
     fn send<'a>(
         &'a self,
         _: &'a angzarr_coordinator::Credential,
+        _: Option<&'a str>,
         _: daemon_proto::runner::SendRequest,
     ) -> angzarr_coordinator::angzarr_ports::BoxFuture<
         'a,

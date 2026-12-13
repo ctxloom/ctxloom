@@ -33,8 +33,9 @@
 //! `--format json` is the target's `Session` as the daemon projected it, in
 //! a `ctxloom.v2` `GetSessionResponse`.
 //!
-//! `session remove` DESTROYS a session (owner ruling 98): a plain build has
-//! no deleting verb, and `session purge` is gone. Go's `session adopt` and
+//! `session remove` DESTROYS a session (owner ruling 98): the default build
+//! shows the verb and refuses it (it runs only in `ctxloom-purge`), and
+//! `session purge` is gone. Go's `session adopt` and
 //! the asks arrive with S10 and S12; `session watch` waits on the
 //! owner's ruling on the watch lines. `title` sets the title (S55): a
 //! harp is permanent, and the harp-changing `edit --name` is gone.
@@ -55,6 +56,7 @@ mod approvals;
 mod bindings;
 mod deck;
 mod error;
+mod home_write;
 mod log_text;
 mod render;
 mod run;
@@ -73,9 +75,13 @@ pub use deck::{
 #[cfg(any(test, feature = "test-support"))]
 pub use error::diagnostic_samples;
 pub use error::{CliFault, EN_US};
+pub use home_write::{
+    home_write, noun as home_write_noun, verb_of as home_write_verb, HomeWriteVerb,
+    NOUN as HOME_WRITE_NOUN,
+};
 #[cfg(feature = "purge")]
 pub use run::destroy;
-pub use run::{child, is_child, is_destroy, is_read, read, Done, Failure};
+pub use run::{child, is_child, is_destroy, is_read, not_in_this_build, read, Done, Failure};
 pub use screen::{Effect, Frame, Key, Screen};
 #[cfg(any(test, feature = "test-support"))]
 pub use screen_run::Frames;
@@ -119,10 +125,9 @@ pub enum SessionVerb {
         after_help = "Examples:\n  ctxloom session keep amber-swift-owl\n  ctxloom session keep amber-swift-owl --undo"
     )]
     Keep(KeepArgs),
-    /// Destroy a session: every event of it and of its runs, its directory and its lock; its name stays taken
-    #[cfg(feature = "purge")]
+    /// Destroy a session: every event of it and of its runs, its directory and its lock; its name stays taken. Not available in the default `ctxloom` build; this verb exists only in `ctxloom-purge`.
     #[command(
-        after_help = "Examples:\n  ctxloom session remove --session amber-swift-owl\n  ctxloom session remove --session amber-swift-owl --yes\n  ctxloom session remove --older-than 90d --yes"
+        after_help = "Not available in the default `ctxloom` build; this verb exists only in `ctxloom-purge`.\n\nExamples:\n  ctxloom session remove --session amber-swift-owl\n  ctxloom session remove --session amber-swift-owl --yes\n  ctxloom session remove --older-than 90d --yes"
     )]
     Remove(RemoveArgs),
     /// The recorded conversation behind a session: list it, show it
@@ -350,7 +355,6 @@ pub struct KeepArgs {
 /// active before an age; neither, the sessions the configured age
 /// (`session_purge_age`) makes reapable. Each is decided by the one rule: what
 /// it can prove safe is destroyed, the rest is reported.
-#[cfg(feature = "purge")]
 #[derive(Args, Debug)]
 pub struct RemoveArgs {
     /// The session's name

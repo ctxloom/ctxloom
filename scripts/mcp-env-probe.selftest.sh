@@ -5,6 +5,7 @@
 # user's ~/.ctxloom or ~/.ctxloom-rs, and stops the daemon of that home before
 # it removes it.
 set -euo pipefail
+export ENGINE_CAP_WRAPPED=1
 here=$(cd "$(dirname "$0")" && pwd)
 probe=$here/mcp-env-probe.sh
 tmp=$(mktemp -d)

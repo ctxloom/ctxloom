@@ -23,7 +23,7 @@ mutants.workspace = true
 presentation = { workspace = true, features = ["test-support"] }
 serde_json.workspace = true
 # The crate's own tests hold `key import --replace`, which only `purge`
-# compiles: the crate depends on itself with it, for its tests alone. A plain
+# runs: the crate depends on itself with it, for its tests alone. A plain
 # build builds no dev-dependency, so the shipped binary stays without it
 # (scripts/plain-destroy-check.sh).
 key-cli = { path = ".", features = ["purge"] }
@@ -33,7 +33,7 @@ key-cli = { path = ".", features = ["purge"] }
 test-support = []
 # `key import --replace`: installs a key over the one a project has, so what
 # the old key sealed no longer opens. Off in a plain build, where the flag is
-# unknown and the daemon answers the RPC UNIMPLEMENTED
+# shown and refused and the daemon answers the RPC UNIMPLEMENTED
 # (scripts/plain-destroy-check.sh).
 purge = []
 

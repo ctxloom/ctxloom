@@ -635,6 +635,8 @@ fn stamp_forces_the_requester() {
             requester: forged(),
             in_reply_to: None,
             record_unwakeable: false,
+            sender_turn: None,
+            notice_of: None,
         }
         .into(),
         SetSessionTitle {

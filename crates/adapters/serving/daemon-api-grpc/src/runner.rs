@@ -44,6 +44,7 @@ mod writes;
 /// How long a terminal client has to end its TUI after a stop is owed.
 const STOP_GRACE_SECONDS: i64 = 5;
 
+pub(crate) use writes::denied_status;
 pub use writes::{CoordinatedWrites, RunnerWrites};
 
 /// What a runner's control stream tells the daemon, after the daemon has
@@ -314,6 +315,21 @@ fn presented(metadata: &tonic::metadata::MetadataMap) -> Result<Credential, Stat
     Ok(Credential::bearer(presented.secret().as_bytes()))
 }
 
+/// The run a station says it acts for ([`runs_application::ACTING_FOR_METADATA`]):
+/// request metadata the gate reads, never the body; none when absent. A value
+/// that is not text is unauthenticated, as a bearer that is not.
+fn acting_for(metadata: &tonic::metadata::MetadataMap) -> Result<Option<String>, Status> {
+    metadata
+        .get(runs_application::ACTING_FOR_METADATA)
+        .map(|value| {
+            value
+                .to_str()
+                .map(str::to_string)
+                .map_err(|_| status_of(&Unauthenticated.coded()))
+        })
+        .transpose()
+}
+
 impl RunnerServer {
     pub fn new(
         gate: Arc<RunGate>,
@@ -445,7 +461,8 @@ pub(crate) async fn tell_owed(
                     Err(Unsent::Backlogged(_)) => return Ok(()),
                     Err(Unsent::NotAttached(_)) => return Err(()),
                 };
-                let Ok(answered) = acting.writes.record(&acting.credential, handed).await else {
+                let Ok(answered) = acting.writes.record(&acting.credential, None, handed).await
+                else {
                     return Ok(());
                 };
                 let applied = answered.accepted.is_some_and(|accepted| {
@@ -459,7 +476,7 @@ pub(crate) async fn tell_owed(
                     slot.send(registry, clear);
                 }
                 if let Some(fed) = turn::clear_fed_record(run, &clear_id) {
-                    let _ = acting.writes.record(&acting.credential, fed).await;
+                    let _ = acting.writes.record(&acting.credential, None, fed).await;
                 }
                 *told = sequence;
                 continue;
@@ -653,9 +670,10 @@ impl RunnerService for RunnerServer {
         request: Request<RecordRequest>,
     ) -> Result<Response<RecordResponse>, Status> {
         let credential = presented(request.metadata())?;
+        let acting_for = acting_for(request.metadata())?;
         let answered = self
             .writes
-            .record(&credential, request.into_inner())
+            .record(&credential, acting_for.as_deref(), request.into_inner())
             .await?;
         Ok(Response::new(answered))
     }
@@ -663,7 +681,11 @@ impl RunnerService for RunnerServer {
     /// A command of the runner's, with its attach key.
     async fn send(&self, request: Request<SendRequest>) -> Result<Response<SendResponse>, Status> {
         let credential = presented(request.metadata())?;
-        let answered = self.writes.send(&credential, request.into_inner()).await?;
+        let acting_for = acting_for(request.metadata())?;
+        let answered = self
+            .writes
+            .send(&credential, acting_for.as_deref(), request.into_inner())
+            .await?;
         Ok(Response::new(answered))
     }
 }

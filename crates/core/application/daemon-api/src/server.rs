@@ -348,6 +348,22 @@ pub trait Calls: Send + Sync {
         let _ = request;
         Box::pin(async { Err(not_served("ListTrusts")) })
     }
+    /// `ListHomeWrites`; as `GetTranscript`.
+    fn list_home_writes(
+        &self,
+        request: v1::ListHomeWritesRequest,
+    ) -> Answer<'_, v1::ListHomeWritesResponse> {
+        let _ = request;
+        Box::pin(async { Err(not_served("ListHomeWrites")) })
+    }
+    /// `UpdateHomeWrite`; as `GetTranscript`.
+    fn update_home_write(
+        &self,
+        request: v1::UpdateHomeWriteRequest,
+    ) -> Answer<'_, v1::UpdateHomeWriteResponse> {
+        let _ = request;
+        Box::pin(async { Err(not_served("UpdateHomeWrite")) })
+    }
     /// `CreateApproval` (step 8 U4); as `GetTranscript`.
     fn create_approval(&self, request: v1::CreateApprovalRequest) -> Answer<'_, v1::Approval> {
         let _ = request;
@@ -411,6 +427,12 @@ pub trait Calls: Send + Sync {
     fn get_run(&self, request: v1::GetRunRequest) -> Answer<'_, v1::Run> {
         let _ = request;
         Box::pin(async { Err(not_served("GetRun")) })
+    }
+    /// `GetTreeState`: the record's state of one library tree, by path; as
+    /// `GetTranscript`.
+    fn get_tree_state(&self, request: v1::GetTreeStateRequest) -> Answer<'_, v1::TreeState> {
+        let _ = request;
+        Box::pin(async { Err(not_served("GetTreeState")) })
     }
     /// `WatchRun` (U4): the run's events, a stream the edge pumps from a
     /// blocking thread; as `GetTranscript`.
@@ -805,10 +827,37 @@ impl<E: Edge + 'static> Calls for Api<E> {
         })
     }
 
+    fn list_home_writes(
+        &self,
+        request: v1::ListHomeWritesRequest,
+    ) -> Answer<'_, v1::ListHomeWritesResponse> {
+        Box::pin(async move {
+            self.open()?;
+            Api::list_home_writes(self, request).await
+        })
+    }
+
+    fn update_home_write(
+        &self,
+        request: v1::UpdateHomeWriteRequest,
+    ) -> Answer<'_, v1::UpdateHomeWriteResponse> {
+        Box::pin(async move {
+            self.open()?;
+            Api::update_home_write(self, request).await
+        })
+    }
+
     fn get_run(&self, request: v1::GetRunRequest) -> Answer<'_, v1::Run> {
         Box::pin(async move {
             self.open()?;
             Api::get_run(self, request).await
+        })
+    }
+
+    fn get_tree_state(&self, request: v1::GetTreeStateRequest) -> Answer<'_, v1::TreeState> {
+        Box::pin(async move {
+            self.open()?;
+            Api::get_tree_state(self, request).await
         })
     }
 

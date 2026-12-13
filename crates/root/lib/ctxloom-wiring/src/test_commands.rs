@@ -117,6 +117,16 @@ enum TestVerb {
         /// How many re-hosts
         count: u32,
     },
+    /// End the open run a seed planted for a session, as its frontend's exit
+    /// would: the run records its exit and tells its session
+    EndRun {
+        /// The session's harp
+        harp: String,
+        /// The engine session its engine named, bound to the session before
+        /// the end: what a later resume (`run --session`) resumes
+        #[arg(long)]
+        native_id: Option<String>,
+    },
     /// Take the exclusive lock at a path through the platform's file lock
     /// (as the daemon takes a lifeline), print `held`, and keep it until
     /// killed (at most ten minutes), or until `--until`'s file is there
@@ -203,6 +213,7 @@ fn store_verb(verb: TestVerb) -> StoreVerb {
         TestVerb::LibraryEvents { home, content } => StoreVerb::LibraryEvents { home, content },
         TestVerb::Record => StoreVerb::Record,
         TestVerb::SeedRehosts { harp, count } => StoreVerb::SeedRehosts { harp, count },
+        TestVerb::EndRun { harp, native_id } => StoreVerb::EndRun { harp, native_id },
         TestVerb::OpenStore { project } => StoreVerb::OpenStore { project },
         _ => unreachable!("a store test"),
     }
@@ -314,6 +325,7 @@ pub fn run(
         | TestVerb::LibraryEvents { .. }
         | TestVerb::Record
         | TestVerb::SeedRehosts { .. }
+        | TestVerb::EndRun { .. }
         | TestVerb::OpenStore { .. }) => stored(
             wiring,
             store_tests,

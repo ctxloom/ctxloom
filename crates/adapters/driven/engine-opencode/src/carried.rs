@@ -69,6 +69,20 @@ pub(crate) fn with_ctxloom(mut doc: Json, program: &str) -> Json {
     doc
 }
 
+/// Where opencode's own substitution begins: text in a server's value that holds it is substituted
+/// by opencode whatever ctxloom meant.
+const OPENER: &str = "{env:";
+
+/// How opencode spells a read of the caller's variable: `{env:NAME}`, which it
+/// substitutes anywhere in its config when it starts a server. It has no
+/// default, so a reference with one is left as written. opencode substitutes
+/// the TEXT of the config, so a variable holding a `"`, a `\` or a newline
+/// breaks the config it is read into (measured: opencode 1.18.4 refuses to
+/// read it); ctxloom does not police the value.
+pub(crate) fn native_variable(name: &str, default: Option<&str>) -> Option<String> {
+    default.is_none().then(|| format!("{{env:{name}}}"))
+}
+
 pub(crate) fn with_servers(mut doc: Json, mcp: &[McpServer]) -> Json {
     if mcp.is_empty() {
         return doc;
@@ -76,10 +90,11 @@ pub(crate) fn with_servers(mut doc: Json, mcp: &[McpServer]) -> Json {
     if !matches!(doc.get("mcp"), Some(Json::Object(_))) {
         doc.set("mcp", Json::Object(Vec::new()));
     }
+    let spelled = |text: &str| run_ports::native_references(text, OPENER, &native_variable);
     let map = |m: &std::collections::BTreeMap<String, String>| {
         Json::Object(
             m.iter()
-                .map(|(k, v)| (k.clone(), Json::text(v.as_str())))
+                .map(|(k, v)| (k.clone(), Json::text(spelled(v))))
                 .collect(),
         )
     };
@@ -87,7 +102,7 @@ pub(crate) fn with_servers(mut doc: Json, mcp: &[McpServer]) -> Json {
     for server in mcp {
         let entry = if server.url.is_empty() {
             let mut command = vec![server.command.clone()];
-            command.extend(server.args.iter().cloned());
+            command.extend(server.args.iter().map(|arg| spelled(arg)));
             let mut members = vec![
                 ("type", Json::text("local")),
                 ("command", Json::strings(&command)),
@@ -99,7 +114,7 @@ pub(crate) fn with_servers(mut doc: Json, mcp: &[McpServer]) -> Json {
         } else {
             let mut members = vec![
                 ("type", Json::text("remote")),
-                ("url", Json::text(server.url.as_str())),
+                ("url", Json::text(spelled(&server.url))),
             ];
             if !server.headers.is_empty() {
                 members.push(("headers", map(&server.headers)));

@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use agent_feed_port::{Gate, Recorded};
 use angzarr_embedded::angzarr_ports::Changes;
-use angzarr_embedded::v1::{Cover, DeliveryOutcome, Uuid};
+use angzarr_embedded::v1::{Cover, Uuid};
 use angzarr_embedded::{Catalog, CatchUp, Failure, Payload, Processed, ReadStore, Store};
 use daemon_board::{run_text, Boards};
 use pending_launches::{PendingLaunch, PendingLaunches, StartedRun};
@@ -18,7 +18,7 @@ use runs::{RunEvent, RunMode};
 use runs_application::{EnqueueError, EnqueueRequest, Enqueuer, Facts, Identity, RunnerFact};
 use session_index::SessionIndexes;
 use session_policies::{plan, RunAt, Scene, Sent, Step};
-use sessions::{Delivery, SessionEvent};
+use sessions::SessionEvent;
 
 use crate::one_shot::{OneShots, STOP_SIGNAL};
 use crate::ports::{
@@ -82,21 +82,6 @@ pub(crate) struct Hosted {
     pub(crate) control: Box<dyn ChildControl>,
     /// The checkout it works in, let go WIP-safe once it exits (s4-Q11).
     checkout: Option<Placed>,
-    /// The ids its engine took and only HELD behind a turn in flight: not
-    /// fed (no fed record), and not sent again while held. The engine
-    /// writing one says so itself (its turn starts); the engine exiting with
-    /// one held leaves it unfed, so the run's end gives it back. Each by the
-    /// done key of the buffered turn it was held in, which its runner's
-    /// refusal undoes.
-    pub(crate) held: BTreeMap<String, String>,
-    /// Its runner records what its engine takes, so the daemon's feed
-    /// records nothing for it; a child the daemon hosts itself is recorded
-    /// fed by the feed, before each send.
-    pub(crate) runner: bool,
-    /// What the feed recorded fed and its engine refused, as entries of the
-    /// messages left to send: the buffer no longer holds them, so the next
-    /// round sends them first.
-    pub(crate) owed: Vec<pending_messages::Unfed>,
 }
 
 /// A hosted child's checkout: where the launch placed it, what it wrote
@@ -447,16 +432,6 @@ pub struct Ports<E: Edge> {
     pub folds: Folds,
     /// The daemon's log.
     pub say: Box<dyn FnMut(&str) + Send>,
-}
-
-/// A message's delivery as a child takes it: one to one.
-pub(crate) fn child_delivery(message: Delivery) -> agent_feed_port::MessageDelivery {
-    match message {
-        Delivery::Wake => agent_feed_port::MessageDelivery::Wake,
-        Delivery::Steer => agent_feed_port::MessageDelivery::Steer,
-        Delivery::Urgent => agent_feed_port::MessageDelivery::Urgent,
-        Delivery::Interrupt => agent_feed_port::MessageDelivery::Interrupt,
-    }
 }
 
 /// What a start-up flush did not deliver, as the log says it.
@@ -1210,17 +1185,6 @@ impl<E: Edge + 'static> Daemon<E> {
             .any(|message| &message.message_id == id)
     }
 
-    /// Whether `step` (a delivery) is to a run whose drain's guidance is
-    /// still pending: the one delivery a draining daemon makes.
-    fn guides(&self, step: &Step) -> bool {
-        let Step::Deliver { at, .. } = step else {
-            return false;
-        };
-        self.guided
-            .keys()
-            .any(|run| *run == at.run() && self.guidance_pending(run))
-    }
-
     /// The drain's guidance (OD-54), once, at the hand-over's first round:
     /// each hosted child with a turn in flight is sent the approved
     /// guidance as its session's own steer (the one delivery path), and the
@@ -1489,29 +1453,13 @@ impl<E: Edge + 'static> Daemon<E> {
     /// refused.
     async fn take_the_plan(&mut self, draining: bool) -> bool {
         let mut busy = false;
-        // The runs whose buffered turns were not all fed this round: a turn
-        // is given none of them until the buffer is, so the child's one queue
-        // keeps the order things were recorded in.
-        let mut behind: BTreeSet<String> = BTreeSet::new();
-        behind.extend(self.feed_owed().await);
         for (project_id, step) in self.plan() {
-            // Draining, it starts no child and gives none a turn but the
-            // drain's guidance: what is pending is the next daemon's to
-            // deliver. What was recorded is still fed.
-            let held = step.delivers() && !self.guides(&step);
-            if draining && (matches!(step, Step::Start { .. }) || held) {
+            // Draining, it starts no child: what is pending is the next
+            // daemon's.
+            if draining && matches!(step, Step::Start { .. }) {
                 continue;
             }
-            if let Step::Deliver { at, .. } = &step {
-                if behind.contains(&at.run()) {
-                    continue;
-                }
-            }
             let key = step.key().to_string();
-            let fed_run = match &step {
-                Step::Feed { at, .. } => Some(at.run()),
-                _ => None,
-            };
             match self.take(&project_id, step).await {
                 Taken::Done => {
                     busy = true;
@@ -1521,9 +1469,7 @@ impl<E: Edge + 'static> Daemon<E> {
                     busy = true;
                     self.refused.insert(key);
                 }
-                Taken::Again => {
-                    behind.extend(fed_run);
-                }
+                Taken::Again => {}
             }
         }
         busy
@@ -1534,35 +1480,6 @@ impl<E: Edge + 'static> Daemon<E> {
     pub(crate) fn plan(&self) -> Vec<(String, Step)> {
         let hosted: BTreeSet<String> = self.hosted.keys().cloned().collect();
         let skip: BTreeSet<String> = self.done.union(&self.refused).cloned().collect();
-        // One projection's lock at a time (held-projection's `Lock`): the
-        // notices the holds on children's reports wait on are read off the
-        // board, then what is owed, and which of those notices each owner's
-        // stream holds, are copied out of the pending messages, before the
-        // board is locked again to plan.
-        let awaited: Vec<(String, String)> = {
-            let board = self.board.projector().board();
-            board
-                .sessions()
-                .flat_map(|(owner, _)| {
-                    session_policies::awaited_notices(&board, owner)
-                        .into_iter()
-                        .map(move |key| (owner.to_string(), key))
-                })
-                .collect()
-        };
-        let (pending, unfed, told): (
-            BTreeMap<String, Vec<pending_messages::PendingMessage>>,
-            _,
-            _,
-        ) = {
-            let held = self.pending.projector().pending();
-            let told: BTreeSet<String> = awaited
-                .into_iter()
-                .filter(|(owner, key)| held.has_sent(owner, key))
-                .map(|(_, key)| key)
-                .collect();
-            (held.owed().into_iter().collect(), held.unfed_runs(), told)
-        };
         let now = self
             .dated
             .as_ref()
@@ -1579,9 +1496,6 @@ impl<E: Edge + 'static> Daemon<E> {
                 plan(&Scene {
                     project_id: &project,
                     board: &board,
-                    pending: &pending,
-                    unfed: &unfed,
-                    told: &told,
                     hosted: &hosted,
                     done: &skip,
                     now,
@@ -1635,31 +1549,6 @@ impl<E: Edge + 'static> Daemon<E> {
     async fn take(&mut self, project_id: &str, step: Step) -> Taken {
         match step {
             Step::Send(sent) => self.send(&sent).await,
-            Step::Launch { mint, failed, .. } => {
-                // Its output folder is the one its admission was stamped with
-                // (beside its owner's for a child of its owner's project, its
-                // target project's own for another), which survives to its
-                // mint: an admission with none was refused, so nothing is read
-                // or derived here.
-                let claim = Sent {
-                    key: mint.claim.key.clone(),
-                    project_id: mint.claim.project_id.clone(),
-                    book: mint.claim.book(),
-                };
-                let made = Sent {
-                    key: mint.mint.key.clone(),
-                    project_id: mint.mint.project_id.clone(),
-                    book: mint.mint.book(),
-                };
-                let mut outcome = self.send(&claim).await;
-                if matches!(outcome, Taken::Done) {
-                    outcome = self.send(&made).await;
-                }
-                match outcome {
-                    Taken::Refused => self.send(&failed).await,
-                    other => other,
-                }
-            }
             Step::Start {
                 at,
                 harp,
@@ -1683,14 +1572,6 @@ impl<E: Edge + 'static> Daemon<E> {
                 cause,
                 ..
             } => self.rehost(project_id, &at, &harp, &owner, &cause).await,
-            Step::Feed { at, entries, .. } => self.feed(&at, &entries).await,
-            Step::Deliver {
-                at,
-                queue,
-                messages,
-                ..
-            } => self.deliver(&at, &queue, &messages).await,
-            Step::Clear { at, clear_id, .. } => self.clear(&at, &clear_id).await,
             // Its run asked to stop (S19): its engine ended, the child left
             // open, its hand-off kept for its next run.
             Step::Title { owed, .. } => self.host_title(&owed).await,
@@ -1707,74 +1588,6 @@ impl<E: Edge + 'static> Daemon<E> {
             },
             Step::End { at, closed_by, .. } => self.end_closed(&at, closed_by).await,
         }
-    }
-
-    /// Hand a clear to its hosted child, once. The coordinator's answer to
-    /// `ClearHanded`, recorded BEFORE the hand (owner ruling 2026-12-04, rule
-    /// 6), is the token: a DUPLICATE (handed in a life this one replays, or
-    /// by a restart that read the board before it folded the record) is none,
-    /// and nothing reaches the engine. A clear the engine then refuses is
-    /// lost, never handed again.
-    ///
-    /// A clear is handed at most once, and a record that COMMITTED is handed:
-    /// a `Projection` or `Downstream` failure is the first recording (as in
-    /// `deliver`), because its retry is answered DUPLICATE and would hand
-    /// nothing. Only a failure that committed nothing is retried. The session
-    /// aggregate never refuses this fact (a fact, recorded on a live session
-    /// and nothing on any other), so there is no rejection to end the step on.
-    async fn clear(&mut self, at: &RunAt, clear_id: &str) -> Taken {
-        if !self.hosted.contains_key(&at.run()) {
-            return Taken::Again;
-        }
-        let Ok(root) = uuid::Uuid::parse_str(&at.session) else {
-            return Taken::Done;
-        };
-        let cover = Cover {
-            domain: sessions::SESSION_DOMAIN.to_string(),
-            root: Some(Uuid::from_bytes(*root.as_bytes())),
-            edition: None,
-        };
-        let fact = sessions::RecordClearHanded {
-            clear_id: clear_id.to_string(),
-        };
-        let handed = sessions::clear_handed_key(&at.session, clear_id);
-        let outcome = match self
-            .edge
-            .handle(sessions::fact_book(cover, &fact, &handed))
-            .await
-        {
-            Ok(answered) => answered.delivery,
-            Err(Failure::Projection { .. } | Failure::Downstream { .. }) => {
-                DeliveryOutcome::Applied
-            }
-            Err(failure) => {
-                if self.complained.insert(handed.clone()) {
-                    (self.say)(&format!("{handed} failed: {failure:?}"));
-                }
-                return Taken::Again;
-            }
-        };
-        let Some(token) = Recorded::answered(Gate::ClearHanded, outcome) else {
-            return Taken::Done;
-        };
-        let cover = Cover {
-            domain: sessions::SESSION_DOMAIN.to_string(),
-            root: Some(Uuid::from_bytes(*root.as_bytes())),
-            edition: None,
-        };
-        let handed_page = self
-            .page_of(&cover, |any| {
-                matches!(SessionEvent::from_any(any), Ok(SessionEvent::ClearHanded(h)) if h.clear_id == clear_id)
-            })
-            .await;
-        if let Some(hosted) = self.hosted.get(&at.run()) {
-            let clearing = agent_feed_port::Clearing {
-                clear_id: clear_id.to_string(),
-                cause: handed_page.unwrap_or_default(),
-            };
-            let _ = hosted.control.clear(token, &clearing);
-        }
-        Taken::Done
     }
 
     /// Its session was closed: the run records why its turn in flight is cut
@@ -2034,12 +1847,7 @@ impl<E: Edge + 'static> Daemon<E> {
             .as_ref()
             .map(|of| of.of(project_id, project_dir, Some(&handed.env)));
         let workspace = self.workspace_of(project_id, &at, harp, &planned, &handed);
-        // Only the engines a runner hosts are started under one; another's
-        // child is started by the daemon itself.
-        let bootstrap = match sessions::RUNNER_HOSTED_ENGINES.contains(&hosted_engine.name()) {
-            true => self.bootstrap_of(&who).await,
-            false => None,
-        };
+        let bootstrap = self.bootstrap_of(&who).await;
         let started = self.spawn_child(
             &hosted_engine,
             Spawn {
@@ -2151,7 +1959,6 @@ impl<E: Edge + 'static> Daemon<E> {
         locks: Locks,
     ) {
         let run = at.run();
-        let runner = matches!(child, Spawned::Runner { .. });
         let control: Box<dyn ChildControl> = match child {
             Spawned::Engine(started) => {
                 let recording = crate::recorder::Recorder {
@@ -2175,9 +1982,6 @@ impl<E: Edge + 'static> Daemon<E> {
                 who,
                 control,
                 checkout: locks.checkout,
-                held: BTreeMap::new(),
-                runner,
-                owed: Vec::new(),
             },
         );
     }
@@ -2519,7 +2323,10 @@ impl<E: Edge + 'static> Daemon<E> {
             effort: child.effort.clone(),
             settings: child.settings.clone(),
             dotenv: child.dotenv.clone(),
-            // claude asks no permission over its stream: unused here.
+            // The posture of a child's engine toward its own permission
+            // asks: refused, there being no human to ask. The runner's
+            // `ChildSpec` carries it (claude, which asks over its stream,
+            // never reads it; opencode answers each ask from it).
             child_permissions: run_ports::ChildPermissions::default(),
             session_lock: String::new(),
         }

@@ -3,6 +3,7 @@
 use angzarr_embedded::Any;
 use coded_diagnostic::Diagnostic;
 use daemon_proto::v1;
+use exit_code::ExitClass;
 
 use super::{rejection_of, ApiError, ApiRefusal, ApiRejection, Rejection, RemovalRejection};
 
@@ -649,4 +650,24 @@ fn the_daemons_state_refusals_read_back_with_their_fields() {
             home: "/h".to_string()
         }))
     );
+}
+
+/// A home write entry the set does not hold is refused under its own code, naming the entries it does hold.
+#[test]
+fn an_unknown_home_write_is_refused_naming_the_known_entries() {
+    let refused = Any::from_msg(&v1::UnknownHomeWrite {
+        entry: "everything".to_string(),
+        known: vec!["distill-target".to_string()],
+    })
+    .unwrap();
+    let rejection = ApiRejection::UnknownHomeWrite {
+        entry: "everything".to_string(),
+        known: vec!["distill-target".to_string()],
+    };
+    assert_eq!(
+        rejection_of(&refused),
+        Some(Rejection::Api(rejection.clone()))
+    );
+    assert_eq!(rejection.code(), "daemon-api-contract-unknown-home-write");
+    assert_eq!(rejection.exit(), exit_code::Exit::REFUSED);
 }

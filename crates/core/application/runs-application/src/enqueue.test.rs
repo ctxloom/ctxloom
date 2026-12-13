@@ -187,6 +187,7 @@ async fn the_enqueue_journals_what_the_run_was_given() {
                 origin: "forged".to_string(),
             }],
         }),
+        ..Default::default()
     };
     let enqueued = enqueuer
         .enqueue(EnqueueRequest {
@@ -405,4 +406,38 @@ async fn a_distill_purpose_on_the_spec_resolves_the_predefined_write() {
         footprint_of(&edge, &enqueued.run).await,
         footprint_for(&distilling(), &[])
     );
+}
+
+/// The shared read of the user's narrowing: none disabled until one is recorded, then exactly that entry, and a widening takes it out again.
+#[tokio::test]
+async fn disabled_home_writes_folds_the_settings_stream() {
+    let edge = Arc::new(KernelEdge::new());
+    minted(&edge).await;
+    assert!(crate::disabled_home_writes(&*edge).await.is_empty());
+    for (disabled, key) in [
+        (true, "home-write:distill-target:true:1"),
+        (false, "home-write:distill-target:false:2"),
+    ] {
+        edge.handle(crate::fakes::fact_book(
+            angzarr_embedded::v1::Cover {
+                domain: user_settings::SETTINGS_DOMAIN.to_string(),
+                root: Some(user_settings::settings_root()),
+                edition: None,
+            },
+            user_settings::RecordHomeWriteNarrowed {
+                entry: "distill-target".to_string(),
+                disabled,
+            },
+            key,
+        ))
+        .await
+        .unwrap();
+        let held = crate::disabled_home_writes(&*edge).await;
+        let expected: Vec<String> = if disabled {
+            vec!["distill-target".to_string()]
+        } else {
+            Vec::new()
+        };
+        assert_eq!(held, expected);
+    }
 }

@@ -511,6 +511,7 @@ mod features {
             engine_env,
             fragment,
             fragment_draft_premise,
+            home_write,
             init,
             leases,
             launch_spec,
@@ -530,9 +531,11 @@ mod features {
             search,
             session,
             session_approvals,
+            session_child_delivery,
             session_children,
             session_hooks,
             session_remove,
+            session_remove_plain,
             session_restart,
             session_worktrees,
             skill,
@@ -1008,6 +1011,23 @@ fn a_pending_scenario_is_left_out_and_its_neighbours_run() {
     assert!(
         !super::gherkin::run(&path).passed,
         "a step no World has passed: the check above proves nothing"
+    );
+}
+
+/// A `@plain` scenario is run only by the default flavour, as a `@purge` one only by the purge
+/// flavour: left out of the other, though no World has its steps.
+#[test]
+fn a_plain_scenario_runs_only_in_the_default_flavour() {
+    let project = super::library::Project::bare();
+    let path = project.dir().join("f.feature");
+    files::put(
+        &path,
+        "Feature: f\n  Scenario: runs\n    Given an empty project directory\n\n  @plain\n  Scenario: plain only\n    Given a step no World has\n",
+    );
+    assert_eq!(
+        super::gherkin::run(&path).passed,
+        files::purge_flavour(),
+        "the plain scenario ran in the purge flavour, or was left out of the plain one"
     );
 }
 

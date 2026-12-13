@@ -1615,6 +1615,8 @@ async fn a_fresh_daemon_catches_every_read_model_up_before_its_first_round() {
             requester: None,
             in_reply_to: None,
             record_unwakeable: false,
+            sender_turn: None,
+            notice_of: None,
         }),
     )
     .await;

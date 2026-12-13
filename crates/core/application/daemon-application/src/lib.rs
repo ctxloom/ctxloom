@@ -35,7 +35,6 @@
 
 mod adopt;
 mod daemon;
-mod feed;
 mod holder_records;
 mod lease;
 mod liveness;

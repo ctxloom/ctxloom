@@ -505,6 +505,10 @@ async fn admitted(gate: &UserGate, metadata: &MetadataMap) -> bool {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunScope {
     session: String,
+    /// The library trees the run's footprint names, read or write, each with
+    /// the paths its grants cover: what a read of a tree's state is limited
+    /// to.
+    trees: Vec<(String, Vec<String>)>,
 }
 
 impl RunScope {
@@ -513,7 +517,21 @@ impl RunScope {
     pub fn of(session: &str) -> RunScope {
         RunScope {
             session: session.to_string(),
+            trees: Vec::new(),
         }
+    }
+
+    /// This scope, limited to the trees `footprint` names.
+    pub fn over(mut self, footprint: Option<&runs::Footprint>) -> RunScope {
+        let mut trees: Vec<(String, Vec<String>)> = Vec::new();
+        for grant in footprint.iter().flat_map(|footprint| &footprint.trees) {
+            match trees.iter_mut().find(|(tree, _)| *tree == grant.tree) {
+                Some((_, paths)) => paths.extend(grant.paths.clone()),
+                None => trees.push((grant.tree.clone(), grant.paths.clone())),
+            }
+        }
+        self.trees = trees;
+        self
     }
 
     /// The scope the listener put on `request`; none on the user's.
@@ -592,7 +610,7 @@ where
             }
             request
                 .extensions_mut()
-                .insert(RunScope::of(&runner.session_resource()));
+                .insert(RunScope::of(&runner.session_resource()).over(runner.footprint()));
             inner.call(request).await
         })
     }
@@ -1030,6 +1048,26 @@ impl Ctxloom for Served {
         .await
     }
 
+    async fn list_home_writes(
+        &self,
+        request: Request<v1::ListHomeWritesRequest>,
+    ) -> Result<Response<v1::ListHomeWritesResponse>, Status> {
+        self.answer(request, |calls, message| async move {
+            calls.list_home_writes(message).await
+        })
+        .await
+    }
+
+    async fn update_home_write(
+        &self,
+        request: Request<v1::UpdateHomeWriteRequest>,
+    ) -> Result<Response<v1::UpdateHomeWriteResponse>, Status> {
+        self.answer(request, |calls, message| async move {
+            calls.update_home_write(message).await
+        })
+        .await
+    }
+
     async fn create_run(
         &self,
         request: Request<v1::CreateRunRequest>,
@@ -1092,6 +1130,43 @@ impl Ctxloom for Served {
             calls.get_run(message).await
         })
         .await
+    }
+
+    /// A tree's state, read by the user of any tree and by a run of the trees
+    /// its footprint names; a run asking another's is refused as holding no
+    /// grant there, with the code and class a runner acts on.
+    async fn get_tree_state(
+        &self,
+        request: Request<v1::GetTreeStateRequest>,
+    ) -> Result<Response<v1::TreeState>, Status> {
+        let scope = RunScope::of_request(&request);
+        let paths = match &scope {
+            Some(scope) => {
+                let tree = &request.get_ref().tree;
+                match scope.trees.iter().find(|(named, _)| named == tree) {
+                    Some((_, paths)) => Some(paths.clone()),
+                    None => {
+                        return Err(crate::runner::denied_status(
+                            &runs_application::Denied::NoGrant { tree: tree.clone() },
+                        ))
+                    }
+                }
+            }
+            None => None,
+        };
+        let mut answered = self
+            .answer(request, |calls, message| async move {
+                calls.get_tree_state(message).await
+            })
+            .await?;
+        // A run is told the files its grants cover and no others.
+        if let Some(paths) = paths {
+            answered
+                .get_mut()
+                .entries
+                .retain(|entry| runs_application::covers(&paths, &entry.path));
+        }
+        Ok(answered)
     }
 
     /// The run's events, awaited on a task of its own as its stream tells

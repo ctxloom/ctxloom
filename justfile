@@ -192,15 +192,15 @@ purge-binary:
             "$1/scripts/plain-engines-check.sh" "$2/debug/ctxloom" &&
             "$1/scripts/purge-present-check.sh" "$2/debug/ctxloom"' purge-binary {{TOP}} "$target" "${terse[@]}"
 
-# The PLAIN flavour's build (no deleting verb), CI's alone (owner ruling
+# The PLAIN flavour's build (the deleting verbs shown and refused), CI's alone (owner ruling
 # 2026-11-27; the ci.yml and nightly.yml jobs call it): the workspace without
 # its dev-dependencies and without `purge`, held to knowing only the real
-# engines (scripts/plain-engines-check.sh) and to having no destroy (ruling
-# 94b: scripts/plain-destroy-check.sh). It builds into the same
+# engines (scripts/plain-engines-check.sh) and to refusing every destroy (ruling
+# 94b and the verb's visibility, 2026-12-12: scripts/plain-destroy-check.sh). It builds into the same
 # `target/debug/ctxloom` as `build`, so a checkout that runs it must run
 # `just build` again after.
 [group('check')]
-[doc("Build every crate, plain flavour, and hold the binary to no destroy (CI)")]
+[doc("Build every crate, plain flavour, and hold the binary to refusing every destroy (CI)")]
 [no-exit-message]
 build-plain:
     #!/usr/bin/env bash
@@ -350,6 +350,37 @@ install profile="dev":
         # command hash, which may still map ctxloom to Go's binary.
         echo "note run 'rehash' (zsh) or 'hash -r' (bash) in shells that ran ctxloom before"
     fi
+    # Said, never done: it configures the user's systemd manager.
+    "{{TOP}}/scripts/user-oom-policy.sh" check || true
+
+# Make a global OOM kill take only the runaway process, never the whole scope
+# of a terminal (its daemon and sessions with it): the systemd user manager's
+# DefaultOOMPolicy=continue, a drop-in under ~/.config/systemd/user.conf.d. It
+# takes effect at the manager's next start or `systemctl --user daemon-reexec`
+# (not run here). `just install` says when it is not set. See
+# scripts/user-oom-policy.sh.
+[group('install')]
+[doc("Set the systemd user manager's DefaultOOMPolicy=continue, so an OOM kill no longer stops a whole terminal scope")]
+[no-exit-message]
+guard-user-oom:
+    @{{TOP}}/scripts/user-oom-policy.sh apply
+
+# Links to scripts/engine-cap.sh named claude and opencode in `dir`: an engine
+# started from them runs in a memory-capped systemd scope of its own (caps:
+# ENGINE_MEMORY_MAX, default 8G, ENGINE_SWAP_MAX, default 1G; `none` turns the
+# cap off). Point ctxloom at a link with the engine's existing `command`
+# setting, or put `dir` first on the PATH the engine is found on.
+[group('install')]
+[doc("Link claude and opencode in DIR to the memory-capped engine wrapper (scripts/engine-cap.sh)")]
+[no-exit-message]
+engine-links dir:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    mkdir -p '{{dir}}'
+    for engine in claude opencode; do
+        ln -sfn '{{TOP}}/scripts/engine-cap.sh' '{{dir}}'"/$engine"
+        echo "ok   {{dir}}/$engine -> {{TOP}}/scripts/engine-cap.sh"
+    done
 
 [group('install')]
 [doc("`just install` with the release profile: an optimised daemon binary, same guard, guest and wrapper")]
@@ -444,9 +475,9 @@ install-windows:
 # Cargo.toml's release profile, fat LTO with line tables, which
 # `release-package` splits and strips) or `ci-artifact` (CI's per-push
 # artifact on main: cargo's release defaults, no LTO, unstripped). `flavour`
-# is `plain` (the default: append-only, no deleting verb; held to that by
+# is `plain` (the default: append-only, the deleting verbs shown and refused; held to that by
 # plain-destroy-check.sh, the one `just build-plain` runs too) or `purge` (the cargo feature of that name, the
-# destroy verbs; held to HAVING them by `session remove --help`). The two
+# destroy verbs; held to RUNNING them, not refusing, by purge-present-check.sh). The two
 # flavours build into one directory, so a caller packages one before it builds
 # the other. The gate's `ok`/`FAIL` line goes to stderr; stdout is the binary's
 # path alone (`ctxloom.exe` on Windows), for a caller to take with
@@ -997,6 +1028,7 @@ test-container: (_require-nextest "test-container")
     # setup-token`), a `${file:}` source mounted read-only and never copied.
     CTXLOOM_LANE=container CTXLOOM_LANE_IMAGE='{{lane_alpine}}' CTXLOOM_LANE_OPENCODE_IMAGE='{{lane_opencode}}' \
         CTXLOOM_LANE_CLAUDE_IMAGE='{{lane_claude}}' \
+        env MEMORY_CAP_OPT_OUT=TESTS_MEMORY_MAX '{{TOP}}/gates/memory-cap.sh' test-container '{{tests_memory_max}}' '{{tests_swap_max}}' \
         '{{TOP}}/gates/jobserver.sh' cargo nextest run --manifest-path '{{TOP}}/Cargo.toml' \
         --package ctxloom-compose --package ctxloom-daemon \
         --no-fail-fast --no-tests=fail --success-output immediate --failure-output immediate --hide-progress-bar \
@@ -1237,6 +1269,8 @@ selftest: _arch-lint-ready
     @{{TOP}}/scripts/mutants-pr.selftest.sh
     @{{TOP}}/scripts/mutants-inflight.selftest.sh
     @{{TOP}}/scripts/memory-cap.selftest.sh
+    @{{TOP}}/scripts/engine-cap.selftest.sh
+    @{{TOP}}/scripts/user-oom-policy.selftest.sh
     @{{TOP}}/scripts/closeout.selftest.sh
     @{{TOP}}/scripts/closeout-ratchet.selftest.sh
     @{{TOP}}/scripts/ratchet-base.selftest.sh
@@ -1295,7 +1329,7 @@ selftest: _arch-lint-ready
 [group('check')]
 [doc("Live-probe claude's messaging socket wake: validate-wake-claude [claude] [--no-model]")]
 validate-wake-claude *args:
-    @python3 -I {{TOP}}/scripts/validate-wake-claude.py {{args}}
+    @{{TOP}}/scripts/with-engine-cap.sh python3 -I {{TOP}}/scripts/validate-wake-claude.py {{args}}
 
 # What the terminal wake adds to a primary's PostToolUse hook (and, reported
 # only, its UserPromptSubmit hook), nothing pending (owner ruling 2026-11-18:

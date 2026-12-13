@@ -551,6 +551,16 @@ message Grant {
   // supplied by a runner. Unset on a run enqueued before it existed: such a
   // run may write no library tree. Additive.
   optional Footprint footprint = 3;
+  // The servers the launch does NOT carry, each for reading a credential the
+  // engine's auth setting governs (`${env:NAME}`): a server's reference does
+  // not widen that setting. Names only, never a value.
+  repeated WithheldServer withheld_servers = 4;
+}
+
+// An MCP server a launch left out, and the governed variable it reads.
+message WithheldServer {
+  string server = 1;
+  string variable = 2;
 }
 
 // The library trees a run's runner may touch (D-scope, design 5): granted at
@@ -1449,6 +1459,10 @@ message TurnCompletedRecorded {
   string harp = 10;
   // And the engine the run is for, as the enqueue recorded it.
   string engine = 11;
+  // The run's incarnation, as the enqueue recorded it: with `session` and
+  // `turn`, the turn a stamped message of the session names (additive; 0 on
+  // a turn recorded before it).
+  uint32 incarnation = 12;
 }
 
 message LoadoutRecorded {
@@ -1473,6 +1487,8 @@ message TurnFailedRecorded {
   optional ctxloom.type.v1.SessionRef owner = 6;
   string harp = 7;
   string engine = 8;
+  // The run's incarnation, as on `TurnCompletedRecorded`.
+  uint32 incarnation = 9;
 }
 
 message StopRequested {
@@ -1500,6 +1516,8 @@ message TurnInterrupted {
   optional ctxloom.type.v1.SessionRef owner = 7;
   string harp = 8;
   string engine = 9;
+  // The run's incarnation, as on `TurnCompletedRecorded`.
+  uint32 incarnation = 10;
 }
 
 message SummaryReportedRecorded {

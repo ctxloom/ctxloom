@@ -127,7 +127,6 @@ async fn a_launched_site_holds_only_its_bootstrap() {
     let record = records.record(&site()).await.expect("a record");
     assert_eq!(record.bootstrap, Token::from_bytes([1; 32]).digest());
     assert_eq!(record.attach, None);
-    assert_eq!(record.epoch, 0);
     let gate = gate(&records);
     let bootstrap = presented(&Token::from_bytes([1; 32]));
     assert!(gate
@@ -207,5 +206,182 @@ async fn a_lapsed_station_is_fenced_and_its_spent_bootstrap_stays_spent() {
             .await
             .is_err(),
         "a spent bootstrap is not unspent by a lapse"
+    );
+}
+
+/// An edge that notes where each read of a station stream began.
+struct Counting {
+    inner: Arc<TestEdge>,
+    from: std::sync::Mutex<Vec<u64>>,
+}
+
+impl run_ports::Edge for Counting {
+    fn serve(
+        &self,
+        book: angzarr_embedded::v1::CommandBook,
+        arrival: run_ports::Arrival,
+    ) -> impl std::future::Future<Output = Result<angzarr_embedded::Answered, run_ports::Unserved>> + Send
+    {
+        self.inner.serve(book, arrival)
+    }
+
+    fn handle(
+        &self,
+        book: angzarr_embedded::v1::CommandBook,
+    ) -> impl std::future::Future<
+        Output = Result<
+            angzarr_embedded::Answered,
+            angzarr_embedded::Failure<angzarr_embedded::Rejected>,
+        >,
+    > + Send {
+        self.inner.handle(book)
+    }
+
+    fn events(
+        &self,
+        cover: &angzarr_embedded::v1::Cover,
+        from: u64,
+    ) -> impl std::future::Future<
+        Output = Result<Vec<angzarr_embedded::v1::EventPage>, angzarr_embedded::StoreError>,
+    > + Send {
+        if cover.domain == station::STATION_DOMAIN {
+            self.from.lock().unwrap().push(from);
+        }
+        self.inner.events(cover, from)
+    }
+
+    fn head(
+        &self,
+        cover: &angzarr_embedded::v1::Cover,
+    ) -> impl std::future::Future<Output = Result<u64, angzarr_embedded::StoreError>> + Send {
+        self.inner.head(cover)
+    }
+}
+
+use run_ports::Edge as _;
+
+/// A site's record is folded once and kept current: the next read asks the store only for what the stream gained since, and still sees it.
+#[tokio::test]
+async fn a_second_read_of_a_site_reads_only_what_the_stream_gained() {
+    let (edge, _) = world();
+    attached(&edge).await;
+    let counting = Arc::new(Counting {
+        inner: Arc::clone(&edge),
+        from: Default::default(),
+    });
+    let records = StoreHolderRecords::new(Arc::clone(&counting));
+    let first = records.record(&site()).await.expect("a record");
+    assert!(first.attach.is_some());
+    edge.advance(60);
+    edge.handle(crate::station_watch::station_lapsed_book(SITE, 1, None))
+        .await
+        .unwrap();
+    let second = records.record(&site()).await.expect("a record");
+    assert_eq!(second.attach, None, "the lapse is seen");
+    let reads = counting.from.lock().unwrap().clone();
+    assert_eq!(reads[0], 0, "the first read is the whole stream");
+    assert!(
+        reads[1] > 0,
+        "the second read starts after what was folded: {reads:?}"
+    );
+}
+
+/// No run is fronted by a station until a run records its site: the store's record of a run names none, so a station cannot act for it, and the day a run records one must change this on purpose.
+#[tokio::test]
+async fn a_run_in_the_store_is_fronted_by_no_station() {
+    use run_launcher::fakes::{enqueued, HARP, SESSION};
+    use run_ports::Edge as _;
+    let (edge, records) = world();
+    enqueued(&edge, SESSION, HARP).await;
+    let root = runs::run_root(SESSION, 1);
+    edge.handle(runs_application::credential_book(
+        &root,
+        runs::CredentialKind::Bootstrap,
+        Token::from_bytes([7; 32]).digest().as_bytes(),
+    ))
+    .await
+    .unwrap();
+    let run = uuid::Uuid::from_slice(&root.value).unwrap().to_string();
+    let held = records
+        .record(&HolderId::run(&run))
+        .await
+        .expect("a run's record");
+    let HolderPrincipal::Run(principal) = held.principal else {
+        panic!("a run")
+    };
+    assert_eq!(principal.fronted_by, None);
+    assert!(principal.live);
+}
+
+/// An edge that answers a station stream as one the store recreated: its head has fallen behind what was folded, and its pages begin again.
+struct Recreated {
+    inner: Arc<TestEdge>,
+    from: std::sync::Mutex<Vec<u64>>,
+}
+
+impl run_ports::Edge for Recreated {
+    fn serve(
+        &self,
+        book: angzarr_embedded::v1::CommandBook,
+        arrival: run_ports::Arrival,
+    ) -> impl std::future::Future<Output = Result<angzarr_embedded::Answered, run_ports::Unserved>> + Send
+    {
+        self.inner.serve(book, arrival)
+    }
+
+    fn handle(
+        &self,
+        book: angzarr_embedded::v1::CommandBook,
+    ) -> impl std::future::Future<
+        Output = Result<
+            angzarr_embedded::Answered,
+            angzarr_embedded::Failure<angzarr_embedded::Rejected>,
+        >,
+    > + Send {
+        self.inner.handle(book)
+    }
+
+    fn events(
+        &self,
+        cover: &angzarr_embedded::v1::Cover,
+        from: u64,
+    ) -> impl std::future::Future<
+        Output = Result<Vec<angzarr_embedded::v1::EventPage>, angzarr_embedded::StoreError>,
+    > + Send {
+        if cover.domain == station::STATION_DOMAIN {
+            self.from.lock().unwrap().push(from);
+        }
+        self.inner.events(cover, from)
+    }
+
+    fn head(
+        &self,
+        cover: &angzarr_embedded::v1::Cover,
+    ) -> impl std::future::Future<Output = Result<u64, angzarr_embedded::StoreError>> + Send {
+        // A purged and recreated stream has fewer events than were folded.
+        let _ = cover;
+        async { Ok(1) }
+    }
+}
+
+/// A station stream the store purged and recreated is folded again from its first page: the cache that held the old one does not hide the new, whose head is behind what it had folded.
+#[tokio::test]
+async fn a_recreated_station_stream_is_folded_again_from_its_start() {
+    let (edge, _) = world();
+    attached(&edge).await;
+    let recreated = Arc::new(Recreated {
+        inner: Arc::clone(&edge),
+        from: Default::default(),
+    });
+    let records = StoreHolderRecords::new(Arc::clone(&recreated));
+    records.record(&site()).await.expect("a record");
+    let folded_to = recreated.from.lock().unwrap().len();
+    assert_eq!(folded_to, 1);
+    records.record(&site()).await.expect("a record");
+    let reads = recreated.from.lock().unwrap().clone();
+    assert_eq!(
+        reads.last(),
+        Some(&0),
+        "its head fell behind what was folded, so it is read from its start: {reads:?}"
     );
 }

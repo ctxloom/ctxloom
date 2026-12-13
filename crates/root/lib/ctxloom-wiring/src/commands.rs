@@ -276,6 +276,7 @@ impl Extension for Commands {
         nouns.extend(container_cli::nouns());
         nouns.extend(station_cli::nouns());
         nouns.push(project_noun());
+        nouns.push(ctxloom_cli::shaped(session_cli::home_write_noun()));
         nouns.extend(sessions::nouns());
         nouns.push(crate::daemon::cli::noun());
         nouns.push(crate::library_migrate::noun());
@@ -324,7 +325,7 @@ impl Extension for Commands {
         // decided before the root is applied, a note made or a payload buffered. Its
         // payload is drained to a sink, unbuffered and unbounded, never read: the engine
         // writing it to the pipe would otherwise find it closed and report the hook failed.
-        if self.is_hook(noun, call) && self.hand_started() {
+        if self.is_hook(noun) && self.hand_started() {
             let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
             return Ok(cli_support::Exit::OK);
         }
@@ -492,16 +493,10 @@ impl Commands {
         None
     }
 
-    /// Whether `noun`'s call is an engine's hook: routed to the sessions, and not their
-    /// `session` noun.
-    fn is_hook(&self, noun: &str, call: &Call<'_>) -> bool {
-        let verb = call
-            .matches
-            .subcommand_matches(noun)
-            .and_then(|m| m.subcommand_name())
-            .unwrap_or_default();
-        noun != "session"
-            && Owners::declared().route(noun, deps_cli::is_bundle_verb(verb)) == Route::Sessions
+    /// Whether `noun`'s call is an engine's hook: the `hook` noun alone. The route is no test: the
+    /// sessions' route also carries `session` and `deck`, which a person runs by hand.
+    fn is_hook(&self, noun: &str) -> bool {
+        noun == crate::sessions::HOOK_NOUN
     }
 
     /// [`Extension::run`]'s command, before what its flush set aside is said.
@@ -530,6 +525,9 @@ impl Commands {
         }
         if noun == sessions::DECK_NOUN {
             return self.deck(call, speaker, out, err);
+        }
+        if noun == session_cli::HOME_WRITE_NOUN {
+            return self.home_write(call, speaker, out);
         }
         if route == Route::Sessions {
             if noun == "session" {

@@ -40,6 +40,7 @@ fn record_of_book(stream: OwnStream, book: CommandBook) -> Option<RecordRequest>
             type_url: payload.type_url,
             value: payload.value,
         }),
+        tree: String::new(),
     })
 }
 
@@ -121,7 +122,7 @@ pub(super) async fn fed_from_feed(
             let Some(request) = fed_record(&run, sequence, &ids, attempts) else {
                 break;
             };
-            if writes.record(&credential, request).await.is_err() {
+            if writes.record(&credential, None, request).await.is_err() {
                 break;
             }
             if sender.send(wrapped(feed)).await.is_err() {
@@ -158,7 +159,7 @@ pub(super) async fn fed_from_feed(
         // At least once: a record that fails leaves the message recorded fed,
         // lost to the next run, as the ruling accepts.
         if let Some(request) = refused_record(&run, sequence, &unhanded, attempts) {
-            let _ = writes.record(&credential, request).await;
+            let _ = writes.record(&credential, None, request).await;
         }
         drop(sender);
     });
@@ -248,6 +249,7 @@ fn record_of(
             type_url: payload.type_url,
             value: payload.value,
         }),
+        tree: String::new(),
     })
 }
 

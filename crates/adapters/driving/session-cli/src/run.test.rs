@@ -593,6 +593,10 @@ fn show_in_text_names_what_its_run_was_given_and_how_its_last_turn_failed() {
     s.grant = Some(v1::SessionGrant {
         mcp_servers: vec!["ctxloom".to_string(), "review-tools".to_string()],
         permissions: r#"{"defaultMode":"plan"}"#.to_string(),
+        withheld_servers: vec![v1::SessionWithheldServer {
+            server: "docs".to_string(),
+            variable: "ANTHROPIC_AUTH_TOKEN".to_string(),
+        }],
     });
     s.last_failure = Some(v1::SessionFailure {
         kind: "rate-limited".to_string(),
@@ -611,6 +615,7 @@ fn show_in_text_names_what_its_run_was_given_and_how_its_last_turn_failed() {
     for line in [
         "granted:  MCP servers ctxloom, review-tools",
         r#"          permissions {"defaultMode":"plan"}"#,
+        "          not carried: docs (it reads ANTHROPIC_AUTH_TOKEN, a credential the engine's auth setting governs)",
         "failed:   rate-limited: its last turn ran into its rate limit",
         "          429",
     ] {
@@ -3029,4 +3034,49 @@ fn every_child_verb_prints_the_targets_served_session() {
         assert!(ran.result.is_ok(), "{words:?}");
         prints_served::<v2::GetSessionResponse>(&ran, &served);
     }
+}
+
+/// The default build shows `session remove` and its sweep form, and refuses both before anything
+/// is asked of the daemon: a typed diagnostic that names the verb, exit 48 (refused). A verb it
+/// does not refuse is none.
+#[test]
+fn test_a_destroy_is_refused_in_the_default_build_with_a_typed_diagnostic() {
+    for words in [
+        vec!["remove", "--session", "amber-swift-owl", "--yes"],
+        vec!["remove", "--older-than", "90d", "--yes"],
+        vec!["remove", "--all"],
+        vec!["remove"],
+    ] {
+        let refused = crate::not_in_this_build(&parsed(&words))
+            .unwrap_or_else(|| panic!("{words:?} is refused"));
+        assert_eq!(
+            refused.failure.cause.code(),
+            "session-cli-not-in-this-build",
+            "{words:?}"
+        );
+        assert_eq!(refused.failure.exit, Exit::REFUSED, "{words:?}");
+    }
+    for words in [vec![], vec!["list"], vec!["show", "amber-swift-owl"]] {
+        assert!(
+            crate::not_in_this_build(&parsed(&words)).is_none(),
+            "{words:?}"
+        );
+    }
+}
+
+/// The verb's help says it is not enabled in the default build, in the one text both builds carry:
+/// in the line the `session` help lists it by, and in its own help.
+#[test]
+fn test_session_remove_help_says_it_exists_only_in_the_purge_build() {
+    let disclaimer =
+        "Not available in the default `ctxloom` build; this verb exists only in `ctxloom-purge`.";
+    let noun = crate::noun();
+    let remove = noun.find_subcommand("remove").expect("remove is shown");
+    let about = remove.get_about().expect("it has help").to_string();
+    assert!(about.contains(disclaimer.trim_end_matches('.')), "{about}");
+    let after = remove
+        .get_after_help()
+        .expect("it has examples")
+        .to_string();
+    assert!(after.contains(disclaimer), "{after}");
 }

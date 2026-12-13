@@ -579,13 +579,33 @@ pub enum Notice {
     /// An interactive session's TUI is over and the session can be resumed:
     /// its harp names it for `ctxloom run --session <harp>`.
     SessionEnded { harp: String },
-    /// An `env` entry of a config's literal value looks like a secret (the
-    /// home config's: a project's is refused). By path and file, never the
-    /// value.
+    /// A literal value looks like a secret: an `env` entry of a config (the
+    /// home's or a project's), or an `env` or `headers` value of an MCP server.
+    /// Said, never refused or rewritten. By path and file, never the value.
     EnvSecretLiteral { path: String, file: String },
     /// A secrets overlay others can read: read all the same, and said. By path and mode, never a
     /// value.
     OverlayNotPrivate { path: String, mode: String },
+    /// A server's secrets overlay that could not be read: its references are left as written, and
+    /// said, never taken for "no overlay". By bundle, server and the failure's code.
+    OverlayUnreadable {
+        bundle: String,
+        server: String,
+        cause: String,
+    },
+    /// A project's config set an `env` entry for a variable the engine's auth
+    /// setting governs: it is ignored, and only the home config may set it.
+    /// By path, name and files, never a value.
+    GovernedEnvInProject {
+        path: String,
+        variable: String,
+        file: String,
+        home_file: String,
+    },
+    /// A server reads a variable the engine's credential policy governs
+    /// (`${env:NAME}`): the server is not carried, for a server's reference
+    /// does not widen the policy. By server and name, never a value.
+    EnvServerWithheld { variable: String, server: String },
     /// An `env` entry of the project's own config reads a secret file
     /// (`${file:PATH}`) and the user has not trusted the project: the entry
     /// is held back with the rest of the project's `env` and the file is
@@ -735,6 +755,9 @@ impl Diagnostic for Notice {
             Notice::SessionEnded { .. } => code!("notice-session-ended"),
             Notice::EnvSecretLiteral { .. } => code!("notice-env-secret-literal"),
             Notice::OverlayNotPrivate { .. } => code!("notice-overlay-not-private"),
+            Notice::OverlayUnreadable { .. } => code!("notice-overlay-unreadable"),
+            Notice::EnvServerWithheld { .. } => code!("notice-env-server-withheld"),
+            Notice::GovernedEnvInProject { .. } => code!("notice-governed-env-in-project"),
             Notice::FileSourceUntrusted { .. } => code!("notice-file-source-untrusted"),
             Notice::EnvUnset { .. } => code!("notice-env-unset"),
             Notice::EnvNotPassed { .. } => code!("notice-env-not-passed"),
@@ -884,6 +907,30 @@ impl Diagnostic for Notice {
             Notice::OverlayNotPrivate { path, mode } => vec![
                 ("path", path.as_str().into()),
                 ("mode", mode.as_str().into()),
+            ],
+            Notice::OverlayUnreadable {
+                bundle,
+                server,
+                cause,
+            } => vec![
+                ("bundle", bundle.as_str().into()),
+                ("server", server.as_str().into()),
+                ("cause", cause.as_str().into()),
+            ],
+            Notice::GovernedEnvInProject {
+                path,
+                variable,
+                file,
+                home_file,
+            } => vec![
+                ("path", path.as_str().into()),
+                ("variable", variable.as_str().into()),
+                ("file", file.as_str().into()),
+                ("home_file", home_file.as_str().into()),
+            ],
+            Notice::EnvServerWithheld { variable, server } => vec![
+                ("variable", variable.as_str().into()),
+                ("server", server.as_str().into()),
             ],
             Notice::EnvSecretLiteral { path, file } => vec![
                 ("path", path.as_str().into()),
@@ -1212,6 +1259,21 @@ fn notice_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(Notice::OverlayNotPrivate {
             path: "/h/.ctxloom/library/secrets/demo/docs.yaml".to_string(),
             mode: "644".to_string(),
+        }),
+        Box::new(Notice::OverlayUnreadable {
+            bundle: "demo".to_string(),
+            server: "docs".to_string(),
+            cause: "content-fs-read-file".to_string(),
+        }),
+        Box::new(Notice::GovernedEnvInProject {
+            path: s("engines.claude-code.env.CLAUDE_CODE_OAUTH_TOKEN"),
+            variable: s("CLAUDE_CODE_OAUTH_TOKEN"),
+            file: s("/p/.ctxloom/config.yaml"),
+            home_file: s("/h/.ctxloom/config.yaml"),
+        }),
+        Box::new(Notice::EnvServerWithheld {
+            variable: s("ANTHROPIC_AUTH_TOKEN"),
+            server: s("docs"),
         }),
         Box::new(Notice::EnvSecretLiteral {
             path: s("engines.opencode.env.OPENCODE_API_KEY"),

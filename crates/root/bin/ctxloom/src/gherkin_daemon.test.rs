@@ -181,6 +181,10 @@ pub(super) struct State {
     launch_workspace: Option<String>,
     /// The session the scenario's orchestrator is (step 9: Alice's).
     orchestrator: Option<String>,
+    /// The engine the orchestrator runs on, when a step said (none: claude-code).
+    orchestrator_engine: Option<String>,
+    /// The orchestrator's terminal run has a client feeding it, as every claude terminal's does.
+    run_client: bool,
     /// The turns each hosted child had taken when its Given was done (step
     /// 9: several children at once), by harp.
     child_turns_before: std::collections::BTreeMap<String, usize>,
@@ -195,7 +199,7 @@ pub(super) struct State {
     /// The terminal wake: what stands in for the orchestrator's engine's
     /// messaging socket (a listener that records each post), and the file
     /// it records them in.
-    wake_socket: Option<(Child, PathBuf)>,
+    wake_socket: Option<(Option<Child>, PathBuf)>,
 }
 
 /// An ask the scripted claude made: its server, the call's id, and the
@@ -217,7 +221,6 @@ pub(super) struct Fired {
     took: Duration,
     harp: String,
     events_before: usize,
-    unrecorded_answer: String,
 }
 
 impl Drop for State {
@@ -262,7 +265,7 @@ impl Drop for State {
             let _ = started.kill();
             let _ = started.wait();
         }
-        if let Some((mut socket, _)) = self.wake_socket.take() {
+        if let Some((Some(mut socket), _)) = self.wake_socket.take() {
             let _ = socket.kill();
             let _ = socket.wait();
         }
@@ -300,7 +303,7 @@ pub(super) fn env_of(w: &World) -> Vec<(String, String)> {
 }
 
 /// `ctxloom args` in the project, now, with the scenario's environment.
-fn run_now(w: &World, args: &[&str]) -> crate::tests::Ran {
+pub(super) fn run_now(w: &World, args: &[&str]) -> crate::tests::Ran {
     let env = env_of(w);
     let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
     w.common.project.run_with(&env, args)
@@ -642,8 +645,10 @@ pub(super) fn hold_owner_live(w: &mut World, owner: &str) {
 /// `opencode acp`, as an ACP agent: it answers the client's opening, takes
 /// each prompt with one reply and ends the turn, and exits when its input
 /// ends. (A hosted opencode child is this one long-lived process.)
-const OPENCODE_CHILD_STUB: &str = r#"exec python3 -I -c '
-import json, sys
+const OPENCODE_CHILD_STUB: &str = r#"here=$(dirname "$0")
+echo started >> "$here/starts"
+exec python3 -I -c '
+import json, sys, os
 
 def send(message):
     sys.stdout.write(json.dumps(message) + "\n")
@@ -659,13 +664,57 @@ for line in sys.stdin:
         send({"jsonrpc": "2.0", "id": ident, "result": {"protocolVersion": 1, "agentCapabilities": {}}})
     elif method == "session/new":
         send({"jsonrpc": "2.0", "id": ident, "result": {"sessionId": "ses_stub"}})
+    elif method == "session/load":
+        # As opencode does: the session history is replayed as updates, a
+        # user message and the reply to it for each earlier prompt, before the
+        # load is answered.
+        with open(os.path.join(sys.argv[1], "loads"), "a") as log:
+            log.write("load\n")
+        path = os.path.join(sys.argv[1], "prompts")
+        earlier = open(path).read().splitlines() if os.path.exists(path) else []
+        for said in earlier:
+            for kind, text in (("user_message_chunk", said), ("agent_message_chunk", "ok")):
+                send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "ses_stub", "update": {"sessionUpdate": kind, "content": {"type": "text", "text": text}}}})
+        send({"jsonrpc": "2.0", "id": ident, "result": {}})
     elif method == "session/prompt":
+        blocks = (message.get("params") or {}).get("prompt") or []
+        said = " ".join(b.get("text", "") for b in blocks if isinstance(b, dict))
+        # `refuse` holds a count and a text: the prompts holding the text the
+        # stand-in answers with an error, that many, none of them received.
+        refuse = os.path.join(sys.argv[1], "refuse")
+        owed, _, only = (open(refuse).read().strip() if os.path.exists(refuse) else "0").partition(" ")
+        if int(owed) > 0 and only in said:
+            open(refuse, "w").write(str(int(owed) - 1) + " " + only)
+            with open(os.path.join(sys.argv[1], "refused"), "a") as log:
+                log.write(said.replace("\n", " ") + "\n")
+            send({"jsonrpc": "2.0", "id": ident, "error": {"code": -32000, "message": "refused"}})
+            continue
+        with open(os.path.join(sys.argv[1], "prompts"), "a") as log:
+            log.write(said.replace("\n", " ") + "\n")
+        hold = os.path.join(sys.argv[1], "hold")
+        if os.path.exists(hold):
+            os.remove(hold)
+            continue
         send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "ses_stub", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "ok"}}}})
         send({"jsonrpc": "2.0", "id": ident, "result": {"stopReason": "end_turn"}})
     elif ident is not None:
         send({"jsonrpc": "2.0", "id": ident, "result": {}})
-'
+' "$here"
 "#;
+
+/// The files the stand-in `opencode acp` writes: each prompt it receives, one
+/// line a prompt; a line at each start; a line at each `session/load`, which
+/// it answers by replaying the prompts it received before. All beside its
+/// program; none until a step has put the stand-in there.
+pub(super) fn opencode_logs(w: &World) -> Option<(PathBuf, PathBuf, PathBuf)> {
+    let dir = w
+        .daemon_spec
+        .opencode_stub
+        .as_ref()?
+        .parent()?
+        .to_path_buf();
+    Some((dir.join("prompts"), dir.join("starts"), dir.join("loads")))
+}
 
 /// A child of `owner` launched on `agent`, which the project says is on
 /// claude-code; its first turn ended and told. The project's config is made
@@ -942,7 +991,7 @@ done
 "#;
 
 /// The stub child's directory.
-fn stub_dir(w: &World) -> PathBuf {
+pub(super) fn stub_dir(w: &World) -> PathBuf {
     w.common.project.home().join("fake-claude")
 }
 
@@ -957,7 +1006,7 @@ fn turns(w: &World) -> Vec<(String, String)> {
 }
 
 /// Wait, at most `limit`, for `ready` to answer.
-fn until<T>(
+pub(super) fn until<T>(
     w: &World,
     what: &str,
     limit: Duration,
@@ -980,7 +1029,7 @@ fn until<T>(
 }
 
 /// How long a scenario waits for what its daemon does.
-const DAEMON_WAIT: Duration = Duration::from_secs(30);
+pub(super) const DAEMON_WAIT: Duration = Duration::from_secs(30);
 
 /// The turn whose message holds `text`, once the stub has taken one.
 fn turn_on(w: &World, text: &str) -> (String, String) {
@@ -1010,7 +1059,7 @@ fn hand_offs(w: &World) -> Vec<PathBuf> {
 /// children for the scenario's life, so its default idle time), for a
 /// scenario whose own command launches its first child; every daemon a
 /// command spawns idles out soon.
-fn hosting_daemon(w: &mut World) {
+pub(super) fn hosting_daemon(w: &mut World) {
     if w.daemon_spec.daemon.is_some() {
         return;
     }
@@ -1095,12 +1144,16 @@ fn hosted_child_unwatched(w: &mut World) {
     host_child(w, false);
 }
 
-fn host_child(w: &mut World, watched: bool) {
-    let dir = stub_claude(w, &child_stub());
+pub(super) fn seed_owner(w: &mut World) {
     // Its terminal's run open: the owner is live as the record says.
     let seeded = run_now(w, &["test", "seed-session", "amber-quiet-heron", "--run"]);
     assert_eq!(seeded.code, 0, "{}", seeded.said());
     await_known(w, None, "amber-quiet-heron");
+}
+
+fn host_child(w: &mut World, watched: bool) {
+    let dir = stub_claude(w, &child_stub());
+    seed_owner(w);
     if watched {
         watch_session(w, "amber-quiet-heron");
     }
@@ -1730,7 +1783,7 @@ fn alive(pid: u32) -> bool {
 }
 
 /// The types of the events of `harp`'s first run, as the store holds them.
-fn run_events(w: &World, harp: &str) -> Vec<String> {
+pub(super) fn run_events(w: &World, harp: &str) -> Vec<String> {
     let ran = run_now(w, &["test", "session-events", harp, "--run", "1"]);
     if ran.code != 0 {
         return Vec::new();
@@ -1937,6 +1990,7 @@ fn running_on(w: &mut World, harp: String, engine: Option<&str>) {
     await_known(w, None, &harp);
     w.common.set_env("ANTHROPIC_API_KEY", "a-key".to_string()); // gitleaks:allow
     w.daemon_spec.orchestrator = Some(harp);
+    w.daemon_spec.orchestrator_engine = engine.map(str::to_string);
 }
 
 /// A process that holds a lock file (free now) until released.
@@ -3010,14 +3064,12 @@ fn fire(w: &mut World, native: &str, payload: &str) {
     if std::mem::take(&mut w.daemon_spec.edited_by_hand) {
         settled(w);
     }
-    let (unrecorded, _) = hook_run(w, native, payload, None);
     let (ran, took) = hook_run(w, native, payload, Some(&name));
     w.daemon_spec.fired = Some(Fired {
         ran,
         took,
         harp,
         events_before,
-        unrecorded_answer: unrecorded.stdout,
     });
 }
 
@@ -3191,7 +3243,6 @@ fn ten_hooks_at_once(w: &mut World) {
         took: started.elapsed(),
         harp,
         events_before,
-        unrecorded_answer: String::new(),
     });
 }
 
@@ -4035,13 +4086,18 @@ fn once_startable_next_command_records(w: &mut World) {
     assert_eq!(prompt_lines(&lines).len(), 1, "{lines:#?}");
 }
 
+/// What a launched session's prompt hook answers its engine when it has nothing to add, as
+/// when its fact could not be delivered. A hook of a session ctxloom did not launch answers
+/// nothing at all, so it is no stand-in for it.
+const NOTHING_TO_SAY: &str = "{}\n";
+
 #[then("the hook exits 0, and its answer to the engine is unchanged")]
 fn hook_fails_open(w: &mut World) {
     let fired = fired(w);
     assert_eq!(fired.ran.code, 0, "{}", fired.ran.said());
     assert_eq!(
-        fired.ran.stdout, fired.unrecorded_answer,
-        "the same answer as a hook that records nothing"
+        fired.ran.stdout, NOTHING_TO_SAY,
+        "the answer of a hook with nothing to add, whether or not it recorded"
     );
 }
 
@@ -4498,7 +4554,9 @@ fn watched_again(w: &mut World, harp: String) {
     });
     let record = record(w);
     let root = session_root(&record, &harp).expect("her session is recorded");
-    let run = run_events_of(&record, &root, 1);
+    // Her terminal run is the second incarnation where her seeded run was ended for a real one.
+    let incarnation = if w.daemon_spec.run_client { 2 } else { 1 };
+    let run = run_events_of(&record, &root, incarnation);
     let types: Vec<&str> = run.iter().filter_map(|e| e["type"].as_str()).collect();
     assert!(
         !types.contains(&"RunnerLostRecorded") && !types.contains(&"RunEnded"),
@@ -9348,11 +9406,89 @@ fn engine_launches(w: &mut World, owner: String, child: String, agent: String, t
     assert_ne!(answered["isError"], true, "{answered}");
 }
 
+/// claude's terminal, as the run client sees it: the stub `claude` that listens on the socket its
+/// `--messaging-socket-path` names, recording each post in `posted.jsonl` beside it, and tells where
+/// in `socket`; it runs until released. Any other start is the `child` stub's.
+fn terminal_stub(child: &str) -> String {
+    format!(
+        r#"here=$(dirname "$0")
+sock=""; prev=""
+for a in "$@"; do
+  if [ "$prev" = "--messaging-socket-path" ]; then sock="$a"; fi
+  prev="$a"
+done
+if [ -n "$sock" ]; then
+  rm -f "$sock"
+  "$here/recorder" "$sock" "$here/posted.jsonl" &
+  pid=$!
+  until [ -S "$sock" ]; do sleep 0.05; done
+  printf '%s' "$sock" > "$here/socket"
+  i=0
+  while [ ! -e "$here/release" ] && [ "$i" -lt 900 ]; do sleep 0.1; i=$((i+1)); done
+  kill "$pid" 2>/dev/null
+  exit 0
+fi
+{child}"#
+    )
+}
+
 /// A listener on a unix socket at `$1` that appends what each connection
 /// sent to `$2`: the stand-in for claude's messaging socket (the live check
 /// is `just validate-wake-claude`).
 fn socket_recorder() -> String {
     "#!/bin/sh\nexec node -e 'const net = require(\"net\"), fs = require(\"fs\");\nconst [socket, out] = process.argv.slice(1);\nnet.createServer((c) => { let got = \"\"; c.on(\"data\", (d) => { got += d; }); c.on(\"end\", () => fs.appendFileSync(out, got)); }).listen(socket);' \"$1\" \"$2\"\n".to_string()
+}
+
+/// Alice's claude session `harp`, running only as a seeded run no client feeds, is a real terminal
+/// run instead: the seeded run ended (`test end-run`), then `ctxloom run --session` resumes it with a stub claude
+/// that listens on the socket its launch names, so the run's own client posts what the daemon feeds
+/// it, as it does on her terminal. The ctxloom MCP server her engine started is told that socket
+/// and that a run client feeds it, as claude and the launch tell it.
+fn idle_on_a_claude_terminal(w: &mut World, harp: String) {
+    let ended = run_now(
+        w,
+        &[
+            "test",
+            "end-run",
+            &harp,
+            "--native-id",
+            "native-amber-session",
+        ],
+    );
+    assert_eq!(ended.code, 0, "{}", ended.said());
+    until(w, "her seeded run ended", DAEMON_WAIT, |w| {
+        listed_state(w, &harp).filter(|s| s != "STATE_LIVE")
+    });
+    let dir = stub_claude(w, &terminal_stub(&child_stub()));
+    files::put_program(dir.join("recorder"), &socket_recorder());
+    w.daemon_spec.release = Some(dir.join("release"));
+    let mut env = env_of(w);
+    env.push(("CTXLOOM_TEST_TERMINAL".to_string(), "1".to_string()));
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    w.daemon_spec.run = Some(
+        w.common
+            .project
+            .start_with(&env, &["run", "--session", &harp]),
+    );
+    let socket = until(w, "her engine's socket listens", DAEMON_WAIT, |_| {
+        let socket = files::read(dir.join("socket")).ok()?;
+        files::exists(&socket).then_some(socket)
+    });
+    w.daemon_spec.wake_socket = Some((None, dir.join("posted.jsonl")));
+    w.daemon_spec.run_client = true;
+    let me = session_name(w, &harp);
+    let mut env = env_of(w);
+    env.push(("CLAUDE_CODE_MESSAGING_SOCKET".to_string(), socket));
+    env.push((run_ports::RUN_CLIENT_VARIABLE.to_string(), "1".to_string()));
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    w.daemon_spec.engine = Some(crate::tests::mcp_serve::Mcp::for_session(
+        &w.common.project,
+        &me,
+        &env,
+    ));
+    until(w, "her session watched", DAEMON_WAIT, |w| {
+        (shown(w, &harp)["wakeable"] == true).then_some(())
+    });
 }
 
 #[given(
@@ -9364,6 +9500,9 @@ fn idle_in_her_terminal(w: &mut World, harp: String) {
             "{}the wake socket is a unix socket (unix only)",
             files::UNSUPPORTED
         );
+    }
+    if w.daemon_spec.orchestrator_engine.is_none() {
+        return idle_on_a_claude_terminal(w, harp);
     }
     // Her engine's messaging socket: a listener that records each post.
     let dir = w.common.project.home().join("messaging");
@@ -9378,7 +9517,7 @@ fn idle_in_her_terminal(w: &mut World, harp: String) {
         .stderr(std::process::Stdio::null())
         .spawn()
         .expect("the socket's listener starts");
-    w.daemon_spec.wake_socket = Some((listening, posted));
+    w.daemon_spec.wake_socket = Some((Some(listening), posted));
     until(w, "her engine's socket listens", DAEMON_WAIT, |_| {
         files::exists(&socket).then_some(())
     });
@@ -9412,11 +9551,15 @@ fn posted_wake(w: &World) -> String {
             .lines()
             .filter_map(|line| serde_json::from_str(line).ok())
             .collect();
-        let [auth, user, ..] = lines.as_slice() else {
-            return None;
+        let (auth, user) = match (lines.as_slice(), w.daemon_spec.run_client) {
+            ([user, ..], true) => (None, user),
+            ([auth, user, ..], false) => (Some(auth), user),
+            _ => return None,
         };
-        assert_eq!(auth["type"], "auth", "{text}");
-        assert_eq!(auth["token"], "a-messaging-token", "{text}");
+        if let Some(auth) = auth {
+            assert_eq!(auth["type"], "auth", "{text}");
+            assert_eq!(auth["token"], "a-messaging-token", "{text}");
+        }
         assert_eq!(user["type"], "user", "{text}");
         assert_eq!(user["message"]["role"], "user", "{text}");
         user["message"]["content"].as_str().map(str::to_string)
@@ -9427,6 +9570,16 @@ fn posted_wake(w: &World) -> String {
 fn was_woken(w: &mut World, owner: String, text: String) {
     // The terminal wake: her engine's next prompt is the posted wake line,
     // and its hook hands the session what woke it.
+    if w.daemon_spec.wake_socket.is_some() && w.daemon_spec.run_client {
+        // The run's client posted the message itself as the turn's prompt: no wake line, no hook.
+        let prompt = posted_wake(w);
+        assert!(prompt.contains(&text), "{prompt}");
+        assert!(!prompt.starts_with("ctxloom: wake "), "{prompt}");
+        let server = w.daemon_spec.engine.take().expect("her server");
+        let (code, err) = server.finish();
+        assert_eq!(code, 0, "her server at the end of its input: {err}");
+        return;
+    }
     if w.daemon_spec.wake_socket.is_some() {
         let line = posted_wake(w);
         assert!(line.starts_with("ctxloom: wake "), "{line}");

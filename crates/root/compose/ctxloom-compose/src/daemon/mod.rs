@@ -1260,6 +1260,16 @@ pub fn approvals_caller<'a>(
     }
 }
 
+/// The user's caller for what is hers alone, in no project (`home-write`):
+/// resolves nothing from the working directory, so it works from anywhere.
+pub fn user_caller<'a>(wiring: &'a Wiring, stamp: &str) -> daemon_api_client::Caller<Reach<'a>> {
+    daemon_api_client::Caller::user_anywhere(
+        Reach::new(wiring, stamp),
+        caller_of(wiring.env(), daemon_proto::v1::client::Kind::Cli, stamp),
+        Box::new(request_id),
+    )
+}
+
 fn caller_in_project<'a>(
     wiring: &'a Wiring,
     stamp: &str,

@@ -368,6 +368,18 @@ impl Credentials {
         no_link_on: &[],
         copy_on: &[],
     };
+
+    /// The environment variables the engine's auth setting governs: every one that
+    /// authenticates a child or the primary, whichever the setting leaves in force.
+    pub fn governed_env(&self) -> Vec<&'static str> {
+        let mut names: Vec<&'static str> = self.child_env.to_vec();
+        for name in self.primary_env {
+            if !names.contains(name) {
+                names.push(name);
+            }
+        }
+        names
+    }
 }
 
 /// What the plan resolved for a run on an engine, which the engine may
@@ -422,6 +434,20 @@ pub trait Engine: Send + Sync {
     #[cfg_attr(test, mutants::skip)]
     fn credentials(&self) -> Credentials {
         Credentials::default()
+    }
+
+    /// Whether a CHILD's command under `settings` may be given the launching
+    /// caller's variable `name` (what a launching client sends the daemon,
+    /// D-N45): by default the credential's child variables and the variables
+    /// the settings' entries read; an engine adds the curated variables its
+    /// children are given.
+    fn child_may_have(&self, settings: &crate::settings::EngineSettings, name: &str) -> bool {
+        settings
+            .credentials(self.credentials())
+            .child_env
+            .iter()
+            .any(|n| n == name)
+            || settings.referenced_names().iter().any(|n| n == name)
     }
 
     /// What the engine has to say of what the plan resolved for it (owner

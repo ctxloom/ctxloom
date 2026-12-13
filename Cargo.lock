@@ -1757,6 +1757,7 @@ dependencies = [
  "trust",
  "trust-index",
  "trust-proto",
+ "user-settings",
  "uuid",
 ]
 
@@ -1839,6 +1840,7 @@ dependencies = [
  "mutants",
  "prost",
  "prost-types",
+ "run-control",
  "run-launcher",
  "run-ports",
  "runs",

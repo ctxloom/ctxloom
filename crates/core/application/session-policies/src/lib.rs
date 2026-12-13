@@ -5,16 +5,10 @@
 //! that re-runs it from 0 sends the same command id and is DUPLICATE. Nothing
 //! here runs anything: the daemon (a later part) sends what they answer.
 //!
-//! - delivery (S-a): pending messages and a run's gate give `QueueTurn`,
-//!   `send:<message_id>`;
-//! - cascade (D29): the owner's `SessionClosed` gives `CloseSession` to each
-//!   child it holds, `cascade:<owner>:<child>`; a child's `SessionClosed`
-//!   gives `EndChild` on its owner, `child-ended:<owner>:<child>`;
-//! - notice: a child's `IncarnationEnded{notice_parent}` gives `SendMessage`
-//!   to its owner, `notice:<child>:<incarnation>`;
-//! - launch (K2): the owner's `ChildAdmitted` gives the child's name claim and
-//!   `MintSession{owner}` in the target store, and a refusal of either gives
-//!   the fact `RecordChildLaunchFailed` on the owner (the compensation);
+//! - cascade (D29): a child's `SessionClosed` gives `EndChild` on its owner,
+//!   `child-ended:<owner>:<child>`;
+//! - launch (K2): a refusal of a child's launch gives the fact
+//!   `RecordChildLaunchFailed` on the owner (the compensation);
 //! - title: a live untitled session with a prompt is owed a generated title,
 //!   and a titler run's answer is offered to it (`SuggestTitle`,
 //!   `generated-title:<run>`; see `title`);
@@ -33,20 +27,18 @@ pub use title::{
 };
 
 pub use plan::{
-    awaited_notices, fed_key, plan, RunAt, Scene, Sent, Step, CHILD_ENGINE, CHILD_ENGINES,
-    ENDED_CLOSED, ENDED_DRAINED, ENDED_RESTARTED,
+    awaited_notices, plan, RunAt, Scene, Sent, Step, CHILD_ENGINE, CHILD_ENGINES, ENDED_CLOSED,
+    ENDED_DRAINED, ENDED_RESTARTED,
 };
 
 use angzarr_embedded::markup::DomainMessage;
 use angzarr_embedded::v1::{command_page, CommandBook, CommandPage, Cover, Fact, FactOrigin, Uuid};
 use angzarr_embedded::Any;
-use daemon_board::Admission;
 use pending_messages::PendingMessage;
-use runs::{QueueTurn, Requester, TurnDelivery, RUN_DOMAIN};
+use runs::RUN_DOMAIN;
 use sessions::{
-    AgentLaunch, Child, ClaimName, CloseSession, Delivery, EndChild, ForgetChild, IncarnationEnded,
-    MintSession, Origin, RecordChildLaunchFailed, SendMessage, SessionClosed, SessionRef,
-    NAMES_DOMAIN, SESSION_DOMAIN,
+    Child, CloseSession, Delivery, EndChild, ForgetChild, RecordChildLaunchFailed, SendMessage,
+    SessionClosed, SessionRef, SESSION_DOMAIN,
 };
 
 /// A command a policy sends: the project whose store holds its stream (owner
@@ -123,35 +115,6 @@ pub fn run_cover(session: &str, incarnation: u32) -> Cover {
 
 // --------------------------------------------------------------- delivery
 
-/// Where a session's current run stands, as its own stream folds (never a
-/// read model): which run, whether it is live (enqueued and not ended), and
-/// whether a turn is in flight.
-#[derive(Clone, Debug, PartialEq)]
-pub struct RunGate {
-    pub session: SessionRef,
-    pub incarnation: u32,
-    pub live: bool,
-    pub in_flight: bool,
-}
-
-/// The turn delivery of a message's.
-pub fn turn_delivery(delivery: Delivery) -> TurnDelivery {
-    match delivery {
-        Delivery::Wake => TurnDelivery::Wake,
-        Delivery::Steer => TurnDelivery::Steer,
-        Delivery::Urgent => TurnDelivery::Urgent,
-        Delivery::Interrupt => TurnDelivery::Interrupt,
-    }
-}
-
-/// A message's sender as the runs address them.
-fn requester_of(sender: &Option<SessionRef>) -> Option<Requester> {
-    sender.as_ref().map(|sender| Requester {
-        project_id: sender.project_id.clone(),
-        session: sender.session.clone(),
-    })
-}
-
 /// The messages of `pending`, an owner's, in the order sent, that are not held
 /// back. A child's wake to its owner is recorded at send but held while the
 /// child's turn is in flight, and after the turn ends until the notice that
@@ -184,8 +147,24 @@ pub fn unheld(
             .open_incarnation
             .and_then(|incarnation| board.run(child, incarnation))
             .is_some_and(|run| run.live() && !run.state.turns.is_empty());
-        let untold =
-            plan::last_turn_notice(board, child, session).is_some_and(|key| !told.contains(&key));
+        // A turn that sent the owner a message owes it no notice (the
+        // owner's session records none), so the message waiting here is
+        // what told it.
+        let replied =
+            plan::last_ended_turn(board, child, session).is_some_and(|(incarnation, ended)| {
+                pending.iter().any(|message| {
+                    message
+                        .sender
+                        .as_ref()
+                        .is_some_and(|sender| sender.session == child)
+                        && message.sender_turn.as_ref().is_some_and(|turn| {
+                            turn.incarnation == incarnation && turn.turn == ended.turn
+                        })
+                })
+            });
+        let untold = !replied
+            && plan::last_turn_notice(board, child, session)
+                .is_some_and(|key| !told.contains(&key));
         held_by_owner && (in_flight || untold) && !session.closed
     };
     pending
@@ -200,50 +179,6 @@ pub fn unheld(
         })
         .cloned()
         .collect()
-}
-
-/// What a delivery's key starts with: `send:<message_id>`.
-pub(crate) const DELIVERY_KEY: &str = "send:";
-
-/// The delivery policy (S-a), run on a `MessageSent` and on a turn's end or
-/// a run's start: what the next turn carries, if one is to start now.
-///
-/// - No live run: nothing (a message owed the incarnation; its run's start
-///   runs this again).
-/// - Idle: every pending message, in the order sent: each starts a turn when
-///   the session is idle, so they ride one turn.
-/// - A turn in flight: the first pending message that acts on it (a steer, an
-///   urgent or an interrupt), alone, so the run's turn gate judges each by its
-///   own mode (a steer joins, an urgent or an interrupt cuts); wakes wait for
-///   the turn's end and are offered again then.
-///
-/// Keyed `send:<message_id>` of the message that starts the turn or acts on
-/// the one in flight.
-pub fn deliver(gate: &RunGate, pending: &[PendingMessage]) -> Option<Keyed<QueueTurn>> {
-    if !gate.live {
-        return None;
-    }
-    let (trigger, carried): (&PendingMessage, Vec<&PendingMessage>) = if gate.in_flight {
-        let acting = pending
-            .iter()
-            .find(|message| message.delivery != Delivery::Wake)?;
-        (acting, vec![acting])
-    } else {
-        (pending.first()?, pending.iter().collect())
-    };
-    Some(Keyed {
-        project_id: gate.session.project_id.clone(),
-        cover: run_cover(&gate.session.session, gate.incarnation),
-        key: format!("{DELIVERY_KEY}{}", trigger.message_id),
-        command: QueueTurn {
-            session: String::new(),
-            prompt_ref: String::new(),
-            resume: true,
-            message_ids: carried.iter().map(|m| m.message_id.clone()).collect(),
-            delivery: turn_delivery(trigger.delivery),
-            requester: requester_of(&trigger.sender),
-        },
-    })
 }
 
 // ---------------------------------------------------------------- cascade
@@ -264,21 +199,6 @@ fn close(child: &SessionRef, cause: &str, key: String) -> Option<Keyed<CloseSess
             requester: None,
         },
     })
-}
-
-/// The cascade (D29): the owner's `SessionClosed` closes every child it
-/// still holds (its own stream's `children`, K2, never the cross-project
-/// index). Keyed `cascade:<owner>:<child>`.
-pub fn cascade(owner: &SessionRef, children: &[Child]) -> Vec<Keyed<CloseSession>> {
-    sessions_of(children)
-        .filter_map(|child| {
-            close(
-                child,
-                "owner-closed",
-                format!("cascade:{}:{}", owner.session, child.session),
-            )
-        })
-        .collect()
 }
 
 /// A child's `SessionClosed` ends it on its owner, which stops holding it.
@@ -316,38 +236,6 @@ pub fn is_daemon_message(id: &str) -> bool {
     id.starts_with(NOTICE_PREFIX) || id.starts_with(DRAIN_PREFIX)
 }
 
-/// The notice: a child's run ended with `notice_parent`, so its owner is
-/// sent a wake saying so, none when the owner takes no wake. Its message id
-/// is its key, `notice:<child>:<incarnation>`.
-pub fn notice(
-    child: &SessionRef,
-    harp: &str,
-    owner: &SessionRef,
-    ended: &IncarnationEnded,
-    supported: &[Delivery],
-) -> Option<Keyed<SendMessage>> {
-    if !ended.notice_parent || !supported.contains(&Delivery::Wake) {
-        return None;
-    }
-    let key = format!("{NOTICE_PREFIX}{}:{}", child.session, ended.incarnation);
-    Some(Keyed {
-        project_id: owner.project_id.clone(),
-        cover: session_cover(&owner.session)?,
-        key: key.clone(),
-        command: SendMessage {
-            message_id: key,
-            delivery: Delivery::Wake,
-            text: format!(
-                "child {harp} ended its run {}: {}",
-                ended.incarnation, ended.cause
-            ),
-            requester: None,
-            in_reply_to: None,
-            record_unwakeable: true,
-        },
-    })
-}
-
 // ------------------------------------------------------------ the drain
 
 /// The guidance a draining daemon steers a busy child with (owner ruling
@@ -380,72 +268,13 @@ pub fn drain_guidance(
             requester: None,
             in_reply_to: None,
             record_unwakeable: false,
+            sender_turn: None,
+            notice_of: None,
         },
     })
 }
 
 // ----------------------------------------------------------------- launch
-
-/// What the launch policy sends the target store for one admitted child:
-/// the child's name claim, then its mint.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Mint {
-    pub claim: Keyed<ClaimName>,
-    pub mint: Keyed<MintSession>,
-}
-
-/// The launch (K2): the owner's admission of a child mints it, for its
-/// owner, from its own `AgentLaunched` (`launched`), in the target store, its
-/// name claimed first (as every mint's is).
-/// Its output folder is the one its admission was stamped with: beside its
-/// owner's for a child of its owner's project, its target project's own for
-/// another (R-xproj-config), its own harp in either. An admission is refused
-/// without one, so nothing is derived or read here. Keyed
-/// `claim:<owner>:<child>` and `mint:<owner>:<child>`.
-pub fn launch(owner: &SessionRef, admitted: &Admission, launched: &AgentLaunch) -> Option<Mint> {
-    let child = &admitted.child;
-    let key = |what: &str| format!("{what}:{}:{}", owner.session, child.session);
-    let session = session_cover(&child.session)?;
-    Some(Mint {
-        claim: Keyed {
-            project_id: child.project_id.clone(),
-            // The name's claim is rooted where its session is: the UUIDv5 of
-            // the name (slice 2 B3/re-root).
-            cover: Cover {
-                domain: NAMES_DOMAIN.to_string(),
-                ..session.clone()
-            },
-            key: key("claim"),
-            command: ClaimName {
-                project_id: child.project_id.clone(),
-                harp: launched.harp.clone(),
-                session: child.session.clone(),
-            },
-        },
-        mint: Keyed {
-            project_id: child.project_id.clone(),
-            cover: session,
-            key: key("mint"),
-            command: MintSession {
-                harp: launched.harp.clone(),
-                project_id: child.project_id.clone(),
-                project_dir: admitted.child_root.clone(),
-                output_dir: admitted.output_dir.clone(),
-                engine: launched.engine.clone(),
-                origin: Origin::Agent,
-                started_at: None,
-                depth: admitted.depth,
-                owner: Some(owner.clone()),
-                // The axes its launch named, as given (empty: none named,
-                // which the daemon settles for the workspace and reads as the
-                // host for the runtime).
-                workspace: launched.workspace.clone(),
-                runtime: launched.runtime.clone(),
-                title: launched.title.clone(),
-            },
-        },
-    })
-}
 
 /// The launch's compensation: the claim or the mint was refused (`reason`,
 /// its code), so the owner stops holding the child. Keyed

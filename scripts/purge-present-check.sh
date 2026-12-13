@@ -45,6 +45,28 @@ for verb in remove; do
         exit 1
     fi
 done
+# The default build shows `session remove` and `project key import --replace` and REFUSES them
+# (R-purge-visible), so naming them proves nothing: a purge build must RUN them. Run with no
+# HOME, a purge build fails at once on its home, opening nothing and asking no daemon, while the
+# default build refuses before it looks at its home, in the one line that says so. A purge
+# build that says that line is the default build.
+nohome=()
+[ -n "$root" ] && nohome=(SYSTEMROOT="$root" WINDIR="$root")
+for line in "session remove --session amber-swift-owl" "project key import --replace /nonexistent/key"; do
+    rc=0
+    # shellcheck disable=SC2086
+    said=$(cd "$home" && env -i PATH="$PATH" TMPDIR="$home" ${nohome[@]+"${nohome[@]}"} "$bin" $line --format text 2>&1) || rc=$?
+    if grep -qF "not available in the default" <<< "$said"; then
+        echo "purge build: $line refuses as the default build does"
+        echo "$said"
+        exit 1
+    fi
+    if [ "$rc" -eq 0 ]; then
+        echo "purge build: $line with no home exits 0, so it is not asking for its home as a running verb does"
+        echo "$said"
+        exit 1
+    fi
+done
 # `project key import --replace` is the purge build's: its help names the flag.
 help=$(ctxloom project key import --help 2>&1) || true
 if ! grep -q -- "--replace" <<< "$help"; then

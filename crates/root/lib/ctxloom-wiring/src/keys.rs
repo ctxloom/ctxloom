@@ -22,6 +22,12 @@ impl Commands {
         speaker: &Speaker<'_>,
         out: &mut dyn Write,
     ) -> Result<Exit, Failure> {
+        // `import --replace` is shown in every build and run by the `purge` one alone: the
+        // default build refuses it before a home is opened or the daemon is asked anything.
+        #[cfg(not(feature = "purge"))]
+        if let Some(refused) = key_cli::not_in_this_build(call) {
+            return Err(refused);
+        }
         let wiring = Wiring::new(Arc::clone(&self.env))
             .map_err(|e| Failure::boxed(Box::new(e), Exit::FAILED))?;
         let caller = crate::daemon::child_caller(&wiring, &self.version)?;

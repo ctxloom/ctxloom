@@ -49,22 +49,10 @@ fn import() -> Command {
         )
         .after_help("Examples:\n  ctxloom project key import ~/backup/demo.key\n  ctxloom --root ~/work/demo project key import ./demo.key")
         .arg(file("The file holding the key"));
-    replacing(command)
-}
-
-/// `--replace`: a `purge` build's alone.
-#[cfg(feature = "purge")]
-fn replacing(command: Command) -> Command {
     command.arg(
         Arg::new("replace")
             .long("replace")
             .action(clap::ArgAction::SetTrue)
-            .help("Install the key over the project's own: what the old key sealed no longer opens (Not available in the default `ctxloom` build; this exists only in `ctxloom-purge`.)"),
+            .help("Install the key over the project's own: what the old key sealed no longer opens. Not available in the default `ctxloom` build; this verb exists only in `ctxloom-purge`."),
     )
-}
-
-/// A plain build has no `--replace`: it is clap's unknown flag.
-#[cfg(not(feature = "purge"))]
-fn replacing(command: Command) -> Command {
-    command
 }

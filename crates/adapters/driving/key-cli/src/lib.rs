@@ -15,9 +15,9 @@
 //! daemon's own directory is not the caller's.
 //!
 //! `--replace` installs a key over the project's own and so makes what the
-//! old key sealed unreadable: it exists only in the destructive build. Not
-//! available in the default `ctxloom` build; this exists only in
-//! `ctxloom-purge`.
+//! old key sealed unreadable. Not available in the default `ctxloom` build;
+//! this verb exists only in `ctxloom-purge`: the default build shows the flag
+//! and refuses it ([`not_in_this_build`]).
 
 mod commands;
 mod fault;
@@ -149,17 +149,29 @@ pub fn run<W: KeyWrites, G>(
     Ok(Exit::OK)
 }
 
-/// Whether `import` was given `--replace`: a `purge` build's flag.
-#[cfg(feature = "purge")]
+/// Whether `import` was given `--replace`.
 fn replacing(m: &clap::ArgMatches) -> bool {
     // `export` defines no such flag: asked of it, it is not given.
     matches!(m.try_get_one::<bool>("replace"), Ok(Some(true)))
 }
 
-/// A plain build has no flag to give.
-#[cfg(not(feature = "purge"))]
-fn replacing(_: &clap::ArgMatches) -> bool {
-    false
+/// The refusal of `import --replace` in the default build, said before anything is opened or
+/// the daemon is asked: the flag is shown, and refused with a typed diagnostic. None for any
+/// other command. The `purge` build never asks it.
+pub fn not_in_this_build<G>(call: &Call<'_, G>) -> Option<Failure> {
+    let key = call
+        .matches
+        .subcommand_matches("project")?
+        .subcommand_matches("key")?;
+    let (verb, m) = key.subcommand()?;
+    (verb == "import" && replacing(m)).then(|| {
+        failure(
+            CliFault::NotInThisBuild {
+                verb: "project key import --replace".to_string(),
+            },
+            Exit::REFUSED,
+        )
+    })
 }
 
 #[cfg(test)]

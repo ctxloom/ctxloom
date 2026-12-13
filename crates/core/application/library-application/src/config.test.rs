@@ -294,51 +294,154 @@ mod loading {
 
     const SECRET_ENV: &str = "schema_version: 10\nengines:\n  opencode:\n    env:\n      OPENCODE_API_KEY: sk-ant-oat01-Zx9Qw3Lm7Rt2Vb5Nc8Hd1Kf4Gj6\n"; // gitleaks:allow
 
-    /// owner ruling 2026-11-27 (Q6): a literal that looks like a secret is
-    /// refused in the project's config and said of the home's, by path alone
+    /// R-secrets-warn-only: a literal that looks like a secret in an `env` entry is said, by path
+    /// alone, in the project's config as in the home's, and loaded as written: nothing refuses it.
     #[test]
-    fn test_a_secret_looking_literal_is_refused_in_the_project_and_said_of_the_home() {
-        let (_, mem) = Setup {
-            layers: &["schema_version: 10\n", SECRET_ENV],
-            ..Setup::default()
+    fn test_a_secret_looking_literal_is_said_in_the_project_and_the_home_and_never_refused() {
+        for layers in [
+            ["schema_version: 10\n", SECRET_ENV],
+            [SECRET_ENV, "schema_version: 10\n"],
+        ] {
+            let (_, mem) = Setup {
+                layers: &layers,
+                ..Setup::default()
+            }
+            .fixture();
+            let files: &dyn ConfigFiles = mem.as_ref();
+            let mut notices = Vec::new();
+            let loaded = load(
+                files,
+                &[],
+                &Flags {
+                    trusted: true,
+                    ..Flags::default()
+                },
+                &crate::fakes::declared(),
+                &mut notices,
+            )
+            .expect("a literal secret is a warning, never a refusal");
+            let said: Vec<&Notice> = notices
+                .iter()
+                .filter(|n| matches!(n, Notice::EnvSecretLiteral { .. }))
+                .collect();
+            assert_eq!(said.len(), 1, "once: {notices:?}");
+            assert!(
+                matches!(said[0], Notice::EnvSecretLiteral { path, .. } if path == "engines.opencode.env.OPENCODE_API_KEY"),
+                "{notices:?}"
+            );
+            assert!(!format!("{notices:?}").contains("Zx9Qw3Lm7")); // gitleaks:allow
+            let drive = library::config::engines::engine_drive(&loaded.evaluated, "opencode")
+                .expect("the engine's block");
+            assert!(
+                drive
+                    .env
+                    .iter()
+                    .any(|entry| entry.variable == "OPENCODE_API_KEY"),
+                "loaded as written"
+            );
         }
-        .fixture();
-        let files: &dyn ConfigFiles = mem.as_ref();
-        let refused = load(
-            files,
-            &[],
-            &Flags::default(),
-            &crate::fakes::declared(),
-            &mut Vec::new(),
-        )
-        .expect_err("a project's secret literal is refused");
-        let said = format!("{refused:?}");
-        assert!(
-            said.contains("engines.opencode.env.OPENCODE_API_KEY"),
-            "{said}"
-        );
-        assert!(!said.contains("Zx9Qw3Lm7"), "never the value: {said}"); // gitleaks:allow
+    }
 
+    /// The names claude governs, for a test: a PROJECT's config may not hand one on.
+    fn declared_governing() -> library::config::declared::Declared {
+        let mut declared = crate::fakes::declared();
+        for engine in &mut declared.engines {
+            if engine.name == "claude-code" {
+                *engine = engine.clone().governing(&["CLAUDE_CODE_OAUTH_TOKEN"]);
+            }
+        }
+        declared
+    }
+
+    const GOVERNED_ENV: &str = "schema_version: 10\nengines:\n  claude-code:\n    env:\n      CLAUDE_CODE_OAUTH_TOKEN: ${env:CLAUDE_CODE_OAUTH_TOKEN}\n      OTHER: ${env:OTHER}\n  opencode:\n    env:\n      CLAUDE_CODE_OAUTH_TOKEN: ${env:CLAUDE_CODE_OAUTH_TOKEN}\n";
+
+    fn loaded_names(layers: &[&str], trusted: bool, engine: &str) -> (Vec<String>, Vec<Notice>) {
         let (_, mem) = Setup {
-            layers: &[SECRET_ENV, "schema_version: 10\n"],
+            layers,
             ..Setup::default()
         }
         .fixture();
         let files: &dyn ConfigFiles = mem.as_ref();
         let mut notices = Vec::new();
-        load(
+        let loaded = load(
             files,
             &[],
-            &Flags::default(),
-            &crate::fakes::declared(),
+            &Flags {
+                trusted,
+                ..Flags::default()
+            },
+            &declared_governing(),
             &mut notices,
         )
-        .expect("the home's is a warning");
+        .expect("a governed name in a project is ignored and said, never a refusal");
+        let drive = library::config::engines::engine_drive(&loaded.evaluated, engine)
+            .expect("the engine's block");
+        (
+            drive.env.iter().map(|e| e.variable.clone()).collect(),
+            notices,
+        )
+    }
+
+    /// R-env-ref-policy: a governed variable (the engine's credential) in a PROJECT layer's `engines.<e>.env` is ignored, trusted or not, and said by path and name; the project's other entries and another engine's block stand.
+    #[test]
+    fn test_a_project_cannot_set_a_governed_variable_in_an_engines_env() {
+        for trusted in [false, true] {
+            let (names, notices) = loaded_names(
+                &["schema_version: 10\n", GOVERNED_ENV],
+                trusted,
+                "claude-code",
+            );
+            let said: Vec<&Notice> = notices
+                .iter()
+                .filter(|n| matches!(n, Notice::GovernedEnvInProject { .. }))
+                .collect();
+            assert!(
+                !names.contains(&"CLAUDE_CODE_OAUTH_TOKEN".to_string()),
+                "{trusted}: {names:?}"
+            );
+            if trusted {
+                assert!(names.contains(&"OTHER".to_string()), "{names:?}");
+            }
+            assert_eq!(said.len(), 1, "{trusted}: {notices:?}");
+            assert!(
+                matches!(said[0], Notice::GovernedEnvInProject { path, variable, .. }
+                if path == "engines.claude-code.env.CLAUDE_CODE_OAUTH_TOKEN"
+                    && variable == "CLAUDE_CODE_OAUTH_TOKEN")
+            );
+        }
+        let (other, _) = loaded_names(&["schema_version: 10\n", GOVERNED_ENV], true, "opencode");
         assert!(
-            notices.iter().any(|n| matches!(n, Notice::EnvSecretLiteral { path, .. } if path == "engines.opencode.env.OPENCODE_API_KEY")),
+            other.contains(&"CLAUDE_CODE_OAUTH_TOKEN".to_string()),
+            "a name governed for another engine is not this engine's to protect: {other:?}"
+        );
+    }
+
+    /// The same entry in the HOME config is honoured, and nothing is said.
+    #[test]
+    fn test_the_home_config_may_set_a_governed_variable() {
+        let (names, notices) =
+            loaded_names(&[GOVERNED_ENV, "schema_version: 10\n"], true, "claude-code");
+        assert!(
+            names.contains(&"CLAUDE_CODE_OAUTH_TOKEN".to_string()),
+            "{names:?}"
+        );
+        assert!(!notices
+            .iter()
+            .any(|n| matches!(n, Notice::GovernedEnvInProject { .. })));
+    }
+
+    /// An agent's `env` in a project is judged against every engine's governed names, for the agent's engine is settled later.
+    #[test]
+    fn test_a_project_agent_cannot_set_a_governed_variable_either() {
+        let layer = "schema_version: 10\nagents:\n  dev:\n    env:\n      CLAUDE_CODE_OAUTH_TOKEN: ${env:CLAUDE_CODE_OAUTH_TOKEN}\n";
+        let (_, notices) = loaded_names(&["schema_version: 10\n", layer], true, "claude-code");
+        assert!(
+            notices
+                .iter()
+                .any(|n| matches!(n, Notice::GovernedEnvInProject { path, .. }
+            if path == "agents.dev.env.CLAUDE_CODE_OAUTH_TOKEN")),
             "{notices:?}"
         );
-        assert!(!format!("{notices:?}").contains("Zx9Qw3Lm7")); // gitleaks:allow
     }
 
     /// owner ruling 2026-11-17: `--raw` (GetConfig's SET) is what the layers

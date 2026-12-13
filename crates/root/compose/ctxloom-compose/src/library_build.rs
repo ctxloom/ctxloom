@@ -161,7 +161,11 @@ pub fn declared_engines() -> run_ports::Declared {
                 .find(|engine| engine.name() == name)
                 .map_or_else(
                     || run_ports::DeclaredEngine::new(&name, &["none"]),
-                    |engine| engine.declared(),
+                    |engine| {
+                        engine
+                            .declared()
+                            .governing(&engine.credentials().governed_env())
+                    },
                 )
         })
         .collect();

@@ -50,3 +50,18 @@ fn test_hook_losses_are_listed_by_each_composed_engine() {
         names
     });
 }
+
+/// The composed engines declare the credential variables their auth setting governs, from their adapters' own credentials, so a project's config cannot hand one on.
+#[test]
+fn test_the_composed_engines_declare_their_governed_credentials() {
+    let declared = super::declared_engines();
+    let claude = declared.engine("claude-code").expect("claude is composed");
+    assert!(claude
+        .governed_env
+        .iter()
+        .any(|n| n == "ANTHROPIC_AUTH_TOKEN"));
+    assert!(claude
+        .governed_env
+        .iter()
+        .any(|n| n == "CLAUDE_CODE_OAUTH_TOKEN"));
+}

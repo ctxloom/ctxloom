@@ -155,6 +155,7 @@ fn launch(order: &Order, spec: Option<runs::LaunchSpec>) -> PendingLaunch {
             mcp_servers: vec!["ctxloom".to_string()],
             permissions: order.permissions.clone().unwrap(),
             footprint: None,
+            ..Default::default()
         }),
         engine: order.engine.clone(),
         workspace: Some("worktree".to_string()),

@@ -2135,6 +2135,7 @@ fn detailed() -> Screen {
     one.grant = Some(v1::SessionGrant {
         mcp_servers: vec!["ctxloom".to_string(), "taskloom".to_string()],
         permissions: "{\"allow\":[\"Bash(ls)\"]}".to_string(),
+        ..Default::default()
     });
     one.last_failure = Some(v1::SessionFailure {
         kind: "rate-limited".to_string(),

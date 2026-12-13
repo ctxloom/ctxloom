@@ -329,14 +329,22 @@ impl Project {
     /// The tree's secrets overlay for the server `name` of the bundle
     /// `bundle`: what its file's references name. None where the tree has
     /// none or it does not read: the references then stay as written.
-    fn overlay_of(&self, bundle: &str, name: &str) -> BTreeMap<String, String> {
+    fn overlay_of(&mut self, bundle: &str, name: &str) -> BTreeMap<String, String> {
         let server = name.rsplit('/').next().unwrap_or(name);
-        self.content
-            .secret_overlay(bundle, server)
-            .ok()
-            .flatten()
-            .map(|text| library::mcp_secrets::parse_overlay(&text))
-            .unwrap_or_default()
+        match self.content.secret_overlay(bundle, server) {
+            Ok(text) => text
+                .map(|text| library::mcp_secrets::parse_overlay(&text))
+                .unwrap_or_default(),
+            Err(failure) => {
+                // Said, never taken for "no overlay": the references stay as written.
+                self.notices.push(crate::Notice::OverlayUnreadable {
+                    bundle: bundle.to_string(),
+                    server: server.to_string(),
+                    cause: coded_diagnostic::Diagnostic::code(failure.as_ref()).to_string(),
+                });
+                BTreeMap::new()
+            }
+        }
     }
 
     /// What a launch carries besides its context (owner ruling 2026-11-12:

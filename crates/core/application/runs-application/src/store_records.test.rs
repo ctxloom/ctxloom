@@ -330,6 +330,7 @@ async fn a_runs_record_carries_the_footprint_its_enqueue_recorded() {
         mcp_servers: Vec::new(),
         permissions: String::new(),
         footprint: Some(footprint()),
+        ..Default::default()
     };
     let edge = launched_with(None, Some(granted)).await;
     edge.handle(credential_book(
@@ -406,6 +407,7 @@ fn footprinted(footprint: runs::Footprint) -> runs::Grant {
         mcp_servers: Vec::new(),
         permissions: String::new(),
         footprint: Some(footprint),
+        ..Default::default()
     }
 }
 

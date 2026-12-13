@@ -1355,6 +1355,7 @@ async fn a_hosted_childs_run_journals_what_it_was_given() {
                 &runs_application::FootprintEvidence::default(),
                 &[],
             )),
+            ..Default::default()
         })
     );
 }

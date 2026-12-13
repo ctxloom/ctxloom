@@ -649,6 +649,7 @@ fn a_launchable_run_carries_what_the_sessions_events_say_of_the_launch() {
         mcp_servers: vec!["ctxloom".to_string()],
         permissions: "{\"defaultMode\":\"plan\"}".to_string(),
         footprint: None,
+        ..Default::default()
     };
     let run = |incarnation| {
         let event = RunEvent::RunEnqueued(RunEnqueued {

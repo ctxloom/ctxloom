@@ -39,3 +39,11 @@ fn test_the_default_auth_type_is_the_first_declared() {
     );
     assert_eq!(declared.engine("acme").unwrap().default_auth(), None);
 }
+
+/// An engine says which environment variables its auth setting governs, and an engine that says none governs none.
+#[test]
+fn test_an_engine_governs_the_variables_it_says() {
+    let claude = DeclaredEngine::new("claude-code", &["none"]).governing(&["A", "B"]);
+    assert_eq!(claude.governed_env, ["A", "B"]);
+    assert!(DeclaredEngine::new("acme", &[]).governed_env.is_empty());
+}

@@ -6,6 +6,7 @@ use std::sync::Arc;
 use library::write::mcp::McpPatch;
 
 use crate::fakes::{plain, Mem, Setup, CONFIG, ENVELOPE};
+use crate::write::mcp::server_file;
 use crate::write::views::McpEdited;
 use crate::Library;
 
@@ -345,15 +346,21 @@ fn test_a_secret_looking_literal_is_written_as_given_and_warned_of() {
         },
     );
     out.result.unwrap();
-    let said: Vec<String> = out
+    let said: Vec<(String, String)> = out
         .notices
         .iter()
         .filter_map(|n| match n {
-            crate::Notice::EnvSecretLiteral { path, .. } => Some(path.clone()),
+            crate::Notice::EnvSecretLiteral { path, file } => Some((path.clone(), file.clone())),
             _ => None,
         })
         .collect();
-    assert_eq!(said, ["env.API_KEY", "headers.Authorization"]);
+    let paths: Vec<&str> = said.iter().map(|(path, _)| path.as_str()).collect();
+    assert_eq!(paths, ["env.API_KEY", "headers.Authorization"]);
+    // It names the file that holds the literal: the server's own.
+    assert!(
+        said.iter().all(|(_, file)| file.ends_with("mcp/docs.yaml")),
+        "{said:?}"
+    );
     let file = mem.text("demo", "mcp/docs.yaml").unwrap();
     assert!(file.contains(&token()), "written as given: {file}");
 }
@@ -380,4 +387,66 @@ fn test_a_reference_or_a_plain_value_is_not_warned_of() {
         .notices
         .iter()
         .any(|n| matches!(n, crate::Notice::EnvSecretLiteral { .. })));
+}
+
+/// A `${secret:..}` reference, and a value that mixes a reference with text, are references: neither is a literal that looks like a secret.
+#[test]
+fn test_a_secret_reference_and_a_mixed_value_are_not_warned_of() {
+    let (library, _mem) = world();
+    let out = library.mcp_set(
+        &plain(),
+        "demo#mcp/docs",
+        &McpPatch {
+            url: Some("https://docs.example/mcp".to_string()),
+            env: Some(BTreeMap::from([(
+                "API_KEY".to_string(),
+                "${secret:env.API_KEY}".to_string(),
+            )])),
+            headers: Some(BTreeMap::from([(
+                "Authorization".to_string(),
+                "Bearer ${env:API_TOKEN}".to_string(),
+            )])),
+            ..patch()
+        },
+    );
+    out.result.unwrap();
+    assert!(!out
+        .notices
+        .iter()
+        .any(|n| matches!(n, crate::Notice::EnvSecretLiteral { .. })));
+}
+
+/// An `mcp edit` whose editor leaves a secret-looking literal in an env or a header writes it as given and says so, once, naming the server's file.
+#[test]
+fn test_an_edit_that_leaves_a_secret_looking_literal_is_warned_of() {
+    let (library, mem) = world();
+    let literal = token();
+    let edited = format!("command: echo\nenv:\n  API_KEY: {literal}\n");
+    mem.set_editor(move |_, _| Ok(edited.clone()));
+    let out = library.mcp_edit(&plain(), "demo#mcp/tools");
+    out.result.unwrap();
+    let said: Vec<(String, String)> = out
+        .notices
+        .iter()
+        .filter_map(|n| match n {
+            crate::Notice::EnvSecretLiteral { path, file } => Some((path.clone(), file.clone())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert_eq!(said[0].0, "env.API_KEY");
+    assert!(said[0].1.ends_with("mcp/tools.yaml"), "{said:?}");
+    assert!(mem
+        .text("demo", "mcp/tools.yaml")
+        .unwrap()
+        .contains(&literal));
+}
+
+/// The file a server lives in is `mcp/<name>.yaml` beside the bundle's manifest, with no leading `/` when the manifest has no directory.
+#[test]
+fn test_the_servers_file_is_beside_the_manifest_whatever_its_directory() {
+    assert_eq!(server_file("demo/bundle.yaml", "x"), "demo/mcp/x.yaml");
+    assert_eq!(server_file("a\\b\\bundle.yaml", "x"), "a\\b/mcp/x.yaml");
+    assert_eq!(server_file("bundle.yaml", "x"), "mcp/x.yaml");
+    assert_eq!(server_file("", "x"), "mcp/x.yaml");
 }

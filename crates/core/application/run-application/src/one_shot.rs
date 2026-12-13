@@ -291,6 +291,11 @@ pub(crate) fn settings_of(
         return run_ports::EngineSettings::default();
     }
     let drive = &plan.drive;
+    // The names an MCP server reads through `${env:..}` are the engine's to read
+    // when it starts the server, from its own environment: they ride the launch
+    // as pass-through entries, so they reach it (and are said by name when unset).
+    let mut env = drive.env.clone();
+    env.extend(run_ports::handed_on(&plan.surfaces, &drive.env));
     run_ports::EngineSettings {
         command: drive.command.clone(),
         session_home: if drive.session_home == "host" {
@@ -310,10 +315,45 @@ pub(crate) fn settings_of(
                 }
             }
         },
-        env: drive.env.clone(),
+        env,
         // Read with the plan, once per launch and re-host (T21, OD-41).
         approval_timeout: drive.approval_timeout,
         host_ports: drive.host_ports.clone(),
+    }
+}
+
+/// The plan without the MCP servers that read a credential variable the engine's auth setting
+/// governs, and one notice for each server and name (R-env-ref-policy: a server's reference does
+/// not widen the credential policy). The governed names are the engine's own (`base`) and those
+/// the plan's resolved auth setting names (`auth: {source: {env: [..]}}`), whichever the setting
+/// leaves in force.
+pub(crate) fn withhold_governed(
+    plan: &mut library_application::DryRun,
+    engine: &str,
+    base: run_ports::Credentials,
+) -> Vec<run_ports::Withheld> {
+    let policy = settings_of(plan, engine).credentials(base);
+    let mut governed: Vec<String> = base
+        .governed_env()
+        .into_iter()
+        .map(ToString::to_string)
+        .collect();
+    for name in policy.child_env.into_iter().chain(policy.primary_env) {
+        if !governed.contains(&name) {
+            governed.push(name);
+        }
+    }
+    let (surfaces, withheld) =
+        run_ports::without_governed(std::mem::take(&mut plan.surfaces), &governed);
+    plan.surfaces = surfaces;
+    withheld
+}
+
+/// What a launch says of a server it does not carry.
+pub(crate) fn withheld_notice(withheld: &run_ports::Withheld) -> Notice {
+    Notice::EnvServerWithheld {
+        variable: withheld.variable.clone(),
+        server: withheld.server.clone(),
     }
 }
 
@@ -624,13 +664,17 @@ where
     /// and its session's incarnation.
     async fn ready(
         &mut self,
-        (previewed, seen): (Previewed, Option<crate::Snapshot>),
+        (mut previewed, seen): (Previewed, Option<crate::Snapshot>),
         request: &OneShot,
         resume: Option<Resume>,
         interactive: bool,
         notices: &mut Vec<Notice>,
     ) -> Result<Started, RunError> {
         let engine = chosen_engine(&previewed.plan, request);
+        // Before anything reads the plan's servers (the settings, the grant, the launch's
+        // packaging), so none of them sees one that is not carried.
+        let withheld = withhold_governed(&mut previewed.plan, &engine, self.base_of(&engine));
+        notices.extend(withheld.iter().map(withheld_notice));
         let settings = settings_of(&previewed.plan, &engine);
         let axis = run_launcher::Axis::of(&previewed.plan.axes.0);
         let origin = origin_of(request, interactive);
@@ -659,7 +703,7 @@ where
             incarnation,
         };
         let enqueued = match self
-            .enqueue_recorded(&previewed, request, &placed, interactive)
+            .enqueue_recorded(&previewed, request, &placed, interactive, &withheld)
             .await
         {
             Ok(enqueued) => enqueued,
@@ -852,10 +896,10 @@ where
         &mut self,
         previewed: &Previewed,
         placed: &Placed,
-        engine: &str,
-        settings: &run_ports::EngineSettings,
+        (engine, settings): (&str, &run_ports::EngineSettings),
         interactive: bool,
         spec: runs::LaunchSpec,
+        withheld: &[run_ports::Withheld],
     ) -> Result<Enqueued, RunError> {
         let (session, incarnation) = (placed.session.as_str(), placed.incarnation);
         let mode = if interactive {
@@ -882,6 +926,7 @@ where
             grant: Some(crate::hosted::grant_of(
                 &previewed.plan.surfaces,
                 previewed.plan.permissions.as_deref(),
+                withheld,
             )),
             spec: Some(spec),
             // A one-shot's session has no owner to tell of its turns.
@@ -952,6 +997,12 @@ where
             &policy,
             &self.env,
         ))
+    }
+
+    fn base_of(&self, engine: &str) -> run_ports::Credentials {
+        self.launcher
+            .credentials(engine)
+            .unwrap_or(run_ports::Credentials::NONE)
     }
 
     /// The project told, a name claimed and the session minted on it, for
@@ -1172,6 +1223,7 @@ where
         request: &OneShot,
         placed: &Placed,
         interactive: bool,
+        withheld: &[run_ports::Withheld],
     ) -> Result<Enqueued, RunError> {
         let order = self.order_for(previewed, request, placed, interactive);
         let user_settings_sequence = match &self.settings {
@@ -1203,10 +1255,10 @@ where
         self.enqueue(
             previewed,
             placed,
-            &order.engine,
-            &settings,
+            (&order.engine, &settings),
             interactive,
             spec,
+            withheld,
         )
         .await
     }

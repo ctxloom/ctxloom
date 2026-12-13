@@ -368,6 +368,18 @@ impl Credentials {
         no_link_on: &[],
         copy_on: &[],
     };
+
+    /// The environment variables the engine's auth setting governs: every one that
+    /// authenticates a child or the primary, whichever the setting leaves in force.
+    pub fn governed_env(&self) -> Vec<&'static str> {
+        let mut names: Vec<&'static str> = self.child_env.to_vec();
+        for name in self.primary_env {
+            if !names.contains(name) {
+                names.push(name);
+            }
+        }
+        names
+    }
 }
 
 /// What the plan resolved for a run on an engine, which the engine may

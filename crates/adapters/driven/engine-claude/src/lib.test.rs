@@ -299,3 +299,81 @@ fn test_a_claude_calling_another_program_installs_and_reads_that_programs_callba
         "another binary's entries are not ctxloom's wiring: {theirs:?}"
     );
 }
+
+/// Claude reads `${NAME}` (and `${NAME:-default}`) in a server's args, env, url and headers itself when it starts the server, so a reference of ctxloom's is written in that spelling and no value is written into the file.
+#[test]
+fn test_an_env_reference_in_a_server_is_written_in_claudes_own_spelling() {
+    let inputs = Inputs {
+        mcp: vec![
+            McpServer {
+                name: "tool".into(),
+                command: "tool-cmd".into(),
+                args: vec!["--key".into(), "${env:API_KEY}".into(), "plain".into()],
+                env: BTreeMap::from([
+                    ("TOKEN".to_string(), "${env:API_KEY}".to_string()),
+                    ("HOST".to_string(), "${env:HOST:-localhost}".to_string()),
+                    ("LEVEL".to_string(), "cost $5 a$$b".to_string()),
+                ]),
+                ..McpServer::default()
+            },
+            McpServer {
+                name: "remote".into(),
+                url: "https://h.example/mcp?k=${env:API_KEY}".into(),
+                headers: BTreeMap::from([(
+                    "Authorization".to_string(),
+                    "Bearer ${env:API_KEY}".to_string(),
+                )]),
+                ..McpServer::default()
+            },
+        ],
+        ..Inputs::default()
+    };
+    let ops = ops(&plan(Kind::Mcp, &inputs));
+    let entry = |i: usize| match &ops[i] {
+        JsonOp::Set { value, .. } => value.pretty(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(
+        entry(0),
+        Json::parse(
+            r#"{"command":"tool-cmd","args":["--key","${API_KEY}","plain"],"env":{"HOST":"${HOST:-localhost}","LEVEL":"cost $5 a$$b","TOKEN":"${API_KEY}"}}"#
+        )
+        .unwrap()
+        .pretty()
+    );
+    assert_eq!(
+        entry(1),
+        Json::parse(
+            r#"{"type":"http","url":"https://h.example/mcp?k=${API_KEY}","headers":{"Authorization":"Bearer ${API_KEY}"}}"#
+        )
+        .unwrap()
+        .pretty()
+    );
+}
+
+/// A default Claude cannot read back (it keeps only the text before a second `:-`) is not spelled: the value stays as written.
+#[test]
+fn test_a_default_claude_would_mangle_is_left_as_written() {
+    for odd in ["${env:A:-x:-y}", "pre ${env:B} ${env:A:-x:-y}"] {
+        assert_eq!(native_variable_in(odd), odd, "{odd}");
+    }
+    assert_eq!(native_variable_in("${env:A:-x y}"), "${A:-x y}");
+}
+
+/// Claude's spelling of a read, with a default where the default can be said.
+#[test]
+fn test_claudes_spelling_has_a_default_only_where_it_can_say_one() {
+    assert_eq!(
+        native_variable("API_KEY", None).as_deref(),
+        Some("${API_KEY}")
+    );
+    assert_eq!(
+        native_variable("HOST", Some("localhost")).as_deref(),
+        Some("${HOST:-localhost}")
+    );
+    assert_eq!(native_variable("HOST", Some("a}b")), None);
+}
+
+fn native_variable_in(text: &str) -> String {
+    run_ports::native_references(text, super::OPENER, &native_variable)
+}

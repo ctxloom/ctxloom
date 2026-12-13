@@ -78,7 +78,9 @@ pub fn load(
     let mut found = Found::default();
     let mut judged: Vec<Judged> = Vec::new();
     for layer in &layers {
-        judged.extend(judge_layer(files, layer, flags, &mut found, notices)?);
+        judged.extend(judge_layer(
+            files, layer, flags, declared, &mut found, notices,
+        )?);
     }
     let Found {
         violations,
@@ -169,6 +171,7 @@ fn judge_layer(
     files: &dyn ConfigFiles,
     layer: &LayerText,
     flags: &Flags,
+    declared: &Declared,
     found_all: &mut Found,
     notices: &mut Vec<Notice>,
 ) -> Result<Option<Judged>, AppError> {
@@ -176,22 +179,36 @@ fn judge_layer(
     let Some(mut value) = read_layer(layer, notices)? else {
         return Ok(None);
     };
-    // A literal that looks like a secret in an `env` entry: refused in the
-    // project's config (it is committed), said of the home's. Judged
-    // before anything is held back, so trusting changes nothing here.
-    let mut secrets = Vec::new();
-    for path in schema::secret_literals(&value) {
-        if is_project {
-            secrets.push(Violation::Breaks {
+    // A project's config does not hand on a credential the engine's auth setting governs: the
+    // entry is ignored, trusted or not, and said (R-env-ref-policy; only the home config may).
+    if is_project {
+        let governed = |engine: Option<&str>, variable: &str| match engine {
+            Some(engine) => declared
+                .engine(engine)
+                .is_some_and(|e| e.governed_env.iter().any(|n| n == variable)),
+            None => declared
+                .engines
+                .iter()
+                .any(|e| e.governed_env.iter().any(|n| n == variable)),
+        };
+        for (path, variable) in schema::take_governed_env(&mut value, &governed) {
+            notices.push(Notice::GovernedEnvInProject {
                 path,
-                detail: "holds a literal that looks like a secret; keep the secret in your environment and name it with a reference such as ${env:NAME}".to_string(),
-            });
-        } else {
-            notices.push(Notice::EnvSecretLiteral {
-                path,
+                variable,
                 file: layer.path.clone(),
+                home_file: files.layer_path(Scope::Home),
             });
         }
+    }
+    // A literal that looks like a secret in an `env` entry is said, in the
+    // project's config as in the home's, and loaded as written: nothing
+    // refuses or rewrites what the user wrote (R-secrets-warn-only). Judged
+    // before anything is held back, so trusting changes nothing here.
+    for path in schema::secret_literals(&value) {
+        notices.push(Notice::EnvSecretLiteral {
+            path,
+            file: layer.path.clone(),
+        });
     }
     if is_project && !flags.trusted {
         // A secret file a project's own entry names is never opened until
@@ -215,7 +232,7 @@ fn judge_layer(
             });
         }
     }
-    let mut home_only = Vec::new();
+    let mut home_only: Vec<Violation> = Vec::new();
     if is_project {
         // Refused, never merged (under --degraded, said and dropped).
         for key in schema::take_home_only(&mut value) {
@@ -236,7 +253,6 @@ fn judge_layer(
             });
         }
     }
-    home_only.extend(secrets);
     let found = found_in(layer, &value, home_only, flags.degraded, notices);
     found_all.shape_failure |= found.iter().any(Violation::is_shape);
     if flags.degraded {

@@ -25,10 +25,16 @@ fake() {
 unknown='echo "error: unrecognized subcommand" >&2; exit 48'
 no_flag='echo "error: unexpected argument '"'--replace'"'" >&2; exit 48'
 
-# The plain build as it should be: the destroy verbs unknown, `list` known, no
-# daemon that serves.
-plain_ok='"session --help") printf "Commands:\n  list  List\n"; exit 0 ;;
-"session remove "*|"session purge "*|"session sweep "*|"session worktrees purge "*) '"$unknown"' ;;
+# `\x60` is a backtick, which printf writes: a literal one inside the fake's double quotes would run.
+refused='printf "ctxloom: error: session remove: not available in the default \\x60ctxloom\\x60 build; this verb exists only in \\x60ctxloom-purge\\x60.\n" >&2; exit 48'
+disclaimer='Not available in the default \\x60ctxloom\\x60 build; this verb exists only in \\x60ctxloom-purge\\x60'
+
+# The plain build as it should be: `session remove` listed with its disclaimer and refused, the
+# other destroy verbs unknown, `list` known, no daemon that serves.
+plain_ok='"session --help") printf "Commands:\n  list    List\n  remove  Destroy a session. '"$disclaimer"'\n"; exit 0 ;;
+"session remove --help") exit 0 ;;
+"session remove "*) '"$refused"' ;;
+"session purge "*|"session sweep "*|"session worktrees purge "*) '"$unknown"' ;;
 "project key import --replace "*) '"$no_flag"' ;;
 "project key import --help") echo "Usage: ctxloom project key import"; exit 0 ;;
 "daemon stop") exit 0 ;;
@@ -36,8 +42,11 @@ plain_ok='"session --help") printf "Commands:\n  list  List\n"; exit 0 ;;
 good_plain=$(fake good-plain "$plain_ok")
 # Everything unknown, even `session --help`: a binary that cannot be asked.
 blind=$(fake blind '*) '"$unknown"' ;;')
-# A plain build that has `session remove`.
+# A plain build whose `session remove` runs.
 leaky=$(fake leaky '"session remove "*) echo removed; exit 0 ;;
+'"$plain_ok")
+# A plain build that hides `session remove` from its help.
+hidden=$(fake hidden '"session --help") printf "Commands:\n  list  List\n"; exit 0 ;;
 '"$plain_ok")
 # A plain build that accepts `key import --replace`.
 leaky_key=$(fake leaky-key '"project key import --replace "*) exit 0 ;;
@@ -84,8 +93,10 @@ if [ "$local_rc" != 0 ]; then echo "selftest FAIL: plain: outside CI the CLI hal
 grep -qF "API half NOT RUN" <<< "$local_out" || { echo "selftest FAIL: plain: outside CI does not declare the API half not run" >&2; echo "$local_out" >&2; exit 1; }
 if grep -qiE '(^|[^a-z])ok([^a-z]|$)' <<< "$local_out"; then echo "selftest FAIL: plain: outside CI says ok for the API half" >&2; echo "$local_out" >&2; exit 1; fi
 # plain-destroy-check: a destroy verb
-expect 1 "session remove is not an unknown verb" "plain: a build with session remove" \
+expect 1 "does not refuse as the default build" "plain: a build whose session remove runs" \
     clean PATH="$bins/h2:$PATH" "$plain" "$leaky"
+expect 1 "does not show remove with its disclaimer" "plain: a build that hides session remove" \
+    clean PATH="$bins/h2:$PATH" "$plain" "$hidden"
 expect 1 "session worktrees purge is not an unknown verb" "plain: a build with session worktrees purge" \
     clean PATH="$bins/h2:$PATH" "$plain" "$leaky_wt"
 expect 1 "key import --replace is not an unknown flag" "plain: a build with project key import --replace" \
@@ -111,5 +122,5 @@ expect 1 "cannot probe" "purge: a binary that knows nothing" "$purge" "$blind"
 expect 1 "does not name remove" "purge: a binary without session remove" "$purge" "$no_remove"
 expect 1 "session sweep is not an unknown verb" "purge: a binary that still has session sweep" "$purge" "$leaky_sweep"
 expect 1 "session worktrees purge is not an unknown verb" "purge: a binary that still has session worktrees purge" "$purge" "$leaky_wt_purge"
-expect 1 "does not name remove" "purge: the plain build" "$purge" "$good_plain"
+expect 1 "does not name --replace" "purge: the plain build" "$purge" "$good_plain"
 echo "ok   destroy-checks selftest"

@@ -278,6 +278,11 @@ pub enum ApiRejection {
     ApprovalNeedsProject {
         word: String,
     },
+    /// A home write entry the predefined set does not hold.
+    UnknownHomeWrite {
+        entry: String,
+        known: Vec<String>,
+    },
 }
 
 impl Diagnostic for ApiRejection {
@@ -308,6 +313,7 @@ impl Diagnostic for ApiRejection {
             ApiRejection::ApprovalAmbiguous { .. } => code!("approval-ambiguous"),
             ApiRejection::ApprovalNoneWaiting { .. } => code!("approval-none-waiting"),
             ApiRejection::ApprovalNeedsProject { .. } => code!("approval-needs-project"),
+            ApiRejection::UnknownHomeWrite { .. } => code!("unknown-home-write"),
         }
     }
 
@@ -338,6 +344,10 @@ impl Diagnostic for ApiRejection {
             ],
             ApiRejection::ApprovalNoneWaiting { harp } => vec![("harp", harp.as_str().into())],
             ApiRejection::ApprovalNeedsProject { word } => vec![("word", word.as_str().into())],
+            ApiRejection::UnknownHomeWrite { entry, known } => vec![
+                ("entry", entry.as_str().into()),
+                ("known", known.join(", ").into()),
+            ],
             ApiRejection::ProjectUnknown { cwd } => vec![("cwd", cwd.as_str().into())],
             ApiRejection::PrimaryNotHosted { harp } | ApiRejection::RunEnded { harp } => {
                 vec![("harp", harp.as_str().into())]
@@ -721,6 +731,12 @@ pub fn rejection_of(refusal: &Any) -> Option<Rejection> {
         | "ctxloom.v1.PlanStale"
         | "ctxloom.v1.NeedsUnanswered"
         | "ctxloom.v1.ConfigUnreadable" => write_rejection(name, refusal).map(Rejection::Api),
+        "ctxloom.v1.UnknownHomeWrite" => decode::<v1::UnknownHomeWrite>(refusal).and_then(|r| {
+            api(ApiRejection::UnknownHomeWrite {
+                entry: r.entry,
+                known: r.known,
+            })
+        }),
         "ctxloom.v1.RemovalRefusal" => decode::<v1::RemovalRefusal>(refusal).and_then(|r| {
             let harp = r
                 .plan
@@ -919,7 +935,7 @@ fn decode<T: Message + Default>(refusal: &Any) -> Option<T> {
 /// One value of every diagnostic here.
 #[cfg(any(test, feature = "test-support"))]
 pub(crate) fn samples() -> Vec<Box<dyn Diagnostic>> {
-    vec![
+    let early: Vec<Box<dyn Diagnostic>> = vec![
         Box::new(ApiError::Failed {
             detail: "the store".to_string(),
         }),
@@ -1008,6 +1024,14 @@ pub(crate) fn samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(ApiRejection::SessionNotHosted {
             name: "projects/calm-otter/sessions/amber-swift-owl".to_string(),
         }),
+    ];
+    early.into_iter().chain(answer_samples()).collect()
+}
+
+/// One value of the rejections of an answer and of the home write set.
+#[cfg(any(test, feature = "test-support"))]
+fn answer_samples() -> Vec<Box<dyn Diagnostic>> {
+    vec![
         Box::new(ApiRejection::ApprovalAmbiguous {
             harp: "brisk-copper-moth".to_string(),
             asks: vec!["ask-tidy-wren".to_string(), "ask-pale-moth".to_string()],
@@ -1017,6 +1041,10 @@ pub(crate) fn samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(ApiRejection::ApprovalNeedsProject {
             word: "ask-tidy-wren".to_string(),
+        }),
+        Box::new(ApiRejection::UnknownHomeWrite {
+            entry: "everything".to_string(),
+            known: vec!["distill-target".to_string()],
         }),
     ]
 }

@@ -80,6 +80,22 @@ pub enum Text {
         actor: String,
         seconds: i64,
     },
+    /// A home write entry, enabled.
+    HomeWriteEnabled {
+        name: String,
+        ops: String,
+        max_changes: u64,
+    },
+    /// A home write entry the user disabled.
+    HomeWriteDisabled {
+        name: String,
+        ops: String,
+        max_changes: u64,
+    },
+    /// An entry enabled by `home-write enable`.
+    HomeWriteNowEnabled { entry: String },
+    /// An entry disabled by `home-write disable`.
+    HomeWriteNowDisabled { entry: String },
 }
 
 impl Text {
@@ -130,6 +146,10 @@ impl Diagnostic for Text {
             Text::NoneTrusted => code!("trust-none"),
             Text::TrustedBy { .. } => code!("trust-by"),
             Text::TrustedBySince { .. } => code!("trust-by-since"),
+            Text::HomeWriteEnabled { .. } => code!("home-write-enabled"),
+            Text::HomeWriteDisabled { .. } => code!("home-write-disabled"),
+            Text::HomeWriteNowEnabled { .. } => code!("home-write-now-enabled"),
+            Text::HomeWriteNowDisabled { .. } => code!("home-write-now-disabled"),
         }
     }
 
@@ -173,6 +193,23 @@ impl Diagnostic for Text {
                 ("actor", s(actor)),
                 ("when", when(*seconds).into()),
             ],
+            Text::HomeWriteEnabled {
+                name,
+                ops,
+                max_changes,
+            }
+            | Text::HomeWriteDisabled {
+                name,
+                ops,
+                max_changes,
+            } => vec![
+                ("name", s(name)),
+                ("ops", s(ops)),
+                ("max_changes", (*max_changes).into()),
+            ],
+            Text::HomeWriteNowEnabled { entry } | Text::HomeWriteNowDisabled { entry } => {
+                vec![("entry", s(entry))]
+            }
         }
     }
 }
@@ -248,6 +285,22 @@ pub(crate) fn texts() -> Vec<Text> {
             name: t("projects/x/trust"),
             actor: t("ben"),
             seconds: 1_800_000_000,
+        },
+        Text::HomeWriteEnabled {
+            name: t("distill-target"),
+            ops: t("replace-file"),
+            max_changes: 1,
+        },
+        Text::HomeWriteDisabled {
+            name: t("distill-target"),
+            ops: t("replace-file"),
+            max_changes: 1,
+        },
+        Text::HomeWriteNowEnabled {
+            entry: t("distill-target"),
+        },
+        Text::HomeWriteNowDisabled {
+            entry: t("distill-target"),
         },
     ]
 }

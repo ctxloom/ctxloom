@@ -37,6 +37,8 @@ struct Scripted {
     agreed: Mutex<Vec<daemon_api::Agreed>>,
     /// How many assemblies ran.
     assembled: Mutex<u32>,
+    /// Each tree a `GetTreeState` reached the use case for.
+    trees: Mutex<Vec<String>>,
     /// How many session reads ran.
     session_reads: Mutex<u32>,
     /// The "as of" notice a read of a projection behind carries, if one is
@@ -383,6 +385,25 @@ impl Calls for Scripted {
             Ok(v1::SendMessageResponse {
                 message_id: format!("sent/{}", request.name),
                 ..v1::SendMessageResponse::default()
+            })
+        })
+    }
+
+    fn get_tree_state(&self, request: v1::GetTreeStateRequest) -> Answer<'_, v1::TreeState> {
+        self.trees.lock().unwrap().push(request.tree.clone());
+        Box::pin(async move {
+            let entry = |path: &str| v1::TreeEntry {
+                path: path.to_string(),
+                content_id: format!("id-of-{path}"),
+            };
+            Ok(v1::TreeState {
+                tree: request.tree,
+                head: String::new(),
+                entries: vec![
+                    entry("docs/a.md"),
+                    entry("secrets/k.env"),
+                    entry("src/x.rs"),
+                ],
             })
         })
     }
@@ -1940,6 +1961,11 @@ impl run_ports::TokenSource for NoTokens {
 
 /// The runners' gate over the run `RUN`, whose session is `ME`.
 fn run_gate() -> runs_application::RunGate {
+    run_gate_over(None)
+}
+
+/// [`run_gate`], the run enqueued with `footprint`.
+fn run_gate_over(footprint: Option<runs::Footprint>) -> runs_application::RunGate {
     let identity = runs_application::Identity {
         run: angzarr_embedded::v1::Uuid::from_bytes([1; 16]),
         session: angzarr_embedded::v1::Uuid::from_bytes([2; 16]),
@@ -1957,7 +1983,7 @@ fn run_gate() -> runs_application::RunGate {
         fact_urls: Vec::new(),
         bootstrap: run_ports::Token::from_bytes([9; 32]).digest(),
         attach: Some(run_token().digest()),
-        footprint: None,
+        footprint,
     };
     let records = Arc::new(runs_application::MemoryRunRecords::default());
     records.launched(RUN, record);
@@ -1966,7 +1992,11 @@ fn run_gate() -> runs_application::RunGate {
 
 /// `calls` on the runners' listener.
 async fn serve_run(calls: Arc<Scripted>) -> Channel {
-    let gate = run_gate();
+    serve_run_over(calls, run_gate()).await
+}
+
+/// `calls` on the runners' listener over `gate`.
+async fn serve_run_over(calls: Arc<Scripted>, gate: runs_application::RunGate) -> Channel {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let service = crate::run_service(calls, gate);
@@ -2518,4 +2548,123 @@ fn the_runners_service_is_ready_when_and_only_when_the_service_behind_it_is() {
     assert!(gated.poll_ready(&mut context).is_pending());
     open.store(true, std::sync::atomic::Ordering::SeqCst);
     assert!(gated.poll_ready(&mut context).is_ready());
+}
+
+fn tree_grant(tree: &str, access: runs::GrantAccess) -> runs::TreeGrant {
+    runs::TreeGrant {
+        tree: tree.to_string(),
+        paths: vec!["content/".to_string()],
+        access,
+        ops: Vec::new(),
+        etag_required: false,
+        max_changes: 0,
+        origin: "default".to_string(),
+    }
+}
+
+/// A run reads the state of the trees its footprint names, read or write, and of no other: a tree it holds no grant on is refused as no grant with its code and class, and its use case never runs.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_run_reads_a_tree_state_only_of_the_trees_its_footprint_names() {
+    let footprint = runs::Footprint {
+        trees: vec![
+            tree_grant(
+                "projects/calm-otter/checkouts/own/library",
+                runs::GrantAccess::Write,
+            ),
+            tree_grant("users/me/library", runs::GrantAccess::Read),
+        ],
+    };
+    let calls = Arc::new(Scripted::default());
+    let mut client = CtxloomClient::new(
+        serve_run_over(Arc::clone(&calls), run_gate_over(Some(footprint))).await,
+    );
+    let bearer = run_bearer();
+    for tree in [
+        "projects/calm-otter/checkouts/own/library",
+        "users/me/library",
+    ] {
+        let state = client
+            .get_tree_state(with_bearer(
+                v1::GetTreeStateRequest {
+                    tree: tree.to_string(),
+                },
+                &bearer,
+            ))
+            .await
+            .unwrap()
+            .into_inner();
+        assert_eq!(state.tree, tree);
+    }
+    let refused = client
+        .get_tree_state(with_bearer(
+            v1::GetTreeStateRequest {
+                tree: "projects/other/checkouts/x/library".to_string(),
+            },
+            &bearer,
+        ))
+        .await
+        .unwrap_err();
+    let info = angzarr_coordinator_grpc::error_info(&refused).expect("an ErrorInfo");
+    assert_eq!(info.reason, "runs-application-footprint-no-grant");
+    assert_eq!(info.metadata.get("class").map(String::as_str), Some("ask"));
+    assert_eq!(
+        calls.trees.lock().unwrap().len(),
+        2,
+        "the refused read never reached the use case"
+    );
+}
+
+/// The user's listener reads any tree: it names a footprint of none.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn the_user_reads_any_tree_state() {
+    let calls = Arc::new(Scripted::default());
+    let mut client = CtxloomClient::new(serve(Arc::clone(&calls)).await);
+    client
+        .get_tree_state(with_bearer(
+            v1::GetTreeStateRequest {
+                tree: "anything/at/all".to_string(),
+            },
+            BEARER,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(*calls.trees.lock().unwrap(), ["anything/at/all"]);
+}
+
+/// A run is told the files its grants' paths cover and no others: a read grant on `docs/` shows it `docs/a.md` and not the names or ids of `secrets/` or `src/`; the user is shown the tree whole.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_run_reads_only_the_paths_its_grants_cover() {
+    let mut limited = tree_grant("users/me/library", runs::GrantAccess::Read);
+    limited.paths = vec!["docs/".to_string()];
+    let footprint = runs::Footprint {
+        trees: vec![limited],
+    };
+    let calls = Arc::new(Scripted::default());
+    let mut run = CtxloomClient::new(
+        serve_run_over(Arc::clone(&calls), run_gate_over(Some(footprint))).await,
+    );
+    let seen = run
+        .get_tree_state(with_bearer(
+            v1::GetTreeStateRequest {
+                tree: "users/me/library".to_string(),
+            },
+            &run_bearer(),
+        ))
+        .await
+        .unwrap()
+        .into_inner();
+    let paths: Vec<&str> = seen.entries.iter().map(|e| e.path.as_str()).collect();
+    assert_eq!(paths, ["docs/a.md"]);
+    let mut user = CtxloomClient::new(serve(Arc::clone(&calls)).await);
+    let whole = user
+        .get_tree_state(with_bearer(
+            v1::GetTreeStateRequest {
+                tree: "users/me/library".to_string(),
+            },
+            BEARER,
+        ))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(whole.entries.len(), 3);
 }

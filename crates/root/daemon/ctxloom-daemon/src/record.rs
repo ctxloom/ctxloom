@@ -231,6 +231,62 @@ impl Harness<'_> {
     }
 }
 
+impl Harness<'_> {
+    /// End the first run a seed planted for the session `harp`, as its
+    /// frontend's exit would, after binding `native_id` (when given) as its
+    /// engine's session: the run records its exit (keyed, so a second
+    /// end is a duplicate) and the daemon's own policies tell the session.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the daemon crate's test-support `test end-run` writes the store as the daemon's composition does"
+    )]
+    pub fn end_run(&self, harp: &str, native_id: Option<&str>) -> Result<(), TestError> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(record_error)?;
+        runtime.block_on(async {
+            let stores = ctxloom_store_sqlite::Stores::new(self.fs(), self.home().to_path_buf());
+            let store = stores.open().await.map_err(record_error)?;
+            let ended = async {
+                let (cover, _) = session_named(&store, harp).await?;
+                let session = root_text(&cover);
+                if let Some(native_id) = native_id {
+                    let bind = sessions::BindEngineSession {
+                        native_id: native_id.to_string(),
+                        transcript_path: String::new(),
+                        engine_version: None,
+                    };
+                    let sampled = Sampled {
+                        now: System.now(),
+                        command_id: System.command_id(),
+                    };
+                    Kernel::new(&sessions_application::registry())
+                        .handle::<SessionAggregate, _>(
+                            &store,
+                            sessions::bind_book(cover.clone(), &bind),
+                            &sampled,
+                        )
+                        .await
+                        .map(drop)
+                        .map_err(|failure| record_error(format!("{failure:?}")))?;
+                }
+                let run_cover = Cover {
+                    domain: runs::RUN_DOMAIN.to_string(),
+                    root: Some(runs::run_root(&session, 1)),
+                    edition: None,
+                };
+                let book = crate::seed::exit_book(&run_cover, &session)?;
+                crate::seed::write_run_books(&store, vec![book], System.now()).await
+            }
+            .await;
+            let closed = store.close().await.map_err(record_error);
+            ended?;
+            closed
+        })
+    }
+}
+
 /// The session stream whose mint named `harp`, and its incarnation now.
 async fn session_named<S: EventStore + ListStreams>(
     store: &S,

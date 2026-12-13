@@ -123,6 +123,8 @@ struct MessageSentV0 {
     face: i32,
     #[prost(string, tag = "8")]
     engine: String,
+    #[prost(message, optional, tag = "9")]
+    sender_turn: Option<sessions_proto::v1::SenderTurn>,
 }
 
 /// 0 to 1: an inform becomes a wake whose text opens with
@@ -151,6 +153,7 @@ impl From<MessageSentV0> for sessions_proto::v1::MessageSent {
                 face => face,
             },
             engine: old.engine,
+            sender_turn: old.sender_turn,
         }
     }
 }
@@ -306,6 +309,7 @@ pub fn recorded_inform(sequence: u64, id: &str, text: &str) -> angzarr_embedded:
         run: 0,
         face: UNSPECIFIED_FACE,
         engine: String::new(),
+        sender_turn: None,
     };
     let command =
         Uuid::from_bytes([u8::try_from(sequence).unwrap_or(u8::MAX).saturating_add(1); 16]);

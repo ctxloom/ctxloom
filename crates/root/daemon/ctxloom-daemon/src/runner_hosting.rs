@@ -20,9 +20,7 @@ use runs_application::{ChildEvidence, ChildPlans, HolderGate, RunFacts, RunGate}
 
 use crate::serve::CoreEdge;
 
-/// Whether this daemon hosts its driven children under runners: always, for
-/// the engines a runner hosts (`sessions::RUNNER_HOSTED_ENGINES`); the daemon
-/// starts any other engine's child itself.
+/// Whether this daemon hosts its driven children under runners: always.
 pub(crate) fn hosting_runners(_: &process_env::EnvSnapshot) -> bool {
     true
 }
@@ -117,6 +115,9 @@ fn text_for(
 /// registry of those attached, and what a terminal run's client is fed from.
 pub(crate) struct Runners {
     pub gate: Arc<RunGate>,
+    /// The holder gate the runner service admits its writes by (a run, or a
+    /// station acting for one); `gate` is its run view.
+    holders: HolderGate,
     pub registry: Arc<Registry>,
     edge: Arc<CoreEdge>,
     feed: Option<(run_feed::RunFeed, SentTexts)>,
@@ -166,6 +167,7 @@ impl Runners {
         );
         Runners {
             gate: Arc::new(holders.run_gate()),
+            holders,
             registry: Arc::new(Registry::default()),
             edge: Arc::clone(edge),
             feed: None,
@@ -175,7 +177,7 @@ impl Runners {
 
     /// The runner service, beside the daemon's own on its listener.
     pub(crate) fn served(&self) -> Beside {
-        let writes = CoordinatedWrites::new(Arc::clone(&self.edge), (*self.gate).clone());
+        let writes = CoordinatedWrites::new(Arc::clone(&self.edge), self.holders.clone());
         let server = RunnerServer::new(
             Arc::clone(&self.gate),
             Arc::clone(&self.registry),

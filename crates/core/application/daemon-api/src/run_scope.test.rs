@@ -35,6 +35,7 @@ const ADMITTED: &[&str] = &[
     "GetProject",
     "ResolveProject",
     "GetTrust",
+    "GetTreeState",
 ];
 
 /// The run-scope table holds exactly the RPCs design 8.1 admits to a run's bearer, so any change to the table is also a change to the design list.

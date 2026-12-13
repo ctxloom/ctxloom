@@ -49,3 +49,5 @@ daemon-api-contract-approval-none-waiting = { $harp } has no ask waiting, so not
 daemon-api-contract-approval-none-waiting-fix = List what waits with `ctxloom session asks`, and name the ask (`ask-...`) to answer one that is settled or another session's.
 daemon-api-contract-approval-needs-project = { $word } names an ask or a session of the project the command is in, and it is in none.
 daemon-api-contract-approval-needs-project-fix = Name the ask in full, projects/<project>/approvals/<ask> (`ctxloom session asks` lists them, or run `ctxloom top`), or run the command from inside the project.
+daemon-api-contract-unknown-home-write = { $entry } is no home write entry, so nothing was changed. The entries are: { $known }.
+daemon-api-contract-unknown-home-write-fix = List the entries with `ctxloom home-write list`, and name one of them.

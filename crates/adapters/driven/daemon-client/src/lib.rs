@@ -738,6 +738,20 @@ impl DaemonApi for DaemonClient {
         call!(self, list_trusts, "ListTrusts", request)
     }
 
+    async fn list_home_writes(
+        &self,
+        request: v1::ListHomeWritesRequest,
+    ) -> Result<v1::ListHomeWritesResponse, Called> {
+        call!(self, list_home_writes, "ListHomeWrites", request)
+    }
+
+    async fn update_home_write(
+        &self,
+        request: v1::UpdateHomeWriteRequest,
+    ) -> Result<v1::UpdateHomeWriteResponse, Called> {
+        call!(self, update_home_write, "UpdateHomeWrite", request)
+    }
+
     async fn create_approval(
         &self,
         request: v1::CreateApprovalRequest,
@@ -825,6 +839,13 @@ impl DaemonApi for DaemonClient {
 
     async fn get_run(&self, request: v1::GetRunRequest) -> Result<v1::Run, Called> {
         call!(self, get_run, "GetRun", request)
+    }
+
+    async fn get_tree_state(
+        &self,
+        request: v1::GetTreeStateRequest,
+    ) -> Result<v1::TreeState, Called> {
+        call!(self, get_tree_state, "GetTreeState", request)
     }
 
     async fn watch_run(&self, request: v1::WatchRunRequest) -> Result<Box<dyn RunEvents>, Called> {

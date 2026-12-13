@@ -38,6 +38,10 @@ pub enum StoreVerb {
         harp: String,
         count: u32,
     },
+    EndRun {
+        harp: String,
+        native_id: Option<String>,
+    },
 }
 
 /// Runs a [`StoreVerb`] where `wiring` is, for the binary of stamp `version`,

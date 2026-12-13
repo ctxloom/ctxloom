@@ -295,6 +295,9 @@ service CtxloomService {
   rpc GetRun(GetRunRequest) returns (GetRunResponse) {
     option (google.api.method_signature) = "name";
   }
+  // What the record holds of one library tree, by path (ids only). A run may
+  // read the trees its footprint names.
+  rpc GetTreeState(GetTreeStateRequest) returns (GetTreeStateResponse);
   // A one-shot's notices, reply and end.
   rpc WatchRun(WatchRunRequest) returns (stream WatchRunResponse);
   // (-- endregion --)
@@ -359,6 +362,21 @@ service CtxloomService {
   // `station-held` while the holder renews, unless `even_if_live`; free past a
   // lapse. A request id seen again is a DUPLICATE and does nothing more.
   rpc TakeOverStation(TakeOverStationRequest) returns (TakeOverStationResponse);
+  // (-- endregion --)
+
+  // (-- region home writes: the predefined home write set a run is enqueued
+  // with, which the user narrows (owner ruling R-narrowing-cli) --)
+  // The predefined home write entries, each with its ops, its change limit and
+  // whether the user disabled it. User-wide, so it takes no `Caller`.
+  // (-- api-linter: core::0132=disabled
+  //     aip.dev/not-precedent: a fixed set declared in code, listed whole, never paged. --)
+  rpc ListHomeWrites(ListHomeWritesRequest) returns (ListHomeWritesResponse);
+  // Narrows (`disabled`) or restores one entry: a run enqueued after is left
+  // without it. `request_id` keys the fact, so a retry is answered as the
+  // first send was. An entry the set does not hold is `UnknownHomeWrite`.
+  // (-- api-linter: core::0134=disabled
+  //     aip.dev/not-precedent: it records a fact on the user's settings stream; the set is not a resource with an update mask. --)
+  rpc UpdateHomeWrite(UpdateHomeWriteRequest) returns (UpdateHomeWriteResponse);
   // (-- endregion --)
 
   // (-- THE LIBRARY (OD-40; its messages are library.proto's, which documents
@@ -2883,6 +2901,37 @@ message GetRunResponse {
   Run run = 1;
 }
 
+// What the daemon's record holds of one library tree, by path: the content
+// id of each file it has seen and the commit it saw them at. Ids only, never
+// bytes. A station reads it to reconcile its files with the record before it
+// plans a write (`TreeState`); a tree never observed is empty.
+message TreeState {
+  // The tree, `projects/{project}/checkouts/{checkout}/library` or
+  // `users/me/library`.
+  string tree = 1;
+  // The commit last seen; empty for a repository with none yet.
+  string head = 2;
+  // The files, in path order.
+  repeated TreeEntry entries = 3;
+}
+
+// One file of a `TreeState`.
+message TreeEntry {
+  string path = 1;
+  string content_id = 2;
+}
+
+// `GetTreeState`: the tree to read.
+message GetTreeStateRequest {
+  // The tree, by its name. A run may read the trees its footprint names.
+  string tree = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+// The answer of `GetTreeState`: the `TreeState`.
+message GetTreeStateResponse {
+  TreeState tree_state = 1;
+}
+
 // `WatchRun`: a hosted run's events, from its first.
 message WatchRunRequest {
   // The Run to watch, `projects/{project}/runs/{run}`.
@@ -3206,6 +3255,8 @@ message ListTrustsResponse {
 message GetSiteStatusRequest {
   // The site's id; empty, the host's.
   string site = 1 [(google.api.field_behavior) = OPTIONAL];
+  // Who asks (every request made on a user's behalf carries it).
+  Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
 }
 
 // A site's station attachment, as the daemon records and sees it.
@@ -3260,7 +3311,58 @@ message TakeOverStationResponse {
 
 // (-- endregion --)
 
+// (-- region home writes --)
+
+// One entry of the predefined home write set.
+message HomeWrite {
+  // The entry's name (`distill-target`).
+  string name = 1;
+  // The operations it allows, by name (`ReplaceFile`).
+  repeated string ops = 2;
+  // The most changes one run may make through it.
+  uint32 max_changes = 3;
+  // The user narrowed it: a run enqueued now is left without it.
+  bool disabled = 4;
+}
+
+// `home-write list`: the set, whole.
+message ListHomeWritesRequest {}
+
+// The set's entries, in the set's order.
+message ListHomeWritesResponse {
+  repeated HomeWrite home_writes = 1;
+}
+
+// `home-write disable` and `home-write enable`.
+message UpdateHomeWriteRequest {
+  // The entry's name.
+  string entry = 1 [(google.api.field_behavior) = REQUIRED];
+  // True narrows the entry; false restores it.
+  bool disabled = 2;
+  // Minted once per invocation by the client; keys the recorded fact, so a
+  // retry is a duplicate, not a second change.
+  string request_id = 3 [(google.api.field_behavior) = REQUIRED];
+}
+
+// What the entry stands at after the request.
+message UpdateHomeWriteResponse {
+  string entry = 1;
+  bool disabled = 2;
+}
+
+// (-- endregion --)
+
 // (-- region refusals --)
+
+// An entry the predefined home write set does not hold.
+message UnknownHomeWrite {
+  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
+
+  // The entry as given.
+  string entry = 1;
+  // The entries the set holds.
+  repeated string known = 2;
+}
 
 // The etag no longer matches what the preview was planned against (API Q5).
 // OQ-10 (owner, 2026-11-13) rules it ABORTED (AIP-154, 134, 135): angzarr

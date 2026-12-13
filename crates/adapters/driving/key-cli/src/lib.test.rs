@@ -271,8 +271,35 @@ fn the_export_help_says_it_never_overwrites_and_replace_says_it_is_purge_only() 
         .unwrap()
         .render_long_help()
         .to_string();
+    // clap wraps long help at the terminal width: compare with whitespace folded.
+    let folded = import.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(
-        import.contains("this exists only in `ctxloom-purge`"),
+        folded.contains(
+            "Not available in the default `ctxloom` build; this verb exists only in `ctxloom-purge`."
+        ),
         "{import}"
     );
+}
+
+/// The default build shows `import --replace` and refuses it, before the daemon is asked or a
+/// file resolved: a typed diagnostic naming the flag, exit 48. `import` and `export` are not
+/// refused.
+#[test]
+fn test_replace_is_refused_in_the_default_build_with_a_typed_diagnostic() {
+    let refusal = |args: &[&str]| {
+        let matches = clap::Command::new("ctxloom")
+            .subcommand(clap::Command::new("project").subcommands(commands::project_verbs()))
+            .get_matches_from(std::iter::once("ctxloom").chain(args.iter().copied()));
+        super::not_in_this_build(&Call::new(&matches, Some(Format::Text), Format::Json))
+    };
+    let refused =
+        refusal(&["project", "key", "import", "--replace", "/in/k"]).expect("--replace is refused");
+    assert_eq!(refused.cause.code(), "key-cli-not-in-this-build");
+    assert_eq!(refused.exit, Exit::REFUSED);
+    // `run` refuses it with the same failure where it holds no replacement (the default build).
+    let again = super::refused_replace();
+    assert_eq!(again.cause.code(), refused.cause.code());
+    assert_eq!(again.exit, refused.exit);
+    assert!(refusal(&["project", "key", "import", "/in/k"]).is_none());
+    assert!(refusal(&["project", "key", "export", "/out/k"]).is_none());
 }

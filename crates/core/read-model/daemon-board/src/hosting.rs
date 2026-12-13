@@ -73,6 +73,19 @@ impl Board {
         }
     }
 
+    /// The turn `session` is in: its open incarnation and the turn in flight
+    /// on that incarnation's live run. None when it is in none (no such
+    /// session, none open, or its run idle), the turn then being unknown.
+    pub fn turn_of(&self, session: &str) -> Option<sessions::SenderTurn> {
+        let incarnation = self.session(session)?.open_incarnation?;
+        let turn = self
+            .run(session, incarnation)
+            .filter(|run| run.live())?
+            .state
+            .turn_in_flight?;
+        Some(sessions::SenderTurn { incarnation, turn })
+    }
+
     /// The restarts to carry out now, by session: an agent restarting whose
     /// engine still runs (its incarnation open, its run live and not ended).
     /// One whose engine has ended is owed its next incarnation instead (the

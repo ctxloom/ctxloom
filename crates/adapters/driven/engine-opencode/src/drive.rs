@@ -284,6 +284,16 @@ impl Engine for Opencode {
         }
     }
 
+    /// A variable of the curated allowlist (the provider keys among it) or
+    /// the credential's child variables, never one opencode's relocation
+    /// sets; or one a settings entry reads (`${env:NAME}`).
+    fn child_may_have(&self, settings: &run_ports::EngineSettings, name: &str) -> bool {
+        let policy = settings.credentials(self.credentials());
+        (!withheld(name)
+            && (ENV_ALLOWLIST.contains(&name) || policy.child_env.iter().any(|n| n == name)))
+            || settings.referenced_names().iter().any(|n| n == name)
+    }
+
     fn finish_turn(&self, output: &TurnOutput) -> TurnOutcome {
         crate::stream::read_turn(output)
     }

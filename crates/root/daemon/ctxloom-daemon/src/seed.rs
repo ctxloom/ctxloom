@@ -207,7 +207,7 @@ fn seed_error(detail: impl ToString) -> TestError {
     clippy::disallowed_methods,
     reason = "the daemon crate's test-support seed plants before any daemon serves: it writes the store as the daemon's composition does"
 )]
-async fn write_run_books<S: Store>(
+pub(crate) async fn write_run_books<S: Store>(
     store: &S,
     books: Vec<CommandBook>,
     at: Timestamp,
@@ -690,7 +690,7 @@ fn lease_book(cover: &Cover, session: &str) -> Result<CommandBook, TestError> {
 }
 
 /// The run's exit, as its runner would report it.
-fn exit_book(cover: &Cover, session: &str) -> Result<CommandBook, TestError> {
+pub(crate) fn exit_book(cover: &Cover, session: &str) -> Result<CommandBook, TestError> {
     use angzarr_embedded::markup::DomainMessage;
     use angzarr_embedded::v1::{Fact, FactOrigin};
     let exited = runs::RecordRunExited {

@@ -100,6 +100,10 @@ pub struct SessionState {
     /// The ids of every message recorded, in the order sent, kept after
     /// delivery: a send naming one records nothing.
     pub sent_messages: Vec<String>,
+    /// The turns of other sessions that sent this one a message, as the
+    /// sender's stamp named them: what a notice of such a turn is checked
+    /// against.
+    pub heard_in: Vec<crate::ChildTurn>,
     /// The watchers with a watch of the session open, in the order opened
     /// (P5): the session is wakeable while one is.
     pub watchers: Vec<String>,
@@ -178,6 +182,7 @@ impl From<SessionState> for sessions_proto::v1::SessionState {
             unhanded: value.unhanded.into_iter().map(Into::into).collect(),
             clears_owed: value.clears_owed,
             sent_messages: value.sent_messages,
+            heard_in: value.heard_in.into_iter().map(Into::into).collect(),
             watchers: value.watchers,
             restart_owed: value
                 .restart_owed
@@ -266,6 +271,11 @@ impl TryFrom<sessions_proto::v1::SessionState> for SessionState {
                 .collect::<Result<_, _>>()?,
             clears_owed: value.clears_owed,
             sent_messages: value.sent_messages,
+            heard_in: value
+                .heard_in
+                .into_iter()
+                .map(crate::ChildTurn::try_from)
+                .collect::<Result<_, _>>()?,
             watchers: value.watchers,
             restart_owed: value
                 .restart_owed

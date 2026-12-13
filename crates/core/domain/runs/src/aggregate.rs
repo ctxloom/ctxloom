@@ -1000,6 +1000,7 @@ impl RunAggregate {
             owner: self.run.owner.clone(),
             harp: self.run.harp.clone(),
             engine: self.run.engine.clone(),
+            incarnation: self.run.incarnation,
             ..Default::default()
         };
         Ok(FactEmit::of(
@@ -1020,6 +1021,7 @@ impl RunAggregate {
             owner: self.run.owner.clone(),
             harp: self.run.harp.clone(),
             engine: self.run.engine.clone(),
+            incarnation: self.run.incarnation,
         }))
     }
 
@@ -1054,6 +1056,7 @@ impl RunAggregate {
                 owner: self.run.owner.clone(),
                 harp: self.run.harp.clone(),
                 engine: self.run.engine.clone(),
+                incarnation: self.run.incarnation,
             })),
             None => recorded(Some(TurnFailedRecorded {
                 turn,
@@ -1068,6 +1071,7 @@ impl RunAggregate {
                 owner: self.run.owner.clone(),
                 harp: self.run.harp.clone(),
                 engine: self.run.engine.clone(),
+                incarnation: self.run.incarnation,
             })),
         }
     }
@@ -1254,6 +1258,7 @@ impl RunAggregate {
                 owner: self.run.owner.clone(),
                 harp: self.run.harp.clone(),
                 engine: self.run.engine.clone(),
+                incarnation: self.run.incarnation,
             })
         });
         Ok(FactEmit::of(

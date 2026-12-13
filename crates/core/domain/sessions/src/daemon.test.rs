@@ -4,7 +4,6 @@
 //! order the race would, never by waiting.
 
 use crate::aggregate::tests::{mint, Session, HARP};
-use crate::Face;
 use crate::{
     AdmitInternalChild, AgentLaunch, AgentLaunched, Child, ChildAdmitted, ChildEnded,
     ChildForgotten, ChildLaunchFailed, ClearChild, ClearRequested, CloseSession, Delivery,
@@ -13,6 +12,7 @@ use crate::{
     RecordTurnRefused, SendMessage, SessionClosed, SessionEvent, SessionRef, TargetTrust,
     TurnRefused,
 };
+use crate::{Face, SenderTurn};
 
 /// The stream the harness addresses: root `[7; 16]`, as text.
 const ME: &str = "07070707-0707-0707-0707-070707070707";
@@ -64,6 +64,8 @@ fn send(id: &str, delivery: Delivery, requester: Option<&str>) -> SendMessage {
         requester: requester.map(at),
         in_reply_to: None,
         record_unwakeable: false,
+        sender_turn: None,
+        notice_of: None,
     }
 }
 
@@ -231,8 +233,113 @@ fn a_message_records_its_id_delivery_text_and_sender() {
             run: 1,
             face: Face::Driven,
             engine: "claude-code".to_string(),
+            sender_turn: None,
         })]
     );
+}
+
+/// The turn the daemon stamped on a send is recorded with the message, and a
+/// send with none records none.
+#[test]
+fn a_message_records_the_turn_its_sender_was_in() {
+    let mut session = child();
+    let stamped = SendMessage {
+        sender_turn: Some(SenderTurn {
+            incarnation: 2,
+            turn: 7,
+        }),
+        ..send("m1", Delivery::Wake, Some(OWNER))
+    };
+    let events = session.run(stamped).unwrap();
+    let [SessionEvent::MessageSent(sent)] = events.as_slice() else {
+        panic!("one MessageSent expected: {events:?}");
+    };
+    assert_eq!(
+        sent.sender_turn,
+        Some(SenderTurn {
+            incarnation: 2,
+            turn: 7
+        })
+    );
+}
+
+/// A message `OWNER` sent in `turn` of its incarnation 1, as the daemon
+/// stamps it, or with no stamp.
+fn heard(id: &str, turn: Option<u64>) -> SessionEvent {
+    SessionEvent::MessageSent(MessageSent {
+        message_id: id.to_string(),
+        delivery: Delivery::Wake,
+        text: "done".to_string(),
+        sender: Some(at(OWNER)),
+        in_reply_to: None,
+        run: 1,
+        face: Face::Driven,
+        engine: "claude-code".to_string(),
+        sender_turn: turn.map(|turn| SenderTurn {
+            incarnation: 1,
+            turn,
+        }),
+    })
+}
+
+/// A notice (a daemon wake) of `OWNER`'s `turn` of incarnation 1.
+fn notice_of(id: &str, turn: u64) -> SendMessage {
+    SendMessage {
+        notice_of: Some(crate::ChildTurn {
+            session: OWNER.to_string(),
+            incarnation: 1,
+            turn,
+        }),
+        record_unwakeable: true,
+        ..send(id, Delivery::Wake, None)
+    }
+}
+
+/// A notice of a turn that already sent the session a message is recorded as
+/// nothing: that message told it.
+#[test]
+fn a_notice_of_a_turn_that_sent_the_session_a_message_records_nothing() {
+    let mut session = child();
+    session.given([heard("r1", Some(3))]);
+    assert_eq!(session.run(notice_of("notice:1", 3)).unwrap(), vec![]);
+}
+
+/// A turn that sent nothing, another turn's message, an unstamped message
+/// and a message of another sender each leave the notice recorded: the
+/// session is told the child went quiet.
+#[test]
+fn a_notice_of_a_turn_that_sent_it_nothing_is_recorded() {
+    let mut silent = child();
+    assert_eq!(silent.run(notice_of("notice:1", 3)).unwrap().len(), 1);
+    let mut other_turn = child();
+    other_turn.given([heard("r1", Some(4))]);
+    assert_eq!(other_turn.run(notice_of("notice:1", 3)).unwrap().len(), 1);
+    let mut unstamped = child();
+    unstamped.given([heard("r1", None)]);
+    assert_eq!(unstamped.run(notice_of("notice:1", 3)).unwrap().len(), 1);
+}
+
+/// A notice with no turn named (a run's end, a title failure) is recorded
+/// whatever the session has heard.
+#[test]
+fn a_notice_naming_no_turn_is_recorded_whatever_the_session_heard() {
+    let mut session = child();
+    session.given([heard("r1", Some(3))]);
+    let plain = SendMessage {
+        record_unwakeable: true,
+        ..send("notice:run", Delivery::Wake, None)
+    };
+    assert_eq!(session.run(plain).unwrap().len(), 1);
+}
+
+/// A notice that is recorded and sent again, under its key, is a DUPLICATE.
+#[test]
+fn a_notice_sent_again_records_once() {
+    let mut session = child();
+    let notice = notice_of("notice:1", 3);
+    let first = session.keyed(&notice, "notice:1").unwrap();
+    assert_eq!(first.map(|events| events.len()), Some(1));
+    assert_eq!(session.keyed(&notice, "notice:1").unwrap(), None);
 }
 
 /// A message to a session whose incarnation 3 is open records `run: 3`; one
@@ -411,7 +518,13 @@ fn the_deliveries_a_session_takes() {
         "a runner-hosted engine's"
     );
     primary.engine = "opencode".to_string();
-    assert!(takes(&primary).is_empty(), "unwatched");
+    assert_eq!(
+        takes(&primary),
+        [Delivery::Wake],
+        "opencode, like claude-code"
+    );
+    primary.engine = String::new();
+    assert!(takes(&primary).is_empty(), "no engine, unwatched");
     primary.watchers.push("mcp:1".to_string());
     assert_eq!(takes(&primary), [Delivery::Wake], "watched");
 }
@@ -439,48 +552,49 @@ fn a_daemons_notice_is_told_to_every_primary_and_to_a_child_that_takes_a_wake() 
     assert!(told_by_the_daemon(&child).is_empty(), "no child adapter");
 }
 
-/// A primary on an engine no runner hosts takes a wake only while a watch of
-/// it is open, and then nothing but a wake.
+/// A primary the mint named no engine takes a wake only while a watch of it
+/// is open, and then nothing but a wake.
 #[test]
 fn a_primary_takes_a_wake_only_while_a_watch_of_it_is_open() {
-    let mut unwatched = Session::minted_on("opencode");
+    let mut unwatched = Session::minted_on("");
     for delivery in every_delivery() {
         let (code, args) = unwatched.run(send("m1", delivery, None)).unwrap_err();
         assert_eq!(code, "sessions-not-wakeable", "{delivery:?}");
         assert_eq!(args["harp"], HARP);
     }
-    let mut watched = watched_on("opencode");
+    let mut watched = watched_on("");
     watched.run(send("m1", Delivery::Wake, None)).unwrap();
     let (code, args) = watched.run(send("m2", Delivery::Steer, None)).unwrap_err();
     assert_eq!(code, "sessions-delivery-unsupported");
     assert_eq!(args["takes"], "wake");
 }
 
-/// A primary on a runner-hosted engine takes a wake with no watch open: its
-/// run's feed holds the turn until a client attaches, so acceptance does not
-/// wait on one. It takes nothing but a wake.
+/// A primary takes a wake with no watch open, whatever its engine (claude-code
+/// or opencode): its run's feed holds the turn until a client attaches, so
+/// acceptance does not wait on one. It takes nothing but a wake.
 #[test]
-fn a_runner_hosted_primary_takes_a_wake_with_no_watch_open() {
-    let mut unwatched = Session::minted_on("claude-code");
-    let events = unwatched.run(send("m1", Delivery::Wake, None)).unwrap();
-    assert!(
-        events
-            .iter()
-            .any(|event| matches!(event, SessionEvent::MessageSent(m) if m.message_id == "m1")),
-        "{events:?}"
-    );
-    let (code, args) = unwatched
-        .run(send("m2", Delivery::Steer, None))
-        .unwrap_err();
-    assert_eq!(code, "sessions-delivery-unsupported");
-    assert_eq!(args["takes"], "wake");
+fn a_primary_takes_a_wake_with_no_watch_open() {
+    for engine in ["claude-code", "opencode"] {
+        let mut unwatched = Session::minted_on(engine);
+        let events = unwatched.run(send("m1", Delivery::Wake, None)).unwrap();
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, SessionEvent::MessageSent(m) if m.message_id == "m1")),
+            "{engine}: {events:?}"
+        );
+        let (code, args) = unwatched
+            .run(send("m2", Delivery::Steer, None))
+            .unwrap_err();
+        assert_eq!(code, "sessions-delivery-unsupported", "{engine}");
+        assert_eq!(args["takes"], "wake", "{engine}");
+    }
 }
 
-/// A primary of an engine no runner hosts, with no watch open, is still not
-/// wakeable.
+/// A primary the mint named no engine, with no watch open, is not wakeable.
 #[test]
-fn an_opencode_primary_with_no_watch_is_still_not_wakeable() {
-    let mut unwatched = Session::minted_on("opencode");
+fn a_primary_with_no_engine_and_no_watch_is_not_wakeable() {
+    let mut unwatched = Session::minted_on("");
     let (code, args) = unwatched.run(send("m1", Delivery::Wake, None)).unwrap_err();
     assert_eq!(code, "sessions-not-wakeable");
     assert_eq!(args["harp"], HARP);
@@ -491,7 +605,7 @@ fn an_opencode_primary_with_no_watch_is_still_not_wakeable() {
 /// prompt hook delivers it at its next turn.
 #[test]
 fn a_daemon_notice_to_an_unwatched_primary_is_recorded_without_a_wake() {
-    let mut unwatched = Session::minted_on("opencode");
+    let mut unwatched = Session::minted_on("");
     let notice = SendMessage {
         record_unwakeable: true,
         ..send("notice:1", Delivery::Wake, None)
@@ -505,7 +619,7 @@ fn a_daemon_notice_to_an_unwatched_primary_is_recorded_without_a_wake() {
 /// flag on any other delivery, or its absence, leaves the refusal.
 #[test]
 fn record_unwakeable_reaches_only_a_wake_and_only_when_set() {
-    let mut unwatched = Session::minted_on("opencode");
+    let mut unwatched = Session::minted_on("");
     for delivery in [Delivery::Steer, Delivery::Urgent, Delivery::Interrupt] {
         let flagged = SendMessage {
             record_unwakeable: true,
@@ -1014,9 +1128,10 @@ fn an_agent_launch_records_the_requested_agent_the_program_the_places_and_the_se
 #[test]
 fn an_ownerless_driven_session_takes_its_engines_deliveries() {
     let mut session = Session::minted_on("opencode");
-    assert!(
-        crate::takes(&session.state()).is_empty(),
-        "an unwatched primary takes none"
+    assert_eq!(
+        crate::takes(&session.state()),
+        [Delivery::Wake],
+        "a primary takes a wake alone"
     );
     session.fact(
         RecordAgentLaunch {
@@ -1354,10 +1469,10 @@ fn a_second_admission_under_another_key_records_nothing() {
     assert!(child.fact(admission(), "admission:two").is_empty());
 }
 
-/// A child of an engine no runner hosts is minted by the daemon loop, not by `MintChild` or by
-/// its admission, even with its launch and admission recorded.
+/// An opencode child is minted by the policies, as a claude-code child is: its admission, with its
+/// launch recorded before, mints it in the same decision.
 #[test]
-fn a_child_of_an_engine_no_runner_hosts_is_not_minted_by_the_policies() {
+fn an_opencode_child_is_minted_by_its_admission() {
     let mut session = Session::new();
     session.fact(
         RecordAgentLaunch {
@@ -1376,8 +1491,12 @@ fn a_child_of_an_engine_no_runner_hosts_is_not_minted_by_the_policies() {
         },
         "admission:child",
     );
-    assert_eq!(events.len(), 1, "the admission alone: {events:?}");
-    assert!(session.run(mint_child()).unwrap().is_empty());
+    assert!(
+        events
+            .iter()
+            .any(|event| matches!(event, SessionEvent::SessionMinted(m) if m.engine == "opencode")),
+        "{events:?}"
+    );
 }
 
 /// A message sent to an open run is the run's own (its turn is queued by the
@@ -1492,9 +1611,9 @@ fn test_a_clear_owed_is_handed_to_the_run_again_at_each_trigger_until_it_is_hand
         .is_empty());
 }
 
-/// An engine no runner hosts is handed no clear to queue: the daemon loop hands its clear.
+/// An opencode child is handed its clear to queue on its run, as a claude-code child is.
 #[test]
-fn test_a_clear_owed_an_unhosted_engine_is_not_handed_to_a_run() {
+fn test_a_clear_owed_an_opencode_child_is_handed_to_its_run() {
     let mut session = Session::new();
     session
         .run(MintSession {
@@ -1506,16 +1625,18 @@ fn test_a_clear_owed_an_unhosted_engine_is_not_handed_to_a_run() {
         .unwrap();
     let events = session.run(clear(None)).unwrap();
     assert!(
-        matches!(&events[..], [SessionEvent::ClearRequested(_)]),
+        matches!(
+            &events[..],
+            [SessionEvent::ClearRequested(_), SessionEvent::ClearsDue(_)]
+        ),
         "{events:?}"
     );
 }
 
-/// A message to a session whose engine no runner hosts is recorded with the run open whether or
-/// not a clear is owed: only a runner-hosted engine's clear holds messages behind it (the daemon loop
-/// plans the others' clear before their delivery).
+/// A message to an opencode child behind an owed clear is parked until the clear is handed, as a
+/// claude-code child's is.
 #[test]
-fn test_a_clear_owed_an_unhosted_engine_does_not_park_its_messages() {
+fn test_a_clear_owed_an_opencode_child_parks_its_messages() {
     let mut session = Session::new();
     session
         .run(MintSession {
@@ -1528,7 +1649,7 @@ fn test_a_clear_owed_an_unhosted_engine_does_not_park_its_messages() {
     session.run(clear(None)).unwrap();
     let events = session.run(send("m1", Delivery::Wake, None)).unwrap();
     assert!(
-        matches!(&events[0], SessionEvent::MessageSent(m) if m.run == 1),
+        matches!(&events[0], SessionEvent::MessageSent(m) if m.run == 0),
         "{events:?}"
     );
 }

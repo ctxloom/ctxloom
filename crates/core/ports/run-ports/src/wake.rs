@@ -4,9 +4,12 @@
 //! prompt was one. The line is a pure trigger carrying a nonce, never a
 //! message: the hook delivers the session's pending messages.
 
+use std::path::Path;
 use std::sync::Arc;
 
 use agent_feed_port::AgentFeed;
+
+use crate::Launch;
 
 /// An engine's way to wake its idle terminal session: what it exported to
 /// the ctxloom MCP server its session started (`exported` reads a variable
@@ -14,6 +17,39 @@ use agent_feed_port::AgentFeed;
 /// to. An engine with no such way binds none.
 pub trait TerminalWake: Send + Sync {
     fn bind(&self, exported: &dyn Fn(&str) -> Option<String>) -> Option<Arc<dyn AgentFeed>>;
+
+    /// Claims `launch` when it is this engine's terminal and the engine can
+    /// be fed in it by the run's client: tells the launch, in the engine's
+    /// own way, where the TUI takes a fed message (`rendezvous` is a path
+    /// the engine creates once it is listening, which the client waits for),
+    /// and returns the poster that puts a message there as the turn it
+    /// queues. None, with `launch` untouched, when the launch is not this
+    /// engine's or the engine has no such feed.
+    ///
+    /// Every message to a terminal session with an open run queues a turn,
+    /// and only this client delivers it; an engine answering none leaves
+    /// that turn undelivered.
+    fn prepare(&self, _launch: &mut Launch, _rendezvous: &Path) -> Option<Arc<dyn AgentFeed>> {
+        None
+    }
+}
+
+/// The poster of the first of `engines` that claims `launch`, which is then
+/// marked with `RUN_CLIENT_VARIABLE` (its session is fed by a run client, so
+/// its MCP server posts no wake of its own); none when no engine does, and
+/// `launch` is then as it was.
+pub fn feed_of(
+    engines: &[&dyn TerminalWake],
+    launch: &mut Launch,
+    rendezvous: &Path,
+) -> Option<Arc<dyn AgentFeed>> {
+    let poster = engines
+        .iter()
+        .find_map(|engine| engine.prepare(launch, rendezvous))?;
+    launch
+        .env
+        .insert(RUN_CLIENT_VARIABLE.to_string(), "1".to_string());
+    Some(poster)
 }
 
 /// The poster of the first of `engines` that binds one for what was

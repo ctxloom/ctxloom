@@ -9,7 +9,8 @@
 //! ([`crate::StationAttach::exchange`], which also fences the old epoch), so
 //! an issue through these records is refused for a site.
 
-use std::sync::Arc;
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
 
 use angzarr_embedded::v1::{event_page, Cover};
 use angzarr_embedded::Payload;
@@ -26,6 +27,17 @@ use crate::BoxFuture;
 pub struct StoreHolderRecords<E: Edge> {
     edge: Arc<E>,
     runs: StoreRunRecords<E>,
+    /// Each site's station stream as far as it has been folded: a live
+    /// stream's every call reads only what the stream gained since.
+    folded: Mutex<BTreeMap<String, Folded>>,
+}
+
+/// One station stream folded up to, and not including, `next`.
+#[derive(Clone, Default)]
+struct Folded {
+    next: u64,
+    state: Station,
+    kind: Option<StationKind>,
 }
 
 impl<E: Edge + 'static> StoreHolderRecords<E> {
@@ -33,6 +45,7 @@ impl<E: Edge + 'static> StoreHolderRecords<E> {
         StoreHolderRecords {
             runs: StoreRunRecords::new(Arc::clone(&edge)),
             edge,
+            folded: Mutex::default(),
         }
     }
 
@@ -51,7 +64,6 @@ impl<E: Edge + 'static> StoreHolderRecords<E> {
             urls: record.fact_urls,
             bootstrap: record.bootstrap,
             attach: record.attach,
-            epoch: 0,
         })
     }
 
@@ -61,10 +73,22 @@ impl<E: Edge + 'static> StoreHolderRecords<E> {
             root: Some(station::station_root(site)),
             edition: None,
         };
-        let pages = self.edge.events(&cover, 0).await.ok()?;
-        let mut state = Station::default();
-        let mut kind = StationKind::Host;
+        let mut held = self
+            .folded
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(site)
+            .cloned()
+            .unwrap_or_default();
+        // A stream the store purged and recreated has fewer events than were
+        // folded: what was held is of the old one, and the new is folded
+        // from its start.
+        if self.edge.head(&cover).await.ok()? < held.next {
+            held = Folded::default();
+        }
+        let pages = self.edge.events(&cover, held.next).await.ok()?;
         for page in &pages {
+            held.next = page.sequence + 1;
             let Some(event_page::Body::Event(any)) = &page.body else {
                 continue;
             };
@@ -72,11 +96,16 @@ impl<E: Edge + 'static> StoreHolderRecords<E> {
                 continue;
             };
             if let StationEvent::StationAttached(attached) = &event {
-                kind = attached.kind;
+                held.kind = Some(attached.kind);
             }
             let recorded = page.meta.as_ref().and_then(|meta| meta.recorded_at);
-            apply(&mut state, &event, recorded);
+            apply(&mut held.state, &event, recorded);
         }
+        let (state, kind) = (held.state.clone(), held.kind.unwrap_or(StationKind::Host));
+        self.folded
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(site.to_string(), held);
         if state.site.is_empty() || state.retired {
             return None;
         }
@@ -106,7 +135,6 @@ impl<E: Edge + 'static> StoreHolderRecords<E> {
             urls: Vec::new(),
             bootstrap,
             attach,
-            epoch: state.epoch,
         })
     }
 }

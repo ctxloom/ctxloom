@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use cucumber::{given, then};
 
-use super::daemon_spec::{self, until, DAEMON_WAIT};
+use super::daemon_spec::{self, run_events, until, DAEMON_WAIT};
 use super::World;
 use crate::tests::files;
 
@@ -50,7 +50,7 @@ fn open_idle_child(w: &mut World, child: String, engine: String) {
 #[given("the child's engine holds the turn of its next prompt open")]
 fn engine_holds_next_turn(w: &mut World) {
     let dir = match daemon_spec::opencode_logs(w) {
-        Some((prompts, _)) => prompts.parent().expect("beside its program").to_path_buf(),
+        Some((prompts, ..)) => prompts.parent().expect("beside its program").to_path_buf(),
         None => daemon_spec::stub_dir(w),
     };
     files::put(dir.join("hold"), "once");
@@ -59,7 +59,7 @@ fn engine_holds_next_turn(w: &mut World) {
 /// The prompts the child's engine received, one line each, oldest first.
 fn prompts(w: &World) -> Vec<String> {
     let log = match daemon_spec::opencode_logs(w) {
-        Some((prompts, _)) => prompts,
+        Some((prompts, ..)) => prompts,
         None => daemon_spec::stub_dir(w).join("turns"),
     };
     files::read(log)
@@ -69,10 +69,15 @@ fn prompts(w: &World) -> Vec<String> {
         .collect()
 }
 
+/// The prompts the child's engine received.
+fn prompts_of(w: &World) -> Vec<String> {
+    prompts(w)
+}
+
 /// How many times the child's engine was started, whichever engine it is.
 fn starts(w: &World) -> usize {
     let log = match daemon_spec::opencode_logs(w) {
-        Some((_, starts)) => starts,
+        Some((_, starts, _)) => starts,
         None => daemon_spec::stub_dir(w).join("child-args"),
     };
     files::read(log).unwrap_or_default().lines().count()
@@ -115,4 +120,72 @@ fn child_has_not_received(w: &mut World, text: String) {
     std::thread::sleep(SETTLE);
     let seen = prompts(w);
     assert_eq!(receipts(w, &text), 0, "its prompts: {seen:?}");
+}
+
+/// A child, whatever its engine, runs under a runner process: its run issued a bootstrap credential, the one a
+/// runner is started with, which the daemon issues for a child it hosts under a runner and never for one it
+/// hosts itself.
+#[then(expr = "the run of {string} issued its runner a bootstrap credential")]
+fn run_issued_a_bootstrap(w: &mut World, child: String) {
+    until(w, "the child's runner credential", DAEMON_WAIT, |w| {
+        run_events(w, &child)
+            .contains(&"RunCredentialIssued".to_string())
+            .then_some(())
+    });
+}
+
+/// How many times the child's engine was asked to load its session.
+fn loads(w: &World) -> usize {
+    let log = daemon_spec::opencode_logs(w).map(|(_, _, loads)| loads);
+    log.map_or(0, |log| {
+        files::read(log).unwrap_or_default().lines().count()
+    })
+}
+
+#[then("the child's engine loaded its session again, and replayed what it had received")]
+fn engine_loaded_and_replayed(w: &mut World) {
+    until(w, "the engine's session loaded again", DAEMON_WAIT, |w| {
+        (loads(w) >= 1).then_some(())
+    });
+}
+
+/// The stand-in `opencode acp` answers its next `count` prompts holding `text` with an error and records none of
+/// them as received.
+#[given(expr = "the child's engine refuses its next {int} prompts holding {string}")]
+fn engine_refuses_prompts(w: &mut World, count: u32, text: String) {
+    let (prompts, ..) = daemon_spec::opencode_logs(w).expect("an opencode stand-in");
+    files::put(
+        prompts.parent().expect("beside its program").join("refuse"),
+        &format!("{count} {text}"),
+    );
+}
+
+/// How many times the child's engine refused a prompt holding `text`.
+#[then(expr = "the child's engine refused {string} {int} times")]
+fn engine_refused_times(w: &mut World, text: String, count: usize) {
+    let (prompts, ..) = daemon_spec::opencode_logs(w).expect("an opencode stand-in");
+    let log = prompts
+        .parent()
+        .expect("beside its program")
+        .join("refused");
+    let told = |log: &std::path::Path| {
+        files::read(log)
+            .unwrap_or_default()
+            .lines()
+            .filter(|line| line.contains(&text))
+            .count()
+    };
+    let started = std::time::Instant::now();
+    while told(&log) < count && started.elapsed() < DAEMON_WAIT {
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    std::thread::sleep(SETTLE);
+    assert_eq!(
+        told(&log),
+        count,
+        "its refusals: {:?}; its prompts: {:?}; starts: {}",
+        files::read(&log).unwrap_or_default(),
+        prompts_of(w),
+        starts(w)
+    );
 }

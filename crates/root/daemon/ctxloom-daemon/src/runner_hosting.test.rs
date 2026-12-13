@@ -12,6 +12,7 @@ fn message(text: &str) -> PendingMessage {
         delivery: Delivery::Wake,
         text: text.to_string(),
         sender: None,
+        sender_turn: None,
         in_reply_to: None,
     }
 }

@@ -45,7 +45,10 @@ pub use capture::{
     Report,
 };
 pub use diagnostic::{diagnosis_of_cause, run_diagnostic};
-pub use enqueue::{CredentialEvidence, EnqueueError, EnqueueRequest, Enqueued, Enqueuer, Evidence};
+pub use enqueue::{
+    disabled_home_writes, CredentialEvidence, EnqueueError, EnqueueRequest, Enqueued, Enqueuer,
+    Evidence,
+};
 #[cfg(any(test, feature = "test-support"))]
 pub use error::diagnostic_samples;
 pub use error::{AppError, EN_US};
@@ -57,7 +60,7 @@ pub use facts::{
 };
 pub use feeds::{Cursor, Feeds, Follow};
 pub use footprint::{
-    footprint_for, home_mount, judge, normalised, DenialClass, Denied, DistillTarget,
+    covers, footprint_for, home_mount, judge, normalised, DenialClass, Denied, DistillTarget,
     FootprintEvidence, HomeMount, HomeWrite, DISTILL_TARGET, HOME_WRITE_SET,
 };
 pub use gate::owns;
@@ -69,8 +72,8 @@ pub use hold::{
 };
 pub use holder_gate::ACTING_FOR_METADATA;
 pub use holder_gate::{
-    site_allowlist, station_attach_url, user_allowlist_recut, ActingRefused, Fronting, Holder,
-    HolderGate, HolderPrincipal, HolderRecord, HolderRecords, RunPrincipal, SiteKind,
+    site_allowlist, station_attach_url, user_allowlist_recut, ActingFor, ActingRefused, Fronting,
+    Holder, HolderGate, HolderPrincipal, HolderRecord, HolderRecords, RunPrincipal, SiteKind,
     SitePrincipal, Station,
 };
 pub use hook_commands::{EdgeCommands, EdgeFailure};
@@ -78,8 +81,8 @@ pub use identity::{Identity, Role};
 #[cfg(any(test, feature = "test-support"))]
 pub use memory_records::MemoryRunRecords;
 pub use run_gate::{
-    run_allowlist, ChildEvidence, ChildPlans, Issued, RunFacts, RunGate, RunRecord, RunRecords,
-    Runner,
+    run_allowlist, run_request_id, ChildEvidence, ChildPlans, Issued, RunFacts, RunGate, RunRecord,
+    RunRecords, Runner,
 };
 /// The edge port the listener serves the kernel through, for the driving adapter
 /// that holds one without depending on the ports.

@@ -2162,6 +2162,7 @@ fn a_launchs_outputs_folder_is_its_projects_output_root_then_its_harp() {
     let outputs = ChildOutputRoots {
         home: root.root().join("home"),
         temp: root.root().join("temp"),
+        index: None,
     };
     let launch = sessions::LaunchChild {
         child_root: project.display().to_string(),

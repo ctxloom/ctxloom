@@ -478,8 +478,6 @@ impl Inputs {
             workspace: self.axis_workspace(),
             harp: String::new(),
             output_dir: String::new(),
-            output_sources: Some(sessions::SourceIds::default()),
-            output_recorded: None,
         }
     }
 }
@@ -5886,8 +5884,6 @@ async fn two_concurrent_launches_at_the_limit_admit_exactly_one() {
                 workspace: "none".to_string(),
                 harp: String::new(),
                 output_dir: String::new(),
-                output_sources: Some(sessions::SourceIds::default()),
-                output_recorded: None,
             }),
         );
         world.edge.handle(book)

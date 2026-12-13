@@ -13,12 +13,12 @@
 use angzarr_embedded::markup::TypedRefusal;
 
 use crate::{
-    ChildTargetMissing, DelegationLimit, DeliveryUnsupported, EngineMismatch, EvidenceMissing,
-    EvidenceStale, HarpInvalid, IsolationAxisInvalid, LessContainedChild, NamesTaken, NoClaim,
-    NoNativeSession, NoOpenIncarnation, NoRunToRestart, NoSession, NotHolder, NotOwner,
-    OwnerIsClosed, RehostBudgetSpent, SessionExists, SessionIsClosed, SessionIsDestroyed,
-    SessionNotWakeable, SessionRejection, SessionRunning, SessionUnknown, UntrustedTarget,
-    WakeOutstanding, WorkspaceMismatch,
+    ChildTargetMissing, DelegationLimit, DeliveryUnsupported, EngineMismatch, HarpInvalid,
+    IsolationAxisInvalid, LessContainedChild, NamesTaken, NoClaim, NoNativeSession,
+    NoOpenIncarnation, NoRunToRestart, NoSession, NotHolder, NotOwner, OwnerIsClosed,
+    RehostBudgetSpent, SessionExists, SessionIsClosed, SessionIsDestroyed, SessionNotWakeable,
+    SessionRejection, SessionRunning, SessionUnknown, UntrustedTarget, WakeOutstanding,
+    WorkspaceMismatch,
 };
 
 /// What a command handler fails with for `rejection`: the typed refusal
@@ -168,23 +168,6 @@ fn daemon_rejection(refusal: &TypedRefusal) -> Option<SessionRejection> {
     }
     if let Some(ChildTargetMissing { field }) = refusal.object() {
         return Some(SessionRejection::ChildTargetMissing { field });
-    }
-    if let Some(EvidenceMissing { field }) = refusal.object() {
-        return Some(SessionRejection::EvidenceMissing { field });
-    }
-    if let Some(EvidenceStale {
-        tree,
-        path,
-        supplied,
-        recorded,
-    }) = refusal.object()
-    {
-        return Some(SessionRejection::EvidenceStale {
-            tree,
-            path,
-            supplied,
-            recorded,
-        });
     }
     if let Some(IsolationAxisInvalid { axis, value }) = refusal.object() {
         return Some(SessionRejection::IsolationAxisInvalid { axis, value });

@@ -1031,8 +1031,6 @@ fn a_record_carries_its_owner_its_close_and_the_children_it_holds() {
         requester: None,
         runtime: "host".to_string(),
         workspace: "none".to_string(),
-        output_sources: Some(sessions::SourceIds::default()),
-        output_recorded: None,
     };
     let mut project = Project::new();
     let mut index = SessionIndex::catch_up();
@@ -1218,8 +1216,6 @@ fn a_session_is_its_resource_with_its_owner_and_children_named() {
             requester: None,
             runtime: "host".to_string(),
             workspace: "none".to_string(),
-            output_sources: Some(sessions::SourceIds::default()),
-            output_recorded: None,
         },
     );
     project.run(
@@ -1856,8 +1852,6 @@ fn owned_sessions_in(n: u8) -> (Project, Index) {
                 requester: None,
                 runtime: "host".to_string(),
                 workspace: "none".to_string(),
-                output_sources: Some(sessions::SourceIds::default()),
-                output_recorded: None,
             },
         );
         project.run(
@@ -1989,8 +1983,6 @@ fn every_row_is_its_sessions_fresh_derivation_after_each_change() {
             requester: None,
             runtime: "host".to_string(),
             workspace: "none".to_string(),
-            output_sources: Some(sessions::SourceIds::default()),
-            output_recorded: None,
         },
     );
     assert_rows_fresh(&index);

@@ -124,29 +124,6 @@ fn a_tree_is_folded_from_its_stream_each_path_at_its_last_events_sequence() {
     assert_eq!(model.etag(&tree_root("users/me/library"), FILE), None);
 }
 
-/// The id the record holds for one FILE is answered by its tree's name and path, and none for
-/// a tree never observed, a path the record holds nothing at, or a directory (which holds
-/// files, not an id of its own).
-#[test]
-fn a_files_recorded_id_is_answered_by_tree_and_path_and_none_when_the_record_holds_no_file_there() {
-    let mut model = LibraryCheckout::new();
-    model
-        .project(&on(
-            LIBRARY_DOMAIN,
-            0,
-            vec![observed(true, &[(FILE, "f1"), ("dir/inner.yaml", "i1")])],
-        ))
-        .unwrap();
-    assert_eq!(model.file_id(TREE, FILE).as_deref(), Some("f1"));
-    assert_eq!(model.file_id(TREE, "config.yaml"), None, "no file there");
-    assert_eq!(model.file_id(TREE, "dir"), None, "a directory has no id");
-    assert_eq!(
-        model.file_id("users/me/library", FILE),
-        None,
-        "never observed"
-    );
-}
-
 /// An applied step moves its paths' etags exactly as the aggregate's own fold does, so the checkout agrees with the domain on what a path holds.
 #[test]
 fn a_step_applied_moves_its_paths_etags_as_the_aggregates_fold_does() {

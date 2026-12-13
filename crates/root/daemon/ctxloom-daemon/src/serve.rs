@@ -1134,7 +1134,7 @@ async fn start(
         (&calls, holders, kept),
         (
             (&bearer, &identity, Some(&runners)),
-            child_outputs(home, temp),
+            child_outputs(home, temp, kept),
         ),
         say,
     )
@@ -1263,10 +1263,11 @@ fn checkout_loadouts(kept: &Projectors) -> Arc<dyn run_application::LoadoutSourc
 }
 
 /// Where each child's outputs are kept, from the daemon's home and temp.
-fn child_outputs(home: &Path, temp: &Path) -> Arc<ChildOutputRoots> {
+fn child_outputs(home: &Path, temp: &Path, kept: &Projectors) -> Arc<ChildOutputRoots> {
     Arc::new(ChildOutputRoots {
         home: home.to_path_buf(),
         temp: temp.to_path_buf(),
+        index: kept.index.clone(),
     })
 }
 
@@ -1705,23 +1706,53 @@ fn api_served<S>(service: S, say: &Say) -> daemon_api_grpc::Told<S> {
     )
 }
 
-/// Where each project keeps its sessions' outputs, as its config says: what
-/// the user gate stamps the outputs folder of a `LaunchChild` from (the
-/// project's output root, then the child's harp).
+/// Where a child's outputs go: beside its owner's, as the owner's recorded
+/// location says (`owner_outputs::beside`), for a child in its owner's
+/// project. A child launched into another project keeps its outputs where
+/// that project's config says: the owner's folder is no place of its.
 struct ChildOutputRoots {
     home: PathBuf,
     temp: PathBuf,
+    index: Option<session_index::SessionIndexes>,
+}
+
+impl ChildOutputRoots {
+    /// The owner's recorded outputs folder and project directory, read on
+    /// the blocking side as the gates' other reads are.
+    fn owner_place(&self, owner: &angzarr_embedded::v1::Uuid) -> Option<(String, String)> {
+        let id = uuid::Uuid::from_slice(&owner.value)
+            .ok()?
+            .hyphenated()
+            .to_string();
+        let read = || {
+            held_projection::blocking_side::run(|| {
+                let index = self.index.as_ref()?.index();
+                let record = index.find_by_id(&id)?;
+                Some((record.output_dir, record.project_dir))
+            })
+        };
+        match tokio::runtime::Handle::try_current() {
+            Ok(runtime)
+                if runtime.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread =>
+            {
+                tokio::task::block_in_place(read)
+            }
+            _ => read(),
+        }
+    }
 }
 
 impl runs_application::ChildOutputs for ChildOutputRoots {
-    /// The child's project is read as a ctxloom process there reads it, with
-    /// no launcher environment (the launch's own travels sealed, and a
-    /// config's `output.dir` is a path, not a template).
     fn output_dir(
         &self,
-        _owner: &angzarr_embedded::v1::Uuid,
+        owner: &angzarr_embedded::v1::Uuid,
         launch: &sessions::LaunchChild,
     ) -> Option<String> {
+        if let Some((output_dir, project_dir)) = self.owner_place(owner) {
+            if project_dir == launch.child_root {
+                return super::owner_outputs::beside(&output_dir, &launch.harp);
+            }
+        }
         let root =
             super::child_output_root(&self.home, &self.temp, &launch.child_root, &BTreeMap::new())
                 .ok()?;
@@ -1839,31 +1870,21 @@ async fn listening(
     };
     let limits: Arc<dyn runs_application::DelegationLimits> =
         Arc::new(BoardLimits(kept.board.clone().unwrap_or_default()));
-    let recorded: Option<Arc<dyn runs_application::RecordedIds>> =
-        kept.checkouts.clone().map(|checkouts| {
-            Arc::new(crate::recorded_ids::CheckoutIds(checkouts))
-                as Arc<dyn runs_application::RecordedIds>
-        });
-    let user_gate = || {
-        let gate = UserGate::new(bearer)
-            .with_limits(Arc::clone(&limits))
-            .with_outputs(Arc::clone(&outputs));
-        match &recorded {
-            Some(recorded) => gate.with_recorded(Arc::clone(recorded)),
-            None => gate,
-        }
-    };
     let (first, second) =
         daemon_api_grpc::services(Arc::clone(calls), UserGate::new(bearer), holders.clone());
     HookListener::serve_tcp_beside(
         coordinated(edge, files),
-        user_gate(),
+        UserGate::new(bearer)
+            .with_limits(Arc::clone(&limits))
+            .with_outputs(Arc::clone(&outputs)),
         SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0),
         (identity.clone(), bearers),
         |coordinator| {
             daemon_api_grpc::gated(
                 daemon_api_grpc::negotiated(coordinator, Arc::clone(calls)),
-                user_gate(),
+                UserGate::new(bearer)
+                    .with_limits(Arc::clone(&limits))
+                    .with_outputs(Arc::clone(&outputs)),
             )
         },
         [

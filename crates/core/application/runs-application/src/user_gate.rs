@@ -49,15 +49,6 @@ pub trait ChildOutputs: Send + Sync {
     fn output_dir(&self, owner: &Uuid, launch: &LaunchChild) -> Option<String>;
 }
 
-/// The content ids the library stream records, which the gates stamp as the
-/// evidence a decision compares a station's supplied ids with: the
-/// aggregate decides, the gate only states what the stream holds.
-pub trait RecordedIds: Send + Sync {
-    /// The id the library stream holds for `path` of `tree`; none: the tree
-    /// was never observed, or holds no such file.
-    fn id_of(&self, tree: &str, path: &str) -> Option<String>;
-}
-
 /// The gate over the user bearer's digest. Its `Debug` shows no secret: it
 /// holds none.
 #[derive(Clone)]
@@ -72,9 +63,6 @@ pub struct UserGate {
     /// Where the outputs folder of a launch is read from; none: it is left
     /// as the launch said.
     outputs: Option<std::sync::Arc<dyn ChildOutputs>>,
-    /// Where the ids of the files a launch evidences are read from; none:
-    /// a launch leaves with none recorded.
-    recorded: Option<std::sync::Arc<dyn RecordedIds>>,
 }
 
 impl std::fmt::Debug for UserGate {
@@ -92,16 +80,6 @@ impl UserGate {
             delegation_limit: sessions::DEFAULT_DELEGATION_LIMIT,
             limits: None,
             outputs: None,
-            recorded: None,
-        }
-    }
-
-    /// This gate stamping, on every `LaunchChild` it admits, the ids
-    /// `recorded` holds for the files the launch evidences.
-    pub fn with_recorded(self, recorded: std::sync::Arc<dyn RecordedIds>) -> UserGate {
-        UserGate {
-            recorded: Some(recorded),
-            ..self
         }
     }
 
@@ -307,14 +285,13 @@ impl Gate for UserGate {
                 (Some(_), None) => String::new(),
                 (None, _) => asked.output_dir.clone(),
             };
-            let launch = LaunchChild {
-                delegation_limit: granted.unwrap_or(self.delegation_limit),
-                output_dir,
-                ..asked
-            };
             command.payload = Some(
-                SessionCommand::from(crate::stamp::recorded_ids(launch, self.recorded.as_deref()))
-                    .to_any(),
+                SessionCommand::from(LaunchChild {
+                    delegation_limit: granted.unwrap_or(self.delegation_limit),
+                    output_dir,
+                    ..asked
+                })
+                .to_any(),
             );
         }
         book

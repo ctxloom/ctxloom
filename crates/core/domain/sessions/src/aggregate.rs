@@ -37,11 +37,11 @@ use crate::{
 use crate::{
     daemon, AdmitInternalChild, AgentLaunched, ChildAdmissionRecorded, ChildAdmitted, ChildEnded,
     ChildForgotten, ChildLaunchFailed, ChildTargetMissing, ClearChild, ClearHanded, ClearRequested,
-    CloseSession, DelegationLimit, DeliveryUnsupported, EndChild, EvidenceMissing, EvidenceStale,
-    ForgetChild, IsolationAxisInvalid, LaunchChild, LessContainedChild, MessageSent,
-    NoOpenIncarnation, NotOwner, OneShotHanded, OwnerIsClosed, RecordAgentLaunch,
-    RecordChildAdmission, RecordChildLaunchFailed, SendMessage, SessionClosed, SessionIsClosed,
-    SessionNotWakeable, UntrustedTarget,
+    CloseSession, DelegationLimit, DeliveryUnsupported, EndChild, ForgetChild,
+    IsolationAxisInvalid, LaunchChild, LessContainedChild, MessageSent, NoOpenIncarnation,
+    NotOwner, OneShotHanded, OwnerIsClosed, RecordAgentLaunch, RecordChildAdmission,
+    RecordChildLaunchFailed, SendMessage, SessionClosed, SessionIsClosed, SessionNotWakeable,
+    UntrustedTarget,
 };
 use crate::{title_retry_due, TitleRetryDue};
 use crate::{
@@ -525,9 +525,7 @@ impl SessionAggregate {
             NotOwner,
             ChildTargetMissing,
             IsolationAxisInvalid,
-            LessContainedChild,
-            EvidenceMissing,
-            EvidenceStale
+            LessContainedChild
         )
     )]
     fn launch_child(
@@ -545,7 +543,7 @@ impl SessionAggregate {
                 SessionRejection,
                 rejection,
                 Refuses<Self, LaunchChild>,
-                [NoSession => NoSession, OwnerClosed{harp} => OwnerIsClosed, NoOpenIncarnation{harp} => NoOpenIncarnation, DelegationLimit{limit, open} => DelegationLimit, UntrustedTarget{root} => UntrustedTarget, NotOwner{requester} => NotOwner, ChildTargetMissing{field} => ChildTargetMissing, IsolationAxisInvalid{axis, value} => IsolationAxisInvalid, LessContainedChild{owner, child} => LessContainedChild, EvidenceMissing{field} => EvidenceMissing, EvidenceStale{tree, path, supplied, recorded} => EvidenceStale]
+                [NoSession => NoSession, OwnerClosed{harp} => OwnerIsClosed, NoOpenIncarnation{harp} => NoOpenIncarnation, DelegationLimit{limit, open} => DelegationLimit, UntrustedTarget{root} => UntrustedTarget, NotOwner{requester} => NotOwner, ChildTargetMissing{field} => ChildTargetMissing, IsolationAxisInvalid{axis, value} => IsolationAxisInvalid, LessContainedChild{owner, child} => LessContainedChild]
             )
         })
     }

@@ -353,17 +353,6 @@ impl LibraryCheckout {
         self.rows.get(&root.value.to_vec())
     }
 
-    /// The content id the record holds for the FILE `path` of the tree named
-    /// `tree`; none for a tree never observed, a path the record holds no
-    /// file at, or a directory.
-    pub fn file_id(&self, tree: &str, path: &str) -> Option<String> {
-        self.tree(&library_tree::tree_root(tree))?
-            .listing_at(path)
-            .into_iter()
-            .find(|file| file.path == path)
-            .map(|file| file.oid)
-    }
-
     /// The etag of `path` in the tree rooted at `root`: the content id the
     /// record holds there (a directory's, the digest of the files under
     /// it); none for a tree never observed.

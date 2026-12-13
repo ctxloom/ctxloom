@@ -184,7 +184,6 @@ pub struct RunGate {
     records: Arc<dyn RunRecords>,
     plans: Arc<dyn ChildPlans>,
     tokens: Arc<dyn TokenSource>,
-    recorded: Option<Arc<dyn crate::RecordedIds>>,
 }
 
 impl std::fmt::Debug for RunGate {
@@ -203,16 +202,6 @@ impl RunGate {
             records,
             plans,
             tokens,
-            recorded: None,
-        }
-    }
-
-    /// This gate stamping, on every `LaunchChild` it admits, the ids
-    /// `recorded` holds for the files the launch evidences.
-    pub fn with_recorded(self, recorded: Arc<dyn crate::RecordedIds>) -> RunGate {
-        RunGate {
-            recorded: Some(recorded),
-            ..self
         }
     }
 
@@ -313,18 +302,15 @@ impl RunGate {
             ),
             None => Default::default(),
         };
-        crate::stamp::recorded_ids(
-            LaunchChild {
-                child_project_id: project_id,
-                child_root: root,
-                child_session: session,
-                trust,
-                delegation_limit: runner.delegation_limit,
-                output_dir,
-                ..asked
-            },
-            self.recorded.as_deref(),
-        )
+        LaunchChild {
+            child_project_id: project_id,
+            child_root: root,
+            child_session: session,
+            trust,
+            delegation_limit: runner.delegation_limit,
+            output_dir,
+            ..asked
+        }
     }
 }
 

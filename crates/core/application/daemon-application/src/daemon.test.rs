@@ -1308,8 +1308,6 @@ async fn admitted_with_a_task(edge: &Arc<TestEdge>, child: &str, harp: &str, eng
             workspace: "none".to_string(),
             harp: String::new(),
             output_dir: String::new(),
-            output_sources: Some(sessions::SourceIds::default()),
-            output_recorded: None,
         }),
     )
     .await;

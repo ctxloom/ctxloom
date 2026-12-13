@@ -47,6 +47,7 @@ use std::sync::{Arc, OnceLock};
 use std::thread::JoinHandle;
 
 use file_system::Fs;
+use process_env::EnvSnapshot;
 use run_ports::{
     Exit, LaunchFailure, Limits, PipedProcess, ProcessControl, ProcessError, ProgramNotFound,
     RunnerLauncher, Running, TurnCommand, TurnOutput, Waited,
@@ -76,6 +77,7 @@ pub struct HostLauncher {
 #[derive(Clone)]
 struct Capped {
     fs: Arc<dyn Fs>,
+    env: Arc<EnvSnapshot>,
     say: Arc<dyn Fn(&str) + Send + Sync>,
     memory_max: String,
     swap_max: String,
@@ -95,7 +97,7 @@ impl Capped {
     /// The manager commands are placed by, or none (said once, in words).
     fn reach(&self) -> Option<&Reach> {
         self.reach
-            .get_or_init(|| match Reach::on_host(self.fs.as_ref()) {
+            .get_or_init(|| match Reach::on_host(self.fs.as_ref(), &self.env) {
                 Ok(reach) => Some(reach),
                 Err(uncapped) => {
                     (self.say)(&scope::said(&uncapped));
@@ -132,10 +134,15 @@ impl HostLauncher {
     /// [`scope::ENGINE_SWAP_MAX`] of swap, so a runaway is OOM-killed alone
     /// and never stops the scope its launcher lives in. Where no user
     /// manager is reachable the command runs as it is, and `say` is told
-    /// why, once. `fs` is where `systemd-run` and the user bus are looked for.
-    pub fn capped(mut self, fs: Arc<dyn Fs>, say: Arc<dyn Fn(&str) + Send + Sync>) -> HostLauncher {
+    /// why, once. `fs` and `env` are where `systemd-run` and the user bus are looked for.
+    pub fn capped(
+        mut self,
+        (fs, env): (Arc<dyn Fs>, Arc<EnvSnapshot>),
+        say: Arc<dyn Fn(&str) + Send + Sync>,
+    ) -> HostLauncher {
         self.cap = Some(Capped {
             fs,
+            env,
             say,
             memory_max: scope::ENGINE_MEMORY_MAX.to_string(),
             swap_max: scope::ENGINE_SWAP_MAX.to_string(),

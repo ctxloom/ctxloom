@@ -3610,7 +3610,8 @@ fn started_detached(w: &mut World) {
 fn in_a_scope_of_its_own(pid: u32) {
     let cwd = std::env::current_dir().expect("a working directory");
     let fs = file_system::Os::new(os::host(), &cwd).expect("the host's filesystem");
-    if host_launcher::scope::Reach::on_host(&fs).is_err() {
+    if host_launcher::scope::Reach::on_host(&fs, &process_env::EnvSnapshot::from_process()).is_err()
+    {
         eprintln!("SKIP daemon scope: no systemd user manager answers here");
         return;
     }

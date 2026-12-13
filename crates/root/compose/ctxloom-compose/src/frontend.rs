@@ -241,8 +241,10 @@ async fn terminal(
         own: crate::daemon::own_stamp(wiring.env(), stamp).to_string(),
         session: prepared.session.clone(),
     };
-    let tty = Tty(HostLauncher::stopped_by(stop.clone())
-        .capped(wiring.fs(), host_launcher::scope::on_stderr()));
+    let tty = Tty(HostLauncher::stopped_by(stop.clone()).capped(
+        (wiring.fs(), Arc::clone(wiring.env())),
+        host_launcher::scope::on_stderr(),
+    ));
     let lease_seconds = crate::daemon::lease_seconds(wiring.env());
     // The lock the daemon named in the launch: its project's id is the
     // daemon's to know, and `at.project_id` is not always it.

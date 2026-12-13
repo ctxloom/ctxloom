@@ -745,7 +745,8 @@ fn capped_here(memory_max: &str, swap_max: &str) -> Option<HostLauncher> {
     let fs: std::sync::Arc<dyn Fs> = std::sync::Arc::new(
         file_system::Os::new(os::host(), &std::env::current_dir().unwrap()).unwrap(),
     );
-    if !runs_scripts() || crate::scope::Reach::on_host(fs.as_ref()).is_err() {
+    let env = std::sync::Arc::new(process_env::EnvSnapshot::from_process());
+    if !runs_scripts() || crate::scope::Reach::on_host(fs.as_ref(), &env).is_err() {
         let test = std::thread::current();
         eprintln!(
             "SKIP {}: no systemd user manager answers here",
@@ -755,7 +756,7 @@ fn capped_here(memory_max: &str, swap_max: &str) -> Option<HostLauncher> {
     }
     Some(
         HostLauncher::default()
-            .capped(fs, listening().1)
+            .capped((fs, env), listening().1)
             .capped_at(memory_max, swap_max),
     )
 }
@@ -768,7 +769,8 @@ fn a_capped_launcher_with_no_user_manager_runs_uncapped_and_says_so_once() {
     }
     let bare: std::sync::Arc<dyn Fs> = std::sync::Arc::new(Rooted::temp().unwrap());
     let (said, say) = listening();
-    let launcher = HostLauncher::default().capped(bare, say);
+    let env = std::sync::Arc::new(process_env::EnvSnapshot::from_process());
+    let launcher = HostLauncher::default().capped((bare, env), say);
     let (_dir, command) = program("#!/bin/sh\necho ran\n");
     for _ in 0..2 {
         let output = over(answer(launcher.launch(&command, &limits())).1);

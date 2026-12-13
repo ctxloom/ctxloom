@@ -21,6 +21,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use coded_diagnostic::{code, Arg, Diagnostic};
 use file_system::Fs;
+use process_env::EnvSnapshot;
 
 /// How much memory an engine's scope may hold (`MemoryMax`).
 pub const ENGINE_MEMORY_MAX: &str = "8G";
@@ -83,8 +84,10 @@ impl Reach {
         runtime_dir: &Path,
         exists: impl Fn(&Path) -> bool,
     ) -> Result<Reach, Uncapped> {
-        let systemd_run = std::env::split_paths(path)
-            .map(|dir| dir.join(SYSTEMD_RUN))
+        // `:` separates a unix PATH; `systemd-run` exists on no other.
+        let systemd_run = path
+            .split(':')
+            .map(|dir| Path::new(dir).join(SYSTEMD_RUN))
             .find(|candidate| exists(candidate))
             .ok_or(Uncapped::NoSystemdRun)?;
         match exists(&runtime_dir.join("bus")) {
@@ -144,14 +147,14 @@ impl Reach {
     /// The manager this host answers with: `PATH` (the process's) searched
     /// for `systemd-run`, the runtime directory (`XDG_RUNTIME_DIR`, else
     /// `/run/user/<uid>` of the process's own user) holding the user bus.
-    pub fn on_host(fs: &dyn Fs) -> Result<Reach, Uncapped> {
-        let path = std::env::var("PATH").unwrap_or_default();
-        let from_variable = std::env::var(RUNTIME_DIR_VARIABLE).ok();
+    pub fn on_host(fs: &dyn Fs, env: &EnvSnapshot) -> Result<Reach, Uncapped> {
+        let path = env.utf8("PATH").unwrap_or_default();
+        let from_variable = env.utf8(RUNTIME_DIR_VARIABLE);
         let status = fs
             .read_to_string(Path::new("/proc/self/status"))
             .unwrap_or_default();
-        let runtime_dir = runtime_dir_of(from_variable.as_deref(), &status);
-        Reach::probe(&path, &runtime_dir, |at| fs.exists(at).unwrap_or(false))
+        let runtime_dir = runtime_dir_of(from_variable, &status);
+        Reach::probe(path, &runtime_dir, |at| fs.exists(at).unwrap_or(false))
     }
 
     /// The runtime directory the manager is reached through.

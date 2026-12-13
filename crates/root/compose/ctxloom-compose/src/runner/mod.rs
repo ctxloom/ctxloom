@@ -72,7 +72,7 @@ pub fn main(args: Vec<OsString>, env: &EnvSnapshot) -> u8 {
         host_launcher::HostLauncher::default()
             .searching(Arc::clone(&fs))
             .capped(
-                Arc::clone(&fs),
+                (Arc::clone(&fs), Arc::new(EnvSnapshot::of(env.vars_utf8()))),
                 Arc::new(move |line: &str| say(line.to_string())),
             ),
     );

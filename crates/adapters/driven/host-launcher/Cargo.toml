@@ -12,6 +12,7 @@ coded-diagnostic.workspace = true
 presentation.workspace = true
 file-system.workspace = true
 os.workspace = true
+process-env.workspace = true
 run-ports.workspace = true
 run-within.workspace = true
 

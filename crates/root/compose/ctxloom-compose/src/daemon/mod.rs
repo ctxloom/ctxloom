@@ -1776,7 +1776,7 @@ fn spawn_daemon(
     // when something in the launcher's scope runs away with memory, systemd
     // stops that whole scope, and the daemon and every session with it.
     // `systemd-run --scope` execs, so the pid spawned is the supervisor's.
-    let scoped = host_launcher::scope::Reach::on_host(wiring.fs().as_ref());
+    let scoped = host_launcher::scope::Reach::on_host(wiring.fs().as_ref(), env);
     let (program, args) = match &scoped {
         Ok(reach) => reach.daemon(
             &host_launcher::scope::unit_name("daemon"),

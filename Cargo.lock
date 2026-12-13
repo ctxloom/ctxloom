@@ -3085,6 +3085,7 @@ dependencies = [
  "fixture-program",
  "os",
  "presentation",
+ "process-env",
  "run-ports",
  "run-within",
 ]

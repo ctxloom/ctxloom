@@ -2182,7 +2182,7 @@ fn launcher(
         host_launcher::HostLauncher::default()
             .searching(Arc::clone(fs))
             .capped(
-                Arc::clone(fs),
+                (Arc::clone(fs), Arc::clone(env)),
                 Arc::new(move |line: &str| said(&cap_say, line)),
             ),
     ))

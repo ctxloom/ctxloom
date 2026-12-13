@@ -119,7 +119,10 @@ impl Driven<HostLauncher> {
         Driven {
             runner: HostLauncher::stopped_by(stop)
                 .searching(wiring.fs())
-                .capped(wiring.fs(), host_launcher::scope::on_stderr()),
+                .capped(
+                    (wiring.fs(), Arc::clone(wiring.env())),
+                    host_launcher::scope::on_stderr(),
+                ),
             locks: Box::new(liveness::LockFiles::new(
                 wiring.fs(),
                 wiring.home(),

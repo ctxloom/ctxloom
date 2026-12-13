@@ -77,8 +77,11 @@ pub use state::{apply, OpenTurn, RunState, RUN_DOMAIN};
 pub const FEED_GIVE_UP_AFTER: u32 = 3;
 
 /// The attempt number that keys the refusal recorded when an engine exits
-/// holding messages: no refusal of the feed's own counts reaches it.
-pub const HELD_LOST_ATTEMPT: u32 = u32::MAX;
+/// holding messages, its `ordinal`th such exit (0 for the first): counted down
+/// from the top, so no refusal of the feed's own, which counts up, reaches it.
+pub fn held_lost_attempt(ordinal: u32) -> u32 {
+    u32::MAX - ordinal
+}
 
 /// The root of the run stream for `session`'s `incarnation`: UUIDv5 of the
 /// incarnation's decimal text in the session's own UUID namespace. FIXED once

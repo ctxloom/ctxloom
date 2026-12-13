@@ -944,6 +944,7 @@ impl RunAggregate {
         let refused = FeedRefused {
             turn: fact.turn,
             message_ids: fact.message_ids,
+            held_lost: fact.held_lost,
         };
         Ok(FactEmit::of(
             std::iter::once(pack_message(&refused)).chain(gave.map(|gave| pack_message(&gave))),

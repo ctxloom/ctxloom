@@ -278,6 +278,8 @@ fn refused_turn(turn: u64, ids: &[&str]) -> RunEvent {
     RunEvent::FeedRefused(::runs::FeedRefused {
         turn,
         message_ids: ids.iter().map(ToString::to_string).collect(),
+
+        held_lost: false,
     })
 }
 

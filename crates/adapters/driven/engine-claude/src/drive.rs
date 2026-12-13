@@ -367,6 +367,16 @@ impl Engine for Claude {
         Ok(command)
     }
 
+    /// A variable of the curated allowlist or the credential's child
+    /// variables, the primary-only token excluded; or one a settings entry
+    /// reads (`${env:NAME}`), the primary-only token included: the config
+    /// names it.
+    fn child_may_have(&self, settings: &run_ports::EngineSettings, name: &str) -> bool {
+        let policy = settings.credentials(self.credentials());
+        passes(name, false, ENV_ALLOWLIST, &policy.child_env)
+            || settings.referenced_names().iter().any(|n| n == name)
+    }
+
     fn credentials(&self) -> Credentials {
         Credentials {
             child_env: CHILD_CREDENTIAL_ENV,
@@ -778,20 +788,6 @@ fn grantable(name: &str, interactive: bool) -> bool {
 fn passes(name: &str, interactive: bool, curated: &[&str], credential: &[String]) -> bool {
     grantable(name, interactive)
         && (curated.contains(&name) || credential.iter().any(|n| n == name))
-}
-
-/// Whether a CHILD's command under `settings` may be given the caller's
-/// variable `name` (what a launching client sends the daemon, D-N45).
-pub(crate) fn child_may_have(
-    engine: &Claude,
-    settings: &run_ports::EngineSettings,
-    name: &str,
-) -> bool {
-    let policy = settings.credentials(engine.credentials());
-    // A variable an entry reads (`${env:NAME}`) is the entry's to hand on, the
-    // primary-only token included: the config names it.
-    passes(name, false, ENV_ALLOWLIST, &policy.child_env)
-        || settings.referenced_names().iter().any(|n| n == name)
 }
 
 /// The command's whole environment: `caller`'s variables on the curated

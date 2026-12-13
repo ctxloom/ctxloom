@@ -424,6 +424,20 @@ pub trait Engine: Send + Sync {
         Credentials::default()
     }
 
+    /// Whether a CHILD's command under `settings` may be given the launching
+    /// caller's variable `name` (what a launching client sends the daemon,
+    /// D-N45): by default the credential's child variables and the variables
+    /// the settings' entries read; an engine adds the curated variables its
+    /// children are given.
+    fn child_may_have(&self, settings: &crate::settings::EngineSettings, name: &str) -> bool {
+        settings
+            .credentials(self.credentials())
+            .child_env
+            .iter()
+            .any(|n| n == name)
+            || settings.referenced_names().iter().any(|n| n == name)
+    }
+
     /// What the engine has to say of what the plan resolved for it (owner
     /// ruling 168): zero or more notices, said on `run --dry-run` and at the
     /// launch, never a refusal. An engine with nothing to say says nothing.

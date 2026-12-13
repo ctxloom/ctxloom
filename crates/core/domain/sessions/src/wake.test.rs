@@ -296,7 +296,7 @@ fn closed(watcher: &str, cause: &str) -> RecordWatchClosed {
 /// A watch opened is recorded and makes the session wakeable.
 #[test]
 fn a_watch_opened_is_recorded_and_makes_the_session_wakeable() {
-    let mut session = Session::minted_on("opencode");
+    let mut session = Session::minted_on("");
     assert!(!super::wakeable(&session.state()), "unwatched until opened");
     let events = session.fact(opened(WATCHER), "watch:s:mcp:4242:open");
     assert_eq!(
@@ -322,7 +322,7 @@ fn a_watch_opened_twice_by_one_watcher_is_one() {
 /// A session stays wakeable until its last open watch closes.
 #[test]
 fn the_session_stays_wakeable_until_its_last_watch_closes() {
-    let mut session = Session::minted_on("opencode");
+    let mut session = Session::minted_on("");
     session.fact(opened(WATCHER), "watch:s:mcp:4242:open");
     session.fact(opened("mcp:99"), "watch:s:mcp:99:open");
     assert_eq!(

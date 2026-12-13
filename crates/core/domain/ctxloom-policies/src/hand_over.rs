@@ -20,8 +20,8 @@ use angzarr_embedded::v1::Uuid;
 use angzarr_embedded::{Any, Payload as _, Registry};
 use runs::{run_root, QueueClear, QueueTurn, Requester, RunAggregate, RunEvent};
 use sessions::{
-    parse_id, runner_hosts, ClearsDue, PendingHanded, RecordClearRefused, RecordRunTurnEnded,
-    RecordTurnRefused, SessionAggregate, SessionEvent, UnhandedMessage,
+    parse_id, ClearsDue, PendingHanded, RecordClearRefused, RecordRunTurnEnded, RecordTurnRefused,
+    SessionAggregate, SessionEvent, UnhandedMessage,
 };
 
 use crate::message_turn::{turn_delivery, MessageToTurn};
@@ -52,10 +52,9 @@ impl Policy for HandedToTurns {
     }
 }
 
-/// The turns `handed` owes its run: none for an engine no runner hosts (the
-/// daemon loop delivers those) or a run that names none.
+/// The turns `handed` owes its run: none for a run that names none.
 fn turns_for(handed: &PendingHanded, session: &str) -> Option<Commands<RunAggregate>> {
-    if !runner_hosts(&handed.engine) || handed.run == 0 || handed.messages.is_empty() {
+    if handed.run == 0 || handed.messages.is_empty() {
         return None;
     }
     let root = run_root(session, handed.run);
@@ -120,10 +119,9 @@ impl Policy for ClearsToQueue {
     }
 }
 
-/// The clears `due` owes its run: none for an engine no runner hosts or a run
-/// it names none.
+/// The clears `due` owes its run: none for a run it names none.
 fn clears_for(due: &ClearsDue, session: &str) -> Option<Commands<RunAggregate>> {
-    if !runner_hosts(&due.engine) || due.run == 0 || due.clear_ids.is_empty() {
+    if due.run == 0 || due.clear_ids.is_empty() {
         return None;
     }
     let root = run_root(session, due.run);
@@ -213,21 +211,21 @@ impl Policy for TurnEndToHandOver {
 }
 
 /// The session's stream and the fact it is told when `event` ends a turn of a
-/// runner-hosted run; none for any other event, an engine no runner hosts, or
-/// a run that names no session.
+/// run or enqueues one; none for any other event or a run that names no
+/// session.
 fn told(event: &RunEvent) -> Option<(Uuid, RecordRunTurnEnded)> {
-    let (session, engine) = match event {
-        RunEvent::TurnCompletedRecorded(e) => (&e.session, &e.engine),
-        RunEvent::TurnFailedRecorded(e) => (&e.session, &e.engine),
-        RunEvent::TurnInterrupted(e) => (&e.session, &e.engine),
+    let session = match event {
+        RunEvent::TurnCompletedRecorded(e) => &e.session,
+        RunEvent::TurnFailedRecorded(e) => &e.session,
+        RunEvent::TurnInterrupted(e) => &e.session,
         // The run's enqueue is the first thing that can take a turn: what the
         // session holds (a launch's prompt, refused `NoRun` before it) is
         // handed now.
-        RunEvent::RunEnqueued(e) => (&e.session, &e.engine),
+        RunEvent::RunEnqueued(e) => &e.session,
         _ => return None,
     };
     let session = parse_id(session).ok()?;
-    runner_hosts(engine).then(|| (Uuid::from_bytes(*session.as_bytes()), RecordRunTurnEnded {}))
+    Some((Uuid::from_bytes(*session.as_bytes()), RecordRunTurnEnded {}))
 }
 
 /// Registers this module's policies on `registry`.

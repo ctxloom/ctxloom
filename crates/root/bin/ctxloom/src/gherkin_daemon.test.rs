@@ -661,9 +661,31 @@ for line in sys.stdin:
         send({"jsonrpc": "2.0", "id": ident, "result": {"protocolVersion": 1, "agentCapabilities": {}}})
     elif method == "session/new":
         send({"jsonrpc": "2.0", "id": ident, "result": {"sessionId": "ses_stub"}})
+    elif method == "session/load":
+        # As opencode does: the session history is replayed as updates, a
+        # user message and the reply to it for each earlier prompt, before the
+        # load is answered.
+        with open(os.path.join(sys.argv[1], "loads"), "a") as log:
+            log.write("load\n")
+        path = os.path.join(sys.argv[1], "prompts")
+        earlier = open(path).read().splitlines() if os.path.exists(path) else []
+        for said in earlier:
+            for kind, text in (("user_message_chunk", said), ("agent_message_chunk", "ok")):
+                send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "ses_stub", "update": {"sessionUpdate": kind, "content": {"type": "text", "text": text}}}})
+        send({"jsonrpc": "2.0", "id": ident, "result": {}})
     elif method == "session/prompt":
         blocks = (message.get("params") or {}).get("prompt") or []
         said = " ".join(b.get("text", "") for b in blocks if isinstance(b, dict))
+        # `refuse` holds a count and a text: the prompts holding the text the
+        # stand-in answers with an error, that many, none of them received.
+        refuse = os.path.join(sys.argv[1], "refuse")
+        owed, _, only = (open(refuse).read().strip() if os.path.exists(refuse) else "0").partition(" ")
+        if int(owed) > 0 and only in said:
+            open(refuse, "w").write(str(int(owed) - 1) + " " + only)
+            with open(os.path.join(sys.argv[1], "refused"), "a") as log:
+                log.write(said.replace("\n", " ") + "\n")
+            send({"jsonrpc": "2.0", "id": ident, "error": {"code": -32000, "message": "refused"}})
+            continue
         with open(os.path.join(sys.argv[1], "prompts"), "a") as log:
             log.write(said.replace("\n", " ") + "\n")
         hold = os.path.join(sys.argv[1], "hold")
@@ -677,17 +699,18 @@ for line in sys.stdin:
 ' "$here"
 "#;
 
-/// The file the stand-in `opencode acp` writes each prompt it receives to,
-/// one line a prompt; and the file it writes a line to at each start. Both
-/// beside its program; none until a step has put the stand-in there.
-pub(super) fn opencode_logs(w: &World) -> Option<(PathBuf, PathBuf)> {
+/// The files the stand-in `opencode acp` writes: each prompt it receives, one
+/// line a prompt; a line at each start; a line at each `session/load`, which
+/// it answers by replaying the prompts it received before. All beside its
+/// program; none until a step has put the stand-in there.
+pub(super) fn opencode_logs(w: &World) -> Option<(PathBuf, PathBuf, PathBuf)> {
     let dir = w
         .daemon_spec
         .opencode_stub
         .as_ref()?
         .parent()?
         .to_path_buf();
-    Some((dir.join("prompts"), dir.join("starts")))
+    Some((dir.join("prompts"), dir.join("starts"), dir.join("loads")))
 }
 
 /// A child of `owner` launched on `agent`, which the project says is on
@@ -1757,7 +1780,7 @@ fn alive(pid: u32) -> bool {
 }
 
 /// The types of the events of `harp`'s first run, as the store holds them.
-fn run_events(w: &World, harp: &str) -> Vec<String> {
+pub(super) fn run_events(w: &World, harp: &str) -> Vec<String> {
     let ran = run_now(w, &["test", "session-events", harp, "--run", "1"]);
     if ran.code != 0 {
         return Vec::new();

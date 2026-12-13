@@ -368,7 +368,7 @@ fn the_environment_a_launcher_sends_is_what_a_child_may_be_given() {
     .iter()
     .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
     .collect();
-    let sent = crate::launcher_environment(&settings, &caller);
+    let sent = run_ports::launcher_environment(&Claude::new(), &settings, &caller);
     assert_eq!(
         sent.keys().map(String::as_str).collect::<Vec<_>>(),
         [

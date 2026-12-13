@@ -14,8 +14,8 @@ use angzarr_embedded::v1::Uuid;
 use angzarr_embedded::{Any, Payload as _, Registry};
 use runs::{RunAggregate, RunEvent};
 use sessions::{
-    parse_id, runner_hosts, ChildTurn, Delivery, IncarnationEnded, SendMessage, SessionAggregate,
-    SessionEvent, SessionRef,
+    parse_id, ChildTurn, Delivery, IncarnationEnded, SendMessage, SessionAggregate, SessionEvent,
+    SessionRef,
 };
 
 /// The start of the id of a notice the policy sends.
@@ -57,12 +57,10 @@ impl Policy for OwnerNotice {
 /// session), `notice_parent` false, or a silent cause.
 fn notice(child: &str, ended: &IncarnationEnded) -> Option<(Uuid, SendMessage)> {
     let owner: &SessionRef = ended.owner.as_ref()?;
-    // A close its own owner asked for is no news to the owner; a child no
-    // runner hosts is told by the daemon loop.
+    // A close its own owner asked for is no news to the owner.
     if !ended.notice_parent
         || SILENT_CAUSES.contains(&ended.cause.as_str())
         || ended.closed_by.as_ref() == Some(owner)
-        || !runner_hosts(&ended.engine)
     {
         return None;
     }
@@ -126,20 +124,8 @@ impl Policy for OwnerTurnNotice {
 /// The owner's stream and the notice it is owed for the turn `event` ended on
 /// run `run`; none when the turn tells the owner nothing: no owner, no message
 /// it was given, a turn cut by the run's stop (told as the run's end), the
-/// owner's own interrupt, a child whose engine the daemon loop hosts (it tells
-/// those turns itself), or an event that is no turn's end.
+/// owner's own interrupt, or an event that is no turn's end.
 fn turn_notice(run: &str, event: &RunEvent) -> Option<(Uuid, SendMessage)> {
-    // Only a runner-hosted child is told here: the daemon loop tells the
-    // turns of the engines it hosts itself.
-    let engine = match event {
-        RunEvent::TurnCompletedRecorded(done) => &done.engine,
-        RunEvent::TurnFailedRecorded(failed) => &failed.engine,
-        RunEvent::TurnInterrupted(cut) => &cut.engine,
-        _ => return None,
-    };
-    if !sessions::runner_hosts(engine) {
-        return None;
-    }
     let (session, turn, incarnation, ids, owner, harp, how) = match event {
         RunEvent::TurnCompletedRecorded(done) => (
             &done.session,

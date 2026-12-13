@@ -20,9 +20,7 @@ use runs_application::{ChildEvidence, ChildPlans, HolderGate, RunFacts, RunGate}
 
 use crate::serve::CoreEdge;
 
-/// Whether this daemon hosts its driven children under runners: always, for
-/// the engines a runner hosts (`sessions::RUNNER_HOSTED_ENGINES`); the daemon
-/// starts any other engine's child itself.
+/// Whether this daemon hosts its driven children under runners: always.
 pub(crate) fn hosting_runners(_: &process_env::EnvSnapshot) -> bool {
     true
 }

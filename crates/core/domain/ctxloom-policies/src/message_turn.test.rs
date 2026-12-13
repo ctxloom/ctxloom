@@ -376,15 +376,21 @@ fn test_driven_message_queues_one_turn_on_its_run() {
     assert_eq!(turns[0].session, session_text());
 }
 
-/// A message to a driven child on an engine no runner hosts (opencode) queues no turn: its
-/// delivery stays on the daemon loop's, so a turn is never queued twice.
+/// A message to a driven opencode child queues exactly one turn on its run, as a claude-code
+/// child's does, and a resend of the same command queues no second.
 #[test]
-fn test_message_to_a_driven_child_of_another_engine_queues_nothing() {
+fn test_message_to_a_driven_opencode_child_queues_one_turn_once() {
     let mut world = World::new();
     world.mint_on(Some(OWNER), "opencode");
     world.enqueue_run();
-    world.send("m1");
-    assert!(world.turns(1).is_empty());
+    let sampled = world.samples.next_sample();
+    let first = world.send_as("m1", &sampled);
+    assert!(matches!(first, Handled::Applied(_)));
+    let again = world.send_as("m1", &sampled);
+    assert!(matches!(again, Handled::Duplicate(..)), "a resend");
+    let turns = world.turns(1);
+    assert_eq!(turns.len(), 1, "{turns:?}");
+    assert_eq!(turns[0].message_ids, ["m1"]);
 }
 
 /// A message to a session with no open run owes the next run and queues

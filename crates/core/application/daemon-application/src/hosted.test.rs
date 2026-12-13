@@ -30,17 +30,12 @@ pub(crate) const CHILD: &str = "5f0c7a52-2222-5222-8222-000000000002";
 /// The child's resource name: its project's harp (named in `hosting`) and
 /// its own.
 const CHILD_NAME: &str = "projects/calm-quiet-heron/sessions/kid";
-/// The engine the loop's own tests host children on: one no runner hosts, so the loop plans its children.
-const ENGINE: &str = "opencode";
+/// The engine the tests host children on.
+const ENGINE: &str = "claude-code";
 
-/// The engine a test host hosts its children on: [`ENGINE`], one no runner
-/// hosts, so the loop plans them; the runner suite's children run on the
-/// engine a runner hosts.
+/// The engine a test host hosts its children on.
 fn engine() -> &'static str {
-    match crate::hosted_runner::runner_suite() {
-        true => "claude-code",
-        false => ENGINE,
-    }
+    ENGINE
 }
 
 /// What the child's control was asked.
@@ -755,6 +750,14 @@ impl World {
         heard || did
     }
 
+    /// One round of a draining daemon: the board is folded and no child is
+    /// started.
+    async fn tick_draining(&mut self) {
+        self.daemon
+            .tick(&self.edge.store, self.edge.catalog(), true)
+            .await;
+    }
+
     /// The project named `calm-quiet-heron`, as a registration names it.
     async fn name_project(&self) {
         let named = projects::ProjectCommand::from(projects::NameProject {
@@ -785,45 +788,44 @@ impl World {
     }
 
     /// What the daemon's launch does: the hand-off records the child's
-    /// launch, then `owner` admits the child.
+    /// launch, then `owner` admits the child, and the child is minted.
     async fn launch(&self, owner: &str, child: &str, harp: &str) {
-        self.record_launch(child, self.inputs.launch(child, harp))
-            .await;
+        let launched = self.inputs.launch(child, harp);
+        self.record_launch(child, launched.clone()).await;
         self.handle(owner, self.inputs.command(child)).await;
+        self.mint_launched(owner, child, &launched).await;
+    }
+
+    /// The child `launched` describes, minted as the child-mint policies
+    /// would: they claim only a harp that is a name (these tests' `kid` is
+    /// not one), so the owner's admission is held as the policies leave it.
+    async fn mint_launched(&self, owner: &str, child: &str, launched: &sessions::AgentLaunch) {
+        self.handle(
+            child,
+            sessions::MintSession {
+                harp: launched.harp.clone(),
+                project_id: "calm-otter".to_string(),
+                project_dir: "/work".to_string(),
+                output_dir: "/work/out".to_string(),
+                engine: engine().to_string(),
+                origin: sessions::Origin::Agent,
+                started_at: None,
+                depth: 1,
+                owner: Some(here(owner)),
+                workspace: launched.workspace.clone(),
+                title: launched.title.clone(),
+                runtime: launched.runtime.clone(),
+            },
+        )
+        .await;
     }
 
     /// `session` named `harp`: a child of `owner` is LAUNCHED by it, as the
     /// daemon's launch makes it (its inputs on its own `AgentLaunched`, its
-    /// owner's admission, its mint by the launch policy on the next ticks);
-    /// one with no owner is minted.
+    /// owner's admission, its mint); one with no owner is minted.
     async fn mint(&mut self, session: &str, harp: &str, owner: Option<&str>) {
         if let Some(owner) = owner {
             self.launch(owner, session, harp).await;
-            if crate::hosted_runner::runner_suite() {
-                // A runner-hosted child is minted by the child-mint policies,
-                // which claim only a harp that is a name (these tests' `kid`
-                // is not one): the owner's admission is held as the policies
-                // leave it, and the child is minted as they would.
-                self.handle(
-                    session,
-                    sessions::MintSession {
-                        harp: harp.to_string(),
-                        project_id: "calm-otter".to_string(),
-                        project_dir: "/work".to_string(),
-                        output_dir: "/work/out".to_string(),
-                        engine: engine().to_string(),
-                        origin: sessions::Origin::Agent,
-                        started_at: None,
-                        depth: 1,
-                        owner: Some(here(owner)),
-                        workspace: String::new(),
-                        title: None,
-                        runtime: String::new(),
-                    },
-                )
-                .await;
-            }
-            // The launch policy mints the child on the daemon's next round.
             self.tick().await;
             return;
         }
@@ -1357,32 +1359,6 @@ async fn a_hosted_childs_run_journals_what_it_was_given() {
     );
 }
 
-/// A hosted child's run journals where it is (ruling D-locations-session): its project as its cwd and its
-/// session's readable outputs folder, in its RunEnqueued.
-#[tokio::test]
-async fn a_hosted_childs_run_journals_where_it_is() {
-    let mut world = World::new(Box::new(Permitted));
-    world.mint(OWNER, "boss", None).await;
-    world.mint(CHILD, "kid", Some(OWNER)).await;
-    world.tick().await;
-    let location = world
-        .run_events()
-        .await
-        .into_iter()
-        .find_map(|event| match event {
-            RunEvent::RunEnqueued(enqueued) => Some(enqueued.location),
-            _ => None,
-        })
-        .expect("the child's run is enqueued");
-    assert_eq!(
-        location,
-        Some(runs::RunLocation {
-            project_dir: "/work".to_string(),
-            output_dir: "/work/the-outputs/kid".to_string(),
-        })
-    );
-}
-
 /// A plan of the child whose run agent denies a tool.
 struct Surfaced;
 
@@ -1717,112 +1693,6 @@ async fn a_childs_clear_is_recorded_before_the_bind_of_its_new_conversation() {
     assert_eq!(bound, ["bind n2"]);
 }
 
-/// A turn queued on the hosted run is fed to its child once: the message that
-/// starts it with its own delivery, the rest joined to it as steers.
-#[tokio::test]
-async fn a_queued_turn_is_fed_its_first_message_then_the_rest_joined() {
-    let mut world = World::hosting().await;
-    let send = |id: &str, delivery| sessions::SendMessage {
-        message_id: id.to_string(),
-        delivery,
-        text: format!("text of {id}"),
-        requester: None,
-        in_reply_to: None,
-        record_unwakeable: false,
-        sender_turn: None,
-        notice_of: None,
-    };
-    world.handle(CHILD, send("m-wake", Delivery::Wake)).await;
-    world.handle(CHILD, send("m-steer", Delivery::Steer)).await;
-    for _ in 0..3 {
-        world.tick().await;
-    }
-    assert_eq!(
-        world.engine.asked.lock().unwrap().sent,
-        [
-            ("m-wake".to_string(), ChildDelivery::Wake),
-            ("m-steer".to_string(), ChildDelivery::Steer),
-        ]
-    );
-}
-
-/// Rule 6, at most once: the daemon records a message fed BEFORE it hands the
-/// child it, so a daemon that dies between the two (here, the engine refusing
-/// the send, which leaves the same record behind) never records it again and
-/// the buffer no longer holds it. A refused message is not lost: the daemon
-/// records it unhanded when the engine refuses it (so a run that ends first owes
-/// it again), sends it again once the engine takes it, and records it handed
-/// again, under another key, then.
-#[tokio::test]
-async fn a_message_is_recorded_fed_before_the_child_is_handed_it() {
-    if crate::hosted_runner::under_runner() {
-        // A runner records what its engine takes; its own test says so.
-        return;
-    }
-    let mut world = World::hosting().await;
-    world.engine.asked.lock().unwrap().send_refused = Some("m1".to_string());
-    world
-        .handle(CHILD, message_to_child("m1", Delivery::Wake))
-        .await;
-    for _ in 0..3 {
-        world.tick().await;
-    }
-    let queued = queued_turns(&world).await;
-    assert_eq!(fed_records(&world).await, [(queued[0], ids(&["m1"]))]);
-    assert!(world.engine.asked.lock().unwrap().sent.is_empty());
-    world.engine.asked.lock().unwrap().send_refused = None;
-    for _ in 0..3 {
-        world.tick().await;
-    }
-    assert_eq!(
-        world.engine.asked.lock().unwrap().sent,
-        [("m1".to_string(), ChildDelivery::Wake)]
-    );
-    assert_eq!(
-        fed_records(&world).await,
-        [(queued[0], ids(&["m1"])), (queued[0], ids(&["m1"]))],
-        "recorded fed, then handed again once taken"
-    );
-}
-
-/// Rule 6, R2 (owner rulings 2026-12-04): a feed that fails on the second of
-/// three messages resumes at the second on the next round; the first, which
-/// the child took, is not sent to its LLM again. The failed send is forced
-/// (the engine refuses `m2` for three rounds), never timed.
-#[tokio::test]
-async fn a_partial_feed_resumes_from_the_first_unsent_message() {
-    let mut world = World::hosting().await;
-    let send = |id: &str, delivery| sessions::SendMessage {
-        message_id: id.to_string(),
-        delivery,
-        text: format!("text of {id}"),
-        requester: None,
-        in_reply_to: None,
-        record_unwakeable: false,
-        sender_turn: None,
-        notice_of: None,
-    };
-    world.engine.asked.lock().unwrap().send_refused = Some("m2".to_string());
-    world.handle(CHILD, send("m1", Delivery::Wake)).await;
-    world.handle(CHILD, send("m2", Delivery::Steer)).await;
-    world.handle(CHILD, send("m3", Delivery::Steer)).await;
-    for _ in 0..4 {
-        world.tick().await;
-    }
-    world.engine.asked.lock().unwrap().send_refused = None;
-    for _ in 0..3 {
-        world.tick().await;
-    }
-    assert_eq!(
-        world.engine.asked.lock().unwrap().sent,
-        [
-            ("m1".to_string(), ChildDelivery::Wake),
-            ("m2".to_string(), ChildDelivery::Steer),
-            ("m3".to_string(), ChildDelivery::Steer),
-        ]
-    );
-}
-
 /// A message to the child, with `delivery`.
 pub(crate) fn message_to_child(id: &str, delivery: Delivery) -> sessions::SendMessage {
     sessions::SendMessage {
@@ -1837,331 +1707,8 @@ pub(crate) fn message_to_child(id: &str, delivery: Delivery) -> sessions::SendMe
     }
 }
 
-/// The sequences of the `TurnQueued` pages of the child's first run.
-pub(crate) async fn queued_turns(world: &World) -> Vec<u64> {
-    let cover = Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
-        root: Some(runs::run_root(CHILD, 1)),
-        edition: None,
-    };
-    world
-        .edge
-        .events(&cover, 0)
-        .await
-        .unwrap()
-        .into_iter()
-        .filter_map(|page| match page.body {
-            Some(event_page::Body::Event(any))
-                if matches!(RunEvent::from_any(&any), Ok(RunEvent::TurnQueued(_))) =>
-            {
-                Some(page.sequence)
-            }
-            _ => None,
-        })
-        .collect()
-}
-
-/// What the child's first run recorded fed: each record's turn and ids.
-async fn fed_records(world: &World) -> Vec<(u64, Vec<String>)> {
-    fed_records_of(world, 1).await
-}
-
-/// What the child's first run recorded fed once its runner's outbox drained:
-/// under a runner the runner records what its engine took, as it drains;
-/// hosted by the daemon, what [`fed_records`] reads.
-async fn fed_records_drained(world: &World) -> Vec<(u64, Vec<String>)> {
-    crate::hosted_runner::drain().await;
-    fed_records(world).await
-}
-
-/// What the child's run of `incarnation` recorded fed.
-async fn fed_records_of(world: &World, incarnation: u32) -> Vec<(u64, Vec<String>)> {
-    world
-        .events_of_run(incarnation)
-        .await
-        .into_iter()
-        .filter_map(|event| match event {
-            RunEvent::TurnFed(fed) => Some((fed.turn, fed.message_ids)),
-            _ => None,
-        })
-        .collect()
-}
-
 fn ids(of: &[&str]) -> Vec<String> {
     of.iter().map(|id| id.to_string()).collect()
-}
-
-/// The turn the delivery policy would queue for `message_ids` (a wake), as a
-/// process that queued it and died before it fed would leave it: recorded
-/// under the policy's own key, never fed.
-async fn queued_and_never_fed(world: &World, trigger: &str, message_ids: &[&str]) {
-    queued_and_never_fed_on(world, 1, trigger, message_ids).await;
-}
-
-/// [`queued_and_never_fed`] on the child's run of `incarnation`.
-async fn queued_and_never_fed_on(
-    world: &World,
-    incarnation: u32,
-    trigger: &str,
-    message_ids: &[&str],
-) {
-    let queue = runs::QueueTurn {
-        session: String::new(),
-        prompt_ref: String::new(),
-        resume: true,
-        message_ids: ids(message_ids),
-        delivery: TurnDelivery::Wake,
-        requester: None,
-    };
-    world
-        .edge
-        .handle(sessions::keyed_book(
-            session_policies::run_cover(CHILD, incarnation),
-            &queue,
-            &format!("send:{trigger}"),
-        ))
-        .await
-        .unwrap();
-}
-
-/// Rule 6 (owner redesign 2026-12-05): a turn is fed in the round its queueing
-/// is recorded, and its fed record follows the feed.
-#[tokio::test]
-async fn a_turn_is_fed_in_the_round_its_queueing_is_recorded() {
-    let mut world = World::hosting().await;
-    world
-        .handle(CHILD, message_to_child("m1", Delivery::Wake))
-        .await;
-    world.tick().await;
-    assert_eq!(
-        world.engine.asked.lock().unwrap().sent,
-        [("m1".to_string(), ChildDelivery::Wake)]
-    );
-    let queued = queued_turns(&world).await;
-    assert_eq!(
-        fed_records_drained(&world).await,
-        [(queued[0], ids(&["m1"]))]
-    );
-}
-
-/// A resent QueueTurn is a DUPLICATE and feeds nothing again: the turn was
-/// recorded (and fed) by the first.
-#[tokio::test]
-async fn a_duplicate_queue_turn_feeds_nothing_twice() {
-    let mut world = World::hosting().await;
-    world
-        .handle(CHILD, message_to_child("m1", Delivery::Wake))
-        .await;
-    world.tick().await;
-    let queue = runs::QueueTurn {
-        session: String::new(),
-        prompt_ref: String::new(),
-        resume: true,
-        message_ids: ids(&["m1"]),
-        delivery: TurnDelivery::Wake,
-        requester: None,
-    };
-    let key = "send:m1";
-    let again = session_policies::Sent {
-        key: key.to_string(),
-        project_id: "calm-otter".to_string(),
-        book: sessions::keyed_book(session_policies::run_cover(CHILD, 1), &queue, key),
-    };
-    let at = session_policies::RunAt {
-        session: CHILD.to_string(),
-        incarnation: 1,
-    };
-    let message = pending_messages::PendingMessage {
-        message_id: "m1".to_string(),
-        delivery: Delivery::Wake,
-        text: "text of m1".to_string(),
-        sender: None,
-        in_reply_to: None,
-        sender_turn: None,
-    };
-    world.daemon.deliver(&at, &again, &[message]).await;
-    assert_eq!(world.engine.asked.lock().unwrap().sent.len(), 1, "fed once");
-    assert_eq!(
-        fed_records_drained(&world).await.len(),
-        1,
-        "recorded fed once"
-    );
-}
-
-/// A turn recorded and not fed (its process died between the two) is fed on a
-/// later round, from the buffer, and recorded fed.
-#[tokio::test]
-async fn a_turn_recorded_but_not_fed_is_fed_on_a_later_round() {
-    let mut world = World::hosting().await;
-    world
-        .handle(CHILD, message_to_child("m1", Delivery::Wake))
-        .await;
-    queued_and_never_fed(&world, "m1", &["m1"]).await;
-    assert!(world.engine.asked.lock().unwrap().sent.is_empty());
-    for _ in 0..2 {
-        world.tick().await;
-    }
-    assert_eq!(
-        world.engine.asked.lock().unwrap().sent,
-        [("m1".to_string(), ChildDelivery::Wake)]
-    );
-    let queued = queued_turns(&world).await;
-    assert_eq!(fed_records(&world).await, [(queued[0], ids(&["m1"]))]);
-    for _ in 0..2 {
-        world.tick().await;
-    }
-    assert_eq!(
-        world.engine.asked.lock().unwrap().sent.len(),
-        1,
-        "fed once, not again once recorded"
-    );
-}
-
-/// A turn that starts and ends before the board folded its queueing records
-/// its start and end all the same: the run resolves the turn's number.
-#[tokio::test]
-async fn a_fast_turns_start_and_end_are_recorded_before_the_board_folds_its_queueing() {
-    let world = World::hosting().await;
-    world
-        .handle(CHILD, message_to_child("m1", Delivery::Wake))
-        .await;
-    queued_and_never_fed(&world, "m1", &["m1"]).await;
-    world.say(ChildObservation::TurnStarted {
-        message_ids: ids(&["m1"]),
-    });
-    world.say(answered(&["m1"]));
-    assert!(hear().await);
-    let queued = queued_turns(&world).await;
-    let recorded: Vec<(&str, u64)> = world
-        .run_events()
-        .await
-        .into_iter()
-        .filter_map(|event| match event {
-            RunEvent::TurnStartedRecorded(started) => Some(("started", started.turn)),
-            RunEvent::TurnCompletedRecorded(done) => Some(("completed", done.turn)),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(recorded, [("started", queued[0]), ("completed", queued[0])]);
-}
-
-/// R2 with the buffer: a feed that stops at the second of three has recorded
-/// the first two (a message is recorded before it is sent), and the rest, fed
-/// later, is recorded as its own.
-#[tokio::test]
-async fn a_partial_feed_records_the_prefix_it_fed_and_later_the_rest() {
-    let mut world = World::hosting().await;
-    world.engine.asked.lock().unwrap().send_refused = Some("m2".to_string());
-    for (id, delivery) in [
-        ("m1", Delivery::Wake),
-        ("m2", Delivery::Steer),
-        ("m3", Delivery::Steer),
-    ] {
-        world.handle(CHILD, message_to_child(id, delivery)).await;
-    }
-    for _ in 0..3 {
-        world.tick().await;
-    }
-    let queued = queued_turns(&world).await;
-    // The refused message was recorded before it was sent, and stays recorded.
-    let first = if crate::hosted_runner::under_runner() {
-        vec![(queued[0], ids(&["m1"]))]
-    } else {
-        vec![(queued[0], ids(&["m1"])), (queued[0], ids(&["m2"]))]
-    };
-    assert_eq!(fed_records(&world).await, first);
-    world.engine.asked.lock().unwrap().send_refused = None;
-    for _ in 0..3 {
-        world.tick().await;
-    }
-    // Each message is recorded fed on its own, whoever records it; the refused
-    // m2 is recorded handed again once the engine takes it.
-    let expected = if crate::hosted_runner::under_runner() {
-        vec![
-            (queued[0], ids(&["m1"])),
-            (queued[0], ids(&["m2"])),
-            (queued[0], ids(&["m3"])),
-        ]
-    } else {
-        vec![
-            (queued[0], ids(&["m1"])),
-            (queued[0], ids(&["m2"])),
-            (queued[0], ids(&["m2"])),
-            (queued[0], ids(&["m3"])),
-        ]
-    };
-    assert_eq!(fed_records(&world).await, expected);
-    assert_eq!(
-        world.engine.asked.lock().unwrap().sent,
-        [
-            ("m1".to_string(), ChildDelivery::Wake),
-            ("m2".to_string(), ChildDelivery::Steer),
-            ("m3".to_string(), ChildDelivery::Steer),
-        ]
-    );
-}
-
-/// A turn the run recorded before a drain began is fed while it drains: it is
-/// recorded, and the child is owed it. What is delivered now is held but for
-/// the drain's own guidance; a message sent after the drain began is not given
-/// a turn.
-#[tokio::test]
-async fn a_draining_daemon_still_feeds_a_turn_already_recorded() {
-    let mut world = World::hosting().await;
-    world
-        .handle(CHILD, message_to_child("m1", Delivery::Wake))
-        .await;
-    queued_and_never_fed(&world, "m1", &["m1"]).await;
-    world.daemon.hand_over();
-    world
-        .handle(CHILD, message_to_child("m-late", Delivery::Wake))
-        .await;
-    for _ in 0..3 {
-        world.tick().await;
-    }
-    assert_eq!(
-        world.engine.asked.lock().unwrap().sent,
-        [
-            ("m1".to_string(), ChildDelivery::Wake),
-            (guidance_id(), ChildDelivery::Steer),
-        ],
-        "the recorded turn, then the drain's guidance; never m-late"
-    );
-}
-
-/// Rule 6 (owner redesign 2026-12-05): a run that ended with a turn recorded
-/// and never fed (its daemon died between the two) gives its messages back,
-/// and the next incarnation is handed them.
-#[tokio::test]
-async fn an_ended_runs_unfed_messages_are_delivered_to_the_next_run() {
-    let mut world = killed_with_a_bound_child().await;
-    world
-        .handle(CHILD, message_to_child("m1", Delivery::Wake))
-        .await;
-    queued_and_never_fed(&world, "m1", &["m1"]).await;
-    world
-        .daemon
-        .start_up(&world.edge.store, world.edge.catalog())
-        .await
-        .unwrap();
-    for _ in 0..5 {
-        world.tick().await;
-    }
-    assert_eq!(
-        world.engine.asked.lock().unwrap().sent,
-        [("m1".to_string(), ChildDelivery::Wake)],
-        "handed to the second incarnation, once"
-    );
-    let second: Vec<Vec<String>> = world
-        .events_of_run(2)
-        .await
-        .into_iter()
-        .filter_map(|event| match event {
-            RunEvent::TurnQueued(queued) => Some(queued.message_ids),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(second, [ids(&["m1"])]);
 }
 
 async fn start_up(world: &mut World) {
@@ -2170,20 +1717,6 @@ async fn start_up(world: &mut World) {
         .start_up(&world.edge.store, world.edge.catalog())
         .await
         .unwrap();
-}
-
-/// A message's delivery as the child takes it: one to one.
-#[test]
-fn a_messages_delivery_is_the_childs_one_to_one() {
-    use crate::daemon::child_delivery;
-    for (message, child) in [
-        (Delivery::Wake, ChildDelivery::Wake),
-        (Delivery::Steer, ChildDelivery::Steer),
-        (Delivery::Urgent, ChildDelivery::Urgent),
-        (Delivery::Interrupt, ChildDelivery::Interrupt),
-    ] {
-        assert_eq!(child_delivery(message), child);
-    }
 }
 
 /// One session-setup path (owner, 2026-11-12): a hosted child's home is set
@@ -2225,49 +1758,6 @@ async fn ending_all_ends_each_hosted_child() {
     let mut world = World::hosting().await;
     world.daemon.end_all().await;
     assert_eq!(world.engine.asked.lock().unwrap().ends, 1);
-}
-
-/// K2's compensation: a launched child that cannot be planned, on its first
-/// incarnation, is a launch its owner is told failed.
-#[tokio::test]
-async fn an_owner_is_told_its_childs_launch_failed() {
-    struct Failing;
-    impl ChildPlans for Failing {
-        fn output_root(
-            &self,
-            project_dir: &str,
-            env: &BTreeMap<String, String>,
-        ) -> Result<String, String> {
-            Plans.output_root(project_dir, env)
-        }
-
-        fn preview(
-            &self,
-            _: &str,
-            _: &str,
-            _: &str,
-            _: &BTreeMap<String, String>,
-            _: bool,
-        ) -> Result<Previewed, String> {
-            Err("library-application-no-agent".to_string())
-        }
-
-        fn git_user(&self, _: &str, _: &BTreeMap<String, String>) -> Option<run_ports::GitUser> {
-            None
-        }
-    }
-    let mut world = World::new(Box::new(Failing));
-    world.mint(OWNER, "boss", None).await;
-    world.launch(OWNER, CHILD, "kid").await;
-    for _ in 0..3 {
-        world.tick().await;
-    }
-    let failed = world
-        .session_events(OWNER)
-        .await
-        .into_iter()
-        .any(|event| matches!(event, SessionEvent::ChildLaunchFailed(_)));
-    assert!(failed, "{:?}", world.session_events(OWNER).await);
 }
 
 /// GetDaemon (slice 2 step 5): the runs it hosts, each by its session and
@@ -2977,39 +2467,6 @@ pub(crate) async fn ask_clear(world: &World, clear_id: &str) {
         .await;
 }
 
-/// Rule 6, R1 (owner rulings 2026-12-04, Q-R2, Q-R5): a clear its child's
-/// last incarnation took is not handed again when the daemon restarts and
-/// rehosts the child resuming its conversation; the clear is gone from the
-/// context it cleared, and a second one would clear what the task put there.
-#[tokio::test]
-async fn a_rehosted_child_is_not_cleared_again_for_a_clear_its_last_incarnation_took() {
-    let mut world = World::hosting().await;
-    world.say(ChildObservation::Started {
-        native_id: "n1".to_string(),
-    });
-    world.tick().await;
-    ask_clear(&world, "c1").await;
-    for _ in 0..2 {
-        world.tick().await;
-    }
-    assert_eq!(world.engine.asked.lock().unwrap().clears, 1, "handed once");
-    world.daemon = restarted(&world);
-    world
-        .daemon
-        .start_up(&world.edge.store, world.edge.catalog())
-        .await
-        .unwrap();
-    for _ in 0..4 {
-        world.tick().await;
-    }
-    assert_eq!(world.engine.started.lock().unwrap().len(), 2, "rehosted");
-    assert_eq!(
-        world.engine.asked.lock().unwrap().clears,
-        1,
-        "the rehosted child is not cleared again"
-    );
-}
-
 /// Rule 6, R1: a clear whose `ClearHanded` the coordinator answers DUPLICATE
 /// (it was handed, in a life the board has not folded the record of yet) is
 /// given no token, so no clear reaches the engine. Forced: the record is made
@@ -3036,199 +2493,6 @@ async fn a_clear_already_handed_gives_no_token_and_reaches_no_engine() {
         0,
         "no clear reached the engine"
     );
-}
-
-/// Rule 6, R1: the clear is recorded BEFORE it is handed, so one the engine
-/// refuses is lost, never handed again by a later round.
-#[tokio::test]
-async fn a_clear_the_engine_refused_is_not_handed_again() {
-    let mut world = World::hosting().await;
-    world.engine.asked.lock().unwrap().clear_refused = true;
-    ask_clear(&world, "c1").await;
-    for _ in 0..4 {
-        world.tick().await;
-    }
-    assert_eq!(world.engine.asked.lock().unwrap().clear_attempts, 1);
-}
-
-/// How an edge answers the one fact it is told to answer wrongly.
-#[derive(Clone, Copy)]
-enum Flaw {
-    /// Committed, then a projector failed.
-    Projection,
-    /// Committed, then a policy step down the chain failed.
-    Downstream,
-    /// Refused at the originating stream: nothing committed.
-    Kernel,
-}
-
-/// An edge over `TestEdge` that answers the fact keyed `key` with `flaw` the
-/// first time it is asked (committing it first, for the failures that follow
-/// a commit); every other book, and a repeat, goes straight through.
-struct Flawed {
-    inner: Arc<TestEdge>,
-    key: String,
-    flaw: Flaw,
-    spent: Mutex<bool>,
-}
-
-impl Flawed {
-    fn keyed(book: &CommandBook) -> Option<&str> {
-        match book.page.as_ref()?.body.as_ref()? {
-            angzarr_embedded::v1::command_page::Body::Fact(fact) => {
-                Some(fact.origin.as_ref()?.external_id.as_str())
-            }
-            _ => None,
-        }
-    }
-}
-
-impl Edge for Flawed {
-    async fn serve(
-        &self,
-        book: CommandBook,
-        arrival: run_ports::Arrival,
-    ) -> Result<angzarr_embedded::Answered, run_ports::Unserved> {
-        self.inner.serve(book, arrival).await
-    }
-
-    async fn handle(
-        &self,
-        book: CommandBook,
-    ) -> Result<angzarr_embedded::Answered, angzarr_embedded::Failure<angzarr_embedded::Rejected>>
-    {
-        use angzarr_embedded::{Failure, KernelError, StepError};
-        let aimed = Flawed::keyed(&book) == Some(self.key.as_str());
-        if !aimed || std::mem::replace(&mut *self.spent.lock().unwrap(), true) {
-            return self.inner.handle(book).await;
-        }
-        if matches!(self.flaw, Flaw::Kernel) {
-            return Err(Failure::Kernel(KernelError::ChainTooDeep { limit: 8 }));
-        }
-        let answered = self.inner.handle(book).await?;
-        Err(match self.flaw {
-            Flaw::Projection => Failure::Projection {
-                committed: answered.events.into_iter().collect(),
-                failures: Vec::new(),
-                dead_letters: Vec::new(),
-            },
-            Flaw::Downstream => Failure::Downstream {
-                path: Vec::new(),
-                error: StepError::Kernel(KernelError::ChainTooDeep { limit: 8 }),
-                dead_letters: Vec::new(),
-            },
-            Flaw::Kernel => unreachable!("answered above"),
-        })
-    }
-
-    async fn events(
-        &self,
-        cover: &Cover,
-        from: u64,
-    ) -> Result<Vec<angzarr_embedded::v1::EventPage>, angzarr_embedded::StoreError> {
-        self.inner.events(cover, from).await
-    }
-
-    async fn head(
-        &self,
-        cover: &angzarr_embedded::v1::Cover,
-    ) -> Result<u64, angzarr_embedded::StoreError> {
-        self.inner.head(cover).await
-    }
-}
-
-/// The clears its engine took when a hosted child is cleared by a daemon
-/// whose edge answers the clear's `ClearHanded` with `flaw` the first time.
-async fn clears_through(flaw: Flaw) -> usize {
-    let mut world = World::hosting().await;
-    world.say(ChildObservation::Started {
-        native_id: "n1".to_string(),
-    });
-    world.tick().await;
-    // The daemon that hosted it is gone; the one that hosts it next reaches
-    // the record through the flawed edge.
-    world.daemon = restarted(&world);
-    let edge = Arc::new(Flawed {
-        inner: Arc::clone(&world.edge),
-        key: sessions::clear_handed_key(CHILD, "c1"),
-        flaw,
-        spent: Mutex::new(false),
-    });
-    let mut daemon = flawed_daemon(&world, edge);
-    daemon
-        .start_up(&world.edge.store, world.edge.catalog())
-        .await
-        .unwrap();
-    for _ in 0..4 {
-        hear().await;
-        daemon
-            .tick(&world.edge.store, world.edge.catalog(), false)
-            .await;
-    }
-    ask_clear(&world, "c1").await;
-    for _ in 0..6 {
-        hear().await;
-        daemon
-            .tick(&world.edge.store, world.edge.catalog(), false)
-            .await;
-    }
-    let clears = world.engine.asked.lock().unwrap().clears;
-    clears
-}
-
-/// [`restarted`], over `edge`.
-fn flawed_daemon(world: &World, edge: Arc<Flawed>) -> Daemon<Flawed> {
-    LISTENED.with(|listened| listened.borrow_mut().clear());
-    Daemon::new(Ports {
-        edge,
-        engines: vec![HostedEngine {
-            engine: world.engine.clone(),
-            child: world.engine.clone(),
-            transcripts: Arc::new(|_| None),
-            for_launch: None,
-        }],
-        plans: Box::new(Plans),
-        sealing: Arc::new(run_ports::TestSealing),
-        homes: Box::new(world.homes.clone()),
-        ears: Box::new(Listening),
-        holder: NEXT_HOLDER.to_string(),
-        lease_seconds: LEASE_SECONDS,
-        place: Place {
-            home: "/home/u/.ctxloom".to_string(),
-            program_dir: None,
-            os: "linux".to_string(),
-            user_home: None,
-        },
-        folds: Folds {
-            launches: world.edge.launches(),
-            ..Folds::default()
-        },
-        say: Box::new(|_| {}),
-    })
-}
-
-/// Rule 6, R1: the clear's `ClearHanded` COMMITTED and only something after the
-/// commit failed (a projector, a policy step): that is the first recording, so
-/// the clear is handed, once. A retry of it is answered DUPLICATE and would
-/// hand nothing, so the clear must not be left for one.
-#[tokio::test]
-async fn a_clear_whose_record_committed_before_a_projector_failed_is_handed_once() {
-    assert_eq!(clears_through(Flaw::Projection).await, 1);
-}
-
-/// Rule 6, R1: when only a policy step after the clear's committed record
-/// failed, the clear is still handed once, since the retry is answered
-/// DUPLICATE.
-#[tokio::test]
-async fn a_clear_whose_record_committed_before_a_policy_step_failed_is_handed_once() {
-    assert_eq!(clears_through(Flaw::Downstream).await, 1);
-}
-
-/// A failure that committed nothing is retried, and the retry is the first
-/// recording: handed once, by the retry.
-#[tokio::test]
-async fn a_clear_whose_record_was_not_committed_is_handed_once_by_the_retry() {
-    assert_eq!(clears_through(Flaw::Kernel).await, 1);
 }
 
 /// S47: a child re-hosted 60 times in the hour before its loss is not
@@ -3402,11 +2666,6 @@ async fn a_draining_daemon_ends_an_idle_child_at_once_keeping_its_launch() {
     assert_eq!(world.daemon.hosting(), 0, "it hosts nothing more");
 }
 
-/// The drain's guidance's id to the child's first run (OD-54).
-fn guidance_id() -> String {
-    format!("drain:{CHILD}:1")
-}
-
 /// A hosted child bound to its engine's session `n1` whose turn for `m-1`
 /// is in flight.
 async fn busy_child(world: &mut World) {
@@ -3445,62 +2704,6 @@ async fn messages_sent(world: &World) -> Vec<(String, Delivery, String)> {
         .collect()
 }
 
-/// OD-54 (1): a busy child is STEERED with the approved guidance, the
-/// session's own steer delivered as any is, joining the turn in flight; it is
-/// ended once that turn, which carries the guidance, ends, and only then.
-#[tokio::test]
-async fn a_draining_daemon_steers_a_busy_child_and_ends_it_once_its_guidance_turn_ends() {
-    let mut world = hosting_from(&ForAgent::default()).await;
-    busy_child(&mut world).await;
-    world.daemon.hand_over();
-    for _ in 0..3 {
-        world.tick().await;
-    }
-    let guidance = (
-        guidance_id(),
-        Delivery::Steer,
-        session_policies::DRAIN_GUIDANCE.to_string(),
-    );
-    assert!(
-        messages_sent(&world).await.contains(&guidance),
-        "the guidance is the child's own steer"
-    );
-    assert!(
-        world
-            .engine
-            .asked
-            .lock()
-            .unwrap()
-            .sent
-            .contains(&(guidance_id(), ChildDelivery::Steer)),
-        "handed to the child as a steer, joining its turn"
-    );
-    assert_eq!(world.engine.asked.lock().unwrap().ends, 0, "not cut");
-    for _ in 0..2 {
-        world.tick().await;
-    }
-    assert_eq!(
-        world.engine.asked.lock().unwrap().ends,
-        0,
-        "the guidance joined the turn in flight, which has not ended"
-    );
-    // A wake sent meanwhile is the next daemon's: never a turn here.
-    world.handle(CHILD, wake("m-late")).await;
-    world.say(answered(&["m-1", &guidance_id()]));
-    for _ in 0..3 {
-        world.tick().await;
-    }
-    assert_eq!(world.engine.asked.lock().unwrap().ends, 1, "at its end");
-    let late = world.run_events().await.into_iter().any(|event| {
-        matches!(event, RunEvent::TurnQueued(queued)
-            if queued.message_ids.contains(&"m-late".to_string()))
-    });
-    assert!(!late, "the late wake stays pending");
-    world.say(exited());
-    world.tick().await;
-    assert_eq!(ended(&world, CHILD).await, [(1, "drained".to_string())]);
-}
-
 /// OD-54 (1): an idle child is ended at once, given no guidance.
 #[tokio::test]
 async fn a_draining_daemon_gives_an_idle_child_no_guidance() {
@@ -3516,38 +2719,6 @@ async fn a_draining_daemon_gives_an_idle_child_no_guidance() {
             .any(|(id, ..)| id.starts_with("drain:")),
         "no guidance"
     );
-    assert_eq!(world.engine.asked.lock().unwrap().ends, 1);
-}
-
-/// OD-54: a busy child whose turn ends before its guidance is delivered is
-/// given the guidance first (its turn, as a wake to an idle child), and only
-/// then ended, so no guidance is left pending for the next daemon.
-#[tokio::test]
-async fn a_child_idle_before_its_guidance_was_delivered_is_given_it_before_it_is_ended() {
-    let mut world = hosting_from(&ForAgent::default()).await;
-    busy_child(&mut world).await;
-    world.daemon.hand_over();
-    world.tick().await;
-    world.say(answered(&["m-1"]));
-    for _ in 0..3 {
-        world.tick().await;
-    }
-    assert_eq!(world.engine.asked.lock().unwrap().ends, 0, "not yet");
-    assert!(
-        world
-            .engine
-            .asked
-            .lock()
-            .unwrap()
-            .sent
-            .iter()
-            .any(|(id, _)| *id == guidance_id()),
-        "the guidance given"
-    );
-    world.say(answered(&[&guidance_id()]));
-    for _ in 0..2 {
-        world.tick().await;
-    }
     assert_eq!(world.engine.asked.lock().unwrap().ends, 1);
 }
 
@@ -3691,30 +2862,6 @@ async fn a_draining_daemon_warns_at_once_of_each_busy_child() {
     );
 }
 
-/// s4-Q4: a daemon handing over delivers nothing more: a wake sent to an
-/// idle child stays pending (the daemon that re-hosts it delivers it), and
-/// the child is ended, not given a turn.
-#[tokio::test]
-async fn a_draining_daemon_delivers_no_message() {
-    let mut world = idle_bound_child().await;
-    world.daemon.hand_over();
-    world.handle(CHILD, wake("m-late")).await;
-    for _ in 0..3 {
-        world.tick().await;
-    }
-    assert!(
-        world.engine.asked.lock().unwrap().sent.is_empty(),
-        "nothing fed"
-    );
-    let queued = world
-        .run_events()
-        .await
-        .into_iter()
-        .any(|event| matches!(event, RunEvent::TurnQueued(_)));
-    assert!(!queued, "no turn queued");
-    assert_eq!(world.engine.asked.lock().unwrap().ends, 1);
-}
-
 /// s4-Q4, s4-Q5: the daemon after a drain re-hosts the child it handed
 /// over as its next incarnation, cause `drain`, resuming its own
 /// conversation.
@@ -3768,7 +2915,8 @@ async fn a_start_planned_before_another_opener_enqueued_the_run_stands_down() {
     world.mint(OWNER, "boss", None).await;
     // The child is minted and owes its first incarnation, its run not enqueued yet.
     world.launch(OWNER, CHILD, "kid").await;
-    world.tick().await;
+    world.tick_draining().await;
+    world.tick_draining().await;
     runs_application::Enqueuer::new(Arc::clone(&world.edge))
         .enqueue(runs_application::EnqueueRequest {
             session: CHILD.to_string(),
@@ -3823,11 +2971,13 @@ async fn a_start_planned_for_an_incarnation_that_ended_since_enqueues_no_run() {
     world.name_project().await;
     world.mint(OWNER, "boss", None).await;
     world.launch(OWNER, CHILD, "kid").await;
-    world.tick().await;
+    world.tick_draining().await;
+    world.tick_draining().await;
     runs_application::Facts::new(Arc::clone(&world.edge))
         .incarnation_ended(CHILD, 1, "launch-failed")
         .await
         .unwrap();
+    world.tick_draining().await;
     let at = session_policies::RunAt {
         session: CHILD.to_string(),
         incarnation: 1,
@@ -3934,174 +3084,6 @@ async fn a_one_shot_still_running_after_the_period_is_asked_to_stop() {
     assert!(
         log.contains("quick-fox: a one-shot still running after 2s: its engine stopped (SIGTERM)"),
         "{log}"
-    );
-}
-
-/// Each output root's read: its project and the handed `PATH`.
-type RootsRead = Arc<Mutex<Vec<(String, Option<String>)>>>;
-
-/// A plan of the child whose projects' output roots are read: each read's
-/// project and handed `PATH` recorded; `root` none, the read fails.
-struct Outputs {
-    asked: RootsRead,
-    root: Option<&'static str>,
-}
-
-impl ChildPlans for Outputs {
-    fn output_root(
-        &self,
-        project_dir: &str,
-        env: &BTreeMap<String, String>,
-    ) -> Result<String, String> {
-        self.asked
-            .lock()
-            .unwrap()
-            .push((project_dir.to_string(), env.get("PATH").cloned()));
-        self.root
-            .map(str::to_string)
-            .ok_or_else(|| "library-application-config-unreadable".to_string())
-    }
-
-    fn preview(
-        &self,
-        engine: &str,
-        agent: &str,
-        project_dir: &str,
-        env: &BTreeMap<String, String>,
-        trusted: bool,
-    ) -> Result<Previewed, String> {
-        Plans.preview(engine, agent, project_dir, env, trusted)
-    }
-
-    fn git_user(&self, _: &str, _: &BTreeMap<String, String>) -> Option<run_ports::GitUser> {
-        None
-    }
-}
-
-/// A world whose owner launched its child into the project `far-heron` at
-/// `/far` (trusted), its output roots read by `outputs`, ticked thrice.
-async fn launched_across(outputs: Outputs) -> World {
-    launched_into(outputs, "far-heron", "/far", false).await
-}
-
-/// A world whose owner launched its child into the project `project` at
-/// `root` (its own when `same_project`), its output roots read by
-/// `outputs`, ticked thrice.
-async fn launched_into(outputs: Outputs, project: &str, root: &str, same_project: bool) -> World {
-    let mut world = World::new(Box::new(outputs));
-    world.name_project().await;
-    world.mint(OWNER, "boss", None).await;
-    world
-        .record_launch(CHILD, world.inputs.launch(CHILD, "kid"))
-        .await;
-    world
-        .handle(
-            OWNER,
-            sessions::LaunchChild {
-                child_project_id: project.to_string(),
-                child_root: root.to_string(),
-                trust: sessions::TargetTrust {
-                    same_project,
-                    trusted: true,
-                },
-                delegation_limit: 1,
-                ..world.inputs.command(CHILD)
-            },
-        )
-        .await;
-    for _ in 0..3 {
-        world.tick().await;
-    }
-    world
-}
-
-/// Step 8 U2b: a child launched into another project keeps its outputs in
-/// THAT project's output folder, as its config says, under its own harp:
-/// read in its project with the environment its launcher handed.
-#[tokio::test]
-async fn a_child_in_another_project_keeps_its_outputs_in_its_projects_folder() {
-    let asked = Arc::new(Mutex::new(Vec::new()));
-    let world = launched_across(Outputs {
-        asked: Arc::clone(&asked),
-        root: Some("/far/notes/"),
-    })
-    .await;
-    let minted: Vec<(String, String)> = world
-        .session_events(CHILD)
-        .await
-        .into_iter()
-        .filter_map(|event| match event {
-            SessionEvent::SessionMinted(minted) => Some((minted.project_id, minted.output_dir)),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(
-        minted,
-        [("far-heron".to_string(), "/far/notes/kid".to_string())]
-    );
-    assert_eq!(
-        *asked.lock().unwrap(),
-        [("/far".to_string(), Some("/usr/bin".to_string()))]
-    );
-}
-
-/// Owner ruling 2026-11-16: a child of its owner's own project keeps its
-/// outputs in its OWN folder, `<output.dir>/<its harp>`, never its owner's
-/// (`/work/out`): one rule for every child, as for every session.
-#[tokio::test]
-async fn a_child_in_its_owners_project_keeps_its_outputs_in_its_own_folder() {
-    let asked = Arc::new(Mutex::new(Vec::new()));
-    let world = launched_into(
-        Outputs {
-            asked: Arc::clone(&asked),
-            root: Some("/work/ctxloom"),
-        },
-        "calm-otter",
-        "/work",
-        true,
-    )
-    .await;
-    let minted: Vec<String> = world
-        .session_events(CHILD)
-        .await
-        .into_iter()
-        .filter_map(|event| match event {
-            SessionEvent::SessionMinted(minted) => Some(minted.output_dir),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(minted, ["/work/ctxloom/kid".to_string()]);
-    assert_eq!(asked.lock().unwrap().len(), 1, "read in its project once");
-    assert_eq!(asked.lock().unwrap()[0].0, "/work");
-}
-
-/// Step 8 U2b: a child whose project's output folder cannot be read is not
-/// minted: its owner is told the launch failed, and holds it no longer.
-#[tokio::test]
-async fn a_child_whose_projects_output_folder_cannot_be_read_is_not_launched() {
-    let world = launched_across(Outputs {
-        asked: Arc::default(),
-        root: None,
-    })
-    .await;
-    assert!(
-        !world
-            .session_events(CHILD)
-            .await
-            .iter()
-            .any(|event| matches!(event, SessionEvent::SessionMinted(_))),
-        "not minted"
-    );
-    let failed = world
-        .session_events(OWNER)
-        .await
-        .into_iter()
-        .any(|event| matches!(event, SessionEvent::ChildLaunchFailed(_)));
-    assert!(failed, "the owner was told");
-    let said = world.said.lock().unwrap().join("\n");
-    assert!(
-        said.contains("kid: its output folder not read: library-application-config-unreadable"),
-        "{said}"
     );
 }
 
@@ -4268,11 +3250,6 @@ async fn settle(world: &mut World) {
     }
 }
 
-/// The messages the child's control was handed, by id and delivery.
-fn handed_to_child(world: &World) -> Vec<(String, ChildDelivery)> {
-    world.engine.asked.lock().unwrap().sent.clone()
-}
-
 /// Idle, a restart is carried out at once: the engine ended, in a round that
 /// says it did something, its incarnation ended `restarted`, the next owed
 /// for `restart` and started resuming `n1`.
@@ -4406,73 +3383,6 @@ async fn a_second_agents_launch_is_not_blocked_while_the_first_is_parked() {
         0,
         "the first is parked still"
     );
-}
-
-/// While parked: a steer still reaches the turn in flight; a wake waits
-/// and starts the resumed session's first turn.
-#[tokio::test]
-async fn a_parked_child_takes_a_steer_and_holds_a_wake_for_the_resumed_session() {
-    let mut world = hosting_from(&ForAgent::default()).await;
-    busy_child(&mut world).await;
-    world.handle(CHILD, restart_request()).await;
-    world
-        .handle(
-            CHILD,
-            sessions::SendMessage {
-                message_id: "i-1".to_string(),
-                delivery: Delivery::Wake,
-                text: "fyi".to_string(),
-                requester: None,
-                in_reply_to: None,
-                record_unwakeable: false,
-                sender_turn: None,
-                notice_of: None,
-            },
-        )
-        .await;
-    settle(&mut world).await;
-    assert!(
-        !handed_to_child(&world).iter().any(|(id, _)| id == "i-1"),
-        "the wake waits"
-    );
-    world
-        .handle(
-            CHILD,
-            sessions::SendMessage {
-                message_id: "s-1".to_string(),
-                delivery: Delivery::Steer,
-                text: "stop".to_string(),
-                requester: None,
-                in_reply_to: None,
-                record_unwakeable: false,
-                sender_turn: None,
-                notice_of: None,
-            },
-        )
-        .await;
-    settle(&mut world).await;
-    assert!(
-        handed_to_child(&world).contains(&("s-1".to_string(), ChildDelivery::Steer)),
-        "the steer reaches the turn in flight"
-    );
-    assert_eq!(world.engine.asked.lock().unwrap().ends, 0, "still parked");
-    // The turn ends carrying the steer; the restart is carried out; the wake
-    // is still owed and starts the resumed session's turn.
-    world.say(answered(&["m-1", "s-1"]));
-    settle(&mut world).await;
-    world.say(exited());
-    settle(&mut world).await;
-    assert_eq!(world.daemon.hosting(), 1, "resumed");
-    let queued: Vec<Vec<String>> = world
-        .events_of_run(2)
-        .await
-        .into_iter()
-        .filter_map(|event| match event {
-            RunEvent::TurnQueued(queued) => Some(queued.message_ids),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(queued, vec![vec!["i-1".to_string()]]);
 }
 
 /// A daemon restarted mid-park (its folds start from 0, its hosting lost):
@@ -5824,38 +4734,6 @@ async fn a_child_on_a_container_runtime_is_never_started_on_the_host() {
     assert!(world.engine.started.lock().unwrap().is_empty());
 }
 
-/// A message the first run queued and recorded fed, but whose send the engine
-/// refused, is given back when that run
-/// ends, and the next run of the same daemon process carries it: "was it
-/// delivered" is the projection's answer, not a process-local note that
-/// outlives the run.
-#[tokio::test]
-async fn a_message_given_back_by_an_ended_run_is_queued_again_to_the_next_run() {
-    let mut world = idle_bound_child().await;
-    world.engine.asked.lock().unwrap().send_refused = Some("m1".to_string());
-    world
-        .handle(CHILD, message_to_child("m1", Delivery::Wake))
-        .await;
-    world.tick().await;
-    world.handle(CHILD, restart_request()).await;
-    world.engine.asked.lock().unwrap().send_refused = None;
-    world.say(exited());
-    world
-        .handle(CHILD, message_to_child("w2", Delivery::Wake))
-        .await;
-    settle(&mut world).await;
-    let queued: Vec<Vec<String>> = world
-        .events_of_run(2)
-        .await
-        .into_iter()
-        .filter_map(|event| match event {
-            RunEvent::TurnQueued(queued) => Some(queued.message_ids),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(queued, vec![ids(&["m1", "w2"])]);
-}
-
 /// A message the engine only HELD behind a turn in flight is not fed: when the
 /// engine exits with it still held, it was recorded fed in the first run (the
 /// record precedes the feed) and is re-queued to the next run, not lost.
@@ -5960,8 +4838,9 @@ async fn a_hosted_child_whose_launch_names_no_grant_is_denied_as_an_owned_child_
     let mut launch = world.inputs.launch(CHILD, "kid");
     launch.grant = None;
     launch.owner = Some(here(OWNER));
-    world.record_launch(CHILD, launch).await;
+    world.record_launch(CHILD, launch.clone()).await;
     world.handle(OWNER, world.inputs.command(CHILD)).await;
+    world.mint_launched(OWNER, CHILD, &launch).await;
     world.tick().await;
     world.tick().await;
     assert_eq!(

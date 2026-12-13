@@ -12,9 +12,36 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::{Engine, EngineSettings};
+
 /// The prefix of the carriers a terminal session offers a child's launch:
 /// the run's own, set from the user's variable of the carried name.
 pub const CARRIER_PREFIX: &str = "CTXLOOM_CHILD_";
+
+/// What a launching client sends the user daemon as a child's environment
+/// (D-N45): the variables of `caller` that `engine` says a child may be given
+/// under `settings` ([`Engine::child_may_have`]) and the `CTXLOOM_CHILD_*`
+/// carriers of a session's credentials; never the caller's own `CTXLOOM_*`
+/// home and hook variables, which the daemon sets for the child.
+pub fn launcher_environment(
+    engine: &dyn Engine,
+    settings: &EngineSettings,
+    caller: &BTreeMap<String, String>,
+) -> BTreeMap<String, String> {
+    let theirs: Vec<&str> = crate::HOOK_VARIABLES
+        .iter()
+        .copied()
+        .chain([crate::DATA_DIR_VARIABLE, crate::DELEGATION_LIMIT_VARIABLE])
+        .collect();
+    caller
+        .iter()
+        .filter(|(name, _)| {
+            name.starts_with(CARRIER_PREFIX)
+                || (!theirs.contains(&name.as_str()) && engine.child_may_have(settings, name))
+        })
+        .map(|(name, value)| (name.clone(), value.clone()))
+        .collect()
+}
 
 /// The names ctxloom itself set in `command`, a command's whole environment
 /// built from `caller`'s (owner ruling 78b): every name whose value is not the

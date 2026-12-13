@@ -96,17 +96,6 @@ impl RunnerStreams for Runners {
     }
 }
 
-/// Whether this test is of the runner suite, which hosts its children on the
-/// engine a runner hosts, from the start of its world.
-pub(crate) fn runner_suite() -> bool {
-    UNDER_RUNNER.with(std::cell::Cell::get)
-}
-
-/// Whether this test's daemon hosts its children under runners.
-pub(crate) fn under_runner() -> bool {
-    RUNNERS.with(|runners| runners.borrow().is_some())
-}
-
 /// Write what this test's runners recorded and have not written. Whether
 /// there was any.
 pub(crate) async fn drain() -> bool {

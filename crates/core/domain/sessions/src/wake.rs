@@ -109,11 +109,10 @@ pub(crate) fn unhand(
     }
 }
 
-/// The clears the session owes a runner-hosted engine, handed to the run of
-/// incarnation `run` to queue; none when it owes none or its engine is no
-/// runner's (the daemon loop hands those).
+/// The clears the session owes, handed to the run of incarnation `run` to
+/// queue; none when it owes none.
 pub(crate) fn clears_due(held: &SessionState, run: u32) -> Option<crate::ClearsDue> {
-    (!held.clears_owed.is_empty() && crate::runner_hosts(&held.engine)).then(|| crate::ClearsDue {
+    (!held.clears_owed.is_empty()).then(|| crate::ClearsDue {
         run,
         engine: held.engine.clone(),
         clear_ids: held.clears_owed.clone(),
@@ -216,12 +215,12 @@ pub(crate) fn apply(state: &mut SessionState, event: &SessionEvent) {
 }
 
 /// Whether a wake is offered the session: a watch of it is recorded open (the
-/// terminal wake), or its engine is one a runner hosts, whose run's feed holds
-/// a message's turn until a client attaches and resumes, so acceptance does not
-/// depend on a client being attached. An engine the mint named none is not
-/// taken for the default one.
+/// terminal wake), or it has an engine, whose run's feed holds a message's
+/// turn until a client attaches and resumes, so acceptance does not depend on
+/// a client being attached. A session the mint named no engine is not taken
+/// for one with the default engine.
 pub fn wakeable(held: &SessionState) -> bool {
-    !held.watchers.is_empty() || (!held.engine.is_empty() && crate::runner_hosts(&held.engine))
+    !held.watchers.is_empty() || !held.engine.is_empty()
 }
 
 /// What a watch's opening records: once per watcher, on a live session.

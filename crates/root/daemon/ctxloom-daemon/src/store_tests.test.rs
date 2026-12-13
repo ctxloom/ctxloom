@@ -104,3 +104,38 @@ fn a_half_named_native_binding_keeps_the_half_it_has() {
     assert!(!Seed::from(args(None, None, "none")).lock_free);
     assert!(Seed::from(args(None, None, "free")).lock_free);
 }
+
+/// `ctxloom test end-run` ends the open run a seed planted: its run stream then records the exit,
+/// and a session no seed planted is a coded failure.
+#[test]
+fn end_run_ends_the_open_run_a_seed_planted() {
+    let world = World::new("test-end-run");
+    let held = StoreVerb::SeedSession {
+        args: Box::new(SeedArgs {
+            harp: "jolly-mute-magma".to_string(),
+            run: true,
+            lock: "free".to_string(),
+            ..SeedArgs::default()
+        }),
+        loadout: None,
+    };
+    ran(&world, held).unwrap();
+    let wiring = world.wiring();
+    let events = |harp: &str| Harness(&wiring).session_events(harp, Some(1)).unwrap();
+    assert!(!events("jolly-mute-magma").to_string().contains("RunEnded"));
+    let end = |harp: &str| StoreVerb::EndRun {
+        harp: harp.to_string(),
+        native_id: Some("native-1".to_string()),
+    };
+    ran(&world, end("jolly-mute-magma")).unwrap();
+    assert!(events("jolly-mute-magma").to_string().contains("RunEnded"));
+    assert!(Harness(&wiring)
+        .session_events("jolly-mute-magma", None)
+        .unwrap()
+        .to_string()
+        .contains("EngineSessionBound"));
+    assert_eq!(
+        ran(&world, end("no-such-session")).unwrap_err(),
+        (32, "ctxloom-compose-seed".to_string())
+    );
+}

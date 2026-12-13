@@ -9357,6 +9357,7 @@ fn engine_launches(w: &mut World, owner: String, child: String, agent: String, t
 fn terminal_stub(child: &str) -> String {
     format!(
         r#"here=$(dirname "$0")
+printf '%s\n' "$@" > "$here/argv"
 sock=""; prev=""
 for a in "$@"; do
   if [ "$prev" = "--messaging-socket-path" ]; then sock="$a"; fi
@@ -9383,13 +9384,22 @@ fn socket_recorder() -> String {
 }
 
 /// Alice's claude session `harp`, running only as a seeded run no client feeds, is a real terminal
-/// run instead: the seeded run stopped, then `ctxloom run --session` resumes it with a stub claude
+/// run instead: the seeded run ended (`test end-run`), then `ctxloom run --session` resumes it with a stub claude
 /// that listens on the socket its launch names, so the run's own client posts what the daemon feeds
 /// it, as it does on her terminal. The ctxloom MCP server her engine started is told that socket
 /// and that a run client feeds it, as claude and the launch tell it.
 fn idle_on_a_claude_terminal(w: &mut World, harp: String) {
-    let stopped = run_now(w, &["session", "stop", &harp]);
-    assert_eq!(stopped.code, 0, "{}", stopped.said());
+    let ended = run_now(
+        w,
+        &[
+            "test",
+            "end-run",
+            &harp,
+            "--native-id",
+            "native-amber-session",
+        ],
+    );
+    assert_eq!(ended.code, 0, "{}", ended.said());
     until(w, "her seeded run ended", DAEMON_WAIT, |w| {
         listed_state(w, &harp).filter(|s| s != "STATE_LIVE")
     });
@@ -9404,8 +9414,28 @@ fn idle_on_a_claude_terminal(w: &mut World, harp: String) {
             .project
             .start_with(&env, &["run", "--session", &harp]),
     );
+    std::thread::sleep(Duration::from_secs(8));
+    if let Some(run) = w.daemon_spec.run.as_mut() {
+        if let Ok(Some(status)) = run.try_wait() {
+            let mut said = String::new();
+            if let Some(mut err) = run.stderr.take() {
+                let _ = std::io::Read::read_to_string(&mut err, &mut said);
+            }
+            if let Some(mut out) = run.stdout.take() {
+                let _ = std::io::Read::read_to_string(&mut out, &mut said);
+            }
+            panic!("her `ctxloom run --session` ended at once ({status}): {said}");
+        }
+    }
     let socket = until(w, "her engine's socket listens", DAEMON_WAIT, |_| {
-        let socket = files::read(dir.join("socket")).ok()?;
+        let Ok(socket) = files::read(dir.join("socket")) else {
+            let argv = files::read(dir.join("argv")).unwrap_or_default();
+            assert!(
+                argv.is_empty() || argv.contains("--messaging-socket-path"),
+                "her engine was started without a run client: {argv}"
+            );
+            return None;
+        };
         files::exists(&socket).then_some(socket)
     });
     w.daemon_spec.wake_socket = Some((None, dir.join("posted.jsonl")));
@@ -9506,6 +9536,31 @@ fn was_woken(w: &mut World, owner: String, text: String) {
     // and its hook hands the session what woke it.
     if w.daemon_spec.wake_socket.is_some() && w.daemon_spec.run_client {
         // The run's client posted the message itself as the turn's prompt: no wake line, no hook.
+        let posted = w
+            .daemon_spec
+            .wake_socket
+            .as_ref()
+            .expect("her socket")
+            .1
+            .clone();
+        let deadline = Instant::now() + Duration::from_secs(25);
+        while files::read(&posted).unwrap_or_default().is_empty() {
+            if Instant::now() > deadline {
+                let events = run_now(w, &["test", "session-events", &owner]).stdout;
+                let run_events =
+                    run_now(w, &["test", "session-events", &owner, "--run", "2"]).stdout;
+                let mut said = String::new();
+                if let Some(run) = w.daemon_spec.run.as_mut() {
+                    let _ = run.kill();
+                    let _ = run.wait();
+                    if let Some(mut err) = run.stderr.take() {
+                        let _ = std::io::Read::read_to_string(&mut err, &mut said);
+                    }
+                }
+                panic!("nothing posted\nsession: {events}\nrun 2: {run_events}\nclient: {said}");
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
         let prompt = posted_wake(w);
         assert!(prompt.contains(&text), "{prompt}");
         assert!(!prompt.starts_with("ctxloom: wake "), "{prompt}");

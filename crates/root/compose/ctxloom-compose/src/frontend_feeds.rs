@@ -36,7 +36,6 @@ const SOCKET_LOOK: Duration = Duration::from_millis(100);
 /// credential it attaches with, and the socket it posts on.
 pub(crate) struct Feeding {
     credential: String,
-    run: String,
     session: String,
     socket: PathBuf,
     poster: SocketWake,
@@ -71,7 +70,6 @@ impl Feeding {
         Some(Feeding {
             credential: answer.attach_credential.clone(),
             poster: SocketWake::new(feed, &run),
-            run,
             session,
             socket,
             resume: Arc::new(DiskResume::at(wiring.fs(), hold.with_extension("resumed"))),

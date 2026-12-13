@@ -2365,6 +2365,7 @@ version = "0.1.0"
 dependencies = [
  "agent-client-protocol",
  "agent-feed-port",
+ "base64 0.22.1",
  "coded-diagnostic",
  "engine-test-support",
  "file-system",
@@ -2373,7 +2374,9 @@ dependencies = [
  "getrandom 0.3.4",
  "mutants",
  "os",
+ "reqwest",
  "run-ports",
+ "rustls",
  "serde",
  "serde_json",
  "surface-ports",

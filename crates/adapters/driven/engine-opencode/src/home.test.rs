@@ -700,6 +700,44 @@ fn test_the_plugin_for_another_program_spawns_that_program() {
     assert_eq!(args, "hook opencode execute chat.message");
 }
 
+/// Run under node, loading the plugin makes the file a terminal launch names as its rendezvous, and a launch that names none makes nothing.
+#[test]
+fn test_loading_the_plugin_makes_the_rendezvous_a_terminal_launch_names() {
+    if !runs_scripts() {
+        return;
+    }
+    let dir = Rooted::temp().unwrap();
+    let plugin = put(&dir, "/home/plugins/ctxloom.js", &plugin("ctxloom"));
+    let load = put(
+        &dir,
+        "/load.mjs",
+        "import { pathToFileURL } from \"node:url\"\nconst m = await import(pathToFileURL(process.argv[2]).href)\nawait m.CtxloomPlugin()\n",
+    );
+    dir.create_dir_all(&os::fixture("/out"), Mode::DIR).unwrap();
+    let out_dir = dir.real_path(&os::fixture("/out")).unwrap();
+    let ready = out_dir.join("r.ready");
+    let silent = out_dir.join("never");
+    for (named, path) in [(true, &ready), (false, &silent)] {
+        let mut command = Command::new("node");
+        command
+            .args([&load, &plugin])
+            .env_remove("OPENCODE_CONFIG_DIR");
+        if named {
+            command.env("CTXLOOM_OPENCODE_RENDEZVOUS", path);
+        } else {
+            command.env_remove("CTXLOOM_OPENCODE_RENDEZVOUS");
+        }
+        let out = command.output().expect("node runs (is it on PATH?)");
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    assert!(ready.exists(), "the rendezvous is made");
+    assert!(!silent.exists(), "a launch that names none makes none");
+}
+
 /// On Windows an `XDG_STATE_HOME` with a drive letter counts as absolute and moves the model file, while a rooted path without a drive does not.
 #[test]
 fn test_on_windows_a_state_home_with_a_drive_is_where_it_is() {

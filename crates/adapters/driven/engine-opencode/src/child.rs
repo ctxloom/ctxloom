@@ -159,7 +159,7 @@ impl ChildEngine for Opencode {
 }
 
 /// A fresh password: 256 random bits, as 64 hexadecimal digits.
-fn password() -> Result<String, ChildError> {
+pub(crate) fn password() -> Result<String, ChildError> {
     let mut bytes = [0u8; 32];
     getrandom::fill(&mut bytes).map_err(|error| FeedError::Io {
         ext_err_txt: error.to_string(),

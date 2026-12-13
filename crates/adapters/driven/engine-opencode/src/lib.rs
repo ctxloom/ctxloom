@@ -29,6 +29,7 @@ mod conversation;
 mod drive;
 mod home;
 mod stream;
+mod terminal;
 
 use surface_ports::{
     Claim, EngineSurfaces, HookCodec, Inputs, Kind, Planned, SurfaceError, SurfaceStore, Wiring,
@@ -48,19 +49,7 @@ pub use home::{
 /// The engine's name.
 pub const NAME: &str = "opencode";
 
-/// opencode's terminal wake: none. Its plugin only forwards what the bus
-/// says out to ctxloom and takes nothing in, and its TUI exports no endpoint
-/// that starts a turn in an idle session, so there is nothing to bind.
-pub struct TerminalWake;
-
-impl run_ports::TerminalWake for TerminalWake {
-    fn bind(
-        &self,
-        _exported: &dyn Fn(&str) -> Option<String>,
-    ) -> Option<std::sync::Arc<dyn agent_feed_port::AgentFeed>> {
-        None
-    }
-}
+pub use terminal::{FeedFailure, TerminalWake, RENDEZVOUS_VARIABLE};
 
 /// Every unified hook event, in event order: those the plugin has no
 /// trigger for ([`authored`]'s routes) are opencode's losses.

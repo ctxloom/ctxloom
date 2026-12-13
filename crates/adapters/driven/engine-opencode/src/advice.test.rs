@@ -91,5 +91,13 @@ fn test_the_samples_hold_every_notice() {
         .iter()
         .map(|sample| sample.code().to_string())
         .collect();
-    assert_eq!(codes, ["engine-opencode-no-model"]);
+    assert_eq!(
+        codes,
+        [
+            "engine-opencode-no-model",
+            "engine-opencode-feed-unreachable",
+            "engine-opencode-feed-refused",
+            "engine-opencode-feed-unreadable",
+        ]
+    );
 }

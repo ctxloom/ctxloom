@@ -22,7 +22,7 @@
 // exits 2 blocks it), the others in the delivery queue.
 
 import { spawn } from "node:child_process"
-import { closeSync, openSync, readFileSync } from "node:fs"
+import { closeSync, openSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
 const COMMAND = "ctxloom"
@@ -279,7 +279,18 @@ async function drain() {
   } while (queue !== state.queue)
 }
 
-export const CtxloomPlugin = async () => ({
+// The terminal's run client waits for this file: a launch that names one
+// (CTXLOOM_OPENCODE_RENDEZVOUS) is a TUI the client feeds, and its loading the
+// plugin is the signal that it is up.
+function announce() {
+  const file = process.env.CTXLOOM_OPENCODE_RENDEZVOUS
+  if (!file) return
+  try {
+    writeFileSync(file, "")
+  } catch {}
+}
+
+export const CtxloomPlugin = async () => (announce(), {
   event: async ({ event }) => {
     try {
       onEvent(event)

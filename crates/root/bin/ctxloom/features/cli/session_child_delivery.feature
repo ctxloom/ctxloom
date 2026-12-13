@@ -106,3 +106,17 @@ Feature: a message sent to a child reaches its engine once, on every engine
         | engine      | child             |
         | claude-code | brisk-copper-moth |
         | opencode    | quiet-silver-fern |
+
+  Rule: What the engine replays when its session is loaded again is history, never a message to tell again
+
+    Scenario: An opencode child whose session is loaded again, its history replayed, is told no message again
+      # new: opencode replays the session's history on session/load.
+      Given an initialized ctxloom project
+      And an open, idle child "quiet-silver-fern" on engine "opencode"
+      When I run 'ctxloom session send --session quiet-silver-fern wake "check the tests" --id m1'
+      Then the command succeeds
+      And the child received "check the tests" exactly once
+      When the daemon is killed outright
+      And a ctxloom daemon starts serving for this home
+      Then the child's engine is started again, and it received "check the tests" exactly once
+      And the child's engine loaded its session again, and replayed what it had received

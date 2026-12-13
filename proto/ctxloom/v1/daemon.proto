@@ -3119,6 +3119,8 @@ message ListTrustsResponse {
 message GetSiteStatusRequest {
   // The site's id; empty, the host's.
   string site = 1 [(google.api.field_behavior) = OPTIONAL];
+  // Who asks (every request made on a user's behalf carries it).
+  Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
 }
 
 // A site's station attachment, as the daemon records and sees it.

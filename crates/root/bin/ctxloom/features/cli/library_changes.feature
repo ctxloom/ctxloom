@@ -594,6 +594,16 @@ Feature: library changes — the daemon records what changed in a library, once,
       And the project's last commit is still "initial"
       And the file ".ctxloom/content/bundles/v2/notes/bundle.yaml" exists
 
+    Scenario: A write in a project whose ctxloom directory is the human's own repository adds no commit to it
+      # new: D-cli-commit, ctxloom commits only in a repository it made and marked, a project's own included.
+      Given an initialized ctxloom project
+      And the project's ".ctxloom" is already a git repository with the commit "mine"
+      When I run 'ctxloom bundle create notes --description "my notes"'
+      Then the command succeeds
+      And the file ".ctxloom/content/bundles/v2/notes/bundle.yaml" exists
+      And the project's ".ctxloom" repository's last commit is still "mine"
+      And the project's last commit is still "initial"
+
     Scenario Outline: A home in a repository ctxloom did not make is written, and not committed
       # new: step 10 G3 with 10a's QUESTIONS D(a): her own repository's history is hers.
       Given an initialized ctxloom project

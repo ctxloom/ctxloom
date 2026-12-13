@@ -38,6 +38,18 @@ pub enum SessionRejection {
     UntrustedTarget { root: String },
     /// A launch whose target is not named: `field` of it is empty.
     ChildTargetMissing { field: String },
+    /// A command that evidences nothing of what it computed a value from
+    /// (`field` names the absent evidence): a client older than the evidence.
+    EvidenceMissing { field: String },
+    /// Evidence computed from a file the library stream no longer holds as
+    /// supplied: `supplied` is the id the station read, `recorded` the id
+    /// the stream holds (empty: never observed).
+    EvidenceStale {
+        tree: String,
+        path: String,
+        supplied: String,
+        recorded: String,
+    },
     /// A launch naming an isolation axis empty or outside its vocabulary.
     IsolationAxisInvalid { axis: String, value: String },
     /// A child launched less contained than its owner.
@@ -120,9 +132,21 @@ impl SessionRejection {
                 vec![("limit", (*limit).into()), ("open", (*open).into())]
             }
             SessionRejection::UntrustedTarget { root } => vec![("root", root.as_str().into())],
-            SessionRejection::ChildTargetMissing { field } => {
+            SessionRejection::ChildTargetMissing { field }
+            | SessionRejection::EvidenceMissing { field } => {
                 vec![("field", field.as_str().into())]
             }
+            SessionRejection::EvidenceStale {
+                tree,
+                path,
+                supplied,
+                recorded,
+            } => vec![
+                ("tree", tree.as_str().into()),
+                ("path", path.as_str().into()),
+                ("supplied", supplied.as_str().into()),
+                ("recorded", recorded.as_str().into()),
+            ],
             SessionRejection::IsolationAxisInvalid { axis, value } => {
                 vec![
                     ("axis", axis.as_str().into()),
@@ -157,6 +181,8 @@ impl Diagnostic for SessionRejection {
             SessionRejection::DelegationLimit { .. } => code!("delegation-limit"),
             SessionRejection::UntrustedTarget { .. } => code!("untrusted-target"),
             SessionRejection::ChildTargetMissing { .. } => code!("child-target-missing"),
+            SessionRejection::EvidenceMissing { .. } => code!("evidence-missing"),
+            SessionRejection::EvidenceStale { .. } => code!("evidence-stale"),
             SessionRejection::IsolationAxisInvalid { .. } => code!("isolation-axis-invalid"),
             SessionRejection::LessContainedChild { .. } => code!("less-contained-child"),
             SessionRejection::DeliveryUnsupported { .. } => code!("delivery-unsupported"),
@@ -219,6 +245,8 @@ impl Diagnostic for SessionRejection {
             | SessionRejection::DelegationLimit { .. }
             | SessionRejection::UntrustedTarget { .. }
             | SessionRejection::ChildTargetMissing { .. }
+            | SessionRejection::EvidenceMissing { .. }
+            | SessionRejection::EvidenceStale { .. }
             | SessionRejection::IsolationAxisInvalid { .. }
             | SessionRejection::LessContainedChild { .. } => self.launch_args(),
             SessionRejection::DeliveryUnsupported {
@@ -319,6 +347,15 @@ fn rejection_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(SessionRejection::ChildTargetMissing {
             field: "child_root".to_string(),
+        }),
+        Box::new(SessionRejection::EvidenceMissing {
+            field: "output_sources".to_string(),
+        }),
+        Box::new(SessionRejection::EvidenceStale {
+            tree: "users/me/library".to_string(),
+            path: "config.yaml".to_string(),
+            supplied: "aa".to_string(),
+            recorded: "bb".to_string(),
         }),
         Box::new(SessionRejection::IsolationAxisInvalid {
             axis: "runtime".to_string(),

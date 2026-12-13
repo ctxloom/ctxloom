@@ -293,6 +293,8 @@ fn launch_book(limit: u32) -> angzarr_embedded::v1::CommandBook {
         requester: None,
         runtime: String::new(),
         workspace: String::new(),
+        output_sources: None,
+        output_recorded: None,
     }
     .into();
     CommandBook {
@@ -430,6 +432,119 @@ fn the_user_gate_stamps_the_outputs_folder_of_a_launch() {
         output_of(&UserGate::new(&bearer()).stamp(&User, book)),
         "/forged"
     );
+}
+
+/// The ids the library stream is scripted to hold, by `(tree, path)`.
+struct Recorded(&'static [(&'static str, &'static str, &'static str)]);
+
+impl crate::RecordedIds for Recorded {
+    fn id_of(&self, tree: &str, path: &str) -> Option<String> {
+        self.0
+            .iter()
+            .find(|(t, p, _)| *t == tree && *p == path)
+            .map(|(_, _, id)| id.to_string())
+    }
+}
+
+fn evidenced_launch(
+    gate: &UserGate,
+    supplied: Option<&[(&str, &str, &str)]>,
+) -> sessions::LaunchChild {
+    use angzarr_embedded::v1::command_page;
+    let mut book = launch_book(1);
+    let Some(command_page::Body::Command(command)) =
+        book.page.as_mut().and_then(|page| page.body.as_mut())
+    else {
+        panic!("a command");
+    };
+    let Ok(sessions::SessionCommand::LaunchChild(mut launch)) =
+        sessions::SessionCommand::from_any(command.payload.as_ref().unwrap())
+    else {
+        panic!("a launch");
+    };
+    launch.output_sources = supplied.map(|files| sessions::SourceIds {
+        files: files
+            .iter()
+            .map(|(tree, path, id)| sessions::LoadedFile {
+                tree: tree.to_string(),
+                path: path.to_string(),
+                content_id: id.to_string(),
+            })
+            .collect(),
+    });
+    launch.output_recorded = Some(sessions::SourceIds {
+        files: vec![sessions::LoadedFile {
+            tree: "forged".to_string(),
+            path: "forged".to_string(),
+            content_id: "forged".to_string(),
+        }],
+    });
+    command.payload = Some(sessions::SessionCommand::from(launch).to_any());
+    let stamped = gate.stamp(&User, book);
+    let Some(command_page::Body::Command(command)) =
+        stamped.page.as_ref().and_then(|page| page.body.as_ref())
+    else {
+        panic!("a command");
+    };
+    match sessions::SessionCommand::from_any(command.payload.as_ref().unwrap()).unwrap() {
+        sessions::SessionCommand::LaunchChild(launch) => launch,
+        other => panic!("not a launch: {other:?}"),
+    }
+}
+
+fn recorded_files(launch: &sessions::LaunchChild) -> Vec<(String, String, String)> {
+    launch
+        .output_recorded
+        .iter()
+        .flat_map(|ids| &ids.files)
+        .map(|f| (f.tree.clone(), f.path.clone(), f.content_id.clone()))
+        .collect()
+}
+
+/// S12: the gate stamps, for each file a launch evidences, the id the library
+/// stream holds, and nothing a client put in `output_recorded`; a file the
+/// stream holds no id for is stamped none, which the owner's decision reads as stale.
+#[test]
+fn the_user_gate_stamps_the_recorded_ids_of_the_files_a_launch_evidences() {
+    let gate = UserGate::new(&bearer()).with_recorded(std::sync::Arc::new(Recorded(&[
+        ("users/me/library", "config.yaml", "bb"),
+        ("users/me/library", "other.yaml", "zz"),
+    ])));
+    let launch = evidenced_launch(
+        &gate,
+        Some(&[
+            ("users/me/library", "config.yaml", "aa"),
+            ("projects/p/library", "config.yaml", "cc"),
+        ]),
+    );
+    assert_eq!(
+        recorded_files(&launch),
+        vec![(
+            "users/me/library".to_string(),
+            "config.yaml".to_string(),
+            "bb".to_string()
+        )]
+    );
+}
+
+/// S12: a launch that evidences nothing (absent) is stamped no recorded ids
+/// either, so the owner's decision refuses it missing, never stale.
+#[test]
+fn the_user_gate_stamps_no_recorded_ids_on_a_launch_that_evidences_nothing() {
+    let gate =
+        UserGate::new(&bearer()).with_recorded(std::sync::Arc::new(Recorded(&[("t", "p", "id")])));
+    let launch = evidenced_launch(&gate, None);
+    assert_eq!(launch.output_sources, None);
+    assert_eq!(recorded_files(&launch), Vec::new());
+}
+
+/// S12: with no port to read from a gate leaves a forged `output_recorded` empty rather than
+/// carrying the client's.
+#[test]
+fn the_user_gate_without_a_recorded_port_clears_a_forged_recorded_evidence() {
+    let gate = UserGate::new(&bearer());
+    let launch = evidenced_launch(&gate, Some(&[("t", "p", "id")]));
+    assert_eq!(recorded_files(&launch), Vec::new());
 }
 
 // R-purge-plain: the default build can record no removal intent. A removal's

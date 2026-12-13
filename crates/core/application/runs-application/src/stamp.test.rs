@@ -90,6 +90,8 @@ fn every_guarded_command_is_stamped_with_the_credentials_requester() {
             requester: forged(),
             runtime: String::new(),
             workspace: String::new(),
+            output_sources: None,
+            output_recorded: None,
         }
         .into(),
     ];

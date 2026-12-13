@@ -810,6 +810,7 @@ impl Fixture {
             incarnation: 1,
             cause: "runner-exit".to_string(),
             unfinished: Vec::new(),
+            unfinished_messages: Vec::new(),
         };
         let book = CommandBook {
             cover: Some(cover),

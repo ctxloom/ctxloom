@@ -87,7 +87,7 @@ pub use retry::{
     title_backoff_seconds, title_retry_alarm, title_retry_at, ArmsTitleRetry, DeliverToSessions,
     TITLE_RETRYABLE_ATTEMPTS, TITLE_RETRY_ALARM_PREFIX,
 };
-pub use shared::{Delivery, LoadedFile, Loadout, SessionRef};
+pub use shared::{Delivery, LoadedFile, Loadout, SessionRef, SourceIds};
 pub use state::{Child, NameClaimState, SessionState, NAMES_DOMAIN, SESSION_DOMAIN};
 #[cfg(any(test, feature = "test-support"))]
 pub use upcast::recorded_inform;

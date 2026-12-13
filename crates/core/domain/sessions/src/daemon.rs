@@ -287,6 +287,11 @@ pub(crate) fn child_launched(
             root: launch.child_root.clone(),
         });
     }
+    evidence_current(
+        "output_sources",
+        launch.output_sources.as_ref(),
+        launch.output_recorded.as_ref(),
+    )?;
     Ok(ChildAdmitted {
         child: Some(SessionRef {
             project_id: launch.child_project_id.clone(),
@@ -302,6 +307,46 @@ pub(crate) fn child_launched(
         }),
         internal: false,
     })
+}
+
+/// Whether the evidence `supplied` (named `field`) is current against the ids
+/// the library stream `recorded` for the same files: refused
+/// `EvidenceMissing` when the sender evidences nothing (an absent message,
+/// where an empty one evidences no files), and `EvidenceStale` for the first
+/// file whose supplied id is not the recorded one. A file the stream holds no
+/// id for, whether its tree was never observed or the file is not in it, is
+/// stale with nothing recorded.
+pub(crate) fn evidence_current(
+    field: &str,
+    supplied: Option<&crate::SourceIds>,
+    recorded: Option<&crate::SourceIds>,
+) -> Result<(), SessionRejection> {
+    let Some(supplied) = supplied else {
+        return Err(SessionRejection::EvidenceMissing {
+            field: field.to_string(),
+        });
+    };
+    let held = |file: &crate::LoadedFile| {
+        recorded
+            .into_iter()
+            .flat_map(|ids| &ids.files)
+            .find(|held| held.tree == file.tree && held.path == file.path)
+            .map(|held| held.content_id.as_str())
+            .unwrap_or_default()
+    };
+    match supplied
+        .files
+        .iter()
+        .find(|file| held(file) != file.content_id)
+    {
+        None => Ok(()),
+        Some(file) => Err(SessionRejection::EvidenceStale {
+            tree: file.tree.clone(),
+            path: file.path.clone(),
+            supplied: file.content_id.clone(),
+            recorded: held(file).to_string(),
+        }),
+    }
 }
 
 /// What an owner `held`, whose own stream root is `me`, admits of an

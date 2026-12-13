@@ -447,6 +447,8 @@ async fn owner_launches_child(edge: &Arc<impl run_ports::Edge>, project: &Path, 
             workspace: "none".to_string(),
             harp: String::new(),
             output_dir: String::new(),
+            output_sources: Some(sessions::SourceIds::default()),
+            output_recorded: None,
         },
     ))
     .await

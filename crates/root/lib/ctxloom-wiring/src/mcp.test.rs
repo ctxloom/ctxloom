@@ -229,6 +229,8 @@ fn owner_launching(limit: u32) -> Result<(), String> {
             workspace: "none".to_string(),
             harp: String::new(),
             output_dir: String::new(),
+            output_sources: Some(sessions::SourceIds::default()),
+            output_recorded: None,
         })
         .result()
     {

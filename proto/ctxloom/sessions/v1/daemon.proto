@@ -133,6 +133,8 @@ message LaunchChild {
     refuses: "ctxloom.sessions.v1.ChildTargetMissing"
     refuses: "ctxloom.sessions.v1.IsolationAxisInvalid"
     refuses: "ctxloom.sessions.v1.LessContainedChild"
+    refuses: "ctxloom.sessions.v1.EvidenceMissing"
+    refuses: "ctxloom.sessions.v1.EvidenceStale"
   };
 
   reserved 4, 5, 9 to 14;
@@ -161,6 +163,15 @@ message LaunchChild {
   // cannot read).
   string harp = 17;
   string output_dir = 18;
+  // The files `output_dir` was read from, by content id: the launching
+  // station's evidence. Absent: a client that evidences nothing, refused
+  // `EvidenceMissing`.
+  optional ctxloom.type.v1.SourceIds output_sources = 19;
+  // The ids the library stream last recorded for those files: EVIDENCE the
+  // daemon's gate stamps, never the client. A file whose tree was never
+  // observed, or whose id differs from the supplied one, refuses the launch
+  // `EvidenceStale`.
+  optional ctxloom.type.v1.SourceIds output_recorded = 20;
 }
 
 // The launching client's program: file name and directory.
@@ -820,6 +831,27 @@ message ChildTargetMissing {
   option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   string field = 1;
+}
+
+// A command that carries no evidence of what it computed its value from: a
+// client older than the evidence. `field` names the absent evidence.
+message EvidenceMissing {
+  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+
+  string field = 1;
+}
+
+// Evidence computed from a file that is no longer what the library stream
+// recorded: the station supplied `supplied` for `path` in `tree`, the stream
+// holds `recorded` (empty: the file, or the whole tree, was never observed).
+// The station observes the tree again and retries.
+message EvidenceStale {
+  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+
+  string tree = 1;
+  string path = 2;
+  string supplied = 3;
+  string recorded = 4;
 }
 
 // An isolation axis a command names empty or as no word of its vocabulary:

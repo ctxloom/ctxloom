@@ -38,6 +38,8 @@ fn launch(runtime: &str, workspace: &str) -> LaunchChild {
         workspace: workspace.to_string(),
         harp: String::new(),
         output_dir: String::new(),
+        output_sources: Some(crate::SourceIds::default()),
+        output_recorded: Some(crate::SourceIds::default()),
     }
 }
 

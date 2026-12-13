@@ -145,6 +145,8 @@ fn launch() -> LaunchChild {
         requester: forged(),
         runtime: "container-rootless".to_string(),
         workspace: "none".to_string(),
+        output_sources: None,
+        output_recorded: None,
     }
 }
 
@@ -665,6 +667,47 @@ fn launched(book: &CommandBook) -> LaunchChild {
         SessionCommand::LaunchChild(launch) => launch,
         other => panic!("not a launch: {other:?}"),
     }
+}
+
+/// The ids a run's gate reads as the library stream's, scripted.
+struct Recorded;
+
+impl crate::RecordedIds for Recorded {
+    fn id_of(&self, _tree: &str, path: &str) -> Option<String> {
+        (path == "config.yaml").then(|| "recorded".to_string())
+    }
+}
+
+/// S12: the run's gate stamps the recorded ids of the files an agent's launch evidences, over
+/// whatever the agent put in `output_recorded`; a file the stream holds none for is left out.
+#[test]
+fn stamp_states_the_recorded_ids_of_the_files_a_launch_evidences() {
+    let gate = gate().with_recorded(Arc::new(Recorded));
+    let principal = futures_identity(&gate);
+    let asked = LaunchChild {
+        output_sources: Some(sessions::SourceIds {
+            files: ["config.yaml", "absent.yaml"]
+                .map(|path| sessions::LoadedFile {
+                    tree: "users/me/library".to_string(),
+                    path: path.to_string(),
+                    content_id: "supplied".to_string(),
+                })
+                .to_vec(),
+        }),
+        output_recorded: Some(sessions::SourceIds {
+            files: vec![sessions::LoadedFile::default()],
+        }),
+        ..launch()
+    };
+    let book = gate.stamp(&principal, book_of(asked, who().session_cover()));
+    let recorded = launched(&book).output_recorded.unwrap().files;
+    assert_eq!(
+        recorded
+            .iter()
+            .map(|f| (f.path.as_str(), f.content_id.as_str()))
+            .collect::<Vec<_>>(),
+        [("config.yaml", "recorded")]
+    );
 }
 
 /// A launch payload names only which registered project; the child root, session, trust and

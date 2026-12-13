@@ -133,6 +133,11 @@ impl Runners {
         kept: &crate::Projectors,
     ) -> Runners {
         let mut runners = Runners::over(edge);
+        if let Some(checkouts) = &kept.checkouts {
+            runners.gate = Arc::new(RunGate::clone(&runners.gate).with_recorded(Arc::new(
+                crate::recorded_ids::CheckoutIds(checkouts.clone()),
+            )));
+        }
         runners.hosting = hosting_runners(env);
         runners.feed = match (&kept.run_feed, &kept.pending, &kept.index) {
             (Some(feed), Some(pending), Some(index)) => Some((

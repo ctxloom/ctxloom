@@ -171,6 +171,8 @@ impl World {
             workspace: "none".to_string(),
             harp: CHILD_HARP.to_string(),
             output_dir: format!("/out/{CHILD_HARP}"),
+            output_sources: Some(sessions::SourceIds::default()),
+            output_recorded: None,
         });
         ready(self.kernel().handle::<SessionAggregate, _>(
             &self.store,

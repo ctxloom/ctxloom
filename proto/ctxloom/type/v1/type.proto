@@ -63,6 +63,16 @@ message LoadedFile {
   string content_id = 3;
 }
 
+// The files a value was computed from, each by content id. A station supplies
+// them as the evidence of what it computed (the config layers an outputs
+// folder was read from); the daemon stamps the ids the library stream last
+// recorded for the same files, and the decision compares the two. The
+// message being PRESENT, even empty, says the sender evidences its value: an
+// absent one is a sender that does not, and is refused.
+message SourceIds {
+  repeated LoadedFile files = 1;
+}
+
 // What a run's context was assembled from: the trees it drew on, the bundles
 // it names whole (what a change must touch to matter) and each file it read,
 // by content id. Recorded on the run, so the session decides what a library

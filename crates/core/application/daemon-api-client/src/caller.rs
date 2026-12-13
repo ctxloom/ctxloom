@@ -30,7 +30,7 @@ use daemon_ports::{Called, DaemonApi, Daemons};
 use daemon_proto::v1;
 use sessions::{
     ClearChild, Delivery, LaunchChild, ProjectName, RequestRestart, RestartReason, SessionName,
-    SessionRef, TargetTrust,
+    SessionRef, SourceIds, TargetTrust,
 };
 
 use crate::client::CallError;
@@ -1296,8 +1296,10 @@ impl<D: Daemons> Caller<D> {
             workspace: into.workspace.to_string(),
             harp: child.harp().to_string(),
             // The project's outputs folder is its config's, which this client
-            // does not read.
+            // does not read: it evidences no file of it yet.
             output_dir: String::new(),
+            output_sources: Some(SourceIds::default()),
+            output_recorded: None,
         };
         let key = format!("launch:{}:{}", owner.uid(), child.uid());
         Ok(self.write(api, owner, &command, &key).await?.1)

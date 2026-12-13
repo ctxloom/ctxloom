@@ -50,6 +50,32 @@ pub fn stamped(command: SessionCommand, requester: &SessionRef) -> SessionComman
     }
 }
 
+/// `launch` with `output_recorded` replaced by the ids `recorded` holds for the
+/// files `output_sources` names, whatever the client put there: a file the
+/// stream holds no id for is left out, which the owner's decision reads as
+/// stale. A launch that evidences nothing is left recording nothing.
+pub(crate) fn recorded_ids(
+    launch: LaunchChild,
+    recorded: Option<&dyn crate::RecordedIds>,
+) -> LaunchChild {
+    let files = launch
+        .output_sources
+        .iter()
+        .flat_map(|sources| &sources.files)
+        .filter_map(|file| {
+            let id = recorded?.id_of(&file.tree, &file.path)?;
+            Some(sessions::LoadedFile {
+                content_id: id,
+                ..file.clone()
+            })
+        })
+        .collect();
+    LaunchChild {
+        output_recorded: Some(sessions::SourceIds { files }),
+        ..launch
+    }
+}
+
 #[cfg(test)]
 #[path = "stamp.test.rs"]
 mod tests;

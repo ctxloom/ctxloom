@@ -1839,21 +1839,31 @@ async fn listening(
     };
     let limits: Arc<dyn runs_application::DelegationLimits> =
         Arc::new(BoardLimits(kept.board.clone().unwrap_or_default()));
+    let recorded: Option<Arc<dyn runs_application::RecordedIds>> =
+        kept.checkouts.clone().map(|checkouts| {
+            Arc::new(crate::recorded_ids::CheckoutIds(checkouts))
+                as Arc<dyn runs_application::RecordedIds>
+        });
+    let user_gate = || {
+        let gate = UserGate::new(bearer)
+            .with_limits(Arc::clone(&limits))
+            .with_outputs(Arc::clone(&outputs));
+        match &recorded {
+            Some(recorded) => gate.with_recorded(Arc::clone(recorded)),
+            None => gate,
+        }
+    };
     let (first, second) =
         daemon_api_grpc::services(Arc::clone(calls), UserGate::new(bearer), holders.clone());
     HookListener::serve_tcp_beside(
         coordinated(edge, files),
-        UserGate::new(bearer)
-            .with_limits(Arc::clone(&limits))
-            .with_outputs(Arc::clone(&outputs)),
+        user_gate(),
         SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0),
         (identity.clone(), bearers),
         |coordinator| {
             daemon_api_grpc::gated(
                 daemon_api_grpc::negotiated(coordinator, Arc::clone(calls)),
-                UserGate::new(bearer)
-                    .with_limits(Arc::clone(&limits))
-                    .with_outputs(Arc::clone(&outputs)),
+                user_gate(),
             )
         },
         [

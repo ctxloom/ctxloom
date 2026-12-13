@@ -40,6 +40,7 @@ mod container_work;
 mod library_events;
 #[cfg(feature = "test-support")]
 mod record;
+mod recorded_ids;
 #[cfg(feature = "test-support")]
 mod seed;
 mod serve;

@@ -5,13 +5,14 @@
 
 use crate::aggregate::tests::{mint, Session, HARP};
 use crate::Face;
+use crate::LoadedFile;
 use crate::{
     AdmitInternalChild, AgentLaunch, AgentLaunched, Child, ChildAdmitted, ChildEnded,
     ChildForgotten, ChildLaunchFailed, ClearChild, ClearRequested, CloseSession, Delivery,
     EndChild, ForgetChild, IncarnationOwed, LaunchChild, MessageSent, MintChild, MintSession,
     RecordAgentLaunch, RecordChildAdmission, RecordChildLaunchFailed, RecordIncarnationEnded,
-    RecordTurnRefused, SendMessage, SessionClosed, SessionEvent, SessionRef, TargetTrust,
-    TurnRefused,
+    RecordTurnRefused, SendMessage, SessionClosed, SessionEvent, SessionRef, SourceIds,
+    TargetTrust, TurnRefused,
 };
 
 /// The stream the harness addresses: root `[7; 16]`, as text.
@@ -89,8 +90,26 @@ fn launch(child: &str, requester: Option<&str>) -> LaunchChild {
         workspace: "none".to_string(),
         harp: "brisk-wren".to_string(),
         output_dir: "/out".to_string(),
+        output_sources: Some(SourceIds::default()),
+        output_recorded: Some(SourceIds::default()),
     }
 }
+
+/// The ids of the files `(tree, path, id)` name, as evidence.
+fn ids(files: &[(&str, &str, &str)]) -> Option<SourceIds> {
+    Some(SourceIds {
+        files: files
+            .iter()
+            .map(|(tree, path, id)| LoadedFile {
+                tree: tree.to_string(),
+                path: path.to_string(),
+                content_id: id.to_string(),
+            })
+            .collect(),
+    })
+}
+
+const CONFIG: (&str, &str) = ("users/me/library", "config.yaml");
 
 fn ended(incarnation: u32) -> RecordIncarnationEnded {
     RecordIncarnationEnded {
@@ -854,6 +873,85 @@ fn a_launch_into_an_untrusted_repository_is_refused() {
     let events = owner.run(elsewhere(true)).unwrap();
     assert!(matches!(&events[0], SessionEvent::ChildAdmitted(c)
         if c.child.as_ref().map(|r| r.project_id.as_str()) == Some("far-heron")));
+}
+
+/// S12: a launch whose output folder was read from files the library stream
+/// records as supplied is admitted.
+#[test]
+fn a_launch_whose_evidence_matches_the_recorded_ids_is_admitted() {
+    let mut owner = Session::minted();
+    let launched = LaunchChild {
+        output_sources: ids(&[(CONFIG.0, CONFIG.1, "aa")]),
+        output_recorded: ids(&[(CONFIG.0, CONFIG.1, "aa"), (CONFIG.0, "other.yaml", "zz")]),
+        ..launch(CHILD, None)
+    };
+    let events = owner.run(launched).unwrap();
+    assert!(matches!(&events[0], SessionEvent::ChildAdmitted(_)));
+}
+
+/// S12: a config edited between the station's read and the launch refuses
+/// the launch `evidence-stale`, naming the file and both ids.
+#[test]
+fn a_launch_whose_evidence_differs_from_the_recorded_id_is_refused_stale() {
+    let mut owner = Session::minted();
+    let (code, args) = owner
+        .run(LaunchChild {
+            output_sources: ids(&[(CONFIG.0, CONFIG.1, "aa")]),
+            output_recorded: ids(&[(CONFIG.0, CONFIG.1, "bb")]),
+            ..launch(CHILD, None)
+        })
+        .unwrap_err();
+    assert_eq!(code, "sessions-evidence-stale");
+    assert_eq!(args["tree"], CONFIG.0);
+    assert_eq!(args["path"], CONFIG.1);
+    assert_eq!(args["supplied"], "aa");
+    assert_eq!(args["recorded"], "bb");
+}
+
+/// S12: a tree the library stream never observed holds no id for the file, so
+/// evidence read from it is stale, with nothing recorded.
+#[test]
+fn a_launch_whose_tree_was_never_observed_is_refused_stale_with_nothing_recorded() {
+    let mut owner = Session::minted();
+    let (code, args) = owner
+        .run(LaunchChild {
+            output_sources: ids(&[(CONFIG.0, CONFIG.1, "aa")]),
+            output_recorded: ids(&[]),
+            ..launch(CHILD, None)
+        })
+        .unwrap_err();
+    assert_eq!(code, "sessions-evidence-stale");
+    assert_eq!(args["recorded"], "");
+}
+
+/// S12: a launch with no evidence at all (a client older than the evidence) is
+/// refused with its own code, never admitted as evidence of no files.
+#[test]
+fn a_launch_with_no_evidence_is_refused_missing_not_admitted() {
+    let mut owner = Session::minted();
+    let (code, args) = owner
+        .run(LaunchChild {
+            output_sources: None,
+            ..launch(CHILD, None)
+        })
+        .unwrap_err();
+    assert_eq!(code, "sessions-evidence-missing");
+    assert_eq!(args["field"], "output_sources");
+}
+
+/// S12: evidence of no files (a project with no config layers) is evidence,
+/// and admits.
+#[test]
+fn a_launch_evidencing_no_files_is_admitted() {
+    let mut owner = Session::minted();
+    let events = owner
+        .run(LaunchChild {
+            output_sources: ids(&[]),
+            output_recorded: ids(&[(CONFIG.0, CONFIG.1, "aa")]),
+            ..launch(CHILD, None)
+        })
+        .unwrap();
+    assert!(matches!(&events[0], SessionEvent::ChildAdmitted(_)));
 }
 
 /// K2, M3: the owner stops holding a child that ended, that failed to launch

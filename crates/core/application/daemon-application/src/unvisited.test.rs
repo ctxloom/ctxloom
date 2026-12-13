@@ -289,6 +289,8 @@ async fn test_a_wake_owed_incarnation_ends_after_the_bound_and_keeps_its_message
                 requester: None,
                 in_reply_to: None,
                 record_unwakeable: false,
+                notice_of: None,
+                sender_turn: None,
             }),
         ))
         .await

@@ -84,6 +84,7 @@ async fn test_the_stations_are_served_only_where_the_api_keeps_a_liveness() {
     let said = with
         .get_site_status(v1::GetSiteStatusRequest {
             site: "s".to_string(),
+            caller: None,
         })
         .await
         .unwrap();

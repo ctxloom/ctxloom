@@ -53,6 +53,8 @@ pub(crate) struct Record {
     /// The intent a retry finds recorded, if any.
     pub(crate) known: Option<library_checkout::Known>,
     pub(crate) sent: Mutex<Vec<CommandBook>>,
+    /// What happened, in order, when a test asks the record to say so.
+    pub(crate) events: Option<std::sync::Arc<Mutex<Vec<String>>>>,
 }
 
 impl Record {
@@ -63,12 +65,16 @@ impl Record {
             resume_holds,
             known: None,
             sent: Mutex::default(),
+            events: None,
         }
     }
 }
 
 impl Recording for Record {
     async fn send(&self, book: CommandBook) -> Result<Answered, Failure<Rejected>> {
+        if let Some(events) = &self.events {
+            events.lock().unwrap().push("send".to_string());
+        }
         self.sent.lock().unwrap().push(book);
         Ok(Answered::default())
     }

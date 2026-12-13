@@ -3036,7 +3036,6 @@ fn every_child_verb_prints_the_targets_served_session() {
 /// does not refuse is none.
 #[test]
 fn test_a_destroy_is_refused_in_the_default_build_with_a_typed_diagnostic() {
-    use coded_diagnostic::Diagnostic;
     for words in [
         vec!["remove", "--session", "amber-swift-owl", "--yes"],
         vec!["remove", "--older-than", "90d", "--yes"],

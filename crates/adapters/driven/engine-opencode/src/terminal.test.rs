@@ -4,12 +4,13 @@
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use agent_feed_port::{AgentFeed, Gate, Recorded};
 use run_ports::TerminalWake as _;
 
 use crate::terminal::{Poster, PASSWORD_VARIABLE, RENDEZVOUS_VARIABLE};
+use coded_diagnostic::Diagnostic as _;
+use file_system::{Fs as _, Rooted};
 
 const LINE: &str = "ctxloom: message from the owner 0123456789abcdef";
 
@@ -96,6 +97,10 @@ impl Stub {
                 };
                 let (status, reply) = answer(&request);
                 kept.lock().unwrap().push(request);
+                if status == 0 {
+                    // The connection ends with no answer: the request left and its end is unknown.
+                    continue;
+                }
                 let _ = write!(
                     stream,
                     "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
@@ -121,53 +126,70 @@ fn basic(password: &str) -> String {
     )
 }
 
-/// A stub that is opencode's for the sessions it lists: `sessions` is the JSON array
-/// `GET /session` answers, and each other route answers 200 as long as the password is right.
-fn opencode_with(sessions: &'static str) -> Stub {
+/// A stub that is opencode's: every route answers 200 as long as the password is right.
+fn opencode() -> Stub {
     Stub::serving(move |request| {
         if request.authorization != basic(PASSWORD) {
             return (401, String::new());
         }
         match (request.method.as_str(), request.path.as_str()) {
-            ("GET", "/session") => (200, sessions.to_string()),
-            ("POST", "/session") => (
-                200,
-                r#"{"id":"ses_made","directory":"/work/demo"}"#.to_string(),
-            ),
+            ("POST", "/session") => (200, r#"{"id":"ses_made"}"#.to_string()),
             _ => (200, "true".to_string()),
         }
     })
 }
 
-fn poster(port: u16, password: &str, directory: Option<&str>) -> Poster {
-    Poster::new(
-        format!("http://127.0.0.1:{port}"),
-        password.to_string(),
-        directory.map(str::to_string),
-    )
-    .waiting(Duration::from_millis(600))
+const RENDEZVOUS: &str = "/ready/r.json";
+
+/// A filesystem that holds the rendezvous a plugin would write, naming `url` and `session`.
+fn told(url: &str, session: Option<&str>) -> Arc<Rooted> {
+    let fs = Arc::new(Rooted::temp().unwrap());
+    write_rendezvous(&fs, url, session);
+    fs
 }
 
-const SESSIONS: &str = r#"[
-  {"id":"ses_other_dir","directory":"/elsewhere","time":{"created":1,"updated":900}},
-  {"id":"ses_old","directory":"/work/demo","time":{"created":1,"updated":10}},
-  {"id":"ses_new","directory":"/work/demo","time":{"created":2,"updated":50}}
-]"#;
+fn write_rendezvous(fs: &Rooted, url: &str, session: Option<&str>) {
+    let at = os::fixture(RENDEZVOUS);
+    fs.create_dir_all(at.parent().unwrap(), os::Mode::DIR)
+        .unwrap();
+    let text = serde_json::json!({ "url": url, "session": session }).to_string();
+    fs.write_atomic(
+        &at,
+        text.as_bytes(),
+        file_system::Perms::Exact(os::Mode::from_bits(0o644)),
+    )
+    .unwrap();
+}
 
-/// The TUI is claimed on a local port: `--hostname 127.0.0.1 --port N`, the password only in its
-/// environment (never in a flag), and the rendezvous named for the plugin to make.
+fn poster_on(fs: &Arc<Rooted>, password: &str) -> Poster {
+    Poster::new(fs.clone(), os::fixture(RENDEZVOUS), password.to_string())
+}
+
+fn url(port: u16) -> String {
+    format!("http://127.0.0.1:{port}")
+}
+
+fn wake() -> crate::TerminalWake {
+    crate::TerminalWake::new(Arc::new(Rooted::temp().unwrap()))
+}
+
+/// The TUI is launched asking for port 0 (it takes a free one and its plugin says which), the
+/// password only in its environment (never in a flag), and the rendezvous named for the plugin.
 #[test]
-fn an_opencode_terminal_is_launched_on_a_local_port_under_a_password() {
+fn an_opencode_terminal_is_launched_on_port_zero_under_a_password() {
     let mut launch = terminal_launch(crate::NAME);
-    let feed = crate::TerminalWake.prepare(&mut launch, std::path::Path::new("/tmp/r.ready"));
+    let feed = wake().prepare(&mut launch, std::path::Path::new("/tmp/r.json"));
     assert!(feed.is_some());
     let at = launch
         .args
         .iter()
         .position(|a| a == "--port")
         .expect("a port flag");
-    let port: u16 = launch.args[at + 1].parse().expect("a port number");
-    assert!(port > 0);
+    assert_eq!(
+        launch.args[at + 1],
+        "0",
+        "no port is picked for another process to take"
+    );
     let host = launch
         .args
         .iter()
@@ -185,7 +207,7 @@ fn an_opencode_terminal_is_launched_on_a_local_port_under_a_password() {
     );
     assert_eq!(
         launch.env.get(RENDEZVOUS_VARIABLE).map(String::as_str),
-        Some("/tmp/r.ready")
+        Some("/tmp/r.json")
     );
 }
 
@@ -194,8 +216,8 @@ fn an_opencode_terminal_is_launched_on_a_local_port_under_a_password() {
 fn each_launch_gets_its_own_password() {
     let mut a = terminal_launch(crate::NAME);
     let mut b = terminal_launch(crate::NAME);
-    crate::TerminalWake.prepare(&mut a, std::path::Path::new("/tmp/a"));
-    crate::TerminalWake.prepare(&mut b, std::path::Path::new("/tmp/b"));
+    wake().prepare(&mut a, std::path::Path::new("/tmp/a"));
+    wake().prepare(&mut b, std::path::Path::new("/tmp/b"));
     assert_ne!(a.env[PASSWORD_VARIABLE], b.env[PASSWORD_VARIABLE]);
 }
 
@@ -203,25 +225,28 @@ fn each_launch_gets_its_own_password() {
 #[test]
 fn opencode_leaves_another_engines_terminal_alone() {
     let mut launch = terminal_launch("claude-code");
-    assert!(crate::TerminalWake
-        .prepare(&mut launch, std::path::Path::new("/tmp/r.ready"))
+    assert!(wake()
+        .prepare(&mut launch, std::path::Path::new("/tmp/r.json"))
         .is_none());
     assert!(launch.args.is_empty() && launch.env.is_empty());
 }
 
-/// A fed message is posted as the prompt of the NEWEST session in the TUI's directory, with the
-/// password as basic auth, its framed text whole.
+/// A fed message is posted as the prompt of the session the TUI's plugin named, with the password
+/// as basic auth, its text whole, and the session list is never asked: another TUI's newer session
+/// in the same directory is not the target.
 #[test]
-fn a_fed_message_is_posted_as_the_prompt_of_the_newest_session_in_the_directory() {
-    let stub = opencode_with(SESSIONS);
-    poster(stub.port, PASSWORD, Some("/work/demo"))
+fn a_fed_message_is_posted_to_the_session_the_tui_named_and_no_list_is_asked() {
+    let stub = opencode();
+    let fs = told(&url(stub.port), Some("ses_mine"));
+    poster_on(&fs, PASSWORD)
         .post_wake(recorded(), LINE)
         .expect("posted");
     let seen = stub.requests();
-    let post = seen.last().expect("a request");
+    assert_eq!(seen.len(), 1, "{seen:?}");
+    let post = &seen[0];
     assert_eq!(
         (post.method.as_str(), post.path.as_str()),
-        ("POST", "/session/ses_new/prompt_async")
+        ("POST", "/session/ses_mine/prompt_async")
     );
     assert_eq!(post.authorization, basic(PASSWORD));
     let body: serde_json::Value = serde_json::from_str(&post.body).expect("json");
@@ -230,17 +255,17 @@ fn a_fed_message_is_posted_as_the_prompt_of_the_newest_session_in_the_directory(
     assert!(body.get("noReply").is_none(), "a prompt starts a turn");
 }
 
-/// Each fed message is one post: two messages, two prompts, nothing batched or repeated.
+/// Each fed message is one prompt: two messages, two posts, nothing batched or repeated.
 #[test]
 fn each_fed_message_is_one_prompt() {
-    let stub = opencode_with(SESSIONS);
-    let poster = poster(stub.port, PASSWORD, Some("/work/demo"));
+    let stub = opencode();
+    let fs = told(&url(stub.port), Some("ses_mine"));
+    let poster = poster_on(&fs, PASSWORD);
     poster.post_wake(recorded(), "first").unwrap();
     poster.post_wake(recorded(), "second").unwrap();
-    let prompts: Vec<String> = stub
+    let texts: Vec<String> = stub
         .requests()
         .into_iter()
-        .filter(|r| r.path.ends_with("/prompt_async"))
         .map(|r| {
             serde_json::from_str::<serde_json::Value>(&r.body).unwrap()["parts"][0]["text"]
                 .as_str()
@@ -248,17 +273,21 @@ fn each_fed_message_is_one_prompt() {
                 .to_string()
         })
         .collect();
-    assert_eq!(prompts, ["first", "second"]);
+    assert_eq!(texts, ["first", "second"]);
 }
 
-/// With no session in the directory yet (the TUI makes one at its first prompt), one is made and
-/// the TUI is told to show it, then the message is posted to it.
+/// With no session named yet (the TUI makes one at its first prompt), one is made and shown in
+/// the TUI once, then each message is posted to it; once the plugin names the TUI's own, that is
+/// the target.
 #[test]
-fn with_no_session_yet_one_is_made_and_selected_before_the_post() {
-    let stub = opencode_with("[]");
-    poster(stub.port, PASSWORD, Some("/work/demo"))
-        .post_wake(recorded(), LINE)
-        .expect("posted");
+fn with_no_session_named_one_is_made_once_and_the_plugins_session_takes_over() {
+    let stub = opencode();
+    let fs = told(&url(stub.port), None);
+    let poster = poster_on(&fs, PASSWORD);
+    poster.post_wake(recorded(), "first").unwrap();
+    poster.post_wake(recorded(), "second").unwrap();
+    write_rendezvous(&fs, &url(stub.port), Some("ses_theirs"));
+    poster.post_wake(recorded(), "third").unwrap();
     let routes: Vec<String> = stub
         .requests()
         .iter()
@@ -267,107 +296,111 @@ fn with_no_session_yet_one_is_made_and_selected_before_the_post() {
     assert_eq!(
         routes,
         [
-            "GET /session",
             "POST /session",
             "POST /tui/select-session",
-            "POST /session/ses_made/prompt_async"
+            "POST /session/ses_made/prompt_async",
+            "POST /session/ses_made/prompt_async",
+            "POST /session/ses_theirs/prompt_async",
         ]
     );
-    let select = &stub.requests()[2];
-    assert!(select.body.contains("ses_made"), "{}", select.body);
+    assert!(stub.requests()[1].body.contains("ses_made"));
 }
 
-/// A wrong password is refused by the server and said so, with a stable code and never the password.
+/// The TUI that has not said where it serves (no rendezvous yet) is not posted to: a failure that
+/// left nothing, which a resend answers; once its plugin writes it the same poster posts.
+#[test]
+fn a_tui_that_has_not_said_where_it_serves_is_not_ready_until_it_does() {
+    let stub = opencode();
+    let fs = Arc::new(Rooted::temp().unwrap());
+    let poster = poster_on(&fs, PASSWORD);
+    let failed = poster.post_wake(recorded(), LINE).expect_err("not ready");
+    assert!(
+        failed.contains("engine-opencode-feed-not-ready"),
+        "{failed}"
+    );
+    assert!(stub.requests().is_empty());
+    write_rendezvous(&fs, &url(stub.port), Some("ses_mine"));
+    poster
+        .post_wake(recorded(), LINE)
+        .expect("posted once it is there");
+    assert_eq!(stub.requests().len(), 1);
+}
+
+/// The password goes only to a server on this machine: a rendezvous that names another address is
+/// refused and nothing is sent.
+#[test]
+fn a_rendezvous_naming_a_foreign_address_is_refused_and_nothing_is_sent() {
+    let fs = told("http://203.0.113.9:4096", Some("ses_mine"));
+    let failed = poster_on(&fs, PASSWORD)
+        .post_wake(recorded(), LINE)
+        .expect_err("foreign");
+    assert!(failed.contains("engine-opencode-feed-foreign"), "{failed}");
+    assert!(!failed.contains(PASSWORD), "{failed}");
+}
+
+/// A wrong password is refused by the server and said so (a failure the daemon resends), with a
+/// stable code and never the password; it is not an unconfirmed post.
 #[test]
 fn a_refused_post_is_a_typed_failure_that_never_shows_the_password() {
-    let stub = opencode_with(SESSIONS);
-    let failed = poster(stub.port, "the-wrong-password", Some("/work/demo"))
-        .post_wake(recorded(), LINE)
-        .expect_err("refused");
+    let stub = opencode();
+    let fs = told(&url(stub.port), Some("ses_mine"));
+    let poster = poster_on(&fs, "the-wrong-password");
+    let failed = poster.post_wake(recorded(), LINE).expect_err("refused");
     assert!(failed.contains("engine-opencode-feed-refused"), "{failed}");
     assert!(failed.contains("401"), "{failed}");
     assert!(!failed.contains("the-wrong-password"), "{failed}");
+    assert!(poster.unconfirmed().is_empty());
 }
 
-/// A prompt the server answers with an error is a failure, not an acknowledgement.
+/// A server nobody listens on is a failure before the request left: said, resendable, and not
+/// counted as made.
 #[test]
-fn a_prompt_the_server_rejects_is_a_failure() {
-    let stub = Stub::serving(|request| {
-        if request.path.ends_with("/prompt_async") {
-            (500, "boom".to_string())
-        } else if request.method == "GET" {
-            (200, SESSIONS.to_string())
-        } else {
-            (200, "true".to_string())
-        }
-    });
-    let failed = poster(stub.port, PASSWORD, Some("/work/demo"))
-        .post_wake(recorded(), LINE)
-        .expect_err("rejected");
-    assert!(
-        failed.contains("engine-opencode-feed-refused") && failed.contains("500"),
-        "{failed}"
-    );
-}
-
-/// A server nobody listens on is a typed failure naming where, after the bounded wait for the TUI
-/// to come up, and never a silent drop.
-#[test]
-fn an_unreachable_server_is_a_typed_failure_saying_where() {
+fn a_server_nobody_listens_on_is_a_failure_that_left_nothing() {
     let closed = {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         l.local_addr().unwrap().port()
     };
-    let started = std::time::Instant::now();
-    let failed = poster(closed, PASSWORD, None)
-        .post_wake(recorded(), LINE)
-        .expect_err("unreachable");
+    let fs = told(&url(closed), Some("ses_mine"));
+    let poster = poster_on(&fs, PASSWORD);
+    let failed = poster.post_wake(recorded(), LINE).expect_err("unreachable");
     assert!(
         failed.contains("engine-opencode-feed-unreachable"),
         "{failed}"
     );
     assert!(failed.contains(&closed.to_string()), "{failed}");
-    assert!(
-        started.elapsed() >= Duration::from_millis(500),
-        "it waited for the TUI to come up"
-    );
+    assert!(poster.unconfirmed().is_empty());
 }
 
-/// A server that comes up after the first message is posted to once it is there: the wait is for
-/// the TUI's start, not a drop.
+/// A request that reached the server and whose answer is a server error is counted as made (never
+/// sent again: at most once) and said, once, as unconfirmed.
 #[test]
-fn a_server_that_is_a_moment_late_still_gets_the_message() {
-    let port = {
-        let l = TcpListener::bind("127.0.0.1:0").unwrap();
-        l.local_addr().unwrap().port()
-    };
-    let late = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(250));
-        let listener = TcpListener::bind(("127.0.0.1", port)).expect("the same port");
-        let (mut stream, _) = listener.accept().unwrap();
-        let mut buf = [0u8; 8192];
-        let n = stream.read(&mut buf).unwrap();
-        let first = String::from_utf8_lossy(&buf[..n])
-            .lines()
-            .next()
-            .unwrap_or_default()
-            .to_string();
-        let _ = write!(
-            stream,
-            "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n[]"
-        );
-        first
-    });
-    let _ = poster(port, PASSWORD, None).post_wake(recorded(), LINE);
-    assert!(
-        late.join().unwrap().starts_with("GET /session"),
-        "it reached the late server"
-    );
+fn a_server_error_after_the_request_is_counted_as_made_and_said() {
+    let stub = Stub::serving(|_| (500, "boom".to_string()));
+    let fs = told(&url(stub.port), Some("ses_mine"));
+    let poster = poster_on(&fs, PASSWORD);
+    poster.post_wake(recorded(), LINE).expect("counted as made");
+    let said = poster.unconfirmed();
+    assert_eq!(said.len(), 1);
+    assert_eq!(said[0].code(), "engine-opencode-feed-unconfirmed");
+    assert!(poster.unconfirmed().is_empty(), "said once");
+    assert_eq!(stub.requests().len(), 1, "sent once");
+}
+
+/// A connection that ends after the request was sent, with no answer, is the same: made, said.
+#[test]
+fn a_connection_that_ends_after_the_request_is_counted_as_made_and_said() {
+    let stub = Stub::serving(|_| (0, String::new()));
+    let fs = told(&url(stub.port), Some("ses_mine"));
+    let poster = poster_on(&fs, PASSWORD);
+    poster.post_wake(recorded(), LINE).expect("counted as made");
+    assert_eq!(poster.unconfirmed().len(), 1);
+    assert_eq!(stub.requests().len(), 1, "sent once");
 }
 
 /// The password is in no Debug output of the poster.
 #[test]
 fn the_poster_never_shows_its_password() {
-    let shown = format!("{:?}", poster(1, "secret-password-value", None));
+    let fs = Arc::new(Rooted::temp().unwrap());
+    let shown = format!("{:?}", poster_on(&fs, "secret-password-value"));
     assert!(!shown.contains("secret-password-value"), "{shown}");
 }

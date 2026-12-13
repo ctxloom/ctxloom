@@ -95,6 +95,9 @@ fn test_the_samples_hold_every_notice() {
         codes,
         [
             "engine-opencode-no-model",
+            "engine-opencode-feed-not-ready",
+            "engine-opencode-feed-foreign",
+            "engine-opencode-feed-unconfirmed",
             "engine-opencode-feed-unreachable",
             "engine-opencode-feed-refused",
             "engine-opencode-feed-unreadable",

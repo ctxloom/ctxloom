@@ -1623,3 +1623,25 @@ fn a_reach_goes_on_with_a_daemon_it_could_not_ask_and_declines_a_busy_one() {
         super::AfterSkew::Decline(_)
     ));
 }
+
+/// The environment a call carries to the daemon holds everything of the caller's but a terminal's
+/// own server password, so the daemon never sees it.
+#[test]
+fn test_a_call_never_carries_the_terminals_server_password() {
+    let env = process_env::EnvSnapshot::of([
+        ("PATH", "/usr/bin"),
+        ("OPENCODE_SERVER_PASSWORD", "the-servers-secret"),
+        ("CTXLOOM_RUN", "r-1"),
+    ]);
+    let sent = super::env_vars(&env);
+    let names: Vec<&str> = sent.vars.iter().map(|v| v.name.as_str()).collect();
+    assert!(
+        names.contains(&"PATH") && names.contains(&"CTXLOOM_RUN"),
+        "{names:?}"
+    );
+    assert!(!names.contains(&"OPENCODE_SERVER_PASSWORD"), "{names:?}");
+    assert!(sent
+        .vars
+        .iter()
+        .all(|v| !v.value.contains("the-servers-secret")));
+}

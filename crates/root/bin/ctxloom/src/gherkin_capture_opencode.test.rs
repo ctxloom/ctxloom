@@ -78,7 +78,7 @@ const DRIVER: &str = r#"import { readFileSync } from "node:fs"
 import { pathToFileURL } from "node:url"
 const [plugin, steps] = process.argv.slice(2)
 const { CtxloomPlugin } = await import(pathToFileURL(plugin).href)
-const hooks = await CtxloomPlugin({})
+const hooks = await CtxloomPlugin({ serverUrl: new URL("http://127.0.0.1:47123/") })
 for (const step of JSON.parse(readFileSync(steps, "utf8"))) {
   if (step.prompt) await hooks["chat.message"](step.prompt.input, step.prompt.output)
   else await hooks.event({ event: step.event })
@@ -498,7 +498,7 @@ fn opencode_checkout_lacks(w: &mut World, name: String) {
 }
 
 #[cucumber::then(
-    "opencode was launched on a local port under a password only its environment held, and its plugin made the rendezvous the run client waits for"
+    "opencode was launched on port 0 under a password only its environment held, and its plugin told the rendezvous the run client waits for where it serves"
 )]
 fn opencode_served_and_fed(w: &mut World) {
     w.ran().succeeds();
@@ -509,10 +509,7 @@ fn opencode_served_and_fed(w: &mut World) {
         .iter()
         .position(|a| *a == "--port")
         .expect("a --port flag");
-    assert!(
-        args[at + 1].parse::<u16>().is_ok_and(|port| port > 0),
-        "{args:?}"
-    );
+    assert_eq!(args[at + 1], "0", "no port was picked for it: {args:?}");
     let host = args
         .iter()
         .position(|a| *a == "--hostname")
@@ -531,5 +528,11 @@ fn opencode_served_and_fed(w: &mut World) {
         "the password was in argv"
     );
     let rendezvous = var("CTXLOOM_OPENCODE_RENDEZVOUS").expect("a rendezvous named");
-    assert!(files::exists(&rendezvous), "the plugin made {rendezvous}");
+    let told =
+        files::read(&rendezvous).unwrap_or_else(|e| panic!("the plugin made {rendezvous}: {e}"));
+    let told: Value = serde_json::from_str(&told).expect("the plugin wrote json");
+    assert_eq!(
+        told["url"], "http://127.0.0.1:47123",
+        "the URL its server serves on"
+    );
 }

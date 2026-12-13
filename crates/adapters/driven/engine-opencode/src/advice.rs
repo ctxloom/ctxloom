@@ -60,6 +60,16 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(OpencodeNotice::NoModel {
             agent: "dev".to_string(),
         }),
+        Box::new(crate::FeedFailure::NotReady {
+            path: "/tmp/ctxloom-run.json".to_string(),
+        }),
+        Box::new(crate::FeedFailure::Foreign {
+            url: "http://203.0.113.9:4096".to_string(),
+        }),
+        Box::new(crate::FeedFailure::Unconfirmed {
+            url: "http://127.0.0.1:4096/session/ses_x/prompt_async".to_string(),
+            detail: "connection reset".to_string(),
+        }),
         Box::new(crate::FeedFailure::Unreachable {
             url: "http://127.0.0.1:4096".to_string(),
             detail: "connection refused".to_string(),

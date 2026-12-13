@@ -11,6 +11,8 @@ publish.workspace = true
 agent-feed-port.workspace = true
 agent-client-protocol.workspace = true
 coded-diagnostic.workspace = true
+# The rendezvous the plugin writes is read through the filesystem seam.
+file-system.workspace = true
 futures.workspace = true
 # The child's listener password (D24).
 getrandom.workspace = true

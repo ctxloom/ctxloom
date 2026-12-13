@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use run_launcher::LostRun;
 use run_ports::Edge;
-use runs_application::Facts;
+use runs_application::{Facts, Recorded};
 
 use crate::daemon::Daemon;
 use crate::lease::run_text;
@@ -32,11 +32,11 @@ impl<E: Edge + 'static> Daemon<E> {
     /// End each run owed a runner that holds no lease, and each incarnation of
     /// an owner-less session owed with no run, that has been so for the lease
     /// time since this daemon first saw it. Whether it ended any. The round's
-    /// common case, nothing due, costs no await: the ending is a boxed call
-    /// of its own, since a round's future runs on a test's 2 MiB stack.
+    /// common case, nothing due, costs no await: the ending is an await of its
+    /// own, reached only when something is due.
     pub(crate) async fn watch_unvisited(&mut self) -> bool {
         match self.unvisited_due() {
-            Some(due) => Box::pin(self.end_unvisited(due)).await,
+            Some(due) => self.end_unvisited(due).await,
             None => false,
         }
     }
@@ -93,12 +93,16 @@ impl<E: Edge + 'static> Daemon<E> {
     }
 
     /// Record the ends `due` names: each run through the reaper the start-up
-    /// sweep uses, each incarnation by its keyed end. Whether any was.
+    /// sweep uses, each incarnation by its keyed end. Whether any was ended
+    /// by this call: a run skipped (ended and released) counts as work done,
+    /// as in `follow_up_lapsed`; a duplicate end, or none reaped, does not.
     async fn end_unvisited(&mut self, due: Due) -> bool {
         let mut ended = false;
         if !due.runs.is_empty() {
             match self.reaped(&due.runs).await {
-                Ok(_) => ended = true,
+                Ok(reaped) => {
+                    ended |= !(reaped.swept.is_empty() && reaped.skipped.is_empty());
+                }
                 Err(why) => (self.say)(&format!("an unvisited run was not ended: {why}")),
             }
         }
@@ -108,7 +112,7 @@ impl<E: Edge + 'static> Daemon<E> {
                 .incarnation_ended(session, *incarnation, sessions::CAUSE_ORPHANED)
                 .await
             {
-                Ok(_) => ended = true,
+                Ok(recorded) => ended |= recorded == Recorded::Applied,
                 Err(error) => (self.say)(&format!(
                     "{session}: its unvisited incarnation was not ended: {error:?}"
                 )),

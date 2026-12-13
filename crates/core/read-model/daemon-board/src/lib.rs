@@ -446,9 +446,14 @@ impl Board {
     /// The sessions, with the incarnation each owes, that no daemon plan will start and no
     /// opener has enqueued a run for: owner-less (a frontend's, not a child the plan
     /// hosts), an incarnation open, its run not enqueued.
+    ///
+    /// This bounds, on purpose, S20's hand-started session of the hooks line
+    /// (design 7.5) while that line is paused: a station that enqueues a hooks
+    /// run for an incarnation this watch ended `orphaned` must open a NEW
+    /// incarnation (D-station-lost), never rely on the owed one staying open.
     pub fn unvisited(&self) -> Vec<(String, u32)> {
         self.sessions()
-            .filter(|(_, state)| state.owner.is_none() && !state.harp.is_empty())
+            .filter(|(_, state)| state.owner.is_none())
             .filter_map(|(id, state)| Some((id, state.open_incarnation?)))
             .filter(|(id, incarnation)| self.run(id, *incarnation).is_none())
             .map(|(id, incarnation)| (id.to_string(), incarnation))

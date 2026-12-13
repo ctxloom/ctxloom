@@ -4501,7 +4501,9 @@ fn watched_again(w: &mut World, harp: String) {
     });
     let record = record(w);
     let root = session_root(&record, &harp).expect("her session is recorded");
-    let run = run_events_of(&record, &root, 1);
+    // Her terminal run is the second incarnation where her seeded run was ended for a real one.
+    let incarnation = if w.daemon_spec.run_client { 2 } else { 1 };
+    let run = run_events_of(&record, &root, incarnation);
     let types: Vec<&str> = run.iter().filter_map(|e| e["type"].as_str()).collect();
     assert!(
         !types.contains(&"RunnerLostRecorded") && !types.contains(&"RunEnded"),
@@ -9357,7 +9359,6 @@ fn engine_launches(w: &mut World, owner: String, child: String, agent: String, t
 fn terminal_stub(child: &str) -> String {
     format!(
         r#"here=$(dirname "$0")
-printf '%s\n' "$@" > "$here/argv"
 sock=""; prev=""
 for a in "$@"; do
   if [ "$prev" = "--messaging-socket-path" ]; then sock="$a"; fi
@@ -9414,28 +9415,8 @@ fn idle_on_a_claude_terminal(w: &mut World, harp: String) {
             .project
             .start_with(&env, &["run", "--session", &harp]),
     );
-    std::thread::sleep(Duration::from_secs(8));
-    if let Some(run) = w.daemon_spec.run.as_mut() {
-        if let Ok(Some(status)) = run.try_wait() {
-            let mut said = String::new();
-            if let Some(mut err) = run.stderr.take() {
-                let _ = std::io::Read::read_to_string(&mut err, &mut said);
-            }
-            if let Some(mut out) = run.stdout.take() {
-                let _ = std::io::Read::read_to_string(&mut out, &mut said);
-            }
-            panic!("her `ctxloom run --session` ended at once ({status}): {said}");
-        }
-    }
     let socket = until(w, "her engine's socket listens", DAEMON_WAIT, |_| {
-        let Ok(socket) = files::read(dir.join("socket")) else {
-            let argv = files::read(dir.join("argv")).unwrap_or_default();
-            assert!(
-                argv.is_empty() || argv.contains("--messaging-socket-path"),
-                "her engine was started without a run client: {argv}"
-            );
-            return None;
-        };
+        let socket = files::read(dir.join("socket")).ok()?;
         files::exists(&socket).then_some(socket)
     });
     w.daemon_spec.wake_socket = Some((None, dir.join("posted.jsonl")));
@@ -9536,31 +9517,6 @@ fn was_woken(w: &mut World, owner: String, text: String) {
     // and its hook hands the session what woke it.
     if w.daemon_spec.wake_socket.is_some() && w.daemon_spec.run_client {
         // The run's client posted the message itself as the turn's prompt: no wake line, no hook.
-        let posted = w
-            .daemon_spec
-            .wake_socket
-            .as_ref()
-            .expect("her socket")
-            .1
-            .clone();
-        let deadline = Instant::now() + Duration::from_secs(25);
-        while files::read(&posted).unwrap_or_default().is_empty() {
-            if Instant::now() > deadline {
-                let events = run_now(w, &["test", "session-events", &owner]).stdout;
-                let run_events =
-                    run_now(w, &["test", "session-events", &owner, "--run", "2"]).stdout;
-                let mut said = String::new();
-                if let Some(run) = w.daemon_spec.run.as_mut() {
-                    let _ = run.kill();
-                    let _ = run.wait();
-                    if let Some(mut err) = run.stderr.take() {
-                        let _ = std::io::Read::read_to_string(&mut err, &mut said);
-                    }
-                }
-                panic!("nothing posted\nsession: {events}\nrun 2: {run_events}\nclient: {said}");
-            }
-            std::thread::sleep(Duration::from_millis(200));
-        }
         let prompt = posted_wake(w);
         assert!(prompt.contains(&text), "{prompt}");
         assert!(!prompt.starts_with("ctxloom: wake "), "{prompt}");

@@ -49,6 +49,7 @@ fn request_of(book: &CommandBook) -> RecordRequest {
                 type_url: payload.type_url.clone(),
                 value: payload.value.clone(),
             }),
+        tree: String::new(),
     }
 }
 

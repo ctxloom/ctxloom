@@ -283,7 +283,7 @@ fn intents_of(command: &LibraryCommand) -> Result<Vec<Intent>, Denied> {
 
 /// Whether the path set `paths` covers `path`: an entry ending in `/` covers
 /// what is below it, any other entry that one file.
-fn covers(paths: &[String], path: &str) -> bool {
+pub fn covers(paths: &[String], path: &str) -> bool {
     paths.iter().any(|entry| match entry.strip_suffix('/') {
         Some(_) => path.starts_with(entry.as_str()),
         None => path == entry,
@@ -329,6 +329,48 @@ fn judged(footprint: Option<&Footprint>, touched: &Intent) -> Result<(), Denied>
     Ok(())
 }
 
+/// Why the step done `payload` carries cannot be recorded under the write
+/// `grants` of its tree: a path it observed that none covers, or that is not
+/// plain. None for any other fact, or a step done within the grants.
+pub(crate) fn observed_denial(
+    grants: &[&TreeGrant],
+    payload: &angzarr_embedded::Any,
+) -> Option<Denied> {
+    use angzarr_embedded::markup::DomainMessage;
+    type DoneWire = <library_tree::RecordStepDone as DomainMessage>::Wire;
+    if payload.type_url != <DoneWire as prost::Name>::type_url() {
+        return None;
+    }
+    let done: DoneWire = prost::Message::decode(payload.value.as_ref()).ok()?;
+    let tree = grants.first()?.tree.clone();
+    done.observed.iter().find_map(|seen| {
+        let Some(path) = normalised(&seen.path) else {
+            return Some(Denied::PathNotNormal {
+                path: seen.path.clone(),
+            });
+        };
+        let covered = grants.iter().any(|grant| covers(&grant.paths, &path));
+        (!covered).then(|| Denied::PathOutside {
+            tree: tree.clone(),
+            path,
+        })
+    })
+}
+
+/// Whether the footprint holds a write grant on `tree`, any path.
+fn writes_tree(footprint: Option<&Footprint>, tree: &str) -> Result<(), Denied> {
+    let writes = footprint
+        .into_iter()
+        .flat_map(|footprint| footprint.trees.iter())
+        .any(|grant| grant.tree == tree && grant.access == GrantAccess::Write);
+    match writes {
+        true => Ok(()),
+        false => Err(Denied::NoGrant {
+            tree: tree.to_string(),
+        }),
+    }
+}
+
 /// The tree `command` is for, by its name: the stream its cover must name.
 pub(crate) fn tree_of(command: &LibraryCommand) -> Option<&str> {
     match command {
@@ -337,6 +379,7 @@ pub(crate) fn tree_of(command: &LibraryCommand) -> Option<&str> {
         LibraryCommand::TrashPath(c) => Some(&c.name),
         LibraryCommand::MovePath(c) => Some(&c.name),
         LibraryCommand::RunSequence(c) => Some(&c.name),
+        LibraryCommand::AbandonIntent(c) => Some(&c.name),
         _ => None,
     }
 }
@@ -487,6 +530,11 @@ pub fn home_mount(footprint: Option<&Footprint>) -> HomeMount {
 /// Whether `footprint` allows `command`: every place it touches is judged,
 /// and one refused refuses the command whole.
 pub fn judge(footprint: Option<&Footprint>, command: &LibraryCommand) -> Result<(), Denied> {
+    // Putting an intent of a tree it writes to the aggregate as abandoned
+    // names no path: it needs the write grant alone.
+    if let LibraryCommand::AbandonIntent(abandon) = command {
+        return writes_tree(footprint, &abandon.name);
+    }
     let touched = intents_of(command)?;
     touched
         .iter()

@@ -2007,6 +2007,21 @@ fn an_intent_another_writer_holds_is_superseded_by_the_decision() {
     tree.command(replace(FILE, "f1")).unwrap();
 }
 
+/// A decision that names no writer is evidence of nothing: the abandon of a pending intent is refused as live, so a sender cannot supply a gone writer by leaving its own out.
+#[test]
+fn an_abandon_naming_no_writer_is_refused_and_the_intent_stays_pending() {
+    let mut tree = Tree::baselined();
+    tree.observe(edit(FILE, "f1"));
+    let first = request_of(&tree.command(replace_by(FILE, "f1", "gen-1")).unwrap());
+    assert_eq!(
+        tree.command(abandon(&first, "")).unwrap_err(),
+        LibraryTreeRejection::IntentLive {
+            request_id: first.clone()
+        }
+    );
+    assert!(tree.library().pending.contains_key(&first));
+}
+
 /// The intent its deciding writer holds is live: the decision is refused, whatever the sender
 /// believed, and the intent stays pending. One restamped by a resume is live to its new holder.
 #[test]

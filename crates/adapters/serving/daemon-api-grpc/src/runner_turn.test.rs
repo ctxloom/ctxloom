@@ -158,6 +158,7 @@ mod feeding {
         fn record<'a>(
             &'a self,
             _: &'a Credential,
+            _: Option<&'a str>,
             request: RecordRequest,
         ) -> BoxFuture<'a, Result<RecordResponse, tonic::Status>> {
             Box::pin(async move {
@@ -174,6 +175,7 @@ mod feeding {
         fn send<'a>(
             &'a self,
             _: &'a Credential,
+            _: Option<&'a str>,
             _: SendRequest,
         ) -> BoxFuture<'a, Result<SendResponse, tonic::Status>> {
             Box::pin(async { Err(tonic::Status::unimplemented("no sends")) })

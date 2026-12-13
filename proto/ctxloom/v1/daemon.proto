@@ -300,6 +300,9 @@ service Ctxloom {
   rpc GetRun(GetRunRequest) returns (Run) {
     option (google.api.method_signature) = "name";
   }
+  // What the record holds of one library tree, by path (ids only). A run may
+  // read the trees its footprint names.
+  rpc GetTreeState(GetTreeStateRequest) returns (TreeState);
   // A one-shot's notices, reply and end.
   // (-- api-linter: core::0136::response-message-name=disabled
   //     aip.dev/not-precedent: a daemon-folded stream of the resource's lines or events (S44). --)
@@ -2839,6 +2842,32 @@ message CreateRunRequest {
 message GetRunRequest {
   // The Run to read, by its resource name.
   string name = 1 [(google.api.field_behavior) = REQUIRED, (google.api.resource_reference).type = "ctxloom.dev/Run"];
+}
+
+// What the daemon's record holds of one library tree, by path: the content
+// id of each file it has seen and the commit it saw them at. Ids only, never
+// bytes. A station reads it to reconcile its files with the record before it
+// plans a write (`TreeState`); a tree never observed is empty.
+message TreeState {
+  // The tree, `projects/{project}/checkouts/{checkout}/library` or
+  // `users/me/library`.
+  string tree = 1;
+  // The commit last seen; empty for a repository with none yet.
+  string head = 2;
+  // The files, in path order.
+  repeated TreeEntry entries = 3;
+}
+
+// One file of a `TreeState`.
+message TreeEntry {
+  string path = 1;
+  string content_id = 2;
+}
+
+// `GetTreeState`: the tree to read.
+message GetTreeStateRequest {
+  // The tree, by its name. A run may read the trees its footprint names.
+  string tree = 1 [(google.api.field_behavior) = REQUIRED];
 }
 
 // `WatchRun`: a hosted run's events, from its first.

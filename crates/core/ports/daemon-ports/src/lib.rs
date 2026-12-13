@@ -261,6 +261,16 @@ pub trait DaemonApi: Send + Sync {
         async { Err(unserved("GetRun")) }
     }
 
+    /// `GetTreeState`: what the record holds of one library tree, by path. The
+    /// default is a daemon that does not serve it.
+    fn get_tree_state(
+        &self,
+        request: v1::GetTreeStateRequest,
+    ) -> impl Future<Output = Result<v1::TreeState, Called>> + Send {
+        let _ = request;
+        async { Err(unserved("GetTreeState")) }
+    }
+
     /// `WatchRun`: a hosted run's notices, its reply, a stop and its end,
     /// in order, as they come, until its end; unbounded in time (a turn may
     /// take as long as its deadline). The default is a daemon that does not

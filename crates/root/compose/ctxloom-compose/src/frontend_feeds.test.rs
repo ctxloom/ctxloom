@@ -71,15 +71,85 @@ fn test_a_claude_terminal_has_a_client_and_a_post_to_a_dead_socket_is_refused() 
     assert!(feeding.poster.post(&fed(1, "hi")).is_err());
 }
 
-/// An engine with no feed has no run client, and its launch is left as it was.
+/// An engine no feed claims has no run client, and its launch is left as it was.
 #[test]
 fn test_an_engine_with_no_feed_has_no_run_client() {
     let world = fixtures::World::new("nofeed");
     let wiring = world.wiring();
-    let mut launch = terminal_launch(engine_opencode::NAME);
+    let mut launch = terminal_launch("mock");
     assert!(Feeding::of(&wiring, &answer("secret"), &mut launch).is_none());
     assert!(launch.args.is_empty());
     assert!(!launch.env.contains_key(run_ports::RUN_CLIENT_VARIABLE));
+}
+
+/// An opencode terminal run gets a client: its launch names the port its TUI serves on and the
+/// password only in its environment, the run client is marked, and the feed posts the fed message
+/// to that port as a prompt with that password.
+#[test]
+fn test_an_opencode_terminal_has_a_client_that_posts_to_its_port_with_its_password() {
+    use std::io::{Read, Write};
+    let world = fixtures::World::new("opencode-feed");
+    let wiring = world.wiring();
+    let mut launch = terminal_launch(engine_opencode::NAME);
+    let feeding = Feeding::of(&wiring, &answer("secret"), &mut launch).unwrap();
+    let at = launch
+        .args
+        .iter()
+        .position(|a| a == "--port")
+        .expect("a port");
+    let port: u16 = launch.args[at + 1].parse().unwrap();
+    let password = launch.env["OPENCODE_SERVER_PASSWORD"].clone();
+    assert!(!launch.args.iter().any(|a| a.contains(&password)));
+    assert_eq!(
+        launch
+            .env
+            .get(run_ports::RUN_CLIENT_VARIABLE)
+            .map(String::as_str),
+        Some("1")
+    );
+    assert!(launch
+        .env
+        .contains_key(engine_opencode::RENDEZVOUS_VARIABLE));
+    let listener = std::net::TcpListener::bind(("127.0.0.1", port)).expect("the launch's port");
+    // No session yet: the list, one made, the TUI told to show it, then the prompt.
+    let server = std::thread::spawn(move || {
+        let mut seen = Vec::new();
+        for _ in 0..4 {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 8192];
+            let n = stream.read(&mut buf).unwrap();
+            let text = String::from_utf8_lossy(&buf[..n]).to_string();
+            let reply = if text.starts_with("GET /session") {
+                "[]"
+            } else {
+                r#"{"id":"ses_x"}"#
+            };
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
+                reply.len()
+            );
+            seen.push(text);
+        }
+        seen
+    });
+    feeding.poster.post(&fed(1, "hi")).expect("posted");
+    let seen = server.join().unwrap();
+    let prompt = seen.last().unwrap();
+    assert!(
+        prompt.starts_with("POST /session/ses_x/prompt_async"),
+        "{prompt}"
+    );
+    assert!(prompt.contains("\"text\":\"hi\""), "{prompt}");
+    use base64::Engine as _;
+    let basic = base64::engine::general_purpose::STANDARD.encode(format!("opencode:{password}"));
+    assert!(
+        prompt.to_ascii_lowercase().contains(&format!(
+            "authorization: basic {}",
+            basic.to_ascii_lowercase()
+        )),
+        "{prompt}"
+    );
 }
 
 /// A run the daemon gave no credential has no client, even on claude.

@@ -1265,6 +1265,7 @@ dependencies = [
  "angzarr-embedded",
  "angzarr-yaml",
  "auth-application",
+ "base64 0.22.1",
  "bearer-token",
  "cache-files",
  "clap",

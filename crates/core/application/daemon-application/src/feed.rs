@@ -220,7 +220,7 @@ impl<E: Edge + 'static> Daemon<E> {
             if hand_to_runner(hosted, entry, right) < entry.messages.len() {
                 return false;
             }
-        } else if !self.hand_recording(at, entry, right).await {
+        } else if !Box::pin(self.hand_recording(at, entry, right)).await {
             return false;
         }
         self.done.insert(fed_key(at, entry));
@@ -264,7 +264,8 @@ impl<E: Edge + 'static> Daemon<E> {
             let Some(hosted) = self.hosted.get_mut(&run) else {
                 return false;
             };
-            match send_one(hosted, entry, index, token) {
+            let sent = send_one(hosted, entry, index, token);
+            match sent {
                 Err(_) => {
                     let rest = Unfed {
                         turn: entry.turn,
@@ -272,18 +273,63 @@ impl<E: Edge + 'static> Daemon<E> {
                         steers: entry.steers || index > 0,
                         into_turn: entry.into_turn,
                     };
-                    hosted.owed.push(rest);
+                    if let Some(hosted) = self.hosted.get_mut(&run) {
+                        hosted.owed.push(rest);
+                    }
+                    // Boxed: the round's future must not outgrow a default thread stack.
+                    Box::pin(self.record_unhanded(at, entry.turn, &ids)).await;
                     return false;
                 }
                 Ok(Queued::Held) => {
-                    hosted
-                        .held
-                        .insert(message.message_id.clone(), fed_key(at, entry));
+                    if let Some(hosted) = self.hosted.get_mut(&run) {
+                        hosted
+                            .held
+                            .insert(message.message_id.clone(), fed_key(at, entry));
+                    }
+                    // Boxed: the round's future must not outgrow a default thread stack.
+                    Box::pin(self.record_unhanded(at, entry.turn, &ids)).await;
                 }
                 Ok(_) => {}
             }
         }
         true
+    }
+
+    /// Record that `ids`, recorded fed before the send, were not handed to
+    /// the child (it refused them, or only held them): they stay owed to the
+    /// run's end as a new delivery, which a fed record would have consumed.
+    async fn record_unhanded(&mut self, at: &RunAt, turn: u64, ids: &[String]) {
+        let book = runs_application::feed_refused_book(
+            &runs::run_root(&at.session, at.incarnation),
+            turn,
+            ids,
+            0,
+        );
+        if let Err(other) = self.edge.handle(book).await {
+            if !matches!(
+                other,
+                Failure::Projection { .. } | Failure::Downstream { .. }
+            ) {
+                (self.say)(&format!("unhanded record failed: {other:?}"));
+            }
+        }
+    }
+
+    /// Record that `ids`, recorded unhanded, were handed after all.
+    async fn record_rehanded(&mut self, at: &RunAt, turn: u64, ids: &[String]) {
+        let book = runs_application::turn_refed_book(
+            &runs::run_root(&at.session, at.incarnation),
+            turn,
+            ids,
+        );
+        if let Err(other) = self.edge.handle(book).await {
+            if !matches!(
+                other,
+                Failure::Projection { .. } | Failure::Downstream { .. }
+            ) {
+                (self.say)(&format!("rehanded record failed: {other:?}"));
+            }
+        }
     }
 
     /// Send what a refused send left owed, each run's entries in the order
@@ -303,7 +349,7 @@ impl<E: Edge + 'static> Daemon<E> {
             };
             let at = hosted.at.clone();
             for entry in std::mem::take(&mut hosted.owed) {
-                if !self.hand_sent(&at, &entry).await {
+                if !Box::pin(self.hand_sent(&at, &entry)).await {
                     owing.insert(run.clone());
                 }
             }
@@ -315,12 +361,12 @@ impl<E: Edge + 'static> Daemon<E> {
     /// only sent. The rest of it is owed again at the first the child
     /// refuses.
     async fn hand_sent(&mut self, at: &RunAt, entry: &Unfed) -> bool {
-        let Some(hosted) = self.hosted.get_mut(&at.run()) else {
-            return false;
-        };
         for index in 0..entry.messages.len() {
-            let id = &entry.messages[index].message_id;
-            if hosted.held.contains_key(id) {
+            let id = entry.messages[index].message_id.clone();
+            let Some(hosted) = self.hosted.get_mut(&at.run()) else {
+                return false;
+            };
+            if hosted.held.contains_key(&id) {
                 continue;
             }
             // Its turn and its messages' fed records were recorded: the proof.
@@ -335,9 +381,13 @@ impl<E: Edge + 'static> Daemon<E> {
                     return false;
                 }
                 Ok(Queued::Held) => {
-                    hosted.held.insert(id.clone(), fed_key(at, entry));
+                    hosted.held.insert(id, fed_key(at, entry));
                 }
-                Ok(_) => {}
+                // Taken after a refusal: it was recorded unhanded, so it is
+                // recorded handed again.
+                Ok(_) => {
+                    Box::pin(self.record_rehanded(at, entry.turn, &[id])).await;
+                }
             }
         }
         true

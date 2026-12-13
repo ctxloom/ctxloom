@@ -282,3 +282,5 @@ Noted, no action tonight: MintChild is a quiet no-op without an admission, so un
 - For the Captain, when back:
   - S2's home-write narrowing has no sender (a CLI surface, dormant, or delete);
   - S6 gap 1: MCP secrets inline in project trees.
+- **w24 GREEN, pushed 342876c43:** S8b (e9efee46e), S3 liveness-2 (b889f353d; both run_open_of arms kept), polling pass (57f71f620), S2 rework (2c91b6b8f; daemon.rs resolved as S22's enqueue_child plus `footprint: Box::default()`). 9763 tests run, 9763 passed. The two restart tests pass, so S2's stack margin holds with S22's location.
+- **w25:** feed-only (4ce577a44: R1 attempt-keyed fed records and the held steer consumed at turn start; reviewer unblocked). Its Q1 (a held item recorded before the adapter writes it) follows.

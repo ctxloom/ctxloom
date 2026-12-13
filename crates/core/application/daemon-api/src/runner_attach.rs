@@ -138,6 +138,29 @@ pub enum Due {
         session: String,
         message_ids: Vec<String>,
         delivery: i32,
+        /// How many times the engine refused it: the key of its next refusal.
+        attempts: u32,
+    },
+    /// Messages joined to the turn in flight (a steer), not yet fed: the
+    /// turn they ride (the sequence of its `TurnQueued`), their session and
+    /// ids. Fed like a turn of their own, as a steer.
+    Join {
+        sequence: u64,
+        turn: u64,
+        session: String,
+        message_ids: Vec<String>,
+        /// How many times the engine refused it: the key of its next refusal.
+        attempts: u32,
+    },
+    /// The turn in flight is asked to be cut: the turn (the sequence of its
+    /// `TurnQueued`).
+    Interrupt { sequence: u64, turn: u64 },
+    /// A clear of the engine's conversation, handed once, in order with the
+    /// turns: the session whose conversation it clears.
+    Clear {
+        sequence: u64,
+        clear_id: String,
+        session: String,
     },
     /// A stop the run was asked for.
     Stop { sequence: u64 },
@@ -149,9 +172,12 @@ impl Due {
     /// The sequence of the run event that owes this.
     pub fn sequence(&self) -> u64 {
         match self {
-            Due::Turn { sequence, .. } | Due::Stop { sequence } | Due::End { sequence } => {
-                *sequence
-            }
+            Due::Turn { sequence, .. }
+            | Due::Join { sequence, .. }
+            | Due::Interrupt { sequence, .. }
+            | Due::Clear { sequence, .. }
+            | Due::Stop { sequence }
+            | Due::End { sequence } => *sequence,
         }
     }
 }
@@ -161,10 +187,9 @@ impl Due {
 /// that lists what the client answered is answered with a duplicate, not
 /// a second act.
 pub trait RunOwed: Send + Sync {
-    /// What the terminal run `run` (UUID text) owes its client after `after`
-    /// (0: the client handled none), oldest first; none when the run is not
-    /// terminal-faced or not seen, which the runner service leaves to its
-    /// other paths.
+    /// What the run `run` (UUID text) owes its client after `after` (0: the
+    /// client handled none), oldest first; none when the run is not seen,
+    /// which the runner service leaves to its other paths.
     fn owed<'a>(&'a self, run: &'a str, after: u64) -> Pending<'a, Option<Vec<Due>>>;
 
     /// The projection's position, read BEFORE a read of it, so a change
@@ -205,21 +230,82 @@ impl RunOwed for run_feed::RunFeed {
     }
 }
 
-/// `feed`'s answer for `run`: the owed items of a terminal-faced run after
-/// `after` as [`Due`]s; none for a run that is not terminal-faced or not
-/// seen.
+/// The wire number of the delivery a turn carries: the wire enum's own, which
+/// the runs domain's enum does not share.
+fn wire_delivery(delivery: ::runs::TurnDelivery) -> i32 {
+    use daemon_proto::ctxloom::r#type::v1::Delivery as Wire;
+    match delivery {
+        ::runs::TurnDelivery::Wake => Wire::Wake,
+        ::runs::TurnDelivery::Steer => Wire::Steer,
+        ::runs::TurnDelivery::Interrupt => Wire::Interrupt,
+        ::runs::TurnDelivery::Urgent => Wire::Urgent,
+    }
+    .into()
+}
+
+/// `feed`'s answer for `run`: the owed items after `after` as [`Due`]s; none
+/// for a run not seen.
+///
+/// A terminal run's items are all announced: its client reads them as they
+/// come. A driven run's turns are gated one at a time and in order: nothing
+/// past the oldest turn or steer still owed is announced until that one is fed
+/// (an interrupt cut rides the turn that asked it, so it is never before it).
+/// A driven run's stop and end are not announced here: the daemon's own
+/// closing paths carry them.
 pub fn dues(feed: &run_feed::Feed, run: &str, after: u64) -> Option<Vec<Due>> {
     let root = uuid::Uuid::parse_str(run).ok()?;
     let root = angzarr_embedded::v1::Uuid::from_bytes(*root.as_bytes());
-    (feed.face(&root)? == ::runs::Face::Terminal).then(|| {
-        feed.owed(&root, after)
-            .into_iter()
+    let terminal = feed.face(&root)? == ::runs::Face::Terminal;
+    let all = feed.owed(&root, 0);
+    let head = (!terminal)
+        .then(|| {
+            all.iter()
+                .find(|owed| {
+                    matches!(
+                        owed.item,
+                        run_feed::Owing::Turn(_)
+                            | run_feed::Owing::Join(_)
+                            | run_feed::Owing::Clear(_)
+                    )
+                })
+                .map(|owed| owed.sequence)
+        })
+        .flatten();
+    Some(
+        all.into_iter()
+            .filter(|owed| {
+                owed.sequence > after
+                    && !owed.held
+                    && (terminal
+                        || (head.is_none_or(|head| owed.sequence <= head)
+                            && !matches!(
+                                owed.item,
+                                run_feed::Owing::Stop(_) | run_feed::Owing::End(_)
+                            )))
+            })
             .map(|owed| match owed.item {
                 run_feed::Owing::Turn(turn) => Due::Turn {
                     sequence: owed.sequence,
                     session: turn.session,
                     message_ids: turn.message_ids,
-                    delivery: turn.delivery as i32,
+                    delivery: wire_delivery(turn.delivery),
+                    attempts: owed.attempts,
+                },
+                run_feed::Owing::Join(join) => Due::Join {
+                    sequence: owed.sequence,
+                    turn: join.turn,
+                    session: join.session,
+                    message_ids: join.message_ids,
+                    attempts: owed.attempts,
+                },
+                run_feed::Owing::Interrupt(cut) => Due::Interrupt {
+                    sequence: owed.sequence,
+                    turn: cut.turn,
+                },
+                run_feed::Owing::Clear(clear) => Due::Clear {
+                    sequence: owed.sequence,
+                    clear_id: clear.clear_id,
+                    session: clear.session,
                 },
                 run_feed::Owing::Stop(_) => Due::Stop {
                     sequence: owed.sequence,
@@ -228,8 +314,8 @@ pub fn dues(feed: &run_feed::Feed, run: &str, after: u64) -> Option<Vec<Due>> {
                     sequence: owed.sequence,
                 },
             })
-            .collect()
-    })
+            .collect(),
+    )
 }
 
 #[cfg(test)]

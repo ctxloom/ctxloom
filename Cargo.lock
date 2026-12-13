@@ -1206,6 +1206,7 @@ dependencies = [
  "library",
  "library-api",
  "library-application",
+ "library-station",
  "library-tree",
  "mcp-server",
  "os",
@@ -1314,6 +1315,7 @@ dependencies = [
  "library",
  "library-api",
  "library-application",
+ "library-station",
  "library-tree",
  "liveness",
  "local-dial",
@@ -1348,6 +1350,7 @@ dependencies = [
  "sessions-application",
  "setup-application",
  "sha2 0.10.9",
+ "site-station",
  "station",
  "surface-files",
  "surface-ports",
@@ -1419,6 +1422,7 @@ dependencies = [
  "library-application",
  "library-checkout",
  "library-domain-proto",
+ "library-station",
  "library-tree",
  "liveness",
  "local-record",
@@ -1719,6 +1723,7 @@ dependencies = [
  "library-api",
  "library-application",
  "library-checkout",
+ "library-station",
  "library-tree",
  "mutants",
  "pending-approvals",
@@ -1828,6 +1833,7 @@ dependencies = [
  "daemon-api-grpc",
  "daemon-proto",
  "held-projection",
+ "library-tree",
  "mutants",
  "prost",
  "prost-types",
@@ -1847,6 +1853,7 @@ name = "daemon-application"
 version = "0.1.0"
 dependencies = [
  "agent-feed-port",
+ "angzarr-coordinator",
  "angzarr-embedded",
  "client-args",
  "coded-diagnostic",
@@ -3762,7 +3769,6 @@ name = "library-api"
 version = "0.1.0"
 dependencies = [
  "angzarr-embedded",
- "angzarr-yaml",
  "cli-support",
  "client-args",
  "coded-diagnostic",
@@ -3771,8 +3777,8 @@ dependencies = [
  "deps-application",
  "deps-ports",
  "library-application",
- "library-checkout",
  "library-domain-proto",
+ "library-station",
  "library-tree",
  "mutants",
  "presentation",
@@ -3780,9 +3786,7 @@ dependencies = [
  "run-control",
  "run-ports",
  "serde_json",
- "sessions",
  "tokio",
- "uuid",
 ]
 
 [[package]]
@@ -3851,6 +3855,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "library-station"
+version = "0.1.0"
+dependencies = [
+ "angzarr-embedded",
+ "coded-diagnostic",
+ "ctxloom-ports",
+ "daemon-proto",
+ "library-application",
+ "library-checkout",
+ "library-tree",
+ "mutants",
+ "run-ports",
+ "sessions",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "library-tree"
 version = "0.1.0"
 dependencies = [
@@ -3864,6 +3886,8 @@ dependencies = [
  "prost",
  "sessions",
  "sha2 0.10.9",
+ "tidemark",
+ "tidemark-prost",
  "uuid",
 ]
 
@@ -5381,6 +5405,7 @@ dependencies = [
  "runs",
  "sessions",
  "sha2 0.10.9",
+ "station",
  "surface-ports",
  "tokio",
  "trust",
@@ -6174,6 +6199,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d2f8bec09ae8fae0f4f265a4559a9334be3929d8504e9b536df0a41302bd1733"
 dependencies = [
  "bstr",
+]
+
+[[package]]
+name = "site-station"
+version = "0.1.0"
+dependencies = [
+ "coded-diagnostic",
+ "mutants",
+ "run-ports",
 ]
 
 [[package]]

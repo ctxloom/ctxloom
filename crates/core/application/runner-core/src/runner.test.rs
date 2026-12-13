@@ -373,6 +373,115 @@ fn a_held_message_is_recorded_fed_as_one_already_taken_is() {
     );
 }
 
+/// A message the engine only held, still held when the engine exits (a crash restarts it with its
+/// conversation, not its queue), was never handed over: the runner records it unhanded, so the run owes it
+/// as a new delivery. One the engine took (its turn start names it) before it exited is not.
+#[test]
+fn a_message_held_when_the_engine_exits_is_recorded_unhanded() {
+    let mut rig = running(driven());
+    rig.engine.answer("m1", Ok(Queued::Held));
+    rig.engine.answer("m2", Ok(Queued::Held));
+    rig.runner.feed(cause(1), message("m1"));
+    rig.runner.feed(cause(2), message("m2"));
+    rig.runner.observe(turn_started(&["m1"]));
+    rig.link.forget();
+    rig.runner.observe(exited(crashed()));
+    assert_eq!(
+        rig.link
+            .facts()
+            .into_iter()
+            .filter(|fact| matches!(fact, Fact::HeldLost { .. }))
+            .collect::<Vec<_>>(),
+        vec![Fact::HeldLost {
+            cause: cause(2),
+            message_ids: ids(&["m2"]),
+            ordinal: 0
+        }]
+    );
+}
+
+/// A held message the engine's adapter already wrote (its turn ended, cut, after the write and before the
+/// echo that names its start) was handed over: an engine that exits then is not holding it, so it is not
+/// recorded unhanded, or the restarted engine, resuming the same conversation, would be fed it twice.
+#[test]
+fn a_held_message_whose_turn_the_engine_ended_is_not_recorded_unhanded() {
+    let mut rig = running(driven());
+    rig.engine.answer("m1", Ok(Queued::Held));
+    rig.runner.feed(cause(1), message("m1"));
+    rig.runner.observe(ChildObservation::TurnEnded {
+        message_ids: ids(&["m1"]),
+        outcome: TurnOutcome::Cut {
+            native_id: Some("native-1".to_string()),
+            output: String::new(),
+            exited: true,
+        },
+    });
+    rig.runner.observe(exited(crashed()));
+    assert!(
+        !rig.link
+            .facts()
+            .iter()
+            .any(|fact| matches!(fact, Fact::HeldLost { .. })),
+        "{:?}",
+        rig.link.facts()
+    );
+}
+
+/// A second exit of an engine that holds the same message again is a loss of its own: each carries its
+/// ordinal, so the record's key differs and the second is not answered DUPLICATE.
+#[test]
+fn a_second_engine_exit_holding_the_message_again_is_its_own_loss() {
+    let mut rig = running(driven());
+    rig.engine.answer("m1", Ok(Queued::Held));
+    rig.runner.feed(cause(1), message("m1"));
+    rig.runner.observe(exited(crashed()));
+    rig.wait(Duration::from_secs(1));
+    rig.engine.answer("m1", Ok(Queued::Held));
+    rig.runner.feed(cause(1), message("m1"));
+    rig.runner.observe(exited(crashed()));
+    let lost: Vec<Fact> = rig
+        .link
+        .facts()
+        .into_iter()
+        .filter(|fact| matches!(fact, Fact::HeldLost { .. }))
+        .collect();
+    assert_eq!(
+        lost,
+        vec![
+            Fact::HeldLost {
+                cause: cause(1),
+                message_ids: ids(&["m1"]),
+                ordinal: 0
+            },
+            Fact::HeldLost {
+                cause: cause(1),
+                message_ids: ids(&["m1"]),
+                ordinal: 1
+            },
+        ]
+    );
+}
+
+/// What the exiting engine held is recorded unhanded BEFORE the run's end, so the end owes it once.
+#[test]
+fn a_held_message_is_recorded_unhanded_before_the_engine_exit_ends_the_run() {
+    let mut rig = running(driven());
+    rig.engine.answer("m1", Ok(Queued::Held));
+    rig.runner.feed(cause(1), message("m1"));
+    rig.runner.close(cause(9));
+    rig.runner.observe(exited(quit()));
+    let facts = rig.link.facts();
+    let lost = facts
+        .iter()
+        .position(|fact| matches!(fact, Fact::HeldLost { .. }))
+        .expect("held lost");
+    let ended = facts
+        .iter()
+        .position(|fact| matches!(fact, Fact::RunExited { .. }))
+        .expect("run exited");
+    assert!(lost < ended, "{facts:?}");
+}
+
 // 4. one-turn
 
 /// A one-turn engine still takes steers while its turn is open, has its input closed at the result,

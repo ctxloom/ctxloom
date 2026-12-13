@@ -64,6 +64,7 @@ use crate::{
 };
 
 use crate::{
+    ClearRefused, ClearsDue, PendingHanded, RecordClearRefused, RecordRunTurnEnded,
     RecordTurnRefused, RecordWatchClosed, RecordWatchOpened, TurnRefused, WatchClosed, WatchOpened,
 };
 
@@ -74,6 +75,22 @@ pub struct SessionAggregate {
 }
 
 impl SessionAggregate {
+    /// What the open incarnation is handed now, after the decision that owed
+    /// it was applied: what the session holds unhanded ([`wake::handed`]).
+    fn clears_due_now(&self) -> Option<crate::ClearsDue> {
+        self.session
+            .open_incarnation
+            .and_then(|run| wake::clears_due(&self.session, run))
+    }
+
+    /// What the open incarnation is handed now, after the decision that owed
+    /// it was applied: what the session holds unhanded ([`wake::handed`]).
+    fn handed_now(&self) -> Option<crate::PendingHanded> {
+        self.session
+            .open_incarnation
+            .and_then(|run| wake::handed(&self.session, run))
+    }
+
     /// The folded session.
     pub fn state(&self) -> &SessionState {
         &self.session
@@ -344,9 +361,14 @@ impl SessionAggregate {
         };
         let emit = Emit::of(sent);
         Ok(match owed {
-            Some(owed) => emit.then(move |_: &Self, _: &Context| {
-                Ok::<_, Failed<Refuses<Self, SendMessage>>>(owed)
-            }),
+            // A run owed in the same decision takes what the session holds.
+            Some(owed) => emit
+                .then(move |_: &Self, _: &Context| {
+                    Ok::<_, Failed<Refuses<Self, SendMessage>>>(owed)
+                })
+                .then(|me: &Self, _: &Context| {
+                    Ok::<_, Failed<Refuses<Self, SendMessage>>>(me.handed_now())
+                }),
             None => emit,
         })
     }
@@ -475,16 +497,20 @@ impl SessionAggregate {
         &self,
         cmd: ClearChild,
         ctx: &Context,
-    ) -> Result<ClearRequested, Failed<Refuses<Self, ClearChild>>> {
+    ) -> Result<Emit<Self>, Failed<Refuses<Self, ClearChild>>> {
         let _ = ctx;
-        daemon::clear_requested(&self.session, &cmd).map_err(|rejection| {
+        let requested = daemon::clear_requested(&self.session, &cmd).map_err(|rejection| {
             refuse!(
                 SessionRejection,
                 rejection,
                 Refuses<Self, ClearChild>,
                 [NoSession => NoSession, SessionClosed{harp} => SessionIsClosed, NotOwner{requester} => NotOwner]
             )
-        })
+        })?;
+        // A runner-hosted engine's clear is queued on its run by a policy.
+        Ok(Emit::of(requested).then(|me: &Self, _: &Context| {
+            Ok::<_, Failed<Refuses<Self, ClearChild>>>(me.clears_due_now())
+        }))
     }
 
     /// Launch a child of this session, its owner (K2).
@@ -598,12 +624,15 @@ impl SessionAggregate {
                 [SessionUnknown{harp} => SessionUnknown, SessionDestroyed{harp} => SessionIsDestroyed, SessionRunning{harp} => SessionRunning, NoNativeSession{harp} => NoNativeSession, EngineMismatch{harp, engine, asked} => EngineMismatch, WorkspaceMismatch{harp, workspace, asked} => WorkspaceMismatch]
             )
         })?;
-        Ok(match reopened {
+        let emit = match reopened {
             Some(reopened) => Emit::of(reopened).then(move |_: &Self, _: &Context| {
                 Ok::<_, Failed<Refuses<Self, ResumeSession>>>(owed)
             }),
             None => Emit::of(owed),
-        })
+        };
+        Ok(emit.then(|me: &Self, _: &Context| {
+            Ok::<_, Failed<Refuses<Self, ResumeSession>>>(me.handed_now())
+        }))
     }
 
     /// Re-host a lost child (T19, s4-Q9): owe its next incarnation.
@@ -621,16 +650,19 @@ impl SessionAggregate {
         &self,
         cmd: RehostSession,
         ctx: &Context,
-    ) -> Result<IncarnationOwed, Failed<Refuses<Self, RehostSession>>> {
+    ) -> Result<Emit<Self>, Failed<Refuses<Self, RehostSession>>> {
         let _ = ctx;
-        lifeline::rehosted(&self.session, &cmd).map_err(|rejection| {
+        let owed = lifeline::rehosted(&self.session, &cmd).map_err(|rejection| {
             refuse!(
                 SessionRejection,
                 rejection,
                 Refuses<Self, RehostSession>,
                 [NoSession => NoSession, SessionClosed{harp} => SessionIsClosed, SessionRunning{harp} => SessionRunning, NoNativeSession{harp} => NoNativeSession, RehostBudgetSpent{harp, limit, recent} => RehostBudgetSpent]
             )
-        })
+        })?;
+        Ok(Emit::of(owed).then(|me: &Self, _: &Context| {
+            Ok::<_, Failed<Refuses<Self, RehostSession>>>(me.handed_now())
+        }))
     }
 
     /// Restart the session's engine with resume (step 10e Stage 2a): owe a
@@ -827,6 +859,55 @@ impl SessionAggregate {
         fold(&mut self.session, event.into(), page);
     }
 
+    /// A turn of the session's run ended: what it holds unhanded is handed to
+    /// the open incarnation, unless a restart is owed (the restart's run takes
+    /// it); nothing when nothing is held or no run is open.
+    #[handles_fact(RecordRunTurnEnded)]
+    fn run_turn_ended(
+        &self,
+        fact: RecordRunTurnEnded,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = (fact, ctx);
+        // A clear owed goes first: nothing is handed past it (`wake::handed`).
+        if live(&self.session).is_err() {
+            return record(None::<crate::PendingHanded>);
+        }
+        match self.clears_due_now() {
+            Some(due) => record(Some(due)),
+            None => record(self.handed_now()),
+        }
+    }
+
+    /// The run refused to queue a clear: recorded, the next hand-over hands it
+    /// again; recorded on a live session only.
+    #[handles_fact(RecordClearRefused)]
+    fn clear_refused(
+        &self,
+        fact: RecordClearRefused,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        record(live(&self.session).ok().map(|_| ClearRefused {
+            clear_id: fact.clear_id,
+        }))
+    }
+
+    #[applies(ClearsDue)]
+    fn applied_clearsdue(&mut self, event: ClearsDue, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
+    }
+
+    #[applies(ClearRefused)]
+    fn applied_clearrefused(&mut self, event: ClearRefused, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
+    }
+
+    #[applies(PendingHanded)]
+    fn applied_pendinghanded(&mut self, event: PendingHanded, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
+    }
+
     #[applies(WatchOpened)]
     fn applied_watchopened(&mut self, event: WatchOpened, page: &PageContext) {
         fold(&mut self.session, event.into(), page);
@@ -946,9 +1027,6 @@ impl SessionAggregate {
         fold(&mut self.session, event.into(), page);
     }
 
-    // Equivalent: a clear is the read side's; `crate::apply` changes no state
-    // for it.
-    #[cfg_attr(test, mutants::skip)]
     #[applies(ClearRequested)]
     fn clear_requested(&mut self, event: ClearRequested, page: &PageContext) {
         fold(&mut self.session, event.into(), page);
@@ -960,9 +1038,16 @@ impl SessionAggregate {
     #[handles_fact(RecordClearHanded)]
     fn clear_handed(&self, fact: RecordClearHanded, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
         let _ = ctx;
-        record(live(&self.session).ok().map(|_| ClearHanded {
+        let handed = live(&self.session).ok().map(|_| ClearHanded {
             clear_id: fact.clear_id,
-        }))
+        });
+        // The messages held behind the clear are handed once it is.
+        let events = handed.map(|handed| pack_message(&handed));
+        Ok(FactEmit::of(events).then(
+            |me: &Self, _: &angzarr_embedded::angzarr_router::domain::CommandContext| {
+                record(me.handed_now())
+            },
+        ))
     }
 
     // Equivalent: a clear handed is the read side's, as a clear asked is;

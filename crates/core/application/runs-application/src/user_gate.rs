@@ -165,8 +165,9 @@ fn with_removal(list: Allowlist) -> Allowlist {
         .send(BodyKind::Fact, url::<sessions::RecordRemovalStepDone>())
 }
 
-/// What the user may send, but for a session's removal intent.
-fn without_removal() -> Allowlist {
+/// What the user may send, but for a session's removal intent, as (kind,
+/// type URL) pairs.
+fn entries_without_removal() -> Vec<(BodyKind, String)> {
     let removal_command = url::<sessions::RemoveSession>();
     let removal_fact = url::<sessions::RecordRemovalStepDone>();
     let commands = <sessions::SessionAggregate as Domain>::Command::type_urls();
@@ -220,6 +221,29 @@ fn without_removal() -> Allowlist {
         .chain(trust)
         .chain(approvals)
         .chain(library)
+        .collect()
+}
+
+/// What the user may send, as (kind, type URL) pairs: the one list
+/// [`user_allowlist`] folds and the re-cut ([`crate::user_allowlist_recut`])
+/// filters.
+pub(crate) fn user_entries() -> Vec<(BodyKind, String)> {
+    let entries = entries_without_removal();
+    #[cfg(feature = "purge")]
+    let entries = entries
+        .into_iter()
+        .chain([
+            (BodyKind::Command, url::<sessions::RemoveSession>()),
+            (BodyKind::Fact, url::<sessions::RecordRemovalStepDone>()),
+        ])
+        .collect();
+    entries
+}
+
+/// What the user may send, but for a session's removal intent.
+fn without_removal() -> Allowlist {
+    entries_without_removal()
+        .into_iter()
         .fold(Allowlist::none(), |list, (kind, url)| list.send(kind, url))
 }
 

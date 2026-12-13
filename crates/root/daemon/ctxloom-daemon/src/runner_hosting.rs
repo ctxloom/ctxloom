@@ -12,10 +12,11 @@ use std::sync::Arc;
 use credentials::OsTokenSource;
 use daemon_api::{MessageTexts, Pending as Pinned};
 use daemon_api_grpc::{ControlEvents, CoordinatedWrites, Registry, RunnerServer};
+use daemon_application::StoreHolderRecords;
 use daemon_proto::runner::service::runner_service_server::RunnerServiceServer;
 use file_system::Fs;
 use hook_listener::Beside;
-use runs_application::{ChildEvidence, ChildPlans, RunFacts, RunGate, StoreRunRecords};
+use runs_application::{ChildEvidence, ChildPlans, HolderGate, RunFacts, RunGate};
 
 use crate::serve::CoreEdge;
 
@@ -48,10 +49,11 @@ impl ControlEvents for Unheeded {
     fn flushed(&self, _: &str) {}
 }
 
-/// The text of the messages a terminal run's turns name, read from the
-/// pending-messages model (which the run feed, carrying ids alone, does not
-/// hold) and framed as a hook frames a message, its sender named by the
-/// session index: what the run's client posts to its engine as the turn.
+/// The text of the messages a run's turns name, read from the pending-messages
+/// model (which the run feed, carrying ids alone, does not hold). A terminal
+/// run's client gets it framed as a hook frames a message, its sender named by
+/// the session index; a driven child gets the message's own text, as its
+/// engine is given any message.
 #[derive(Clone)]
 struct SentTexts {
     pending: pending_messages::PendingMessages,
@@ -66,31 +68,49 @@ impl MessageTexts for SentTexts {
             // One model's lock at a time, on the blocking side.
             held_projection::blocking_side::spawn_blocking(move || {
                 let message = pending.pending().sent(&session, &id).cloned()?;
+                let driven = index
+                    .index()
+                    .find_by_id(&session)
+                    .is_some_and(|record| record.owner.is_some());
                 let sender = message
                     .sender
                     .as_ref()
                     .map(|sender| index.index().name_of_ref(sender))
                     .unwrap_or_default();
-                let hook = setup_application::HookMessage {
-                    id: message.message_id,
-                    delivery: sessions::delivery_word(message.delivery).to_string(),
-                    text: message.text,
-                    sender,
-                    in_reply_to: message.in_reply_to,
-                };
-                let framed = setup_application::messages_context(
-                    std::slice::from_ref(&hook),
-                    &[hook.delivery.as_str()],
-                    "",
-                    setup_application::HOOK_CONTEXT_BUDGET,
-                );
-                Some(framed.context).filter(|context| !context.is_empty())
+                text_for(driven, message, sender)
             })
             .await
             .ok()
             .flatten()
         })
     }
+}
+
+/// What a run's client is fed for `message`: its own text for a driven
+/// child, a terminal's framed as a hook frames it (`sender` named); none when
+/// there is nothing to feed.
+fn text_for(
+    driven: bool,
+    message: pending_messages::PendingMessage,
+    sender: String,
+) -> Option<String> {
+    if driven {
+        return Some(message.text).filter(|text| !text.is_empty());
+    }
+    let hook = setup_application::HookMessage {
+        id: message.message_id,
+        delivery: sessions::delivery_word(message.delivery).to_string(),
+        text: message.text,
+        sender,
+        in_reply_to: message.in_reply_to,
+    };
+    let framed = setup_application::messages_context(
+        std::slice::from_ref(&hook),
+        &[hook.delivery.as_str()],
+        "",
+        setup_application::HOOK_CONTEXT_BUDGET,
+    );
+    Some(framed.context).filter(|context| !context.is_empty())
 }
 
 /// The runners of this daemon: the gate that judges their bearers, the
@@ -136,13 +156,16 @@ impl Runners {
     /// The runners of the daemon whose core's edge is `edge`: their records
     /// read from its store, so a runner is judged by what its run recorded.
     pub(crate) fn over(edge: &Arc<CoreEdge>) -> Runners {
-        let gate = RunGate::new(
-            Arc::new(StoreRunRecords::new(Arc::clone(edge))),
+        // The holder gate over the store's records; the run-facing
+        // listeners take its run view, which judges a run by the very code
+        // the holder gate runs for it.
+        let holders = HolderGate::new(
+            Arc::new(StoreHolderRecords::new(Arc::clone(edge))),
             Arc::new(NoChildPlans),
             Arc::new(OsTokenSource),
         );
         Runners {
-            gate: Arc::new(gate),
+            gate: Arc::new(holders.run_gate()),
             registry: Arc::new(Registry::default()),
             edge: Arc::clone(edge),
             feed: None,
@@ -188,3 +211,7 @@ impl Runners {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "runner_hosting.test.rs"]
+mod tests;

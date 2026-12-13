@@ -99,6 +99,7 @@ fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
     all.extend(held_projection::diagnostic_samples());
     all.extend(worktree_git::diagnostic_samples());
     all.extend(library_api::diagnostic_samples());
+    all.extend(library_station::diagnostic_samples());
     all.extend(library_tree::diagnostic_samples());
     all.extend(tasks_ports::diagnostic_samples());
     all.extend(container_cli::diagnostic_samples());
@@ -144,6 +145,17 @@ fn main() -> ExitCode {
         .is_some_and(|verb| verb == ctxloom_compose::daemon::RUNNER_VERB)
     {
         return ExitCode::from(ctxloom_compose::runner::main(args[1..].to_vec(), &env));
+    }
+    // The station verb: hidden too, started by the daemon (or `ctxloom station
+    // --home H --site S status` by the human, the one command it answers to).
+    if args
+        .get(1)
+        .is_some_and(|verb| verb == ctxloom_compose::station_process::STATION_VERB)
+    {
+        return ExitCode::from(ctxloom_compose::station_process::main(
+            args[1..].to_vec(),
+            &env,
+        ));
     }
     let context = Context {
         version: version.to_string(),

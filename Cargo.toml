@@ -133,6 +133,7 @@ env-template = { path = "crates/core/domain/env-template" }
 # The variant sets the engine adapters declare (engines, credential types): data the config reader judges a use: against.
 declared-engines = { path = "crates/core/domain/declared-engines" }
 station-index = { path = "crates/core/read-model/station-index" }
+site-station = { path = "crates/core/site-station/site-station" }
 trust-index = { path = "crates/core/read-model/trust-index" }
 run-feed = { path = "crates/core/read-model/run-feed" }
 library-domain-proto = { path = "crates/core/wire/library-domain-proto" }
@@ -140,6 +141,7 @@ library-tree = { path = "crates/core/domain/library-tree" }
 library-checkout = { path = "crates/core/read-model/library-checkout" }
 isolation-api = { path = "crates/core/application/isolation-api" }
 library-api = { path = "crates/core/application/library-api" }
+library-station = { path = "crates/core/station/library-station" }
 approvals-proto = { path = "crates/core/wire/approvals-proto" }
 approvals = { path = "crates/core/domain/approvals" }
 pending-approvals = { path = "crates/core/read-model/pending-approvals" }

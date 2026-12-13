@@ -378,7 +378,7 @@ fn an_answer_without_an_event_or_an_observable_one_records_nothing() {
         .is_empty());
 }
 
-const A_BEARER: &str = "0a1b2c3d-0000-4000-8000-000000000001.abababababababababababababababababababababababababababababababab"; // gitleaks:allow
+const A_BEARER: &str = "r.0a1b2c3d-0000-4000-8000-000000000001.abababababababababababababababababababababababababababababababab"; // gitleaks:allow
 
 fn a_book() -> angzarr_embedded::v1::CommandBook {
     angzarr_embedded::v1::CommandBook::default()

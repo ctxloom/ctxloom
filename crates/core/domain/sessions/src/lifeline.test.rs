@@ -11,6 +11,7 @@ fn ended(incarnation: u32, cause: &str) -> RecordIncarnationEnded {
         incarnation,
         cause: cause.to_string(),
         unfinished: Vec::new(),
+        unfinished_messages: Vec::new(),
     }
 }
 
@@ -917,6 +918,8 @@ fn lost_mid_first_task(unfinished: &[&str]) -> (Session, Vec<SessionEvent>) {
             incarnation: 1,
             cause: "orphaned".to_string(),
             unfinished: unfinished.iter().map(ToString::to_string).collect(),
+
+            unfinished_messages: Vec::new(),
         },
         "end:s:1",
     );
@@ -934,9 +937,20 @@ fn an_unbound_loss_mid_first_task_requeues_the_task_once() {
         SessionEvent::MessagesRequeued(crate::MessagesRequeued {
             incarnation: 1,
             message_ids: vec!["m1".to_string()],
+
+            messages: vec![crate::UnhandedMessage {
+                message_id: "m1".to_string(),
+                delivery: crate::Delivery::Wake,
+                sender: None,
+            }],
         })
     );
-    assert_eq!(events.len(), 3, "{events:?}");
+    assert!(
+        matches!(&events[3], SessionEvent::PendingHanded(h)
+            if h.run == 2 && h.messages.len() == 1 && h.messages[0].message_id == "m1"),
+        "the fresh run is handed the task: {events:?}"
+    );
+    assert_eq!(events.len(), 4, "{events:?}");
     assert_eq!(session.state().open_incarnation, Some(2));
     assert_eq!(session.state().pending_messages, ["m1"]);
     let again = session.fact(ended(1, "orphaned"), "end:s:1:again");
@@ -953,7 +967,8 @@ fn a_fresh_start_with_nothing_unfinished_requeues_nothing() {
 }
 
 /// NEW-DESIGN: a spent budget leaves the child ended, so there is no fresh
-/// incarnation to carry the task and nothing is requeued.
+/// incarnation to carry the task: it is requeued unhanded and nothing is
+/// handed to a run.
 #[test]
 fn a_spent_budget_requeues_nothing() {
     let mut session = lost_fresh(crate::REHOST_BUDGET);
@@ -962,16 +977,20 @@ fn a_spent_budget_requeues_nothing() {
             incarnation: crate::REHOST_BUDGET + 1,
             cause: "orphaned".to_string(),
             unfinished: vec!["m1".to_string()],
+
+            unfinished_messages: Vec::new(),
         },
         "end:s:last",
     );
-    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(events.len(), 2, "{events:?}");
+    assert!(matches!(events[1], SessionEvent::MessagesRequeued(_)));
+    assert_eq!(session.state().unhanded.len(), 1);
 }
 
-/// NEW-DESIGN: a bound child's loss requeues nothing: its re-host resumes the
-/// conversation, which already holds the unfinished messages.
+/// NEW-DESIGN: a bound child's loss requeues what the run left unfinished as
+/// unhanded, with no fresh incarnation: its re-host hands it to the resumed run.
 #[test]
-fn a_bound_loss_requeues_nothing() {
+fn a_bound_loss_requeues_the_unfinished_as_unhanded() {
     let mut session = Session::new();
     session.run(mint(crate::aggregate::tests::HARP)).unwrap();
     session
@@ -986,10 +1005,136 @@ fn a_bound_loss_requeues_nothing() {
             incarnation: 1,
             cause: "orphaned".to_string(),
             unfinished: vec!["m1".to_string()],
+
+            unfinished_messages: Vec::new(),
         },
         "end:s:1",
     );
-    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(events.len(), 2, "{events:?}");
+    assert!(matches!(events[1], SessionEvent::MessagesRequeued(_)));
+    assert_eq!(session.state().unhanded.len(), 1);
+}
+
+fn wake(id: &str) -> crate::SendMessage {
+    crate::SendMessage {
+        message_id: id.to_string(),
+        delivery: crate::Delivery::Wake,
+        text: format!("text of {id}"),
+        requester: None,
+        in_reply_to: None,
+        record_unwakeable: false,
+    }
+}
+
+/// A message sent while a restart is owed waits for the run the restart
+/// brings: it is parked unhanded (no run), and the restart's incarnation is
+/// handed it, not the run being restarted.
+#[test]
+fn test_a_message_sent_while_a_restart_is_owed_is_handed_to_the_restarts_run() {
+    let mut session = Session::new();
+    session
+        .run(MintSession {
+            owner: Some(crate::SessionRef {
+                project_id: "calm-otter".to_string(),
+                session: "0a0a0a0a-0a0a-0a0a-0a0a-0a0a0a0a0a0a".to_string(),
+            }),
+            depth: 1,
+            ..mint(crate::aggregate::tests::HARP)
+        })
+        .unwrap();
+    session
+        .bound(crate::BindEngineSession {
+            native_id: "native-1".to_string(),
+            transcript_path: String::new(),
+            engine_version: None,
+        })
+        .unwrap();
+    session
+        .run(restart(crate::RestartReason::Operator))
+        .unwrap();
+    let sent = session.run(wake("m1")).unwrap();
+    assert!(
+        matches!(&sent[..], [SessionEvent::MessageSent(m)] if m.run == 0),
+        "parked, no run, nothing handed: {sent:?}"
+    );
+    assert_eq!(session.state().unhanded.len(), 1);
+
+    session.fact(ended(1, "restarted"), "end:s:1");
+    let events = session.run(rehost("restart")).unwrap();
+    assert!(
+        matches!(&events[..], [SessionEvent::IncarnationOwed(_), SessionEvent::PendingHanded(h)]
+            if h.run == 2 && h.messages.len() == 1 && h.messages[0].message_id == "m1"),
+        "{events:?}"
+    );
+    assert!(session.state().unhanded.is_empty());
+}
+
+/// What a bound child's lost run never answered is given back as unhanded, and
+/// the next incarnation (a re-host) is handed it.
+#[test]
+fn test_a_lost_runs_unfinished_message_is_handed_to_the_rehosted_run() {
+    let mut session = running_child();
+    session.fact(
+        RecordIncarnationEnded {
+            incarnation: 1,
+            cause: "orphaned".to_string(),
+            unfinished: vec!["m1".to_string()],
+
+            unfinished_messages: Vec::new(),
+        },
+        "end:s:1",
+    );
+    assert_eq!(session.state().unhanded.len(), 1);
+    let events = session.run(rehost("")).unwrap();
+    assert!(
+        matches!(&events[..], [SessionEvent::IncarnationOwed(_), SessionEvent::PendingHanded(h)]
+            if h.run == 2 && h.messages.len() == 1 && h.messages[0].message_id == "m1"),
+        "{events:?}"
+    );
+}
+
+/// What a run's end owes again comes back as it was sent: a steer or an urgent message keeps its
+/// delivery, and a message from another session keeps its sender, in the session's unhanded list.
+#[test]
+fn test_a_requeued_message_keeps_its_delivery_and_sender() {
+    let parent = crate::SessionRef {
+        project_id: "calm-otter".to_string(),
+        session: "0a0a0a0a-0a0a-0a0a-0a0a-0a0a0a0a0a0a".to_string(),
+    };
+    let mut session = running_child();
+    session.fact(
+        RecordIncarnationEnded {
+            incarnation: 1,
+            cause: "orphaned".to_string(),
+            unfinished: vec!["s1".to_string(), "u1".to_string()],
+            unfinished_messages: vec![
+                crate::UnhandedMessage {
+                    message_id: "s1".to_string(),
+                    delivery: crate::Delivery::Steer,
+                    sender: Some(parent.clone()),
+                },
+                crate::UnhandedMessage {
+                    message_id: "u1".to_string(),
+                    delivery: crate::Delivery::Urgent,
+                    sender: None,
+                },
+            ],
+        },
+        "end:s:1",
+    );
+    let held: Vec<_> = session
+        .state()
+        .unhanded
+        .iter()
+        .map(|m| (m.message_id.clone(), m.delivery, m.sender.clone()))
+        .collect();
+    assert_eq!(
+        held,
+        [
+            ("s1".to_string(), crate::Delivery::Steer, Some(parent)),
+            ("u1".to_string(), crate::Delivery::Urgent, None),
+        ]
+    );
 }
 
 /// Every way a session's next incarnation is opened: a resume, a re-host, a wake sent to the

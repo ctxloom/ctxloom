@@ -1498,7 +1498,6 @@ impl<E: Edge + 'static> Daemon<E> {
         // is given none of them until the buffer is, so the child's one queue
         // keeps the order things were recorded in.
         let mut behind: BTreeSet<String> = BTreeSet::new();
-        self.unhold_the_refused();
         behind.extend(self.feed_owed().await);
         for (project_id, step) in self.plan() {
             // Draining, it starts no child and gives none a turn but the
@@ -1821,8 +1820,7 @@ impl<E: Edge + 'static> Daemon<E> {
 
     /// The enqueue of the run of the child `at` names, judged on the child's
     /// evidence and recorded with what it was given (step 9, the grant), what
-    /// its plan decided (the spec) and where it is. Boxed: a test runs
-    /// `start`'s large future on 2 MiB.
+    /// its plan decided (the spec) and where it is.
     async fn enqueue_child(
         &self,
         at: &RunAt,
@@ -1831,8 +1829,8 @@ impl<E: Edge + 'static> Daemon<E> {
         spec: runs::LaunchSpec,
         (owner, open_incarnation): (Option<runs::Requester>, u32),
     ) -> Result<runs_application::Enqueued, runs_application::EnqueueError> {
-        Box::pin(
-            Enqueuer::new(Arc::clone(&self.edge)).enqueue(EnqueueRequest {
+        Enqueuer::new(Arc::clone(&self.edge))
+            .enqueue(EnqueueRequest {
                 session: at.session.clone(),
                 incarnation: at.incarnation,
                 mode: RunMode::Structured,
@@ -1847,9 +1845,8 @@ impl<E: Edge + 'static> Daemon<E> {
                 footprint: Box::default(),
                 open_incarnation: Some(open_incarnation),
                 location: Some(self.child_location(at, project_dir)),
-            }),
-        )
-        .await
+            })
+            .await
     }
 
     /// Where the run of the child `at` names is (ruling D-locations-session): its
@@ -2625,23 +2622,6 @@ impl<E: Edge + 'static> Daemon<E> {
         .await
     }
 
-    /// What each hosted child's runner refused since last asked is no
-    /// longer held, and the turn it was held in is owed again: the daemon,
-    /// whose plan it is, sends it again.
-    fn unhold_the_refused(&mut self) {
-        let Some(runners) = &self.runners else {
-            return;
-        };
-        let streams = runners.hosts.streams();
-        for (run, hosted) in &mut self.hosted {
-            for id in streams.refused(run) {
-                if let Some(key) = hosted.held.remove(&id) {
-                    self.done.remove(&key);
-                }
-            }
-        }
-    }
-
     /// The runner `launch` is for, spawned by `runners`.
     fn spawn_runner(
         runners: &RunnerHosting,
@@ -2818,3 +2798,7 @@ impl<E: Edge + 'static> Daemon<E> {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "daemon_frames.test.rs"]
+pub(crate) mod frames;

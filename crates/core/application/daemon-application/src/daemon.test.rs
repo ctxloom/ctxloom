@@ -1661,10 +1661,11 @@ async fn a_fresh_daemon_catches_every_read_model_up_before_its_first_round() {
         folds.board.board().session(CHILD).is_some(),
         "the board holds it at the start"
     );
-    assert_eq!(
-        folds.pending.pending().pending(CHILD).len(),
-        1,
-        "its pending message is folded at the start"
+    // The session is a terminal's, so its message is carried by a turn its run
+    // was queued: sent, though no longer pending.
+    assert!(
+        folds.pending.pending().sent(CHILD, "m1").is_some(),
+        "its message is folded at the start"
     );
     assert_eq!(
         folds.trusts.index().trusted_now().len(),

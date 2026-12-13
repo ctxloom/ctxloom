@@ -59,6 +59,21 @@ fn fed() -> Written {
     })
 }
 
+fn held_lost() -> Written {
+    held_lost_by(0)
+}
+
+fn held_lost_by(ordinal: u32) -> Written {
+    Written::Unhanded(
+        runs::RecordFeedRefused {
+            turn: 9,
+            message_ids: vec!["m-1".to_string()],
+            held_lost: true,
+        },
+        ordinal,
+    )
+}
+
 fn cleared() -> Written {
     Written::Observed(Observation::Cleared(runs::RecordConversationCleared {
         native_session: "S2".to_string(),
@@ -85,6 +100,9 @@ fn daemon_book(written: &Written) -> CommandBook {
         Written::Observed(observation) => observation.book(&who().session, &who().run),
         Written::Fed(fed) => {
             runs_application::turn_fed_book(&who().run, fed.turn, &fed.message_ids)
+        }
+        Written::Unhanded(lost, ordinal) => {
+            runs_application::held_lost_book(&who().run, lost.turn, &lost.message_ids, *ordinal)
         }
     }
 }
@@ -136,7 +154,7 @@ fn a_clear_observed_is_recorded_on_the_run() {
 /// Every record a runner sends up is the fact and key the daemon's own recorder writes for it, so moving a child under a runner records nothing twice and nothing new.
 #[test]
 fn every_record_goes_up_as_the_daemons_recorder_writes_it() {
-    for written in [completed(), bound(), fed(), cleared()] {
+    for written in [completed(), bound(), fed(), held_lost(), cleared()] {
         let request = record_of(&written, &who());
         assert_eq!(
             sent(&request),
@@ -196,4 +214,18 @@ fn an_answer_is_took_for_posted_and_already_and_refused_otherwise() {
         kind(Taken::Refused { why: "gone".to_string() }),
         Kind::Refused(r) if r.message_id == "m-1" && r.why == "gone"
     ));
+}
+
+/// The record an engine exit holding messages goes up under is keyed by the exit's ordinal, counted
+/// down from the top of the attempt range, as these literals say (not through the constant): the
+/// first exit's key ends in 4294967295, the second's in 4294967294, so a second exit holding the same
+/// message is not answered DUPLICATE and the message is not silently lost.
+#[test]
+fn an_engine_exit_holding_messages_goes_up_under_a_key_of_its_ordinal() {
+    let run = uuid::Uuid::from_bytes(*who().run.value.first_chunk::<16>().unwrap())
+        .hyphenated()
+        .to_string();
+    let key = |ordinal| record_of(&held_lost_by(ordinal), &who()).fact_id;
+    assert_eq!(key(0), format!("refused:{run}:9:m-1:1:4294967295"));
+    assert_eq!(key(1), format!("refused:{run}:9:m-1:1:4294967294"));
 }

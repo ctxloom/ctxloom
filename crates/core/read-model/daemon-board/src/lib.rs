@@ -852,7 +852,8 @@ impl ProjectorHandler for Boards {
 }
 
 /// Whether a run's end is CONFIRMED: its holder or its engine reported it, or a stop that was
-/// requested was honoured (a drain's included). An allow-list, so a cause added later reads
+/// requested was honoured (a drain's included, `Drained`; a drain that gave up on the run,
+/// `DrainInterrupted`, is the daemon's own end and proves nothing). An allow-list, so a cause added later reads
 /// unproven until it is listed: an end the daemon only inferred (a lapse, a lost runner, an
 /// orphaned launch) proves nothing about a terminal that may still run.
 fn confirmed_end(cause: &runs::EndCause) -> bool {
@@ -864,7 +865,6 @@ fn confirmed_end(cause: &runs::EndCause) -> bool {
             | EndCause::LaunchFailed
             | EndCause::IdleReaped
             | EndCause::Drained
-            | EndCause::DrainInterrupted
     )
 }
 

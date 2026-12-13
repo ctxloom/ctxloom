@@ -36,6 +36,7 @@
 mod adopt;
 mod daemon;
 mod feed;
+mod holder_records;
 mod lease;
 mod liveness;
 pub mod loaded;
@@ -55,6 +56,7 @@ mod unvisited;
 mod watches;
 
 pub use daemon::{record_bootstrap, Daemon, Folds, Place, Ports, Taken};
+pub use holder_records::StoreHolderRecords;
 pub(crate) use lease::FRONTEND_HOLDERS;
 pub use liveness::{Liveness, Open};
 pub use one_shot::{

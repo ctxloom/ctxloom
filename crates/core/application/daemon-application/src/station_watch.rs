@@ -17,15 +17,11 @@ use run_ports::Edge;
 use runs_application::Facts;
 
 use crate::daemon::Daemon;
+use crate::station_attach::station_holder;
 use crate::Open;
 
 /// What the holder of a station's attachment begins with.
 const STATION_HOLDERS: &str = "station:";
-
-/// The liveness holder of the attachment of `site` at `epoch`.
-pub(crate) fn station_holder(site: &str, epoch: u32) -> String {
-    format!("station:{site}:{epoch}")
-}
 
 /// The lapse of the attachment of `site` at `epoch`, which the daemon's
 /// liveness watch found silent (`station:<site>:<epoch>:lapsed`).

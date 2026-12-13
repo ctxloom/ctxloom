@@ -30,6 +30,7 @@ library.workspace = true
 library-application.workspace = true
 # The library reads' observation (step 10a U2), served by the daemon.
 library-api.workspace = true
+library-station.workspace = true
 deps.workspace = true
 deps-application.workspace = true
 deps-files.workspace = true
@@ -79,6 +80,7 @@ scheduler-loop.workspace = true
 # the kernel and shared with the loop, and the clock and wait it runs on.
 # A project's trust (step 8 U1): its aggregate and the index the daemon
 # registers and keeps warm.
+site-station.workspace = true
 station.workspace = true
 trust.workspace = true
 # A library tree (step 10a U0): its aggregate, its wire types (the

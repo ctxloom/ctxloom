@@ -534,6 +534,7 @@ fn a_reopened_session_takes_messages_again() {
         in_reply_to: None,
         record_unwakeable: false,
         sender_turn: None,
+        notice_of: None,
     });
     assert!(sent.is_ok(), "{sent:?}");
 }
@@ -1025,6 +1026,7 @@ fn wake(id: &str) -> crate::SendMessage {
         in_reply_to: None,
         record_unwakeable: false,
         sender_turn: None,
+        notice_of: None,
     }
 }
 
@@ -1164,6 +1166,7 @@ impl Opener {
                 in_reply_to: None,
                 record_unwakeable: false,
                 sender_turn: None,
+                notice_of: None,
             }),
         };
         outcome.map_err(|(code, _)| code)

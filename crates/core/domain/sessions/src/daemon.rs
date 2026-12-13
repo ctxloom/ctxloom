@@ -113,7 +113,8 @@ pub(crate) fn closed(
 
 /// What a message records: nothing for a message id the session already
 /// recorded (an idempotent receiver: the repeat is one message, however it
-/// was addressed); otherwise refused on a closed session, a steer from
+/// was addressed), nor for a notice of a turn that already sent the session
+/// a message; otherwise refused on a closed session, a steer from
 /// a steer, urgent or interrupt from a session that is not the owner, to a
 /// primary nobody watches, and with a delivery the session's engine cannot
 /// honour (S-c); any delivery to a session
@@ -125,6 +126,15 @@ pub(crate) fn message_sent(
 ) -> Result<Option<(MessageSent, Option<IncarnationOwed>)>, SessionRejection> {
     let held = live(held)?;
     if held.sent_messages.contains(&send.message_id) {
+        return Ok(None);
+    }
+    // A notice of a turn that already sent this session a message tells it
+    // nothing more: recorded as nothing.
+    if send
+        .notice_of
+        .as_ref()
+        .is_some_and(|turn| held.heard_in.contains(turn))
+    {
         return Ok(None);
     }
     let held = open(held)?;

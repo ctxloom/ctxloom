@@ -55,6 +55,7 @@ fn message(id: &str, delivery: Delivery) -> PendingMessage {
             session: "owner".to_string(),
         }),
         in_reply_to: None,
+        sender_turn: None,
     }
 }
 
@@ -681,6 +682,7 @@ fn a_turn_the_engine_started_or_ended_is_no_longer_unfed() {
         owner: None,
         session: String::new(),
         engine: String::new(),
+        incarnation: 0,
     });
     let cut = RunEvent::TurnInterrupted(runs::TurnInterrupted {
         turn: 1,
@@ -753,6 +755,7 @@ fn a_turn_failed_by_the_loss_of_its_host_does_not_count_as_taken() {
             owner: None,
             session: String::new(),
             engine: String::new(),
+            incarnation: 0,
         })
     };
     let mut pending = buffered(

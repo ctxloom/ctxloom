@@ -125,6 +125,7 @@ fn a_command_loads_a_stream_holding_an_old_inform() {
         in_reply_to: None,
         record_unwakeable: true,
         sender_turn: None,
+        notice_of: None,
     });
     assert!(sent.result().is_ok(), "the stream with an old inform loads");
 }

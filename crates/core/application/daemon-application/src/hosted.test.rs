@@ -1730,6 +1730,7 @@ async fn a_queued_turn_is_fed_its_first_message_then_the_rest_joined() {
         in_reply_to: None,
         record_unwakeable: false,
         sender_turn: None,
+        notice_of: None,
     };
     world.handle(CHILD, send("m-wake", Delivery::Wake)).await;
     world.handle(CHILD, send("m-steer", Delivery::Steer)).await;
@@ -1799,6 +1800,7 @@ async fn a_partial_feed_resumes_from_the_first_unsent_message() {
         in_reply_to: None,
         record_unwakeable: false,
         sender_turn: None,
+        notice_of: None,
     };
     world.engine.asked.lock().unwrap().send_refused = Some("m2".to_string());
     world.handle(CHILD, send("m1", Delivery::Wake)).await;
@@ -1831,6 +1833,7 @@ pub(crate) fn message_to_child(id: &str, delivery: Delivery) -> sessions::SendMe
         in_reply_to: None,
         record_unwakeable: false,
         sender_turn: None,
+        notice_of: None,
     }
 }
 
@@ -1974,6 +1977,7 @@ async fn a_duplicate_queue_turn_feeds_nothing_twice() {
         text: "text of m1".to_string(),
         sender: None,
         in_reply_to: None,
+        sender_turn: None,
     };
     world.daemon.deliver(&at, &again, &[message]).await;
     assert_eq!(world.engine.asked.lock().unwrap().sent.len(), 1, "fed once");
@@ -3318,6 +3322,7 @@ async fn a_hosted_childs_turn_is_in_flight_until_it_ends() {
                 in_reply_to: None,
                 record_unwakeable: false,
                 sender_turn: None,
+                notice_of: None,
             },
         )
         .await;
@@ -3375,6 +3380,7 @@ fn wake(id: &str) -> sessions::SendMessage {
         in_reply_to: None,
         record_unwakeable: false,
         sender_turn: None,
+        notice_of: None,
     }
 }
 
@@ -4420,6 +4426,7 @@ async fn a_parked_child_takes_a_steer_and_holds_a_wake_for_the_resumed_session()
                 in_reply_to: None,
                 record_unwakeable: false,
                 sender_turn: None,
+                notice_of: None,
             },
         )
         .await;
@@ -4439,6 +4446,7 @@ async fn a_parked_child_takes_a_steer_and_holds_a_wake_for_the_resumed_session()
                 in_reply_to: None,
                 record_unwakeable: false,
                 sender_turn: None,
+                notice_of: None,
             },
         )
         .await;

@@ -184,8 +184,24 @@ pub fn unheld(
             .open_incarnation
             .and_then(|incarnation| board.run(child, incarnation))
             .is_some_and(|run| run.live() && !run.state.turns.is_empty());
-        let untold =
-            plan::last_turn_notice(board, child, session).is_some_and(|key| !told.contains(&key));
+        // A turn that sent the owner a message owes it no notice (the
+        // owner's session records none), so the message waiting here is
+        // what told it.
+        let replied =
+            plan::last_ended_turn(board, child, session).is_some_and(|(incarnation, ended)| {
+                pending.iter().any(|message| {
+                    message
+                        .sender
+                        .as_ref()
+                        .is_some_and(|sender| sender.session == child)
+                        && message.sender_turn.as_ref().is_some_and(|turn| {
+                            turn.incarnation == incarnation && turn.turn == ended.turn
+                        })
+                })
+            });
+        let untold = !replied
+            && plan::last_turn_notice(board, child, session)
+                .is_some_and(|key| !told.contains(&key));
         held_by_owner && (in_flight || untold) && !session.closed
     };
     pending
@@ -345,6 +361,7 @@ pub fn notice(
             in_reply_to: None,
             record_unwakeable: true,
             sender_turn: None,
+            notice_of: None,
         },
     })
 }
@@ -382,6 +399,7 @@ pub fn drain_guidance(
             in_reply_to: None,
             record_unwakeable: false,
             sender_turn: None,
+            notice_of: None,
         },
     })
 }

@@ -70,6 +70,7 @@ fn every_guarded_command_is_stamped_with_the_credentials_requester() {
             in_reply_to: None,
             record_unwakeable: false,
             sender_turn: None,
+            notice_of: None,
         }
         .into(),
         ClearChild {

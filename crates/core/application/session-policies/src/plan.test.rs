@@ -585,6 +585,7 @@ fn pending_message(id: &str, delivery: Delivery, text: &str) -> PendingMessage {
         text: text.to_string(),
         sender: None,
         in_reply_to: None,
+        sender_turn: None,
     }
 }
 
@@ -935,6 +936,7 @@ fn each_turn_a_child_ended_is_told_to_its_owner() {
             owner: None,
             session: String::new(),
             engine: String::new(),
+            incarnation: 0,
         }),
     ]);
     let steps = world.plan();
@@ -974,6 +976,7 @@ fn failed_run(class: TurnFailureClass) -> Vec<RunEvent> {
         owner: None,
         session: String::new(),
         engine: String::new(),
+        incarnation: 0,
     }));
     run
 }
@@ -993,6 +996,7 @@ fn cut_run(cause: &str, requester: Option<&str>) -> Vec<RunEvent> {
         owner: None,
         session: String::new(),
         engine: String::new(),
+        incarnation: 0,
     }));
     run
 }
@@ -1954,6 +1958,7 @@ fn a_turn_its_owner_interrupted_releases_the_report_at_its_end() {
         owner: None,
         session: String::new(),
         engine: String::new(),
+        incarnation: 0,
     });
     let mut world =
         World::with_child().hosting(vec![enqueued(), queued(&["m1"], TurnDelivery::Wake), cut]);
@@ -1985,6 +1990,7 @@ fn an_abnormal_end_still_delivers_the_held_reports() {
         owner: None,
         session: String::new(),
         engine: String::new(),
+        incarnation: 0,
     });
     let mut world = World::with_child().hosting(vec![
         enqueued(),
@@ -2134,81 +2140,75 @@ fn finished_having_sent(sent: Vec<SessionEvent>) -> World {
     world
 }
 
-/// The keys of the notices the plan sends the owner.
-fn notice_keys(world: &World) -> Vec<String> {
-    keys(&world.plan())
-        .into_iter()
-        .filter(|key| key.starts_with(crate::NOTICE_PREFIX))
-        .map(ToString::to_string)
-        .collect()
+/// The notice of the child's turn 1 as the plan sends it.
+fn turn_one_notice(world: &World) -> SendMessage {
+    let steps = world.plan();
+    let step = steps
+        .iter()
+        .find(|step| step.key() == turn_notice_key(1))
+        .expect("the notice is planned");
+    command(step)
 }
 
-/// A turn that sent its owner a message tells it nothing more: no notice is
-/// sent, and the hold on the child's reports does not wait for one.
+/// Every notice of a child's turn names the turn it tells of, so the owner's
+/// session decides whether that turn already told it. The plan decides
+/// nothing itself: the notice is sent whatever the owner holds.
 #[test]
-fn a_turn_that_replied_to_its_owner_gets_no_notice() {
+fn a_turns_notice_names_the_turn_it_tells_of() {
+    for sent in [Vec::new(), vec![report_in_turn("r1", Some(1))]] {
+        let notice = turn_one_notice(&finished_having_sent(sent));
+        assert_eq!(notice.delivery, Delivery::Wake);
+        assert_eq!(
+            notice.notice_of,
+            Some(sessions::ChildTurn {
+                session: CHILD.to_string(),
+                incarnation: 1,
+                turn: 1,
+            })
+        );
+    }
+}
+
+/// A turn that sent its owner a message owes it no notice (its session
+/// records none), so the hold on the child's reports does not wait for one.
+#[test]
+fn the_hold_does_not_wait_for_the_notice_of_a_turn_that_replied() {
     let world = finished_having_sent(vec![report_in_turn("r1", Some(1))]);
-    assert_eq!(notice_keys(&world), Vec::<String>::new());
-    let (board, _) = world.projections();
-    assert_eq!(
-        crate::awaited_notices(&board, OWNER),
-        Vec::<String>::new(),
-        "the hold waits on no notice that will never be sent"
-    );
     assert_eq!(delivered_to_owner(&world), ids_of(&["r1"]));
 }
 
-/// A turn that sent its owner nothing is the silence the notice exists to
-/// tell: it is sent as a wake, under the turn's key.
+/// A message of another turn, or one recorded before turns were stamped, does
+/// not show this turn replied: its report still waits for the turn's notice.
 #[test]
-fn a_silent_turn_gets_a_waking_notice() {
-    let world = finished_having_sent(Vec::new());
-    assert_eq!(notice_keys(&world), [turn_notice_key(1)]);
-    let steps = world.plan();
-    let notice: SendMessage = command(
-        steps
-            .iter()
-            .find(|step| step.key() == turn_notice_key(1))
-            .unwrap(),
-    );
-    assert_eq!(notice.delivery, Delivery::Wake);
-    assert_eq!(notice.text, "child kid finished its turn for m1");
+fn the_hold_still_waits_when_the_reply_is_of_another_turn_or_unstamped() {
+    for sent in [report_in_turn("r1", Some(7)), report_in_turn("r1", None)] {
+        let world = finished_having_sent(vec![sent]);
+        assert_eq!(delivered_to_owner(&world), Vec::<String>::new());
+    }
 }
 
-/// A message the child sent in an earlier turn does not speak for this one.
+/// A turn that sent only to another session told its owner nothing: the
+/// owner's held report is the child's and stamped for no turn of it.
 #[test]
-fn a_reply_of_another_turn_does_not_silence_this_turns_notice() {
-    let world = finished_having_sent(vec![report_in_turn("r0", Some(7))]);
-    assert_eq!(notice_keys(&world), [turn_notice_key(1)]);
-}
-
-/// A turn whose messages went only to other sessions told its owner nothing.
-#[test]
-fn a_turn_that_sent_only_to_other_sessions_still_gets_a_notice() {
-    let mut world = child_finished();
+fn a_message_to_another_session_does_not_release_the_hold() {
+    let mut world = finished_having_sent(vec![report_in_turn("r0", None)]);
     world.other.push(report_in_turn("o1", Some(1)));
-    assert_eq!(notice_keys(&world), [turn_notice_key(1)]);
+    assert_eq!(delivered_to_owner(&world), Vec::<String>::new());
 }
 
-/// A message recorded before the daemon stamped turns names none, so it
-/// cannot show the turn replied: the notice wakes, as it always did.
+/// The notice a silent turn owes keeps its key across plans, and one the
+/// daemon has marked done is not planned again.
 #[test]
-fn an_unstamped_message_leaves_the_notice_waking() {
-    let world = finished_having_sent(vec![report_in_turn("old", None)]);
-    assert_eq!(notice_keys(&world), [turn_notice_key(1)]);
-    assert_eq!(
-        crate::awaited_notices(&world.projections().0, OWNER),
-        [turn_notice_key(1)]
-    );
-}
-
-/// The notice a silent turn owes keeps its key across plans, so a resend of
-/// it is one the owner's session records once.
-#[test]
-fn a_silent_turns_notice_keeps_its_key_when_planned_again() {
+fn a_turns_notice_keeps_its_key_when_planned_again() {
     let world = child_finished();
-    assert_eq!(notice_keys(&world), notice_keys(&world));
+    assert_eq!(
+        keys(&world.plan())
+            .iter()
+            .filter(|k| k.starts_with("notice:"))
+            .count(),
+        1
+    );
     let mut done = child_finished();
     done.done.insert(turn_notice_key(1));
-    assert_eq!(notice_keys(&done), Vec::<String>::new());
+    assert!(!keys(&done.plan()).contains(&turn_notice_key(1).as_str()));
 }

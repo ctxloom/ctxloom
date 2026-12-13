@@ -380,6 +380,7 @@ fn prompt(child: &SessionRef, text: &str) -> Option<Sent> {
                 in_reply_to: None,
                 record_unwakeable: false,
                 sender_turn: None,
+                notice_of: None,
             },
         }
         .into(),
@@ -520,6 +521,13 @@ fn notices(scene: &Scene<'_>, steps: &mut Vec<Step>) {
                             in_reply_to: None,
                             record_unwakeable: true,
                             sender_turn: None,
+                            // The owner's session records it as nothing when
+                            // this turn already sent it a message.
+                            notice_of: Some(sessions::ChildTurn {
+                                session: id.to_string(),
+                                incarnation,
+                                turn: ended.turn,
+                            }),
                         },
                     }
                     .into(),
@@ -546,6 +554,7 @@ fn notices(scene: &Scene<'_>, steps: &mut Vec<Step>) {
                         in_reply_to: None,
                         record_unwakeable: true,
                         sender_turn: None,
+                        notice_of: None,
                     },
                 }
                 .into(),
@@ -557,10 +566,7 @@ fn notices(scene: &Scene<'_>, steps: &mut Vec<Step>) {
 /// The notice `owner` is told of `child`'s (harp `harp`) turn `ended` of its
 /// run `incarnation`: its key, `notice:<child>:<incarnation>:<turn>`, and its
 /// line; none when the turn tells the owner nothing. A turn cut on purpose is
-/// no failure: told only when someone else cut it, as one line. A turn that
-/// sent the owner a message is told by that message: the notice exists for the
-/// child that stopped silently. A message whose sender's turn was not stamped
-/// belongs to no turn, so it does not silence one.
+/// no failure: told only when someone else cut it, as one line.
 fn turn_notice(
     board: &Board,
     child: &str,
@@ -569,9 +575,6 @@ fn turn_notice(
     incarnation: u32,
     ended: &daemon_board::EndedTurn,
 ) -> Option<(String, String)> {
-    if board.sent_in_turn(&owner.session, child, incarnation, ended.turn) {
-        return None;
-    }
     let key = format!(
         "{}{child}:{incarnation}:{}",
         crate::NOTICE_PREFIX,
@@ -599,11 +602,21 @@ pub(crate) fn last_turn_notice(
     session: &SessionState,
 ) -> Option<String> {
     let owner = session.owner.as_ref()?;
-    let (incarnation, ended) = (1..=session.incarnation).rev().find_map(|incarnation| {
+    let (incarnation, ended) = last_ended_turn(board, child, session)?;
+    turn_notice(board, child, &session.harp, owner, incarnation, ended).map(|(key, _)| key)
+}
+
+/// The last turn `child` (its state `session`) ended, with the incarnation
+/// of the run it ended in.
+pub(crate) fn last_ended_turn<'a>(
+    board: &'a Board,
+    child: &str,
+    session: &SessionState,
+) -> Option<(u32, &'a daemon_board::EndedTurn)> {
+    (1..=session.incarnation).rev().find_map(|incarnation| {
         let last = board.run(child, incarnation)?.ended_turns.last()?;
         Some((incarnation, last))
-    })?;
-    turn_notice(board, child, &session.harp, owner, incarnation, ended).map(|(key, _)| key)
+    })
 }
 
 /// The keys of the notices `owner`'s children's reports wait on: for each

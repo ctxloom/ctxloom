@@ -138,6 +138,7 @@ impl<E: Edge + 'static> Api<E> {
             in_reply_to: Some(request.in_reply_to).filter(|id| !id.is_empty()),
             record_unwakeable: false,
             sender_turn,
+            notice_of: None,
         };
         let applied = self.command_session(&target, &command, &message_id).await?;
         Ok(v1::SendMessageResponse {

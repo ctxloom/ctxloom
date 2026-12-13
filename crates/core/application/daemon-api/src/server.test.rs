@@ -791,6 +791,7 @@ impl Fixture {
             in_reply_to: None,
             record_unwakeable: false,
             sender_turn: None,
+            notice_of: None,
         };
         let book = sessions::keyed_book(cover(owner), &send, &format!("send:{id}"));
         self.world.handle(book).await.unwrap();
@@ -1743,6 +1744,7 @@ async fn get_session_says_what_its_latest_run_was_given_and_how_its_last_turn_fa
                 owner: None,
                 session: String::new(),
                 engine: String::new(),
+                incarnation: 0,
             }),
         ],
     )

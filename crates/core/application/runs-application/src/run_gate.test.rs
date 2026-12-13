@@ -627,6 +627,7 @@ fn stamp_forces_the_requester() {
             in_reply_to: None,
             record_unwakeable: false,
             sender_turn: None,
+            notice_of: None,
         }
         .into(),
         SetSessionTitle {

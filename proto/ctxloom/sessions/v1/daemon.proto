@@ -98,6 +98,20 @@ message SendMessage {
   // from the sender's run (no client sets it). Absent: unknown, and a policy
   // reading it treats the send as belonging to no turn.
   optional SenderTurn sender_turn = 8;
+  // Set by a policy's notice of a child's turn: the turn it tells of. The
+  // session records the notice as nothing when that turn already sent it a
+  // message (a `MessageSent` whose sender and `sender_turn` name it), the
+  // message having told it. A turn whose messages carried no stamp is not
+  // known to have sent one, so its notice is recorded.
+  optional ChildTurn notice_of = 9;
+}
+
+// A turn of a child session's run: the child, the run's incarnation and the
+// turn's number.
+message ChildTurn {
+  string session = 1;
+  uint32 incarnation = 2;
+  uint64 turn = 3;
 }
 
 // A turn of a session's run: the run's incarnation and the turn's number

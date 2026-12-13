@@ -408,7 +408,22 @@ async fn a_send_from_a_session_is_stamped_with_the_turn_it_was_in() {
         .await
         .unwrap();
     f.catch_up().await;
-    let board = f.api.parts.board.board();
-    // The run's `TurnQueued` is its second event: turn 1.
-    assert!(board.sent_in_turn(&uid(ROOT_NAME), &uid(CHILD_NAME), 1, 1));
+    f.catch_up_pending().await;
+    let owed = f.api.parts.pending.pending().pending(&uid(ROOT_NAME));
+    let turn_of = |id: &str| {
+        owed.iter()
+            .find(|message| message.message_id == id)
+            .unwrap_or_else(|| panic!("{id} is pending: {owed:?}"))
+            .sender_turn
+            .clone()
+    };
+    // The run's `TurnQueued` is its second event: turn 1 of incarnation 1.
+    assert_eq!(
+        turn_of("r1"),
+        Some(sessions::SenderTurn {
+            incarnation: 1,
+            turn: 1
+        })
+    );
+    assert_eq!(turn_of("u1"), None, "the user is in no turn");
 }

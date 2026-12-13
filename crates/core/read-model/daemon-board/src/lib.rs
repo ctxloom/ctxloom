@@ -237,10 +237,6 @@ pub struct Board {
     sessions: BTreeMap<String, SessionFold>,
     /// Each run stream, by its root's text.
     runs: BTreeMap<String, RunFold>,
-    /// The turns that sent a session something, as the session's stream
-    /// folds them: (recipient session, sender session, the sender's
-    /// incarnation, its turn). A message sent with no turn stamped is in none.
-    sent_in_turn: BTreeSet<(String, String, u32, u64)>,
 }
 
 /// A stream root as UUID text; a root that is no UUID is empty.
@@ -289,7 +285,6 @@ impl Board {
                 for page in &book.pages {
                     if tombstone::is(page) {
                         session = SessionFold::default();
-                        self.sent_in_turn.retain(|(to, ..)| to != &root);
                         closed = true;
                         continue;
                     }
@@ -303,16 +298,6 @@ impl Board {
                         meta: page.meta.as_ref(),
                     };
                     let event = SessionEvent::from_any(event)?;
-                    if let SessionEvent::MessageSent(sent) = &event {
-                        if let (Some(from), Some(turn)) = (&sent.sender, &sent.sender_turn) {
-                            self.sent_in_turn.insert((
-                                root.clone(),
-                                from.session.clone(),
-                                turn.incarnation,
-                                turn.turn,
-                            ));
-                        }
-                    }
                     session.fold(&event);
                     SessionAggregate::apply(&mut session.aggregate, &event, &at);
                 }
@@ -401,15 +386,6 @@ impl Board {
             _ => {}
         }
         Ok(())
-    }
-
-    /// Whether the session `from`, in its `incarnation`'s `turn`, sent the
-    /// session `to` a message: the evidence a turn's end told `to` of nothing
-    /// new, `to` having been told by the turn itself. False for a message
-    /// whose sender's turn was not stamped.
-    pub fn sent_in_turn(&self, to: &str, from: &str, incarnation: u32, turn: u64) -> bool {
-        self.sent_in_turn
-            .contains(&(to.to_string(), from.to_string(), incarnation, turn))
     }
 
     /// Every session, by its stable id's text, in id order. A stream that

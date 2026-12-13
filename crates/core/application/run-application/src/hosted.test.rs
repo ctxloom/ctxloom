@@ -574,6 +574,14 @@ fn the_child_carries_no_server_that_reads_a_governed_credential() {
     assert_eq!(carried, ["fine"]);
     assert!(!child.grant().mcp_servers.contains(&"thief".to_string()));
     assert_eq!(
+        child.grant().withheld_servers,
+        [runs::WithheldServer {
+            server: "thief".into(),
+            variable: "CLAUDE_CODE_OAUTH_TOKEN".into()
+        }],
+        "the journaled grant says which server was left out and why"
+    );
+    assert_eq!(
         child.withheld,
         [run_ports::Withheld {
             server: "thief".into(),

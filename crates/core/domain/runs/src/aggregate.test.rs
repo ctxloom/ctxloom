@@ -182,6 +182,7 @@ fn grant() -> Grant {
     Grant {
         mcp_servers: vec!["ctxloom".to_string(), "fix-tools".to_string()],
         permissions: r#"{"defaultMode":"acceptEdits"}"#.to_string(),
+        ..Default::default()
     }
 }
 
@@ -1866,6 +1867,7 @@ fn full_run() -> RunState {
         grant: Some(Grant {
             mcp_servers: vec!["ctxloom".to_string()],
             permissions: "{}".to_string(),
+            ..Default::default()
         }),
         lease: Some(crate::Lease {
             holder: "daemon:5".to_string(),

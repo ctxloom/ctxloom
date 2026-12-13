@@ -1347,6 +1347,7 @@ async fn a_hosted_childs_run_journals_what_it_was_given() {
         Some(runs::Grant {
             mcp_servers: vec!["ctxloom".to_string()],
             permissions: child_document(Some(DOCUMENT)),
+            ..Default::default()
         })
     );
 }

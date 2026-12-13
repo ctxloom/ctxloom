@@ -514,6 +514,16 @@ message Grant {
   // The engine's permissions document, JSON text as the plan wrote it; empty
   // for none.
   string permissions = 2;
+  // The servers the launch does NOT carry, each for reading a credential the
+  // engine's auth setting governs (`${env:NAME}`): a server's reference does
+  // not widen that setting. Names only, never a value.
+  repeated WithheldServer withheld_servers = 4;
+}
+
+// An MCP server a launch left out, and the governed variable it reads.
+message WithheldServer {
+  string server = 1;
+  string variable = 2;
 }
 
 // A child's credential, as the run application found it (ruling 53 and owner

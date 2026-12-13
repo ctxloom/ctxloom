@@ -703,7 +703,7 @@ where
             incarnation,
         };
         let enqueued = match self
-            .enqueue_recorded(&previewed, request, &placed, interactive)
+            .enqueue_recorded(&previewed, request, &placed, interactive, &withheld)
             .await
         {
             Ok(enqueued) => enqueued,
@@ -900,6 +900,7 @@ where
         settings: &run_ports::EngineSettings,
         interactive: bool,
         spec: runs::LaunchSpec,
+        withheld: &[run_ports::Withheld],
     ) -> Result<Enqueued, RunError> {
         let (session, incarnation) = (placed.session.as_str(), placed.incarnation);
         let mode = if interactive {
@@ -926,6 +927,7 @@ where
             grant: Some(crate::hosted::grant_of(
                 &previewed.plan.surfaces,
                 previewed.plan.permissions.as_deref(),
+                withheld,
             )),
             spec: Some(spec),
             // A one-shot's session has no owner to tell of its turns.
@@ -1221,6 +1223,7 @@ where
         request: &OneShot,
         placed: &Placed,
         interactive: bool,
+        withheld: &[run_ports::Withheld],
     ) -> Result<Enqueued, RunError> {
         let order = self.order_for(previewed, request, placed, interactive);
         let user_settings_sequence = match &self.settings {
@@ -1256,6 +1259,7 @@ where
             &settings,
             interactive,
             spec,
+            withheld,
         )
         .await
     }

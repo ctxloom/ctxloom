@@ -109,14 +109,22 @@ impl HostedChild {
     /// owner ruling 2026-11-17): its servers' names and its permissions
     /// document, never a server's command or environment.
     pub fn grant(&self) -> runs::Grant {
-        grant_of(&self.surfaces.0, self.permissions.as_deref())
+        grant_of(
+            &self.surfaces.0,
+            self.permissions.as_deref(),
+            &self.withheld,
+        )
     }
 }
 
 /// What a launch carrying `surfaces` and the permissions document is
 /// given, as the enqueue journals it: shared by a hosted child's and a
 /// one-shot's.
-pub(crate) fn grant_of(surfaces: &surface_ports::Inputs, permissions: Option<&str>) -> runs::Grant {
+pub(crate) fn grant_of(
+    surfaces: &surface_ports::Inputs,
+    permissions: Option<&str>,
+    withheld: &[run_ports::Withheld],
+) -> runs::Grant {
     // As the engine carries them: none without context (OD-38), else
     // ctxloom's own, which shadows one of its name (OD-6), and the rest.
     let mut mcp_servers = std::collections::BTreeSet::new();
@@ -127,6 +135,13 @@ pub(crate) fn grant_of(surfaces: &surface_ports::Inputs, permissions: Option<&st
     runs::Grant {
         mcp_servers: mcp_servers.into_iter().collect(),
         permissions: permissions.unwrap_or_default().to_string(),
+        withheld_servers: withheld
+            .iter()
+            .map(|w| runs::WithheldServer {
+                server: w.server.clone(),
+                variable: w.variable.clone(),
+            })
+            .collect(),
     }
 }
 

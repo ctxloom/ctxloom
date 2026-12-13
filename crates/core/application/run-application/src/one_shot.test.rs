@@ -4184,3 +4184,45 @@ async fn an_interactive_run_says_the_server_it_did_not_carry() {
         Notice::EnvServerWithheld { variable, server }
         if variable == "ANTHROPIC_AUTH_TOKEN" && server == "docs")));
 }
+
+/// The run's journaled grant omits a server it did not carry and says which it left out and the variable, never a value.
+#[tokio::test]
+async fn a_one_shots_grant_names_the_server_it_left_out_and_why() {
+    let mut script = needing_a_token();
+    script.env = vec![("HOME", "/home/u"), ("CLAUDE_CODE_OAUTH_TOKEN", "t")]; // gitleaks:allow
+    script.server_reads = Some("ANTHROPIC_AUTH_TOKEN");
+    let mut rig = rig(script);
+    rig.runs
+        .one_shot(&Flags::default(), &ask())
+        .await
+        .result
+        .unwrap();
+    let enqueued = rig.runs.core.0.enqueued.lock().unwrap().clone().unwrap();
+    let grant = enqueued.grant.expect("the run carries its grant");
+    assert_eq!(grant.mcp_servers, ["ctxloom"], "the server is not carried");
+    assert_eq!(
+        grant.withheld_servers,
+        [runs::WithheldServer {
+            server: "docs".into(),
+            variable: "ANTHROPIC_AUTH_TOKEN".into()
+        }]
+    );
+}
+
+/// The engine's own credential names stay governed under `auth: none`, where the policy clears them: a server's reference must not quietly put them back.
+#[test]
+fn a_governed_name_stays_governed_where_the_auth_setting_clears_it() {
+    let base = run_ports::Credentials {
+        child_env: &["CLAUDE_CODE_OAUTH_TOKEN"],
+        ..run_ports::Credentials::NONE
+    };
+    let mut plan = plan_reading("CLAUDE_CODE_OAUTH_TOKEN");
+    plan.drive.auth = Sourced {
+        value: AuthSource::None,
+        layer: "home".to_string(),
+    };
+    let engine = plan.engine.clone();
+    let said = crate::one_shot::withhold_governed(&mut plan, &engine, base);
+    assert!(plan.surfaces.mcp.is_empty());
+    assert_eq!(said.len(), 1);
+}

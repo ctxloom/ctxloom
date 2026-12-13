@@ -144,6 +144,10 @@ pub fn run<W: KeyWrites, G>(
                 .answer(out, &answer, |out| text::replaced(shown, &answer, out))
                 .map_err(output)?;
         }
+        // The default build runs no replacement: it refuses it, as the wiring does before
+        // anything is opened, should a caller reach here.
+        #[cfg(not(feature = "purge"))]
+        ("import", true) => return Err(refused_replace()),
         (other, _) => unreachable!("clap parsed {other}, which key has not"),
     }
     Ok(Exit::OK)
@@ -164,14 +168,17 @@ pub fn not_in_this_build<G>(call: &Call<'_, G>) -> Option<Failure> {
         .subcommand_matches("project")?
         .subcommand_matches("key")?;
     let (verb, m) = key.subcommand()?;
-    (verb == "import" && replacing(m)).then(|| {
-        failure(
-            CliFault::NotInThisBuild {
-                verb: "project key import --replace".to_string(),
-            },
-            Exit::REFUSED,
-        )
-    })
+    (verb == "import" && replacing(m)).then(refused_replace)
+}
+
+/// The refusal of `import --replace`: the one place that builds it.
+fn refused_replace() -> Failure {
+    failure(
+        CliFault::NotInThisBuild {
+            verb: "project key import --replace".to_string(),
+        },
+        Exit::REFUSED,
+    )
 }
 
 #[cfg(test)]

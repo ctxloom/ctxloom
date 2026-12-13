@@ -294,6 +294,10 @@ fn test_replace_is_refused_in_the_default_build_with_a_typed_diagnostic() {
         refusal(&["project", "key", "import", "--replace", "/in/k"]).expect("--replace is refused");
     assert_eq!(refused.cause.code(), "key-cli-not-in-this-build");
     assert_eq!(refused.exit, Exit::REFUSED);
+    // `run` refuses it with the same failure where it holds no replacement (the default build).
+    let again = super::refused_replace();
+    assert_eq!(again.cause.code(), refused.cause.code());
+    assert_eq!(again.exit, refused.exit);
     assert!(refusal(&["project", "key", "import", "/in/k"]).is_none());
     assert!(refusal(&["project", "key", "export", "/out/k"]).is_none());
 }

@@ -2155,6 +2155,8 @@ fn test_a_fed_message_the_engine_refused_is_owed_again_until_it_is_fed_again() {
         crate::RecordFeedRefused {
             turn: 1,
             message_ids: vec!["m1".to_string()],
+
+            held_lost: false,
         },
         "refused:r:1:m1:1",
     );
@@ -2289,6 +2291,8 @@ fn test_a_message_refused_too_many_times_in_a_row_is_given_up() {
             crate::RecordFeedRefused {
                 turn: 1,
                 message_ids: vec!["m1".to_string()],
+
+                held_lost: false,
             },
             &format!("refused:r:1:m1:{n}"),
         )
@@ -2337,6 +2341,8 @@ fn test_a_held_steer_the_engine_later_takes_is_not_owed_again_when_the_run_ends(
         crate::RecordFeedRefused {
             turn: 2,
             message_ids: vec!["steer".to_string()],
+
+            held_lost: false,
         },
         "refused:steer",
     );
@@ -2375,6 +2381,8 @@ fn test_a_refused_message_handed_again_is_recorded_fed_under_its_attempts_key() 
         crate::RecordFeedRefused {
             turn: 1,
             message_ids: vec!["m1".to_string()],
+
+            held_lost: false,
         },
         "refused:r:1:m1:1:0",
     );

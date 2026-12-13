@@ -75,6 +75,9 @@ pub struct Runner<E: Engine, L: Link, C: Clock> {
     /// The messages the engine only holds, by cause, until its turn start
     /// names them or it exits.
     engine_held: Vec<(Cause, String)>,
+    /// How many engine exits lost held messages: the ordinal of the next
+    /// loss's record.
+    held_losses: u32,
     /// Each turn whose engine refused a message not taken since: that
     /// message, which every later one of the turn waits behind.
     refusing: BTreeMap<Cause, String>,
@@ -123,6 +126,7 @@ impl<E: Engine, L: Link, C: Clock> Runner<E, L, C> {
                 .collect(),
             recorded: BTreeSet::new(),
             engine_held: Vec::new(),
+            held_losses: 0,
             refusing: BTreeMap::new(),
             restarts: Vec::new(),
             attached: true,
@@ -263,7 +267,13 @@ impl<E: Engine, L: Link, C: Clock> Runner<E, L, C> {
             ChildObservation::TurnEnded {
                 message_ids,
                 outcome,
-            } => self.turn_ended(message_ids, outcome),
+            } => {
+                // The engine ended the turn: what it held for it was written
+                // to the engine (its adapter writes a held message itself),
+                // so an exit after this is not an exit holding it.
+                self.engine_held.retain(|(_, id)| !message_ids.contains(id));
+                self.turn_ended(message_ids, outcome);
+            }
             ChildObservation::InterruptAnswered { .. } => {}
             ChildObservation::Exited { exit, .. } => self.exited(exit),
         }
@@ -389,8 +399,17 @@ impl<E: Engine, L: Link, C: Clock> Runner<E, L, C> {
                 None => lost.push((cause, vec![id])),
             }
         }
+        if lost.is_empty() {
+            return;
+        }
+        let ordinal = self.held_losses;
+        self.held_losses += 1;
         for (cause, message_ids) in lost {
-            self.emit(Fact::HeldLost { cause, message_ids });
+            self.emit(Fact::HeldLost {
+                cause,
+                message_ids,
+                ordinal,
+            });
         }
     }
 

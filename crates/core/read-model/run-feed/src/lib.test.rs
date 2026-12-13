@@ -422,6 +422,16 @@ fn refused(turn: u64, ids: &[&str]) -> RunEvent {
     RunEvent::FeedRefused(runs::FeedRefused {
         turn,
         message_ids: ids.iter().map(ToString::to_string).collect(),
+        held_lost: false,
+    })
+}
+
+/// The refusal an engine exit holding the message records: not the engine's own answer.
+fn held_lost(turn: u64, ids: &[&str]) -> RunEvent {
+    RunEvent::FeedRefused(runs::FeedRefused {
+        turn,
+        message_ids: ids.iter().map(ToString::to_string).collect(),
+        held_lost: true,
     })
 }
 
@@ -463,6 +473,26 @@ fn test_a_refused_turn_stays_owed_at_its_original_position_held_until_a_turn_end
         [false, false]
     );
     assert_eq!(turn_ids(&owed)[0], vec!["a".to_string(), "b".to_string()]);
+}
+
+/// A message the engine exited holding is owed at once, not held: the engine that held it is gone,
+/// so the restarted engine, idle, is offered it without a turn having to end first.
+#[test]
+fn test_a_message_lost_with_an_exited_engine_is_offered_at_once_not_held() {
+    let feed = fold(vec![enqueued(None), queued(&["m"]), held_lost(1, &["m"])]);
+    let owed = feed.owed(&root(), 0);
+    assert_eq!(sequences(&owed), vec![1], "{owed:?}");
+    assert_eq!(owed.iter().map(|o| o.held).collect::<Vec<_>>(), [false]);
+    let refused_by_engine = fold(vec![enqueued(None), queued(&["m"]), refused(1, &["m"])]);
+    assert_eq!(
+        refused_by_engine
+            .owed(&root(), 0)
+            .iter()
+            .map(|o| o.held)
+            .collect::<Vec<_>>(),
+        [true],
+        "an engine's own refusal is still held"
+    );
 }
 
 /// A partly refused turn owes only the refused messages again at its position, whichever of the

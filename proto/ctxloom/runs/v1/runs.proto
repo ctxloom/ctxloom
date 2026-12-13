@@ -823,6 +823,9 @@ message RecordFeedRefused {
 
   uint64 turn = 1;
   repeated string message_ids = 2;
+  // The refusal is an engine exit that held them, not the engine refusing the
+  // feed: they are offered again at once (not held until a turn ends).
+  bool held_lost = 3;
 }
 
 // The loadout the run's context was assembled from, path → content id with
@@ -1410,6 +1413,7 @@ message FeedRefused {
 
   uint64 turn = 1;
   repeated string message_ids = 2;
+  bool held_lost = 3;
 }
 
 // A turn completed; the run is idle again.

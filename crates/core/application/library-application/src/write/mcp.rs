@@ -71,8 +71,19 @@ fn refuse_fault(name: &str, server: &McpServer) -> Result<(), AppError> {
 }
 
 impl Project {
+    /// Said, never refused or rewritten: each env or header value of `server` that is a literal
+    /// that looks like a secret, with the reference to put there instead.
+    fn warn_secret_literals(&mut self, file: &str, server: &McpServer) {
+        for path in mcpfile::secret_literals(server) {
+            self.notices.push(crate::Notice::EnvSecretLiteral {
+                path,
+                file: file.to_string(),
+            });
+        }
+    }
+
     fn mcp_set(
-        &self,
+        &mut self,
         reference: &str,
         patch: &McpPatch,
         allow_missing: bool,
@@ -90,20 +101,24 @@ impl Project {
             // A server set creates is minted here, so its name is an ID.
             super::require_id("mcp server", &name)?;
         }
+        let existed = held.is_some();
         let server = mcpfile::patched(&held.cloned().unwrap_or_default(), patch);
         refuse_fault(&name, &server)?;
         let mut plan = self.plan_of(&entry.name)?;
         write_server(&mut plan, &name, &server);
-        self.commit(&entry.name, plan)?;
+        let manifest = entry.manifest_path.clone();
+        let bundle_name = entry.name.clone();
+        self.commit(&bundle_name, plan)?;
+        self.warn_secret_literals(&manifest, &server);
         Ok(McpSet {
-            status: if held.is_some() { "updated" } else { "created" }.to_string(),
+            status: if existed { "updated" } else { "created" }.to_string(),
             bundle: bundle.clone(),
             name,
-            path: entry.manifest_path.clone(),
+            path: manifest,
         })
     }
 
-    fn mcp_edit(&self, reference: &str) -> Result<McpEdited, AppError> {
+    fn mcp_edit(&mut self, reference: &str) -> Result<McpEdited, AppError> {
         self.require_project()?;
         let (bundle, name) = split_reference(reference)?;
         let entry = self.bundle(&bundle)?;
@@ -132,7 +147,10 @@ impl Project {
         refuse_fault(&name, &server)?;
         let mut plan = self.plan_of(&entry.name)?;
         write_server(&mut plan, &name, &server);
-        self.commit(&entry.name, plan)?;
+        let manifest = entry.manifest_path.clone();
+        let bundle_name = entry.name.clone();
+        self.commit(&bundle_name, plan)?;
+        self.warn_secret_literals(&manifest, &server);
         Ok(McpEdited::Updated { name, bundle })
     }
 }

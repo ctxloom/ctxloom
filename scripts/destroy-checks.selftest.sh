@@ -45,6 +45,12 @@ blind=$(fake blind '*) '"$unknown"' ;;')
 # A plain build whose `session remove` runs.
 leaky=$(fake leaky '"session remove "*) echo removed; exit 0 ;;
 '"$plain_ok")
+# A plain build that refuses, but only after it wrote into its home.
+refuses_late=$(fake refuses-late '"session remove --session "*) touch "$HOME/x"; '"$refused"' ;;
+'"$plain_ok")
+# A plain build that refuses `--session` but runs the sweep form.
+leaky_sweep_form=$(fake leaky-sweep-form '"session remove --older-than "*) echo swept; exit 0 ;;
+'"$plain_ok")
 # A plain build that hides `session remove` from its help.
 hidden=$(fake hidden '"session --help") printf "Commands:\n  list  List\n"; exit 0 ;;
 '"$plain_ok")
@@ -98,6 +104,10 @@ if grep -qiE '(^|[^a-z])ok([^a-z]|$)' <<< "$local_out"; then echo "selftest FAIL
 # plain-destroy-check: a destroy verb
 expect 1 "does not refuse as the default build" "plain: a build whose session remove runs" \
     clean PATH="$bins/h2:$PATH" "$plain" "$leaky"
+expect 1 "touched a daemon or its home" "plain: a build that refuses after writing into its home" \
+    clean PATH="$bins/h2:$PATH" "$plain" "$refuses_late"
+expect 1 "does not refuse as the default build" "plain: a build whose sweep form runs" \
+    clean PATH="$bins/h2:$PATH" "$plain" "$leaky_sweep_form"
 expect 1 "does not show remove with its disclaimer" "plain: a build that hides session remove" \
     clean PATH="$bins/h2:$PATH" "$plain" "$hidden"
 expect 1 "session worktrees purge is not an unknown verb" "plain: a build with session worktrees purge" \
@@ -120,6 +130,12 @@ no_remove=$(fake no-remove '"session --help") printf "Commands:\n  list  L\n"; e
 # A purge build that is really the default one: its remove and its --replace refuse.
 refusing_purge=$(fake refusing-purge '"session remove --session "*|"project key import --replace "*) '"$refused"' ;;
 '"$purge_ok")
+# A purge build whose sweep form refuses as the default build does.
+refusing_sweep=$(fake refusing-sweep '"session remove --older-than "*) '"$refused"' ;;
+'"$purge_ok")
+# A purge build whose `--replace` refuses as the default build does.
+refusing_key=$(fake refusing-key '"project key import --replace "*) '"$key_refused"' ;;
+'"$purge_ok")
 # A purge build that still has `session sweep`.
 leaky_sweep=$(fake leaky-sweep '"session sweep "*) echo swept; exit 0 ;;
 '"$purge_ok")
@@ -133,5 +149,7 @@ expect 1 "does not name remove" "purge: a binary without session remove" "$purge
 expect 1 "session sweep is not an unknown verb" "purge: a binary that still has session sweep" "$purge" "$leaky_sweep"
 expect 1 "session worktrees purge is not an unknown verb" "purge: a binary that still has session worktrees purge" "$purge" "$leaky_wt_purge"
 expect 1 "refuses as the default build does" "purge: a purge build that refuses session remove" "$purge" "$refusing_purge"
+expect 1 "refuses as the default build does" "purge: a purge build whose sweep form refuses" "$purge" "$refusing_sweep"
+expect 1 "refuses as the default build does" "purge: a purge build whose key import --replace refuses" "$purge" "$refusing_key"
 expect 1 "refuses as the default build does" "purge: the plain build" "$purge" "$good_plain"
 echo "ok   destroy-checks selftest"

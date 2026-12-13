@@ -33,8 +33,9 @@
 //! `--format json` is the target's `Session` as the daemon projected it, in
 //! a `ctxloom.v2` `GetSessionResponse`.
 //!
-//! `session remove` DESTROYS a session (owner ruling 98): a plain build has
-//! no deleting verb, and `session purge` is gone. Go's `session adopt` and
+//! `session remove` DESTROYS a session (owner ruling 98): the default build
+//! shows the verb and refuses it (it runs only in `ctxloom-purge`), and
+//! `session purge` is gone. Go's `session adopt` and
 //! the asks arrive with S10 and S12; `session watch` waits on the
 //! owner's ruling on the watch lines. `title` sets the title (S55): a
 //! harp is permanent, and the harp-changing `edit --name` is gone.

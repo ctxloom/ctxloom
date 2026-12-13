@@ -262,3 +262,29 @@ fn test_the_bare_noun_lists_what_mcp_server_list_lists() {
         assert_eq!(bare.succeeds().stdout, listed.succeeds().stdout, "{format}");
     }
 }
+
+/// R-secrets-warn-only: a literal that looks like a secret in a server's env is written as the
+/// user gave it, the command succeeds (exit 0), and the output says so, naming the server's own file
+/// and pointing at a reference.
+#[test]
+fn test_a_secret_looking_literal_in_an_env_is_written_as_given_and_said_with_exit_0() {
+    let project = Project::initialized();
+    demo_with_tools(&project, "mcp set fixture");
+    // Put together here, so no scanner reads a token in the source.
+    let token = ["sk-ant", "oat01", "Zx9Qw3Lm7Rt2Vb5Nc8Hd1Kf4Gj6"].join("-"); // gitleaks:allow
+    let ran = project.run(&[
+        "bundle",
+        "mcp-server",
+        "edit",
+        "demo#mcp/tools",
+        "--env",
+        &format!("API_KEY={token}"),
+    ]);
+    ran.succeeds()
+        .contains("env.API_KEY")
+        .contains("mcp/tools.yaml")
+        .contains("literal that looks like a secret")
+        .contains("${env:NAME}");
+    assert!(!ran.stdout.contains(&token) && !ran.stderr.contains(&token));
+    project.file_contains(&format!("{DEMO}/mcp/tools.yaml"), &token);
+}

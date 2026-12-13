@@ -177,12 +177,10 @@ fn sent(held: &SessionState, send: &SendMessage) -> MessageSent {
         text: send.text.clone(),
         sender: send.requester.clone(),
         in_reply_to: send.in_reply_to.clone(),
-        // None while a restart is owed, or a runner-hosted engine's clear: the
-        // message waits for the run the restart brings, or for the clear
-        // (which its run feed orders ahead of it), and is handed then.
-        run: if held.restart_owed.is_some()
-            || (!held.clears_owed.is_empty() && crate::runner_hosts(&held.engine))
-        {
+        // None while a restart is owed, or a clear: the message waits for
+        // the run the restart brings, or for the clear (which its run feed
+        // orders ahead of it), and is handed then.
+        run: if held.restart_owed.is_some() || !held.clears_owed.is_empty() {
             0
         } else {
             held.open_incarnation.unwrap_or(0)
@@ -363,7 +361,7 @@ pub(crate) fn internal_admitted(
 /// of an engine no runner hosts: the daemon loop mints it.
 pub(crate) fn child_minted(held: &SessionState) -> Option<MintSession> {
     let (launch, admission) = held.launch.as_ref().zip(held.admission.as_ref())?;
-    crate::runner_hosts(&launch.engine).then(|| mint_of(launch, admission))
+    Some(mint_of(launch, admission))
 }
 
 /// The mint of the child `launch` describes, at the place and depth

@@ -61,12 +61,11 @@ fn test_a_hand_over_owes_one_turn_per_message_in_order() {
     assert_eq!(turns[1].requester.as_ref().unwrap().session, "owner");
 }
 
-/// An engine no runner hosts is delivered by the daemon loop, so its
-/// hand-over owes no turn; nor does a hand-over of nothing.
+/// A hand-over owes a turn for every engine, opencode included; a hand-over of nothing owes none.
 #[test]
-fn test_a_hand_over_owes_nothing_for_an_unhosted_engine_or_no_messages() {
+fn test_a_hand_over_owes_a_turn_for_opencode_and_nothing_for_no_messages() {
     let one = vec![held("m1", Delivery::Wake, None)];
-    assert!(super::turns_for(&handed("opencode", one), SESSION).is_none());
+    assert!(super::turns_for(&handed("opencode", one), SESSION).is_some());
     assert!(super::turns_for(&handed("claude-code", Vec::new()), SESSION).is_none());
 }
 
@@ -104,7 +103,7 @@ fn test_a_turn_end_tells_the_session_only_for_a_hosted_run() {
         ..Default::default()
     }))
     .is_some());
-    assert!(super::told(&completed(&id, "opencode")).is_none());
+    assert!(super::told(&completed(&id, "opencode")).is_some());
     assert!(super::told(&completed("", "claude-code")).is_none());
 }
 
@@ -142,7 +141,7 @@ fn test_a_run_enqueued_tells_the_session_to_hand_over() {
         })
     };
     assert!(super::told(&enqueued("claude-code")).is_some());
-    assert!(super::told(&enqueued("opencode")).is_none());
+    assert!(super::told(&enqueued("opencode")).is_some());
 }
 
 /// End to end: a message sent before its run is enqueued queues no turn (the run refuses it
@@ -194,7 +193,7 @@ fn test_a_clear_due_owes_one_queue_clear_per_clear_for_a_hosted_engine_only() {
             .collect::<Vec<_>>(),
         ["c1", "c2"]
     );
-    assert!(super::clears_for(&clear_due("opencode", &["c1"]), SESSION).is_none());
+    assert!(super::clears_for(&clear_due("opencode", &["c1"]), SESSION).is_some());
 }
 
 /// End to end: a clear asked of a child whose run is not enqueued yet is refused by the run and

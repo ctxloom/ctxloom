@@ -10,7 +10,7 @@ use std::sync::Arc;
 /// launch sent, judged on the evidence the plan gives (by name only). What a child may be given
 /// of that environment is its engine's allowlist, its engine block's `env`,
 /// its credential source's variables and the permits
-/// (`engine_claude::launcher_environment`); where its launcher finds its
+/// (`run_ports::launcher_environment`, by the child's engine); where its launcher finds its
 /// user's settings is the launch's [`crate::SETTINGS_PLACES`].
 pub struct ApiLaunchPlans {
     home: PathBuf,
@@ -84,6 +84,13 @@ impl daemon_api::LaunchPlans for ApiLaunchPlans {
             });
         let child = run_application::hosted_child(&previewed, &engine, &drivable, base, &caller);
         let credential = child.evidence.credential.clone().unwrap_or_default();
+        let env = self
+            .engines
+            .iter()
+            .find(|hosted| hosted.name() == engine)
+            .map_or_else(Default::default, |hosted| {
+                run_ports::launcher_environment(&*hosted.engine, &child.settings, &caller)
+            });
         Ok(daemon_api::Planned {
             engine,
             drivable_engines: child.evidence.drivable_engines.clone(),
@@ -106,7 +113,7 @@ impl daemon_api::LaunchPlans for ApiLaunchPlans {
                 .collect(),
             untrusted_settings: child.evidence.untrusted_settings.clone(),
             content: daemon_api::HandOffContent {
-                env: engine_claude::launcher_environment(&child.settings, &caller),
+                env,
                 launcher: crate::settings_places(&caller),
                 agent: request.agent.clone(),
             },

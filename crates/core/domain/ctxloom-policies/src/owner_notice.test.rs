@@ -510,18 +510,18 @@ fn test_child_turn_end_tells_the_owner_once_even_when_resent() {
     assert_eq!(world.notices().len(), 1);
 }
 
-/// A child on an engine no runner hosts is told to its owner by the daemon loop, not the policy.
+/// An opencode child's end is told to its owner by the policy, as a claude-code child's is.
 #[test]
-fn test_end_of_a_child_no_runner_hosts_tells_nobody() {
+fn test_end_of_an_opencode_child_tells_its_owner() {
     let mut other = ended("runner-exit", true, Some(owner_ref()));
     other.engine = "opencode".to_string();
-    assert!(super::notice("child-1", &other).is_none());
+    assert!(super::notice("child-1", &other).is_some());
 }
 
-/// A turn end on a run of an engine the daemon loop hosts is told by the loop, so the policy tells
-/// the owner nothing of it: completed, failed or cut, for opencode; a runner-hosted engine is told.
+/// A turn end on a run is told to the owner by the policy, whatever the engine: completed, failed
+/// or cut, for opencode as for claude-code.
 #[test]
-fn an_opencode_childs_turn_end_gets_no_policy_notice() {
+fn an_opencode_childs_turn_end_gets_a_policy_notice() {
     let on = |engine: &str, event: RunEvent| match event {
         RunEvent::TurnCompletedRecorded(done) => {
             RunEvent::TurnCompletedRecorded(TurnCompletedRecorded {
@@ -559,7 +559,7 @@ fn an_opencode_childs_turn_end_gets_no_policy_notice() {
     ];
     for event in events {
         assert!(
-            super::turn_notice("r", &on("opencode", event.clone())).is_none(),
+            super::turn_notice("r", &on("opencode", event.clone())).is_some(),
             "opencode: {event:?}"
         );
         assert!(

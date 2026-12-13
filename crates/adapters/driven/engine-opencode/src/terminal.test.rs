@@ -50,6 +50,38 @@ struct Stub {
     seen: Arc<Mutex<Vec<Seen>>>,
 }
 
+/// Reads one request off the stream: its head and as much body as its content-length says.
+fn read_request(stream: &mut std::net::TcpStream) -> Option<Seen> {
+    let mut raw = Vec::new();
+    let mut chunk = [0u8; 4096];
+    loop {
+        let n = stream.read(&mut chunk).ok().filter(|n| *n > 0)?;
+        raw.extend_from_slice(&chunk[..n]);
+        let text = String::from_utf8_lossy(&raw).to_string();
+        let Some(end) = text.find("\r\n\r\n") else {
+            continue;
+        };
+        let length = header(&text, "content-length")
+            .and_then(|v| v.parse::<usize>().ok())
+            .unwrap_or(0);
+        if raw.len() >= end + 4 + length {
+            return Some(parsed(&text, end + 4, length));
+        }
+    }
+}
+
+/// A raw request as what the stub keeps of it.
+fn parsed(text: &str, head_end: usize, length: usize) -> Seen {
+    let first = text.lines().next().unwrap_or_default();
+    let mut parts = first.split(' ');
+    Seen {
+        method: parts.next().unwrap_or_default().to_string(),
+        path: parts.next().unwrap_or_default().to_string(),
+        authorization: header(text, "authorization").unwrap_or_default(),
+        body: text[head_end..(head_end + length).min(text.len())].to_string(),
+    }
+}
+
 impl Stub {
     fn serving(answer: impl Fn(&Seen) -> (u16, String) + Send + 'static) -> Stub {
         let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
@@ -59,56 +91,8 @@ impl Stub {
         std::thread::spawn(move || {
             for stream in listener.incoming() {
                 let Ok(mut stream) = stream else { return };
-                let mut raw = Vec::new();
-                let mut chunk = [0u8; 4096];
-                let (head_end, length) = loop {
-                    let Ok(n) = stream.read(&mut chunk) else {
-                        break (0, 0);
-                    };
-                    if n == 0 {
-                        break (0, 0);
-                    }
-                    raw.extend_from_slice(&chunk[..n]);
-                    let text = String::from_utf8_lossy(&raw).to_string();
-                    if let Some(end) = text.find("\r\n\r\n") {
-                        let length = text
-                            .lines()
-                            .find_map(|l| {
-                                l.to_ascii_lowercase()
-                                    .strip_prefix("content-length:")
-                                    .map(|v| v.trim().parse::<usize>().unwrap_or(0))
-                            })
-                            .unwrap_or(0);
-                        if raw.len() >= end + 4 + length {
-                            break (end + 4, length);
-                        }
-                    }
-                };
-                let text = String::from_utf8_lossy(&raw).to_string();
-                let mut lines = text.lines();
-                let first = lines.next().unwrap_or_default().to_string();
-                let mut parts = first.split(' ');
-                let (method, path) = (
-                    parts.next().unwrap_or_default().to_string(),
-                    parts.next().unwrap_or_default().to_string(),
-                );
-                let authorization = text
-                    .lines()
-                    .find_map(|l| {
-                        l.to_ascii_lowercase()
-                            .strip_prefix("authorization:")
-                            .map(|_| l[14..].trim().to_string())
-                    })
-                    .unwrap_or_default();
-                let body = String::from_utf8_lossy(
-                    &raw[head_end..head_end + length.min(raw.len() - head_end)],
-                )
-                .to_string();
-                let request = Seen {
-                    method,
-                    path,
-                    authorization,
-                    body,
+                let Some(request) = read_request(&mut stream) else {
+                    continue;
                 };
                 let (status, reply) = answer(&request);
                 kept.lock().unwrap().push(request);

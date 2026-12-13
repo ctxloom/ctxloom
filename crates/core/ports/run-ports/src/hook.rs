@@ -210,40 +210,109 @@ impl Diagnostic for EndpointError {
     }
 }
 
+/// What kind of holder a bearer names: a run (`r`) or a site (`s`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum HolderKind {
+    Run,
+    Site,
+}
+
+impl HolderKind {
+    /// The letter a bearer's text starts with.
+    pub fn letter(self) -> char {
+        match self {
+            HolderKind::Run => 'r',
+            HolderKind::Site => 's',
+        }
+    }
+}
+
+/// Who a bearer names, before its token is judged: a kind and a root (a
+/// run's or a site's, UUID text). The same root under two kinds is two
+/// holders.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct HolderId {
+    pub kind: HolderKind,
+    pub root: String,
+}
+
+impl HolderId {
+    /// The run `root` (UUID text).
+    pub fn run(root: &str) -> HolderId {
+        HolderId {
+            kind: HolderKind::Run,
+            root: root.to_string(),
+        }
+    }
+
+    /// The site `root` (UUID text).
+    pub fn site(root: &str) -> HolderId {
+        HolderId {
+            kind: HolderKind::Site,
+            root: root.to_string(),
+        }
+    }
+}
+
 /// A bearer a client presents: the user bearer (T12), the daemon's token
-/// alone ([`Bearer::user`]), or a composite `<run-id>.<64 hexadecimal
-/// digits>` ([`Bearer::compose`], [`Bearer::parse`]), which no host run
-/// mints any more (owner ruling s4-Q3) and which is kept for M10b's
-/// container arrival (OD-13: its per-container bearer). Its
-/// `Debug` is redacted; the text comes out only through [`Bearer::expose`],
-/// for the one call or environment it is given to.
+/// alone ([`Bearer::user`]), or a holder's `<kind>.<root>.<64 hexadecimal
+/// digits>` ([`Bearer::compose`], [`Bearer::compose_for`], [`Bearer::parse`]),
+/// kind `r` for a run and `s` for a site. A run's is minted by the daemon
+/// for the runner it hosts. Its `Debug` is redacted; the text comes out only
+/// through [`Bearer::expose`], for the one call or environment it is given
+/// to.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Bearer(String);
 
 impl Bearer {
     /// The bearer of `token` for the run named by `run` (UUID text).
     pub fn compose(run: &str, token: &Token) -> Bearer {
-        Bearer(format!("{run}.{}", &*token.to_text()))
+        Bearer::compose_for(&HolderId::run(run), token)
+    }
+
+    /// The bearer of `token` for `holder`.
+    pub fn compose_for(holder: &HolderId, token: &Token) -> Bearer {
+        Bearer(format!(
+            "{}.{}.{}",
+            holder.kind.letter(),
+            holder.root,
+            &*token.to_text()
+        ))
     }
 
     /// The user bearer (T12): `token`'s 64 hexadecimal digits alone, as the
-    /// daemon's discovery file holds it. It names no run.
+    /// daemon's discovery file holds it. It names no holder.
     pub fn user(token: &Token) -> Bearer {
         Bearer(token.to_text().to_string())
     }
 
-    /// The run text and token of a bearer's text, or why it holds none. The
+    /// The holder and token of a bearer's text, or why it holds none. The
     /// refusal does not carry the text.
-    pub fn parse(text: &str) -> Result<(String, Token), BearerError> {
+    pub fn parse(text: &str) -> Result<(HolderId, Token), BearerError> {
         let malformed = || BearerError::Malformed {
             length: text.len() as u64,
         };
-        let (run, secret) = text.rsplit_once('.').ok_or_else(malformed)?;
-        if run.is_empty() {
+        let mut parts = text.splitn(3, '.');
+        let (Some(kind), Some(root), Some(secret)) = (parts.next(), parts.next(), parts.next())
+        else {
+            return Err(malformed());
+        };
+        let kind = match kind {
+            "r" => HolderKind::Run,
+            "s" => HolderKind::Site,
+            _ => return Err(malformed()),
+        };
+        if root.is_empty() {
             return Err(malformed());
         }
         let token = Token::from_text(secret).map_err(|_| malformed())?;
-        Ok((run.to_string(), token))
+        Ok((
+            HolderId {
+                kind,
+                root: root.to_string(),
+            },
+            token,
+        ))
     }
 
     /// The secret text.
@@ -258,7 +327,7 @@ impl fmt::Debug for Bearer {
     }
 }
 
-/// A bearer text that is not `<run>.<token>`.
+/// A bearer text that is not `<kind>.<root>.<token>`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BearerError {
     Malformed { length: u64 },

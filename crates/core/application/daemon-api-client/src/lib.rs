@@ -30,6 +30,7 @@ mod caller_wake;
 mod client;
 mod keys;
 mod session_client;
+mod stations;
 mod trust;
 mod waker;
 
@@ -56,6 +57,7 @@ pub use session_client::{
 /// The one joiner and placer of a log's words, for the screen and `session
 /// transcript show` alike (`session_index::conversation`).
 pub use session_index::conversation;
+pub use stations::StationCalls;
 pub use trust::{TrustWrites, Trusted};
 pub use waker::{WakeAct, Waker, DISARM_AFTER};
 

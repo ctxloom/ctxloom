@@ -316,8 +316,11 @@ fn a_companion_whose_program_is_gone_is_a_warning_never_the_command() {
         return;
     }
     let (project, _stub, _dir) = world(LOADOUT);
-    let home = project.read_home(".ctxloom/config.yaml").unwrap();
-    project.write_home(".ctxloom/config.yaml", &format!("{home}  gone: {{}}\n"));
+    let home = project.read_home(".ctxloom/library/config.yaml").unwrap();
+    project.write_home(
+        ".ctxloom/library/config.yaml",
+        &format!("{home}  gone: {{}}\n"),
+    );
     let ran = assembled(&project, &[], &[]);
     ran.succeeds()
         .contains("registered but its program ctxloom-companion-gone is not on PATH here");

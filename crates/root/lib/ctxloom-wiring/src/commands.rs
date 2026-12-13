@@ -274,9 +274,11 @@ impl Extension for Commands {
         nouns.extend(surface_cli::nouns());
         nouns.extend(setup_cli::nouns());
         nouns.extend(container_cli::nouns());
+        nouns.extend(station_cli::nouns());
         nouns.push(project_noun());
         nouns.extend(sessions::nouns());
         nouns.push(crate::daemon::cli::noun());
+        nouns.push(crate::library_migrate::noun());
         #[cfg(feature = "test-support")]
         nouns.push(crate::test_commands::noun());
         nouns
@@ -318,6 +320,14 @@ impl Extension for Commands {
         out: &mut dyn Write,
         err: &mut dyn Write,
     ) -> Result<Exit, Failure> {
+        // A hook in a session ctxloom did not launch does nothing (R-hand-started-paused):
+        // decided before the root is applied, a note made or a payload buffered. Its
+        // payload is drained to a sink, unbuffered and unbounded, never read: the engine
+        // writing it to the pipe would otherwise find it closed and report the hook failed.
+        if self.is_hook(noun, call) && self.hand_started() {
+            let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
+            return Ok(cli_support::Exit::OK);
+        }
         // The project root the flag names, as `CTXLOOM_ROOT` for everything
         // wired after this (and the daemon, which reads the caller's whole
         // environment).
@@ -445,6 +455,18 @@ impl Commands {
                 out,
             ));
         }
+        if noun == crate::library_migrate::NOUN {
+            return Some(crate::library_migrate::run(&self.env, speaker, out));
+        }
+        if noun == crate::station::NOUN {
+            return Some(crate::station::run(
+                &self.env,
+                &self.version,
+                call,
+                speaker,
+                out,
+            ));
+        }
         if noun == crate::daemon::NOUN {
             return Some(crate::daemon::cli::run(
                 self.entry.serve,
@@ -468,6 +490,18 @@ impl Commands {
             return Some(crate::mcp::serve(&self.env, &self.version, wakes, out));
         }
         None
+    }
+
+    /// Whether `noun`'s call is an engine's hook: routed to the sessions, and not their
+    /// `session` noun.
+    fn is_hook(&self, noun: &str, call: &Call<'_>) -> bool {
+        let verb = call
+            .matches
+            .subcommand_matches(noun)
+            .and_then(|m| m.subcommand_name())
+            .unwrap_or_default();
+        noun != "session"
+            && Owners::declared().route(noun, deps_cli::is_bundle_verb(verb)) == Route::Sessions
     }
 
     /// [`Extension::run`]'s command, before what its flush set aside is said.

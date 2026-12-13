@@ -101,6 +101,15 @@ pub enum LibError {
     /// read: the daemon does not start (a failure, 32, never the decline a
     /// spawner waits on). `path` is the config file; `cause` why.
     DaemonConfigUnreadable { path: String, cause: Report },
+    /// `ctxloom library migrate` could not move the home's library at `step`;
+    /// what it had made is a staging directory it removes on its next run, and
+    /// the originals are untouched.
+    LibraryMigrate {
+        step: String,
+        detail: String,
+        /// Whether the library was in place when it failed: some originals may have been moved.
+        placed: bool,
+    },
     /// A hook's payload on standard input is longer than the bound
     /// ([`crate::hook_input::MAX_HOOK_INPUT_BYTES`]); it is refused.
     HookInputTooLarge { limit: u64 },
@@ -163,6 +172,7 @@ impl Diagnostic for LibError {
             LibError::DaemonGaveUp { .. } => code!("daemon-gave-up"),
             LibError::DaemonConfigUnreadable { .. } => code!("daemon-config-unreadable"),
             LibError::HookInputTooLarge { .. } => code!("hook-input-too-large"),
+            LibError::LibraryMigrate { .. } => code!("library-migrate"),
         }
     }
 
@@ -199,6 +209,15 @@ impl Diagnostic for LibError {
                 ("ext_err_txt", detail.as_str().into()),
             ],
             LibError::HookInputTooLarge { limit } => vec![("limit", limit.to_string().into())],
+            LibError::LibraryMigrate {
+                step,
+                detail,
+                placed,
+            } => vec![
+                ("step", step.as_str().into()),
+                ("detail", detail.as_str().into()),
+                ("placed", Arg::Uint(u64::from(*placed))),
+            ],
             LibError::DaemonInstanceHeld { lock } => vec![("lock", lock.as_str().into())],
             LibError::DaemonConfigUnreadable { path, cause } => vec![
                 ("path", path.as_str().into()),
@@ -272,6 +291,11 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(LibError::DaemonInstanceHeld {
             lock: "/home/u/.ctxloom/daemon/daemon.lock".to_string(),
+        }),
+        Box::new(LibError::LibraryMigrate {
+            step: "copy".to_string(),
+            detail: "permission denied".to_string(),
+            placed: false,
         }),
         Box::new(LibError::DaemonConfigUnreadable {
             path: "/home/u/.ctxloom/config.yaml".to_string(),

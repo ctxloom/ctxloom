@@ -58,7 +58,7 @@ impl World {
         let home = self
             .common
             .project
-            .read_home(".ctxloom/config.yaml")
+            .read_home(".ctxloom/library/config.yaml")
             .unwrap_or_default();
         let mut lines = home.lines().skip_while(|l| *l != "companions:");
         let Some(head) = lines.next() else {

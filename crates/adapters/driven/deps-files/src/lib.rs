@@ -58,12 +58,35 @@ fn below(top: &Path, rel: &str) -> PathBuf {
 pub struct ProjectFiles {
     fs: Arc<dyn Fs>,
     app_dir: PathBuf,
+    /// Asked before any read; none, the files are read as they are.
+    guard: Option<LayoutGuard>,
 }
+
+/// What a reader of the home's files asks first: whether the home's layout may be read at all.
+pub type LayoutGuard = Arc<dyn Fn() -> Result<(), Why> + Send + Sync>;
 
 impl ProjectFiles {
     /// The files of the project (or home) whose `.ctxloom` is `app_dir`.
     pub fn new(fs: Arc<dyn Fs>, app_dir: PathBuf) -> ProjectFiles {
-        ProjectFiles { fs, app_dir }
+        ProjectFiles {
+            fs,
+            app_dir,
+            guard: None,
+        }
+    }
+
+    /// This, asking `guard` before every read: the home's, so a home that has not been migrated
+    /// is refused and its remotes and lock are never read as absent.
+    #[must_use]
+    pub fn guarded(self, guard: LayoutGuard) -> ProjectFiles {
+        ProjectFiles {
+            guard: Some(guard),
+            ..self
+        }
+    }
+
+    fn check_layout(&self) -> Result<(), Why> {
+        self.guard.as_ref().map_or(Ok(()), |guard| guard())
     }
 
     /// Where `install(slot, sha)` puts its tree, below the app directory
@@ -97,6 +120,7 @@ impl ProjectFiles {
     }
 
     fn read_text(&self, path: &Path) -> Result<Option<String>, Why> {
+        self.check_layout()?;
         match self.fs.read_to_string(path) {
             Ok(text) => Ok(Some(text)),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
@@ -223,6 +247,7 @@ impl DepsFiles for ProjectFiles {
     }
 
     fn read_installed(&self, slot: &BundleSlot, sha: &str) -> Result<Option<RepoTree>, Why> {
+        self.check_layout()?;
         installed::read(self, slot, sha)
     }
 
@@ -231,6 +256,7 @@ impl DepsFiles for ProjectFiles {
     }
 
     fn local_bundle(&self, name: &str) -> Result<Option<String>, Why> {
+        self.check_layout()?;
         local::manifest(self, name)
     }
 
@@ -238,6 +264,7 @@ impl DepsFiles for ProjectFiles {
         &self,
         name: &str,
     ) -> Result<std::collections::BTreeMap<String, Vec<u8>>, Why> {
+        self.check_layout()?;
         local::read(self, name)
     }
 

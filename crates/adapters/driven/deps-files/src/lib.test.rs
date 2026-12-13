@@ -650,3 +650,25 @@ fn test_an_install_and_a_prune_are_planned_below_the_app_dir_and_remove_nothing(
     );
     assert!(files.exists(&beside));
 }
+
+/// A reader of the home's remotes and lock that is given a refusing guard is refused, and never
+/// answers "no file" for a home that has not been migrated.
+#[test]
+fn test_guarded_files_refuse_the_registry_and_the_lock_when_the_guard_does() {
+    let (files, fs) = files();
+    put(
+        &fs,
+        &host_path("/proj/.ctxloom/remotes.yaml"),
+        "remotes: {}\n",
+    );
+    let refusing: LayoutGuard =
+        Arc::new(|| Err(coded_diagnostic::Report::new("home-not-migrated")));
+    let guarded = files.guarded(refusing);
+    assert!(guarded.read_registry().is_err(), "the registry");
+    assert!(guarded.read_lock().is_err(), "the lock");
+    assert!(
+        guarded.read_installed(&slot(IDENTITY), SHA).is_err(),
+        "an installed bundle"
+    );
+    assert!(guarded.local_bundle("demo").is_err(), "a local bundle");
+}

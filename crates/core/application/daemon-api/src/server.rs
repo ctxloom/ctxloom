@@ -147,8 +147,8 @@ pub trait Hosting: Send + Sync {
 #[derive(Clone)]
 pub struct Observing {
     pub checkouts: library_checkout::LibraryCheckouts,
-    pub harps: Arc<dyn library_api::CheckoutHarps>,
-    pub observers: Arc<dyn library_api::Observers>,
+    pub harps: Arc<dyn library_station::CheckoutHarps>,
+    pub observers: Arc<dyn library_station::Observers>,
     /// The atomic operations a write makes its change through (step 10b
     /// U8), whose staging of a tree is swept at its first observation.
     pub operations: Arc<dyn ctxloom_ports::Operations>,
@@ -157,12 +157,9 @@ pub struct Observing {
     pub versioning: Option<Arc<dyn ctxloom_ports::LibraryVcs>>,
     /// The daemon's clock, by which a kept trash slot's age is told and
     /// purged at its tree's observation (G12).
-    pub clock: library_api::Clock,
+    pub clock: library_station::Clock,
     /// A tree's regenerable cache, which `clean` measures (step 10b U9).
     pub caches: Arc<dyn crate::Caches>,
-    /// What an MCP server's secret values are sealed with in the record;
-    /// none, its file is recorded by its content id alone.
-    pub sealing: Option<Arc<dyn run_ports::Sealing>>,
 }
 
 /// A session's state now, from its liveness lock in its project (by its
@@ -248,6 +245,22 @@ pub trait Calls: Send + Sync {
         &self,
         request: v1::SweepSessionsRequest,
     ) -> Answer<'_, v1::SweepSessionsResponse>;
+    /// `GetSiteStatus`: an edge that serves none fails it.
+    fn get_site_status(
+        &self,
+        request: v1::GetSiteStatusRequest,
+    ) -> Answer<'_, v1::GetSiteStatusResponse> {
+        let _ = request;
+        Box::pin(async { Err(not_served("GetSiteStatus")) })
+    }
+    /// `TakeOverStation`: as `GetSiteStatus`.
+    fn take_over_station(
+        &self,
+        request: v1::TakeOverStationRequest,
+    ) -> Answer<'_, v1::TakeOverStationResponse> {
+        let _ = request;
+        Box::pin(async { Err(not_served("TakeOverStation")) })
+    }
     /// `ExportSealKey` (ONE WRITER): an edge that serves none fails it.
     fn export_seal_key(
         &self,
@@ -658,6 +671,26 @@ impl<E: Edge + 'static> Calls for Api<E> {
         Box::pin(async move {
             self.open()?;
             Api::delete_session(self, request).await
+        })
+    }
+
+    fn get_site_status(
+        &self,
+        request: v1::GetSiteStatusRequest,
+    ) -> Answer<'_, v1::GetSiteStatusResponse> {
+        Box::pin(async move {
+            self.open()?;
+            Api::get_site_status(self, request).await
+        })
+    }
+
+    fn take_over_station(
+        &self,
+        request: v1::TakeOverStationRequest,
+    ) -> Answer<'_, v1::TakeOverStationResponse> {
+        Box::pin(async move {
+            self.open()?;
+            Api::take_over_station(self, request).await
         })
     }
 
@@ -1357,6 +1390,8 @@ pub struct Api<E> {
     /// What moves a project's seal key to and from a file (ONE WRITER); none,
     /// the key RPCs fail.
     pub(crate) keys: Option<Arc<dyn crate::Keys>>,
+    /// The station RPCs' use cases, where the daemon serves them.
+    pub(crate) stations: Option<Arc<dyn crate::Stations>>,
     /// The interactive sessions the daemon prepares (U5); none, a TERMINAL
     /// `CreateRun` fails.
     pub(crate) terminals: Option<Arc<daemon_application::Terminals>>,
@@ -1375,8 +1410,8 @@ pub struct Api<E> {
     /// What a library read observes first (step 10a U2), and git as its
     /// caller runs it; none, a read observes nothing.
     pub(crate) observing: Option<(
-        library_api::Observations<E>,
-        Arc<dyn library_api::Observers>,
+        library_station::Observations<E>,
+        Arc<dyn library_station::Observers>,
     )>,
     /// The test-support kill points of a library write (step 10b U3);
     /// none, a write is never killed.
@@ -1451,6 +1486,7 @@ impl<E: Edge + 'static> Api<E> {
             launch_plans: None,
             sealing: None,
             keys: None,
+            stations: None,
             terminals: None,
             trusting: None,
             approving: None,
@@ -1551,17 +1587,13 @@ impl<E: Edge + 'static> Api<E> {
     /// `observing` (step 10a U2), recorded through its own edge.
     #[must_use]
     pub fn observing(self, observing: Observing) -> Api<E> {
-        let observations = library_api::Observations::new(
+        let observations = library_station::Observations::new(
             Arc::clone(&self.parts.edge),
             observing.checkouts,
             observing.harps,
         )
         .sweeping(observing.operations)
         .purging(observing.clock);
-        let observations = match observing.sealing {
-            Some(sealing) => observations.sealing(sealing),
-            None => observations,
-        };
         let observations = match observing.versioning {
             Some(versioning) => observations.versioning(versioning),
             None => observations,
@@ -1587,7 +1619,7 @@ impl<E: Edge + 'static> Api<E> {
         let said = observations
             .observe_read(observers.as_ref(), project)
             .await
-            .map_err(|library_api::ReadError::Failed(failure)| {
+            .map_err(|library_station::ReadError::Failed(failure)| {
                 ApiError::diagnosed(failure.as_ref())
             })?;
         Ok(said

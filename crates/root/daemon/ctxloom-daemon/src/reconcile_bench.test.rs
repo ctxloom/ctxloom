@@ -12,7 +12,7 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use library_api::Observers;
+use library_station::Observers;
 use library_tree::Library;
 
 use crate::fixtures;
@@ -120,6 +120,13 @@ fn a_reconcile_on_a_large_repository_is_within_its_budget() {
     let gits = super::CallerGits {
         fs: fixtures::fs(),
         home: root.root().join("home"),
+        vcs: std::sync::Arc::new(worktree_git::GitLibraryVcs::new(
+            fixtures::fs(),
+            worktree_git::Git::on(
+                fixtures::fs(),
+                std::sync::Arc::new(process_env::EnvSnapshot::from_process()),
+            ),
+        )),
         scanner: std::sync::Arc::new(super::TreeScanner::new(fixtures::fs())),
     };
     let scanner = gits.scanner();
@@ -130,7 +137,7 @@ fn a_reconcile_on_a_large_repository_is_within_its_budget() {
             .map(|_| {
                 let started = Instant::now();
                 let found = scanner.scan(&tree).unwrap();
-                let seen = !library_api::listed_as_held(held, &found);
+                let seen = !library_station::listed_as_held(held, &found);
                 let took = started.elapsed();
                 assert_eq!(seen, expect_change);
                 took

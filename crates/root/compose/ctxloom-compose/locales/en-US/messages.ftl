@@ -84,3 +84,8 @@ ctxloom-compose-container-guest-unusable = the container child has no ctxloom it
 ctxloom-compose-container-guest-unusable-fix = install ctxloom with `just install`, which builds the static guest binary from the same tree as the daemon and installs it beside the daemon's own
 ctxloom-compose-container-daemon-unreachable = the container child's endpoint for the daemon, { $endpoint }, is the host's loopback, which inside the container is the container's own: the child's MCP server and hooks could never reach the daemon
 ctxloom-compose-container-daemon-unreachable-fix = give the child a daemon endpoint it can reach from a container (a mounted run socket) before launching it in one
+ctxloom-compose-library-migrate = the home library could not be moved ({ $step }): { $detail }
+ctxloom-compose-library-migrate-fix = { $placed ->
+    [1] the library is in place and the originals are partly moved into library-pre-migrate (until the move is finished ctxloom refuses this home); fix what it names, then run `ctxloom library migrate` again to finish
+   *[other] nothing of yours was changed; fix what it names, then run `ctxloom library migrate` again
+  }

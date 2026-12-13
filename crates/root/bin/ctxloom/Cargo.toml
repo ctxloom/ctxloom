@@ -16,10 +16,12 @@ cache-files.workspace = true
 container-application.workspace = true
 container-cli.workspace = true
 key-cli.workspace = true
+station-cli.workspace = true
 isolation-application.workspace = true
 held-projection.workspace = true
 worktree-git.workspace = true
 library-api.workspace = true
+library-station.workspace = true
 library-tree.workspace = true
 tasks-ports.workspace = true
 config-files.workspace = true
@@ -114,10 +116,12 @@ test-support = [
     "container-application/test-support",
     "container-cli/test-support",
     "key-cli/test-support",
+    "station-cli/test-support",
     "isolation-application/test-support",
     "held-projection/test-support",
     "worktree-git/test-support",
     "library-api/test-support",
+    "library-station/test-support",
     "library-tree/test-support",
     "tasks-ports/test-support",
     "scheduler/test-support",

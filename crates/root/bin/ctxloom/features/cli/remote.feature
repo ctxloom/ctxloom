@@ -313,4 +313,4 @@ Feature: remote — registering the sources content comes from, and browsing the
       When I run "ctxloom remote create origin file:///tmp/acceptance-remote.git --forge git"
       Then the command succeeds
       And the home directory ".ctxloom" is readable, writable and searchable by its owner
-      And the home file ".ctxloom/remotes.yaml" contains "origin"
+      And the home file ".ctxloom/library/remotes.yaml" contains "origin"

@@ -80,7 +80,7 @@ Feature: engine — the programs ctxloom drives, and the settings they share
     Scenario: A setting a layer wrote is reported with that layer as its source
       # new: the source is what makes the listing an answer
       Given an initialized ctxloom project
-      And the home already has the file ".ctxloom/config.yaml":
+      And the home already has the file ".ctxloom/library/config.yaml":
         """
         schema_version: 9
         engines:
@@ -99,7 +99,7 @@ Feature: engine — the programs ctxloom drives, and the settings they share
       And the output reports "engines[name$=/engines/claude-code].runtime.value" as "container-rootless"
       And the output reports "engines[name$=/engines/claude-code].runtime.source" as "project/.ctxloom/config.yaml"
       And the output reports "engines[name$=/engines/claude-code].session_home.value" as "host"
-      And the output reports "engines[name$=/engines/claude-code].session_home.source" as "home/.ctxloom/config.yaml"
+      And the output reports "engines[name$=/engines/claude-code].session_home.source" as "home/.ctxloom/library/config.yaml"
       And the output reports "engines[name$=/engines/opencode].runtime.source" as "default"
 
     Scenario: Bare engine lists the engines
@@ -115,7 +115,7 @@ Feature: engine — the programs ctxloom drives, and the settings they share
       # new: value plus source for every key of the block
       Given an initialized ctxloom project
       # changed: owner ruling 2026-11-27 (folic-kennel, Q7): a project's own `env` is held back until the user trusts the project, so the engine block's `env` is the home layer's here (engine_env.feature holds the project's back).
-      And the home already has the file ".ctxloom/config.yaml":
+      And the home already has the file ".ctxloom/library/config.yaml":
         """
         schema_version: 9
         engines:
@@ -132,13 +132,13 @@ Feature: engine — the programs ctxloom drives, and the settings they share
       Then the command succeeds
       And the output reports "engine.name" as "projects/{project}/engines/claude-code"
       And the output reports "engine.command.value" as "/opt/claude/bin/claude"
-      And the output reports "engine.command.source" as "home/.ctxloom/config.yaml"
+      And the output reports "engine.command.source" as "home/.ctxloom/library/config.yaml"
       And the output reports "engine.session_home.value" as "session"
       And the output reports "engine.session_home.source" as "default"
       And the output reports "engine.runtime.value" as "host"
       And the output reports "engine.runtime.source" as "project/.ctxloom/config.yaml"
       And the output reports "engine.env.value" containing "HTTPS_PROXY"
-      And the output reports "engine.env.source" as "home/.ctxloom/config.yaml"
+      And the output reports "engine.env.source" as "home/.ctxloom/library/config.yaml"
 
     Scenario: A project's config cannot say which program or whose home a run uses until the user trusts the project
       # changed: step 10 U7 (D7); ruling 46's strip becomes trust's hold, said by the daemon's read
@@ -222,7 +222,7 @@ Feature: engine — the programs ctxloom drives, and the settings they share
     Scenario: An agent's runtime that replaces the engine's is shown as an override, and a weaker one says so
       # new: the isolation guard is never silent
       Given an initialized ctxloom project
-      And the home already has the file ".ctxloom/config.yaml":
+      And the home already has the file ".ctxloom/library/config.yaml":
         """
         schema_version: 9
         engines:
@@ -250,11 +250,11 @@ Feature: engine — the programs ctxloom drives, and the settings they share
       And the output reports "engine.agents[agent=loose].runtime.change" as "weakens"
       And the output reports "engine.agents[agent=other].runtime.change" as "weakens"
       And the output reports "engine.agents[agent=kept].runtime.value" as "container-rootless"
-      And the output reports "engine.agents[agent=kept].runtime.source" as "home/.ctxloom/config.yaml"
+      And the output reports "engine.agents[agent=kept].runtime.source" as "home/.ctxloom/library/config.yaml"
       When I run "ctxloom engine show claude-code --format text"
       Then the command succeeds
-      And the output contains "runtime: host (project/.ctxloom/config.yaml; replaces home/.ctxloom/config.yaml container-rootless: weakens isolation)"
-      And the output contains "runtime: container-rootful (project/.ctxloom/config.yaml; replaces home/.ctxloom/config.yaml container-rootless: weakens isolation)"
+      And the output contains "runtime: host (project/.ctxloom/config.yaml; replaces home/.ctxloom/library/config.yaml container-rootless: weakens isolation)"
+      And the output contains "runtime: container-rootful (project/.ctxloom/config.yaml; replaces home/.ctxloom/library/config.yaml container-rootless: weakens isolation)"
 
     Scenario: Showing an engine ctxloom does not drive is refused, naming the engines it does
       # new: a typo is answered with the set
@@ -297,7 +297,7 @@ Feature: engine — the programs ctxloom drives, and the settings they share
     Scenario: A source the user names is the one read
       # changed: the credential type is selected with `use:` and its variables are the type's `env` templates, in the home's config (a project's env is held back until trusted)
       Given an initialized ctxloom project
-      And the home already has the file ".ctxloom/config.yaml":
+      And the home already has the file ".ctxloom/library/config.yaml":
         """
         schema_version: 11
         engines:
@@ -311,7 +311,7 @@ Feature: engine — the programs ctxloom drives, and the settings they share
       And the environment variable "TEAM_CLAUDE_TOKEN" is set to ""
       When I run "ctxloom engine show claude-code --format json"
       Then the command succeeds
-      And the output reports "engine.auth.source" as "home/.ctxloom/config.yaml"
+      And the output reports "engine.auth.source" as "home/.ctxloom/library/config.yaml"
       And the output reports "engine.auth.use" as "api-key"
       And the output reports "engine.auth.blocks.api-key.env.TEAM_CLAUDE_TOKEN" as "${env:TEAM_CLAUDE_TOKEN}"
       And the output reports "engine.auth.state" as "STATE_MISSING"

@@ -88,7 +88,8 @@ pub fn build_over(wiring: &Wiring, remotes: Rc<dyn RemoteLibrary>) -> Result<Lib
     let fs = wiring.fs();
     let home = wiring.home().to_path_buf();
     let (around, app) = wiring.locate();
-    let content = ContentFs::new(Arc::clone(&fs), &app.path);
+    let content =
+        crate::compose::guarded_content(wiring, ContentFs::new(Arc::clone(&fs), &app.path));
     let mut files = ConfigFilesFs::new(Arc::clone(&fs), app, &home);
     // A secret file's `~/` is the user's own home (the daemon's wiring carries
     // the caller's, as a launch's `user_home` does).

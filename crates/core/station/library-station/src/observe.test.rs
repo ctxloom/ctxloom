@@ -239,7 +239,6 @@ async fn two_reads_that_see_one_change_against_one_state_record_it_once() {
             path: BUNDLE.to_string(),
             oid: "b2".to_string(),
         }],
-        contents: Vec::new(),
     };
     for _ in 0..2 {
         under
@@ -830,45 +829,15 @@ async fn test_a_clock_set_back_and_restored_does_not_purge_a_slot_early() {
     assert!(purges.0.lock().unwrap().is_empty(), "a day and an hour old");
 }
 
-// P3 (owner 2026-11-25: the stream holds the files' bytes): what the scanner
-// reads anew rides the listing and is recorded on the observation, once per
-// change; an MCP server's file, which may hold a secret, is recorded with
-// each secret value sealed, or by its id alone where nothing can seal.
-struct Reading {
-    tree: Tree,
-    bytes: std::collections::BTreeMap<String, Vec<u8>>,
-}
+// D-ids-only (owner 2026-12-12): the stream holds content ids, never a file's
+// bytes. An observation records each changed file by its id, once per change;
+// an MCP server's file, which may hold a secret, is recorded by its id like
+// any other, and the secret is in no event.
 
-impl ctxloom_ports::LibraryScanner for Reading {
-    fn scan(
-        &self,
-        dir: &str,
-    ) -> Result<std::collections::BTreeMap<String, String>, ctxloom_ports::Failure> {
-        self.tree.scan(dir)
-    }
+const SERVER: &str = "content/bundles/v2/demo/mcp/docs.yaml";
 
-    fn content_ids(
-        &self,
-        dir: &str,
-        paths: &[&str],
-    ) -> Result<std::collections::BTreeMap<String, String>, ctxloom_ports::Failure> {
-        self.tree.content_ids(dir, paths)
-    }
-
-    fn read_files(
-        &self,
-        _: &str,
-        paths: &[(&str, &str)],
-    ) -> Result<std::collections::BTreeMap<String, Vec<u8>>, ctxloom_ports::Failure> {
-        Ok(paths
-            .iter()
-            .filter_map(|(path, _)| Some((path.to_string(), self.bytes.get(*path)?.clone())))
-            .collect())
-    }
-}
-
-/// The `(path, bytes)` each observation of the tree recorded, in order.
-async fn recorded_contents(world: &World) -> Vec<Vec<(String, Vec<u8>)>> {
+/// The `(path, content id)` each observation of the tree recorded, in order.
+async fn recorded_ids(world: &World) -> Vec<Vec<(String, String)>> {
     use angzarr_embedded::Payload;
     events(world)
         .await
@@ -880,9 +849,9 @@ async fn recorded_contents(world: &World) -> Vec<Vec<(String, Vec<u8>)>> {
         .filter_map(|any| match library_tree::LibraryEvent::from_any(&any) {
             Ok(library_tree::LibraryEvent::TreeObserved(observed)) => Some(
                 observed
-                    .contents
+                    .changes
                     .into_iter()
-                    .map(|c| (c.path, c.content))
+                    .map(|c| (c.path, c.to_oid))
                     .collect(),
             ),
             _ => None,
@@ -890,133 +859,64 @@ async fn recorded_contents(world: &World) -> Vec<Vec<(String, Vec<u8>)>> {
         .collect()
 }
 
-/// The bytes of a changed file are recorded once, but an MCP server's file is not recorded as bytes.
+/// A changed file is recorded by its content id once; a server's file is recorded by its id like any other.
 #[tokio::test(flavor = "current_thread")]
-async fn the_bytes_of_a_changed_file_are_recorded_once_and_a_servers_file_is_not() {
-    const MCP: &str = "content/bundles/v2/demo/mcp/docs.yaml";
+async fn a_changed_file_is_recorded_by_its_id_once_and_a_servers_file_like_any_other() {
     let under = under();
-    let reading = |bundle: &str, id: &str| Reading {
-        tree: Tree::default()
+    let tree = |id: &str| {
+        Tree::default()
             .file(BUNDLE, id)
             .file("config.yaml", "c1")
-            .file(MCP, "m1"),
-        bytes: [
-            (BUNDLE.to_string(), bundle.as_bytes().to_vec()),
-            ("config.yaml".to_string(), b"cfg".to_vec()),
-            (
-                MCP.to_string(),
-                b"headers: {Authorization: SECRET}".to_vec(),
-            ),
-        ]
-        .into_iter()
-        .collect(),
+            .file(SERVER, "m1")
     };
     under
         .observations
-        .observe(&reading("one", "b1"), &site())
+        .observe(&tree("b1"), &site())
         .await
         .unwrap();
     under
         .observations
-        .observe(&reading("two", "b2"), &site())
+        .observe(&tree("b2"), &site())
         .await
         .unwrap();
-    let recorded = recorded_contents(&under.world).await;
+    let recorded = recorded_ids(&under.world).await;
     assert_eq!(
         recorded,
         [
             vec![
-                ("config.yaml".to_string(), b"cfg".to_vec()),
-                (BUNDLE.to_string(), b"one".to_vec()),
+                ("config.yaml".to_string(), "c1".to_string()),
+                (BUNDLE.to_string(), "b1".to_string()),
+                (SERVER.to_string(), "m1".to_string()),
             ],
-            vec![(BUNDLE.to_string(), b"two".to_vec())],
+            vec![(BUNDLE.to_string(), "b2".to_string())],
         ],
-        "the baseline's files but the server's, then the changed file alone"
+        "the baseline's files by id, then the changed file alone"
     );
 }
 
-/// A sealing that cannot seal, as a daemon with no key.
-struct NoKey;
-
-impl run_ports::Sealing for NoKey {
-    fn seal(&self, _: &str, _: &str, _: &[u8]) -> Result<Vec<u8>, run_ports::SealingError> {
-        Err(run_ports::SealingError::NoKey {
-            project: "calm-otter".to_string(),
-            file: ".env".to_string(),
-        })
-    }
-
-    fn open(&self, _: &str, _: &str, _: &[u8]) -> Result<Vec<u8>, run_ports::SealingError> {
-        Err(run_ports::SealingError::NoKey {
-            project: "calm-otter".to_string(),
-            file: ".env".to_string(),
-        })
-    }
-}
-
-const SERVER: &str = "content/bundles/v2/demo/mcp/docs.yaml";
-
-fn serving() -> Reading {
-    Reading {
-        tree: Tree::default().file(SERVER, "m1"),
-        bytes: [(
-            SERVER.to_string(),
-            b"url: https://docs.example/mcp\nheaders:\n  Authorization: Bearer SECRET\n".to_vec(),
-        )]
-        .into_iter()
-        .collect(),
-    }
-}
-
-/// The contents every observation recorded, with their sealed fields.
-async fn recorded_files(world: &World) -> Vec<library_tree::FileContent> {
-    use angzarr_embedded::Payload;
-    events(world)
+/// What a server's file holds is in no event: the record names the file and its id.
+#[tokio::test(flavor = "current_thread")]
+async fn a_servers_secret_is_in_no_event_of_the_record() {
+    let under = under();
+    under
+        .observations
+        .observe(&Tree::default().file(SERVER, "m1"), &site())
         .await
-        .into_iter()
-        .filter_map(|page| match page.body {
-            Some(angzarr_embedded::v1::event_page::Body::Event(any)) => Some(any),
-            _ => None,
-        })
-        .filter_map(|any| match library_tree::LibraryEvent::from_any(&any) {
-            Ok(library_tree::LibraryEvent::TreeObserved(observed)) => Some(observed.contents),
-            _ => None,
-        })
-        .flatten()
-        .collect()
-}
-
-/// A server's secret values are recorded sealed and never in the clear, while its non-secret fields are kept readable.
-#[tokio::test(flavor = "current_thread")]
-async fn a_servers_secret_values_are_recorded_sealed_and_never_in_the_clear() {
-    let under = under();
-    let observations = under.observations.sealing(Arc::new(run_ports::TestSealing));
-    observations.observe(&serving(), &site()).await.unwrap();
-    let files = recorded_files(&under.world).await;
-    let [file] = files.as_slice() else {
-        panic!("one file: {files:?}");
-    };
-    assert_eq!(file.path, SERVER);
-    let text = String::from_utf8(file.content.clone()).unwrap();
-    assert!(!text.contains("SECRET"), "{text}");
-    assert!(text.contains("https://docs.example/mcp"), "{text}");
-    let [sealed] = file.sealed_fields.as_slice() else {
-        panic!("one sealed field: {:?}", file.sealed_fields);
-    };
-    assert_eq!(sealed.document_path, "headers.Authorization");
-    assert!(
-        !String::from_utf8_lossy(&sealed.sealed).contains("SECRET Bearer"),
-        "bound and sealed, not stored plain"
+        .unwrap();
+    for page in events(&under.world).await {
+        let Some(angzarr_embedded::v1::event_page::Body::Event(any)) = page.body else {
+            continue;
+        };
+        assert!(
+            !any.value.windows(b"SECRET".len()).any(|w| w == b"SECRET"),
+            "no bytes of a file ride an event"
+        );
+    }
+    assert_eq!(
+        recorded_ids(&under.world).await,
+        [vec![(SERVER.to_string(), "m1".to_string())]],
+        "the file and its id are recorded"
     );
-}
-
-/// A server whose secrets cannot be sealed is recorded by its id alone, with no file content.
-#[tokio::test(flavor = "current_thread")]
-async fn a_server_that_cannot_be_sealed_is_recorded_by_its_id_alone() {
-    let under = under();
-    let observations = under.observations.sealing(Arc::new(NoKey));
-    observations.observe(&serving(), &site()).await.unwrap();
-    assert!(recorded_files(&under.world).await.is_empty());
 }
 
 /// An intent pending in a tree is a write in flight only when this daemon's generation holds it: one
@@ -1045,4 +945,38 @@ fn only_the_intents_this_writer_holds_are_in_flight() {
     assert!(super::abandoned(&held, "gen-2", "unstamped"));
     assert!(!super::abandoned(&held, "gen-2", "mine"));
     assert!(!super::abandoned(&held, "gen-2", "not pending"));
+}
+
+/// A read of a home that refuses its layout is refused whole: no tree is observed, and no hook's
+/// trusted scan answers for it.
+#[tokio::test(flavor = "current_thread")]
+async fn test_a_home_that_refuses_its_layout_refuses_the_read_and_the_hook() {
+    struct Refusing(Callers);
+    impl super::Observers for Refusing {
+        fn scanner(&self) -> Arc<dyn ctxloom_ports::LibraryScanner> {
+            self.0.scanner()
+        }
+        fn home_tree(&self) -> Option<String> {
+            self.0.home_tree()
+        }
+        fn home_layout(&self) -> Result<(), ctxloom_ports::Failure> {
+            Err(Box::new(crate::StationError::failed(
+                "the home is not migrated",
+            )))
+        }
+    }
+    let under = under();
+    let refusing = Refusing(callers(Tree::default, None));
+    let project = || Some((ProjectName::new("calm-otter").unwrap(), "/work/demo"));
+    assert!(under
+        .observations
+        .observe_trees(&refusing, project())
+        .await
+        .is_err());
+    assert!(under
+        .observations
+        .observe_trees_trusting(&refusing, project(), 300)
+        .await
+        .is_err());
+    assert_eq!(*refusing.0.scans.lock().unwrap(), 0, "nothing was scanned");
 }

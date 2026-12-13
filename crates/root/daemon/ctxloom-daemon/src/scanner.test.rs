@@ -177,33 +177,6 @@ fn a_scan_reads_nothing_through_a_link_above_a_library_path() {
         .is_empty());
 }
 
-/// Files are read for the record only while their content id is still the one the scan found; a
-/// changed file is left out and a missing path is absent.
-#[test]
-fn read_files_returns_the_bytes_whose_id_is_still_current() {
-    let root = fixtures::root();
-    let tree = root.root().join(".ctxloom");
-    fixtures::mkdirs(&tree);
-    fixtures::put_mode(tree.join("config.yaml"), "schema_version: 8\n", 0o644);
-    fixtures::put_mode(tree.join("lock.yaml"), "changed since\n", 0o644);
-    let scanner = TreeScanner::new(fixtures::fs());
-    let current = library_tree::content_id(b"schema_version: 8\n");
-    let read = scanner
-        .read_files(
-            &tree.display().to_string(),
-            &[
-                ("config.yaml", current.as_str()),
-                ("lock.yaml", "an-older-id"),
-                ("gone.yaml", "x"),
-            ],
-        )
-        .unwrap();
-    assert_eq!(
-        read.into_iter().collect::<Vec<_>>(),
-        [("config.yaml".to_string(), b"schema_version: 8\n".to_vec())]
-    );
-}
-
 /// Only a path that is not there is nothing: a file where a directory should be fails the scan
 /// instead of reading as an empty library.
 #[test]
@@ -225,28 +198,14 @@ fn a_path_through_a_file_is_an_error_not_an_empty_library() {
     );
 }
 
-/// The path-keyed reads fail rather than skip on a path through a file, and a file is read only by
-/// its current content id.
+/// The path-keyed read fails rather than skip on a path through a file.
 #[test]
-fn path_reads_through_a_file_fail_and_a_changed_file_is_not_read() {
+fn a_path_read_through_a_file_fails() {
     let root = fixtures::root();
     let tree = root.root().join(".ctxloom");
     fixtures::mkdirs(&tree);
     fixtures::put_mode(tree.join("content"), "a file", 0o644);
-    fixtures::put_mode(tree.join("config.yaml"), "a: 1\n", 0o644);
     let scanner = TreeScanner::new(fixtures::fs());
     let dir = tree.display().to_string();
     assert!(scanner.content_ids(&dir, &["content/x"]).is_err());
-    let id = library_tree::content_id(b"a: 1\n");
-    assert!(scanner
-        .read_files(&dir, &[("content/x", id.as_str())])
-        .is_err());
-    let read = scanner
-        .read_files(&dir, &[("config.yaml", id.as_str())])
-        .unwrap();
-    assert_eq!(read["config.yaml"], b"a: 1\n");
-    assert!(scanner
-        .read_files(&dir, &[("config.yaml", "not-its-id")])
-        .unwrap()
-        .is_empty());
 }

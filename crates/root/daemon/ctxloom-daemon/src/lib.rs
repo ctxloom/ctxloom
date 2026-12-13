@@ -46,6 +46,7 @@ mod seed;
 mod serve;
 mod setup_reads;
 mod snapshots;
+mod station_desk;
 #[cfg(feature = "test-support")]
 mod store_tests;
 

@@ -2048,6 +2048,28 @@ async fn the_seal_key_rpcs_are_denied_to_a_runs_bearer() {
     }
 }
 
+/// The station RPCs (status and takeover) are denied to a run's bearer as outside its scope: a
+/// takeover is the user's alone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_the_station_rpcs_are_denied_to_a_runs_bearer() {
+    let mut client = CtxloomClient::new(serve_run(Arc::default()).await);
+    let bearer = run_bearer();
+    let statuses = [
+        client
+            .get_site_status(with_bearer(v1::GetSiteStatusRequest::default(), &bearer))
+            .await
+            .unwrap_err(),
+        client
+            .take_over_station(with_bearer(v1::TakeOverStationRequest::default(), &bearer))
+            .await
+            .unwrap_err(),
+    ];
+    for status in statuses {
+        assert_eq!(status.code(), Code::PermissionDenied);
+        assert_eq!(status.message(), "daemon-api-outside-run-scope");
+    }
+}
+
 /// Whatever requester or owner the request names, the use case receives the run's own session
 /// (design 8.2).
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]

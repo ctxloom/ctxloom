@@ -489,7 +489,7 @@ Feature: init — the setup interview, and what it does to a project that alread
       # new: owner ruling 64 (2026-11-10).
       Given an initialized ctxloom project
       And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to ""
-      And the home already has the file ".ctxloom/config.yaml":
+      And the home already has the file ".ctxloom/library/config.yaml":
         """
         schema_version: 9
         engines:

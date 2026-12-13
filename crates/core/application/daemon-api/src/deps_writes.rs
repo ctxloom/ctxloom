@@ -24,19 +24,18 @@
 //! step done.
 
 use daemon_proto::v1;
-use library_api::writes::{step_book, Intended, Lands, Shape, Shaped};
 use library_checkout::End;
-use library_tree::{
-    CreateDirectory, DirtyPath, Evidence, ForeignFile, RecordTreeInstalled, ReplaceFile,
-    RunSequence, Step,
-};
+use library_station::writes::{Lands, Shape, Shaped};
+use library_tree::Step;
 use run_ports::Edge;
 
-use crate::foreign::{files_of, ForeignPut};
-use crate::library_writes::{landing_of, notice_of, Made};
+use crate::foreign::ForeignPut;
+use crate::library_writes::{api_error, landing_of, notice_of, station_pipeline};
 use crate::server::Api;
 use daemon_api_contract::ApiError;
 use daemon_api_contract::LibraryWriteRequest;
+pub use library_station::DepsTree;
+use library_station::PullPlan;
 
 /// The registry's path in its tree.
 const REGISTRY: &str = "remotes.yaml";
@@ -124,20 +123,6 @@ pub enum DepsAnswer {
     Published(Option<v1::MoveBundleResponse>),
 }
 
-/// A tree a pull installs: its directory below the tree's `.ctxloom`
-/// (`cache/bundles/<segments>/<bundle>/<sha>`), its files, and what its
-/// `RecordTreeInstalled` says.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DepsTree {
-    pub path: String,
-    pub files: Vec<ctxloom_ports::Put>,
-    /// The version-less canonical reference it is the tree of.
-    pub identity: String,
-    pub sha: String,
-    /// git's own id of the tree at `sha`, as remote-git reports it.
-    pub tree: String,
-}
-
 /// What a deps write planned: its answer, and what it would write.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DepsPlanned {
@@ -159,6 +144,19 @@ pub struct DepsPlanned {
     pub foreign: Vec<ForeignPut>,
 }
 
+impl DepsPlanned {
+    /// What a pull makes of this plan, as the station takes it.
+    fn pull_plan(&self) -> PullPlan {
+        PullPlan {
+            lock: self.lock.clone(),
+            lock_base: self.lock_base.clone(),
+            installs: self.installs.clone(),
+            removed: self.removed.clone(),
+            foreign: self.foreign.clone(),
+        }
+    }
+}
+
 /// The deps use cases, run where a process at `place` (a directory and an
 /// environment), under
 /// `flags`, would run them, WRITING NOTHING, their answers' names under
@@ -172,138 +170,6 @@ pub trait DepsPlans: Send + Sync {
         parent: &str,
         ask: &DepsAsk,
     ) -> Result<DepsPlanned, ApiError>;
-}
-
-/// The kill point after a pull's create step `at` (zero-based) of
-/// `creates` is recorded done: the first is `tree-installed`, the last
-/// `trees-installed` too (atomic_writes.feature's kill points).
-pub(crate) fn tree_points(at: usize, creates: usize) -> Vec<&'static str> {
-    let mut points = Vec::new();
-    if at == 0 {
-        points.push("tree-installed");
-    }
-    if at + 1 == creates {
-        points.push("trees-installed");
-    }
-    points
-}
-
-/// A pull's library steps: its trees, its lock's new id and the id of the
-/// lock it was planned on, and each tree it takes away with the files it
-/// was planned on.
-pub(crate) type PullParts<'a> = (
-    &'a [DepsTree],
-    Option<(String, String)>,
-    &'a [(String, Vec<DirtyPath>)],
-);
-
-/// A pull's or an upgrade's sequence on `tree` under `verb`: a create
-/// step per tree installed (no entries: the cache is presence and
-/// identity, never content), then `lock` (`lock.yaml`'s new id, the id it
-/// was planned on), then each removed tree into the trash and the
-/// purge of the sequence's own slot, then each foreign file (its step
-/// path and its new id, listed in the intent).
-pub(crate) fn pull_sequence(
-    tree: &library_tree::TreeName,
-    verb: &str,
-    (installs, lock, removed): PullParts<'_>,
-    foreign: &[(String, String)],
-    evidence: &Evidence,
-) -> RunSequence {
-    let name = tree.to_string();
-    let step = || Step {
-        replace: None,
-        create: None,
-        trash: None,
-        r#move: None,
-        purge: None,
-    };
-    let mut steps: Vec<Step> = installs
-        .iter()
-        .map(|install| Step {
-            create: Some(CreateDirectory {
-                name: name.clone(),
-                verb: verb.to_string(),
-                path: install.path.clone(),
-                entries: Vec::new(),
-                evidence: evidence.clone(),
-            }),
-            ..step()
-        })
-        .collect();
-    if let Some((new_oid, base_oid)) = lock {
-        steps.push(Step {
-            replace: Some(ReplaceFile {
-                foreign: false,
-                name: name.clone(),
-                verb: verb.to_string(),
-                path: LOCK.to_string(),
-                base_oid,
-                new_oid,
-                evidence: evidence.clone(),
-            }),
-            ..step()
-        });
-    }
-    for (path, bases) in removed {
-        steps.push(Step {
-            trash: Some(library_tree::TrashPath {
-                name: name.clone(),
-                verb: verb.to_string(),
-                path: path.clone(),
-                bases: bases.clone(),
-                evidence: evidence.clone(),
-                keep: false,
-            }),
-            ..step()
-        });
-    }
-    if !removed.is_empty() {
-        steps.push(Step {
-            purge: Some(library_tree::PurgeSlot {
-                request_id: String::new(),
-            }),
-            ..step()
-        });
-    }
-    for (path, new_oid) in foreign {
-        steps.push(Step {
-            replace: Some(ReplaceFile {
-                foreign: true,
-                name: name.clone(),
-                verb: verb.to_string(),
-                path: path.clone(),
-                base_oid: String::new(),
-                new_oid: new_oid.clone(),
-                evidence: evidence.clone(),
-            }),
-            ..step()
-        });
-    }
-    RunSequence {
-        name,
-        verb: verb.to_string(),
-        steps,
-        foreign: foreign
-            .iter()
-            .map(|(path, new_oid)| ForeignFile {
-                path: path.clone(),
-                new_oid: new_oid.clone(),
-            })
-            .collect(),
-        evidence: evidence.clone(),
-    }
-}
-
-/// The evidence a deps write is decided on: the tree read (the library is
-/// git-free, owner 2026-11-18, so no git evidence).
-fn evidence() -> Evidence {
-    Evidence {
-        tree_reads: true,
-        plan_rejection: None,
-        builtin: false,
-        writer: String::new(),
-    }
 }
 
 /// `ask` planned by `plans` where `site` stands, on the blocking pool. A plan
@@ -523,9 +389,9 @@ impl<E: Edge + 'static> Api<E> {
         })
     }
 
-    /// A pull's or an upgrade's plan made as its sequence (intended under
-    /// `request_id` unless `pending` holds its recorded steps already),
-    /// each step from the first not done.
+    /// A pull's or an upgrade's plan handed to the station as its steps, to
+    /// be made from the first not done (`pending` holds the recorded steps
+    /// of a retry).
     async fn pull_steps(
         &self,
         landing: &crate::library_writes::Landing<'_>,
@@ -533,202 +399,11 @@ impl<E: Edge + 'static> Api<E> {
         planned: &DepsPlanned,
         pending: Option<(u32, Vec<Step>)>,
     ) -> Result<(), ApiError> {
-        let (observations, observers) =
-            self.observing.as_ref().ok_or_else(|| ApiError::Failed {
-                detail: "this daemon observes no library".to_string(),
-            })?;
-        let operations = observations.operations().ok_or_else(|| ApiError::Failed {
-            detail: "this daemon makes no library write".to_string(),
-        })?;
-        let tree = &landing.observed.tree;
-        let dir = landing.site.tree();
-        let root = match landing.site {
-            library_api::Site::Checkout { root, .. } => root.clone(),
-            library_api::Site::Home { .. } => String::new(),
-        };
-        let scanner = observers.scanner();
-        let foreign = files_of(&root, &planned.foreign);
-        let id = sessions::request_id(request_id).map_err(ApiError::request_id_invalid)?;
-        let request_id = id.to_string();
-        let (start, steps) = match pending {
-            Some(pending) => {
-                self.resume_intent(observations, tree, &request_id).await?;
-                pending
-            }
-            None => {
-                let parts = (tree, root.as_str());
-                let steps = self
-                    .intend_pull(parts, (verb, id), planned, &foreign)
-                    .await?;
-                (0, steps)
-            }
-        };
-        self.dies_at("intended");
-        // The plan's content for the library's own steps: the lock, and
-        // each tree into the trash.
-        let shape = Shape::Sequence(
-            planned
-                .lock
-                .iter()
-                .map(|bytes| Shape::Replace {
-                    path: LOCK.to_string(),
-                    bytes: bytes.clone(),
-                    executable: false,
-                    base_oid: planned.lock_base.clone(),
-                })
-                .chain(planned.removed.iter().map(|(path, bases)| Shape::Trash {
-                    path: path.clone(),
-                    bases: bases.clone(),
-                }))
-                .collect(),
-        );
-        let creates = steps.iter().filter(|step| step.create.is_some()).count();
-        let made = Made {
-            tree,
-            dir,
-            request_id: &request_id,
-        };
-        for (at, step) in steps.iter().enumerate().skip(start as usize) {
-            let at_step = u32::try_from(at).unwrap_or(u32::MAX);
-            if let Some(create) = &step.create {
-                self.install_step(&made, operations.as_ref(), (at_step, create), planned)
-                    .await?;
-                for point in tree_points(at, creates) {
-                    self.dies_at(point);
-                }
-            } else if step.replace.as_ref().is_some_and(|replace| replace.foreign) {
-                self.foreign_step(
-                    (tree, dir, &root),
-                    (&request_id, operations.as_ref()),
-                    (at_step, step),
-                    &foreign,
-                )
-                .await?;
-            } else {
-                self.make_step(
-                    &made,
-                    scanner.as_ref(),
-                    operations.as_ref(),
-                    (at_step, step),
-                    &shape,
-                )
-                .await?;
-            }
-        }
-        self.dies_at("done");
-        Ok(())
-    }
-
-    /// A pull's plan intended as its sequence under the request `id` on
-    /// `tree` (the project's root beside it unread: the library is
-    /// git-free, so no evidence names it): each id taken of
-    /// its content (the lock's) or given (`foreign`'s), each token the
-    /// tree's now. Its recorded steps.
-    async fn intend_pull(
-        &self,
-        (tree, _root): (&library_tree::TreeName, &str),
-        (verb, id): (&str, uuid::Uuid),
-        planned: &DepsPlanned,
-        foreign: &[(String, String, &ForeignPut)],
-    ) -> Result<Vec<Step>, ApiError> {
-        let (observations, _) = self.observing.as_ref().ok_or_else(|| ApiError::Failed {
-            detail: "this daemon observes no library".to_string(),
-        })?;
-        let request_id = id.to_string();
-        let lock = planned
-            .lock
-            .as_ref()
-            .map(|bytes| (library_tree::content_id(bytes), planned.lock_base.clone()));
-        let removed: Vec<(String, Vec<DirtyPath>)> = planned
-            .removed
-            .iter()
-            .map(|(path, bases)| {
-                let bases = bases
-                    .iter()
-                    .map(|base| DirtyPath {
-                        path: base.path.clone(),
-                        oid: base.oid.clone(),
-                    })
-                    .collect();
-                (path.clone(), bases)
-            })
-            .collect();
-        let listed: Vec<(String, String)> = foreign
-            .iter()
-            .map(|(path, oid, _)| (path.clone(), oid.clone()))
-            .collect();
-        let mut sequence = pull_sequence(
-            tree,
-            verb,
-            (&planned.installs, lock, &removed),
-            &listed,
-            &evidence(),
-        );
-        for step in &mut sequence.steps {
-            if let Some(purge) = step.purge.as_mut() {
-                purge.request_id.clone_from(&request_id);
-            }
-        }
-        let steps = sequence.steps.clone();
-        self.send_intent(
-            observations,
-            tree,
-            &Intended::Sequence(sequence),
-            id.into_bytes(),
-        )
-        .await?;
-        Ok(steps)
-    }
-
-    /// The create step `create` (number `at`): its tree put in whole, by
-    /// one atomic operation into the cache (a tree already there, whole by
-    /// its rename, is done), then recorded installed with git's tree id.
-    async fn install_step(
-        &self,
-        made: &Made<'_>,
-        operations: &dyn ctxloom_ports::Operations,
-        (at, create): (u32, &CreateDirectory),
-        planned: &DepsPlanned,
-    ) -> Result<(), ApiError> {
-        let (observations, _) = self.observing.as_ref().ok_or_else(|| ApiError::Failed {
-            detail: "this daemon observes no library".to_string(),
-        })?;
-        let request_id = made.request_id;
-        let install = planned
-            .installs
-            .iter()
-            .find(|install| install.path == create.path)
-            .ok_or_else(|| ApiError::Failed {
-                detail: format!(
-                    "the write {request_id} cannot be resumed: its step {at} installs what the plan no longer holds"
-                ),
-            })?;
-        let operation = ctxloom_ports::Operation::CreateDir {
-            path: install.path.clone(),
-            files: install.files.clone(),
-        };
-        // A tree already there was renamed in whole: the step is done.
-        operations
-            .operate(made.dir, request_id, &operation, &|point| {
-                self.dies_at(point.word());
-            })
-            .map_err(|failure| ApiError::diagnosed(failure.as_ref()))?;
-        let fact = RecordTreeInstalled {
-            request_id: request_id.to_string(),
-            step: at,
-            identity: install.identity.clone(),
-            sha: install.sha.clone(),
-            tree: install.tree.clone(),
-        };
-        observations
-            .send(step_book(
-                made.tree,
-                &fact,
-                &format!("installed:{request_id}:{at}"),
-            ))
+        station_pipeline!(self, pipeline);
+        pipeline
+            .write_pull(landing, (verb, request_id), &planned.pull_plan(), pending)
             .await
-            .map_err(ApiError::failed)?;
-        Ok(())
+            .map_err(api_error)
     }
 }
 
@@ -749,7 +424,7 @@ fn lock_etag(planned: &DepsPlanned) -> String {
 }
 
 /// `answer`, the trees' notices said before its own.
-fn saying(answer: DepsAnswer, trees: &library_api::Trees) -> DepsAnswer {
+fn saying(answer: DepsAnswer, trees: &library_station::Trees) -> DepsAnswer {
     let said: Vec<v1::Notice> = trees.notices.iter().map(notice_of).collect();
     let with =
         |own: &[v1::Notice]| -> Vec<v1::Notice> { said.iter().chain(own).cloned().collect() };

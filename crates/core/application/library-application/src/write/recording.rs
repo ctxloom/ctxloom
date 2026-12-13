@@ -540,12 +540,19 @@ impl UserFiles for RecordingUser {
 impl Library {
     /// The tree `files` written outside ctxloom's trees, at `dir` (the
     /// daemon's make of a recorded [`Planned::Outside`]): whole or not at
-    /// all, never over what is there (the user files' NOREPLACE).
+    /// all, never over what is there (the user files' NOREPLACE), unless what
+    /// is there is exactly this tree: put in before, by a write killed before
+    /// it was recorded, so there is nothing left to do.
     pub fn write_outside(&self, dir: &str, files: &[Put]) -> Result<(), crate::AppError> {
         let ports = self
             .ports
             .as_ref()
             .ok_or_else(|| crate::AppError::from(crate::WriteError::NotWired {}))?;
+        if ports.user.exists(dir).map_err(crate::AppError::Cause)?
+            && super::holds_tree(ports.user.as_ref(), dir, files).map_err(crate::AppError::Cause)?
+        {
+            return Ok(());
+        }
         ports
             .user
             .write_tree(dir, files)

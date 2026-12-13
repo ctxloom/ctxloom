@@ -17,6 +17,9 @@ layout = "crates"
 dev_checked = ["adapters/driven", "adapters/driving", "adapters/serving"]
 
 [classes]
+# The application crates the library station layer may use, by name (never
+# runner-core: the station layer is shared by processes that host no engine).
+station_uses = ["library-application"]
 # The driving adapters' shared presentation crates: domain-free, and what the
 # CLI and the server both write through.
 presentation = ["presentation", "*-presentation"]
@@ -81,9 +84,40 @@ rule = "the core depends on the core only"
 allow = []
 rule = "the feed port depends on no workspace crate; only the crates listed under RULE 6 depend on it"
 
+# The site station's process logic (S9, the station's life as a state machine over
+# ports), a role of its own, `core/site-station`, and NOT `core/station` (the
+# library station layer below owns that name): no role lists `core/site-station`,
+# so no frontend, no library-CLI or other driving-CLI command path and no
+# other application crate may depend on it. The one crate that does is the
+# composition that runs the hidden `ctxloom station-process` verb, an `[[exception]]`
+# under STATION below, naming why; any other is refused (`just lint-arch`).
+# The binary (root/bin, `*`) composes everything and needs no entry.
+[roles."core/site-station"]
+allow = ["core/ports"]
+rule = "the site station's logic depends on ports alone; only the composition that runs the station verb depends on it"
+
 [roles."core/application"]
-allow = ["core/wire", "core/domain", "core/read-model", "core/ports", "core/application"]
+allow = ["core/wire", "core/domain", "core/read-model", "core/ports", "core/application", "core/station"]
 rule = "the core depends on the core only"
+
+# The shared layer of a library station (runner-io design, section 1): the write
+# pipeline and tree observation, called in process by the daemon and, later, by
+# the CLI and the runner in their own processes. A role of its own, and NOT
+# `core/application`, so that it cannot depend on `runner-core` (the engine, the
+# link, the Turn stream) or on the site station's janitor duties: it lists the
+# application crates it uses by name (@station_uses), and a crate it does not
+# list is refused. A new entry is a decision, not a convenience.
+[roles."core/station"]
+allow = ["core/wire", "core/domain", "core/read-model", "core/ports", "@station_uses"]
+rule = "the library station layer depends on the core's ports, domains and wire only, and on the listed application crates; never on runner-core or the janitor"
+
+# The janitor's owed file work (trash and staging sweeps, slot purges, lost
+# checkouts) is one duty of the site station alone. A role of its own that only
+# the site station's role lists, so that no other crate takes it up; the site
+# station's crate arrives with it.
+[roles."core/janitor"]
+allow = ["core/wire", "core/domain", "core/ports", "core/station"]
+rule = "janitor duties are held by the site station only: no other role lists core/janitor"
 
 [roles."adapters/driven"]
 allow = ["core/ports", "core/wire", "@support"]
@@ -154,7 +188,7 @@ allow = ["*"]
 # the store; that is clippy's `disallowed-methods` (clippy.toml, "ONE WRITER")
 # and `just lint-one-writer`.
 [roles."root/daemon"]
-allow = ["core/wire", "core/domain", "core/read-model", "core/ports", "core/application", "adapters/store", "adapters/kernel", "adapters/driven", "adapters/serving", "adapters/support", "root/compose", "@presentation"]
+allow = ["core/wire", "core/domain", "core/read-model", "core/ports", "core/application", "core/station", "adapters/store", "adapters/kernel", "adapters/driven", "adapters/serving", "adapters/support", "root/compose", "@presentation"]
 rule = "the daemon's composition: with the binary, the only crate that depends on the store adapter and the kernel host; a backend never depends on a frontend, so neither a driving adapter (adapters/driving) nor the CLI's wiring (root/lib) is listed"
 
 # What both halves compose from (plan backend-below-frontend, step 6, owner
@@ -163,7 +197,7 @@ rule = "the daemon's composition: with the binary, the only crate that depends o
 # shared fixtures. Below both `root/lib` and `root/daemon`, so it names no
 # driving adapter (no CLI crate) and no store or kernel.
 [roles."root/compose"]
-allow = ["core/wire", "core/domain", "core/read-model", "core/ports", "core/application", "adapters/driven", "adapters/serving", "adapters/support", "@presentation"]
+allow = ["core/wire", "core/domain", "core/read-model", "core/ports", "core/application", "core/station", "adapters/driven", "adapters/serving", "adapters/support", "@presentation"]
 rule = "the shared composition sits below both halves: no frontend (adapters/driving), no store adapter, no kernel host, and neither half's composition"
 
 [roles."root/lib"]
@@ -182,6 +216,16 @@ rule = "the CLI's composition is a client of the daemon: no store adapter (adapt
 from = "daemon-api-grpc"
 to = "held-projection"
 reason = "owner ruling 2026-12-08: the edge runs everything that takes a read-model lock on the blocking side (held_projection::blocking_side), which marks the thread the lock guard checks"
+
+# STATION: the whole set of crates that may depend on site-station. The hidden
+# `ctxloom station-process` verb is run from ctxloom-compose, as `ctxloom runner` is; no
+# command path of the CLI (adapters/driving, root/lib) names it. A new one is
+# an owner's decision, and one that no longer depends on it is stale and fails.
+
+[[exception]]
+from = "ctxloom-compose"
+to = "site-station"
+reason = "the hidden `ctxloom station-process` verb and its adapters (the loopback listener, the endpoint file, the daemon's process host), as the runner verb is; the catalog source of the station's error messages (EN_US)"
 
 # RULE 6: the whole set of crates that may depend on agent-feed-port. Each is
 # a crate that mints the token from an answer that recorded a gate's fact, or

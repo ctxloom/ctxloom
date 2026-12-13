@@ -12,7 +12,7 @@ pub fn home_config(
     home: &Path,
 ) -> Result<library_application::Config, library_application::AppError> {
     let app = config_files::AppDir {
-        path: home.to_path_buf(),
+        path: config_files::home_library(home),
         source: ctxloom_ports::Source::Home,
         ignored_root: None,
     };
@@ -30,7 +30,7 @@ pub fn home_config(
 /// `cause`: the failure the supervisor and `daemon serve` end with.
 pub fn config_unreadable(home: &Path, cause: coded_diagnostic::Report) -> crate::LibError {
     crate::LibError::DaemonConfigUnreadable {
-        path: home
+        path: config_files::home_library(home)
             .join(config_files::CONFIG_FILE_NAME)
             .display()
             .to_string(),

@@ -36,6 +36,7 @@
 mod adopt;
 mod daemon;
 mod feed;
+mod holder_records;
 mod lease;
 mod liveness;
 pub mod loaded;
@@ -47,13 +48,16 @@ mod rehost;
 mod reports;
 mod runner_child;
 mod station_attach;
+mod station_takeover;
 mod station_watch;
 mod tail;
 mod terminal;
 mod unlaunched;
+mod unvisited;
 mod watches;
 
 pub use daemon::{record_bootstrap, Daemon, Folds, Place, Ports, Taken};
+pub use holder_records::StoreHolderRecords;
 pub(crate) use lease::FRONTEND_HOLDERS;
 pub use liveness::{Liveness, Open};
 pub use one_shot::{
@@ -71,6 +75,7 @@ pub use station_attach::{
     station_holder, AttachError, Attached, LaunchStation, Launched, Presented, StationAttach,
     StationHosts,
 };
+pub use station_takeover::{site_status, SiteStatus, TakeOver, TakeOverError, TakenOver};
 pub use tail::{
     stop_requested, unreadable_reason, BoxFuture, Logged, Read, Retry, RunLog, RunTail, Sleeper,
 };

@@ -67,8 +67,10 @@ pub(crate) fn run(
             // scenario reads `events[type=...]`).
             output(writeln!(out, "{}", serde_json::json!({ "events": events })))
         }
-        StoreVerb::LibraryEvents { home } => {
-            let events = harness.library_events(home, version).map_err(failed)?;
+        StoreVerb::LibraryEvents { home, content } => {
+            let events = harness
+                .library_events(home, content, version)
+                .map_err(failed)?;
             output(writeln!(out, "{events}"))
         }
         StoreVerb::Record => {

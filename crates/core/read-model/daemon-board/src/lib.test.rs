@@ -2088,9 +2088,8 @@ fn only_a_confirmed_cause_reads_ended_and_every_other_reads_unproven() {
         | EndCause::RunnerExit
         | EndCause::LaunchFailed
         | EndCause::IdleReaped
-        | EndCause::Drained
-        | EndCause::DrainInterrupted => true,
-        EndCause::RunnerLoss | EndCause::LaunchOrphaned => false,
+        | EndCause::Drained => true,
+        EndCause::RunnerLoss | EndCause::LaunchOrphaned | EndCause::DrainInterrupted => false,
     };
     for cause in [
         EndCause::Stopped,

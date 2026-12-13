@@ -51,17 +51,36 @@ pub struct Commit {
     pub paths: Vec<String>,
 }
 
+/// What a step left at one path: the file's path below the tree, the content id of the bytes it
+/// wrote there (empty: it took the file away) and its executable bit.
+///
+/// The bytes and the bit are the PLAN's, never a read of the live file (which another writer may
+/// have changed). A plan that says nothing about the bit (a move: it carries ids, not modes) leaves
+/// `executable` None: the file then keeps the mode the revision being replaced held, for `like`
+/// (default: this very path), read from that revision and from no live file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Left {
+    pub path: String,
+    pub oid: String,
+    /// `Some`: the plan's say, which wins. None: the mode of `like` in the revision being replaced
+    /// (a plain file where it held none).
+    pub executable: Option<bool>,
+    /// The path whose mode a None `executable` keeps, when it is not `path` itself: where a move
+    /// came from. For a step's destination it names a path of the SOURCE tree's revision being
+    /// replaced.
+    pub like: Option<String>,
+}
+
 /// One step to record, with what it left: [`LibraryVcs::record`]'s argument.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Step {
     /// The change in the tree the step wrote in.
     pub change: Commit,
-    /// What the step left at its paths, each as its path (below the tree)
-    /// and the content id of the bytes it wrote there; empty where it took
-    /// the file away. The VCS records a path only while it still holds
-    /// what the step wrote: another writer's bytes are never recorded under
-    /// this step's request.
-    pub left: Vec<Base>,
+    /// What the step left at its paths ([`Left`]). The VCS records a path
+    /// only while it still holds what the step wrote: another writer's
+    /// bytes are never recorded under this step's request, and the file's
+    /// mode is the plan's, not the tree's.
+    pub left: Vec<Left>,
     /// Where the step's change lands in ANOTHER tree (a move out of this
     /// tree), recorded there too.
     pub destination: Option<Destination>,
@@ -75,7 +94,7 @@ pub struct Destination {
     /// The change as recorded there.
     pub change: Commit,
     /// What the step left there, as [`Step::left`].
-    pub left: Vec<Base>,
+    pub left: Vec<Left>,
 }
 
 /// What [`LibraryVcs::record`] made: the revision of the step's own tree, and apart from it
@@ -114,7 +133,8 @@ pub enum Integrated {
 /// The library's version control.
 pub trait LibraryVcs: Send + Sync {
     /// The working checkout of `tree`, standing at `base` when one is named
-    /// (the same run's checkout, entered again on a re-host, is the same).
+    /// (the same run's checkout, entered again on a re-host, is the same;
+    /// moving to a base is under the tree's lock).
     /// None where the tree is not a repository ctxloom owns.
     fn open(&self, tree: &str, base: Option<&Revision>) -> Result<Option<Checkout>, Failure>;
 
@@ -149,12 +169,14 @@ pub trait LibraryVcs: Send + Sync {
     }
 
     /// The canonical branch fast-forwarded to `revision`: for a tree
-    /// several runs share (the home library). Never a merge.
+    /// several runs share (the home library). Never a merge. Under the locks
+    /// of `tree` and of the primary checkout it moves, and unreachable (and
+    /// nothing moved) where the primary is not a repository ctxloom owns.
     fn integrate(&self, tree: &str, revision: &Revision) -> Result<Integrated, Failure>;
 
     /// The checkout moved forward to `to`, a descendant of where it stands
-    /// (a station's replan after another's change was integrated); where it
-    /// then stands.
+    /// (a station's replan after another's change was integrated), under the
+    /// tree's lock; where it then stands.
     fn advance(&self, tree: &str, to: &Revision) -> Result<Revision, Failure>;
 
     /// The files that differ between `from` and `to`, each with its content

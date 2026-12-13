@@ -36,6 +36,27 @@ pub fn placeholder(name: &str) -> McpServer {
     }
 }
 
+/// The dotted paths (`env.NAME`, `headers.NAME`) of the server's values that are literals that look
+/// like a secret (a random-looking token: `secret_mask`'s judgement), in order. A reference is
+/// never one.
+pub fn secret_literals(server: &McpServer) -> Vec<String> {
+    let looks = |text: &str| {
+        env_template::Template::parse(text)
+            .ok()
+            .and_then(|template| template.literal_text())
+            .is_some_and(|literal| secret_mask::mask(&literal).changed())
+    };
+    let mut found = Vec::new();
+    for (map, entries) in [("env", &server.env), ("headers", &server.headers)] {
+        for (name, value) in entries {
+            if looks(value) {
+                found.push(format!("{map}.{name}"));
+            }
+        }
+    }
+    found
+}
+
 /// `server` with `patch` laid over it. A named empty list or map is stored as
 /// none.
 pub fn patched(server: &McpServer, patch: &McpPatch) -> McpServer {

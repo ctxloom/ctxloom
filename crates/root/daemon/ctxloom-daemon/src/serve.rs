@@ -915,7 +915,7 @@ fn timed<E: run_ports::Edge + 'static>(
 /// test-support, moved on by the span the daemon's own environment names in
 /// `CTXLOOM_TEST_CLOCK_OFFSET` (the harness stops the daemon and starts the
 /// next with the offset). A value that is no span refuses the start.
-fn trash_clock(env: &process_env::EnvSnapshot) -> Result<library_api::Clock, String> {
+fn trash_clock(env: &process_env::EnvSnapshot) -> Result<library_station::Clock, String> {
     let offset = super::clock_offset(env)
         .map_err(|cause| format!("CTXLOOM_TEST_CLOCK_OFFSET: {cause}"))?
         .as_secs()
@@ -1595,7 +1595,7 @@ fn served(
     (fs, files, clock, env): (
         &Arc<dyn Fs>,
         &DaemonFiles,
-        library_api::Clock,
+        library_station::Clock,
         &Arc<process_env::EnvSnapshot>,
     ),
     (home, temp, stamp): (&Path, &Path, &str),
@@ -1606,6 +1606,10 @@ fn served(
         &Arc<dyn run_ports::Sealing>,
     ),
 ) -> Arc<dyn daemon_api::Calls> {
+    let vcs = Arc::new(worktree_git::GitLibraryVcs::new(
+        Arc::clone(fs),
+        worktree_git::Git::on(Arc::clone(fs), Arc::clone(env)),
+    ));
     // Shared, so what follows from a run it hosts (a distill's write, step
     // 10b) reaches it once the call that started the run has answered.
     daemon_api::Api::shared(
@@ -1653,6 +1657,10 @@ fn served(
             }))
             // The trusts it reads (step 8 U1).
             .trusting(trusting(kept, (home, temp)))
+            // A site's station attachment read, and taken over by the human:
+            // the process is started as the runners' are, this binary's
+            // hidden verb.
+            .stationing_with(|edge, liveness| station_desk(edge, kept, liveness, (fs, home, env)))
             // The asks it records and reads (step 8 U4).
             .approving(daemon_api::Approving {
                 index: kept.approvals.clone().unwrap_or_default(),
@@ -1668,22 +1676,19 @@ fn served(
                 observers: Arc::new(super::places::CallerGits {
                     fs: Arc::clone(fs),
                     home: home.to_path_buf(),
+                    vcs: Arc::clone(&vcs),
                     scanner: Arc::new(super::places::TreeScanner::new(Arc::clone(fs))),
                 }),
                 // A write's change is one atomic operation (step 10b U8).
                 operations: Arc::new(content_fs::TreeOperations::new(Arc::clone(fs))),
                 // Each change recorded as a revision where the tree is a
-                // repository ctxloom owns.
-                versioning: Some(Arc::new(worktree_git::GitLibraryVcs::new(
-                    Arc::clone(fs),
-                    worktree_git::Git::on(Arc::clone(fs), Arc::clone(env)),
-                ))),
+                // repository ctxloom owns (the home library is made whole as
+                // one, D-layout).
+                versioning: Some(Arc::clone(&vcs) as Arc<dyn ctxloom_ports::LibraryVcs>),
                 // A kept trash slot's age is told by it (G12).
                 clock,
                 // `clean` measures a tree's cache (step 10b U9).
                 caches: Arc::new(super::places::TreeCaches(Arc::clone(fs))),
-                // An MCP server's secrets are sealed in the record.
-                sealing: Some(Arc::clone(sealing)),
             }),
     )
 }
@@ -1824,6 +1829,39 @@ fn under_runners(
     let dir = files.log_path().with_file_name(RUNNERS_DIR);
     let hosts = runners.hosts(fs, (runner_program(), dir), reach, runner_env(env));
     launcher.hosting_runners(Arc::new(hosts), Arc::new(OsTokenSource))
+}
+
+/// The station RPCs' use cases (`GetSiteStatus`, `TakeOverStation`): the daemon's
+/// station index and liveness, and the process host that starts `ctxloom
+/// station-process` under `home`. The daemon's start is the fence on a holder
+/// found silent.
+fn station_desk(
+    edge: &Arc<CoreEdge>,
+    kept: &Projectors,
+    liveness: &Arc<daemon_application::Liveness>,
+    (fs, home, env): (&Arc<dyn Fs>, &Path, &process_env::EnvSnapshot),
+) -> Arc<dyn daemon_api::Stations> {
+    use daemon_application::WallClock as _;
+    let stations = kept.stations.clone().unwrap_or_default();
+    let hosts = ctxloom_compose::station_process::ProcessStationHosts {
+        fs: Arc::clone(fs),
+        program: runner_program(),
+        home: home.to_path_buf(),
+        env: runner_env(env),
+    };
+    Arc::new(super::station_desk::StationDesk {
+        takeover: daemon_application::TakeOver::new(
+            Arc::clone(edge),
+            stations.clone(),
+            Arc::clone(liveness),
+            Arc::new(OsTokenSource),
+            hosts,
+            ctxloom_compose::daemon::lease_seconds(env),
+            Some(SystemClock.now()),
+        ),
+        stations,
+        liveness: Arc::clone(liveness),
+    })
 }
 
 /// The binary a runner process runs: this one, its hidden runner verb.

@@ -133,6 +133,8 @@ library-application-notice-checkout-left-fix = commit or discard its work; the s
 # TUI is over and the session can be resumed.
 library-application-notice-session-ended = session { $harp } ended; resume it with: ctxloom run --session { $harp }
 # DRAFT wordings (docs/plans/engine-env-templating.plan.md), the owner's to approve.
+library-application-notice-overlay-not-private = the secrets overlay { $path } can be read by others (mode { $mode }); it is used as it is
+library-application-notice-overlay-not-private-fix = make it private if you want to: `chmod 600 { $path }`
 library-application-notice-env-secret-literal = { $path } in { $file } is a literal that looks like a secret
 library-application-notice-env-secret-literal-fix = keep the secret in your environment and name it with a reference such as { "${env:NAME}" }
 library-application-notice-file-source-untrusted = { $path } in { $file } reads a secret file, which a project's config may do only once you trust it: it is held back and the file was not opened

@@ -431,8 +431,33 @@ impl Board {
             // An incarnation owed with no run yet is unproven, whatever an earlier run's end
             // says: the end stands only when no incarnation is open.
             None if state.open_incarnation.is_some() => None,
+            // An end the daemon inferred for want of any run (`orphaned`) proves nothing
+            // about a terminal that may still run, as a lapse's end does not.
+            None if self
+                .last_end(id)
+                .is_some_and(|(_, cause)| cause == sessions::CAUSE_ORPHANED) =>
+            {
+                None
+            }
             None => state.ended_at.map(|_| false),
         }
+    }
+
+    /// The sessions, with the incarnation each owes, that no daemon plan will start and no
+    /// opener has enqueued a run for: owner-less (a frontend's, not a child the plan
+    /// hosts), an incarnation open, its run not enqueued.
+    ///
+    /// This bounds, on purpose, S20's hand-started session of the hooks line
+    /// (design 7.5) while that line is paused: a station that enqueues a hooks
+    /// run for an incarnation this watch ended `orphaned` must open a NEW
+    /// incarnation (D-station-lost), never rely on the owed one staying open.
+    pub fn unvisited(&self) -> Vec<(String, u32)> {
+        self.sessions()
+            .filter(|(_, state)| state.owner.is_none())
+            .filter_map(|(id, state)| Some((id, state.open_incarnation?)))
+            .filter(|(id, incarnation)| self.run(id, *incarnation).is_none())
+            .map(|(id, incarnation)| (id.to_string(), incarnation))
+            .collect()
     }
 
     /// The harps of `project_id`'s sessions a move of its directories must wait for: a run
@@ -832,7 +857,8 @@ impl ProjectorHandler for Boards {
 }
 
 /// Whether a run's end is CONFIRMED: its holder or its engine reported it, or a stop that was
-/// requested was honoured (a drain's included). An allow-list, so a cause added later reads
+/// requested was honoured (a drain's included, `Drained`; a drain that gave up on the run,
+/// `DrainInterrupted`, is the daemon's own end and proves nothing). An allow-list, so a cause added later reads
 /// unproven until it is listed: an end the daemon only inferred (a lapse, a lost runner, an
 /// orphaned launch) proves nothing about a terminal that may still run.
 fn confirmed_end(cause: &runs::EndCause) -> bool {
@@ -844,7 +870,6 @@ fn confirmed_end(cause: &runs::EndCause) -> bool {
             | EndCause::LaunchFailed
             | EndCause::IdleReaped
             | EndCause::Drained
-            | EndCause::DrainInterrupted
     )
 }
 

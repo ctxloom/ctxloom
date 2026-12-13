@@ -342,7 +342,7 @@ fn registered_in_home(w: &mut World, name: String) {
     let home = w
         .common
         .project
-        .read_home(".ctxloom/config.yaml")
+        .read_home(".ctxloom/library/config.yaml")
         .unwrap_or_default();
     assert!(
         home.contains(&format!("\n  {name}:\n    state: enabled")),

@@ -29,6 +29,9 @@ pub use operations::TreeOperations;
 /// Where bundles are below the app dir.
 pub const BUNDLES_BELOW_APP_DIR: &str = "content/bundles/v2";
 
+/// Where a tree keeps its MCP secrets overlay, below the app dir.
+pub const SECRETS_BELOW_APP_DIR: &str = "secrets";
+
 /// The envelope file whose presence makes a directory a bundle.
 pub const MANIFEST: &str = "bundle.yaml";
 
@@ -36,6 +39,10 @@ pub const MANIFEST: &str = "bundle.yaml";
 pub struct ContentFs {
     fs: Arc<dyn Fs>,
     root: PathBuf,
+    /// The app dir the bundles are under: where its `secrets/` is.
+    app_dir: PathBuf,
+    /// Asked before any read of the bundles; none, the tree is read as it is.
+    guard: Option<ctxloom_ports::LayoutGuard>,
 }
 
 impl ContentFs {
@@ -44,7 +51,23 @@ impl ContentFs {
         ContentFs {
             fs,
             root: join_rel(app_dir, BUNDLES_BELOW_APP_DIR),
+            app_dir: app_dir.to_path_buf(),
+            guard: None,
         }
+    }
+
+    /// This, asking `guard` before every read of the bundles: the home library's, so a home
+    /// that has not been migrated is refused and never read as empty.
+    #[must_use]
+    pub fn guarded(self, guard: ctxloom_ports::LayoutGuard) -> ContentFs {
+        ContentFs {
+            guard: Some(guard),
+            ..self
+        }
+    }
+
+    fn check_layout(&self) -> Result<(), Failure> {
+        self.guard.as_ref().map_or(Ok(()), |guard| guard())
     }
 
     /// What is at `path`, a link followed; `None` where nothing is.
@@ -122,7 +145,43 @@ fn list_failure(path: &Path, error: &io::Error) -> Failure {
 }
 
 impl ContentRepo for ContentFs {
+    fn secret_overlay(&self, bundle: &str, server: &str) -> Result<Option<String>, Failure> {
+        // A server is one file's name, and a bundle a path below `secrets/`:
+        // nothing that climbs names one.
+        if server.is_empty()
+            || server == ".."
+            || server.contains('/')
+            || server.contains('\\')
+            || !ctxloom_ports::is_plain_relative(bundle)
+        {
+            return Ok(None);
+        }
+        let at = join_rel(&self.app_dir.join(SECRETS_BELOW_APP_DIR), bundle)
+            .join(format!("{server}.yaml"));
+        match self.fs.read(&at) {
+            Ok(bytes) => Ok(String::from_utf8(bytes).ok()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(read_failure(&at, &e)),
+        }
+    }
+
+    fn secret_overlay_looseness(&self, bundle: &str, server: &str) -> Option<(String, String)> {
+        if server.is_empty()
+            || server == ".."
+            || server.contains('/')
+            || server.contains('\\')
+            || !ctxloom_ports::is_plain_relative(bundle)
+        {
+            return None;
+        }
+        let at = join_rel(&self.app_dir.join(SECRETS_BELOW_APP_DIR), bundle)
+            .join(format!("{server}.yaml"));
+        let mode = self.fs.metadata(&at).ok()?.mode?.bits() & 0o777;
+        (mode & 0o077 != 0).then(|| (at.display().to_string(), format!("{mode:o}")))
+    }
+
     fn has_root(&self) -> Result<bool, Failure> {
+        self.check_layout()?;
         match self.kind_of(&self.root) {
             Ok(kind) => Ok(kind == Some(Kind::Dir)),
             Err(e) => Err(Box::new(ContentError::ListRoot {
@@ -133,6 +192,7 @@ impl ContentRepo for ContentFs {
     }
 
     fn bundle_names(&self) -> Result<Vec<String>, Failure> {
+        self.check_layout()?;
         if !self.has_root()? {
             return Ok(Vec::new());
         }
@@ -143,6 +203,7 @@ impl ContentRepo for ContentFs {
     }
 
     fn read_tree(&self, name: &str) -> Result<TreeFiles, Failure> {
+        self.check_layout()?;
         if climbs(name) {
             return Err(Box::new(ContentError::BadName {
                 name: name.to_string(),

@@ -231,23 +231,41 @@ fn pairs(env: &[(String, String)]) -> impl Iterator<Item = (&str, &str)> {
 pub(crate) struct CallerGits {
     pub(crate) fs: Arc<dyn Fs>,
     pub(crate) home: PathBuf,
+    /// Makes the home library whole when a read finds it missing.
+    pub(crate) vcs: Arc<worktree_git::GitLibraryVcs>,
     /// The one scanner every read sees a tree through (step 10c U13
     /// rework), its memo shared.
     pub(crate) scanner: Arc<TreeScanner>,
 }
 
-impl library_api::Observers for CallerGits {
+impl library_station::Observers for CallerGits {
     fn scanner(&self) -> Arc<dyn ctxloom_ports::LibraryScanner> {
         Arc::clone(&self.scanner) as Arc<dyn ctxloom_ports::LibraryScanner>
     }
 
+    fn home_layout(&self) -> Result<(), ctxloom_ports::Failure> {
+        config_files::refuse_old_layout(self.fs.as_ref(), &self.home)
+    }
+
     fn home_tree(&self) -> Option<String> {
-        let app = self.home.clone();
-        let is_dir = self
-            .fs
-            .metadata(&app)
-            .is_ok_and(|meta| meta.kind == file_system::Kind::Dir);
-        is_dir.then(|| app.display().to_string())
+        let is_dir = |path: &std::path::Path| {
+            self.fs
+                .metadata(path)
+                .is_ok_and(|meta| meta.kind == file_system::Kind::Dir)
+        };
+        if !is_dir(&self.home) {
+            return None;
+        }
+        let library = config_files::home_library(&self.home);
+        if !is_dir(&library) {
+            // A home that still holds its files at its root is migrated by
+            // the one who asks, not given a library beside them.
+            if config_files::holds_old_layout(self.fs.as_ref(), &self.home) {
+                return None;
+            }
+            self.vcs.create_library(&library).ok()?;
+        }
+        Some(library.display().to_string())
     }
 }
 
@@ -255,7 +273,7 @@ impl library_api::Observers for CallerGits {
 /// tree's first read (L2), read back after.
 pub(crate) struct TreeHarps(pub(crate) Arc<dyn Fs>);
 
-impl library_api::CheckoutHarps for TreeHarps {
+impl library_station::CheckoutHarps for TreeHarps {
     fn harp(&self, tree: &str) -> Result<String, ctxloom_ports::Failure> {
         ctxloom_compose::checkout::mint_checkout_harp(
             self.0.as_ref(),
@@ -602,32 +620,6 @@ impl ctxloom_ports::LibraryScanner for TreeScanner {
             }
         }
         Ok(found)
-    }
-
-    fn read_files(
-        &self,
-        dir: &str,
-        paths: &[(&str, &str)],
-    ) -> Result<std::collections::BTreeMap<String, Vec<u8>>, ctxloom_ports::Failure> {
-        let root = std::path::Path::new(dir);
-        let mut read = std::collections::BTreeMap::new();
-        for (path, id) in paths {
-            if self
-                .through_link(root, path)
-                .map_err(|e| scan_failed(dir, &e))?
-            {
-                continue;
-            }
-            match self.fs.read(&root.join(path)) {
-                Ok(bytes) if library_tree::content_id(&bytes) == *id => {
-                    read.insert(path.to_string(), bytes);
-                }
-                Ok(_) => {}
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => return Err(scan_failed(dir, &e)),
-            }
-        }
-        Ok(read)
     }
 
     fn forget(&self) {

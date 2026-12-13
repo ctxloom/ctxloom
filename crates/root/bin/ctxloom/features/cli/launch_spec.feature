@@ -84,20 +84,20 @@ Feature: launch spec — what a plan decided is on the event that records it, so
       Then the command succeeds
       And the record's TurnCompletedRecorded event says "answer" is "MOCK-REPLY"
 
-  Rule: The library's files are in its stream, once, and a secret inside one is sealed
+  Rule: The library's files are in its stream by content id, once, and never by their bytes
 
-    Scenario: A file's bytes are recorded when its content is first seen, and not again by a read that sees nothing new
-      # new: P3 item 6, reversing "nothing holds a file's text" (owner, 2026-11-25).
+    Scenario: A file's content id is recorded when its content is first seen, and not again by a read that sees nothing new
+      # new: D-ids-only (owner, 2026-12-12), reversing "the files' bytes are in the stream" (2026-11-25).
       Given an initialized ctxloom project
       And a bundle "demo" exists
       And a fragment "testing" in bundle "demo" exists
       When I run "ctxloom bundle list"
       And I run "ctxloom bundle list"
-      Then the library's record holds the bytes of "fragments/testing.md", containing "FRAGMENT-BODY-testing"
-      And the library's record holds the bytes of "fragments/testing.md" once
+      Then the library's record names "fragments/testing.md" by one content id
+      And the library's record names "fragments/testing.md" once
 
-    Scenario: A change is recorded as the new bytes, beside the old
-      # new: P3 item 6.
+    Scenario: A change is recorded as the new content id, beside the old
+      # new: D-ids-only.
       Given an initialized ctxloom project
       And a bundle "demo" exists
       And a fragment "testing" in bundle "demo" exists
@@ -107,10 +107,11 @@ Feature: launch spec — what a plan decided is on the event that records it, so
         EDITED-BY-HAND
         """
       And I run "ctxloom bundle list"
-      Then the library's record holds the bytes of "fragments/testing.md", containing "EDITED-BY-HAND"
+      Then the library's record names "fragments/testing.md" by 2 different content ids
+      And the library's record holds no byte of "EDITED-BY-HAND"
 
-    Scenario: An MCP server's secret is sealed in the record, never dropped or refused
-      # new: P3 item 6 (owner: secrets in recorded files are sealed).
+    Scenario: An MCP server's secret is in no event of the record
+      # new: D-ids-only: a secret in a library file is never in the stream, sealed or otherwise.
       Given an initialized ctxloom project
       And a bundle "demo" exists
       When the file ".ctxloom/content/bundles/v2/demo/mcp/docs.yaml" is changed by hand to:
@@ -120,7 +121,8 @@ Feature: launch spec — what a plan decided is on the event that records it, so
           Authorization: Bearer SECRET-HEADER-VALUE
         """
       And I run "ctxloom bundle list"
-      Then the library's record holds "mcp/docs.yaml" with 1 sealed value and not "SECRET-HEADER-VALUE" in the clear
+      Then the library's record names "mcp/docs.yaml" by one content id
+      And the library's record holds no byte of "SECRET-HEADER-VALUE"
 
   Rule: The user's own engine settings are a stream of their own, read by a launch from the stream
 

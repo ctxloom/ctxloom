@@ -1206,6 +1206,7 @@ dependencies = [
  "library",
  "library-api",
  "library-application",
+ "library-station",
  "library-tree",
  "mcp-server",
  "os",
@@ -1233,6 +1234,7 @@ dependencies = [
  "sessions-application",
  "setup-application",
  "setup-cli",
+ "station-cli",
  "surface-ports",
  "tasks-ports",
  "time",
@@ -1314,6 +1316,7 @@ dependencies = [
  "library",
  "library-api",
  "library-application",
+ "library-station",
  "library-tree",
  "liveness",
  "local-dial",
@@ -1348,6 +1351,7 @@ dependencies = [
  "sessions-application",
  "setup-application",
  "sha2 0.10.9",
+ "site-station",
  "station",
  "surface-files",
  "surface-ports",
@@ -1419,6 +1423,7 @@ dependencies = [
  "library-application",
  "library-checkout",
  "library-domain-proto",
+ "library-station",
  "library-tree",
  "liveness",
  "local-record",
@@ -1598,6 +1603,7 @@ dependencies = [
  "sessions",
  "setup-application",
  "setup-cli",
+ "station-cli",
  "surface-cli",
  "surface-ports",
  "time",
@@ -1719,6 +1725,7 @@ dependencies = [
  "library-api",
  "library-application",
  "library-checkout",
+ "library-station",
  "library-tree",
  "mutants",
  "pending-approvals",
@@ -1828,6 +1835,7 @@ dependencies = [
  "daemon-api-grpc",
  "daemon-proto",
  "held-projection",
+ "library-tree",
  "mutants",
  "prost",
  "prost-types",
@@ -1847,6 +1855,7 @@ name = "daemon-application"
 version = "0.1.0"
 dependencies = [
  "agent-feed-port",
+ "angzarr-coordinator",
  "angzarr-embedded",
  "client-args",
  "coded-diagnostic",
@@ -3762,7 +3771,6 @@ name = "library-api"
 version = "0.1.0"
 dependencies = [
  "angzarr-embedded",
- "angzarr-yaml",
  "cli-support",
  "client-args",
  "coded-diagnostic",
@@ -3771,8 +3779,8 @@ dependencies = [
  "deps-application",
  "deps-ports",
  "library-application",
- "library-checkout",
  "library-domain-proto",
+ "library-station",
  "library-tree",
  "mutants",
  "presentation",
@@ -3780,9 +3788,7 @@ dependencies = [
  "run-control",
  "run-ports",
  "serde_json",
- "sessions",
  "tokio",
- "uuid",
 ]
 
 [[package]]
@@ -3851,6 +3857,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "library-station"
+version = "0.1.0"
+dependencies = [
+ "angzarr-embedded",
+ "coded-diagnostic",
+ "ctxloom-ports",
+ "daemon-proto",
+ "library-application",
+ "library-checkout",
+ "library-tree",
+ "mutants",
+ "prost",
+ "run-ports",
+ "sessions",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "library-tree"
 version = "0.1.0"
 dependencies = [
@@ -3864,6 +3889,8 @@ dependencies = [
  "prost",
  "sessions",
  "sha2 0.10.9",
+ "tidemark",
+ "tidemark-prost",
  "uuid",
 ]
 
@@ -5381,6 +5408,7 @@ dependencies = [
  "runs",
  "sessions",
  "sha2 0.10.9",
+ "station",
  "surface-ports",
  "tokio",
  "trust",
@@ -6177,6 +6205,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "site-station"
+version = "0.1.0"
+dependencies = [
+ "coded-diagnostic",
+ "mutants",
+ "run-ports",
+]
+
+[[package]]
 name = "slab"
 version = "0.4.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6458,6 +6495,21 @@ dependencies = [
  "mutants",
  "sessions",
  "station-proto",
+]
+
+[[package]]
+name = "station-cli"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "cli-support",
+ "coded-diagnostic",
+ "ctxloom-presentation",
+ "daemon-proto",
+ "mutants",
+ "presentation",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

@@ -1,13 +1,12 @@
 //! A write's landing among the trees observed, and its command id.
 
-use library_api::writes::{Lands, Scope};
-use library_api::{Observed, Site};
+use library_application::fakes::CONFIG;
+use library_station::{Observed, Site};
 use library_tree::TreeName;
 use sessions::ProjectName;
 
-use library_application::fakes::CONFIG;
-
-use super::{answered_before, export_source, landing_of, request_bytes, step_path};
+use super::answered_before;
+use library_station::{done_before, export_source};
 
 fn observed(tree: TreeName) -> Observed {
     Observed {
@@ -32,76 +31,6 @@ fn seen(with_project: bool) -> Vec<(Site, Observed)> {
         observed(TreeName::home("calm-otter-run").unwrap()),
     ));
     seen
-}
-
-/// A content write lands in the project checkout when one is observed and else in the home; a layer write lands in its own scope, and a project layer has no landing without a checkout.
-#[test]
-fn test_content_lands_in_the_checkout_else_the_home_and_a_layer_in_its_scope() {
-    let both = seen(true);
-    let at = |lands| landing_of(&both, lands).map(|l| l.site.tree().to_string());
-    assert_eq!(at(Lands::Content).as_deref(), Some("/work/demo/.ctxloom"));
-    assert_eq!(
-        at(Lands::Layer(Scope::Project)).as_deref(),
-        Some("/work/demo/.ctxloom")
-    );
-    assert_eq!(
-        at(Lands::Layer(Scope::Home)).as_deref(),
-        Some("/home/alice/.ctxloom")
-    );
-    let home = seen(false);
-    assert_eq!(
-        landing_of(&home, Lands::Content).map(|l| l.site.tree().to_string()),
-        Some("/home/alice/.ctxloom".to_string())
-    );
-    assert!(landing_of(&home, Lands::Layer(Scope::Project)).is_none());
-}
-
-/// A write's command id is the request's own UUID, so a retry under the same id is a duplicate; an id that is no UUID is refused, never replaced by a minted one.
-#[test]
-fn test_the_command_id_is_the_requests_own_uuid() {
-    let id = "0190a4c2-7d1e-7c3a-9b5f-0123456789ab";
-    assert_eq!(
-        uuid::Uuid::from_bytes(request_bytes(id).unwrap()).to_string(),
-        id,
-        "a retry under the same id is a duplicate"
-    );
-    assert!(
-        request_bytes("not a uuid").is_err(),
-        "an id that is no UUID is refused, never minted over"
-    );
-}
-
-/// A step's path is the path its kind names: a trash step its path, a purge step its slot under `state/trash`.
-#[test]
-fn test_a_steps_path_is_its_kinds_own() {
-    let step = library_tree::Step {
-        replace: None,
-        create: None,
-        trash: Some(library_tree::TrashPath {
-            name: String::new(),
-            verb: String::new(),
-            path: "content/bundles/v2/demo".to_string(),
-            bases: Vec::new(),
-            evidence: library_tree::Evidence {
-                tree_reads: true,
-                plan_rejection: None,
-                builtin: false,
-                writer: String::new(),
-            },
-            keep: true,
-        }),
-        r#move: None,
-        purge: None,
-    };
-    assert_eq!(step_path(&step), "content/bundles/v2/demo");
-    let purge = library_tree::Step {
-        trash: None,
-        purge: Some(library_tree::PurgeSlot {
-            request_id: "r-0".to_string(),
-        }),
-        ..step
-    };
-    assert_eq!(step_path(&purge), "state/trash/r-0");
 }
 
 /// E1, extended to the writes: a write's directory is the one its caller
@@ -151,148 +80,6 @@ fn test_a_bundle_edit_writes_the_bundle_it_names_against_its_etag() {
     assert_eq!(edit.etag, "5");
 }
 
-/// An operation that made nothing is the domain's refusal: something at the
-/// path it creates is `ResourceExists` (D4, NOREPLACE), nothing at the path
-/// it takes `NoSuchResource`; one that made its change is no refusal.
-#[test]
-fn test_an_operation_that_made_nothing_is_the_domain_s_refusal() {
-    use ctxloom_ports::Operated;
-    assert!(super::not_made(Operated::Done).is_none());
-    let code = |operated| match super::not_made(operated) {
-        Some(daemon_api_contract::ApiError::Refused(refusal)) => refusal
-            .refusal
-            .type_url
-            .rsplit('.')
-            .next()
-            .unwrap_or_default()
-            .to_string(),
-        other => panic!("{other:?}"),
-    };
-    assert_eq!(
-        code(Operated::Exists {
-            path: "content/bundles/v2/notes".to_string()
-        }),
-        "ResourceExists"
-    );
-    assert_eq!(
-        code(Operated::Missing {
-            path: "content/bundles/v2/demo".to_string()
-        }),
-        "NoSuchResource"
-    );
-}
-
-/// An operation the writer refused stale (the file was not what its plan
-/// read) is the domain's `PlanStale`, naming what was planned on and what
-/// was found, so the request answers stale and the file is left as it is.
-#[test]
-fn test_an_operation_refused_stale_is_the_domains_plan_stale() {
-    use ctxloom_ports::Operated;
-    let Some(daemon_api_contract::ApiError::Refused(refusal)) = super::not_made(Operated::Stale {
-        path: "config.yaml".to_string(),
-        expected: "read".to_string(),
-        found: "edited".to_string(),
-    }) else {
-        panic!("not refused")
-    };
-    assert_eq!(
-        refusal,
-        crate::library_refusal(&library_tree::LibraryTreeRejection::PlanStale {
-            path: "config.yaml".to_string(),
-            expected: "read".to_string(),
-            found: "edited".to_string(),
-        })
-    );
-}
-
-/// Step 10b texts.md §3 (G12): a write that took a path into the trash says
-/// where it is kept, both as the tree shows them (its directory's own name
-/// first); any other step says nothing.
-#[test]
-fn test_a_trash_step_says_where_its_path_is_kept() {
-    let trash = library_api::writes::Shape::Trash {
-        path: "content/bundles/v2/demo".to_string(),
-        bases: Vec::new(),
-    };
-    let [said] = &super::trashed_notice("/work/demo/.ctxloom", &trash, "r-1")[..] else {
-        panic!("one notice")
-    };
-    assert_eq!(said.code, "library-api-notice-trashed");
-    assert!(
-        said.text.contains(".ctxloom/content/bundles/v2/demo")
-            && said.text.contains(".ctxloom/state/trash/r-1/"),
-        "{}",
-        said.text
-    );
-    let replace = library_api::writes::Shape::Replace {
-        path: "config.yaml".to_string(),
-        bytes: Vec::new(),
-        executable: false,
-        base_oid: String::new(),
-    };
-    assert!(super::trashed_notice("/work/demo/.ctxloom", &replace, "r-1").is_empty());
-    let windows = super::trashed_notice(r"C:\work\.ctxloom", &trash, "r-2")
-        .pop()
-        .unwrap();
-    assert!(
-        windows.text.contains(".ctxloom/state/trash/r-2/"),
-        "{}",
-        windows.text
-    );
-}
-
-/// Step 10b U9 (G12): a sequence that keeps its trash (`clean`'s) says where
-/// each path is kept; one that purges its own slot (a forced import's) says
-/// nothing, as it keeps none.
-#[test]
-fn test_a_sequence_says_where_each_kept_path_is_and_a_purging_one_nothing() {
-    use library_api::writes::Shape;
-    let trash = |path: &str| Shape::Trash {
-        path: path.to_string(),
-        bases: Vec::new(),
-    };
-    let clean = Shape::Sequence(vec![trash("cache/repos"), trash("cache/context")]);
-    let said = super::trashed_notice("/work/demo/.ctxloom", &clean, "r-1");
-    assert_eq!(said.len(), 2);
-    assert!(
-        said[1].text.contains(".ctxloom/cache/context"),
-        "{}",
-        said[1].text
-    );
-    let import = Shape::Sequence(vec![trash("content/bundles/v2/demo"), Shape::Purge]);
-    assert!(super::trashed_notice("/work/demo/.ctxloom", &import, "r-1").is_empty());
-}
-
-/// Step 10b (D2's EXCEPTION): a tree written outside ctxloom's trees is
-/// taken aside, the write itself, no step of any tree; beside a tree's
-/// change it is more than one change, refused.
-#[test]
-fn test_a_tree_outside_is_taken_aside_alone_and_refused_beside_a_change() {
-    use library_application::write::recording::Planned;
-    let outside = Planned::Outside {
-        dir: "/work/exported/demo".to_string(),
-        files: vec![ctxloom_ports::Put::file("bundle.yaml", "x")],
-    };
-    let (rest, taken) = super::outside_of(vec![outside.clone()]);
-    assert!(rest.is_empty());
-    let (dir, files) = taken.unwrap().expect("taken aside");
-    assert_eq!(dir, "/work/exported/demo");
-    assert_eq!(files.len(), 1);
-    let layer = Planned::Layer {
-        scope: ctxloom_ports::Scope::Project,
-        text: "a: b\n".to_string(),
-        base_oid: String::new(),
-    };
-    let (rest, taken) = super::outside_of(vec![layer.clone()]);
-    assert_eq!(rest, std::slice::from_ref(&layer));
-    assert_eq!(taken.unwrap(), None);
-    let (_, taken) = super::outside_of(vec![outside, layer]);
-    assert!(matches!(
-        taken,
-        Err(library_tree::LibraryTreeRejection::OneChangePerCall { .. })
-    ));
-}
-
 fn evidence() -> library_tree::Evidence {
     library_tree::Evidence {
         tree_reads: true,
@@ -339,7 +126,7 @@ async fn test_an_export_made_before_is_answered_from_its_record() {
         .api
         .observing(crate::server::tests::observing(&f.world, &gits));
     let (observations, _) = api.observing.as_ref().expect("observing");
-    let trees = library_api::Trees {
+    let trees = library_station::Trees {
         seen: Vec::new(),
         notices: Vec::new(),
     };
@@ -359,7 +146,11 @@ async fn test_an_export_made_before_is_answered_from_its_record() {
     };
     let tree = TreeName::home("brisk-copper-moth").unwrap();
     observations
-        .send(library_api::writes::step_book(&tree, &fact, "export:r-1"))
+        .send(library_station::writes::step_book(
+            &tree,
+            &fact,
+            "export:r-1",
+        ))
         .await
         .expect("recorded");
     let retried = answered_before::<()>(
@@ -402,7 +193,7 @@ async fn test_a_retry_of_a_superseded_write_is_refused_stale() {
     let (observations, _) = api.observing.as_ref().expect("observing");
     let seen = seen(true);
     let root = seen[0].1.tree.root().value.to_vec();
-    let trees = library_api::Trees {
+    let trees = library_station::Trees {
         seen,
         notices: Vec::new(),
     };
@@ -446,7 +237,7 @@ async fn test_a_retry_of_a_superseded_write_is_refused_stale() {
         }
     };
     observations
-        .send(library_api::writes::step_book(
+        .send(library_station::writes::step_book(
             &tree,
             &sight(true, "", vec![]),
             "obs-0",
@@ -461,7 +252,7 @@ async fn test_a_retry_of_a_superseded_write_is_refused_stale() {
         from_path: String::new(),
     };
     observations
-        .send(library_api::writes::step_book(
+        .send(library_station::writes::step_book(
             &tree,
             &sight(false, "obs-0", vec![edit]),
             "obs-1",
@@ -559,7 +350,7 @@ fn test_a_write_done_before_answers_its_trees_etag_and_place() {
         end: library_checkout::End::Done,
     };
     assert_eq!(
-        super::done_before(&seen, &known, observations),
+        done_before(&seen, &known, observations),
         (
             library_tree::etag_of(&[]),
             "/home/alice/.ctxloom/config.yaml".to_string()
@@ -570,7 +361,7 @@ fn test_a_write_done_before_answers_its_trees_etag_and_place() {
         ..known
     };
     assert_eq!(
-        super::done_before(&seen, &nowhere, observations),
+        done_before(&seen, &nowhere, observations),
         (String::new(), String::new())
     );
 }
@@ -1246,6 +1037,47 @@ async fn test_a_version_control_failure_does_not_fail_the_write() {
     ));
 }
 
+/// A pipeline failure is said by the API as the same failure: a failed step an internal failure, a refusal the domain's typed one, a port's diagnostic its own code and flattened args, an invalid request id the shared refusal.
+#[test]
+fn test_a_pipeline_failure_maps_one_to_one_to_the_apis() {
+    use daemon_api_contract::ApiError;
+    use library_station::StationError;
+    assert!(matches!(
+        super::api_error(StationError::Failed {
+            detail: "store".to_string()
+        }),
+        ApiError::Failed { detail } if detail == "store"
+    ));
+    let stale = library_tree::LibraryTreeRejection::PlanStale {
+        path: "config.yaml".to_string(),
+        expected: "a".to_string(),
+        found: "b".to_string(),
+    };
+    assert_eq!(
+        super::api_error(StationError::Refused(stale.clone())),
+        ApiError::Refused(crate::library_refusal(&stale))
+    );
+    let ApiError::Diagnosed { code, args } = super::api_error(StationError::Diagnosed {
+        code: "worktree-git-tree-locked".to_string(),
+        args: vec![("tree".to_string(), "/t".to_string())],
+    }) else {
+        panic!("diagnosed")
+    };
+    assert_eq!(code, "worktree-git-tree-locked");
+    assert_eq!(
+        (args[0].name.as_str(), args[0].value.as_str()),
+        ("tree", "/t")
+    );
+    assert_eq!(
+        super::api_error(StationError::RequestIdInvalid(sessions::IdInvalid {
+            id: "nope".to_string()
+        })),
+        ApiError::request_id_invalid(sessions::IdInvalid {
+            id: "nope".to_string()
+        })
+    );
+}
+
 /// FORCED: the killed request's retry is resumed by the next daemon and is live there. Another
 /// request of that daemon that meets it is refused `PathPending`, not handed the path by a decision
 /// that its writer is gone, and the resumed request completes.
@@ -1297,4 +1129,70 @@ async fn test_a_request_another_meets_while_it_is_resumed_is_refused_and_complet
         observations.known(a).unwrap().end,
         library_checkout::End::Done
     ));
+}
+
+/// An error the library read port gives crosses the station as the same error: a refusal keeps its status and its packed typed message, a diagnostic its code and args, a failure its detail, an unimplemented call its method, so nothing is lost where the station's errors cross a process.
+#[test]
+fn test_every_error_a_library_read_gives_round_trips_through_the_station() {
+    use daemon_api_contract::{ApiError, ApiRefusal};
+    let stale = library_tree::LibraryTreeRejection::PlanStale {
+        path: "config.yaml".to_string(),
+        expected: "a".to_string(),
+        found: "b".to_string(),
+    };
+    let shapes = [
+        ApiError::Refused(crate::library_refusal(&stale)),
+        ApiError::Refused(ApiRefusal::of(&daemon_proto::v1::RequestIdInvalid {
+            request_id: "nope".to_string(),
+        })),
+        ApiError::Failed {
+            detail: "the library does not read".to_string(),
+        },
+        ApiError::Diagnosed {
+            code: "library-application-config-unreadable".to_string(),
+            args: vec![
+                daemon_proto::v1::NeedArg {
+                    name: "path".to_string(),
+                    value: "/w/config.yaml".to_string(),
+                },
+                daemon_proto::v1::NeedArg {
+                    name: "cause".to_string(),
+                    value: "disk-full".to_string(),
+                },
+            ],
+        },
+        ApiError::Unimplemented {
+            method: "CreateRun".to_string(),
+        },
+    ];
+    for shape in shapes {
+        let through = super::api_error(super::station_error(shape.clone()));
+        assert_eq!(through, shape);
+    }
+}
+
+/// A diagnostic crosses into the station with its args in the order it gave them, each as its name and value, so a reordering or a dropped arg changes what a client reads.
+#[test]
+fn test_a_diagnosed_error_enters_the_station_with_its_args_in_order() {
+    use daemon_api_contract::ApiError;
+    use library_station::StationError;
+    let arg = |name: &str, value: &str| daemon_proto::v1::NeedArg {
+        name: name.to_string(),
+        value: value.to_string(),
+    };
+    let entered = super::station_error(ApiError::Diagnosed {
+        code: "x-code".to_string(),
+        args: vec![arg("first", "1"), arg("second", "2")],
+    });
+    let StationError::Diagnosed { code, args } = entered else {
+        panic!("not diagnosed: {entered:?}")
+    };
+    assert_eq!(code, "x-code");
+    assert_eq!(
+        args,
+        vec![
+            ("first".to_string(), "1".to_string()),
+            ("second".to_string(), "2".to_string())
+        ]
+    );
 }

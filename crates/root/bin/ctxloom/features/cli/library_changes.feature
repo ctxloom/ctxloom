@@ -175,7 +175,7 @@ Feature: library changes — the daemon records what changed in a library, once,
       And the home's ".ctxloom" is already a git repository with the commit "mine"
       When I run "ctxloom config set engines.claude-code.command claude-beta --home"
       Then the command succeeds
-      And the home's file ".ctxloom/config.yaml" contains "claude-beta"
+      And the home's file ".ctxloom/library/config.yaml" contains "claude-beta"
       And the home's ".ctxloom" repository's last commit is still "mine"
 
     Scenario: A home inside a dotfiles repository is used as it is, its ctxloom files alone observed
@@ -214,8 +214,8 @@ Feature: library changes — the daemon records what changed in a library, once,
       And the output reports "events[0].baseline" as "true"
       And the output reports "events[0].changes" having "4" entries
 
-    Scenario: A baseline lists every file of the library, with the bytes of each
-      # new: L16, the baseline is one fact; the stream holds the files' bytes (owner 2026-11-25).
+    Scenario: A baseline lists every file of the library by content id, and holds no file's bytes
+      # new: L16, the baseline is one fact; the stream holds ids, never bytes (D-ids-only, owner 2026-12-12, reversing 2026-11-25).
       # DRAFT (step 10c U13 rework, the scanner; owner 2026-11-18): every file, committed or not.
       Given an initialized ctxloom project
       And a bundle "demo" exists
@@ -226,7 +226,7 @@ Feature: library changes — the daemon records what changed in a library, once,
       And the output reports "events[0].changes" having "4" entries
       And the output reports "events[0].changes[1].path" as "content/bundles/v2/demo/bundle.yaml"
       And the output reports "events[0].changes[1].status" as "added"
-      And the output contains "Add your content here"
+      And the output does not contain "Add your content here"
 
     Scenario: A fresh project's first record is init's own scaffold, then its baseline
       # new: DRAFT (owner, 2026-11-18, the library is git-free): replaces "A project with no commit yet is baselined on its untracked files, after init's own scaffold"; the scanner sees no commit or HEAD, and the scaffold's files are its step's, so its baseline lists no change of its own.
@@ -282,7 +282,7 @@ Feature: library changes — the daemon records what changed in a library, once,
       And the output reports "events[1].changes" having "1" entries
       And the output reports "events[1].changes[0].path" as "content/bundles/v2/demo/fragments/example.md"
       And the output reports "events[1].changes[0].status" as "modified"
-      And the output contains "Edited by hand"
+      And the output does not contain "Edited by hand"
 
     Scenario: A second edit of a file git already sees modified is recorded too
       # new: L8, the dirty paths' object ids, since `git status` says " M" for both edits;
@@ -593,6 +593,16 @@ Feature: library changes — the daemon records what changed in a library, once,
       Then the command succeeds
       And the project's last commit is still "initial"
       And the file ".ctxloom/content/bundles/v2/notes/bundle.yaml" exists
+
+    Scenario: A write in a project whose ctxloom directory is the human's own repository adds no commit to it
+      # new: D-cli-commit, ctxloom commits only in a repository it made and marked, a project's own included.
+      Given an initialized ctxloom project
+      And the project's ".ctxloom" is already a git repository with the commit "mine"
+      When I run 'ctxloom bundle create notes --description "my notes"'
+      Then the command succeeds
+      And the file ".ctxloom/content/bundles/v2/notes/bundle.yaml" exists
+      And the project's ".ctxloom" repository's last commit is still "mine"
+      And the project's last commit is still "initial"
 
     Scenario Outline: A home in a repository ctxloom did not make is written, and not committed
       # new: step 10 G3 with 10a's QUESTIONS D(a): her own repository's history is hers.

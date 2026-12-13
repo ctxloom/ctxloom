@@ -96,6 +96,8 @@ pub(crate) struct Served {
     pub server: McpServer,
     /// The canonical reference of the shipping bundle.
     pub source: String,
+    /// The shipping bundle's name in the tree: the key of its secrets overlay.
+    pub bundle: String,
 }
 
 impl Project {
@@ -198,6 +200,7 @@ impl Project {
                             Served {
                                 server: server.clone(),
                                 source: source.clone(),
+                                bundle: entry.name.clone(),
                             },
                         );
                     }
@@ -242,6 +245,7 @@ impl Project {
             entry.bundle.mcp.get(name).map(|server| Served {
                 server: server.clone(),
                 source: self.catalog.source_of(entry),
+                bundle: entry.name.clone(),
             })
         };
         let Some(found) = found else {

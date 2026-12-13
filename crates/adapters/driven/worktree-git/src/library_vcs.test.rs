@@ -733,7 +733,8 @@ fn step(request: &str, left: &[(&str, &str)]) -> Step {
             .map(|(path, oid)| Left {
                 path: path.to_string(),
                 oid: oid.to_string(),
-                executable: false,
+                executable: Some(false),
+                like: None,
             })
             .collect(),
         destination: None,
@@ -825,7 +826,8 @@ fn test_a_move_into_another_tree_is_recorded_in_both() {
         left: vec![Left {
             path: moved.to_string(),
             oid: id(b"moved\n"),
-            executable: false,
+            executable: Some(false),
+            like: None,
         }],
     });
     let revision = vcs()
@@ -1143,7 +1145,8 @@ fn test_a_destination_failure_leaves_the_sources_revision_in_the_answer() {
         left: vec![Left {
             path: moved.to_string(),
             oid: id(b"not what it holds\n"),
-            executable: false,
+            executable: Some(false),
+            like: None,
         }],
     });
     let recorded = vcs().record(&dir(&source), &moving).unwrap();
@@ -1181,7 +1184,8 @@ fn test_a_files_mode_is_the_plans_and_leaves_nothing_behind() {
         left: vec![Left {
             path: OTHER.to_string(),
             oid: oid.to_string(),
-            executable,
+            executable: Some(executable),
+            like: None,
         }],
         destination: None,
     };
@@ -1218,10 +1222,13 @@ fn test_a_files_mode_is_the_plans_and_leaves_nothing_behind() {
     // The plan says plain: the tree's executable file is recorded plain, and its mode stays a
     // change in the tree for its own writer's record, never silently another request's.
     chmod("+x");
-    assert!(vcs()
+    let head = git(&tree, &["rev-parse", "HEAD"]);
+    let again = vcs()
         .record_revision(&dir(&tree), &executable(&id(b"run me\n"), false))
         .unwrap()
-        .is_none());
+        .expect("the revision this request already made");
+    assert_eq!(again.as_str(), head.trim(), "answered, not made again");
+    assert_eq!(head, git(&tree, &["rev-parse", "HEAD"]), "no new revision");
 }
 
 /// A compare-and-swap lost: another change moved HEAD after this began and before it was made. The
@@ -1281,4 +1288,435 @@ fn test_a_revision_is_unsigned_whatever_git_is_configured_to_do() {
         .unwrap()
         .is_some());
     assert!(!git(&tree, &["cat-file", "-p", "HEAD"]).contains("gpgsig"));
+}
+
+// ------------------------------------------------ a file's mode kept from the revision replaced
+
+const SCRIPT: &str = "content/bundles/v2/demo/skills/s/run.sh";
+const MOVED: &str = "content/bundles/v2/demo/skills/s/moved.sh";
+
+/// Commits `path` holding `text` in `tree`, executable or plain.
+fn commit_file(tree: &Path, path: &str, text: &str, executable: bool) {
+    mkdirs(tree.join(path).parent().unwrap());
+    put(tree.join(path), text);
+    if executable {
+        std::process::Command::new("chmod")
+            .args(["+x", &tree.join(path).display().to_string()])
+            .status()
+            .unwrap();
+    }
+    git(tree, &["add", "-A"]);
+    git(tree, &["commit", "-q", "-m", "a file"]);
+}
+
+/// The mode `path` has in `tree`'s HEAD, as git spells it; empty where it is not there.
+fn mode_in_head(tree: &Path, path: &str) -> String {
+    git(tree, &["ls-tree", "HEAD", "--", path])
+        .split_whitespace()
+        .next()
+        .unwrap_or_default()
+        .to_string()
+}
+
+fn left(path: &str, oid: &str, executable: Option<bool>, like: Option<&str>) -> Left {
+    Left {
+        path: path.to_string(),
+        oid: oid.to_string(),
+        executable,
+        like: like.map(str::to_string),
+    }
+}
+
+/// A step that moved `SCRIPT` to `MOVED` inside one tree, the plan saying nothing of the mode.
+fn moved_within(executable: Option<bool>) -> Step {
+    Step {
+        change: change("req-mv", &[SCRIPT, MOVED]),
+        left: vec![
+            left(SCRIPT, "", None, None),
+            left(MOVED, &id(b"echo\n"), executable, Some(SCRIPT)),
+        ],
+        destination: None,
+    }
+}
+
+/// An executable skill script moved within a tree stays executable, though the file the move left in the tree is plain: the mode is the replaced revision's at where it came from.
+#[test]
+fn test_an_executable_moved_within_a_tree_stays_executable() {
+    if !crate::fixtures::runs_scripts() {
+        return;
+    }
+    let root = root();
+    let tree = library(root.root());
+    commit_file(&tree, SCRIPT, "echo\n", true);
+    fs().remove_file(&tree.join(SCRIPT)).unwrap();
+    put(tree.join(MOVED), "echo\n");
+    vcs()
+        .record_revision(&dir(&tree), &moved_within(None))
+        .unwrap()
+        .expect("a revision");
+    assert_eq!(mode_in_head(&tree, MOVED), "100755");
+    assert_eq!(mode_in_head(&tree, SCRIPT), "", "gone from where it was");
+}
+
+/// A script moved across trees stays executable at the destination: the mode is read from the SOURCE tree's replaced revision, taken before the source's own record removes the path.
+#[test]
+fn test_an_executable_moved_across_trees_stays_executable_at_the_destination() {
+    if !crate::fixtures::runs_scripts() {
+        return;
+    }
+    let root = root();
+    let source = library(root.root());
+    let other = root.root().join("other");
+    mkdirs(&other);
+    let target = library(&other);
+    commit_file(&source, SCRIPT, "echo\n", true);
+    fs().remove_file(&source.join(SCRIPT)).unwrap();
+    mkdirs(target.join(MOVED).parent().unwrap());
+    put(target.join(MOVED), "echo\n");
+    let mut moving = Step {
+        change: change("req-x", &[SCRIPT]),
+        left: vec![left(SCRIPT, "", None, None)],
+        destination: None,
+    };
+    moving.destination = Some(Destination {
+        tree: dir(&target),
+        change: change("req-x", &[MOVED]),
+        left: vec![left(MOVED, &id(b"echo\n"), None, Some(SCRIPT))],
+    });
+    let recorded = vcs().record(&dir(&source), &moving).unwrap();
+    assert!(recorded.revision.is_some());
+    assert!(recorded.destination.unwrap().is_some());
+    assert_eq!(mode_in_head(&target, MOVED), "100755");
+}
+
+/// A plain file moved stays plain, and a file the replaced revision never held is plain.
+#[test]
+fn test_a_plain_file_moved_stays_plain() {
+    let root = root();
+    let tree = library(root.root());
+    commit_file(&tree, SCRIPT, "echo\n", false);
+    fs().remove_file(&tree.join(SCRIPT)).unwrap();
+    put(tree.join(MOVED), "echo\n");
+    vcs()
+        .record_revision(&dir(&tree), &moved_within(None))
+        .unwrap()
+        .expect("a revision");
+    assert_eq!(mode_in_head(&tree, MOVED), "100644");
+    let new = "content/bundles/v2/demo/fragments/new.md";
+    put(tree.join(new), "new\n");
+    let step = Step {
+        change: change("req-n", &[new]),
+        left: vec![left(new, &id(b"new\n"), None, None)],
+        destination: None,
+    };
+    vcs().record_revision(&dir(&tree), &step).unwrap().unwrap();
+    assert_eq!(mode_in_head(&tree, new), "100644");
+}
+
+/// A mode the plan states wins over the replaced revision's, either way.
+#[test]
+fn test_a_mode_the_plan_states_wins_over_the_replaced_revisions() {
+    if !crate::fixtures::runs_scripts() {
+        return;
+    }
+    let root = root();
+    let tree = library(root.root());
+    commit_file(&tree, SCRIPT, "echo\n", true);
+    fs().remove_file(&tree.join(SCRIPT)).unwrap();
+    put(tree.join(MOVED), "echo\n");
+    vcs()
+        .record_revision(&dir(&tree), &moved_within(Some(false)))
+        .unwrap()
+        .expect("a revision");
+    assert_eq!(mode_in_head(&tree, MOVED), "100644", "the plan says plain");
+    let flipped = Step {
+        change: change("req-up", &[MOVED]),
+        left: vec![left(MOVED, &id(b"echo\n"), Some(true), None)],
+        destination: None,
+    };
+    assert!(vcs()
+        .record_revision(&dir(&tree), &flipped)
+        .unwrap()
+        .is_some());
+    assert_eq!(
+        mode_in_head(&tree, MOVED),
+        "100755",
+        "the plan says executable"
+    );
+}
+
+/// A file replaced in place keeps the executable bit the replaced revision gave it when the plan says nothing, whatever mode the live file has.
+#[test]
+fn test_a_file_replaced_in_place_keeps_its_replaced_mode() {
+    if !crate::fixtures::runs_scripts() {
+        return;
+    }
+    let root = root();
+    let tree = library(root.root());
+    commit_file(&tree, SCRIPT, "echo\n", true);
+    std::process::Command::new("chmod")
+        .args(["-x", &tree.join(SCRIPT).display().to_string()])
+        .status()
+        .unwrap();
+    put(tree.join(SCRIPT), "echo two\n");
+    let step = Step {
+        change: change("req-r", &[SCRIPT]),
+        left: vec![left(SCRIPT, &id(b"echo two\n"), None, None)],
+        destination: None,
+    };
+    vcs().record_revision(&dir(&tree), &step).unwrap().unwrap();
+    assert_eq!(mode_in_head(&tree, SCRIPT), "100755");
+}
+
+// ------------------------------------------------ what a record cannot know, said and not guessed
+
+/// A file moved out of a tree ctxloom does not own, into one it does, arrives with no mode to keep (the source has no revision of ctxloom's to read it from): the destination is not recorded as a plain file, it is refused `mode-unknown`, and nothing is recorded there.
+#[test]
+fn test_a_move_out_of_an_unowned_tree_is_refused_in_the_destination_not_recorded_plain() {
+    if !crate::fixtures::runs_scripts() {
+        return;
+    }
+    let root = root();
+    let human = human_library(root.root());
+    commit_file(&human, SCRIPT, "echo\n", true);
+    let other = root.root().join("other");
+    mkdirs(&other);
+    let target = library(&other);
+    mkdirs(target.join(MOVED).parent().unwrap());
+    put(target.join(MOVED), "echo\n");
+    let before = git(&target, &["rev-parse", "HEAD"]);
+    let mut moving = Step {
+        change: change("req-u", &[SCRIPT]),
+        left: vec![left(SCRIPT, "", None, None)],
+        destination: None,
+    };
+    moving.destination = Some(Destination {
+        tree: dir(&target),
+        change: change("req-u", &[MOVED]),
+        left: vec![left(MOVED, &id(b"echo\n"), None, Some(SCRIPT))],
+    });
+    let recorded = vcs().record(&dir(&human), &moving).unwrap();
+    assert!(
+        recorded.revision.is_none(),
+        "the human's tree is not recorded in"
+    );
+    assert_eq!(
+        recorded.destination.unwrap_err().code(),
+        "worktree-git-mode-unknown"
+    );
+    assert_eq!(
+        git(&target, &["rev-parse", "HEAD"]),
+        before,
+        "nothing recorded"
+    );
+}
+
+/// A mode git cannot be asked for (a path it will not list) fails the record, so the step is recorded with no revision and the failure's code, rather than the file recorded plain.
+#[test]
+fn test_a_mode_git_cannot_be_asked_for_fails_the_record_not_plain() {
+    let root = root();
+    let tree = library(root.root());
+    put(tree.join(FILE), "two\n");
+    let step = Step {
+        change: change("req-bad", &[FILE]),
+        left: vec![left(FILE, &id(b"two\n"), None, Some("../outside"))],
+        destination: None,
+    };
+    let before = git(&tree, &["rev-parse", "HEAD"]);
+    let failed = vcs().record_revision(&dir(&tree), &step).unwrap_err();
+    assert_eq!(failed.code(), "worktree-git-library-vcs");
+    assert_eq!(
+        git(&tree, &["rev-parse", "HEAD"]),
+        before,
+        "nothing recorded"
+    );
+}
+
+/// A step killed after its record and resumed gives the same bytes to record again: the record answers the revision the first made (the head, which names this request and holds these paths), not none.
+#[test]
+fn test_a_record_resumed_after_it_was_made_answers_the_revision_it_made() {
+    let root = root();
+    let tree = library(root.root());
+    put(tree.join(FILE), "two\n");
+    let step = step("req-resume", &[(FILE, &id(b"two\n"))]);
+    let first = vcs()
+        .record_revision(&dir(&tree), &step)
+        .unwrap()
+        .expect("made");
+    let again = vcs()
+        .record_revision(&dir(&tree), &step)
+        .unwrap()
+        .expect("the resumed record answers it");
+    assert_eq!(again, first);
+    assert_eq!(
+        git(&tree, &["rev-list", "--count", "HEAD"]).trim(),
+        "2",
+        "no second commit"
+    );
+}
+
+/// Another request's revision at the head is no answer: the same bytes recorded under a different request find nothing to record and answer none.
+#[test]
+fn test_a_record_of_bytes_another_request_recorded_answers_none() {
+    let root = root();
+    let tree = library(root.root());
+    put(tree.join(FILE), "two\n");
+    vcs()
+        .record_revision(&dir(&tree), &step("req-a", &[(FILE, &id(b"two\n"))]))
+        .unwrap()
+        .expect("made");
+    let other = vcs()
+        .record_revision(&dir(&tree), &step("req-b", &[(FILE, &id(b"two\n"))]))
+        .unwrap();
+    assert!(other.is_none());
+}
+
+// D-layout (S6): the home library is a repository ctxloom makes and marks as
+// its own; no other is ever committed into.
+
+/// A library directory with files and no repository: what a migrated home is.
+fn bare_library(root: &Path) -> PathBuf {
+    let tree = root.join("library");
+    mkdirs(tree.join("content/bundles/v2/demo/fragments"));
+    put(tree.join(FILE), "one\n");
+    put(tree.join("config.yaml"), "schema_version: 8\n");
+    mkdirs(tree.join("secrets"));
+    put(
+        tree.join("secrets/docs.yaml"),
+        "headers:\n  Authorization: SECRET\n",
+    );
+    tree
+}
+
+/// Creating the owned repository makes one at the tree's root, marks it, ignores what is never the
+/// library's (the state, the cache, the secrets), and records the files that are as its first
+/// revision, with no secret in it.
+#[test]
+fn test_creating_the_owned_library_makes_a_marked_repository_without_the_secrets() {
+    let root = root();
+    let tree = bare_library(root.root());
+    assert!(vcs().create_owned(&dir(&tree)).unwrap(), "it made one");
+    assert_eq!(
+        git(&tree, &["config", "--local", "--get", "ctxloom.owned"]).trim(),
+        "true"
+    );
+    let ignored = slurp(tree.join(".gitignore"));
+    for entry in ["state/", "cache/", "secrets/"] {
+        assert!(ignored.lines().any(|line| line == entry), "{ignored}");
+    }
+    let tracked = git(&tree, &["ls-files"]);
+    assert!(tracked.lines().any(|l| l == FILE), "{tracked}");
+    assert!(tracked.lines().any(|l| l == "config.yaml"), "{tracked}");
+    assert!(
+        !tracked.contains("secrets"),
+        "the overlay is untracked: {tracked}"
+    );
+    let log = git(&tree, &["log", "--format=%an|%s"]);
+    assert_eq!(log.lines().count(), 1, "one first revision: {log}");
+}
+
+/// A repository that is already there, the human's or ctxloom's own, is left as it is.
+#[test]
+fn test_creating_the_owned_library_never_touches_a_repository_that_is_there() {
+    let root = root();
+    let tree = bare_library(root.root());
+    git(&tree, &["init", "-q"]);
+    assert!(!vcs().create_owned(&dir(&tree)).unwrap(), "it made none");
+    assert!(
+        !git(&tree, &["config", "--local", "--list"]).contains("ctxloom"),
+        "no mark on a repository it did not make"
+    );
+    assert!(!exists(tree.join(".gitignore")), "nothing written into it");
+}
+
+/// A library the version control did not make whole is never made a repository by a commit: a tree
+/// with no repository is no one's, so a write into it records nothing.
+#[test]
+fn test_a_commit_never_makes_a_repository_of_a_tree_that_has_none() {
+    let root = root();
+    let tree = bare_library(root.root());
+    put(tree.join(FILE), "two\n");
+    assert_eq!(
+        vcs()
+            .commit(&dir(&tree), &change("req-9", &[FILE]))
+            .unwrap(),
+        None
+    );
+    assert!(!exists(tree.join(".git")));
+}
+
+/// A fresh library appears whole by one rename: marked, its secrets ignored, its first revision
+/// made, and no staging left beside it.
+#[test]
+fn test_a_fresh_library_appears_whole_and_leaves_no_staging() {
+    let root = root();
+    let library = root.root().join("library");
+    assert!(vcs().create_library(&library).unwrap(), "it made one");
+    assert_eq!(
+        git(&library, &["config", "--local", "--get", "ctxloom.owned"]).trim(),
+        "true"
+    );
+    assert!(slurp(library.join(".gitignore"))
+        .lines()
+        .any(|l| l == "secrets/"));
+    assert_eq!(git(&library, &["log", "--format=%s"]).lines().count(), 1);
+    assert!(
+        !exists(root.root().join("library.new")),
+        "no staging is left"
+    );
+    assert!(
+        !vcs().create_library(&library).unwrap(),
+        "a library that is there is left as it is"
+    );
+}
+
+/// A stale staging directory (a kill before the rename) is replaced, never reused half-built.
+#[test]
+fn test_a_stale_staging_directory_is_rebuilt_not_reused() {
+    let root = root();
+    let library = root.root().join("library");
+    mkdirs(root.root().join("library.new"));
+    git(&root.root().join("library.new"), &["init", "-q"]);
+    assert!(vcs().create_library(&library).unwrap());
+    assert_eq!(
+        git(&library, &["config", "--local", "--get", "ctxloom.owned"]).trim(),
+        "true",
+        "a repository left by the kill, unmarked, did not become the library"
+    );
+}
+
+/// A library made inside a human's repository (a dotfiles home) is its own repository, its first
+/// revision is its own, and the enclosing repository is not touched.
+#[test]
+fn test_a_library_made_inside_an_enclosing_repository_is_its_own_and_leaves_it_alone() {
+    let root = root();
+    let enclosing = root.root().join("dotfiles");
+    mkdirs(&enclosing);
+    git(&enclosing, &["init", "-q", "-b", "main"]);
+    put(enclosing.join("rc"), "x\n");
+    git(&enclosing, &["add", "rc"]);
+    git(
+        &enclosing,
+        &[
+            "-c",
+            "user.name=h",
+            "-c",
+            "user.email=h@x",
+            "commit",
+            "-q",
+            "-m",
+            "mine",
+        ],
+    );
+    let before = git(&enclosing, &["rev-parse", "HEAD"]);
+    let library = enclosing.join(".ctxloom/library");
+    mkdirs(library.parent().unwrap());
+    assert!(vcs().create_library(&library).unwrap());
+    let top = git(&library, &["rev-parse", "--show-toplevel"]);
+    assert_eq!(
+        fs().canonicalize(Path::new(top.trim())).unwrap(),
+        fs().canonicalize(&library).unwrap()
+    );
+    assert_eq!(git(&enclosing, &["rev-parse", "HEAD"]), before);
+    assert!(git(&enclosing, &["ls-files"]).lines().all(|l| l == "rc"));
 }

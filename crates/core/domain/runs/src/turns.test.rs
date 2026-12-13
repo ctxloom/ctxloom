@@ -48,6 +48,7 @@ fn a_turn_queued_carries_its_messages_and_their_delivery() {
             message_ids: ids(&["m1", "m2"]),
             delivery: TurnDelivery::Wake,
             session: String::new(),
+            requester: None,
         })]
     );
     assert_eq!(run.state().turn_in_flight, Some(1));
@@ -75,7 +76,7 @@ fn an_interrupt_while_a_turn_is_in_flight_cuts_it_and_is_queued() {
             RunEvent::InterruptRequested(InterruptRequested {
                 turn: 1,
                 message_ids: ids(&["m1"]),
-                requester: asking,
+                requester: asking.clone(),
             }),
             RunEvent::TurnQueued(TurnQueued {
                 prompt_ref: String::new(),
@@ -83,6 +84,7 @@ fn an_interrupt_while_a_turn_is_in_flight_cuts_it_and_is_queued() {
                 message_ids: ids(&["m2"]),
                 delivery: TurnDelivery::Interrupt,
                 session: String::new(),
+                requester: asking,
             }),
         ]
     );
@@ -118,6 +120,7 @@ fn a_steer_while_a_turn_is_in_flight_joins_it_and_cuts_nothing() {
         vec![RunEvent::MessagesJoined(MessagesJoined {
             turn: 1,
             message_ids: ids(&["m2"]),
+            requester: None,
         })]
     );
     let state = run.state();
@@ -369,6 +372,7 @@ fn a_cut_after_an_interrupt_is_recorded_interrupted_by_its_sender_with_the_outpu
             owner: None,
             harp: String::new(),
             engine: "claude-code".to_string(),
+            incarnation: 1,
         })]
     );
     assert_eq!(run.state().turn_in_flight, Some(3));
@@ -398,6 +402,7 @@ fn a_cut_after_a_stop_is_recorded_with_the_stops_cause_and_requester() {
             owner: None,
             harp: String::new(),
             engine: "claude-code".to_string(),
+            incarnation: 1,
         })]
     );
     assert_eq!(run.state().turn_in_flight, None);
@@ -526,29 +531,20 @@ fn terminal() -> Run {
     run
 }
 
-/// A turn queued before the run's enqueue is recorded, addressed to its session,
-/// and the later enqueue still succeeds.
+/// A turn queued before the run's enqueue is refused `NoRun`: it records nothing, so the later
+/// enqueue still succeeds and holds no turn.
 #[test]
-fn a_turn_queued_before_the_enqueue_is_recorded_with_its_session() {
+fn a_turn_queued_before_the_enqueue_is_refused_and_the_enqueue_still_succeeds() {
     let mut run = Run::new();
-    let events = run
+    let (code, _) = run
         .command(QueueTurn {
             session: "s1".to_string(),
             ..queue(&["m1"], TurnDelivery::Wake)
         })
-        .unwrap();
-    assert_eq!(
-        events,
-        vec![RunEvent::TurnQueued(TurnQueued {
-            prompt_ref: String::new(),
-            resume: true,
-            message_ids: ids(&["m1"]),
-            delivery: TurnDelivery::Wake,
-            session: "s1".to_string(),
-        })]
-    );
+        .unwrap_err();
+    assert_eq!(code, "runs-no-run");
     run.command(crate::aggregate::tests::enqueue()).unwrap();
-    assert_eq!(run.state().turns.len(), 1);
+    assert!(run.state().turns.is_empty());
 }
 
 /// A stop asked before the enqueue is recorded once, and the enqueue after it is

@@ -71,8 +71,8 @@ pub(crate) fn path_key(text: &str) -> String {
 }
 
 /// The variable that picks the flavour the acceptance tests build and run:
-/// `plain` (the default build, which has no deleting verb) or `purge` (the
-/// `purge` feature, which adds them); unset is `purge`, so a local run covers
+/// `plain` (the default build, which shows the deleting verbs and refuses them) or `purge` (the
+/// `purge` feature, which runs them); unset is `purge`, so a local run covers
 /// every scenario. Read by `main.test.rs`'s `binary()` and by
 /// `scripts/nextest-build-binaries.sh`, which must agree.
 pub(crate) const FLAVOUR_VARIABLE: &str = "CTXLOOM_TEST_FLAVOUR";

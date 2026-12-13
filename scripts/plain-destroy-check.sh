@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
-# A plain build (no `purge`) has no way to delete a session (owner
-# rulings 94, 94b, 98): `session remove`, which destroys a session (its
-# stream, its runs' streams, its directory and lock) and, with no session
-# named, sweeps by age, is compiled only under the `purge` feature, and
-# `session purge`, `session sweep` and `session worktrees purge` exist in no build. This runs the binary a
-# plain `cargo build` made, in a temporary home, and refuses one where any of
-# `session remove`, `session purge` or `session sweep` is anything but clap's
-# unknown subcommand, or whose `session --help` names one.
+# A plain build (no `purge`) cannot delete a session (owner rulings 94, 94b, 98;
+# the verb's visibility, owner ruling 2026-12-12): `session remove`, which
+# destroys a session (its stream, its runs' streams, its directory and lock)
+# and, with no session named, sweeps by age, is SHOWN in `session --help` with
+# the line that says it exists only in `ctxloom-purge`, and REFUSES: exit 48,
+# that line as its typed diagnostic, nothing sent to a daemon and nothing made
+# in the home; `project key import --replace` is held to the same. `session purge`, `session sweep` and `session worktrees purge`
+# exist in no build. This runs the binary a plain `cargo build` made, in a
+# temporary home, and refuses one where `session remove` (either form) does
+# anything but refuse so, or where `session --help` does not say so, or where
+# `session purge` or `session sweep` is anything but clap's unknown subcommand.
 #
 # The unit tests cannot see this: a workspace test build unifies features.
 # Only a build without the dev-dependencies (`just build`) makes the binary
@@ -68,7 +71,29 @@ ctxloom() { (cd "$home" && env -i PATH="$PATH" HOME="$home" TMPDIR="$home" ${win
 rc=0
 help=$(ctxloom session --help 2>&1) || rc=$?
 require_askable plain-destroy-check "$help" "$rc"
-for verb in remove purge sweep; do
+disclaimer='Not available in the default `ctxloom` build; this verb exists only in `ctxloom-purge`'
+if ! grep -qE "^\s+remove\b.*${disclaimer}" <<< "$help"; then
+    echo "plain build: session --help does not show remove with its disclaimer"
+    echo "$help"
+    exit 1
+fi
+for form in "--session amber-swift-owl --yes" "--older-than 90d --yes" "--all" ""; do
+    rc=0
+    # shellcheck disable=SC2086
+    said=$(ctxloom session remove $form --format text 2>&1) || rc=$?
+    if [ "$rc" -ne 48 ] || ! grep -qF "session remove: not available in the default \`ctxloom\` build; this verb exists only in \`ctxloom-purge\`." <<< "$said"; then
+        echo "plain build: session remove $form does not refuse as the default build's verb (exit $rc)"
+        echo "$said"
+        exit 1
+    fi
+    if grep -qi "daemon" <<< "$said" || [ -n "$(ls -A "$home")" ]; then
+        echo "plain build: session remove $form touched a daemon or its home before refusing"
+        echo "$said"
+        ls -A "$home"
+        exit 1
+    fi
+done
+for verb in purge sweep; do
     rc=0
     said=$(ctxloom session "$verb" amber-swift-owl --yes --format text 2>&1) || rc=$?
     if [ "$rc" -ne 48 ] || ! grep -qi "unrecognized subcommand\|unknown verb\|did you mean\|unexpected argument" <<< "$said"; then
@@ -92,19 +117,25 @@ if [ "$rc" -ne 48 ] || ! grep -qi "unrecognized subcommand\|unknown verb\|did yo
     exit 1
 fi
 
-# `project key import --replace` installs a key over a project's own, so what the old
-# key sealed no longer opens: it is compiled only under `purge`. The plain
-# binary knows no such flag, and its help names none.
+# `project key import --replace` installs a key over a project's own, so what the old key
+# sealed no longer opens: like `session remove` it is SHOWN (in `project key import --help`,
+# with the disclaimer) and REFUSED (exit 48, the typed line, nothing made in the home).
 rc=0
 said=$(ctxloom project key import --replace /nonexistent/key --format text 2>&1) || rc=$?
-if [ "$rc" -ne 48 ] || ! grep -qi "unexpected argument" <<< "$said"; then
-    echo "plain build: project key import --replace is not an unknown flag (exit $rc)"
+if [ "$rc" -ne 48 ] || ! grep -qF "project key import --replace: not available in the default \`ctxloom\` build; this verb exists only in \`ctxloom-purge\`." <<< "$said"; then
+    echo "plain build: project key import --replace does not refuse as the default build's verb (exit $rc)"
     echo "$said"
     exit 1
 fi
+if grep -qi "daemon" <<< "$said" || [ -n "$(ls -A "$home")" ]; then
+    echo "plain build: project key import --replace touched a daemon or its home before refusing"
+    echo "$said"
+    ls -A "$home"
+    exit 1
+fi
 help=$(ctxloom project key import --help 2>&1) || true
-if grep -q -- "--replace" <<< "$help"; then
-    echo "plain build: project key import --help names --replace"
+if ! grep -qF -- "--replace" <<< "$help" || ! grep -qF "$disclaimer" <<< "$help"; then
+    echo "plain build: project key import --help does not show --replace with its disclaimer"
     echo "$help"
     exit 1
 fi

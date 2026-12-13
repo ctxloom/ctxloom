@@ -25,6 +25,11 @@ pub use vcs::{
 /// Why an adapter could not do what it was asked: its own diagnostic.
 pub type Failure = Box<dyn Diagnostic>;
 
+/// What a reader of the home library asks first: whether the home's layout may be read at all.
+/// It refuses a home that still holds its files at the old place, so a reader never sees an
+/// empty home where there is an unmigrated one.
+pub type LayoutGuard = std::sync::Arc<dyn Fn() -> Result<(), Failure> + Send + Sync>;
+
 /// A bundle's files by path relative to the bundle (`bundle.yaml`,
 /// `fragments/solid.md`, `skills/code-reviewer/.meta.yaml`), slash separated.
 pub type TreeFiles = BTreeMap<String, Vec<u8>>;
@@ -66,6 +71,23 @@ pub enum Change {
 /// where a directory holding a `bundle.yaml` is a bundle (and everything
 /// below it is its items), however deep its name's path is.
 pub trait ContentRepo {
+    /// The text of the tree's MCP secrets overlay for the server `server` of
+    /// the bundle `bundle` (`secrets/<bundle>/<server>.yaml` beside the
+    /// bundles, D-secrets), none where there is none. Two bundles' servers of
+    /// one name have overlays of their own. A tree without an overlay (every
+    /// project's) holds none.
+    fn secret_overlay(&self, bundle: &str, server: &str) -> Result<Option<String>, Failure> {
+        let _ = (bundle, server);
+        Ok(None)
+    }
+
+    /// The overlay's path and mode (octal text) where others can read it: said to the user, never
+    /// a reason not to read it. None where it is private, is not there, or the host keeps no modes.
+    fn secret_overlay_looseness(&self, bundle: &str, server: &str) -> Option<(String, String)> {
+        let _ = (bundle, server);
+        None
+    }
+
     /// Whether the bundles directory is there at all.
     fn has_root(&self) -> Result<bool, Failure>;
 

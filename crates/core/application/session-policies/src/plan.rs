@@ -10,9 +10,10 @@
 //! The children of an engine a runner hosts (`sessions::runner_hosts`) are
 //! claimed, minted, closed by cascade and told to their owner at a run's end
 //! by the policies (`ctxloom-policies`): the plan skips those steps for them.
-//! It still starts their runs, hands them what their run recorded and the
-//! turns it plans (the runner reads its turns from the daemon's push), and
-//! ends and stops them. Every other engine's children keep every step.
+//! It still starts their runs, and ends and stops them; their turns and their
+//! clears are the run feed's (the runner reads them from it), so it plans no
+//! clear, feed or delivery for them. Every other engine's children
+//! keep every step.
 //!
 //! The steps, in the order planned:
 //!
@@ -31,7 +32,7 @@
 //! - start (D2): a child with an incarnation owed and no run enqueued for it
 //!   is started, a long-lived child the daemon hosts, resuming its engine's
 //!   own conversation from its second incarnation on;
-//! - clear (M1): each clear asked of a hosted child is handed to it once, and
+//! - clear (M1): each clear asked of a hosted child no runner hosts is handed to it once, and
 //!   is planned AHEAD of feed and delivery, so a task sent after it follows it;
 //! - feed (rule 6, owner redesign 2026-12-05): what a hosted run recorded
 //!   (`TurnQueued`, `MessagesJoined`) and no `TurnFed` has dropped, the buffer
@@ -378,6 +379,8 @@ fn prompt(child: &SessionRef, text: &str) -> Option<Sent> {
                 requester: None,
                 in_reply_to: None,
                 record_unwakeable: false,
+                sender_turn: None,
+                notice_of: None,
             },
         }
         .into(),
@@ -517,6 +520,14 @@ fn notices(scene: &Scene<'_>, steps: &mut Vec<Step>) {
                             requester: None,
                             in_reply_to: None,
                             record_unwakeable: true,
+                            sender_turn: None,
+                            // The owner's session records it as nothing when
+                            // this turn already sent it a message.
+                            notice_of: Some(sessions::ChildTurn {
+                                session: id.to_string(),
+                                incarnation,
+                                turn: ended.turn,
+                            }),
                         },
                     }
                     .into(),
@@ -542,6 +553,8 @@ fn notices(scene: &Scene<'_>, steps: &mut Vec<Step>) {
                         requester: None,
                         in_reply_to: None,
                         record_unwakeable: true,
+                        sender_turn: None,
+                        notice_of: None,
                     },
                 }
                 .into(),
@@ -589,11 +602,21 @@ pub(crate) fn last_turn_notice(
     session: &SessionState,
 ) -> Option<String> {
     let owner = session.owner.as_ref()?;
-    let (incarnation, ended) = (1..=session.incarnation).rev().find_map(|incarnation| {
+    let (incarnation, ended) = last_ended_turn(board, child, session)?;
+    turn_notice(board, child, &session.harp, owner, incarnation, ended).map(|(key, _)| key)
+}
+
+/// The last turn `child` (its state `session`) ended, with the incarnation
+/// of the run it ended in.
+pub(crate) fn last_ended_turn<'a>(
+    board: &'a Board,
+    child: &str,
+    session: &SessionState,
+) -> Option<(u32, &'a daemon_board::EndedTurn)> {
+    (1..=session.incarnation).rev().find_map(|incarnation| {
         let last = board.run(child, incarnation)?.ended_turns.last()?;
         Some((incarnation, last))
-    })?;
-    turn_notice(board, child, &session.harp, owner, incarnation, ended).map(|(key, _)| key)
+    })
 }
 
 /// The keys of the notices `owner`'s children's reports wait on: for each
@@ -686,7 +709,8 @@ fn rehosts(scene: &Scene<'_>, steps: &mut Vec<Step>) {
     }
 }
 
-/// The steps on the children's runs: start, deliver, feed, clear, end.
+/// The steps on the children's runs: start, clear, end and stop; and, for a
+/// child no runner hosts, feed and deliver.
 fn runs(scene: &Scene<'_>, steps: &mut Vec<Step>) {
     for (id, session) in scene.sessions() {
         if session.owner.is_none() {
@@ -734,6 +758,12 @@ fn runs(scene: &Scene<'_>, steps: &mut Vec<Step>) {
                 key: format!("stop:{}", at.run()),
                 at,
             });
+            continue;
+        }
+        // A runner-hosted child reads its turns, and its clears, from the run
+        // feed (a clear is an item of it, queued by a policy): there is nothing
+        // to clear, feed or deliver from here.
+        if sessions::runner_hosts(&session.engine) {
             continue;
         }
         // A clear is handed to the child before anything delivered or fed

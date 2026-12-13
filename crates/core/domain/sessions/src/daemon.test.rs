@@ -4,7 +4,6 @@
 //! order the race would, never by waiting.
 
 use crate::aggregate::tests::{mint, Session, HARP};
-use crate::Face;
 use crate::{
     AdmitInternalChild, AgentLaunch, AgentLaunched, Child, ChildAdmitted, ChildEnded,
     ChildForgotten, ChildLaunchFailed, ClearChild, ClearRequested, CloseSession, Delivery,
@@ -13,6 +12,7 @@ use crate::{
     RecordTurnRefused, SendMessage, SessionClosed, SessionEvent, SessionRef, TargetTrust,
     TurnRefused,
 };
+use crate::{Face, SenderTurn};
 
 /// The stream the harness addresses: root `[7; 16]`, as text.
 const ME: &str = "07070707-0707-0707-0707-070707070707";
@@ -64,6 +64,8 @@ fn send(id: &str, delivery: Delivery, requester: Option<&str>) -> SendMessage {
         requester: requester.map(at),
         in_reply_to: None,
         record_unwakeable: false,
+        sender_turn: None,
+        notice_of: None,
     }
 }
 
@@ -97,6 +99,7 @@ fn ended(incarnation: u32) -> RecordIncarnationEnded {
         incarnation,
         cause: "runner-exit".to_string(),
         unfinished: Vec::new(),
+        unfinished_messages: Vec::new(),
     }
 }
 
@@ -230,8 +233,113 @@ fn a_message_records_its_id_delivery_text_and_sender() {
             run: 1,
             face: Face::Driven,
             engine: "claude-code".to_string(),
+            sender_turn: None,
         })]
     );
+}
+
+/// The turn the daemon stamped on a send is recorded with the message, and a
+/// send with none records none.
+#[test]
+fn a_message_records_the_turn_its_sender_was_in() {
+    let mut session = child();
+    let stamped = SendMessage {
+        sender_turn: Some(SenderTurn {
+            incarnation: 2,
+            turn: 7,
+        }),
+        ..send("m1", Delivery::Wake, Some(OWNER))
+    };
+    let events = session.run(stamped).unwrap();
+    let [SessionEvent::MessageSent(sent)] = events.as_slice() else {
+        panic!("one MessageSent expected: {events:?}");
+    };
+    assert_eq!(
+        sent.sender_turn,
+        Some(SenderTurn {
+            incarnation: 2,
+            turn: 7
+        })
+    );
+}
+
+/// A message `OWNER` sent in `turn` of its incarnation 1, as the daemon
+/// stamps it, or with no stamp.
+fn heard(id: &str, turn: Option<u64>) -> SessionEvent {
+    SessionEvent::MessageSent(MessageSent {
+        message_id: id.to_string(),
+        delivery: Delivery::Wake,
+        text: "done".to_string(),
+        sender: Some(at(OWNER)),
+        in_reply_to: None,
+        run: 1,
+        face: Face::Driven,
+        engine: "claude-code".to_string(),
+        sender_turn: turn.map(|turn| SenderTurn {
+            incarnation: 1,
+            turn,
+        }),
+    })
+}
+
+/// A notice (a daemon wake) of `OWNER`'s `turn` of incarnation 1.
+fn notice_of(id: &str, turn: u64) -> SendMessage {
+    SendMessage {
+        notice_of: Some(crate::ChildTurn {
+            session: OWNER.to_string(),
+            incarnation: 1,
+            turn,
+        }),
+        record_unwakeable: true,
+        ..send(id, Delivery::Wake, None)
+    }
+}
+
+/// A notice of a turn that already sent the session a message is recorded as
+/// nothing: that message told it.
+#[test]
+fn a_notice_of_a_turn_that_sent_the_session_a_message_records_nothing() {
+    let mut session = child();
+    session.given([heard("r1", Some(3))]);
+    assert_eq!(session.run(notice_of("notice:1", 3)).unwrap(), vec![]);
+}
+
+/// A turn that sent nothing, another turn's message, an unstamped message
+/// and a message of another sender each leave the notice recorded: the
+/// session is told the child went quiet.
+#[test]
+fn a_notice_of_a_turn_that_sent_it_nothing_is_recorded() {
+    let mut silent = child();
+    assert_eq!(silent.run(notice_of("notice:1", 3)).unwrap().len(), 1);
+    let mut other_turn = child();
+    other_turn.given([heard("r1", Some(4))]);
+    assert_eq!(other_turn.run(notice_of("notice:1", 3)).unwrap().len(), 1);
+    let mut unstamped = child();
+    unstamped.given([heard("r1", None)]);
+    assert_eq!(unstamped.run(notice_of("notice:1", 3)).unwrap().len(), 1);
+}
+
+/// A notice with no turn named (a run's end, a title failure) is recorded
+/// whatever the session has heard.
+#[test]
+fn a_notice_naming_no_turn_is_recorded_whatever_the_session_heard() {
+    let mut session = child();
+    session.given([heard("r1", Some(3))]);
+    let plain = SendMessage {
+        record_unwakeable: true,
+        ..send("notice:run", Delivery::Wake, None)
+    };
+    assert_eq!(session.run(plain).unwrap().len(), 1);
+}
+
+/// A notice that is recorded and sent again, under its key, is a DUPLICATE.
+#[test]
+fn a_notice_sent_again_records_once() {
+    let mut session = child();
+    let notice = notice_of("notice:1", 3);
+    let first = session.keyed(&notice, "notice:1").unwrap();
+    assert_eq!(first.map(|events| events.len()), Some(1));
+    assert_eq!(session.keyed(&notice, "notice:1").unwrap(), None);
 }
 
 /// A message to a session whose incarnation 3 is open records `run: 3`; one
@@ -526,7 +634,7 @@ fn a_wake_to_a_session_with_no_run_open_owes_the_next_incarnation() {
     let mut session = child();
     session.fact(ended(1), "end:s:1");
     let events = session.run(send("m1", Delivery::Wake, None)).unwrap();
-    assert_eq!(events.len(), 2, "{events:?}");
+    assert_eq!(events.len(), 3, "{events:?}");
     assert!(matches!(&events[0], SessionEvent::MessageSent(m) if m.message_id == "m1"));
     assert_eq!(
         events[1],
@@ -536,7 +644,13 @@ fn a_wake_to_a_session_with_no_run_open_owes_the_next_incarnation() {
             runtime: String::new(),
         })
     );
+    assert!(
+        matches!(&events[2], SessionEvent::PendingHanded(h)
+            if h.run == 2 && h.messages.len() == 1 && h.messages[0].message_id == "m1"),
+        "the owed incarnation is handed the unhanded message: {events:?}"
+    );
     let state = session.state();
+    assert!(state.unhanded.is_empty(), "handing clears the list");
     assert_eq!((state.incarnation, state.open_incarnation), (2, Some(2)));
     // A second wake finds the incarnation owed: nothing more is owed.
     let events = session.run(send("m2", Delivery::Wake, None)).unwrap();
@@ -556,7 +670,7 @@ fn every_delivery_to_an_idle_session_owes_an_incarnation() {
         idle.fact(ended(1), "end:s:1");
         assert_eq!(
             idle.run(send("m1", delivery, None)).unwrap().len(),
-            2,
+            3,
             "{delivery:?} owes its next incarnation"
         );
     }
@@ -570,7 +684,7 @@ fn every_delivery_to_an_idle_session_owes_an_incarnation() {
     stopped.fact(ended(1), "end:s:1");
     assert_eq!(
         stopped.run(send("m1", Delivery::Wake, None)).unwrap().len(),
-        2,
+        3,
         "the wake owes its next incarnation"
     );
 }
@@ -651,6 +765,8 @@ fn refused(id: &str, run: &str) -> RecordTurnRefused {
         message_id: id.to_string(),
         run: run.to_string(),
         reason: "RunIsEnded".to_string(),
+        delivery: Delivery::Wake,
+        sender: None,
     }
 }
 
@@ -667,6 +783,8 @@ fn test_turn_refused_is_recorded_and_the_message_stays_pending() {
             message_id: "m1".to_string(),
             run: RUN.to_string(),
             reason: "RunIsEnded".to_string(),
+            delivery: Delivery::Wake,
+            sender: None,
         })]
     );
     assert_eq!(session.state().pending_messages, ["m1"]);
@@ -708,9 +826,17 @@ fn a_clear_is_requested_by_the_owner_and_refused_from_another_session() {
     let mut session = child();
     assert_eq!(
         session.run(clear(Some(OWNER))).unwrap(),
-        vec![SessionEvent::ClearRequested(ClearRequested {
-            clear_id: "c1".to_string()
-        })]
+        vec![
+            SessionEvent::ClearRequested(ClearRequested {
+                clear_id: "c1".to_string()
+            }),
+            SessionEvent::ClearsDue(crate::ClearsDue {
+                run: 1,
+                engine: "claude-code".to_string(),
+                clear_ids: vec!["c1".to_string()],
+            }),
+        ],
+        "a clear owed a runner-hosted engine is handed to its run to queue"
     );
     let (code, _) = session.run(clear(Some(STRANGER))).unwrap_err();
     assert_eq!(code, "sessions-not-owner");
@@ -1263,6 +1389,8 @@ fn a_refused_or_failed_launch_is_recorded_as_an_end_with_its_cause() {
                 incarnation: 1,
                 cause: cause.to_string(),
                 unfinished: Vec::new(),
+
+                unfinished_messages: Vec::new(),
             },
             "end-1",
         );
@@ -1357,4 +1485,157 @@ fn a_child_of_an_engine_no_runner_hosts_is_not_minted_by_the_policies() {
     );
     assert_eq!(events.len(), 1, "the admission alone: {events:?}");
     assert!(session.run(mint_child()).unwrap().is_empty());
+}
+
+/// A message sent to an open run is the run's own (its turn is queued by the
+/// message policy), so it is not unhanded; a refusal of that turn makes it
+/// unhanded, and the turn's end hands it back to the run.
+#[test]
+fn test_a_refused_message_is_handed_again_when_the_turn_ends() {
+    let mut session = child();
+    session.run(send("m1", Delivery::Wake, None)).unwrap();
+    assert!(session.state().unhanded.is_empty());
+    session.fact(refused("m1", RUN), "turn-refused:s:m1:1");
+
+    let events = session.fact(crate::RecordRunTurnEnded {}, "turn-end:s:1");
+    assert!(
+        matches!(&events[..], [SessionEvent::PendingHanded(h)]
+            if h.run == 1 && h.messages.len() == 1 && h.messages[0].message_id == "m1"),
+        "{events:?}"
+    );
+    assert!(session.state().unhanded.is_empty());
+}
+
+/// A turn's end with nothing unhanded hands nothing.
+#[test]
+fn test_a_turn_end_with_nothing_unhanded_hands_nothing() {
+    let mut session = child();
+    let events = session.fact(crate::RecordRunTurnEnded {}, "turn-end:s:1");
+    assert!(events.is_empty(), "{events:?}");
+}
+
+/// A turn a run refused returns its message to the unhanded list, with its
+/// delivery, so the next hand-over offers it again.
+#[test]
+fn test_a_refused_turn_returns_its_message_to_unhanded() {
+    let mut session = child();
+    session.run(send("m1", Delivery::Steer, None)).unwrap();
+    session.fact(crate::RecordRunTurnEnded {}, "turn-end:s:1");
+    assert!(session.state().unhanded.is_empty());
+    session.fact(
+        RecordTurnRefused {
+            message_id: "m1".to_string(),
+            run: RUN.to_string(),
+            reason: "TurnInFlight".to_string(),
+            delivery: Delivery::Steer,
+            sender: None,
+        },
+        "turn-refused:s:m1:1",
+    );
+    let held = &session.state().unhanded;
+    assert_eq!(held.len(), 1);
+    assert_eq!(held[0].delivery, Delivery::Steer);
+}
+
+/// A message sent while a clear is owed waits behind it, unhanded, so it is in
+/// the new conversation; handing the clear hands it to the open run.
+#[test]
+fn test_a_message_sent_behind_an_owed_clear_is_handed_when_the_clear_is() {
+    let mut session = child();
+    session.run(clear(None)).unwrap();
+    let clear_id = session.state().clears_owed[0].clone();
+    let events = session.run(send("m1", Delivery::Wake, None)).unwrap();
+    assert!(
+        matches!(&events[0], SessionEvent::MessageSent(m) if m.run == 0),
+        "parked behind the clear: {events:?}"
+    );
+    assert_eq!(session.state().unhanded.len(), 1);
+
+    let events = session.fact(
+        crate::RecordClearHanded {
+            clear_id: clear_id.clone(),
+        },
+        "clear-handed:s:1",
+    );
+    assert!(
+        matches!(&events[..], [SessionEvent::ClearHanded(_), SessionEvent::PendingHanded(h)]
+            if h.run == 1 && h.messages.len() == 1),
+        "{events:?}"
+    );
+    assert!(session.state().clears_owed.is_empty());
+    assert!(session.state().unhanded.is_empty());
+}
+
+/// A clear still owed is handed to the run again at every hand-over trigger (a turn's end, the
+/// run's enqueue), before anything else is handed; once handed, nothing is owed.
+#[test]
+fn test_a_clear_owed_is_handed_to_the_run_again_at_each_trigger_until_it_is_handed() {
+    let mut session = child();
+    session.run(clear(None)).unwrap();
+    let again = session.fact(crate::RecordRunTurnEnded {}, "turn-end:s:1");
+    assert!(
+        matches!(&again[..], [SessionEvent::ClearsDue(due)] if due.clear_ids == ["c1"]),
+        "{again:?}"
+    );
+    let refused = session.fact(
+        crate::RecordClearRefused {
+            clear_id: "c1".to_string(),
+        },
+        "clear-refused:s:c1:1",
+    );
+    assert!(
+        matches!(&refused[..], [SessionEvent::ClearRefused(_)]),
+        "{refused:?}"
+    );
+    assert_eq!(session.state().clears_owed, ["c1"], "still owed");
+    session.fact(
+        crate::RecordClearHanded {
+            clear_id: "c1".to_string(),
+        },
+        "clear-handed:s:c1",
+    );
+    assert!(session
+        .fact(crate::RecordRunTurnEnded {}, "turn-end:s:2")
+        .is_empty());
+}
+
+/// An engine no runner hosts is handed no clear to queue: the daemon loop hands its clear.
+#[test]
+fn test_a_clear_owed_an_unhosted_engine_is_not_handed_to_a_run() {
+    let mut session = Session::new();
+    session
+        .run(MintSession {
+            owner: Some(at(OWNER)),
+            depth: 1,
+            engine: "opencode".to_string(),
+            ..mint(HARP)
+        })
+        .unwrap();
+    let events = session.run(clear(None)).unwrap();
+    assert!(
+        matches!(&events[..], [SessionEvent::ClearRequested(_)]),
+        "{events:?}"
+    );
+}
+
+/// A message to a session whose engine no runner hosts is recorded with the run open whether or
+/// not a clear is owed: only a runner-hosted engine's clear holds messages behind it (the daemon loop
+/// plans the others' clear before their delivery).
+#[test]
+fn test_a_clear_owed_an_unhosted_engine_does_not_park_its_messages() {
+    let mut session = Session::new();
+    session
+        .run(MintSession {
+            owner: Some(at(OWNER)),
+            depth: 1,
+            engine: "opencode".to_string(),
+            ..mint(HARP)
+        })
+        .unwrap();
+    session.run(clear(None)).unwrap();
+    let events = session.run(send("m1", Delivery::Wake, None)).unwrap();
+    assert!(
+        matches!(&events[0], SessionEvent::MessageSent(m) if m.run == 1),
+        "{events:?}"
+    );
 }

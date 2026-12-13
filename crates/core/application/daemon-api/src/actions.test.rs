@@ -319,14 +319,16 @@ async fn a_renewal_reaches_the_liveness_and_records_nothing() {
         holder: "frontend:7".to_string(),
         ttl_seconds: 30,
     };
-    liveness.lapsed(std::slice::from_ref(&open));
+    liveness.lapsed_within("frontend:", std::slice::from_ref(&open));
     clock.0.store(25, std::sync::atomic::Ordering::SeqCst);
     api.renew_lease(renewal("run-1", "frontend:7"))
         .await
         .unwrap();
     clock.0.store(50, std::sync::atomic::Ordering::SeqCst);
     assert!(
-        liveness.lapsed(std::slice::from_ref(&open)).is_empty(),
+        liveness
+            .lapsed_within("frontend:", std::slice::from_ref(&open))
+            .is_empty(),
         "kept alive by the renewal"
     );
 }
@@ -385,4 +387,43 @@ async fn a_renewal_to_a_daemon_with_no_liveness_is_not_served() {
         .renew_lease(renewal("run-1", "frontend:7"))
         .await
         .is_err());
+}
+
+/// A message a session sends is stamped with the turn it was in: its open
+/// incarnation and the turn in flight on its run. The client names no turn,
+/// and a send from the user, or from a session with no turn in flight, is
+/// stamped none (an unknown turn).
+#[tokio::test]
+async fn a_send_from_a_session_is_stamped_with_the_turn_it_was_in() {
+    let f = fixture_folding(vec!["calm-quiet-heron"]);
+    f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
+    f.mint("amber-quiet-heron").await;
+    f.report_while_working("amber-quiet-heron", "brisk-copper-moth", "r0", "working")
+        .await;
+    let mut report = send(ROOT_NAME, "wake", "r1");
+    report.requester = CHILD_NAME.to_string();
+    f.api.send_message(report).await.unwrap();
+    f.api
+        .send_message(send(ROOT_NAME, "wake", "u1"))
+        .await
+        .unwrap();
+    f.catch_up().await;
+    f.catch_up_pending().await;
+    let owed = f.api.parts.pending.pending().pending(&uid(ROOT_NAME));
+    let turn_of = |id: &str| {
+        owed.iter()
+            .find(|message| message.message_id == id)
+            .unwrap_or_else(|| panic!("{id} is pending: {owed:?}"))
+            .sender_turn
+            .clone()
+    };
+    // The run's `TurnQueued` is its second event: turn 1 of incarnation 1.
+    assert_eq!(
+        turn_of("r1"),
+        Some(sessions::SenderTurn {
+            incarnation: 1,
+            turn: 1
+        })
+    );
+    assert_eq!(turn_of("u1"), None, "the user is in no turn");
 }

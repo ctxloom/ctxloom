@@ -266,7 +266,9 @@ fn a_checkouts_harp_is_minted_once_into_its_tree() {
     assert_eq!(kept.trim(), first);
 }
 
-/// The home's library is observed as a tree only where the home has one (step 10a U2).
+/// The home's library is observed as a tree only where the home (the data directory) is there
+/// (step 10a U2), and it is the home's `library` directory (D-layout), made when it is not there
+/// yet: a write into it must find it observed.
 #[test]
 fn a_reads_home_is_ctxloom_s_own() {
     use library_station::Observers;
@@ -276,11 +278,48 @@ fn a_reads_home_is_ctxloom_s_own() {
     let gits = super::CallerGits {
         fs: fixtures::fs(),
         home: home.clone(),
+        vcs: std::sync::Arc::new(worktree_git::GitLibraryVcs::new(
+            fixtures::fs(),
+            worktree_git::Git::on(
+                fixtures::fs(),
+                std::sync::Arc::new(process_env::EnvSnapshot::from_process()),
+            ),
+        )),
+        scanner: std::sync::Arc::new(super::TreeScanner::new(fixtures::fs())),
+    };
+    assert_eq!(gits.home_tree(), None, "no data directory, no tree");
+    fixtures::mkdirs(&home);
+    let library = home.join("library");
+    assert_eq!(gits.home_tree(), Some(library.display().to_string()));
+    assert!(
+        fixtures::fs().metadata(&library).is_ok(),
+        "made where it was not"
+    );
+}
+
+/// A home that still holds its files at its root (the layout before D-layout) has no tree made
+/// beside them: nothing is created under a home that has not been migrated.
+#[test]
+fn a_home_not_yet_migrated_is_not_given_a_library() {
+    use library_station::Observers;
+    let root = fixtures::root();
+    let home = root.root().join("home").join(".ctxloom");
+    fixtures::mkdirs(&home);
+    fixtures::put_mode(home.join("config.yaml"), "schema_version: 9\n", 0o644);
+    let gits = super::CallerGits {
+        fs: fixtures::fs(),
+        home: home.clone(),
+        vcs: std::sync::Arc::new(worktree_git::GitLibraryVcs::new(
+            fixtures::fs(),
+            worktree_git::Git::on(
+                fixtures::fs(),
+                std::sync::Arc::new(process_env::EnvSnapshot::from_process()),
+            ),
+        )),
         scanner: std::sync::Arc::new(super::TreeScanner::new(fixtures::fs())),
     };
     assert_eq!(gits.home_tree(), None);
-    fixtures::mkdirs(&home);
-    assert_eq!(gits.home_tree(), Some(home.display().to_string()));
+    assert!(fixtures::fs().metadata(&home.join("library")).is_err());
 }
 
 /// A library read opens the nearest `.ctxloom` above the caller's directory as a process there
@@ -412,4 +451,32 @@ fn a_scratch_worktree_of_a_session_whose_run_lapsed_is_not_removed() {
     assert_eq!(report.skipped, 1, "{report:?}");
     assert_eq!(report.reaped, 0, "{report:?}");
     assert!(fixtures::exists(&checkout), "the checkout is still there");
+}
+
+/// A read of a home that has not been migrated is refused with the code that names the verb,
+/// where it used to observe no home and answer from an empty library.
+#[test]
+fn a_reads_unmigrated_home_is_refused_not_observed_as_empty() {
+    use library_station::Observers;
+    let root = fixtures::root();
+    let home = root.root().join("home").join(".ctxloom");
+    fixtures::mkdirs(&home);
+    fixtures::put_mode(home.join("config.yaml"), "schema_version: 9\n", 0o644);
+    let gits = super::CallerGits {
+        fs: fixtures::fs(),
+        home: home.clone(),
+        vcs: std::sync::Arc::new(worktree_git::GitLibraryVcs::new(
+            fixtures::fs(),
+            worktree_git::Git::on(
+                fixtures::fs(),
+                std::sync::Arc::new(process_env::EnvSnapshot::from_process()),
+            ),
+        )),
+        scanner: std::sync::Arc::new(super::TreeScanner::new(fixtures::fs())),
+    };
+    let refused = gits.home_layout().expect_err("refused");
+    assert_eq!(
+        coded_diagnostic::Diagnostic::code(refused.as_ref()),
+        "config-files-home-not-migrated"
+    );
 }

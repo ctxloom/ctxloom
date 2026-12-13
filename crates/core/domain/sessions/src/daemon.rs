@@ -113,7 +113,8 @@ pub(crate) fn closed(
 
 /// What a message records: nothing for a message id the session already
 /// recorded (an idempotent receiver: the repeat is one message, however it
-/// was addressed); otherwise refused on a closed session, a steer from
+/// was addressed), nor for a notice of a turn that already sent the session
+/// a message; otherwise refused on a closed session, a steer from
 /// a steer, urgent or interrupt from a session that is not the owner, to a
 /// primary nobody watches, and with a delivery the session's engine cannot
 /// honour (S-c); any delivery to a session
@@ -125,6 +126,15 @@ pub(crate) fn message_sent(
 ) -> Result<Option<(MessageSent, Option<IncarnationOwed>)>, SessionRejection> {
     let held = live(held)?;
     if held.sent_messages.contains(&send.message_id) {
+        return Ok(None);
+    }
+    // A notice of a turn that already sent this session a message tells it
+    // nothing more: recorded as nothing.
+    if send
+        .notice_of
+        .as_ref()
+        .is_some_and(|turn| held.heard_in.contains(turn))
+    {
         return Ok(None);
     }
     let held = open(held)?;
@@ -177,13 +187,23 @@ fn sent(held: &SessionState, send: &SendMessage) -> MessageSent {
         text: send.text.clone(),
         sender: send.requester.clone(),
         in_reply_to: send.in_reply_to.clone(),
-        run: held.open_incarnation.unwrap_or(0),
+        // None while a restart is owed, or a runner-hosted engine's clear: the
+        // message waits for the run the restart brings, or for the clear
+        // (which its run feed orders ahead of it), and is handed then.
+        run: if held.restart_owed.is_some()
+            || (!held.clears_owed.is_empty() && crate::runner_hosts(&held.engine))
+        {
+            0
+        } else {
+            held.open_incarnation.unwrap_or(0)
+        },
         face: if held.owner.is_some() {
             Face::Driven
         } else {
             Face::Terminal
         },
         engine: held.engine.clone(),
+        sender_turn: send.sender_turn.clone(),
     }
 }
 

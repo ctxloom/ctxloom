@@ -88,12 +88,57 @@ pub(crate) fn turn_refused(held: &SessionState, fact: &RecordTurnRefused) -> Opt
         message_id: fact.message_id.clone(),
         run: fact.run.clone(),
         reason: fact.reason.clone(),
+        delivery: fact.delivery,
+        sender: fact.sender.clone(),
     })
+}
+
+/// The message `id` is owed a run: kept once, in the order it became so.
+pub(crate) fn unhand(
+    state: &mut SessionState,
+    id: &str,
+    delivery: crate::Delivery,
+    sender: Option<&crate::SessionRef>,
+) {
+    if state.unhanded.iter().all(|held| held.message_id != id) {
+        state.unhanded.push(crate::UnhandedMessage {
+            message_id: id.to_string(),
+            delivery,
+            sender: sender.cloned(),
+        });
+    }
+}
+
+/// The clears the session owes a runner-hosted engine, handed to the run of
+/// incarnation `run` to queue; none when it owes none or its engine is no
+/// runner's (the daemon loop hands those).
+pub(crate) fn clears_due(held: &SessionState, run: u32) -> Option<crate::ClearsDue> {
+    (!held.clears_owed.is_empty() && crate::runner_hosts(&held.engine)).then(|| crate::ClearsDue {
+        run,
+        engine: held.engine.clone(),
+        clear_ids: held.clears_owed.clone(),
+    })
+}
+
+/// What the session hands the run of incarnation `run` now: everything it
+/// holds unhanded, as `PendingHanded`; none when it holds nothing, or a
+/// restart or a clear is owed (the run that will take the messages is the
+/// restart's, and a clear goes before anything handed).
+pub(crate) fn handed(held: &SessionState, run: u32) -> Option<crate::PendingHanded> {
+    (!held.unhanded.is_empty() && held.restart_owed.is_none() && held.clears_owed.is_empty()).then(
+        || crate::PendingHanded {
+            run,
+            engine: held.engine.clone(),
+            messages: held.unhanded.clone(),
+        },
+    )
 }
 
 /// `event` folded into the session's wake.
 pub(crate) fn apply(state: &mut SessionState, event: &SessionEvent) {
     match event {
+        SessionEvent::ClearRequested(asked) => state.clears_owed.push(asked.clear_id.clone()),
+        SessionEvent::ClearHanded(handed) => state.clears_owed.retain(|id| *id != handed.clear_id),
         SessionEvent::WakeIssued(issued) => {
             state.wake_outstanding = issued.nonce.clone();
             state.wake_unanswered.clear();
@@ -115,15 +160,50 @@ pub(crate) fn apply(state: &mut SessionState, event: &SessionEvent) {
             if !state.pending_messages.contains(&sent.message_id) {
                 state.pending_messages.push(sent.message_id.clone());
             }
+            // No run to take it: it waits for the next.
+            if sent.run == 0 {
+                unhand(state, &sent.message_id, sent.delivery, sent.sender.as_ref());
+            }
             if !state.sent_messages.contains(&sent.message_id) {
                 state.sent_messages.push(sent.message_id.clone());
+            }
+            if let (Some(from), Some(turn)) = (&sent.sender, &sent.sender_turn) {
+                let heard = crate::ChildTurn {
+                    session: from.session.clone(),
+                    incarnation: turn.incarnation,
+                    turn: turn.turn,
+                };
+                if !state.heard_in.contains(&heard) {
+                    state.heard_in.push(heard);
+                }
             }
         }
         SessionEvent::MessagesDelivered(delivered) => {
             state
                 .pending_messages
                 .retain(|id| !delivered.message_ids.contains(id));
+            state
+                .unhanded
+                .retain(|held| !delivered.message_ids.contains(&held.message_id));
             state.woken.retain(|id| !delivered.message_ids.contains(id));
+        }
+        SessionEvent::TurnRefused(refused) => {
+            unhand(
+                state,
+                &refused.message_id,
+                refused.delivery,
+                refused.sender.as_ref(),
+            );
+        }
+        SessionEvent::PendingHanded(handed) => {
+            let ids: Vec<&str> = handed
+                .messages
+                .iter()
+                .map(|m| m.message_id.as_str())
+                .collect();
+            state
+                .unhanded
+                .retain(|held| !ids.contains(&held.message_id.as_str()));
         }
         SessionEvent::WatchOpened(opened) => {
             if !state.watchers.contains(&opened.watcher) {

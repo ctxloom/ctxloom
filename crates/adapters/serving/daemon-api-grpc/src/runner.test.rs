@@ -286,6 +286,7 @@ pub(crate) fn turn_due(sequence: u64, ids: &[&str]) -> Due {
         session: SESSION.to_string(),
         message_ids: ids.iter().map(|id| id.to_string()).collect(),
         delivery: Delivery::Wake.into(),
+        attempts: 0,
     }
 }
 

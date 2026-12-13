@@ -10,7 +10,7 @@
 
 use std::sync::Arc;
 
-use ctxloom_ports::{LibraryScanner, LibraryVcs, Operated, Operations};
+use ctxloom_ports::{Commit, Destination, Left, LibraryScanner, LibraryVcs, Operated, Operations};
 use library_checkout::End;
 use library_tree::{
     Evidence, LibraryTreeRejection, RecordStepDone, RecordStepFailed, Step, TreeName,
@@ -171,6 +171,115 @@ pub fn step_path(step: &library_tree::Step) -> String {
         .as_ref()
         .map(|moved| moved.from.clone())
         .unwrap_or_default()
+}
+
+/// What a step left, as the version control records it: in its own tree (each path with the
+/// content id and executable bit the PLAN gave it, or gone), and, for a move into another tree,
+/// in that tree too. A file the plan says nothing of the mode of (a move's) is None and keeps
+/// the mode of the path it came from in the revision being replaced.
+fn lefts_of(
+    request_id: &str,
+    step: &Step,
+    shape: Option<&crate::writes::Shape>,
+) -> (Vec<Left>, Option<Destination>) {
+    use crate::writes::Shape;
+    let gone = |path: String| Left {
+        path,
+        oid: String::new(),
+        executable: None,
+        like: None,
+    };
+    let under = |dir: &str, files: Vec<(String, String)>| -> Vec<(String, String)> {
+        if files.is_empty() {
+            vec![(dir.to_string(), String::new())]
+        } else {
+            files
+        }
+    };
+    if let Some(replace) = &step.replace {
+        let executable = match shape {
+            Some(Shape::Replace { executable, .. }) => Some(*executable),
+            _ => None,
+        };
+        let left = Left {
+            path: replace.path.clone(),
+            oid: replace.new_oid.clone(),
+            executable,
+            like: None,
+        };
+        return (vec![left], None);
+    }
+    if let Some(create) = &step.create {
+        let puts: &[ctxloom_ports::Put] = match shape {
+            Some(Shape::Create { files, .. }) => files,
+            _ => &[],
+        };
+        let left = create
+            .entries
+            .iter()
+            .map(|entry| {
+                let path = if create.path.is_empty() {
+                    entry.path.clone()
+                } else {
+                    format!("{}/{}", create.path, entry.path)
+                };
+                Left {
+                    executable: puts
+                        .iter()
+                        .find(|put| put.path == entry.path)
+                        .map(|put| put.executable),
+                    path,
+                    oid: entry.oid.clone(),
+                    like: None,
+                }
+            })
+            .collect();
+        return (left, None);
+    }
+    if let Some(trash) = &step.trash {
+        let files: Vec<(String, String)> = trash
+            .bases
+            .iter()
+            .map(|base| (base.path.clone(), base.oid.clone()))
+            .collect();
+        let left = under(&trash.path, files)
+            .into_iter()
+            .map(|(path, _)| gone(path))
+            .collect();
+        return (left, None);
+    }
+    if let Some(moved) = &step.r#move {
+        let files: Vec<(String, String)> = moved
+            .bases
+            .iter()
+            .map(|base| (base.path.clone(), base.oid.clone()))
+            .collect();
+        let files = under(&moved.from, files);
+        let arrived = |(path, oid): &(String, String)| Left {
+            path: format!("{}{}", moved.to, &path[moved.from.len()..]),
+            oid: oid.clone(),
+            executable: None,
+            like: Some(path.clone()),
+        };
+        let source = files.iter().map(|(path, _)| gone(path.clone())).collect();
+        if moved.to_tree.is_empty() {
+            let mut left: Vec<Left> = files.iter().map(|(path, _)| gone(path.clone())).collect();
+            left.extend(files.iter().map(arrived));
+            return (left, None);
+        }
+        let destination = Destination {
+            tree: moved.to_tree.clone(),
+            change: Commit {
+                request_id: request_id.to_string(),
+                run: None,
+                subject: moved.verb.clone(),
+                paths: files.iter().map(|file| arrived(file).path).collect(),
+            },
+            left: files.iter().map(arrived).collect(),
+        };
+        return (source, Some(destination));
+    }
+    (Vec::new(), None)
 }
 
 /// The observed tree a write landing `lands` changes: the content's is the
@@ -420,24 +529,7 @@ impl<R: Recording> Pipeline<'_, R> {
         // is evidence, never the decision: the file is made, so a version
         // control that fails (a lock held, a rebase under way) leaves the step
         // recorded with none, and the log says so.
-        let (commit, revision_failed) = match self.vcs.as_ref() {
-            Some(vcs) => match vcs.commit(made.dir, &commit_of(request_id, step)) {
-                Ok(revision) => (
-                    revision
-                        .map(|revision| revision.as_str().to_string())
-                        .unwrap_or_default(),
-                    String::new(),
-                ),
-                Err(failure) => {
-                    let code = failure.code().to_string();
-                    (self.say)(&format!(
-                        "{request_id}: step {at} was made but not recorded as a revision ({code}): {failure}"
-                    ));
-                    (String::new(), code)
-                }
-            },
-            None => (String::new(), String::new()),
-        };
+        let (commit, revision_failed) = self.recorded(made, step, shape);
         let observed = writes::left_by(
             self.scanner.as_ref(),
             made.dir,
@@ -457,6 +549,67 @@ impl<R: Recording> Pipeline<'_, R> {
             .await
             .map_err(StationError::failed)?;
         Ok(())
+    }
+
+    /// The step recorded as a revision by the version control, built from what the PLAN says it
+    /// left (never from the live files, which another writer may have changed): the revision's id
+    /// and the code of the refusal, as the step's done fact carries them. The revision is
+    /// evidence, never the decision: a step made on disk is done whatever the version control
+    /// says, so a refusal (another writer's bytes at a path, a head that moved) or a failure is
+    /// said in the log and in the fact, and fails nothing. A tree that is no repository ctxloom
+    /// owns answers no revision. A step's destination in another tree is recorded apart, and
+    /// said in the log alone.
+    fn recorded(
+        &self,
+        made: &Made<'_>,
+        step: &Step,
+        shape: Option<&crate::writes::Shape>,
+    ) -> (String, String) {
+        let request_id = made.request_id;
+        let Some(vcs) = self.vcs.as_ref() else {
+            return (String::new(), String::new());
+        };
+        let (left, destination) = lefts_of(request_id, step, shape);
+        if left.is_empty() && destination.is_none() {
+            return (String::new(), String::new());
+        }
+        let recorded = vcs.record(
+            made.dir,
+            &ctxloom_ports::Step {
+                change: commit_of(request_id, step),
+                left,
+                destination,
+            },
+        );
+        match recorded {
+            Ok(recorded) => {
+                match recorded.destination {
+                    Ok(Some(revision)) => (self.say)(&format!(
+                        "{request_id}: recorded in the destination tree as {}",
+                        revision.as_str()
+                    )),
+                    Ok(None) => {}
+                    Err(failure) => (self.say)(&format!(
+                        "{request_id}: made, but not recorded in the destination tree ({}): {failure}",
+                        failure.code()
+                    )),
+                }
+                (
+                    recorded
+                        .revision
+                        .map(|revision| revision.as_str().to_string())
+                        .unwrap_or_default(),
+                    String::new(),
+                )
+            }
+            Err(failure) => {
+                let code = failure.code().to_string();
+                (self.say)(&format!(
+                    "{request_id}: step was made but not recorded as a revision ({code}): {failure}"
+                ));
+                (String::new(), code)
+            }
+        }
     }
 
     /// The step `step` of the write `request_id` failed (final): recorded, so

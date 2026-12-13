@@ -11,7 +11,7 @@
 
 use std::sync::Arc;
 
-use angzarr_coordinator::angzarr_coordinator_base::{Answered, Code, Coded, Refusal as _};
+use angzarr_coordinator::angzarr_coordinator_base::{Answered, Coded, Refusal as _};
 use angzarr_coordinator::angzarr_ports::BoxFuture;
 use angzarr_coordinator::angzarr_proto::v1::{
     command_page, Command, CommandBook, CommandPage, Cover, DeliveryOutcome, Fact, FactOrigin, Uuid,
@@ -240,7 +240,11 @@ pub(crate) fn denied_status(denied: &Denied) -> Status {
         .into_iter()
         .map(|arg| (arg.name, arg.value))
         .chain([("class".to_string(), class.to_string())]);
-    status(&Coded::new(Code::InvalidArgument, denied.code(), args))
+    status(&Coded::new(
+        Infrastructure::Malformed.code(),
+        denied.code(),
+        args,
+    ))
 }
 
 /// The book of one page, `body`, for the stream `cover`.

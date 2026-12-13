@@ -73,6 +73,14 @@ message RunState {
   repeated string viewed_trees = 34;
   // The engine the run is for, as its `RunEnqueued` recorded it.
   string engine = 35;
+  // The shape of the anchor: a snapshot of an earlier shape (fewer fields of
+  // the open turns than the fold needs) is not restored, and the run refolds
+  // from its events. See `ANCHOR_SCHEMA`.
+  uint32 schema = 36;
+  // The ids of the clears queued on the run (`ClearQueued`), so one is queued once.
+  repeated string clears = 37;
+  // How many times in a row the engine refused each message, by id.
+  map<string, uint32> refusals = 38;
 }
 
 // An ask the run holds, as `RunState` holds it, keyed by the engine's request
@@ -96,6 +104,14 @@ message RunAskState {
   optional GrantRequest grant = 10;
 }
 
+// A message a run owes again, with what hands it back as the delivery it was:
+// its delivery kind and whose message it is (absent, the user's).
+message OwedMessage {
+  string message_id = 1;
+  ctxloom.type.v1.Delivery delivery = 2;
+  optional ctxloom.type.v1.SessionRef requester = 3;
+}
+
 // A turn queued and not yet ended, as `RunState` holds it.
 message OpenTurnState {
   // The sequence of its `TurnQueued` event.
@@ -106,6 +122,15 @@ message OpenTurnState {
   ctxloom.type.v1.Delivery delivery = 4;
   bool interrupt_requested = 5;
   optional ctxloom.type.v1.SessionRef interrupted_by = 6;
+  // Whether the engine started the turn (`TurnStartedRecorded`): its own
+  // messages are then taken, not owed again by a run's end.
+  bool started = 7;
+  // The messages of the turn (its own and its joined steers) recorded fed
+  // (`TurnFed`): handed to the engine, consumed, never owed again.
+  repeated string fed = 8;
+  // Each message of the turn (its own and its joined steers), with its
+  // delivery and requester, so what the run's end owes again keeps both.
+  repeated OwedMessage messages = 9;
 }
 
 // The lease a run is held by, as `RunState` holds it.
@@ -141,7 +166,12 @@ enum EndCause {
   END_CAUSE_RUNNER_LOSS = 3;
   END_CAUSE_LAUNCH_FAILED = 4;
   END_CAUSE_IDLE_REAPED = 5;
+  // A stop the daemon asked for in a drain, which the run honoured: its end is
+  // the run's own, so liveness reads it ended.
   END_CAUSE_DRAINED = 6;
+  // A drain that gave up on the run before it ended by itself: the end is the
+  // daemon's, not the holder's or its engine's, so liveness reads it unproven
+  // (R-liveness), as a lapse is. Nothing records it yet.
   END_CAUSE_DRAIN_INTERRUPTED = 7;
   // Value 8 was FINAL_REPORTED. Owner ruling 2026-11-04 (S5 review item 16): a
   // final report is a model's CLAIM, advisory, and never ends a run; the end is
@@ -610,6 +640,7 @@ message QueueTurn {
     emits: ["ctxloom.runs.v1.InterruptRequested", "ctxloom.runs.v1.MessagesJoined", "ctxloom.runs.v1.TurnQueued"]
     refuses: "ctxloom.runs.v1.RunIsEnded"
     refuses: "ctxloom.runs.v1.TurnInFlight"
+    refuses: "ctxloom.runs.v1.NoRun"
   };
 
   string prompt_ref = 1;
@@ -784,6 +815,24 @@ message RecordTurnFed {
   repeated string message_ids = 2;
 }
 
+// The runner's engine refused `message_ids` of turn `turn` (the sequence of the
+// queueing page they came from), fed down the run's Turn stream: the run feed
+// owes them again, as a turn of their own. Recorded after the refusal
+// (at-least-once), on an enqueued run; keyed
+// `refused:<run>:<turn>:<first message id>:<count>`.
+message RecordFeedRefused {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.runs.v1.RunState"
+    emits: ["ctxloom.runs.v1.FeedRefused", "ctxloom.runs.v1.FeedGaveUp"]
+  };
+
+  uint64 turn = 1;
+  repeated string message_ids = 2;
+  // The refusal is an engine exit that held them, not the engine refusing the
+  // feed: they are offered again at once (not held until a turn ends).
+  bool held_lost = 3;
+}
+
 // The loadout the run's context was assembled from, path → content id with
 // its trees (`ctxloom.type.v1.Loadout`), recorded on the run once its context
 // is assembled and AGAIN whenever the run's context is replaced (a clear, a
@@ -903,6 +952,12 @@ message RecordRunnerLost {
     component: "ctxloom.runs.v1.RunState"
     emits: ["ctxloom.runs.v1.RunEnded"]
   };
+
+  // The ids of the messages in the turns the sweeper ended failed for runner
+  // loss first, which the run's own state no longer holds open: the end
+  // owes them again with the ones it holds.
+  reserved 1;
+  repeated OwedMessage unfinished = 2;
 }
 
 // A run still owed a runner whose launcher died before starting one (its run
@@ -1244,6 +1299,48 @@ message RunnerStartedRecorded {
   uint32 pid = 3;
 }
 
+// Hand the run's engine a CLEAR of its conversation (`sessions.ClearRequested`),
+// in the order of the run's other items: the run feed owes it at the sequence
+// this is recorded at, and turns queued after it are told after it. Recorded
+// once per clear id; refused on a run never enqueued or ended.
+message QueueClear {
+  option (io.angzarr.v1.command) = {
+    component: "ctxloom.runs.v1.RunState"
+    emits: ["ctxloom.runs.v1.ClearQueued"]
+    refuses: "ctxloom.runs.v1.RunIsEnded"
+    refuses: "ctxloom.runs.v1.NoRun"
+  };
+
+  string clear_id = 1;
+  // The session whose conversation is cleared.
+  string session = 2;
+}
+
+message ClearQueued {
+  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+
+  string clear_id = 1;
+  string session = 2;
+}
+
+// The daemon recorded the clear handed to the runner (recorded before the
+// hand, rule 6) and told it: the feed owes it no more. Keyed
+// `clear-fed:<run>:<clear id>`.
+message RecordClearFed {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.runs.v1.RunState"
+    emits: ["ctxloom.runs.v1.ClearFed"]
+  };
+
+  string clear_id = 1;
+}
+
+message ClearFed {
+  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+
+  string clear_id = 1;
+}
+
 message TurnQueued {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
 
@@ -1255,6 +1352,8 @@ message TurnQueued {
   ctxloom.type.v1.Delivery delivery = 4;
   // The session the turn is for (`QueueTurn.session`).
   string session = 5;
+  // Whose messages the turn carries (`QueueTurn.requester`); absent, the user's.
+  optional ctxloom.type.v1.SessionRef requester = 6;
 }
 
 // An interrupt or an urgent asked the turn in flight to be cut (S-b): the
@@ -1277,6 +1376,8 @@ message MessagesJoined {
   // The sequence of the TurnQueued of the turn joined.
   uint64 turn = 1;
   repeated string message_ids = 2;
+  // Whose steer it is (`QueueTurn.requester`); absent, the user's.
+  optional ctxloom.type.v1.SessionRef requester = 3;
 }
 
 message TurnStartedRecorded {
@@ -1293,6 +1394,31 @@ message TurnFed {
 
   uint64 turn = 1;
   repeated string message_ids = 2;
+}
+
+// The engine refused the same messages too many times (`FEED_GIVE_UP_AFTER`
+// in a row): the run owes them no more, and the session holds them as a new
+// delivery (the policy on this event). Folded by no aggregate state beyond the
+// refusal counts: the run feed stops owing them.
+message FeedGaveUp {
+  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+
+  uint64 turn = 1;
+  repeated string message_ids = 2;
+  // The run's session, so the policy addresses the hand-back without reading
+  // the run, and the messages with the delivery and requester they came with.
+  string session = 3;
+  repeated OwedMessage messages = 4;
+}
+
+// The engine refused messages of a turn the feed gave it: they are owed again.
+// Folded by no aggregate: the run feed re-owes them.
+message FeedRefused {
+  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+
+  uint64 turn = 1;
+  repeated string message_ids = 2;
+  bool held_lost = 3;
 }
 
 // A turn completed; the run is idle again.
@@ -1323,6 +1449,10 @@ message TurnCompletedRecorded {
   string harp = 10;
   // And the engine the run is for, as the enqueue recorded it.
   string engine = 11;
+  // The run's incarnation, as the enqueue recorded it: with `session` and
+  // `turn`, the turn a stamped message of the session names (additive; 0 on
+  // a turn recorded before it).
+  uint32 incarnation = 12;
 }
 
 message LoadoutRecorded {
@@ -1347,6 +1477,8 @@ message TurnFailedRecorded {
   optional ctxloom.type.v1.SessionRef owner = 6;
   string harp = 7;
   string engine = 8;
+  // The run's incarnation, as on `TurnCompletedRecorded`.
+  uint32 incarnation = 9;
 }
 
 message StopRequested {
@@ -1374,6 +1506,8 @@ message TurnInterrupted {
   optional ctxloom.type.v1.SessionRef owner = 7;
   string harp = 8;
   string engine = 9;
+  // The run's incarnation, as on `TurnCompletedRecorded`.
+  uint32 incarnation = 10;
 }
 
 message SummaryReportedRecorded {
@@ -1427,6 +1561,9 @@ message RunEnded {
   // and never completed, oldest first: what a fresh start of the session
   // owes again.
   repeated string unfinished = 13;
+  // The same messages with the delivery and requester each came with, so the
+  // session hands them back as they were sent. Additive.
+  repeated OwedMessage unfinished_messages = 15;
   // Every library tree a loadout the run recorded drew on, sorted: what a
   // policy closes the run's views of the trees by, without reading the run.
   repeated string viewed_trees = 14;

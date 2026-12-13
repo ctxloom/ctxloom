@@ -45,6 +45,67 @@ const GIT_MARKER: &str = ".git";
 /// The name of the config file in it.
 pub const CONFIG_FILE_NAME: &str = "config.yaml";
 
+/// The home library's directory inside ctxloom's data directory (D-layout):
+/// the user's own config, remotes, lock and bundles, a repository of its own.
+/// The store, the daemon's state, sessions, held facts, worktrees and keys
+/// are its siblings and are never in it.
+pub const HOME_LIBRARY_DIR: &str = "library";
+
+/// The home library's secrets overlay (D-secrets): an MCP server's secret
+/// values, `secrets/<server>.yaml`, mode 0600, untracked, never mounted into a
+/// run that does not read servers.
+pub const SECRETS_DIR: &str = "secrets";
+
+/// What the data directory's root held of the library before D-layout moved
+/// it into [`HOME_LIBRARY_DIR`].
+const OLD_LAYOUT: [&str; 4] = ["config.yaml", "remotes.yaml", "lock.yaml", "content"];
+
+/// Whether the data directory `home` still holds files of its library at its
+/// root (the layout before D-layout) that its library directory does not hold
+/// too: the home that `ctxloom library migrate` moves. A library directory
+/// that exists but lacks what the root holds (made empty by anything) does not
+/// hide the old files: a home that moved is never read as empty.
+///
+/// A migration cut off after its library was put in place leaves the originals
+/// at the root beside a backup directory: that home is refused too, until the
+/// next `ctxloom library migrate` finishes moving them.
+pub fn holds_old_layout(fs: &dyn Fs, home: &Path) -> bool {
+    let library = home_library(home);
+    let unfinished = fs.metadata(&home.join(MIGRATION_BACKUP_DIR)).is_ok();
+    OLD_LAYOUT.iter().any(|name| {
+        fs.metadata(&home.join(name)).is_ok()
+            && (unfinished || fs.metadata(&library.join(name)).is_err())
+    })
+}
+
+/// Where `ctxloom library migrate` keeps the originals it moved, beside the library, with the
+/// manifest that says the way back.
+pub const MIGRATION_BACKUP_DIR: &str = "library-pre-migrate";
+
+/// The refusal of a home that still holds its library at the old place, naming the verb that
+/// moves it: what every reader of the home answers with, so a home that moved is never read as
+/// empty.
+pub fn refuse_old_layout(fs: &dyn Fs, home: &Path) -> Result<(), Failure> {
+    if !holds_old_layout(fs, home) {
+        return Ok(());
+    }
+    let first = OLD_LAYOUT
+        .iter()
+        .map(|name| home.join(name))
+        .find(|at| fs.metadata(at).is_ok())
+        .unwrap_or_else(|| home.to_path_buf());
+    Err(Box::new(ConfigFileError::HomeNotMigrated {
+        path: first.display().to_string(),
+        library: home_library(home).display().to_string(),
+    }))
+}
+
+/// The home library of the data directory `home`: where the home layer's
+/// config and the home's bundles are, and the app dir when there is no project.
+pub fn home_library(home: &Path) -> PathBuf {
+    home.join(HOME_LIBRARY_DIR)
+}
+
 /// What finding the app dir needs of the process.
 #[derive(Clone, Debug)]
 pub struct Surroundings {
@@ -182,7 +243,7 @@ pub fn find_app_dir(fs: &dyn Fs, around: &Surroundings) -> AppDir {
         };
     }
     AppDir {
-        path: around.home.clone(),
+        path: home_library(&around.home),
         source: Source::Home,
         ignored_root,
     }
@@ -254,7 +315,7 @@ impl ConfigFilesFs {
     /// with no project).
     fn layer_file(&self, scope: Scope) -> PathBuf {
         match scope {
-            Scope::Home => self.home.join(CONFIG_FILE_NAME),
+            Scope::Home => home_library(&self.home).join(CONFIG_FILE_NAME),
             Scope::Project => self.app_dir.path.join(CONFIG_FILE_NAME),
         }
     }
@@ -360,14 +421,15 @@ impl ConfigFiles for ConfigFilesFs {
     }
 
     fn project_layer_path(&self) -> Option<String> {
-        let home = self.home.join(CONFIG_FILE_NAME);
+        let home = home_library(&self.home).join(CONFIG_FILE_NAME);
         let project = self.app_dir.path.join(CONFIG_FILE_NAME);
         (self.app_dir.source == Source::Project && project != home)
             .then(|| project.display().to_string())
     }
 
     fn layers(&self) -> Result<Vec<LayerText>, Failure> {
-        let home = self.home.join(CONFIG_FILE_NAME);
+        refuse_old_layout(self.fs.as_ref(), &self.home)?;
+        let home = home_library(&self.home).join(CONFIG_FILE_NAME);
         let mut paths = vec![home.clone()];
         let project = self.app_dir.path.join(CONFIG_FILE_NAME);
         if self.app_dir.source == Source::Project && project != home {

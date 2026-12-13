@@ -637,7 +637,7 @@ Feature: run — assembling a project's context and handing it to an engine
       Given Alice has a project that has never used ctxloom
       And Alice has set ctxloom up in her project
       And Alice has exported only the credential "CLAUDE_CODE_OAUTH_TOKEN"
-      And the home already has the file ".ctxloom/config.yaml":
+      And the home already has the file ".ctxloom/library/config.yaml":
         """
         schema_version: 9
         engines:
@@ -662,7 +662,7 @@ Feature: run — assembling a project's context and handing it to an engine
       # new: owner rulings 53, 69 and 79 (2026-11-10).
       Given Alice has a project that has never used ctxloom
       And Alice has set ctxloom up in her project
-      And the home already has the file ".ctxloom/config.yaml":
+      And the home already has the file ".ctxloom/library/config.yaml":
         """
         schema_version: 9
         engines:
@@ -702,7 +702,7 @@ Feature: run — assembling a project's context and handing it to an engine
       Given Alice has a project that has never used ctxloom
       And Alice has set ctxloom up in her project
       And the environment variable "RUSTUP_HOME" is set to "/fixture/rustup-not-real"
-      And the home already has the file ".ctxloom/config.yaml":
+      And the home already has the file ".ctxloom/library/config.yaml":
         """
         schema_version: 10
         engines:
@@ -724,7 +724,7 @@ Feature: run — assembling a project's context and handing it to an engine
       Given Alice has a project that has never used ctxloom
       And Alice has set ctxloom up in her project
       And Alice has exported only the credential "CLAUDE_CODE_OAUTH_TOKEN"
-      And the home already has the file ".ctxloom/config.yaml":
+      And the home already has the file ".ctxloom/library/config.yaml":
         """
         schema_version: 10
         engines:

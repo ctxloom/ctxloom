@@ -198,6 +198,22 @@ fn home_dir_is_a_repository(w: &mut World, rel: String, message: String) {
     project.git_in(&dir, &["commit", "-q", "--allow-empty", "-m", &message]);
 }
 
+#[given(expr = "the project's {string} is already a git repository with the commit {string}")]
+fn project_dir_is_a_repository(w: &mut World, rel: String, message: String) {
+    let dir = in_project(w, &rel);
+    files::mkdirs(&dir);
+    let project = &w.common.project;
+    project.git_in(&dir, &["init", "-q"]);
+    project.git_in(&dir, &["commit", "-q", "--allow-empty", "-m", &message]);
+}
+
+#[then(expr = "the project's {string} repository's last commit is still {string}")]
+fn project_repository_last_commit(w: &mut World, rel: String, message: String) {
+    let dir = in_project(w, &rel);
+    let last = w.common.project.git_in(&dir, &["log", "-1", "--format=%s"]);
+    assert_eq!(last.trim(), message, "the last commit of {}", dir.display());
+}
+
 /// Whether `dir` is the root of a repository of its own: its own `.git`.
 fn own_repository(dir: &Path) -> bool {
     files::exists(dir.join(".git"))
@@ -378,7 +394,7 @@ fn daemon_root_elsewhere(w: &mut World) {
     w.common
         .set_env("CTXLOOM_DATA_DIR", elsewhere.display().to_string());
     files::put(
-        home.join(".ctxloom/config.yaml"),
+        home.join(".ctxloom/library/config.yaml"),
         "schema_version: 9\neditor:\n  command: \"true\"\n",
     );
 }

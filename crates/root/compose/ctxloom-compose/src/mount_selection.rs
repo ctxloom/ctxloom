@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use config_files::CONFIG_FILE_NAME;
+use config_files::{CONFIG_FILE_NAME, HOME_LIBRARY_DIR, SECRETS_DIR};
 use isolation_ports::{
     ensure_and_replan, plan, Chosen, Failure, GitLayer, GuestBinaryLayer, HostTree, ImplicitMount,
     LayerAt, LayerMounts, MountLayer, MountPlan, PlanInput, PlanRefusal, ProjectMaps, Protected,
@@ -57,13 +57,24 @@ impl MountSelection {
                     .iter()
                     .map(|suffix| at(&format!("{}{suffix}", names.store_file))),
             )
-            .chain(std::iter::once(at(CONFIG_FILE_NAME)))
+            .chain(std::iter::once(at(&format!(
+                "{HOME_LIBRARY_DIR}/{CONFIG_FILE_NAME}"
+            ))))
             .collect();
         MountSelection {
             home: home.to_path_buf(),
             sensitive: SensitiveSet {
                 files,
-                dirs: vec![at(names.keys_dir), at(DAEMON_DIR)],
+                // The home library's secrets overlay (D-secrets) is withheld
+                // from every run: a run that reads MCP servers is given it
+                // only by its own footprint.
+                dirs: vec![
+                    at(names.keys_dir),
+                    at(DAEMON_DIR),
+                    at(&format!("{HOME_LIBRARY_DIR}/{SECRETS_DIR}")),
+                    // The migration's backup holds every inline secret whole.
+                    at(crate::migrate::BACKUP_DIR),
+                ],
             },
             tree,
             // The layer list: a new layer is one entry here and its tests.

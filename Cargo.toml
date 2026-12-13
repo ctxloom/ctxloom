@@ -133,6 +133,7 @@ env-template = { path = "crates/core/domain/env-template" }
 # The variant sets the engine adapters declare (engines, credential types): data the config reader judges a use: against.
 declared-engines = { path = "crates/core/domain/declared-engines" }
 station-index = { path = "crates/core/read-model/station-index" }
+site-station = { path = "crates/core/site-station/site-station" }
 trust-index = { path = "crates/core/read-model/trust-index" }
 run-feed = { path = "crates/core/read-model/run-feed" }
 library-domain-proto = { path = "crates/core/wire/library-domain-proto" }
@@ -240,6 +241,7 @@ tasks-ports = { path = "crates/core/ports/tasks-ports" }
 taskloom-cli-client = { path = "crates/adapters/driven/taskloom-cli-client" }
 container-runtime = { path = "crates/adapters/driven/container-runtime" }
 container-cli = { path = "crates/adapters/driving/container-cli" }
+station-cli = { path = "crates/adapters/driving/station-cli" }
 key-cli = { path = "crates/adapters/driving/key-cli" }
 # rust-support, the shared substrate (S2): the driving edge's call, failure, notices
 # and argument shims. Pinned by full commit over https, as taskloom pins it;

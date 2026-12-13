@@ -738,6 +738,20 @@ impl DaemonApi for DaemonClient {
         call!(self, list_trusts, "ListTrusts", request)
     }
 
+    async fn list_home_writes(
+        &self,
+        request: v1::ListHomeWritesRequest,
+    ) -> Result<v1::ListHomeWritesResponse, Called> {
+        call!(self, list_home_writes, "ListHomeWrites", request)
+    }
+
+    async fn update_home_write(
+        &self,
+        request: v1::UpdateHomeWriteRequest,
+    ) -> Result<v1::UpdateHomeWriteResponse, Called> {
+        call!(self, update_home_write, "UpdateHomeWrite", request)
+    }
+
     async fn create_approval(
         &self,
         request: v1::CreateApprovalRequest,
@@ -959,6 +973,26 @@ impl DaemonApi for DaemonClient {
             self,
             delete_session,
             "DeleteSession",
+            request,
+            self.destroying
+        )
+    }
+
+    async fn get_site_status(
+        &self,
+        request: v1::GetSiteStatusRequest,
+    ) -> Result<v1::GetSiteStatusResponse, Called> {
+        call!(self, get_site_status, "GetSiteStatus", request)
+    }
+
+    async fn take_over_station(
+        &self,
+        request: v1::TakeOverStationRequest,
+    ) -> Result<v1::TakeOverStationResponse, Called> {
+        call!(
+            self,
+            take_over_station,
+            "TakeOverStation",
             request,
             self.destroying
         )

@@ -84,6 +84,10 @@ struct State {
     /// The secret files there are, by path as written, and the paths asked.
     secrets: BTreeMap<String, String>,
     secrets_asked: Vec<String>,
+    /// The MCP secrets overlay, by server.
+    overlays: BTreeMap<String, String>,
+    /// The overlays (`<bundle>/<server>`) whose file others can read.
+    loose: Vec<String>,
 }
 
 /// The whole world of the fakes.
@@ -350,6 +354,22 @@ fn clean(path: &str) -> Result<(), Failure> {
 }
 
 impl ContentRepo for Mem {
+    fn secret_overlay_looseness(&self, bundle: &str, server: &str) -> Option<(String, String)> {
+        let key = format!("{bundle}/{server}");
+        self.lock()
+            .loose
+            .contains(&key)
+            .then(|| (format!("/h/secrets/{key}.yaml"), "644".to_string()))
+    }
+
+    fn secret_overlay(&self, bundle: &str, server: &str) -> Result<Option<String>, Failure> {
+        Ok(self
+            .lock()
+            .overlays
+            .get(&format!("{bundle}/{server}"))
+            .cloned())
+    }
+
     fn has_root(&self) -> Result<bool, Failure> {
         Ok(self.lock().root)
     }
@@ -705,6 +725,11 @@ pub struct Setup<'a> {
     pub dotenv: Option<&'a str>,
     /// The secret files there are, by path as a template writes it.
     pub secret_files: &'a [(&'a str, &'a str)],
+    /// The tree's MCP secrets overlay (D-secrets), by `<bundle>/<server>`: the
+    /// text of `secrets/<bundle>/<server>.yaml`.
+    pub overlays: &'a [(&'a str, &'a str)],
+    /// The overlays, as `<bundle>/<server>`, whose file others can read.
+    pub loose_overlays: &'a [&'a str],
 }
 
 impl Setup<'_> {
@@ -739,6 +764,16 @@ impl Setup<'_> {
                 .map(|(p, t)| ((*p).to_string(), (*t).to_string()))
                 .collect(),
             secrets_asked: Vec::new(),
+            overlays: self
+                .overlays
+                .iter()
+                .map(|(server, text)| ((*server).to_string(), (*text).to_string()))
+                .collect(),
+            loose: self
+                .loose_overlays
+                .iter()
+                .map(ToString::to_string)
+                .collect(),
         };
         for (name, files) in self.bundles {
             let mut tree = tree_of(files);

@@ -171,7 +171,21 @@ message SessionState {
   // The removal intended and not yet done (`removal.proto`); none when none
   // is. Additive.
   optional OpenRemoval removal = 55;
+  // The messages not yet handed to a run, in the order they became so: sent
+  // with no run to take them (none open, or a restart owed), given back by an
+  // ended run (`MessagesRequeued`), or refused by the run they were queued on
+  // (`TurnRefused`). Handed with `PendingHanded` once a run can take them.
+  repeated UnhandedMessage unhanded = 56;
+  // The clears asked of the session's engine and not yet handed
+  // (`ClearRequested` without its `ClearHanded`), in the order asked: a
+  // message sent while one is owed waits behind it, in `unhanded`.
+  repeated string clears_owed = 57;
+  // The turns of other sessions that sent this one a message, as the sender's
+  // stamp named them (`MessageSent.sender_turn`): what a notice of such a turn
+  // is checked against. A message with no stamp adds none. Additive.
+  repeated ChildTurn heard_in = 58;
 }
+
 
 // What a titler failure says about trying again.
 enum TitleFailureKind {
@@ -515,6 +529,10 @@ message RecordIncarnationEnded {
   // The ids of the session's messages in turns the ended run never
   // completed, as the run recorded them: what a fresh start owes again.
   repeated string unfinished = 3;
+  // The same messages with the delivery and sender each was sent with, so they
+  // are handed back as they were sent; when absent (a record without it), each
+  // is a wake from the user. Additive.
+  repeated UnhandedMessage unfinished_messages = 4;
 }
 
 // Resume the session (owner ruling 115, `run --session <harp>`): owe it its
@@ -655,6 +673,9 @@ message MessagesRequeued {
 
   uint32 incarnation = 1;
   repeated string message_ids = 2;
+  // The same messages with the delivery and sender each came with; absent
+  // (an event without it), each is a wake from the user. Additive.
+  repeated UnhandedMessage messages = 3;
 }
 
 message IncarnationEnded {

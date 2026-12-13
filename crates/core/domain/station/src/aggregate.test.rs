@@ -166,6 +166,7 @@ fn attach(proof: &[u8], seen_epoch: u32, ttl_seconds: u32) -> AttachStation {
         holder_silent: false,
         take_over: false,
         daemon_started: None,
+        request: String::new(),
     }
 }
 
@@ -176,6 +177,7 @@ fn attached(epoch: u32, ttl_seconds: u32) -> StationEvent {
         ttl_seconds,
         kind: StationKind::Host,
         parent: String::new(),
+        request: String::new(),
     })
 }
 
@@ -261,9 +263,9 @@ fn a_bootstrap_is_recorded_once_and_folds_unspent() {
 fn a_new_bootstrap_replaces_an_unspent_one_so_a_dead_launch_wedges_nothing() {
     let mut site = Site::launched();
     assert_eq!(
-        site.bootstrap(2, D2).len(),
+        site.bootstrap(1, D2).len(),
         1,
-        "a second bootstrap is recorded"
+        "a second bootstrap for the same epoch is recorded"
     );
     assert_eq!(site.state().bootstrap_digest, D2);
     assert!(site.state().bootstrap_unspent());
@@ -343,6 +345,7 @@ fn an_attach_spends_the_bootstrap_and_carries_kind_and_parent() {
             ttl_seconds: 30,
             kind: StationKind::Container,
             parent: "host-0".to_string(),
+            request: String::new(),
         })]
     );
     let state = site.state();
@@ -757,4 +760,27 @@ fn a_snapshot_restores_the_folded_attachment() {
     restored.restore(anchor).unwrap();
     assert_eq!(restored.state(), aggregate.state());
     assert!(restored.state().attached);
+}
+
+/// An attach carries the request it answers onto the attachment's own event, so the site itself
+/// says which request made it; a station's own attach names none.
+#[test]
+fn test_an_attach_records_the_request_it_answers_on_the_attached_event() {
+    let mut site = Site::launched();
+    let events = site
+        .command(AttachStation {
+            request: "req-1".to_string(),
+            ..attach(D1, 0, 30)
+        })
+        .unwrap();
+    assert_eq!(
+        events,
+        [StationEvent::StationAttached(StationAttached {
+            request: "req-1".to_string(),
+            ..match attached(1, 30) {
+                StationEvent::StationAttached(event) => event,
+                other => panic!("{other:?}"),
+            }
+        })]
+    );
 }

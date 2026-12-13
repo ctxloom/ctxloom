@@ -74,7 +74,7 @@ pub use launch::{
     agent_launch_book, agent_launched_key, owned_child_grant, runner_hosts,
     DEFAULT_DELEGATION_LIMIT, RUNNER_HOSTED_ENGINES,
 };
-pub use lifeline::{DRAINED, REHOSTED, REHOST_BUDGET, RESTARTED};
+pub use lifeline::{CAUSE_ORPHANED, DRAINED, REHOSTED, REHOST_BUDGET, RESTARTED};
 pub use name::{project_id_root, root_of, ProjectName, SessionName, NAMESPACE};
 pub use names::NameClaimAggregate;
 pub use outbox::outbox_said_key;
@@ -170,9 +170,13 @@ pub fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at: Timest
         }
         // Retired (owner 2026-11-15: no stop latch): it folds to nothing.
         SessionEvent::StopOrdered(_) => {}
-        // A clear is the read side's (the clear policy): no state of the
-        // session.
-        SessionEvent::ClearRequested(_) | SessionEvent::ClearHanded(_) => {}
+        // A clear owed holds the messages sent behind it, until it is handed.
+        SessionEvent::ClearRequested(_) | SessionEvent::ClearHanded(_) => {
+            wake::apply(state, event);
+        }
+        // Handed to the run, and refused by it: no state of the session; the
+        // clear stays owed until it is handed.
+        SessionEvent::ClearsDue(_) | SessionEvent::ClearRefused(_) => {}
         // A session's own launch: it is driven, with what its launch granted.
         SessionEvent::AgentLaunched(launched) => {
             state.driven = true;
@@ -197,9 +201,11 @@ pub fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at: Timest
         | SessionEvent::WakeDisarmed(_)
         | SessionEvent::WakeRedeemed(_)
         | SessionEvent::MessageSent(_)
-        | SessionEvent::MessagesDelivered(_) => wake::apply(state, event),
-        // A refused turn leaves its message pending: nothing to fold.
-        SessionEvent::TurnRefused(_) => {}
+        | SessionEvent::MessagesDelivered(_)
+        // A refused turn leaves its message pending, and owed a run again; a
+        // hand-over to a run clears what it hands.
+        | SessionEvent::TurnRefused(_)
+        | SessionEvent::PendingHanded(_) => wake::apply(state, event),
         SessionEvent::SessionClosed(_)
         | SessionEvent::SessionReopened(_)
         | SessionEvent::ChildAdmitted(_)

@@ -27,6 +27,7 @@ const LOOP_ENGINE: &str = "opencode";
 const PROJECT: &str = "calm-otter";
 const OWNER: &str = "0a0a0a0a-0a0a-0a0a-0a0a-0a0a0a0a0a0a";
 const CHILD: &str = "0c0c0c0c-0c0c-0c0c-0c0c-0c0c0c0c0c0c";
+const OTHER: &str = "0d0d0d0d-0d0d-0d0d-0d0d-0d0d0d0d0d0d";
 
 fn at(session: &str) -> SessionRef {
     SessionRef {
@@ -106,6 +107,7 @@ fn sent(id: &str, delivery: Delivery, text: &str) -> SessionEvent {
         text: text.to_string(),
         sender: None,
         in_reply_to: None,
+        sender_turn: None,
     })
 }
 
@@ -148,6 +150,8 @@ fn queued(ids: &[&str], delivery: TurnDelivery) -> RunEvent {
         resume: true,
         message_ids: ids.iter().map(|id| id.to_string()).collect(),
         delivery,
+
+        requester: None,
     })
 }
 
@@ -157,6 +161,8 @@ fn queued(ids: &[&str], delivery: TurnDelivery) -> RunEvent {
 struct World {
     owner: Vec<SessionEvent>,
     child: Vec<SessionEvent>,
+    /// A third session's stream, to which the child may send.
+    other: Vec<SessionEvent>,
     run: Vec<RunEvent>,
     /// The owner's first run's events: what its hooks observed is the run's.
     owner_run: Vec<RunEvent>,
@@ -260,7 +266,11 @@ impl World {
     fn projections(&self) -> (Board, Pending) {
         let mut board = Board::new();
         let mut pending = Pending::new();
-        let streams = [(OWNER, &self.owner), (CHILD, &self.child)];
+        let streams = [
+            (OWNER, &self.owner),
+            (CHILD, &self.child),
+            (OTHER, &self.other),
+        ];
         for (id, events) in streams {
             if events.is_empty() {
                 continue;
@@ -502,6 +512,18 @@ fn a_run_enqueued_elsewhere_is_not_started_again() {
     assert!(world.plan().is_empty());
 }
 
+/// A runner-hosted child's turns are the run feed's: with a wake pending and a turn recorded and
+/// never fed, the plan feeds and delivers nothing to it.
+#[test]
+fn a_runner_hosted_child_is_planned_no_feed_and_no_delivery() {
+    let mut world = World::with_child()
+        .on_runner()
+        .hosting(vec![enqueued(), queued(&["m1"], TurnDelivery::Wake)]);
+    world.child.push(sent("m1", Delivery::Wake, "one"));
+    world.child.push(sent("m2", Delivery::Wake, "two"));
+    assert!(world.plan().is_empty(), "{:?}", world.plan());
+}
+
 /// A hosted child with a wake pending is given a turn keyed by that message on its own run,
 /// carrying the message and its text, and nothing is planned while nothing is pending.
 #[test]
@@ -533,12 +555,12 @@ fn a_hosted_child_with_a_wake_pending_is_given_its_turn() {
     assert_eq!(messages, &[pending_message("m1", Delivery::Wake, "go")]);
 }
 
-/// A message sent to a runner-hosted child while NO run of it is open (`MessageSent.run == 0`: the
-/// message-to-turn policy skips it) is not lost: it stays pending, nothing is planned while the
-/// run is only owed, and the plan of the child's next run, once it is hosted, gives it as that
-/// run's turn.
+/// A message sent to a runner-hosted child while NO run of it is open (`MessageSent.run == 0`) is
+/// not the plan's to deliver, before its next run is hosted or after: the session hands it to that
+/// run when it is owed (`PendingHanded`, pinned in the sessions domain and the hand-over policy),
+/// and the run feed serves it.
 #[test]
-fn a_message_sent_while_no_run_is_open_is_delivered_when_the_runner_hosted_child_is_next_run() {
+fn a_message_sent_while_no_run_is_open_is_left_to_the_session_for_a_runner_hosted_child() {
     let mut world = World::with_child().on_runner();
     let mut waiting = sent("m1", Delivery::Wake, "while nothing ran");
     if let SessionEvent::MessageSent(held) = &mut waiting {
@@ -553,11 +575,7 @@ fn a_message_sent_while_no_run_is_open_is_delivered_when_the_runner_hosted_child
 
     let world = world.hosting(vec![enqueued()]);
     let steps = world.plan();
-    let delivered: Vec<&Step> = steps.iter().filter(|step| step.delivers()).collect();
-    assert_eq!(delivered.len(), 1, "{steps:?}");
-    let turn: QueueTurn = command(delivered[0]);
-    assert_eq!(turn.message_ids, ["m1"]);
-    assert_eq!(turn.delivery, TurnDelivery::Wake);
+    assert!(steps.iter().all(|step| !step.delivers()), "{steps:?}");
 }
 
 fn pending_message(id: &str, delivery: Delivery, text: &str) -> PendingMessage {
@@ -567,6 +585,7 @@ fn pending_message(id: &str, delivery: Delivery, text: &str) -> PendingMessage {
         text: text.to_string(),
         sender: None,
         in_reply_to: None,
+        sender_turn: None,
     }
 }
 
@@ -618,6 +637,8 @@ fn an_entry_fed_in_this_process_is_left_out_and_the_next_is_planned() {
         RunEvent::MessagesJoined(runs::MessagesJoined {
             turn: 1,
             message_ids: vec!["m2".to_string()],
+
+            requester: None,
         }),
     ]);
     world.child.push(sent("m1", Delivery::Wake, "one"));
@@ -704,6 +725,44 @@ fn a_clear_is_planned_before_the_message_sent_after_it() {
     );
 }
 
+/// A message sent to a child no runner hosts while a clear is owed is recorded with no run
+/// (`run == 0`: the session holds it behind the clear), and the daemon loop still delivers it, after
+/// the clear: the loop keys on what is pending, never on the run a message names.
+#[test]
+fn test_a_message_held_behind_a_clear_is_still_delivered_by_the_loop_after_it() {
+    let mut world = World::with_child().hosting(vec![enqueued()]);
+    world
+        .child
+        .push(SessionEvent::ClearRequested(ClearRequested {
+            clear_id: "c1".to_string(),
+        }));
+    let mut held = sent("m1", Delivery::Wake, "behind the clear");
+    if let SessionEvent::MessageSent(message) = &mut held {
+        message.run = 0;
+    }
+    world.child.push(held);
+    let steps = world.plan();
+    assert_eq!(
+        keys(&steps),
+        [
+            &format!("clear-child:{CHILD}:c1")[..],
+            deliver_key(1, "m1").as_str()
+        ]
+    );
+}
+
+/// A clear asked of a runner-hosted child is not the plan's to hand: its run feed carries it.
+#[test]
+fn test_a_clear_asked_of_a_runner_hosted_child_is_planned_no_step() {
+    let mut world = World::with_child().on_runner().hosting(vec![enqueued()]);
+    world
+        .child
+        .push(SessionEvent::ClearRequested(ClearRequested {
+            clear_id: "c1".to_string(),
+        }));
+    assert!(world.plan().is_empty(), "{:?}", world.plan());
+}
+
 /// A clear is planned before any queued turn is fed, so the engine's one ordered queue holds the
 /// clear ahead of the task.
 #[test]
@@ -779,6 +838,8 @@ fn a_closed_hosted_child_is_ended() {
             incarnation: 1,
             unfinished: Vec::new(),
             viewed_trees: Vec::new(),
+
+            unfinished_messages: Vec::new(),
         }),
     ]);
     ended.child.push(closed());
@@ -875,6 +936,7 @@ fn each_turn_a_child_ended_is_told_to_its_owner() {
             owner: None,
             session: String::new(),
             engine: String::new(),
+            incarnation: 0,
         }),
     ]);
     let steps = world.plan();
@@ -914,6 +976,7 @@ fn failed_run(class: TurnFailureClass) -> Vec<RunEvent> {
         owner: None,
         session: String::new(),
         engine: String::new(),
+        incarnation: 0,
     }));
     run
 }
@@ -933,6 +996,7 @@ fn cut_run(cause: &str, requester: Option<&str>) -> Vec<RunEvent> {
         owner: None,
         session: String::new(),
         engine: String::new(),
+        incarnation: 0,
     }));
     run
 }
@@ -1191,6 +1255,8 @@ fn ended_child(cause: &str) -> World {
             incarnation: 1,
             unfinished: Vec::new(),
             viewed_trees: Vec::new(),
+
+            unfinished_messages: Vec::new(),
         }),
     ];
     world
@@ -1778,6 +1844,22 @@ fn report(id: &str, delivery: Delivery, sender: Option<&str>) -> SessionEvent {
         text: format!("text of {id}"),
         sender: sender.map(at),
         in_reply_to: None,
+        sender_turn: None,
+    })
+}
+
+/// A message the child sent in its first incarnation's `turn`, as the daemon
+/// stamps it; `None`, as one recorded before the stamp existed.
+fn report_in_turn(id: &str, turn: Option<u64>) -> SessionEvent {
+    let SessionEvent::MessageSent(sent) = report(id, Delivery::Wake, Some(CHILD)) else {
+        unreachable!()
+    };
+    SessionEvent::MessageSent(MessageSent {
+        sender_turn: turn.map(|turn| sessions::SenderTurn {
+            incarnation: 1,
+            turn,
+        }),
+        ..sent
     })
 }
 
@@ -1876,6 +1958,7 @@ fn a_turn_its_owner_interrupted_releases_the_report_at_its_end() {
         owner: None,
         session: String::new(),
         engine: String::new(),
+        incarnation: 0,
     });
     let mut world =
         World::with_child().hosting(vec![enqueued(), queued(&["m1"], TurnDelivery::Wake), cut]);
@@ -1907,6 +1990,7 @@ fn an_abnormal_end_still_delivers_the_held_reports() {
         owner: None,
         session: String::new(),
         engine: String::new(),
+        incarnation: 0,
     });
     let mut world = World::with_child().hosting(vec![
         enqueued(),
@@ -2044,4 +2128,87 @@ fn a_runner_hosted_childs_turn_ends_are_not_told_by_the_plan() {
         "{:?}",
         world.plan()
     );
+}
+
+// ------------------------------------------------- notices of a turn that replied
+
+/// A child's finished turn 1, the owner's stream holding what the child sent
+/// it `sent`.
+fn finished_having_sent(sent: Vec<SessionEvent>) -> World {
+    let mut world = child_finished();
+    world.owner.extend(sent);
+    world
+}
+
+/// The notice of the child's turn 1 as the plan sends it.
+fn turn_one_notice(world: &World) -> SendMessage {
+    let steps = world.plan();
+    let step = steps
+        .iter()
+        .find(|step| step.key() == turn_notice_key(1))
+        .expect("the notice is planned");
+    command(step)
+}
+
+/// Every notice of a child's turn names the turn it tells of, so the owner's
+/// session decides whether that turn already told it. The plan decides
+/// nothing itself: the notice is sent whatever the owner holds.
+#[test]
+fn a_turns_notice_names_the_turn_it_tells_of() {
+    for sent in [Vec::new(), vec![report_in_turn("r1", Some(1))]] {
+        let notice = turn_one_notice(&finished_having_sent(sent));
+        assert_eq!(notice.delivery, Delivery::Wake);
+        assert_eq!(
+            notice.notice_of,
+            Some(sessions::ChildTurn {
+                session: CHILD.to_string(),
+                incarnation: 1,
+                turn: 1,
+            })
+        );
+    }
+}
+
+/// A turn that sent its owner a message owes it no notice (its session
+/// records none), so the hold on the child's reports does not wait for one.
+#[test]
+fn the_hold_does_not_wait_for_the_notice_of_a_turn_that_replied() {
+    let world = finished_having_sent(vec![report_in_turn("r1", Some(1))]);
+    assert_eq!(delivered_to_owner(&world), ids_of(&["r1"]));
+}
+
+/// A message of another turn, or one recorded before turns were stamped, does
+/// not show this turn replied: its report still waits for the turn's notice.
+#[test]
+fn the_hold_still_waits_when_the_reply_is_of_another_turn_or_unstamped() {
+    for sent in [report_in_turn("r1", Some(7)), report_in_turn("r1", None)] {
+        let world = finished_having_sent(vec![sent]);
+        assert_eq!(delivered_to_owner(&world), Vec::<String>::new());
+    }
+}
+
+/// A turn that sent only to another session told its owner nothing: the
+/// owner's held report is the child's and stamped for no turn of it.
+#[test]
+fn a_message_to_another_session_does_not_release_the_hold() {
+    let mut world = finished_having_sent(vec![report_in_turn("r0", None)]);
+    world.other.push(report_in_turn("o1", Some(1)));
+    assert_eq!(delivered_to_owner(&world), Vec::<String>::new());
+}
+
+/// The notice a silent turn owes keeps its key across plans, and one the
+/// daemon has marked done is not planned again.
+#[test]
+fn a_turns_notice_keeps_its_key_when_planned_again() {
+    let world = child_finished();
+    assert_eq!(
+        keys(&world.plan())
+            .iter()
+            .filter(|k| k.starts_with("notice:"))
+            .count(),
+        1
+    );
+    let mut done = child_finished();
+    done.done.insert(turn_notice_key(1));
+    assert!(!keys(&done.plan()).contains(&turn_notice_key(1).as_str()));
 }

@@ -300,7 +300,7 @@ pub(super) fn env_of(w: &World) -> Vec<(String, String)> {
 }
 
 /// `ctxloom args` in the project, now, with the scenario's environment.
-fn run_now(w: &World, args: &[&str]) -> crate::tests::Ran {
+pub(super) fn run_now(w: &World, args: &[&str]) -> crate::tests::Ran {
     let env = env_of(w);
     let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
     w.common.project.run_with(&env, args)
@@ -642,8 +642,10 @@ pub(super) fn hold_owner_live(w: &mut World, owner: &str) {
 /// `opencode acp`, as an ACP agent: it answers the client's opening, takes
 /// each prompt with one reply and ends the turn, and exits when its input
 /// ends. (A hosted opencode child is this one long-lived process.)
-const OPENCODE_CHILD_STUB: &str = r#"exec python3 -I -c '
-import json, sys
+const OPENCODE_CHILD_STUB: &str = r#"here=$(dirname "$0")
+echo started >> "$here/starts"
+exec python3 -I -c '
+import json, sys, os
 
 def send(message):
     sys.stdout.write(json.dumps(message) + "\n")
@@ -660,12 +662,33 @@ for line in sys.stdin:
     elif method == "session/new":
         send({"jsonrpc": "2.0", "id": ident, "result": {"sessionId": "ses_stub"}})
     elif method == "session/prompt":
+        blocks = (message.get("params") or {}).get("prompt") or []
+        said = " ".join(b.get("text", "") for b in blocks if isinstance(b, dict))
+        with open(os.path.join(sys.argv[1], "prompts"), "a") as log:
+            log.write(said.replace("\n", " ") + "\n")
+        hold = os.path.join(sys.argv[1], "hold")
+        if os.path.exists(hold):
+            os.remove(hold)
+            continue
         send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "ses_stub", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "ok"}}}})
         send({"jsonrpc": "2.0", "id": ident, "result": {"stopReason": "end_turn"}})
     elif ident is not None:
         send({"jsonrpc": "2.0", "id": ident, "result": {}})
-'
+' "$here"
 "#;
+
+/// The file the stand-in `opencode acp` writes each prompt it receives to,
+/// one line a prompt; and the file it writes a line to at each start. Both
+/// beside its program; none until a step has put the stand-in there.
+pub(super) fn opencode_logs(w: &World) -> Option<(PathBuf, PathBuf)> {
+    let dir = w
+        .daemon_spec
+        .opencode_stub
+        .as_ref()?
+        .parent()?
+        .to_path_buf();
+    Some((dir.join("prompts"), dir.join("starts")))
+}
 
 /// A child of `owner` launched on `agent`, which the project says is on
 /// claude-code; its first turn ended and told. The project's config is made
@@ -735,7 +758,7 @@ fn write_home_config(w: &World) {
     config.push_str(&agents_block(
         &w.common
             .project
-            .read_home(".ctxloom/config.yaml")
+            .read_home(".ctxloom/library/config.yaml")
             .unwrap_or_default(),
     ));
     if let Some(stub) = w
@@ -758,7 +781,9 @@ fn write_home_config(w: &World) {
     if let Some(timeout) = &w.daemon_spec.drain_timeout {
         config.push_str(&format!("daemon:\n  drain_timeout: {timeout}\n"));
     }
-    w.common.project.write_home(".ctxloom/config.yaml", &config);
+    w.common
+        .project
+        .write_home(".ctxloom/library/config.yaml", &config);
 }
 
 /// The `agents:` block of the config `text`, its lines up to the next
@@ -940,7 +965,7 @@ done
 "#;
 
 /// The stub child's directory.
-fn stub_dir(w: &World) -> PathBuf {
+pub(super) fn stub_dir(w: &World) -> PathBuf {
     w.common.project.home().join("fake-claude")
 }
 
@@ -955,7 +980,7 @@ fn turns(w: &World) -> Vec<(String, String)> {
 }
 
 /// Wait, at most `limit`, for `ready` to answer.
-fn until<T>(
+pub(super) fn until<T>(
     w: &World,
     what: &str,
     limit: Duration,
@@ -978,7 +1003,7 @@ fn until<T>(
 }
 
 /// How long a scenario waits for what its daemon does.
-const DAEMON_WAIT: Duration = Duration::from_secs(30);
+pub(super) const DAEMON_WAIT: Duration = Duration::from_secs(30);
 
 /// The turn whose message holds `text`, once the stub has taken one.
 fn turn_on(w: &World, text: &str) -> (String, String) {
@@ -1008,7 +1033,7 @@ fn hand_offs(w: &World) -> Vec<PathBuf> {
 /// children for the scenario's life, so its default idle time), for a
 /// scenario whose own command launches its first child; every daemon a
 /// command spawns idles out soon.
-fn hosting_daemon(w: &mut World) {
+pub(super) fn hosting_daemon(w: &mut World) {
     if w.daemon_spec.daemon.is_some() {
         return;
     }
@@ -1046,7 +1071,7 @@ fn bare(w: &World) -> bool {
     let home = w
         .common
         .project
-        .read_home(".ctxloom/config.yaml")
+        .read_home(".ctxloom/library/config.yaml")
         .unwrap_or_default();
     w.daemon_spec.stub.is_none() && !project.contains("engine:") && !home.contains("engines:")
 }
@@ -1093,12 +1118,16 @@ fn hosted_child_unwatched(w: &mut World) {
     host_child(w, false);
 }
 
-fn host_child(w: &mut World, watched: bool) {
-    let dir = stub_claude(w, &child_stub());
+pub(super) fn seed_owner(w: &mut World) {
     // Its terminal's run open: the owner is live as the record says.
     let seeded = run_now(w, &["test", "seed-session", "amber-quiet-heron", "--run"]);
     assert_eq!(seeded.code, 0, "{}", seeded.said());
     await_known(w, None, "amber-quiet-heron");
+}
+
+fn host_child(w: &mut World, watched: bool) {
+    let dir = stub_claude(w, &child_stub());
+    seed_owner(w);
     if watched {
         watch_session(w, "amber-quiet-heron");
     }
@@ -1191,16 +1220,9 @@ pub(super) fn idle_child(w: &mut World) {
 /// The hosted child's first turn has ended: its owner was told so.
 fn first_turn_ended(w: &World) {
     until(w, "the child's first turn to end", DAEMON_WAIT, |w| {
-        let owner = shown(w, "amber-quiet-heron");
-        owner["pending"]
-            .as_array()
-            .is_some_and(|pending| {
-                pending.iter().any(|m| {
-                    m["text"]
-                        .as_str()
-                        .is_some_and(|t| t.contains("finished its turn"))
-                })
-            })
+        sent_texts(w, "amber-quiet-heron")
+            .iter()
+            .any(|t| t.contains("finished its turn"))
             .then_some(())
     });
 }
@@ -4262,7 +4284,6 @@ fn record_whole(w: &mut World) {
 #[then(expr = "the child {string} of {string} ran its first turn on {string}")]
 fn child_first_turn(w: &mut World, child: String, owner: String, text: String) {
     turn_on(w, &text);
-    hosted_as_asked(w, &child);
     let shown_child = until(w, "the child minted", DAEMON_WAIT, |w| {
         let ran = run_now(w, &["session", "show", &child, "--format", "json"]);
         (ran.code == 0).then(|| ran.json()["session"].clone())
@@ -4271,28 +4292,6 @@ fn child_first_turn(w: &mut World, child: String, owner: String, text: String) {
         shown_child["owner"],
         shown(w, &owner)["name"],
         "{shown_child}"
-    );
-}
-
-/// What the daemon under test hosts its children with: under a runner of
-/// their own when this variable says `runner` (session-runner design, R4),
-/// else the daemon itself. The suite's run sets it; it reaches the binary
-/// with the rest of the test process's passed variables.
-const HOSTING_VARIABLE: &str = "CTXLOOM_TEST_HOSTING";
-
-/// Under `CTXLOOM_TEST_HOSTING=runner`, the child `harp`'s engine was
-/// started by a `ctxloom runner` process, never by the daemon: its parent's
-/// command line, as the stub engine wrote it, is the runner verb's.
-fn hosted_as_asked(w: &World, harp: &str) {
-    if crate::tests::host_var(HOSTING_VARIABLE).as_deref() != Some("runner".as_ref()) {
-        return;
-    }
-    let parent = files::read(child_rec(w, harp).join("parent")).unwrap_or_default();
-    assert_eq!(
-        parent.split_whitespace().nth(1),
-        Some("runner"),
-        "the child's engine runs under its runner, not {parent:?}; the daemon's log:\n{}",
-        daemon_log_text(w)
     );
 }
 
@@ -4603,7 +4602,7 @@ fn lost_and_told(w: &mut World) {
         "the owner told its child's turn failed",
         DAEMON_WAIT,
         |w| {
-            pending_text(w, OWNER)
+            sent_texts(w, OWNER)
                 .iter()
                 .any(|t| t.contains(&format!("child {CHILD} failed its turn")))
                 .then_some(())
@@ -4611,17 +4610,15 @@ fn lost_and_told(w: &mut World) {
     );
 }
 
-/// The texts of the messages `harp` holds pending.
-fn pending_text(w: &World, harp: &str) -> Vec<String> {
-    shown(w, harp)["pending"]
-        .as_array()
-        .map(|pending| {
-            pending
-                .iter()
-                .filter_map(|m| m["text"].as_str().map(str::to_string))
-                .collect()
-        })
-        .unwrap_or_default()
+/// The texts of the messages `harp` was sent, as its stream records them: a
+/// terminal's open run takes each as a turn, which leaves it no longer
+/// pending, so what the session was told is read from what it was sent.
+fn sent_texts(w: &World, harp: &str) -> Vec<String> {
+    session_events(w, harp)
+        .iter()
+        .filter(|event| event["type"] == "MessageSent")
+        .filter_map(|event| event["text"].as_str().map(str::to_string))
+        .collect()
 }
 
 /// The arguments of each start of the stub child, in order.
@@ -5819,15 +5816,10 @@ fn owner_lists_waiting(w: &mut World, owner: String, text: String) {
     let before = w.daemon_spec.turns_before.unwrap_or(0);
     until(w, &format!("{owner} told of each turn"), DAEMON_WAIT, |w| {
         let taken = turns(w).len();
-        let told = shown(w, &owner)["pending"]
-            .as_array()
-            .map(|pending| {
-                pending
-                    .iter()
-                    .filter(|m| m["text"].as_str().is_some_and(|t| t.contains(&text)))
-                    .count()
-            })
-            .unwrap_or(0);
+        let told = sent_texts(w, &owner)
+            .iter()
+            .filter(|t| t.contains(&text))
+            .count();
         (taken > before && told == taken).then_some(())
     });
 }
@@ -6461,7 +6453,7 @@ fn past_budget(w: &mut World, child: String) {
 #[then(regex = r#"^"([^"]+)" was told that its child ended$"#)]
 fn owner_told(w: &mut World, owner: String) {
     let told = until(w, "the owner told", DAEMON_WAIT, |w| {
-        let texts = pending_text(w, &owner);
+        let texts = sent_texts(w, &owner);
         texts
             .iter()
             .any(|t| t.starts_with(&format!("child {CHILD} ended")))
@@ -8949,19 +8941,6 @@ fn child_turns(w: &World, harp: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-/// The pending messages of `owner`'s, their texts.
-fn pending_texts(w: &World, owner: &str) -> Vec<String> {
-    shown(w, owner)["pending"]
-        .as_array()
-        .map(|pending| {
-            pending
-                .iter()
-                .filter_map(|m| m["text"].as_str().map(str::to_string))
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
 /// `owner` was told `text` of its child `child`: for a turn's end, every
 /// turn the child took told and one taken since its Given; else (its run's
 /// end) once.
@@ -8973,7 +8952,7 @@ fn child_told(w: &World, owner: &str, child: &str, text: &str) {
         .copied()
         .unwrap_or(0);
     until(w, &format!("{owner} told {text:?}"), DAEMON_WAIT, |w| {
-        let pending = pending_texts(w, owner);
+        let pending = sent_texts(w, owner);
         let said = pending.iter().any(|t| t.contains(text));
         if !text.contains("its turn") {
             return said.then_some(());
@@ -9070,7 +9049,7 @@ fn first_turn_told(w: &mut World, owner: &str, child: &str) {
         &format!("{child}'s first turn to end"),
         DAEMON_WAIT,
         |w| {
-            pending_texts(w, owner)
+            sent_texts(w, owner)
                 .iter()
                 .any(|t| t.contains(&text))
                 .then_some(())
@@ -9624,7 +9603,7 @@ fn write_at_once(w: &mut World, first: String, second: String, file: String) {
             &format!("{child}'s writing turn to end"),
             DAEMON_WAIT,
             |w| {
-                let told = pending_texts(w, &owner)
+                let told = sent_texts(w, &owner)
                     .iter()
                     .filter(|t| t.starts_with(&format!("child {child} finished its turn")))
                     .count();

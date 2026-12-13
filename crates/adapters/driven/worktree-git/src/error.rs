@@ -30,6 +30,10 @@ pub enum WorktreeError {
     /// was made: nothing of this one was recorded, and its files are as they
     /// were in the tree.
     HeadMoved { tree: String },
+    /// A file's mode could not be told: it was to keep the mode it had in a
+    /// tree ctxloom does not own, whose revisions say nothing of it. It was
+    /// not recorded plain.
+    ModeUnknown { tree: String },
     /// The tree's lock was not given up within the wait: another step is
     /// recording a change in it.
     TreeLocked { tree: String, why: String },
@@ -51,6 +55,7 @@ impl Diagnostic for WorktreeError {
             WorktreeError::TreeLocked { .. } => code!("tree-locked"),
             WorktreeError::StepChanged { .. } => code!("step-changed"),
             WorktreeError::HeadMoved { .. } => code!("head-moved"),
+            WorktreeError::ModeUnknown { .. } => code!("mode-unknown"),
         }
     }
 
@@ -73,7 +78,9 @@ impl Diagnostic for WorktreeError {
                 ("why", why.as_str().into()),
             ],
             WorktreeError::StepChanged { path } => vec![("path", path.as_str().into())],
-            WorktreeError::HeadMoved { tree } => vec![("tree", tree.as_str().into())],
+            WorktreeError::HeadMoved { tree } | WorktreeError::ModeUnknown { tree } => {
+                vec![("tree", tree.as_str().into())]
+            }
             WorktreeError::TreeLocked { tree, why } => {
                 vec![("tree", tree.as_str().into()), ("why", why.as_str().into())]
             }
@@ -113,6 +120,9 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(WorktreeError::HeadMoved {
             tree: "/home/alice/.ctxloom/library".to_string(),
+        }),
+        Box::new(WorktreeError::ModeUnknown {
+            tree: "/home/alice/project/.ctxloom".to_string(),
         }),
         Box::new(WorktreeError::TreeLocked {
             tree: "/home/alice/.ctxloom/library".to_string(),

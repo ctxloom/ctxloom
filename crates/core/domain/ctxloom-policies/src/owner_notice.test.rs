@@ -193,6 +193,8 @@ impl World {
             incarnation: 1,
             cause: "runner-exit".to_string(),
             unfinished: Vec::new(),
+
+            unfinished_messages: Vec::new(),
         };
         self.handle(CommandBook {
             cover: Some(cover(CHILD_BYTES)),
@@ -265,6 +267,8 @@ fn test_child_run_end_tells_the_owner_once_even_when_resent() {
             requester: None,
             in_reply_to: None,
             record_unwakeable: true,
+            sender_turn: None,
+            notice_of: None,
         }),
     ));
     assert_eq!(world.notices().len(), 1);
@@ -300,6 +304,7 @@ fn completed(owner: Option<runs::Requester>, ids: &[&str]) -> RunEvent {
         session: child(),
         owner,
         harp: HARP.to_string(),
+        incarnation: 2,
         ..Default::default()
     })
 }
@@ -315,6 +320,7 @@ fn interrupted(cause: &str, requester: Option<runs::Requester>) -> RunEvent {
         owner: Some(run_owner()),
         harp: HARP.to_string(),
         engine: "claude-code".to_string(),
+        incarnation: 0,
     })
 }
 
@@ -334,6 +340,36 @@ fn test_completed_turn_tells_the_owner_what_it_finished() {
     assert!(message.record_unwakeable);
 }
 
+/// A turn's notice names the turn it tells of (the child, its run's
+/// incarnation and the turn), whether the turn completed, failed or was cut,
+/// so the owner's session can record it as nothing when that turn already
+/// sent it a message.
+#[test]
+fn test_a_turns_notice_names_the_turn_it_tells_of() {
+    let named = sessions::ChildTurn {
+        session: child(),
+        incarnation: 2,
+        turn: 4,
+    };
+    let (_, done) = super::turn_notice("run-1", &completed(Some(run_owner()), &["m1"])).unwrap();
+    assert_eq!(done.notice_of, Some(named.clone()));
+    let cut = interrupted("interrupted", None);
+    let RunEvent::TurnInterrupted(mut cut) = cut else {
+        unreachable!()
+    };
+    cut.incarnation = 2;
+    let (_, told) = super::turn_notice("run-1", &RunEvent::TurnInterrupted(cut)).unwrap();
+    assert_eq!(told.notice_of, Some(named));
+}
+
+/// A run's end names no turn.
+#[test]
+fn test_a_runs_end_names_no_turn() {
+    let ended = ended("closed", true, Some(owner_ref()));
+    let (_, told) = super::notice(&child(), &ended).unwrap();
+    assert_eq!(told.notice_of, None);
+}
+
 /// A failed turn is told as failed.
 #[test]
 fn test_failed_turn_tells_the_owner_it_failed() {
@@ -346,6 +382,7 @@ fn test_failed_turn_tells_the_owner_it_failed() {
         owner: Some(run_owner()),
         harp: HARP.to_string(),
         engine: "claude-code".to_string(),
+        incarnation: 0,
     });
     let (_, message) = super::turn_notice("run-1", &failed).unwrap();
     assert_eq!(message.text, "child amber-swift-owl failed its turn for m1");
@@ -503,6 +540,8 @@ fn test_child_turn_end_tells_the_owner_once_even_when_resent() {
             requester: None,
             in_reply_to: None,
             record_unwakeable: true,
+            sender_turn: None,
+            notice_of: None,
         }),
     ));
     assert_eq!(world.notices().len(), 1);
@@ -552,6 +591,7 @@ fn an_opencode_childs_turn_end_gets_no_policy_notice() {
             owner: Some(run_owner()),
             harp: HARP.to_string(),
             engine: "claude-code".to_string(),
+            incarnation: 0,
         }),
         interrupted("interrupted", Some(other)),
     ];

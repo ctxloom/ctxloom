@@ -314,3 +314,70 @@ fn test_an_update_that_may_not_create_refuses_a_missing_server_and_saves_nothing
         .unwrap();
     assert_eq!(updated.status, "updated");
 }
+
+/// A token-looking literal, put together here so no scanner sees one in the source.
+fn token() -> String {
+    ["sk-ant", "oat01", "Zx9Qw3Lm7Rt2Vb5Nc8Hd1Kf4Gj6"].join("-")
+}
+
+// The Captain's ruling on secrets: a literal that looks like a secret is said, never refused and
+// never rewritten.
+
+/// A literal that looks like a secret, set in an env or a header, is written as given and said in
+/// a notice that names the field and points at a reference; one that does not look like one is not.
+#[test]
+fn test_a_secret_looking_literal_is_written_as_given_and_warned_of() {
+    let (library, mem) = world();
+    let out = library.mcp_set(
+        &plain(),
+        "demo#mcp/docs",
+        &McpPatch {
+            url: Some("https://docs.example/mcp".to_string()),
+            env: Some(BTreeMap::from([
+                ("API_KEY".to_string(), token()),
+                ("LEVEL".to_string(), "debug".to_string()),
+            ])),
+            headers: Some(BTreeMap::from([(
+                "Authorization".to_string(),
+                format!("Bearer {}", token()),
+            )])),
+            ..patch()
+        },
+    );
+    out.result.unwrap();
+    let said: Vec<String> = out
+        .notices
+        .iter()
+        .filter_map(|n| match n {
+            crate::Notice::EnvSecretLiteral { path, .. } => Some(path.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(said, ["env.API_KEY", "headers.Authorization"]);
+    let file = mem.text("demo", "mcp/docs.yaml").unwrap();
+    assert!(file.contains(&token()), "written as given: {file}");
+}
+
+/// A reference in an env or a header, and a plain value, say nothing.
+#[test]
+fn test_a_reference_or_a_plain_value_is_not_warned_of() {
+    let (library, _mem) = world();
+    let out = library.mcp_set(
+        &plain(),
+        "demo#mcp/docs",
+        &McpPatch {
+            url: Some("https://docs.example/mcp".to_string()),
+            env: Some(BTreeMap::from([(
+                "API_KEY".to_string(),
+                "${env:API_KEY}".to_string(),
+            )])),
+            headers: Some(BTreeMap::from([("X-Team".to_string(), "core".to_string())])),
+            ..patch()
+        },
+    );
+    out.result.unwrap();
+    assert!(!out
+        .notices
+        .iter()
+        .any(|n| matches!(n, crate::Notice::EnvSecretLiteral { .. })));
+}

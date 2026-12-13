@@ -139,7 +139,7 @@ impl World {
     }
 
     /// Send message `id` under a fresh command id.
-    fn send(&mut self, id: &str) {
+    pub(crate) fn send(&mut self, id: &str) {
         let sampled = self.samples.next_sample();
         self.send_as(id, &sampled);
     }
@@ -154,6 +154,8 @@ impl World {
             requester: None,
             in_reply_to: None,
             record_unwakeable: false,
+            sender_turn: None,
+            notice_of: None,
         };
         self.handle_session(
             CommandBook::command_of(session_cover(), &SessionCommand::from(command)),
@@ -162,7 +164,7 @@ impl World {
     }
 
     /// The events on the run stream of `incarnation`, in order.
-    fn run_events(&self, incarnation: u32) -> Vec<RunEvent> {
+    pub(crate) fn run_events(&self, incarnation: u32) -> Vec<RunEvent> {
         let cover = run_cover(incarnation);
         let stream = StreamRef::try_from(&cover).unwrap();
         ready(angzarr_embedded::EventStore::read(
@@ -202,7 +204,7 @@ impl World {
     }
 
     /// The turns queued on the run of `incarnation`.
-    fn turns(&self, incarnation: u32) -> Vec<runs::TurnQueued> {
+    pub(crate) fn turns(&self, incarnation: u32) -> Vec<runs::TurnQueued> {
         self.run_events(incarnation)
             .into_iter()
             .filter_map(|event| match event {
@@ -212,11 +214,44 @@ impl World {
             .collect()
     }
 
+    /// The owner asks the child's engine to clear.
+    pub(crate) fn clear(&mut self, clear_id: &str) {
+        let command = sessions::ClearChild {
+            clear_id: clear_id.to_string(),
+            requester: None,
+        };
+        let sampled = self.samples.next_sample();
+        self.handle_session(
+            CommandBook::command_of(session_cover(), &SessionCommand::from(command)),
+            &sampled,
+        );
+    }
+
+    /// The daemon records the clear `clear_id` handed.
+    pub(crate) fn clear_handed(&mut self, clear_id: &str) {
+        let fact = sessions::RecordClearHanded {
+            clear_id: clear_id.to_string(),
+        };
+        let sampled = self.samples.next_sample();
+        self.handle_session(
+            fact_book(session_cover(), fact, &format!("clear-handed:s:{clear_id}")),
+            &sampled,
+        );
+    }
+
     /// The first incarnation's run, enqueued as a terminal's.
     pub(crate) fn enqueue_run(&mut self) {
+        self.enqueue_incarnation(1);
+    }
+
+    /// Incarnation `incarnation`'s run, enqueued as a terminal's.
+    pub(crate) fn enqueue_incarnation(&mut self, incarnation: u32) {
         self.handle_run(CommandBook::command_of(
-            run_cover(1),
-            &RunCommand::from(enqueue()),
+            run_cover(incarnation),
+            &RunCommand::from(EnqueueRun {
+                incarnation,
+                ..enqueue()
+            }),
         ));
     }
 
@@ -226,6 +261,8 @@ impl World {
             incarnation: 1,
             cause: "runner-exit".to_string(),
             unfinished: Vec::new(),
+
+            unfinished_messages: Vec::new(),
         };
         let sampled = self.samples.next_sample();
         self.handle_session(fact_book(session_cover(), ended, "inc:1:end"), &sampled);

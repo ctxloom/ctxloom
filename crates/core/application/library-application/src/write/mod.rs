@@ -15,7 +15,7 @@
 
 use std::sync::Arc;
 
-use ctxloom_ports::{Editor, Scaffold, UserFiles};
+use ctxloom_ports::{Editor, Failure, Put, Scaffold, UserFiles};
 
 mod agents;
 mod bundles;
@@ -36,6 +36,17 @@ mod skills;
 pub mod views;
 
 pub use error::WriteError;
+
+/// Whether `dest` holds exactly the tree `files` (each path and its bytes,
+/// and no other file; a file's mode is not compared): what a tree put in
+/// there before looks like, so the same put again is nothing to do.
+pub(crate) fn holds_tree(user: &dyn UserFiles, dest: &str, files: &[Put]) -> Result<bool, Failure> {
+    let held = user.read_tree(dest)?;
+    Ok(held.len() == files.len()
+        && files
+            .iter()
+            .all(|put| held.get(&put.path).is_some_and(|bytes| *bytes == put.bytes)))
+}
 
 /// The one check of a name a write mints (a bundle, fragment, command,
 /// skill, MCP server or profile, at create, import or add): an ID

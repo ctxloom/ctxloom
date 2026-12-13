@@ -804,3 +804,53 @@ fn an_imports_directory_and_name_are_read_with_either_separator() {
     assert_eq!(import_name(r"C:\p\handoff"), "handoff");
     assert_eq!(import_name("p/handoff"), "handoff");
 }
+
+/// An export killed after its tree was put in and before it was recorded is asked again: a destination that already holds exactly the tree it would put there is that export, made, and is answered as it, not refused as a collision.
+#[test]
+fn test_an_export_over_the_tree_it_would_put_there_is_the_same_export() {
+    let (library, mem) = Setup {
+        bundles: &[("demo", DEMO)],
+        layers: &[CONFIG],
+        ..Setup::default()
+    }
+    .fixture();
+    let first = library
+        .bundle_export(&plain(), "demo", "exported")
+        .result
+        .unwrap();
+    let before = mem.user_paths();
+    let again = library
+        .bundle_export(&plain(), "demo", "exported")
+        .result
+        .expect("the same tree is the same export");
+    assert_eq!(
+        (again.status, again.source, again.dest),
+        (first.status, first.source, first.dest)
+    );
+    assert_eq!(mem.user_paths(), before);
+}
+
+/// A destination that holds anything other than the tree it would put there is a real collision, refused whole.
+#[test]
+fn test_an_export_over_a_different_tree_is_still_refused() {
+    let (library, mem) = Setup {
+        bundles: &[("demo", DEMO)],
+        layers: &[CONFIG],
+        ..Setup::default()
+    }
+    .fixture();
+    library
+        .bundle_export(&plain(), "demo", "exported")
+        .result
+        .unwrap();
+    mem.put_user(
+        "exported/demo/fragments/example.md",
+        b"EDITED BY HAND",
+        false,
+    );
+    assert!(err(library.bundle_export(&plain(), "demo", "exported"))
+        .contains("ExportDestinationExists"));
+    mem.put_user("exported/demo/extra.md", b"left over", false);
+    assert!(err(library.bundle_export(&plain(), "demo", "exported"))
+        .contains("ExportDestinationExists"));
+}

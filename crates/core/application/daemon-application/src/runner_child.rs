@@ -24,17 +24,6 @@ use runs_application::Identity;
 /// page that asks it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Down {
-    /// Give the engine `message` with `delivery`, as `cause` queued it, into
-    /// turn `turn`: the cause's own for a turn queued, the turn joined for a
-    /// steer joined to it. A turn's messages go down one Turn stream.
-    Feed {
-        cause: Cause,
-        turn: u64,
-        message: ChildMessage,
-        delivery: MessageDelivery,
-    },
-    /// Clear the engine's conversation.
-    Clear { clearing: Clearing },
     /// Cut the turn in flight.
     Interrupt { cause: Cause },
     /// End the engine gracefully within `grace`; `cause` is none when
@@ -51,12 +40,6 @@ pub enum Down {
 /// ([`FeedError::RunnerDetached`], [`FeedError::RunnerBacklogged`]).
 pub trait RunnerStreams: Send + Sync {
     fn tell(&self, run: &str, down: Down) -> Result<(), FeedError>;
-
-    /// The ids `run`'s runner refused (`Refused` up its Turn stream) since
-    /// last asked, each answered once: its engine would not take them, so
-    /// the daemon, whose plan it is, sends them again. The runner retries
-    /// nothing of its own.
-    fn refused(&self, run: &str) -> Vec<String>;
 }
 
 /// One child a runner is spawned to host, as the daemon planned its launch:
@@ -109,10 +92,14 @@ impl RunnerChild {
     }
 }
 
+/// What a send to a runner-hosted child answers: its turns are the run feed's,
+/// served to its runner, so the daemon pushes none.
+pub(crate) const FED_BY_THE_FEED: &str =
+    "a runner-hosted child is fed its turns and clears from the run feed";
+
 impl AgentFeed for RunnerChild {
-    /// The message is fed down the runner's streams and, to the daemon,
-    /// HELD: not fed, and not sent again while held. The runner records it fed
-    /// once it told the engine, and the engine's turn start says it too.
+    /// Refused, the token handed back: a runner-hosted child's messages reach
+    /// its runner as the run's queued turns, never as a push.
     fn send(
         &self,
         recorded: Recorded,
@@ -120,23 +107,22 @@ impl AgentFeed for RunnerChild {
         message: ChildMessage,
         delivery: MessageDelivery,
     ) -> Result<Queued, Unsent> {
-        let feed = Down::Feed {
-            cause: queueing.cause.clone(),
-            turn: queueing.turn,
-            message,
-            delivery,
-        };
-        match self.streams.tell(&self.run, feed) {
-            Ok(()) => Ok(Queued::Held),
-            Err(error) => Err(Unsent { error, recorded }),
-        }
+        let _ = (queueing, message, delivery);
+        Err(Unsent {
+            error: FeedError::Io {
+                ext_err_txt: FED_BY_THE_FEED.to_string(),
+            },
+            recorded,
+        })
     }
 
+    /// Refused: a runner-hosted child's clear is an item of its run feed (a
+    /// policy queues it), handed to the runner there, never pushed.
     fn clear(&self, recorded: Recorded, clearing: &Clearing) -> Result<Queued, FeedError> {
-        let _ = recorded;
-        let clearing = clearing.clone();
-        self.streams.tell(&self.run, Down::Clear { clearing })?;
-        Ok(Queued::Written)
+        let _ = (recorded, clearing);
+        Err(FeedError::Io {
+            ext_err_txt: FED_BY_THE_FEED.to_string(),
+        })
     }
 }
 

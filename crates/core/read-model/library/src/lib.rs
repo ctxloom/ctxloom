@@ -35,6 +35,7 @@ mod error;
 pub mod findings;
 pub mod frontmatter;
 pub mod loadout;
+pub mod mcp_secrets;
 pub mod model;
 pub mod mustache;
 pub mod premise;

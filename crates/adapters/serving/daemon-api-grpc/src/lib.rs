@@ -1048,6 +1048,26 @@ impl Ctxloom for Served {
         .await
     }
 
+    async fn list_home_writes(
+        &self,
+        request: Request<v1::ListHomeWritesRequest>,
+    ) -> Result<Response<v1::ListHomeWritesResponse>, Status> {
+        self.answer(request, |calls, message| async move {
+            calls.list_home_writes(message).await
+        })
+        .await
+    }
+
+    async fn update_home_write(
+        &self,
+        request: Request<v1::UpdateHomeWriteRequest>,
+    ) -> Result<Response<v1::UpdateHomeWriteResponse>, Status> {
+        self.answer(request, |calls, message| async move {
+            calls.update_home_write(message).await
+        })
+        .await
+    }
+
     async fn create_run(
         &self,
         request: Request<v1::CreateRunRequest>,
@@ -1329,6 +1349,26 @@ impl Ctxloom for Served {
     ) -> Result<Response<v1::DeleteSessionResponse>, Status> {
         self.answer(request, |calls, message| async move {
             calls.delete_session(message).await
+        })
+        .await
+    }
+
+    async fn get_site_status(
+        &self,
+        request: Request<v1::GetSiteStatusRequest>,
+    ) -> Result<Response<v1::GetSiteStatusResponse>, Status> {
+        self.answer(request, |calls, message| async move {
+            calls.get_site_status(message).await
+        })
+        .await
+    }
+
+    async fn take_over_station(
+        &self,
+        request: Request<v1::TakeOverStationRequest>,
+    ) -> Result<Response<v1::TakeOverStationResponse>, Status> {
+        self.answer(request, |calls, message| async move {
+            calls.take_over_station(message).await
         })
         .await
     }

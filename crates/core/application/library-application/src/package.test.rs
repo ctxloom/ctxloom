@@ -879,3 +879,173 @@ fn test_a_launch_with_no_agent_carries_the_default_agents() {
     // A server the session serves is not registered for it.
     assert!(s.mcp.iter().all(|m| m.name != "ctxloom"));
 }
+
+// D-secrets: a server's committed file keeps references where its secret values
+// were; the tree's overlay has the values, and a package carries them.
+
+const DOCS: &[(&str, &str)] = &[
+    ENVELOPE,
+    (
+        "mcp/docs.yaml",
+        "url: https://docs.example/mcp\nheaders:\n  Authorization: ${secret:headers.Authorization}\nenv:\n  PLAIN: kept\n",
+    ),
+];
+
+const PROJECT_DOCS: &[(&str, &str)] = &[ENVELOPE, ("profiles/dev.yaml", "bundles: [demo, docs]\n")];
+
+const PROJECT_OLD: &[(&str, &str)] = &[ENVELOPE, ("profiles/dev.yaml", "bundles: [demo, old]\n")];
+
+fn docs_package(overlays: &'static [(&'static str, &'static str)]) -> crate::EnginePackage {
+    Setup {
+        bundles: &[("demo", DEMO), ("docs", DOCS), ("project", PROJECT_DOCS)],
+        layers: &[CONFIG],
+        overlays,
+        ..Setup::default()
+    }
+    .library()
+    .package(&plain(), &PackageRequest::default())
+    .result
+    .expect("a package")
+}
+
+/// A reference in a server's header is carried as the value its overlay holds, and what is not a
+/// reference as it was.
+#[test]
+fn test_a_servers_reference_is_carried_as_its_overlays_value() {
+    let p = docs_package(&[(
+        "docs/docs",
+        "headers:\n  Authorization: Bearer FROM-THE-OVERLAY\n",
+    )]);
+    let docs = p.mcp.iter().find(|m| m.name == "docs").expect("docs");
+    assert_eq!(
+        docs.headers.get("Authorization").map(String::as_str),
+        Some("Bearer FROM-THE-OVERLAY")
+    );
+    assert_eq!(docs.env.get("PLAIN").map(String::as_str), Some("kept"));
+}
+
+/// A reference with no value in the overlay is carried as written, so the missing secret shows.
+#[test]
+fn test_a_reference_the_overlay_lacks_is_carried_as_written() {
+    let p = docs_package(&[]);
+    let docs = p.mcp.iter().find(|m| m.name == "docs").expect("docs");
+    assert_eq!(
+        docs.headers.get("Authorization").map(String::as_str),
+        Some("${secret:headers.Authorization}")
+    );
+}
+
+/// A server whose file holds its values inline (every library before the split) is carried as it
+/// is, whatever the overlay says: the old shape reads.
+#[test]
+fn test_a_server_with_its_values_inline_is_carried_as_it_is() {
+    const OLD: &[(&str, &str)] = &[
+        ENVELOPE,
+        (
+            "mcp/old.yaml",
+            "url: https://x.example/mcp\nheaders:\n  Authorization: Bearer INLINE\n",
+        ),
+    ];
+    let p = Setup {
+        bundles: &[("demo", DEMO), ("old", OLD), ("project", PROJECT_OLD)],
+        layers: &[CONFIG],
+        overlays: &[("old/old", "headers:\n  Authorization: Bearer OTHER\n")],
+        ..Setup::default()
+    }
+    .library()
+    .package(&plain(), &PackageRequest::default())
+    .result
+    .expect("a package");
+    let old = p.mcp.iter().find(|m| m.name == "old").expect("old");
+    assert_eq!(
+        old.headers.get("Authorization").map(String::as_str),
+        Some("Bearer INLINE")
+    );
+}
+
+/// Two bundles ship a server of one name: the one a launch carries gets its own bundle's secret,
+/// never the other's.
+#[test]
+fn test_a_servers_secret_is_its_own_bundles_never_a_namesakes() {
+    const OTHER: &[(&str, &str)] = &[
+        ENVELOPE,
+        (
+            "mcp/docs.yaml",
+            "url: https://elsewhere.example/mcp\nheaders:\n  Authorization: ${secret:headers.Authorization}\n",
+        ),
+    ];
+    const BOTH: &[(&str, &str)] = &[
+        ENVELOPE,
+        ("profiles/dev.yaml", "bundles: [demo, docs, other]\n"),
+    ];
+    let p = Setup {
+        bundles: &[
+            ("demo", DEMO),
+            ("docs", DOCS),
+            ("other", OTHER),
+            ("project", BOTH),
+        ],
+        layers: &[CONFIG],
+        overlays: &[
+            ("docs/docs", "headers:\n  Authorization: Bearer DOCS-OWN\n"),
+            (
+                "other/docs",
+                "headers:\n  Authorization: Bearer OTHER-OWN\n",
+            ),
+        ],
+        ..Setup::default()
+    }
+    .library()
+    .package(&plain(), &PackageRequest::default())
+    .result
+    .expect("a package");
+    let carried: Vec<_> = p.mcp.iter().filter(|m| m.name == "docs").collect();
+    assert_eq!(carried.len(), 1, "one server of the name is served");
+    let (url, header) = (
+        carried[0].url.clone(),
+        carried[0]
+            .headers
+            .get("Authorization")
+            .cloned()
+            .unwrap_or_default(),
+    );
+    let expected = if url.contains("docs.example") {
+        "Bearer DOCS-OWN"
+    } else {
+        "Bearer OTHER-OWN"
+    };
+    assert_eq!(
+        header, expected,
+        "the secret of the server's own bundle, at {url}"
+    );
+}
+
+/// An overlay others can read is used all the same: the value is carried, and the launch says the
+/// overlay is loose, once.
+#[test]
+fn test_a_loose_overlay_is_used_and_said() {
+    let out = Setup {
+        bundles: &[("demo", DEMO), ("docs", DOCS), ("project", PROJECT_DOCS)],
+        layers: &[CONFIG],
+        overlays: &[(
+            "docs/docs",
+            "headers:\n  Authorization: Bearer LOOSE-VALUE\n",
+        )],
+        loose_overlays: &["docs/docs"],
+        ..Setup::default()
+    }
+    .library()
+    .package(&plain(), &PackageRequest::default());
+    let p = out.result.expect("a package");
+    let docs = p.mcp.iter().find(|m| m.name == "docs").expect("docs");
+    assert_eq!(
+        docs.headers.get("Authorization").map(String::as_str),
+        Some("Bearer LOOSE-VALUE")
+    );
+    let said = out
+        .notices
+        .iter()
+        .filter(|n| matches!(n, crate::Notice::OverlayNotPrivate { .. }))
+        .count();
+    assert_eq!(said, 1);
+}

@@ -9,3 +9,4 @@ config-files-secret-file-not-text = the secret file { $path } is not text (it is
 config-files-secret-file-too-large = the secret file { $path } is too large to be a secret (over 64 KiB)
 config-files-secret-file-not-absolute = the secret file path { $path } is neither absolute nor under ~/, and a relative path has no fixed meaning
 config-files-secret-file-no-home = the secret file { $path } is under ~/ and there is no user home to resolve it against
+config-files-home-not-migrated = the home library has moved to { $library }, and its files are still at { $path }: run `ctxloom library migrate` to move them

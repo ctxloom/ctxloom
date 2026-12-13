@@ -60,7 +60,8 @@ fn test_the_default_record_is_a_commit_of_the_steps_change() {
         left: vec![Left {
             path: "a".to_string(),
             oid: "x".to_string(),
-            executable: false,
+            executable: Some(false),
+            like: None,
         }],
         destination: Some(Destination {
             tree: "/other".to_string(),

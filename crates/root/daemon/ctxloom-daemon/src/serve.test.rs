@@ -332,6 +332,8 @@ fn what_the_daemon_hosts_is_the_children_of_the_round_and_the_live_one_shots_of_
             incarnation: 1,
             unfinished: Vec::new(),
             viewed_trees: Vec::new(),
+
+            unfinished_messages: Vec::new(),
         }),
     )]);
     assert_eq!(
@@ -1537,9 +1539,9 @@ fn quiet_readiness() -> super::Readiness {
 fn a_home_config_that_does_not_read_stops_the_daemon_before_it_serves() {
     let root = fixtures::root();
     let home = root.root().join("home");
-    fixtures::mkdirs(&home);
+    fixtures::mkdirs(config_files::home_library(&home));
     fixtures::put_mode(
-        home.join(config_files::CONFIG_FILE_NAME),
+        config_files::home_library(&home).join(config_files::CONFIG_FILE_NAME),
         "schema_version: [unclosed\n",
         0o644,
     );
@@ -1569,7 +1571,7 @@ fn a_home_config_that_does_not_read_stops_the_daemon_before_it_serves() {
     let Err(super::Unserved::Misconfigured(unreadable)) = served else {
         panic!("the daemon served over a config that does not read: {served:?}");
     };
-    let path = home
+    let path = config_files::home_library(&home)
         .join(config_files::CONFIG_FILE_NAME)
         .display()
         .to_string();

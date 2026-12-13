@@ -28,8 +28,10 @@ pub mod backoff;
 mod caller;
 mod caller_wake;
 mod client;
+mod home_writes;
 mod keys;
 mod session_client;
+mod stations;
 mod trust;
 mod waker;
 
@@ -46,6 +48,7 @@ pub use daemon_api_contract::{
     deps_error, launch, library_refusal, rejection_of, setup_error, ApiError, ApiRefusal,
     ApiRejection, LibraryWriteRequest, Rejection, RemovalRejection, TRUST_INDEX,
 };
+pub use home_writes::HomeWrites;
 pub use keys::KeyWrites;
 pub use library_api::premise::{render_premise_index, Shown};
 pub use run_ports::{wake_line, wake_nonce};
@@ -56,6 +59,7 @@ pub use session_client::{
 /// The one joiner and placer of a log's words, for the screen and `session
 /// transcript show` alike (`session_index::conversation`).
 pub use session_index::conversation;
+pub use stations::StationCalls;
 pub use trust::{TrustWrites, Trusted};
 pub use waker::{WakeAct, Waker, DISARM_AFTER};
 

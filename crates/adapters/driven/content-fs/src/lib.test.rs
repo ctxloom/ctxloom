@@ -824,3 +824,119 @@ fn test_a_path_through_a_file_is_an_error_and_not_an_absence() {
     );
     repo.remove_bundle("never-there").unwrap();
 }
+
+// D-secrets: a tree's MCP secrets overlay is `secrets/<bundle>/<server>.yaml` beside the bundles.
+
+/// The overlay of a server is its bundle's file under the app dir's `secrets/<bundle>/`, and none
+/// where there is none; two bundles' servers of one name have overlays of their own.
+#[test]
+fn test_a_servers_secret_overlay_is_its_bundles_file_under_secrets() {
+    let fs = rooted();
+    let repo = ContentFs::new(fs.clone(), &app());
+    assert_eq!(
+        repo.secret_overlay("demo", "docs").unwrap(),
+        None,
+        "no overlay"
+    );
+    for (bundle, text) in [("demo", "one"), ("other", "two")] {
+        let at = app().join(format!("secrets/{bundle}/docs.yaml"));
+        fs.create_dir_all(at.parent().unwrap(), Mode::from_bits(0o700))
+            .unwrap();
+        fs.write_atomic(
+            &at,
+            text.as_bytes(),
+            file_system::Perms::Exact(Mode::from_bits(0o600)),
+        )
+        .unwrap();
+    }
+    assert_eq!(
+        repo.secret_overlay("demo", "docs").unwrap().as_deref(),
+        Some("one")
+    );
+    assert_eq!(
+        repo.secret_overlay("other", "docs").unwrap().as_deref(),
+        Some("two")
+    );
+    assert_eq!(repo.secret_overlay("demo", "other").unwrap(), None);
+}
+
+/// A bundle or server name that climbs out of `secrets/` names no overlay.
+#[test]
+fn test_a_name_that_leaves_secrets_names_no_overlay() {
+    let fs = rooted();
+    let repo = ContentFs::new(fs.clone(), &app());
+    fs.create_dir_all(&app(), Mode::from_bits(0o755)).unwrap();
+    fs.write_atomic(
+        &app().join("config.yaml"),
+        b"not a secret\n",
+        file_system::Perms::Exact(Mode::from_bits(0o644)),
+    )
+    .unwrap();
+    for name in ["../config", "a/b", "..", ""] {
+        assert_eq!(
+            repo.secret_overlay("demo", name).unwrap(),
+            None,
+            "server {name:?}"
+        );
+    }
+    for bundle in ["..", "../x", "/abs", "", "a/../b"] {
+        assert_eq!(
+            repo.secret_overlay(bundle, "docs").unwrap(),
+            None,
+            "bundle {bundle:?}"
+        );
+    }
+}
+
+/// A reader of the home's bundles that is given a refusing guard is refused on every read, and
+/// never answers an empty list for a home that has not been migrated.
+#[test]
+fn test_a_guarded_content_repo_refuses_every_read_when_the_guard_does() {
+    let fs = rooted();
+    put(&fs, "real/bundle.yaml", b"version: 1.0.0\n");
+    let refusing: ctxloom_ports::LayoutGuard = Arc::new(|| {
+        Err(Box::new(ContentError::BadName {
+            name: "the home is not migrated".to_string(),
+        }) as Failure)
+    });
+    let repo = ContentFs::new(fs.clone(), &app()).guarded(refusing);
+    assert!(repo.has_root().is_err(), "has_root");
+    assert!(repo.bundle_names().is_err(), "bundle_names");
+    assert!(repo.read_tree("real").is_err(), "read_tree");
+    let allowing: ctxloom_ports::LayoutGuard = Arc::new(|| Ok(()));
+    let repo = ContentFs::new(fs, &app()).guarded(allowing);
+    assert_eq!(repo.bundle_names().unwrap(), ["real"]);
+}
+
+/// An overlay that others can read is READ, and said to be loose: ctxloom does not police the
+/// user's files, it tells them (unix; elsewhere the mode is none and nothing is said).
+#[test]
+fn test_an_overlay_others_can_read_is_read_and_reported_loose() {
+    if os::host().flavor() != os::Flavor::Unix {
+        return;
+    }
+    let fs = rooted();
+    let repo = ContentFs::new(fs.clone(), &app());
+    let at = app().join("secrets/demo/docs.yaml");
+    fs.create_dir_all(at.parent().unwrap(), Mode::from_bits(0o700))
+        .unwrap();
+    for (bits, loose) in [(0o600, false), (0o640, true), (0o604, true), (0o644, true)] {
+        fs.write_atomic(
+            &at,
+            b"headers:\n  A: v\n",
+            file_system::Perms::Exact(Mode::from_bits(bits)),
+        )
+        .unwrap();
+        assert_eq!(
+            repo.secret_overlay("demo", "docs").unwrap().as_deref(),
+            Some("headers:\n  A: v\n"),
+            "{bits:o} is read"
+        );
+        let said = repo.secret_overlay_looseness("demo", "docs");
+        assert_eq!(said.is_some(), loose, "{bits:o}");
+        if let Some((path, mode)) = said {
+            assert!(path.ends_with("secrets/demo/docs.yaml"), "{path}");
+            assert_eq!(mode, format!("{bits:o}"));
+        }
+    }
+}

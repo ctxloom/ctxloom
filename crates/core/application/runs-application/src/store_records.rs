@@ -170,7 +170,10 @@ fn fact_urls_of(granted: bool, face: Option<runs::Face>, distilling: bool) -> Ve
         (true, _) => runner_fact_urls(),
         // A terminal primary has no grant, yet its client records the
         // turns it fed: that fact alone.
-        (false, Some(runs::Face::Terminal)) => vec![crate::gate::url::<runs::RecordTurnFed>()],
+        (false, Some(runs::Face::Terminal)) => vec![
+            crate::gate::url::<runs::RecordTurnFed>(),
+            crate::gate::url::<runs::RecordFeedRefused>(),
+        ],
         (false, _) => Vec::new(),
     };
     // No library fact is listed, whatever the footprint: the step's record,

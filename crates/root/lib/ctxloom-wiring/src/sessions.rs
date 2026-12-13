@@ -17,6 +17,8 @@ use crate::{Commands, HoldingRecording, HookRecording, HookSink, RunIds, Wiring}
 
 /// The deck noun (DRAFT): a client of the daemon's `WatchTop`.
 pub const DECK_NOUN: &str = "deck";
+/// The noun engines call back by: the one that is a hook.
+pub(crate) const HOOK_NOUN: &str = "hook";
 
 /// The nouns, shaped like the command line's own.
 pub fn nouns() -> Vec<Command> {
@@ -260,6 +262,20 @@ impl Commands {
         said(ran)
     }
 
+    /// `home-write ...`: the home write set a run is enqueued with, listed and
+    /// narrowed through her daemon.
+    pub fn home_write(
+        &mut self,
+        call: &Call<'_>,
+        speaker: &Speaker<'_>,
+        out: &mut dyn Write,
+    ) -> Result<Exit, Failure> {
+        let verb = session_cli::home_write_verb(matches_of(call, session_cli::HOME_WRITE_NOUN));
+        let wiring = Wiring::new(Arc::clone(&self.env)).map_err(|e| failed(Box::new(e)))?;
+        let caller = crate::daemon::user_caller(&wiring, &self.version);
+        said(session_cli::home_write(&verb, &caller, speaker, out))
+    }
+
     /// How `deck` draws: the caller's environment decides colour and glyphs;
     /// the screen's clock is ahead of the system's by the span
     /// `CTXLOOM_TEST_CLOCK_OFFSET` names (under `test-support`, as every
@@ -343,42 +359,65 @@ impl Commands {
     ) -> Result<Exit, Failure> {
         let command = session_cli::Session::from_arg_matches(matches_of(call, "session"))
             .unwrap_or_else(|e| unreachable!("clap parsed it: {e}"));
+        // A destroy is shown in every build and run by the `purge` one alone: the default build
+        // refuses it here, before a home is opened or the daemon is asked anything.
+        #[cfg(not(feature = "purge"))]
+        if let Some(refused) = session_cli::not_in_this_build(&command) {
+            return said(Err(refused));
+        }
         // The reads and the destroy are the daemon's (slice 2 step 6): this
         // process opens no store for them.
-        let ran = if session_cli::is_read(&command) {
-            let wiring = Wiring::new(Arc::clone(&self.env)).map_err(|e| failed(Box::new(e)))?;
-            let client = crate::daemon::client(&wiring, &self.version);
-            session_cli::read(&command, &client, speaker, out)
-        } else if session_cli::is_asks(&command) {
-            // The asks are the daemon's (step 8 U4).
-            let wiring = Wiring::new(Arc::clone(&self.env)).map_err(|e| failed(Box::new(e)))?;
-            let caller = crate::daemon::approvals_caller(&wiring, &self.version)?;
-            session_cli::asks(&command, &caller, speaker, out)
-        } else if session_cli::is_child(&command) {
-            // The child verbs are the user's writes through the daemon's
-            // coordinator (slice 4 U3): this process opens no store for them.
-            let wiring = Wiring::new(Arc::clone(&self.env)).map_err(|e| failed(Box::new(e)))?;
-            let caller = crate::daemon::child_caller(&wiring, &self.version)?;
-            session_cli::child(&command, &caller, speaker, (out, err))
-        } else if session_cli::is_destroy(&command) {
-            // The destroy is the daemon's (owner, 2026-11-12): this process
-            // opens no store for it.
-            let wiring = Wiring::new(Arc::clone(&self.env)).map_err(|e| failed(Box::new(e)))?;
-            let client = crate::daemon::client(&wiring, &self.version);
-            // The hold is this process's (s4-Q14, H4; H-Q5 revised): the
-            // destroy's warning and discard read this home's.
-            let holds =
-                reclaim_application::Holds(fact_spool::Spool::at_home(wiring.fs(), wiring.home()));
-            // At her terminal the removal's confirmation is asked there
-            // (step 10c U11).
-            let asking = crate::interview::StdTerminal::new(&self.env);
-            destroy(&command, &client, (&holds, &asking), speaker, (out, err))
-        } else {
-            unreachable!(
+        let ran = match () {
+            () if session_cli::is_read(&command) => {
+                let wiring = Wiring::new(Arc::clone(&self.env)).map_err(|e| failed(Box::new(e)))?;
+                let client = crate::daemon::client(&wiring, &self.version);
+                session_cli::read(&command, &client, speaker, out)
+            }
+            () if session_cli::is_asks(&command) => {
+                // The asks are the daemon's (step 8 U4).
+                let wiring = Wiring::new(Arc::clone(&self.env)).map_err(|e| failed(Box::new(e)))?;
+                let caller = crate::daemon::approvals_caller(&wiring, &self.version)?;
+                session_cli::asks(&command, &caller, speaker, out)
+            }
+            () if session_cli::is_child(&command) => {
+                // The child verbs are the user's writes through the daemon's
+                // coordinator (slice 4 U3): this process opens no store for them.
+                let wiring = Wiring::new(Arc::clone(&self.env)).map_err(|e| failed(Box::new(e)))?;
+                let caller = crate::daemon::child_caller(&wiring, &self.version)?;
+                session_cli::child(&command, &caller, speaker, (out, err))
+            }
+            // A destroy is the `purge` build's alone: the default build refused it above and
+            // holds no code to run it.
+            #[cfg(feature = "purge")]
+            () if session_cli::is_destroy(&command) => {
+                // The destroy is the daemon's (owner, 2026-11-12): this process
+                // opens no store for it.
+                let wiring = Wiring::new(Arc::clone(&self.env)).map_err(|e| failed(Box::new(e)))?;
+                let client = crate::daemon::client(&wiring, &self.version);
+                // The hold is this process's (s4-Q14, H4; H-Q5 revised): the
+                // destroy's warning and discard read this home's.
+                let holds = reclaim_application::Holds(fact_spool::Spool::at_home(
+                    wiring.fs(),
+                    wiring.home(),
+                ));
+                // At her terminal the removal's confirmation is asked there
+                // (step 10c U11).
+                let asking = crate::interview::StdTerminal::new(&self.env);
+                destroy(&command, &client, (&holds, &asking), speaker, (out, err))
+            }
+            () => unreachable!(
                 "every session verb is the daemon's: is_read, is_asks, is_child, is_destroy"
-            )
+            ),
         };
         said(ran)
+    }
+
+    /// Whether this process was started by hand: no launch environment (`CTXLOOM_SESSION`
+    /// absent or empty), so a hook in it does nothing (R-hand-started-paused).
+    pub(crate) fn hand_started(&self) -> bool {
+        self.env
+            .utf8(run_ports::SESSION_VARIABLE)
+            .is_none_or(str::is_empty)
     }
 
     /// `hook ...`: an engine's callback. Stdout is the engine's input and
@@ -392,6 +431,14 @@ impl Commands {
         out: &mut dyn Write,
         err: &mut dyn Write,
     ) -> Result<Exit, Failure> {
+        // A session ctxloom did not launch (the human typed the engine's command in a
+        // project whose settings carry ctxloom's hooks) has no launch environment, and its
+        // hooks do nothing, on every event: no output, no daemon started, no project id
+        // minted, nothing recorded, no prompt blocked (R-hand-started-paused). Decided once,
+        // here, before anything is read, built or started.
+        if self.hand_started() {
+            return Ok(Exit::OK);
+        }
         // The hook's bound (S16) runs from its start.
         let started = std::time::Instant::now();
         let hook = hook_cli::Hook::from_arg_matches(matches_of(call, "hook"))
@@ -504,21 +551,6 @@ fn destroy<R: daemon_api_client::SessionRemovals>(
     streams: (&mut dyn Write, &mut dyn Write),
 ) -> Result<session_cli::Done, session_cli::Failure> {
     session_cli::destroy(command, client, holds, asking, speaker, streams)
-}
-
-/// A plain build has no destroying verb, so nothing is a destroy.
-#[cfg(not(feature = "purge"))]
-fn destroy<R>(
-    _: &session_cli::Session,
-    _: &R,
-    _: (
-        &dyn reclaim_application::SessionHolds,
-        &dyn session_cli::Asking,
-    ),
-    _: &Speaker<'_>,
-    _: (&mut dyn Write, &mut dyn Write),
-) -> Result<session_cli::Done, session_cli::Failure> {
-    unreachable!("a plain build has no destroying verb")
 }
 
 #[cfg(test)]

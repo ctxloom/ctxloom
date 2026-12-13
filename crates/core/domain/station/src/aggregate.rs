@@ -176,6 +176,7 @@ impl StationAggregate {
             ttl_seconds: cmd.ttl_seconds,
             kind: cmd.kind,
             parent: cmd.parent,
+            request: cmd.request,
         };
         Ok(match (ends_old, cmd.take_over) {
             (false, _) => Emit::of(attached),

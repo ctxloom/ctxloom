@@ -262,7 +262,7 @@ impl Harness<'_> {
         let (_, app) = self.locate();
         let at_home = home || app.source == ctxloom_ports::Source::Home;
         let app_dir = if at_home {
-            self.home().to_path_buf()
+            config_files::home_library(self.home())
         } else {
             app.path
         };

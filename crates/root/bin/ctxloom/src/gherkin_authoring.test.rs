@@ -926,7 +926,7 @@ fn bob_pulls_distilled(w: &mut World) {
     w.push(&dir, "move onto the distilled house style");
     w.bob_pulls();
     files::put(
-        w.bob().home().join(".ctxloom/config.yaml"),
+        w.bob().home().join(".ctxloom/library/config.yaml"),
         "schema_version: 9\nconfig:\n  content_form: distilled\n",
     );
     w.bob_starts("ctxloom deps pull\nctxloom run");

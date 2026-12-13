@@ -112,6 +112,53 @@ pub(crate) struct Project {
     terminal: std::sync::atomic::AtomicBool,
 }
 
+/// `rel`, a path in the account's home, where the harness keeps it: the home
+/// library's files (`.ctxloom/config.yaml`, `remotes.yaml`, `lock.yaml`,
+/// `content/`, `state/`, `cache/`) are in the data directory's `library/`
+/// (D-layout), and a path already there, or anywhere else, is as it is.
+pub(crate) fn home_path(rel: &str) -> String {
+    const LIBRARY: [&str; 6] = [
+        "config.yaml",
+        "remotes.yaml",
+        "lock.yaml",
+        "content",
+        "state",
+        "cache",
+    ];
+    match rel.strip_prefix(".ctxloom/") {
+        Some(inner)
+            if LIBRARY
+                .iter()
+                .any(|name| inner == *name || inner.starts_with(&format!("{name}/"))) =>
+        {
+            format!(".ctxloom/library/{inner}")
+        }
+        _ => rel.to_string(),
+    }
+}
+
+/// Every place a home path may be: as named, and where the library directory moved it. A step that
+/// says a home file is NOT there must look in both, or it passes for the wrong reason.
+pub(crate) fn home_places(rel: &str) -> Vec<String> {
+    let moved = home_path(rel);
+    if moved == rel {
+        vec![rel.to_string()]
+    } else {
+        vec![rel.to_string(), moved]
+    }
+}
+
+/// A home path the library directory moved is looked for where it was and where it went; one it
+/// did not move is looked for once.
+#[test]
+fn test_a_path_the_library_directory_moved_is_looked_for_in_both_places() {
+    assert_eq!(
+        home_places(".ctxloom/config.yaml"),
+        [".ctxloom/config.yaml", ".ctxloom/library/config.yaml"]
+    );
+    assert_eq!(home_places(".ctxloom/ctxloom.db"), [".ctxloom/ctxloom.db"]);
+}
+
 impl Project {
     /// Go's "an initialized ctxloom project": a config at the current
     /// schema, in the project and (with a no-op editor) in the home, and the
@@ -382,7 +429,7 @@ impl Project {
 
     /// Put `content` at `rel` in the home.
     pub(crate) fn write_home(&self, rel: &str, content: &str) {
-        put(&self.home.join(rel), content);
+        put(&self.home.join(home_path(rel)), content);
     }
 
     /// Go's `ctxloom bundle create <name> -d "acceptance fixture bundle"`:
@@ -447,7 +494,7 @@ impl Project {
 
     /// The text of the file at `rel` in the home.
     pub(crate) fn read_home(&self, rel: &str) -> Option<String> {
-        files::read(self.home.join(rel)).ok()
+        files::read(self.home.join(home_path(rel))).ok()
     }
 
     /// Whether anything is at `rel` in the project.
@@ -503,7 +550,7 @@ impl Project {
     pub(crate) fn with_editor(editor: Editor) -> Project {
         let project = Project::bare();
         project.write(".ctxloom/config.yaml", MINIMAL_CONFIG);
-        project.write_home(".ctxloom/config.yaml", editor.home_config());
+        project.write_home(".ctxloom/library/config.yaml", editor.home_config());
         project.git_init_committing(&[".ctxloom/config.yaml"]);
         project.at_a_terminal();
         project.named()
@@ -746,16 +793,7 @@ impl Project {
             .current_dir(cwd);
         // The user's login passes as it is, so what ctxloom records as her
         // (a trust's actor, step 8 U1) is the account running the test.
-        // The suite's hosting switch passes too (`CTXLOOM_TEST_HOSTING`):
-        // a run that sets it has every daemon host its children so.
-        for name in [
-            "PATH",
-            "SystemRoot",
-            "USER",
-            "LOGNAME",
-            "USERNAME",
-            "CTXLOOM_TEST_HOSTING",
-        ] {
+        for name in ["PATH", "SystemRoot", "USER", "LOGNAME", "USERNAME"] {
             if let Some(value) = crate::tests::host_var(name) {
                 command.env(name, value);
             }

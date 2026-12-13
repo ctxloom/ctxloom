@@ -400,6 +400,13 @@ pub struct HomeWrite {
     pub max_changes: u32,
 }
 
+impl HomeWrite {
+    /// The words of the operations the entry allows, as a refusal says them.
+    pub fn op_words(&self) -> Vec<&'static str> {
+        self.ops.iter().map(|op| op_word(*op)).collect()
+    }
+}
+
 /// The set, declared in code and nowhere a run can write (a library file, a
 /// profile, `config.yaml`): C1 only, a distill run's own target, replace
 /// only. Any later entry is a code change.

@@ -5,6 +5,7 @@
 mod approval_expiry;
 mod child_mint;
 mod close_cascade;
+mod hand_over;
 mod internal_close;
 mod message_turn;
 mod owner_notice;
@@ -26,6 +27,7 @@ pub use approval_expiry::register as register_ask_expiry;
 /// Registers every cross-domain policy on `registry`.
 pub fn register(registry: &mut Registry) {
     message_turn::register(registry);
+    hand_over::register(registry);
     run_end::register(registry);
     close_cascade::register(registry);
     child_mint::register(registry);

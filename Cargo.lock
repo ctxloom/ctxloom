@@ -1234,6 +1234,7 @@ dependencies = [
  "sessions-application",
  "setup-application",
  "setup-cli",
+ "station-cli",
  "surface-ports",
  "tasks-ports",
  "time",
@@ -1350,6 +1351,7 @@ dependencies = [
  "sessions-application",
  "setup-application",
  "sha2 0.10.9",
+ "site-station",
  "station",
  "surface-files",
  "surface-ports",
@@ -1601,6 +1603,7 @@ dependencies = [
  "sessions",
  "setup-application",
  "setup-cli",
+ "station-cli",
  "surface-cli",
  "surface-ports",
  "time",
@@ -1754,6 +1757,7 @@ dependencies = [
  "trust",
  "trust-index",
  "trust-proto",
+ "user-settings",
  "uuid",
 ]
 
@@ -3866,6 +3870,7 @@ dependencies = [
  "library-checkout",
  "library-tree",
  "mutants",
+ "prost",
  "run-ports",
  "sessions",
  "tokio",
@@ -6202,6 +6207,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "site-station"
+version = "0.1.0"
+dependencies = [
+ "coded-diagnostic",
+ "mutants",
+ "run-ports",
+]
+
+[[package]]
 name = "slab"
 version = "0.4.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6483,6 +6497,21 @@ dependencies = [
  "mutants",
  "sessions",
  "station-proto",
+]
+
+[[package]]
+name = "station-cli"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "cli-support",
+ "coded-diagnostic",
+ "ctxloom-presentation",
+ "daemon-proto",
+ "mutants",
+ "presentation",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

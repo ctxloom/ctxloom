@@ -1548,16 +1548,17 @@ pub(crate) fn is_pending(feature: &Feature, rule: Option<&Rule>, scenario: &Scen
         || tagged_pending(&scenario.tags)
 }
 
-/// Whether the runner leaves a scenario out: pending, or tagged `@purge` (it
-/// runs a destroy verb, which only a `purge` build has) when the acceptance
-/// binary is the default flavour (`CTXLOOM_TEST_FLAVOUR=plain`).
+/// Whether the runner leaves a scenario out: pending; tagged `@purge` (it runs a destroy verb,
+/// which only a `purge` build has) when the acceptance binary is the default flavour
+/// (`CTXLOOM_TEST_FLAVOUR=plain`); or tagged `@plain` (it holds the default build's refusal of
+/// that verb) when it is the purge flavour.
 pub(crate) fn left_out(feature: &Feature, rule: Option<&Rule>, scenario: &Scenario) -> bool {
-    let purge = |tags: &[String]| tags.iter().any(|t| t == "purge");
-    is_pending(feature, rule, scenario)
-        || (!crate::tests::files::purge_flavour()
-            && (purge(&feature.tags)
-                || rule.is_some_and(|r| purge(&r.tags))
-                || purge(&scenario.tags)))
+    let tagged = |tag: &str| {
+        let has = |tags: &[String]| tags.iter().any(|t| t == tag);
+        has(&feature.tags) || rule.is_some_and(|r| has(&r.tags)) || has(&scenario.tags)
+    };
+    let purge = crate::tests::files::purge_flavour();
+    is_pending(feature, rule, scenario) || (!purge && tagged("purge")) || (purge && tagged("plain"))
 }
 
 /// Whether a tag list carries `@pending`.

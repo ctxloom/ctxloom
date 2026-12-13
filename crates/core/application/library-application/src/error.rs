@@ -583,6 +583,9 @@ pub enum Notice {
     /// home config's: a project's is refused). By path and file, never the
     /// value.
     EnvSecretLiteral { path: String, file: String },
+    /// A secrets overlay others can read: read all the same, and said. By path and mode, never a
+    /// value.
+    OverlayNotPrivate { path: String, mode: String },
     /// An `env` entry of the project's own config reads a secret file
     /// (`${file:PATH}`) and the user has not trusted the project: the entry
     /// is held back with the rest of the project's `env` and the file is
@@ -731,6 +734,7 @@ impl Diagnostic for Notice {
             Notice::StaleDistilledCount { .. } => code!("stale-distilled-count"),
             Notice::SessionEnded { .. } => code!("notice-session-ended"),
             Notice::EnvSecretLiteral { .. } => code!("notice-env-secret-literal"),
+            Notice::OverlayNotPrivate { .. } => code!("notice-overlay-not-private"),
             Notice::FileSourceUntrusted { .. } => code!("notice-file-source-untrusted"),
             Notice::EnvUnset { .. } => code!("notice-env-unset"),
             Notice::EnvNotPassed { .. } => code!("notice-env-not-passed"),
@@ -876,6 +880,10 @@ impl Diagnostic for Notice {
             Notice::FileSourceUntrusted { path, file } => vec![
                 ("path", path.as_str().into()),
                 ("file", file.as_str().into()),
+            ],
+            Notice::OverlayNotPrivate { path, mode } => vec![
+                ("path", path.as_str().into()),
+                ("mode", mode.as_str().into()),
             ],
             Notice::EnvSecretLiteral { path, file } => vec![
                 ("path", path.as_str().into()),
@@ -1200,6 +1208,10 @@ fn notice_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(Notice::FileSourceUntrusted {
             path: s("engines.claude-code.env.CLAUDE_CODE_OAUTH_TOKEN"),
             file: s("/p/.ctxloom/config.yaml"),
+        }),
+        Box::new(Notice::OverlayNotPrivate {
+            path: "/h/.ctxloom/library/secrets/demo/docs.yaml".to_string(),
+            mode: "644".to_string(),
         }),
         Box::new(Notice::EnvSecretLiteral {
             path: s("engines.opencode.env.OPENCODE_API_KEY"),

@@ -358,6 +358,34 @@ service Ctxloom {
   rpc ListTrusts(ListTrustsRequest) returns (ListTrustsResponse);
   // (-- endregion --)
 
+  // (-- region stations: `stations/{site}`, the site's station attachment
+  // (D-station). The site is the host's when none is named. --)
+  // `station status`: the site's attachment as the daemon records it (epoch,
+  // whether a station holds it) and as it sees it live (when the holder last
+  // renewed, and whether it is silent past its time).
+  rpc GetSiteStatus(GetSiteStatusRequest) returns (GetSiteStatusResponse);
+  // `station takeover`: the human's takeover of the site's station, the
+  // USER's alone (no run's or site's bearer may call it). Refused
+  // `station-held` while the holder renews, unless `even_if_live`; free past a
+  // lapse. A request id seen again is a DUPLICATE and does nothing more.
+  rpc TakeOverStation(TakeOverStationRequest) returns (TakeOverStationResponse);
+  // (-- endregion --)
+
+  // (-- region home writes: the predefined home write set a run is enqueued
+  // with, which the user narrows (owner ruling R-narrowing-cli) --)
+  // The predefined home write entries, each with its ops, its change limit and
+  // whether the user disabled it. User-wide, so it takes no `Caller`.
+  // (-- api-linter: core::0132=disabled
+  //     aip.dev/not-precedent: a fixed set declared in code, listed whole, never paged. --)
+  rpc ListHomeWrites(ListHomeWritesRequest) returns (ListHomeWritesResponse);
+  // Narrows (`disabled`) or restores one entry: a run enqueued after is left
+  // without it. `request_id` keys the fact, so a retry is answered as the
+  // first send was. An entry the set does not hold is `UnknownHomeWrite`.
+  // (-- api-linter: core::0134=disabled
+  //     aip.dev/not-precedent: it records a fact on the user's settings stream; the set is not a resource with an update mask. --)
+  rpc UpdateHomeWrite(UpdateHomeWriteRequest) returns (UpdateHomeWriteResponse);
+  // (-- endregion --)
+
   // (-- THE LIBRARY (OD-40; its messages are library.proto's, which documents
   // the resource tree, the ID grammar and the conventions). Every write
   // answers a response of its own (OQ-9). --)
@@ -3129,7 +3157,120 @@ message ListTrustsResponse {
 
 // (-- endregion --)
 
+// (-- region stations --)
+
+// `station status [--site S]`.
+message GetSiteStatusRequest {
+  // The site's id; empty, the host's.
+  string site = 1 [(google.api.field_behavior) = OPTIONAL];
+  // Who asks (every request made on a user's behalf carries it).
+  Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
+}
+
+// A site's station attachment, as the daemon records and sees it.
+message GetSiteStatusResponse {
+  // The site asked about (the host's when none was named).
+  string site = 1;
+  // The record says a station holds the attachment now.
+  bool attached = 2;
+  // The epoch of the last attach; 0 when none ever attached.
+  uint32 epoch = 3;
+  // The site ended: nothing attaches again.
+  bool retired = 4;
+  // How long the attachment lasts without a renewal.
+  uint32 ttl_seconds = 5;
+  // When the last attach was recorded.
+  google.protobuf.Timestamp attached_at = 6;
+  // Seconds since the holder last renewed, to THIS daemon; absent for a holder
+  // it has not heard since it started.
+  optional uint32 renewed_seconds_ago = 7;
+  // The holder is silent past its time, to this daemon: a lapse is due.
+  bool silent = 8;
+}
+
+// `station takeover [--site S] [--even-if-live]`.
+message TakeOverStationRequest {
+  // The site's id; empty, the host's.
+  string site = 1 [(google.api.field_behavior) = OPTIONAL];
+  // Take the attachment from a holder that still renews (a hung station).
+  bool even_if_live = 2 [(google.api.field_behavior) = OPTIONAL];
+  // The client's id for this takeover (AIP-155): the same id again is a
+  // DUPLICATE, never a second takeover. Required: a takeover without one
+  // cannot be told from its retry.
+  string request_id = 90 [(google.api.field_behavior) = REQUIRED];
+  // Who asks (every request made on a user's behalf carries it).
+  Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
+}
+
+// What a takeover did.
+message TakeOverStationResponse {
+  // The epoch the new station attached at; on a DUPLICATE, the epoch the site is
+  // at now.
+  uint32 epoch = 1;
+  // The epoch of the holder it replaced, if there was one.
+  optional uint32 ended_epoch = 2;
+  // This request took effect before, and nothing was done again: the answer is
+  // the site as it is now (`epoch`, `attached`).
+  bool duplicate = 3;
+  // A station holds the site now. Meaningful on a DUPLICATE; true when this call
+  // attached one.
+  bool attached = 4;
+}
+
+// (-- endregion --)
+
+// (-- region home writes --)
+
+// One entry of the predefined home write set.
+message HomeWrite {
+  // The entry's name (`distill-target`).
+  string name = 1;
+  // The operations it allows, by name (`ReplaceFile`).
+  repeated string ops = 2;
+  // The most changes one run may make through it.
+  uint32 max_changes = 3;
+  // The user narrowed it: a run enqueued now is left without it.
+  bool disabled = 4;
+}
+
+// `home-write list`: the set, whole.
+message ListHomeWritesRequest {}
+
+// The set's entries, in the set's order.
+message ListHomeWritesResponse {
+  repeated HomeWrite home_writes = 1;
+}
+
+// `home-write disable` and `home-write enable`.
+message UpdateHomeWriteRequest {
+  // The entry's name.
+  string entry = 1 [(google.api.field_behavior) = REQUIRED];
+  // True narrows the entry; false restores it.
+  bool disabled = 2;
+  // Minted once per invocation by the client; keys the recorded fact, so a
+  // retry is a duplicate, not a second change.
+  string request_id = 3 [(google.api.field_behavior) = REQUIRED];
+}
+
+// What the entry stands at after the request.
+message UpdateHomeWriteResponse {
+  string entry = 1;
+  bool disabled = 2;
+}
+
+// (-- endregion --)
+
 // (-- region refusals --)
+
+// An entry the predefined home write set does not hold.
+message UnknownHomeWrite {
+  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
+
+  // The entry as given.
+  string entry = 1;
+  // The entries the set holds.
+  repeated string known = 2;
+}
 
 // The etag no longer matches what the preview was planned against (API Q5).
 // OQ-10 (owner, 2026-11-13) rules it ABORTED (AIP-154, 134, 135): angzarr

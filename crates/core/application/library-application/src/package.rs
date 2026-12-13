@@ -287,13 +287,35 @@ impl Project {
         };
         for (name, served) in served {
             let s = served.server;
+            // A secret's reference is its value only here, at what a launch
+            // carries; never in a file (D-secrets).
+            let overlay = self.overlay_of(&served.bundle, &name);
+            if let Some((path, mode)) = self
+                .content
+                .secret_overlay_looseness(&served.bundle, name.rsplit('/').next().unwrap_or(&name))
+            {
+                let already = self.notices.iter().any(
+                    |n| matches!(n, crate::Notice::OverlayNotPrivate { path: held, .. } if *held == path),
+                );
+                if !already {
+                    self.notices
+                        .push(crate::Notice::OverlayNotPrivate { path, mode });
+                }
+            }
+            let valued = |map: BTreeMap<String, String>| -> BTreeMap<String, String> {
+                map.into_iter()
+                    .map(|(key, value)| {
+                        (key, library::mcp_secrets::resolve_value(&value, &overlay))
+                    })
+                    .collect()
+            };
             package.mcp.push(PackagedMcp {
                 name,
                 command: s.command,
                 args: s.args,
-                env: s.env,
+                env: valued(s.env),
                 url: s.url,
-                headers: s.headers,
+                headers: valued(s.headers),
                 served_by: s.served_by,
             });
         }
@@ -302,6 +324,19 @@ impl Project {
         package.hooks = self.hooks_of(&catalog, set, selection, &mut unread);
         self.notices.extend(unread);
         package
+    }
+
+    /// The tree's secrets overlay for the server `name` of the bundle
+    /// `bundle`: what its file's references name. None where the tree has
+    /// none or it does not read: the references then stay as written.
+    fn overlay_of(&self, bundle: &str, name: &str) -> BTreeMap<String, String> {
+        let server = name.rsplit('/').next().unwrap_or(name);
+        self.content
+            .secret_overlay(bundle, server)
+            .ok()
+            .flatten()
+            .map(|text| library::mcp_secrets::parse_overlay(&text))
+            .unwrap_or_default()
     }
 
     /// What a launch carries besides its context (owner ruling 2026-11-12:

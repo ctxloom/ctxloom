@@ -245,6 +245,22 @@ pub trait Calls: Send + Sync {
         &self,
         request: v1::SweepSessionsRequest,
     ) -> Answer<'_, v1::SweepSessionsResponse>;
+    /// `GetSiteStatus`: an edge that serves none fails it.
+    fn get_site_status(
+        &self,
+        request: v1::GetSiteStatusRequest,
+    ) -> Answer<'_, v1::GetSiteStatusResponse> {
+        let _ = request;
+        Box::pin(async { Err(not_served("GetSiteStatus")) })
+    }
+    /// `TakeOverStation`: as `GetSiteStatus`.
+    fn take_over_station(
+        &self,
+        request: v1::TakeOverStationRequest,
+    ) -> Answer<'_, v1::TakeOverStationResponse> {
+        let _ = request;
+        Box::pin(async { Err(not_served("TakeOverStation")) })
+    }
     /// `ExportSealKey` (ONE WRITER): an edge that serves none fails it.
     fn export_seal_key(
         &self,
@@ -331,6 +347,22 @@ pub trait Calls: Send + Sync {
     fn list_trusts(&self, request: v1::ListTrustsRequest) -> Answer<'_, v1::ListTrustsResponse> {
         let _ = request;
         Box::pin(async { Err(not_served("ListTrusts")) })
+    }
+    /// `ListHomeWrites`; as `GetTranscript`.
+    fn list_home_writes(
+        &self,
+        request: v1::ListHomeWritesRequest,
+    ) -> Answer<'_, v1::ListHomeWritesResponse> {
+        let _ = request;
+        Box::pin(async { Err(not_served("ListHomeWrites")) })
+    }
+    /// `UpdateHomeWrite`; as `GetTranscript`.
+    fn update_home_write(
+        &self,
+        request: v1::UpdateHomeWriteRequest,
+    ) -> Answer<'_, v1::UpdateHomeWriteResponse> {
+        let _ = request;
+        Box::pin(async { Err(not_served("UpdateHomeWrite")) })
     }
     /// `CreateApproval` (step 8 U4); as `GetTranscript`.
     fn create_approval(&self, request: v1::CreateApprovalRequest) -> Answer<'_, v1::Approval> {
@@ -664,6 +696,26 @@ impl<E: Edge + 'static> Calls for Api<E> {
         })
     }
 
+    fn get_site_status(
+        &self,
+        request: v1::GetSiteStatusRequest,
+    ) -> Answer<'_, v1::GetSiteStatusResponse> {
+        Box::pin(async move {
+            self.open()?;
+            Api::get_site_status(self, request).await
+        })
+    }
+
+    fn take_over_station(
+        &self,
+        request: v1::TakeOverStationRequest,
+    ) -> Answer<'_, v1::TakeOverStationResponse> {
+        Box::pin(async move {
+            self.open()?;
+            Api::take_over_station(self, request).await
+        })
+    }
+
     fn export_seal_key(
         &self,
         request: v1::ExportSealKeyRequest,
@@ -772,6 +824,26 @@ impl<E: Edge + 'static> Calls for Api<E> {
         Box::pin(async move {
             self.open()?;
             Api::list_trusts(self, request).await
+        })
+    }
+
+    fn list_home_writes(
+        &self,
+        request: v1::ListHomeWritesRequest,
+    ) -> Answer<'_, v1::ListHomeWritesResponse> {
+        Box::pin(async move {
+            self.open()?;
+            Api::list_home_writes(self, request).await
+        })
+    }
+
+    fn update_home_write(
+        &self,
+        request: v1::UpdateHomeWriteRequest,
+    ) -> Answer<'_, v1::UpdateHomeWriteResponse> {
+        Box::pin(async move {
+            self.open()?;
+            Api::update_home_write(self, request).await
         })
     }
 
@@ -1367,6 +1439,8 @@ pub struct Api<E> {
     /// What moves a project's seal key to and from a file (ONE WRITER); none,
     /// the key RPCs fail.
     pub(crate) keys: Option<Arc<dyn crate::Keys>>,
+    /// The station RPCs' use cases, where the daemon serves them.
+    pub(crate) stations: Option<Arc<dyn crate::Stations>>,
     /// The interactive sessions the daemon prepares (U5); none, a TERMINAL
     /// `CreateRun` fails.
     pub(crate) terminals: Option<Arc<daemon_application::Terminals>>,
@@ -1461,6 +1535,7 @@ impl<E: Edge + 'static> Api<E> {
             launch_plans: None,
             sealing: None,
             keys: None,
+            stations: None,
             terminals: None,
             trusting: None,
             approving: None,

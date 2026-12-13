@@ -4064,6 +4064,60 @@ async fn a_child_in_its_owners_project_keeps_its_outputs_in_its_own_folder() {
     assert_eq!(asked.lock().unwrap()[0].0, "/work");
 }
 
+/// An admission stamped with the child's outputs folder (the gate's stamp: beside its owner's) is
+/// minted with exactly that folder, and the daemon reads no project config to place it, whether
+/// the child is in its owner's project or in another.
+#[tokio::test]
+async fn a_stamped_outputs_folder_survives_to_the_mint_and_nothing_is_read() {
+    for (project, root, same_project) in
+        [("calm-otter", "/work", true), ("far-heron", "/far", false)]
+    {
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let mut world = World::new(Box::new(Outputs {
+            asked: Arc::clone(&asked),
+            root: Some("/config/says"),
+        }));
+        world.name_project().await;
+        world.mint(OWNER, "boss", None).await;
+        world
+            .record_launch(CHILD, world.inputs.launch(CHILD, "kid"))
+            .await;
+        world
+            .handle(
+                OWNER,
+                sessions::LaunchChild {
+                    child_project_id: project.to_string(),
+                    child_root: root.to_string(),
+                    trust: sessions::TargetTrust {
+                        same_project,
+                        trusted: true,
+                    },
+                    delegation_limit: 1,
+                    output_dir: "/stamped/kid".to_string(),
+                    ..world.inputs.command(CHILD)
+                },
+            )
+            .await;
+        for _ in 0..3 {
+            world.tick().await;
+        }
+        let minted: Vec<String> = world
+            .session_events(CHILD)
+            .await
+            .into_iter()
+            .filter_map(|event| match event {
+                SessionEvent::SessionMinted(minted) => Some(minted.output_dir),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(minted, ["/stamped/kid".to_string()], "{project}");
+        assert!(
+            asked.lock().unwrap().is_empty(),
+            "{project}: no config read"
+        );
+    }
+}
+
 /// Step 8 U2b: a child whose project's output folder cannot be read is not
 /// minted: its owner is told the launch failed, and holds it no longer.
 #[tokio::test]

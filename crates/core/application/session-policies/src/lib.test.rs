@@ -285,6 +285,7 @@ fn admitted() -> Admission {
             session: CHILD.to_string(),
         },
         child_root: "/work/far".to_string(),
+        output_dir: "/work/out/kid".to_string(),
         depth: 1,
     }
 }
@@ -318,8 +319,8 @@ fn a_launch_mints_the_child_in_the_target_store_for_its_owner() {
             harp: "kid".to_string(),
             project_id: "far-heron".to_string(),
             project_dir: "/work/far".to_string(),
-            // Left to its project's config, read by the daemon.
-            output_dir: String::new(),
+            // The folder its admission was stamped with, which the mint keeps.
+            output_dir: "/work/out/kid".to_string(),
             engine: "opencode".to_string(),
             origin: Origin::Agent,
             started_at: None,

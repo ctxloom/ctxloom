@@ -60,6 +60,15 @@ impl ChildPlans for Registry {
             output_dir: "/work/registered/ctxloom/child-harp".to_string(),
         })
     }
+
+    /// The runner's own session sits in the project `owned`, its outputs in
+    /// `/own/ctxloom/runner`.
+    fn owner_place(&self, _run: &RunFacts) -> Option<crate::OwnerPlace> {
+        Some(crate::OwnerPlace {
+            output_dir: "/own/ctxloom/runner".to_string(),
+            project_id: "owned".to_string(),
+        })
+    }
 }
 
 const OTHER_RUN: &str = "5f0c7a52-1111-5111-8111-000000000002";
@@ -665,6 +674,51 @@ fn launched(book: &CommandBook) -> LaunchChild {
         SessionCommand::LaunchChild(launch) => launch,
         other => panic!("not a launch: {other:?}"),
     }
+}
+
+/// An agent's launch into the runner's OWN project is placed beside the runner's session, from
+/// its recorded location, whatever the plan's config says; one into another project keeps the plan's.
+#[test]
+fn stamp_places_a_same_project_child_beside_its_owner_and_a_cross_project_child_by_its_plan() {
+    struct Same;
+    impl ChildPlans for Same {
+        fn plan(&self, run: &RunFacts, asked: &LaunchChild) -> Option<ChildEvidence> {
+            let mut found = Registry.plan(run, asked)?;
+            found.project_id = "owned".to_string();
+            Some(found)
+        }
+        fn owner_place(&self, run: &RunFacts) -> Option<crate::OwnerPlace> {
+            Registry.owner_place(run)
+        }
+    }
+    let gate = RunGate::new(
+        Arc::clone(&store(Some(&key()))) as Arc<dyn RunRecords>,
+        Arc::new(Same),
+        Arc::new(Fixed(key())),
+    );
+    let principal = futures_identity(&gate);
+    let asked = LaunchChild {
+        harp: "kid".to_string(),
+        child_project_id: "registered".to_string(),
+        ..launch()
+    };
+    let book = gate.stamp(&principal, book_of(asked.clone(), who().session_cover()));
+    assert_eq!(launched(&book).output_dir, "/own/ctxloom/kid");
+    let escaping = LaunchChild {
+        harp: "..".to_string(),
+        ..asked.clone()
+    };
+    let book = gate.stamp(&principal, book_of(escaping, who().session_cover()));
+    assert_eq!(
+        launched(&book).output_dir,
+        "",
+        "an escaping harp is placed nowhere"
+    );
+    let across = stamp(asked, who().session_cover());
+    assert_eq!(
+        launched(&across).output_dir,
+        "/work/registered/ctxloom/child-harp"
+    );
 }
 
 /// A launch payload names only which registered project; the child root, session, trust and

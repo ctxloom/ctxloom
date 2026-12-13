@@ -1643,13 +1643,14 @@ impl<E: Edge + 'static> Daemon<E> {
             Step::Launch {
                 mut mint, failed, ..
             } => {
-                // Its output folder, which its plan leaves to its project:
-                // that project's `output.dir`, as its config says, and its
-                // OWN harp, whether its owner's project or another (step 8
-                // U2b; owner ruling 2026-11-16: one rule for every
-                // session). One that cannot be read is a launch that cannot
-                // be made.
-                {
+                // Its output folder is the one its admission was stamped with
+                // (beside its owner's for a child of its owner's project, its
+                // target project's own for another), which survives to its
+                // mint: nothing is re-derived for it. Only a launch admitted
+                // with none leaves its plan to its project: that project's
+                // `output.dir`, as its config says, and its OWN harp. One
+                // that cannot be read is a launch that cannot be made.
+                if mint.mint.command.output_dir.is_empty() {
                     let session = mint.claim.command.session.clone();
                     match self.output_of(&session, &mint.mint.command) {
                         Ok(dir) => mint.mint.command.output_dir = dir,

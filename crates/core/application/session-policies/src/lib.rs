@@ -430,7 +430,7 @@ pub fn launch(owner: &SessionRef, admitted: &Admission, launched: &AgentLaunch) 
                 harp: launched.harp.clone(),
                 project_id: child.project_id.clone(),
                 project_dir: admitted.child_root.clone(),
-                output_dir: String::new(),
+                output_dir: admitted.output_dir.clone(),
                 engine: launched.engine.clone(),
                 origin: Origin::Agent,
                 started_at: None,

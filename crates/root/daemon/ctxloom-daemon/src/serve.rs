@@ -1267,7 +1267,10 @@ fn child_outputs(home: &Path, temp: &Path, kept: &Projectors) -> Arc<ChildOutput
     Arc::new(ChildOutputRoots {
         home: home.to_path_buf(),
         temp: temp.to_path_buf(),
-        index: kept.index.clone(),
+        places: kept
+            .index
+            .clone()
+            .map(|index| Arc::new(IndexPlaces(index)) as Arc<dyn OwnerPlaces>),
     })
 }
 
@@ -1711,29 +1714,35 @@ fn api_served<S>(service: S, say: &Say) -> daemon_api_grpc::Told<S> {
     )
 }
 
-/// Where a child's outputs go: beside its owner's, as the owner's recorded
-/// location says (`owner_outputs::beside`), for a child in its owner's
-/// project. A child launched into another project keeps its outputs where
-/// that project's config says: the owner's folder is no place of its.
-struct ChildOutputRoots {
-    home: PathBuf,
-    temp: PathBuf,
-    index: Option<session_index::SessionIndexes>,
+/// Where an owner session is, as the session index records it.
+trait OwnerPlaces: Send + Sync {
+    /// The place of the session whose stream root is `owner`.
+    fn place(&self, owner: &angzarr_embedded::v1::Uuid) -> Option<runs_application::OwnerPlace>;
 }
 
-impl ChildOutputRoots {
-    /// The owner's recorded outputs folder and project directory, read on
-    /// the blocking side as the gates' other reads are.
-    fn owner_place(&self, owner: &angzarr_embedded::v1::Uuid) -> Option<(String, String)> {
+/// What a session's record says of where it is: its outputs folder and its
+/// project, by id.
+fn place_of(record: &session_index::SessionRecord) -> runs_application::OwnerPlace {
+    runs_application::OwnerPlace {
+        output_dir: record.output_dir.clone(),
+        project_id: record.project_id.clone(),
+    }
+}
+
+/// The places the session index holds.
+struct IndexPlaces(session_index::SessionIndexes);
+
+impl OwnerPlaces for IndexPlaces {
+    /// Read on the blocking side as the gates' other reads are.
+    fn place(&self, owner: &angzarr_embedded::v1::Uuid) -> Option<runs_application::OwnerPlace> {
         let id = uuid::Uuid::from_slice(&owner.value)
             .ok()?
             .hyphenated()
             .to_string();
         let read = || {
             held_projection::blocking_side::run(|| {
-                let index = self.index.as_ref()?.index();
-                let record = index.find_by_id(&id)?;
-                Some((record.output_dir, record.project_dir))
+                let index = self.0.index();
+                Some(place_of(&index.find_by_id(&id)?))
             })
         };
         match tokio::runtime::Handle::try_current() {
@@ -1747,24 +1756,36 @@ impl ChildOutputRoots {
     }
 }
 
+/// Where a child's outputs go: beside its owner's, as the owner's recorded
+/// location says, for a child in its owner's project (the same project id);
+/// a child launched into another project keeps its target project's.
+struct ChildOutputRoots {
+    home: PathBuf,
+    temp: PathBuf,
+    places: Option<Arc<dyn OwnerPlaces>>,
+}
+
 impl runs_application::ChildOutputs for ChildOutputRoots {
     fn output_dir(
         &self,
         owner: &angzarr_embedded::v1::Uuid,
         launch: &sessions::LaunchChild,
     ) -> Option<String> {
-        let place = self.owner_place(owner);
-        let owner_at = place
-            .as_ref()
-            .map(|(out, dir)| (out.as_str(), dir.as_str()));
-        if let super::owner_outputs::Source::Owner(beside) =
-            super::owner_outputs::source(owner_at, &launch.child_root, &launch.harp)
-        {
-            return beside;
+        let place = self.places.as_ref().and_then(|places| places.place(owner));
+        match runs_application::output_source(
+            place.as_ref(),
+            &launch.child_project_id,
+            &launch.harp,
+        ) {
+            runs_application::OutputSource::Owner(beside) => return beside.ok().flatten(),
+            runs_application::OutputSource::TargetConfig => {}
         }
-        // Owner ruling 2026-12-12: a child launched into another project reads
-        // THAT project's config and runs under its rules. The reader belongs to
-        // the child's own runner (S14); until it exists the daemon reads it here.
+        // R-xproj-config (owner ruling 2026-12-12): a child launched into
+        // another project reads THAT project's config and runs under its rules.
+        // The reader belongs to the child's own runner (S14); until it exists
+        // the daemon reads it here. Its harp is a client's, so it is one
+        // segment of the outputs root, or no folder.
+        runs_application::harp_segment(&launch.harp).ok()?;
         let root =
             super::child_output_root(&self.home, &self.temp, &launch.child_root, &BTreeMap::new())
                 .ok()?;

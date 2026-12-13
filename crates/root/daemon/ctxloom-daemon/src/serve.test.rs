@@ -10,8 +10,9 @@ use hook_listener::ServingStatus;
 use run_ports::{ChildObservation, Exit};
 
 use super::{
-    advertised, drain_begins, keeps_running, said, stays_for, step_of, sweeps_seal_key_temps,
-    why_it_exits, Advertised, ChildOutputRoots, Homes, Lifeline, Pumps, Say, Workspaces,
+    advertised, drain_begins, keeps_running, place_of, said, stays_for, step_of,
+    sweeps_seal_key_temps, why_it_exits, Advertised, ChildOutputRoots, Homes, Lifeline,
+    OwnerPlaces, Pumps, Say, Workspaces,
 };
 use crate::files::DaemonFiles;
 use crate::fixtures;
@@ -2162,7 +2163,7 @@ fn a_launchs_outputs_folder_is_its_projects_output_root_then_its_harp() {
     let outputs = ChildOutputRoots {
         home: root.root().join("home"),
         temp: root.root().join("temp"),
-        index: None,
+        places: None,
     };
     let launch = sessions::LaunchChild {
         child_root: project.display().to_string(),
@@ -2174,4 +2175,114 @@ fn a_launchs_outputs_folder_is_its_projects_output_root_then_its_harp() {
         .expect("a project with no config has the default root");
     let expected = project.join("ctxloom").join("amber-swift-owl");
     assert_eq!(std::path::Path::new(&folder), expected);
+}
+
+/// An owner place scripted.
+struct Placed(Option<runs_application::OwnerPlace>);
+
+impl OwnerPlaces for Placed {
+    fn place(&self, _: &angzarr_embedded::v1::Uuid) -> Option<runs_application::OwnerPlace> {
+        self.0.clone()
+    }
+}
+
+fn outputs_of(
+    root: &std::path::Path,
+    owner: Option<(&str, &str)>,
+) -> (ChildOutputRoots, std::path::PathBuf) {
+    let project = root.join("work");
+    fixtures::mkdirs(&project);
+    let places = owner.map(|(output_dir, project_id)| {
+        Arc::new(Placed(Some(runs_application::OwnerPlace {
+            output_dir: output_dir.to_string(),
+            project_id: project_id.to_string(),
+        }))) as Arc<dyn OwnerPlaces>
+    });
+    (
+        ChildOutputRoots {
+            home: root.join("home"),
+            temp: root.join("temp"),
+            places,
+        },
+        project,
+    )
+}
+
+fn launch_of(project: &std::path::Path, project_id: &str, harp: &str) -> sessions::LaunchChild {
+    sessions::LaunchChild {
+        child_project_id: project_id.to_string(),
+        child_root: project.display().to_string(),
+        harp: harp.to_string(),
+        ..Default::default()
+    }
+}
+
+/// A child of its owner's project (the same project id) is placed beside the owner, and the
+/// project's config is not read for it: its root has none, and the default `ctxloom/` is not used.
+#[test]
+fn a_same_project_childs_outputs_are_beside_its_owner_with_no_config_read() {
+    use runs_application::ChildOutputs as _;
+    let root = fixtures::root();
+    let (outputs, project) = outputs_of(root.root(), Some(("/elsewhere/outs/amber", "calm-otter")));
+    let folder = outputs.output_dir(
+        &angzarr_embedded::v1::Uuid::from_bytes([1; 16]),
+        &launch_of(&project, "calm-otter", "kid"),
+    );
+    assert_eq!(folder.as_deref(), Some("/elsewhere/outs/kid"));
+}
+
+/// A child launched into another project reads THAT project's config (R-xproj-config), not the
+/// owner's folder.
+#[test]
+fn a_cross_project_childs_outputs_come_from_the_target_projects_config() {
+    use runs_application::ChildOutputs as _;
+    let root = fixtures::root();
+    let (outputs, project) = outputs_of(root.root(), Some(("/elsewhere/outs/amber", "calm-otter")));
+    let folder = outputs
+        .output_dir(
+            &angzarr_embedded::v1::Uuid::from_bytes([1; 16]),
+            &launch_of(&project, "far-heron", "kid"),
+        )
+        .expect("the target's default root");
+    assert_eq!(
+        std::path::Path::new(&folder),
+        project.join("ctxloom").join("kid")
+    );
+}
+
+/// A harp that is no single segment places the child nowhere, same project or not: it cannot
+/// take the folder out of the outputs root.
+#[test]
+fn a_harp_that_escapes_the_outputs_root_places_nothing() {
+    use runs_application::ChildOutputs as _;
+    let root = fixtures::root();
+    let (outputs, project) = outputs_of(root.root(), Some(("/elsewhere/outs/amber", "calm-otter")));
+    let owner = angzarr_embedded::v1::Uuid::from_bytes([1; 16]);
+    for project_id in ["calm-otter", "far-heron"] {
+        for harp in ["..", "a/b", ""] {
+            assert_eq!(
+                outputs.output_dir(&owner, &launch_of(&project, project_id, harp)),
+                None,
+                "{project_id} {harp:?}"
+            );
+        }
+    }
+}
+
+/// An owner's place is its record's outputs folder and its project's id, not a path.
+#[test]
+fn an_owners_place_is_its_outputs_folder_and_its_project_id() {
+    let record = session_index::SessionRecord {
+        output_dir: "/o/amber".to_string(),
+        project_id: "calm-otter".to_string(),
+        project_dir: "/some/path".to_string(),
+        ..Default::default()
+    };
+    assert_eq!(
+        place_of(&record),
+        runs_application::OwnerPlace {
+            output_dir: "/o/amber".to_string(),
+            project_id: "calm-otter".to_string()
+        }
+    );
 }

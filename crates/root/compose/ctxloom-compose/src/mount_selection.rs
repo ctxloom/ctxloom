@@ -72,6 +72,8 @@ impl MountSelection {
                     at(names.keys_dir),
                     at(DAEMON_DIR),
                     at(&format!("{HOME_LIBRARY_DIR}/{SECRETS_DIR}")),
+                    // The migration's backup holds every inline secret whole.
+                    at(crate::migrate::BACKUP_DIR),
                 ],
             },
             tree,

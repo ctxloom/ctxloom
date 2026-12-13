@@ -1,0 +1,102 @@
+//! The steps of `cli/session_child_delivery.feature`: a message sent to a
+//! child reaches its engine once, over claude-code and opencode alike.
+//!
+//! The two engines are the daemon spec's stand-ins: the stub `claude`
+//! (`fake-claude/`, one line in `turns` a prompt, one in `child-args` a
+//! start) and the stub `opencode acp` (`fake-opencode/`, one line in
+//! `prompts` a prompt, one in `starts` a start). A step names the engine
+//! once, in its Given; the assertions count lines and know no engine.
+
+use std::time::Duration;
+
+use cucumber::{given, then};
+
+use super::daemon_spec::{self, until, DAEMON_WAIT};
+use super::World;
+use crate::tests::files;
+
+/// The owner every delivery child is launched for: the harness's own.
+const OWNER: &str = "amber-quiet-heron";
+
+/// The agent the project says is on opencode.
+const OPENCODE_AGENT: &str = "fixer";
+
+/// The harness hosts its claude child under this name alone.
+const CLAUDE_CHILD: &str = "brisk-copper-moth";
+
+/// How long a count is held after it reached the number a step wants: a
+/// message told twice is told a moment after it was told once, never before
+/// the stand-in has written its first line.
+const SETTLE: Duration = Duration::from_secs(3);
+
+#[given(expr = "an open, idle child {string} on engine {string}")]
+fn open_idle_child(w: &mut World, child: String, engine: String) {
+    match engine.as_str() {
+        "claude-code" => {
+            assert_eq!(child, CLAUDE_CHILD, "the child the harness hosts on claude");
+            daemon_spec::idle_child(w);
+        }
+        "opencode" => {
+            // The owner is the daemon's to know before a child is launched
+            // for it; a claude child's harness seeds it, this one's does not.
+            daemon_spec::hosting_daemon(w);
+            daemon_spec::seed_owner(w);
+            daemon_spec::child_on_agent(w, &child, OWNER, OPENCODE_AGENT, None, "opencode");
+        }
+        other => panic!("no stand-in for the engine {other:?}"),
+    }
+}
+
+/// The prompts the child's engine received, one line each, oldest first.
+fn prompts(w: &World) -> Vec<String> {
+    let log = match daemon_spec::opencode_logs(w) {
+        Some((prompts, _)) => prompts,
+        None => daemon_spec::stub_dir(w).join("turns"),
+    };
+    files::read(log)
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_string)
+        .collect()
+}
+
+/// How many times the child's engine was started, whichever engine it is.
+fn starts(w: &World) -> usize {
+    let log = match daemon_spec::opencode_logs(w) {
+        Some((_, starts)) => starts,
+        None => daemon_spec::stub_dir(w).join("child-args"),
+    };
+    files::read(log).unwrap_or_default().lines().count()
+}
+
+/// How many of the prompts hold `text`.
+fn receipts(w: &World, text: &str) -> usize {
+    prompts(w).iter().filter(|line| line.contains(text)).count()
+}
+
+/// `text` reached the engine, and then reached it no more.
+fn received_exactly_once(w: &World, text: &str) {
+    until(w, &format!("a prompt holding {text:?}"), DAEMON_WAIT, |w| {
+        (receipts(w, text) >= 1).then_some(())
+    });
+    std::thread::sleep(SETTLE);
+    let seen = prompts(w);
+    assert_eq!(
+        receipts(w, text),
+        1,
+        "the engine received {text:?} other than once; its prompts: {seen:?}"
+    );
+}
+
+#[then(expr = "the child received {string} exactly once")]
+fn child_received_once(w: &mut World, text: String) {
+    received_exactly_once(w, &text);
+}
+
+#[then(expr = "the child's engine is started again, and it received {string} exactly once")]
+fn engine_restarted_received_once(w: &mut World, text: String) {
+    until(w, "the child's engine started again", DAEMON_WAIT, |w| {
+        (starts(w) >= 2).then_some(())
+    });
+    received_exactly_once(w, &text);
+}

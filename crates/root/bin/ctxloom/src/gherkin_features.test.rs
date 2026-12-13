@@ -530,6 +530,7 @@ mod features {
             search,
             session,
             session_approvals,
+            session_child_delivery,
             session_children,
             session_hooks,
             session_remove,

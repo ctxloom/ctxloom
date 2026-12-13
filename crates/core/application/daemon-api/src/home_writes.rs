@@ -86,3 +86,7 @@ impl<E: Edge + 'static> crate::Api<E> {
 #[cfg(test)]
 #[path = "home_writes.test.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "home_writes_e2e.test.rs"]
+mod end_to_end;

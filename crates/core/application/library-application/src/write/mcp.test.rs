@@ -6,6 +6,7 @@ use std::sync::Arc;
 use library::write::mcp::McpPatch;
 
 use crate::fakes::{plain, Mem, Setup, CONFIG, ENVELOPE};
+use crate::write::mcp::server_file;
 use crate::write::views::McpEdited;
 use crate::Library;
 
@@ -439,4 +440,13 @@ fn test_an_edit_that_leaves_a_secret_looking_literal_is_warned_of() {
         .text("demo", "mcp/tools.yaml")
         .unwrap()
         .contains(&literal));
+}
+
+/// The file a server lives in is `mcp/<name>.yaml` beside the bundle's manifest, with no leading `/` when the manifest has no directory.
+#[test]
+fn test_the_servers_file_is_beside_the_manifest_whatever_its_directory() {
+    assert_eq!(server_file("demo/bundle.yaml", "x"), "demo/mcp/x.yaml");
+    assert_eq!(server_file("a\\b\\bundle.yaml", "x"), "a\\b/mcp/x.yaml");
+    assert_eq!(server_file("bundle.yaml", "x"), "mcp/x.yaml");
+    assert_eq!(server_file("", "x"), "mcp/x.yaml");
 }

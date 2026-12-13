@@ -70,13 +70,19 @@ fn refuse_fault(name: &str, server: &McpServer) -> Result<(), AppError> {
     }
 }
 
+/// The server's own file, `mcp/<name>.yaml` beside the bundle's manifest.
+pub(crate) fn server_file(manifest: &str, name: &str) -> String {
+    match manifest.rsplit_once(['/', '\\']) {
+        Some((dir, _)) => format!("{dir}/mcp/{name}.yaml"),
+        None => format!("mcp/{name}.yaml"),
+    }
+}
+
 impl Project {
     /// Said, never refused or rewritten: each env or header value of `server` that is a literal
     /// that looks like a secret, with the reference to put there instead.
     fn warn_secret_literals(&mut self, manifest: &str, name: &str, server: &McpServer) {
-        // The literal is in the server's own file, beside the bundle's manifest.
-        let dir = manifest.rsplit_once(['/', '\\']).map_or("", |(dir, _)| dir);
-        let file = format!("{dir}/mcp/{name}.yaml");
+        let file = server_file(manifest, name);
         for path in mcpfile::secret_literals(server) {
             self.notices.push(crate::Notice::EnvSecretLiteral {
                 path,

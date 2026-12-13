@@ -258,7 +258,6 @@ fn finish(
     Ok(Migration::Done(Migrated {
         moved,
         split: Vec::new(),
-        unsplit: Vec::new(),
         backup,
         repository: fs.symlink_metadata(&library.join(".git")).is_ok(),
         resumed: true,

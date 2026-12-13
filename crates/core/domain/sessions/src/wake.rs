@@ -167,6 +167,16 @@ pub(crate) fn apply(state: &mut SessionState, event: &SessionEvent) {
             if !state.sent_messages.contains(&sent.message_id) {
                 state.sent_messages.push(sent.message_id.clone());
             }
+            if let (Some(from), Some(turn)) = (&sent.sender, &sent.sender_turn) {
+                let heard = crate::ChildTurn {
+                    session: from.session.clone(),
+                    incarnation: turn.incarnation,
+                    turn: turn.turn,
+                };
+                if !state.heard_in.contains(&heard) {
+                    state.heard_in.push(heard);
+                }
+            }
         }
         SessionEvent::MessagesDelivered(delivered) => {
             state

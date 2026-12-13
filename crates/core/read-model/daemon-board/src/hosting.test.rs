@@ -133,6 +133,18 @@ fn an_agent_is_idle_until_a_turn_is_in_flight_and_idle_again_when_it_ends() {
     assert!(busy.restarts_due().is_empty() && done.restarts_due().is_empty());
 }
 
+/// A session is in a turn while its open incarnation's run has one in flight,
+/// and in none (unknown) otherwise, or when the session is not on the board.
+#[test]
+fn a_session_is_in_the_turn_its_run_has_in_flight() {
+    let in_turn = |board: &Board| board.turn_of(ID).map(|t| (t.incarnation, t.turn));
+    assert_eq!(in_turn(&board(vec![], vec![])), None, "idle");
+    assert_eq!(in_turn(&board(vec![], vec![turn_queued()])), Some((1, 2)));
+    let done = board(vec![], vec![turn_queued(), turn_completed(2)]);
+    assert_eq!(in_turn(&done), None, "the turn ended");
+    assert!(Board::new().turn_of(ID).is_none(), "no such session");
+}
+
 /// A restart owed during a turn is parked, not due; it is due only once that
 /// turn ends.
 #[test]

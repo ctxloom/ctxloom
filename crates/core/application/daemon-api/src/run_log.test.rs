@@ -108,6 +108,7 @@ fn test_a_cut_turns_output_is_never_a_reply_a_watcher_or_the_distiller_is_told()
         owner: None,
         session: String::new(),
         engine: String::new(),
+        incarnation: 0,
     };
     let pages = [page(0, cut), page(1, reported(&[], None))];
     let told = derive(&pages);

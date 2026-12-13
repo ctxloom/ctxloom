@@ -1449,6 +1449,10 @@ message TurnCompletedRecorded {
   string harp = 10;
   // And the engine the run is for, as the enqueue recorded it.
   string engine = 11;
+  // The run's incarnation, as the enqueue recorded it: with `session` and
+  // `turn`, the turn a stamped message of the session names (additive; 0 on
+  // a turn recorded before it).
+  uint32 incarnation = 12;
 }
 
 message LoadoutRecorded {
@@ -1473,6 +1477,8 @@ message TurnFailedRecorded {
   optional ctxloom.type.v1.SessionRef owner = 6;
   string harp = 7;
   string engine = 8;
+  // The run's incarnation, as on `TurnCompletedRecorded`.
+  uint32 incarnation = 9;
 }
 
 message StopRequested {
@@ -1500,6 +1506,8 @@ message TurnInterrupted {
   optional ctxloom.type.v1.SessionRef owner = 7;
   string harp = 8;
   string engine = 9;
+  // The run's incarnation, as on `TurnCompletedRecorded`.
+  uint32 incarnation = 10;
 }
 
 message SummaryReportedRecorded {

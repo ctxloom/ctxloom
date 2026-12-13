@@ -4,7 +4,6 @@
 //! order the race would, never by waiting.
 
 use crate::aggregate::tests::{mint, Session, HARP};
-use crate::Face;
 use crate::{
     AdmitInternalChild, AgentLaunch, AgentLaunched, Child, ChildAdmitted, ChildEnded,
     ChildForgotten, ChildLaunchFailed, ClearChild, ClearRequested, CloseSession, Delivery,
@@ -13,6 +12,7 @@ use crate::{
     RecordTurnRefused, SendMessage, SessionClosed, SessionEvent, SessionRef, TargetTrust,
     TurnRefused,
 };
+use crate::{Face, SenderTurn};
 
 /// The stream the harness addresses: root `[7; 16]`, as text.
 const ME: &str = "07070707-0707-0707-0707-070707070707";
@@ -64,6 +64,8 @@ fn send(id: &str, delivery: Delivery, requester: Option<&str>) -> SendMessage {
         requester: requester.map(at),
         in_reply_to: None,
         record_unwakeable: false,
+        sender_turn: None,
+        notice_of: None,
     }
 }
 
@@ -231,8 +233,113 @@ fn a_message_records_its_id_delivery_text_and_sender() {
             run: 1,
             face: Face::Driven,
             engine: "claude-code".to_string(),
+            sender_turn: None,
         })]
     );
+}
+
+/// The turn the daemon stamped on a send is recorded with the message, and a
+/// send with none records none.
+#[test]
+fn a_message_records_the_turn_its_sender_was_in() {
+    let mut session = child();
+    let stamped = SendMessage {
+        sender_turn: Some(SenderTurn {
+            incarnation: 2,
+            turn: 7,
+        }),
+        ..send("m1", Delivery::Wake, Some(OWNER))
+    };
+    let events = session.run(stamped).unwrap();
+    let [SessionEvent::MessageSent(sent)] = events.as_slice() else {
+        panic!("one MessageSent expected: {events:?}");
+    };
+    assert_eq!(
+        sent.sender_turn,
+        Some(SenderTurn {
+            incarnation: 2,
+            turn: 7
+        })
+    );
+}
+
+/// A message `OWNER` sent in `turn` of its incarnation 1, as the daemon
+/// stamps it, or with no stamp.
+fn heard(id: &str, turn: Option<u64>) -> SessionEvent {
+    SessionEvent::MessageSent(MessageSent {
+        message_id: id.to_string(),
+        delivery: Delivery::Wake,
+        text: "done".to_string(),
+        sender: Some(at(OWNER)),
+        in_reply_to: None,
+        run: 1,
+        face: Face::Driven,
+        engine: "claude-code".to_string(),
+        sender_turn: turn.map(|turn| SenderTurn {
+            incarnation: 1,
+            turn,
+        }),
+    })
+}
+
+/// A notice (a daemon wake) of `OWNER`'s `turn` of incarnation 1.
+fn notice_of(id: &str, turn: u64) -> SendMessage {
+    SendMessage {
+        notice_of: Some(crate::ChildTurn {
+            session: OWNER.to_string(),
+            incarnation: 1,
+            turn,
+        }),
+        record_unwakeable: true,
+        ..send(id, Delivery::Wake, None)
+    }
+}
+
+/// A notice of a turn that already sent the session a message is recorded as
+/// nothing: that message told it.
+#[test]
+fn a_notice_of_a_turn_that_sent_the_session_a_message_records_nothing() {
+    let mut session = child();
+    session.given([heard("r1", Some(3))]);
+    assert_eq!(session.run(notice_of("notice:1", 3)).unwrap(), vec![]);
+}
+
+/// A turn that sent nothing, another turn's message, an unstamped message
+/// and a message of another sender each leave the notice recorded: the
+/// session is told the child went quiet.
+#[test]
+fn a_notice_of_a_turn_that_sent_it_nothing_is_recorded() {
+    let mut silent = child();
+    assert_eq!(silent.run(notice_of("notice:1", 3)).unwrap().len(), 1);
+    let mut other_turn = child();
+    other_turn.given([heard("r1", Some(4))]);
+    assert_eq!(other_turn.run(notice_of("notice:1", 3)).unwrap().len(), 1);
+    let mut unstamped = child();
+    unstamped.given([heard("r1", None)]);
+    assert_eq!(unstamped.run(notice_of("notice:1", 3)).unwrap().len(), 1);
+}
+
+/// A notice with no turn named (a run's end, a title failure) is recorded
+/// whatever the session has heard.
+#[test]
+fn a_notice_naming_no_turn_is_recorded_whatever_the_session_heard() {
+    let mut session = child();
+    session.given([heard("r1", Some(3))]);
+    let plain = SendMessage {
+        record_unwakeable: true,
+        ..send("notice:run", Delivery::Wake, None)
+    };
+    assert_eq!(session.run(plain).unwrap().len(), 1);
+}
+
+/// A notice that is recorded and sent again, under its key, is a DUPLICATE.
+#[test]
+fn a_notice_sent_again_records_once() {
+    let mut session = child();
+    let notice = notice_of("notice:1", 3);
+    let first = session.keyed(&notice, "notice:1").unwrap();
+    assert_eq!(first.map(|events| events.len()), Some(1));
+    assert_eq!(session.keyed(&notice, "notice:1").unwrap(), None);
 }
 
 /// A message to a session whose incarnation 3 is open records `run: 3`; one

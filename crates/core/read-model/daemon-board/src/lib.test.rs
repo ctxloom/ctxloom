@@ -144,6 +144,7 @@ fn run_events() -> Vec<Any> {
             owner: None,
             session: String::new(),
             engine: String::new(),
+            incarnation: 0,
         })
         .to_any(),
     ]
@@ -259,6 +260,7 @@ fn a_turn_interrupted_is_folded_with_who_why_and_the_engines_output() {
         owner: None,
         session: String::new(),
         engine: String::new(),
+        incarnation: 0,
     })
     .to_any();
     let mut board = Board::new();
@@ -298,6 +300,7 @@ fn a_failed_turn_is_no_interruption_whatever_its_class() {
             owner: None,
             session: String::new(),
             engine: String::new(),
+            incarnation: 0,
         })
         .to_any();
         let mut board = Board::new();
@@ -460,6 +463,7 @@ fn a_session_keeps_its_admissions_and_clears() {
             text: "hello".to_string(),
             sender: None,
             in_reply_to: None,
+            sender_turn: None,
         })
         .to_any(),
         SessionEvent::ClearRequested(ClearRequested {
@@ -618,6 +622,7 @@ fn a_run_keeps_how_its_last_turn_failed_until_one_completes_and_its_ends_words()
             owner: None,
             session: String::new(),
             engine: String::new(),
+            incarnation: 0,
         })
         .to_any(),
     );

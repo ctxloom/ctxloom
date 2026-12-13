@@ -260,6 +260,20 @@ impl Commands {
         said(ran)
     }
 
+    /// `home-write ...`: the home write set a run is enqueued with, listed and
+    /// narrowed through her daemon.
+    pub fn home_write(
+        &mut self,
+        call: &Call<'_>,
+        speaker: &Speaker<'_>,
+        out: &mut dyn Write,
+    ) -> Result<Exit, Failure> {
+        let verb = session_cli::home_write_verb(matches_of(call, session_cli::HOME_WRITE_NOUN));
+        let wiring = Wiring::new(Arc::clone(&self.env)).map_err(|e| failed(Box::new(e)))?;
+        let caller = crate::daemon::user_caller(&wiring, &self.version);
+        said(session_cli::home_write(&verb, &caller, speaker, out))
+    }
+
     /// How `deck` draws: the caller's environment decides colour and glyphs;
     /// the screen's clock is ahead of the system's by the span
     /// `CTXLOOM_TEST_CLOCK_OFFSET` names (under `test-support`, as every

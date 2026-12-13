@@ -275,6 +275,7 @@ impl Extension for Commands {
         nouns.extend(setup_cli::nouns());
         nouns.extend(container_cli::nouns());
         nouns.push(project_noun());
+        nouns.push(ctxloom_cli::shaped(session_cli::home_write_noun()));
         nouns.extend(sessions::nouns());
         nouns.push(crate::daemon::cli::noun());
         #[cfg(feature = "test-support")]
@@ -516,6 +517,9 @@ impl Commands {
         }
         if noun == sessions::DECK_NOUN {
             return self.deck(call, speaker, out, err);
+        }
+        if noun == session_cli::HOME_WRITE_NOUN {
+            return self.home_write(call, speaker, out);
         }
         if route == Route::Sessions {
             if noun == "session" {

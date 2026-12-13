@@ -39,3 +39,7 @@ session-cli-trust-undo-question = Take back your trust in this project?
 session-cli-trust-none = No project is trusted.
 session-cli-trust-by = { $name }  by { $actor }
 session-cli-trust-by-since = { $name }  by { $actor } since { $when }
+session-cli-home-write-enabled = { $name }  { $ops }  limit { $max_changes } per run  enabled
+session-cli-home-write-disabled = { $name }  { $ops }  limit { $max_changes } per run  disabled
+session-cli-home-write-now-enabled = { $entry }: enabled
+session-cli-home-write-now-disabled = { $entry }: disabled, for runs enqueued from now on

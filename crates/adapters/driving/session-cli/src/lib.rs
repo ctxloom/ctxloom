@@ -55,6 +55,7 @@ mod approvals;
 mod bindings;
 mod deck;
 mod error;
+mod home_write;
 mod log_text;
 mod render;
 mod run;
@@ -73,6 +74,10 @@ pub use deck::{
 #[cfg(any(test, feature = "test-support"))]
 pub use error::diagnostic_samples;
 pub use error::{CliFault, EN_US};
+pub use home_write::{
+    home_write, noun as home_write_noun, verb_of as home_write_verb, HomeWriteVerb,
+    NOUN as HOME_WRITE_NOUN,
+};
 #[cfg(feature = "purge")]
 pub use run::destroy;
 pub use run::{child, is_child, is_destroy, is_read, read, Done, Failure};

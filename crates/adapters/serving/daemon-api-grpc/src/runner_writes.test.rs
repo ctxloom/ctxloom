@@ -980,7 +980,7 @@ async fn a_tree_fact_sent_twice_is_a_duplicate_and_one_with_no_key_is_refused() 
     assert_ne!(refused.code(), Code::Ok);
 }
 
-/// A run that holds a write grant on a tree is refused, at the gate and on the wire, each of the four messages that would bind it to an intent: the step's record, its failure, the tree's observation and the abandon of an intent. The record is the one the store derives (it lists none of them), and each is answered as the kernel answers a domain it does not serve, so a runner learns nothing of what exists; nothing is written.
+/// A run that holds a write grant on a tree is refused, at the gate and on the wire, each of the four messages that would bind it to an intent: the step's record, its failure, the tree's observation and the abandon of an intent. The run's record here is its fixture's with the step facts taken out, as the store's records of a write-granted run list none; each is answered as the kernel answers a domain it does not serve, so a runner learns nothing of what exists; nothing is written.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_run_is_refused_the_step_facts_the_observation_and_the_abandon_on_the_wire() {
     let records = records_with(Some(key().digest()), Some(footprint(false)));

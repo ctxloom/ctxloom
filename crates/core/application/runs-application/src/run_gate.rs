@@ -96,20 +96,26 @@ pub fn run_allowlist() -> Allowlist {
 ///
 /// A run is allowed NONE of the four messages that bind it to an intent:
 /// `RecordStepDone`, `RecordStepFailed`, `RecordTreeObserved` (facts) and
-/// `AbandonIntent` (a command). The binding machinery below the allowlist is
-/// built, tested and switched off: `run_request_id` derives each run's intent
-/// ids (a run naming another's names an intent of its own), `namespaced`
-/// applies it to a command's id, a step fact's and an abandon's and stamps the
-/// abandon's `writer` from the run, `fact_denial` holds a step done's observed
-/// paths to the grant's, and the library aggregate refuses an abandon that
-/// names no writer. A deliberate widening lists the facts on a run's record
-/// and this command here, after the two gaps are closed: (5) the aggregate
-/// still refuses a run abandoning its own intent when the intent's evidence
-/// writer is the run's, and cannot tell a run's decision from the daemon's, so
-/// it needs a typed own-marker on the abandon; (6i) the aggregate does not
-/// check a step fact's observed paths against the intent's own step paths, so
-/// a run can restate ids inside its grant that its step did not write, which
-/// matters where two runs' grants overlap.
+/// `AbandonIntent` (a command). The step-fact and abandon halves of the binding
+/// machinery are built and tested but off, since nothing lists those messages:
+/// `fact_denial` holds a step done's observed paths to the grant's, the abandon's
+/// `writer` is stamped from the run, and the library aggregate refuses an abandon
+/// that names no writer.
+///
+/// The command-id half is LIVE. `namespaced` derives every allowed library
+/// command's `command_id` (the intent's request id) through `run_request_id`, for
+/// a run and for a station acting for one, so a runner-side writer must expect its
+/// intents under derived ids, and look them up by the same derivation. It is
+/// deterministic, so a resend is still a duplicate, and a run sending another
+/// run's command id gets an intent of its own.
+///
+/// A deliberate widening lists the facts on a run's record and the abandon here,
+/// after the two gaps are closed: (5) the aggregate still refuses a run abandoning
+/// its own intent when the intent's evidence writer is the run's, and cannot tell
+/// a run's decision from the daemon's, so it needs a typed own-marker on the
+/// abandon; (6i) the aggregate does not check a step fact's observed paths against
+/// the intent's own step paths, so a run could restate ids inside its grant that
+/// its step did not write, which matters where two runs' grants overlap.
 pub(crate) fn run_library_commands() -> Vec<String> {
     vec![
         url::<library_tree::ReplaceFile>(),

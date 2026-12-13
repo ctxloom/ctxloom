@@ -180,7 +180,7 @@ fn owned_after_stamp(book: CommandBook) -> bool {
     gate.owns(&runner, &stamped.cover.expect("addressed"))
 }
 
-/// A run is refused each of the four at the gate: the step's record, its failure, the tree's observation and the abandon of an intent are on no run's list, whatever its footprint, so a later widening is a deliberate edit of the allowlist and not a side effect. The record is the one the store derives for a run with a write grant: it lists none.
+/// A run is refused each of the four at the gate: the step's record, its failure, the tree's observation and the abandon of an intent are on no run's list, whatever its footprint, so a later widening is a deliberate edit of the allowlist and not a side effect. The gate here is given a record that lists none, as the store's records of a write-granted run do (`a_run_with_a_write_grant_is_listed_no_library_fact` holds that half).
 #[test]
 fn test_a_run_is_refused_each_of_the_four_at_the_gate() {
     let (_, principal) = admitted_listing(1, footprint(), Vec::new());

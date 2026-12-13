@@ -676,6 +676,16 @@ for line in sys.stdin:
     elif method == "session/prompt":
         blocks = (message.get("params") or {}).get("prompt") or []
         said = " ".join(b.get("text", "") for b in blocks if isinstance(b, dict))
+        # `refuse` holds a count and a text: the prompts holding the text the
+        # stand-in answers with an error, that many, none of them received.
+        refuse = os.path.join(sys.argv[1], "refuse")
+        owed, _, only = (open(refuse).read().strip() if os.path.exists(refuse) else "0").partition(" ")
+        if int(owed) > 0 and only in said:
+            open(refuse, "w").write(str(int(owed) - 1) + " " + only)
+            with open(os.path.join(sys.argv[1], "refused"), "a") as log:
+                log.write(said.replace("\n", " ") + "\n")
+            send({"jsonrpc": "2.0", "id": ident, "error": {"code": -32000, "message": "refused"}})
+            continue
         with open(os.path.join(sys.argv[1], "prompts"), "a") as log:
             log.write(said.replace("\n", " ") + "\n")
         hold = os.path.join(sys.argv[1], "hold")

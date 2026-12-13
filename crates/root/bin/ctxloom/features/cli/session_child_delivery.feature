@@ -133,3 +133,22 @@ Feature: a message sent to a child reaches its engine once, on every engine
       And a ctxloom daemon starts serving for this home
       Then the child's engine is started again, and it received "check the tests" exactly once
       And the child's engine loaded its session again, and replayed what it had received
+
+  Rule: A prompt the engine answered with an error is told to it once and never again
+
+    Scenario: An opencode child whose engine failed a message is not told it again at its later turns' ends
+      # new: a failed turn is a told turn (at most once); later turns end, and nothing hands the message back.
+      Given an initialized ctxloom project
+      And an open, idle child "quiet-silver-fern" on engine "opencode"
+      And the child's engine refuses its next 5 prompts holding "check the tests"
+      When I run 'ctxloom session send --session quiet-silver-fern wake "check the tests" --id m1'
+      Then the command succeeds
+      And the child's engine refused "check the tests" 1 times
+      When I run 'ctxloom session send --session quiet-silver-fern wake "second" --id m2'
+      Then the command succeeds
+      And the child received "second" exactly once
+      When I run 'ctxloom session send --session quiet-silver-fern wake "third" --id m3'
+      Then the command succeeds
+      And the child received "third" exactly once
+      And the child's engine refused "check the tests" 1 times
+      And the child has not received "check the tests"

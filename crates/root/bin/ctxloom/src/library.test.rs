@@ -746,16 +746,7 @@ impl Project {
             .current_dir(cwd);
         // The user's login passes as it is, so what ctxloom records as her
         // (a trust's actor, step 8 U1) is the account running the test.
-        // The suite's hosting switch passes too (`CTXLOOM_TEST_HOSTING`):
-        // a run that sets it has every daemon host its children so.
-        for name in [
-            "PATH",
-            "SystemRoot",
-            "USER",
-            "LOGNAME",
-            "USERNAME",
-            "CTXLOOM_TEST_HOSTING",
-        ] {
+        for name in ["PATH", "SystemRoot", "USER", "LOGNAME", "USERNAME"] {
             if let Some(value) = crate::tests::host_var(name) {
                 command.env(name, value);
             }

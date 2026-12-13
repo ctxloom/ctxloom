@@ -28,6 +28,7 @@ fn finished() -> Session {
             incarnation: 1,
             cause: "runner-exit".to_string(),
             unfinished: Vec::new(),
+            unfinished_messages: Vec::new(),
         },
         "end:1",
     );

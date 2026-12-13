@@ -147,8 +147,8 @@ pub trait Hosting: Send + Sync {
 #[derive(Clone)]
 pub struct Observing {
     pub checkouts: library_checkout::LibraryCheckouts,
-    pub harps: Arc<dyn library_api::CheckoutHarps>,
-    pub observers: Arc<dyn library_api::Observers>,
+    pub harps: Arc<dyn library_station::CheckoutHarps>,
+    pub observers: Arc<dyn library_station::Observers>,
     /// The atomic operations a write makes its change through (step 10b
     /// U8), whose staging of a tree is swept at its first observation.
     pub operations: Arc<dyn ctxloom_ports::Operations>,
@@ -157,12 +157,9 @@ pub struct Observing {
     pub versioning: Option<Arc<dyn ctxloom_ports::LibraryVcs>>,
     /// The daemon's clock, by which a kept trash slot's age is told and
     /// purged at its tree's observation (G12).
-    pub clock: library_api::Clock,
+    pub clock: library_station::Clock,
     /// A tree's regenerable cache, which `clean` measures (step 10b U9).
     pub caches: Arc<dyn crate::Caches>,
-    /// What an MCP server's secret values are sealed with in the record;
-    /// none, its file is recorded by its content id alone.
-    pub sealing: Option<Arc<dyn run_ports::Sealing>>,
 }
 
 /// A session's state now, from its liveness lock in its project (by its
@@ -1413,8 +1410,8 @@ pub struct Api<E> {
     /// What a library read observes first (step 10a U2), and git as its
     /// caller runs it; none, a read observes nothing.
     pub(crate) observing: Option<(
-        library_api::Observations<E>,
-        Arc<dyn library_api::Observers>,
+        library_station::Observations<E>,
+        Arc<dyn library_station::Observers>,
     )>,
     /// The test-support kill points of a library write (step 10b U3);
     /// none, a write is never killed.
@@ -1590,17 +1587,13 @@ impl<E: Edge + 'static> Api<E> {
     /// `observing` (step 10a U2), recorded through its own edge.
     #[must_use]
     pub fn observing(self, observing: Observing) -> Api<E> {
-        let observations = library_api::Observations::new(
+        let observations = library_station::Observations::new(
             Arc::clone(&self.parts.edge),
             observing.checkouts,
             observing.harps,
         )
         .sweeping(observing.operations)
         .purging(observing.clock);
-        let observations = match observing.sealing {
-            Some(sealing) => observations.sealing(sealing),
-            None => observations,
-        };
         let observations = match observing.versioning {
             Some(versioning) => observations.versioning(versioning),
             None => observations,
@@ -1626,7 +1619,7 @@ impl<E: Edge + 'static> Api<E> {
         let said = observations
             .observe_read(observers.as_ref(), project)
             .await
-            .map_err(|library_api::ReadError::Failed(failure)| {
+            .map_err(|library_station::ReadError::Failed(failure)| {
                 ApiError::diagnosed(failure.as_ref())
             })?;
         Ok(said

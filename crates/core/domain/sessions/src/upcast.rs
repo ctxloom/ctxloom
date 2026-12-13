@@ -29,6 +29,10 @@ pub const INFORM_RECAST_NOTE: &str =
 /// at the next turn.
 const INFORM: i32 = 1;
 
+/// `Face::Unspecified`: the face a message of version 0 holds, which never
+/// wrote one.
+const UNSPECIFIED_FACE: i32 = 0;
+
 /// The attempt a `TitleFailed` recorded before attempts were numbered is: the
 /// one failure per retitle id that its key allowed.
 pub const RECAST_TITLE_ATTEMPT: u32 = 1;
@@ -110,11 +114,20 @@ struct MessageSentV0 {
     sender: Option<sessions_proto::v1::SessionRef>,
     #[prost(string, optional, tag = "5")]
     in_reply_to: Option<String>,
+    // No payload is stamped, so a message recorded in the current shape is
+    // read through this type too: the addressing it carries is carried on,
+    // not dropped. A message of version 0 never wrote these.
+    #[prost(uint32, tag = "6")]
+    run: u32,
+    #[prost(int32, tag = "7")]
+    face: i32,
+    #[prost(string, tag = "8")]
+    engine: String,
 }
 
 /// 0 to 1: an inform becomes a wake whose text opens with
-/// [`INFORM_RECAST_NOTE`]; any other delivery is carried as it is. The
-/// message predates its addressing: no incarnation, and the gated face.
+/// [`INFORM_RECAST_NOTE`]; any other delivery is carried as it is. A message
+/// that predates its addressing has no incarnation, and the gated face.
 impl From<MessageSentV0> for sessions_proto::v1::MessageSent {
     fn from(old: MessageSentV0) -> Self {
         let inform = old.delivery == INFORM;
@@ -132,9 +145,12 @@ impl From<MessageSentV0> for sessions_proto::v1::MessageSent {
             },
             sender: old.sender,
             in_reply_to: old.in_reply_to,
-            run: 0,
-            face: sessions_proto::v1::Face::Driven.into(),
-            engine: String::new(),
+            run: old.run,
+            face: match old.face {
+                UNSPECIFIED_FACE => sessions_proto::v1::Face::Driven.into(),
+                face => face,
+            },
+            engine: old.engine,
         }
     }
 }
@@ -287,6 +303,9 @@ pub fn recorded_inform(sequence: u64, id: &str, text: &str) -> angzarr_embedded:
         text: text.to_string(),
         sender: None,
         in_reply_to: None,
+        run: 0,
+        face: UNSPECIFIED_FACE,
+        engine: String::new(),
     };
     let command =
         Uuid::from_bytes([u8::try_from(sequence).unwrap_or(u8::MAX).saturating_add(1); 16]);

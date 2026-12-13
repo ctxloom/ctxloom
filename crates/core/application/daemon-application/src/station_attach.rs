@@ -144,11 +144,9 @@ impl<E: Edge> StationAttach<E> {
         };
         let book = CommandBook::command_of(cover_of(site), &station::StationCommand::from(attach));
         self.edge.handle(book).await.map_err(refused)?;
-        let epoch = self
-            .stations
-            .index()
-            .site(site)
-            .map_or(seen_epoch + 1, |row| row.epoch);
+        // The aggregate refuses unless the view was its epoch and attaches exactly one
+        // above it, so this is the epoch it took; no read-back of an index that may lag.
+        let epoch = seen_epoch + 1;
         let attach_key = self.keys.mint();
         self.edge
             .handle(fact_book(

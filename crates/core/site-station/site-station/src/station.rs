@@ -79,6 +79,15 @@ pub enum Exit {
     Failed(StationError),
 }
 
+/// How long the station goes unheard before it stops itself: two thirds of the attachment's
+/// time. The daemon lapses a holder a full time after it received the last renewal, which is
+/// earlier than the station heard its answer, so stopping at the whole time could overlap the
+/// daemon's lapse (and a successor's attach): two thirds leaves the margin of a renewal's
+/// cadence (a third) and its round trip.
+fn self_stop_after(ttl_seconds: u32) -> Duration {
+    Duration::from_secs(u64::from(ttl_seconds)) * 2 / 3
+}
+
 enum State {
     Detached,
     Attached {
@@ -165,7 +174,7 @@ impl<L: Link, E: EndpointFile, C: Clock, U: Usage> Station<L, E, C, U> {
 
     /// Renew when a third of the attachment's time has passed since the last
     /// renewal. A stale epoch ends the station; a failed call is tried again
-    /// next cadence, until the attachment's whole time has gone unheard.
+    /// next cadence, until two thirds of the attachment's time have gone unheard.
     fn renew(
         &mut self,
         attachment: Attachment,
@@ -184,7 +193,7 @@ impl<L: Link, E: EndpointFile, C: Clock, U: Usage> Station<L, E, C, U> {
             }
         }
         let silent = now.saturating_sub(heard);
-        if silent > Duration::from_secs(u64::from(attachment.ttl_seconds)) {
+        if silent >= self_stop_after(attachment.ttl_seconds) {
             self.endpoint.retract();
             return Some(Exit::Failed(StationError::Lost {
                 seconds: silent.as_secs(),

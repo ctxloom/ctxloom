@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use angzarr_embedded::{Failure, KernelError, Payload as _, StoreError};
 use run_launcher::fakes::TestEdge;
 use run_ports::{Edge as _, Token, TokenSource};
 use station::{StationKind, StationRejection};
@@ -257,4 +258,145 @@ async fn a_silent_holder_is_replaced_only_past_the_daemons_start_plus_its_time()
         .await
         .unwrap();
     assert_eq!(attached.epoch, 2, "past it, the silent holder is replaced");
+}
+
+/// An edge that refuses every command of the core's own, as a kernel that failed would.
+struct Refusing(Arc<TestEdge>);
+
+impl run_ports::Edge for Refusing {
+    async fn serve(
+        &self,
+        book: angzarr_embedded::v1::CommandBook,
+        arrival: run_ports::Arrival,
+    ) -> Result<angzarr_embedded::Answered, run_ports::Unserved> {
+        self.0.serve(book, arrival).await
+    }
+
+    async fn handle(
+        &self,
+        _: angzarr_embedded::v1::CommandBook,
+    ) -> Result<angzarr_embedded::Answered, Failure<angzarr_embedded::Rejected>> {
+        Err(Failure::Kernel(KernelError::Store(StoreError::Conflict {
+            stream: Box::default(),
+            expected: 0,
+            actual: 1,
+        })))
+    }
+
+    async fn events(
+        &self,
+        cover: &angzarr_embedded::v1::Cover,
+        from: u64,
+    ) -> Result<Vec<angzarr_embedded::v1::EventPage>, StoreError> {
+        self.0.events(cover, from).await
+    }
+
+    async fn head(&self, cover: &angzarr_embedded::v1::Cover) -> Result<u64, StoreError> {
+        self.0.head(cover).await
+    }
+}
+
+/// Rule 3: the bootstrap's fact is recorded BEFORE the process starts, so a record the kernel
+/// refused starts nothing: the launch is an error and the host was never asked.
+#[tokio::test]
+async fn a_launch_whose_bootstrap_was_not_recorded_starts_no_process() {
+    let w = world();
+    let launcher = LaunchStation::new(
+        Arc::new(Refusing(Arc::clone(&w.edge))),
+        w.edge.stations(),
+        Arc::new(Counting::default()),
+        w.spawns.clone(),
+    );
+    let launched = launcher.launch(SITE).await;
+    assert!(
+        launched
+            .as_ref()
+            .is_err_and(|why| why.contains("not recorded")),
+        "{launched:?}"
+    );
+    assert!(
+        w.spawns.started.lock().unwrap().is_empty(),
+        "no process was started"
+    );
+}
+
+/// The attach key's epoch is the one the aggregate gave the attach (the epoch the daemon's view
+/// saw, plus one), not one read back from the index: an index that lags the kernel's fold would
+/// give the OLD epoch, whose key is the previous attachment's, and the new key's digest would be
+/// dropped as a DUPLICATE.
+#[tokio::test]
+async fn the_attach_keys_epoch_is_the_one_the_attach_took_even_when_the_index_lags() {
+    use angzarr_embedded::angzarr_router::hpb::ProjectRequest;
+    use angzarr_embedded::ProjectorHandler as _;
+    let w = world();
+    w.launcher().launch(SITE).await.unwrap();
+    let first = w.spawns.started.lock().unwrap()[0].clone();
+    w.attach(None).exchange(presented(&first)).await.unwrap();
+    // An index that folded the first attachment and nothing since.
+    let lagging = station_index::StationIndexes::default();
+    let cover = super::cover_of(SITE);
+    let pages = w.edge.events(&cover, 0).await.unwrap();
+    lagging
+        .dispatch(&ProjectRequest {
+            events: Some(angzarr_embedded::v1::EventBook {
+                next_sequence: pages.last().map_or(0, |page| page.sequence + 1),
+                cover: Some(cover),
+                pages,
+                snapshot: None,
+                ..Default::default()
+            }),
+        })
+        .await
+        .unwrap();
+    let second = Token::from_bytes([0x66; 32]);
+    w.edge
+        .handle(super::fact_book(
+            SITE,
+            station::RecordStationCredential {
+                site: SITE.to_string(),
+                kind: station::StationCredentialKind::Bootstrap,
+                digest: second.digest().as_bytes().to_vec(),
+            },
+            station::bootstrap_key(SITE, 2, second.digest().as_bytes()),
+        ))
+        .await
+        .unwrap();
+    w.edge.advance(60);
+    struct Keys;
+    impl TokenSource for Keys {
+        fn mint(&self) -> Token {
+            Token::from_bytes([0x77; 32])
+        }
+    }
+    let started = Some(angzarr_embedded::Timestamp {
+        seconds: 0,
+        nanos: 0,
+    });
+    let attach = StationAttach::new(
+        Arc::clone(&w.edge),
+        lagging,
+        Arc::clone(&w.liveness),
+        Arc::new(Keys),
+        started,
+    );
+    let attached = attach.exchange(presented(&second)).await.unwrap();
+    assert_eq!(attached.epoch, 2, "the second attachment's epoch");
+    let held = w.edge.stations().index().site(SITE).unwrap();
+    assert_eq!(held.epoch, 2);
+    // The key's digest is on the stream: its fact was not a DUPLICATE of epoch 1's.
+    let events = w.edge.events(&super::cover_of(SITE), 0).await.unwrap();
+    let issued = events
+        .iter()
+        .filter_map(|page| match &page.body {
+            Some(angzarr_embedded::v1::event_page::Body::Event(any)) => {
+                station::StationEvent::from_any(any).ok()
+            }
+            _ => None,
+        })
+        .filter(|event| {
+            matches!(event, station::StationEvent::StationCredentialIssued(issued)
+                if issued.kind == station::StationCredentialKind::Attach && issued.epoch == 2)
+        })
+        .count();
+    assert_eq!(issued, 1, "the epoch-2 attach key was recorded");
 }

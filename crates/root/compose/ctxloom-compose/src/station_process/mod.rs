@@ -13,9 +13,15 @@
 //! - the verb: serve. The human's `ctxloom station status` and `takeover` are the visible
 //!   verbs; [`probe_endpoint`] is the one probe of a station's endpoint file.
 //!
-//! Stub, named: stop on a signal is not wired (the runner's signals are
-//! async); the verb is stopped by the daemon's lapse or by being killed, and
-//! its tick loop takes a stop flag nothing sets yet ([`shell::NeverStopped`]).
+//! The files (endpoint, bootstrap, log) are per HOME, not per site: a home is one site's
+//! (the host's, or a container's own filesystem), and a container's station keeps its files in
+//! the container (runner-io design 7.6), so two sites never share a `station/` directory.
+//!
+//! The verb stops on SIGTERM or SIGINT: its loop reads a flag the signals raise
+//! ([`shell::StopOnSignal`]), so a clean stop sends the release and takes the
+//! endpoint away. Where the process cannot listen for them it says so and runs
+//! on without ([`shell::StopOnSignal::never`]); it is then ended by the
+//! daemon's lapse or by being killed.
 
 mod hosts;
 mod shell;
@@ -31,13 +37,16 @@ use process_env::EnvSnapshot;
 use site_station::{Config, EndpointRecord, Exit, Station, UnadmittedLink};
 
 pub use hosts::ProcessStationHosts;
-pub use shell::{endpoint_path, FileEndpoint, Listener, NeverStopped, ProcessClock, STATION_DIR};
+pub use shell::{endpoint_path, FileEndpoint, Listener, ProcessClock, StopOnSignal, STATION_DIR};
 
 /// The hidden verb a station process is started as.
 pub const STATION_VERB: &str = "station-process";
 
 /// How long a station with nothing using it stays (about 15 minutes).
 pub const IDLE_AFTER: Duration = Duration::from_secs(15 * 60);
+
+/// The signals that stop the station: a clean stop, which releases.
+const HEARD: [os::Signal; 2] = [os::Signal::Terminate, os::Signal::Interrupt];
 
 /// How often the station looks at its clock and its ports.
 const ROUND: Duration = Duration::from_secs(1);
@@ -101,7 +110,13 @@ fn serve(fs: &Arc<dyn Fs>, home: &Path, say: impl Fn(String)) -> u8 {
         listener.usage(),
         config,
     );
-    match drive(&mut station, &NeverStopped, ROUND) {
+    let stop = StopOnSignal::listening(|| fs.os().signals(&HEARD), &HEARD).unwrap_or_else(|why| {
+        say(format!(
+            "cannot listen for SIGTERM and SIGINT ({why}): a signal ends the station"
+        ));
+        StopOnSignal::never()
+    });
+    match drive(&mut station, &stop, ROUND) {
         Exit::Idle | Exit::Stopped => 0,
         Exit::Failed(why) => {
             say(why.to_string());
@@ -113,7 +128,7 @@ fn serve(fs: &Arc<dyn Fs>, home: &Path, say: impl Fn(String)) -> u8 {
 /// Tick `station` every `round` until it exits.
 fn drive<L, E, C, U>(
     station: &mut Station<L, E, C, U>,
-    stop: &NeverStopped,
+    stop: &StopOnSignal,
     round: Duration,
 ) -> Exit
 where

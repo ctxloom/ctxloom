@@ -27,6 +27,9 @@ pub fn endpoint_path(home: &Path) -> PathBuf {
 pub struct FileEndpoint {
     fs: Arc<dyn Fs>,
     home: PathBuf,
+    /// What this station published, so it takes away only that: a successor that has
+    /// published to the same path since keeps its own endpoint.
+    published: Option<String>,
 }
 
 impl FileEndpoint {
@@ -34,6 +37,7 @@ impl FileEndpoint {
         FileEndpoint {
             fs,
             home: home.to_path_buf(),
+            published: None,
         }
     }
 }
@@ -46,17 +50,25 @@ impl EndpointFile for FileEndpoint {
                 .create_dir_all(dir, Mode::from_bits(0o700))
                 .map_err(|e| e.to_string())?;
         }
+        let text = record.to_text();
         self.fs
-            .write_atomic(
-                &path,
-                record.to_text().as_bytes(),
-                Perms::Exact(Mode::from_bits(0o600)),
-            )
-            .map_err(|e| e.to_string())
+            .write_atomic(&path, text.as_bytes(), Perms::Exact(Mode::from_bits(0o600)))
+            .map_err(|e| e.to_string())?;
+        self.published = Some(text);
+        Ok(())
     }
 
+    /// Delete the file only while it still names this station's address: a station that was
+    /// superseded or lost has a successor, which published its own port (a port is held by one
+    /// listener at a time) to the same path.
     fn retract(&mut self) {
-        let _ = self.fs.remove_file(&endpoint_path(&self.home));
+        let Some(own) = self.published.take() else {
+            return;
+        };
+        let path = endpoint_path(&self.home);
+        if self.fs.read_to_string(&path).is_ok_and(|held| held == own) {
+            let _ = self.fs.remove_file(&path);
+        }
     }
 }
 
@@ -81,13 +93,62 @@ impl Clock for ProcessClock {
     }
 }
 
-/// The stop the verb's loop is asked about: stub, named, until the process
-/// hears its signals (the runner's are async). Nothing sets it.
-pub struct NeverStopped;
+/// The stop the verb's loop is asked about: raised by the signals it was
+/// made to hear (SIGTERM and SIGINT in the verb), heard on a runtime of its
+/// own that lives as long as this does, as the supervisor's is.
+pub struct StopOnSignal {
+    flag: Arc<AtomicBool>,
+    _runtime: Option<tokio::runtime::Runtime>,
+}
 
-impl NeverStopped {
+impl StopOnSignal {
+    /// Hear the signals `signals` makes (called inside the listener's
+    /// runtime, so the process's default for each of `heard` is gone from now
+    /// on), raising the flag on the first of `heard`.
+    pub fn listening(
+        signals: impl FnOnce() -> std::io::Result<os::Signals>,
+        heard: &'static [os::Signal],
+    ) -> Result<StopOnSignal, String> {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .map_err(|e| e.to_string())?;
+        let flag = Arc::new(AtomicBool::new(false));
+        let signals = {
+            let _entered = runtime.enter();
+            signals().map_err(|e| e.to_string())?
+        };
+        runtime.spawn(hear_stop(signals, heard, Arc::clone(&flag)));
+        Ok(StopOnSignal {
+            flag,
+            _runtime: Some(runtime),
+        })
+    }
+
+    /// A stop nothing raises: what stands when the process cannot listen for
+    /// its signals (said), so a SIGTERM ends it as it would any process.
+    pub fn never() -> StopOnSignal {
+        StopOnSignal {
+            flag: Arc::new(AtomicBool::new(false)),
+            _runtime: None,
+        }
+    }
+
     pub fn requested(&self) -> bool {
-        false
+        self.flag.load(Ordering::SeqCst)
+    }
+}
+
+/// Wait for the first of `heard`, and raise `flag`. A signal the set holds
+/// but `heard` does not is let pass.
+async fn hear_stop(mut signals: os::Signals, heard: &'static [os::Signal], flag: Arc<AtomicBool>) {
+    loop {
+        let signal = signals.recv().await;
+        if heard.contains(&signal) {
+            flag.store(true, Ordering::SeqCst);
+            return;
+        }
     }
 }
 
@@ -142,7 +203,10 @@ impl Listener {
     }
 }
 
-/// Whether any client of the listener is connected.
+/// Whether any client of the listener is connected. A client counts only while its opening is
+/// being read (at most a second), and nothing is served on the connection yet, so until the hook
+/// service (S20) the station is almost never "in use" and its idle exit fires after the idle
+/// bound whatever the clients do.
 pub struct Connected(Arc<AtomicUsize>);
 
 impl Usage for Connected {

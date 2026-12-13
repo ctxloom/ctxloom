@@ -2350,6 +2350,96 @@ fn a_drain_steers_a_busy_child_to_end_its_turn_then_hands_it_over() {
     rehosted_resuming(&world);
 }
 
+/// `session send` to the busy child with `delivery`, as message `id`.
+fn sent_to_the_busy_child(world: &World, delivery: &str, text: &str, id: &str) {
+    world.ok(&[
+        "session",
+        "send",
+        "--session",
+        CHILD,
+        delivery,
+        text,
+        "--id",
+        id,
+        "--format",
+        "json",
+    ]);
+}
+
+// The delivery of a message into a runner-hosted child's turn in flight, end to
+// end through the real daemon and runner over the fake claude: what the daemon
+// feeds its engine and in what order. These hold on whichever path feeds the
+// runner (the loop's push or the run feed's turn stream): the run feed is to
+// carry them without changing what the engine is given.
+
+/// A steer to a child whose turn is in flight reaches its engine once, and
+/// does not cut the turn: no interrupt is given the engine for it.
+#[test]
+fn a_steer_into_a_busy_childs_turn_in_flight_is_given_to_its_engine_once() {
+    if !files::runs_scripts() {
+        return;
+    }
+    let world = World::new();
+    let _daemon = a_busy_child(&world, None);
+    sent_to_the_busy_child(&world, "steer", "STEER-FYI", "s1");
+    world.until("the steer given to the engine", |w| {
+        w.input().contains("STEER-FYI").then_some(())
+    });
+    let input = world.input();
+    assert_eq!(input.matches("STEER-FYI").count(), 1, "{input}");
+    assert!(
+        !input.contains("control_request"),
+        "a steer cuts nothing: {input}"
+    );
+}
+
+/// An interrupt to a child whose turn is in flight cuts it, and its message is
+/// the next turn: the engine is asked to interrupt first, then given the text,
+/// each once.
+#[test]
+fn an_interrupt_into_a_busy_childs_turn_in_flight_cuts_it_and_runs_next() {
+    if !files::runs_scripts() {
+        return;
+    }
+    let world = World::new();
+    let _daemon = a_busy_child(&world, None);
+    sent_to_the_busy_child(&world, "interrupt", "INTERRUPT-NOW", "i1");
+    world.until("the interrupt's message given", |w| {
+        w.input().contains("INTERRUPT-NOW").then_some(())
+    });
+    let input = world.input();
+    assert_eq!(input.matches("INTERRUPT-NOW").count(), 1, "{input}");
+    assert_eq!(input.matches("control_request").count(), 1, "{input}");
+    assert!(
+        input.find("control_request") < input.find("INTERRUPT-NOW"),
+        "the turn is cut before its replacement is given: {input}"
+    );
+}
+
+/// An urgent message to a child whose turn is in flight is given its engine once,
+/// flagged to take effect now (the engine's own priority), and cuts nothing by an
+/// interrupt of ctxloom's.
+#[test]
+fn an_urgent_message_into_a_busy_childs_turn_in_flight_is_given_to_its_engine_now() {
+    if !files::runs_scripts() {
+        return;
+    }
+    let world = World::new();
+    let _daemon = a_busy_child(&world, None);
+    sent_to_the_busy_child(&world, "urgent", "URGENT-NOW", "u1");
+    world.until("the urgent message given", |w| {
+        w.input().contains("URGENT-NOW").then_some(())
+    });
+    let input = world.input();
+    assert_eq!(input.matches("URGENT-NOW").count(), 1, "{input}");
+    let given = input
+        .lines()
+        .find(|line| line.contains("URGENT-NOW"))
+        .unwrap_or_default();
+    assert!(given.contains(r#""priority":"now""#), "{given}");
+    assert!(!input.contains("control_request"), "{input}");
+}
+
 /// OD-54 (2), end to end: a busy child that does not end its turn (it
 /// ignores the interrupt) is handed over automatically once the hand-over's
 /// period has passed (here two seconds, the daemon's own clock), its turn in
@@ -2956,6 +3046,104 @@ fn test_a_prompt_hook_prints_the_contained_message_then_acknowledges_it() {
             .is_none_or(|pending| pending.iter().all(|m| m["message_id"] != "m1"))
             .then_some(())
     });
+}
+
+/// A hand-started owner (a terminal session a frontend watches) is told each report its child
+/// sends it exactly once, as message text its prompt hook delivers, and not only as the notice of
+/// the child's turn end: the report and the notice are both pending, both reach the owner's next
+/// prompt, and neither comes again at the one after.
+#[test]
+fn a_hand_started_owner_receives_each_child_report_exactly_once_as_message_text() {
+    if !files::runs_scripts() {
+        return;
+    }
+    let world = World::new();
+    let seeded = world.run(&["test", "seed-session", OWNER]);
+    assert_eq!(seeded.code, 0, "{}", seeded.said());
+    crate::tests::await_known_by(|a| world.run(a), OWNER);
+    world.watch(OWNER);
+    let launched = world.run_also(
+        &[("ANTHROPIC_API_KEY", "launchers-key")], // gitleaks:allow
+        &[
+            "session",
+            "launch",
+            OWNER,
+            "--runtime",
+            "host",
+            "--workspace",
+            "none",
+            "--name",
+            CHILD,
+            "first task",
+            "--format",
+            "json",
+        ],
+    );
+    assert_eq!(launched.code, 0, "{}\n{}", launched.said(), world.log());
+    let child_name = launched.json()["session"]["name"]
+        .as_str()
+        .expect("a name")
+        .to_string();
+    // The child's turn end is told to its owner.
+    world.until("the child's turn-end notice", |w| {
+        (!w.notices().is_empty()).then_some(())
+    });
+
+    // The child reports to its owner.
+    let reported = world.run_also(
+        &[("CTXLOOM_SESSION", child_name.as_str())],
+        &[
+            "session",
+            "send",
+            "--session",
+            OWNER,
+            "wake",
+            "REPORT-FROM-CHILD",
+            "--id",
+            "report-1",
+            "--format",
+            "json",
+        ],
+    );
+    assert_eq!(reported.code, 0, "{}\n{}", reported.said(), world.log());
+    world.until("the report pending on the owner", |w| {
+        w.show(OWNER)["pending"]
+            .as_array()
+            .is_some_and(|pending| pending.iter().any(|m| m["message_id"] == "report-1"))
+            .then_some(())
+    });
+
+    let owner_name = world.show(OWNER)["name"].as_str().unwrap().to_string();
+    let prompt = |text: &str| {
+        let mut hook = world.project.start_talking(
+            &[
+                ("CTXLOOM_DAEMON_IDLE_SECONDS", "60"),
+                ("CTXLOOM_SESSION", owner_name.as_str()),
+            ],
+            &["hook", "claude-code", "execute", "UserPromptSubmit"],
+        );
+        crate::tests::feed(hook.stdin.take().unwrap(), text);
+        let ran = super::Ran::of(hook.wait_with_output().unwrap());
+        assert_eq!(ran.code, 0, "{}\n{}", ran.said(), world.log());
+        super::parse_one(&ran.stdout)["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string()
+    };
+    let first = prompt(r#"{"prompt":"go on"}"#);
+    assert_eq!(first.matches("REPORT-FROM-CHILD").count(), 1, "{first}");
+    assert!(
+        first.contains("finished its turn"),
+        "the notice too: {first}"
+    );
+    world.until("the owner's messages acknowledged", |w| {
+        w.show(OWNER)["pending"]
+            .as_array()
+            .is_none_or(Vec::is_empty)
+            .then_some(())
+    });
+    let second = prompt(r#"{"prompt":"and then"}"#);
+    assert_eq!(second.matches("REPORT-FROM-CHILD").count(), 0, "{second}");
 }
 
 // ------------------------------------------------ readiness across the lifecycle

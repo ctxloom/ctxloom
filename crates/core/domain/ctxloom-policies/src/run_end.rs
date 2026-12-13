@@ -51,9 +51,26 @@ fn told(ended: &RunEnded) -> Option<(Uuid, RecordIncarnationEnded)> {
                 incarnation: ended.incarnation,
                 cause: cause_of(ended).to_string(),
                 unfinished: ended.unfinished.clone(),
+                unfinished_messages: ended.unfinished_messages.iter().map(handed_back).collect(),
             },
         )
     })
+}
+
+/// A message the run owes again, as the session holds it: with its delivery
+/// and its sender.
+fn handed_back(owed: &runs::OwedMessage) -> sessions::UnhandedMessage {
+    sessions::UnhandedMessage {
+        message_id: owed.message_id.clone(),
+        delivery: crate::message_turn::session_delivery(owed.delivery),
+        sender: owed
+            .requester
+            .as_ref()
+            .map(|requester| sessions::SessionRef {
+                project_id: requester.project_id.clone(),
+                session: requester.session.clone(),
+            }),
+    }
 }
 
 // The causes a session's incarnation ends with: `plan` reads them.

@@ -52,6 +52,8 @@ pub(super) fn turn_queued() -> Any {
         resume: true,
         message_ids: vec!["m1".to_string()],
         delivery: TurnDelivery::Wake,
+
+        requester: None,
     }))
 }
 
@@ -81,6 +83,8 @@ pub(super) fn engine_ended() -> Any {
         incarnation: 1,
         unfinished: Vec::new(),
         viewed_trees: Vec::new(),
+
+        unfinished_messages: Vec::new(),
     }))
 }
 

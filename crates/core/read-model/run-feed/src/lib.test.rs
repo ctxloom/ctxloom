@@ -4,11 +4,11 @@ use angzarr_embedded::testing::block_on_ready as ready;
 use angzarr_embedded::v1::{event_page, Cover, EventBook, EventPage, Uuid};
 use angzarr_embedded::{Any, Payload, ProjectorHandler};
 use runs::{
-    run_root, EndCause, Face, RunEnded, RunEnqueued, RunEvent, RunMode, StopRequested,
-    TurnDelivery, TurnFed, TurnQueued, RUN_DOMAIN,
+    run_root, EndCause, Face, InterruptRequested, MessagesJoined, RunEnded, RunEnqueued, RunEvent,
+    RunMode, StopRequested, TurnCompletedRecorded, TurnDelivery, TurnFed, TurnQueued, RUN_DOMAIN,
 };
 
-use crate::{Feed, Owed, OwedEnd, OwedStop, OwedTurn, Owing, RunFeed};
+use crate::{Feed, Owed, OwedEnd, OwedInterrupt, OwedJoin, OwedStop, OwedTurn, Owing, RunFeed};
 
 const SESSION: &str = "11111111-1111-1111-1111-111111111111";
 
@@ -61,6 +61,8 @@ fn queued(ids: &[&str]) -> RunEvent {
         message_ids: ids.iter().map(|id| id.to_string()).collect(),
         delivery: TurnDelivery::Wake,
         session: SESSION.to_string(),
+
+        requester: None,
     })
 }
 
@@ -95,6 +97,8 @@ fn ended() -> RunEvent {
         incarnation: 0,
         unfinished: Vec::new(),
         viewed_trees: Vec::new(),
+
+        unfinished_messages: Vec::new(),
     })
 }
 
@@ -140,6 +144,10 @@ fn a_queued_turn_is_owed_with_what_the_client_feeds_it_from() {
                 delivery: TurnDelivery::Wake,
                 session: SESSION.to_string(),
             }),
+
+            held: false,
+
+            attempts: 0,
         }]
     );
 }
@@ -325,4 +333,256 @@ fn a_fold_moves_the_position_and_is_read_off_the_worker() {
     assert_eq!(ready(model.changed(before)), model.position());
     let seen = ready(model.read_off_worker(|feed| sequences(&feed.owed(&root(), 0))));
     assert_eq!(seen, vec![1]);
+}
+
+fn joined(turn: u64, ids: &[&str]) -> RunEvent {
+    RunEvent::MessagesJoined(MessagesJoined {
+        turn,
+        message_ids: ids.iter().map(|id| id.to_string()).collect(),
+
+        requester: None,
+    })
+}
+
+fn interrupt_asked(turn: u64) -> RunEvent {
+    RunEvent::InterruptRequested(InterruptRequested {
+        turn,
+        message_ids: Vec::new(),
+        requester: None,
+    })
+}
+
+fn turn_completed(turn: u64) -> RunEvent {
+    RunEvent::TurnCompletedRecorded(TurnCompletedRecorded {
+        turn,
+        ..Default::default()
+    })
+}
+
+/// A steer joined to the turn in flight is owed at its own sequence, naming the turn it rides
+/// and its session; its fed record removes it, and not the turn.
+#[test]
+fn a_steer_joined_to_a_turn_is_owed_until_it_is_fed() {
+    let feed = fold(vec![enqueued(None), queued(&["m1"]), joined(1, &["m2"])]);
+    let owed = feed.owed(&root(), 0);
+    assert_eq!(sequences(&owed), [1, 2]);
+    assert_eq!(
+        owed[1].item,
+        Owing::Join(OwedJoin {
+            turn: 1,
+            message_ids: vec!["m2".to_string()],
+            session: SESSION.to_string(),
+        })
+    );
+    let after = fold(vec![
+        enqueued(None),
+        queued(&["m1"]),
+        joined(1, &["m2"]),
+        fed(2, &["m2"]),
+    ]);
+    assert_eq!(
+        sequences(&after.owed(&root(), 0)),
+        [1],
+        "the turn is still owed"
+    );
+}
+
+/// An interrupt asked of a turn is owed until that turn ends.
+#[test]
+fn an_interrupt_is_owed_until_the_turn_it_cuts_ends() {
+    let events = vec![enqueued(None), queued(&["m1"]), interrupt_asked(1)];
+    let owed = fold(events.clone()).owed(&root(), 0);
+    assert_eq!(owed[1].item, Owing::Interrupt(OwedInterrupt { turn: 1 }));
+    let mut ended = events;
+    ended.push(turn_completed(1));
+    assert_eq!(
+        sequences(&fold(ended).owed(&root(), 0)),
+        [1],
+        "only the turn's own feed is left owed"
+    );
+}
+
+/// The turn in flight is the oldest queued turn not ended; none when none is open or the run is
+/// unknown.
+#[test]
+fn the_turn_in_flight_is_the_oldest_open_one() {
+    let feed = fold(vec![
+        enqueued(None),
+        queued(&["m1"]),
+        queued(&["m2"]),
+        turn_completed(1),
+    ]);
+    assert_eq!(feed.in_flight(&root()), Some(2));
+    let none = fold(vec![enqueued(None), queued(&["m1"]), turn_completed(1)]);
+    assert_eq!(none.in_flight(&root()), None);
+    assert_eq!(Feed::new().in_flight(&root()), None);
+}
+
+fn refused(turn: u64, ids: &[&str]) -> RunEvent {
+    RunEvent::FeedRefused(runs::FeedRefused {
+        turn,
+        message_ids: ids.iter().map(ToString::to_string).collect(),
+    })
+}
+
+fn gave_up(turn: u64, ids: &[&str]) -> RunEvent {
+    RunEvent::FeedGaveUp(runs::FeedGaveUp {
+        turn,
+        message_ids: ids.iter().map(ToString::to_string).collect(),
+        session: "s1".to_string(),
+        messages: Vec::new(),
+    })
+}
+
+/// A turn whose messages the engine refused stays owed at ITS OWN sequence, so a turn queued
+/// after it does not overtake it, and is held (not told) until a turn ends or the engine starts one.
+#[test]
+fn test_a_refused_turn_stays_owed_at_its_original_position_held_until_a_turn_ends() {
+    let feed = fold(vec![
+        enqueued(None),
+        queued(&["a", "b"]),
+        queued(&["c"]),
+        refused(1, &["a", "b"]),
+    ]);
+    let owed = feed.owed(&root(), 0);
+    assert_eq!(sequences(&owed), vec![1, 2], "{owed:?}");
+    assert_eq!(
+        owed.iter().map(|o| o.held).collect::<Vec<_>>(),
+        [true, false]
+    );
+    let released = fold(vec![
+        enqueued(None),
+        queued(&["a", "b"]),
+        queued(&["c"]),
+        refused(1, &["a", "b"]),
+        turn_completed(9),
+    ]);
+    let owed = released.owed(&root(), 0);
+    assert_eq!(
+        owed.iter().map(|o| o.held).collect::<Vec<_>>(),
+        [false, false]
+    );
+    assert_eq!(turn_ids(&owed)[0], vec!["a".to_string(), "b".to_string()]);
+}
+
+/// A partly refused turn owes only the refused messages again at its position, whichever of the
+/// fed and the refused records came first.
+#[test]
+fn test_a_partly_refused_turn_owes_only_the_refused_messages_at_its_position() {
+    for events in [
+        vec![
+            enqueued(None),
+            queued(&["a", "b"]),
+            fed(1, &["a"]),
+            refused(1, &["b"]),
+        ],
+        vec![
+            enqueued(None),
+            queued(&["a", "b"]),
+            refused(1, &["b"]),
+            fed(1, &["a"]),
+        ],
+    ] {
+        let owed = fold(events).owed(&root(), 0);
+        assert_eq!(sequences(&owed), vec![1]);
+        assert_eq!(turn_ids(&owed), vec![vec!["b".to_string()]], "{owed:?}");
+    }
+}
+
+/// A refused steer is owed again as a steer of the same turn at its own position, and a refusal
+/// of what is unknown owes nothing.
+#[test]
+fn test_a_refused_steer_stays_a_steer_at_its_position_and_an_unknown_refusal_owes_nothing() {
+    let feed = fold(vec![
+        enqueued(None),
+        queued(&["a"]),
+        joined(1, &["s"]),
+        refused(2, &["s"]),
+    ]);
+    let owed = feed.owed(&root(), 0);
+    assert!(matches!(
+        owed.last().map(|o| (&o.item, o.sequence)),
+        Some((Owing::Join(join), 2)) if join.turn == 1 && join.message_ids == ["s"]
+    ));
+    assert!(fold(vec![enqueued(None), refused(9, &["z"])])
+        .owed(&root(), 0)
+        .is_empty());
+}
+
+/// A message the run gave up on (refused too many times) is owed no more: the session holds it
+/// as a new delivery.
+#[test]
+fn test_a_given_up_message_is_owed_no_more() {
+    let feed = fold(vec![
+        enqueued(None),
+        queued(&["a", "b"]),
+        refused(1, &["a", "b"]),
+        gave_up(1, &["a"]),
+    ]);
+    assert_eq!(
+        turn_ids(&feed.owed(&root(), 0)),
+        vec![vec!["b".to_string()]]
+    );
+    let gone = fold(vec![
+        enqueued(None),
+        queued(&["a"]),
+        refused(1, &["a"]),
+        gave_up(1, &["a"]),
+    ]);
+    assert!(gone.owed(&root(), 0).is_empty());
+}
+
+fn clear_queued(id: &str) -> RunEvent {
+    RunEvent::ClearQueued(runs::ClearQueued {
+        clear_id: id.to_string(),
+        session: "s1".to_string(),
+    })
+}
+
+fn clear_fed(id: &str) -> RunEvent {
+    RunEvent::ClearFed(runs::ClearFed {
+        clear_id: id.to_string(),
+    })
+}
+
+/// A clear queued is owed at its sequence, in order among the turns, until the clear is recorded
+/// fed.
+#[test]
+fn test_a_queued_clear_is_owed_in_order_until_it_is_fed() {
+    let feed = fold(vec![
+        enqueued(None),
+        queued(&["a"]),
+        clear_queued("c1"),
+        queued(&["b"]),
+    ]);
+    let owed = feed.owed(&root(), 0);
+    assert_eq!(sequences(&owed), vec![1, 2, 3]);
+    assert!(matches!(&owed[1].item, Owing::Clear(c) if c.clear_id == "c1" && c.session == "s1"));
+    let fed = fold(vec![
+        enqueued(None),
+        queued(&["a"]),
+        clear_queued("c1"),
+        queued(&["b"]),
+        clear_fed("c1"),
+    ]);
+    assert_eq!(sequences(&fed.owed(&root(), 0)), vec![1, 3]);
+}
+
+/// A message refused and then recorded fed again (the re-send was taken, or answered Already by a
+/// held message) is owed no more: the feed stops telling it, and the next turn end tells nothing.
+#[test]
+fn test_a_refused_message_fed_again_is_owed_no_more() {
+    let feed = fold(vec![
+        enqueued(None),
+        queued(&["a"]),
+        fed(1, &["a"]),
+        refused(1, &["a"]),
+        fed(1, &["a"]),
+        turn_completed(9),
+    ]);
+    assert!(
+        feed.owed(&root(), 0).is_empty(),
+        "{:?}",
+        feed.owed(&root(), 0)
+    );
 }

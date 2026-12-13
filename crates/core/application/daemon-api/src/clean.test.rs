@@ -3,7 +3,7 @@
 use reclaim_application::{CleanReport, CleanTarget};
 
 use super::{response, shape_of, APPLY_COMMAND};
-use library_api::writes::Shape;
+use library_station::writes::Shape;
 
 fn target(rel: &str, present: bool) -> CleanTarget {
     CleanTarget {

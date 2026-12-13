@@ -25,8 +25,8 @@ crate() { # crate <dir> <name> [dep-name dep-path]
 fixture() { # fixture <role> <dependent-name>
   local d=$tmp/$2; mkdir -p "$d"; cd "$d"
   printf '[workspace]\nresolver = "2"\nmembers = ["crates/*/*/*"]\n' > Cargo.toml
-  crate crates/core/station/site-station site-station
-  crate "crates/$1/$2" "$2" site-station "../../../core/station/site-station"
+  crate crates/core/site-station/site-station site-station
+  crate "crates/$1/$2" "$2" site-station "../../../core/site-station/site-station"
   cp "$rules" arch-rules.toml
 }
 lints() { "$lint" --manifest-path Cargo.toml --rules arch-rules.toml > "$tmp/lint.out" 2>&1; }

@@ -87,7 +87,7 @@ Feature: home-write — the user narrows the home writes a run is given
     Scenario: An unknown entry is refused, naming the entries the set holds
       # new: the daemon refuses it under its own code.
       Given an initialized ctxloom project
-      When I run "ctxloom home-write disable everything --format text"
+      When I run "ctxloom home-write disable everything --format json"
       Then the command exits with code 48
       And the refusal is "daemon-api-contract-unknown-home-write"
       And the output contains "distill-target"

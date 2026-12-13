@@ -731,7 +731,9 @@ fn start_child_starts_a_child_launch_and_no_other() {
 /// What a capped launcher says, collected.
 type Said = std::sync::Arc<std::sync::Mutex<Vec<String>>>;
 
-fn listening() -> (Said, std::sync::Arc<dyn Fn(&str) + Send + Sync>) {
+type Say = std::sync::Arc<dyn Fn(&str) + Send + Sync>;
+
+fn listening() -> (Said, Say) {
     let said = Said::default();
     let into = std::sync::Arc::clone(&said);
     (
@@ -742,9 +744,8 @@ fn listening() -> (Said, std::sync::Arc<dyn Fn(&str) + Send + Sync>) {
 
 /// A launcher over the real host, capped at `memory_max` and `swap_max`, when a systemd user manager answers here; none (and the asking test skipped, saying so) elsewhere.
 fn capped_here(memory_max: &str, swap_max: &str) -> Option<HostLauncher> {
-    let fs: std::sync::Arc<dyn Fs> = std::sync::Arc::new(
-        file_system::Os::new(os::host(), &std::env::current_dir().unwrap()).unwrap(),
-    );
+    let fs: std::sync::Arc<dyn Fs> =
+        std::sync::Arc::new(file_system::Os::new(os::host(), std::path::Path::new("/")).unwrap());
     let env = std::sync::Arc::new(process_env::EnvSnapshot::from_process());
     if !runs_scripts() || crate::scope::Reach::on_host(fs.as_ref(), &env).is_err() {
         let test = std::thread::current();

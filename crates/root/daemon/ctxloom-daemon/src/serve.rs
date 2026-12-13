@@ -1748,11 +1748,18 @@ impl runs_application::ChildOutputs for ChildOutputRoots {
         owner: &angzarr_embedded::v1::Uuid,
         launch: &sessions::LaunchChild,
     ) -> Option<String> {
-        if let Some((output_dir, project_dir)) = self.owner_place(owner) {
-            if project_dir == launch.child_root {
-                return super::owner_outputs::beside(&output_dir, &launch.harp);
-            }
+        let place = self.owner_place(owner);
+        let owner_at = place
+            .as_ref()
+            .map(|(out, dir)| (out.as_str(), dir.as_str()));
+        if let super::owner_outputs::Source::Owner(beside) =
+            super::owner_outputs::source(owner_at, &launch.child_root, &launch.harp)
+        {
+            return beside;
         }
+        // Owner ruling 2026-12-12: a child launched into another project reads
+        // THAT project's config and runs under its rules. The reader belongs to
+        // the child's own runner (S14); until it exists the daemon reads it here.
         let root =
             super::child_output_root(&self.home, &self.temp, &launch.child_root, &BTreeMap::new())
                 .ok()?;

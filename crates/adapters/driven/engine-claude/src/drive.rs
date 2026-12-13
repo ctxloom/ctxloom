@@ -243,6 +243,10 @@ impl agent_feed_port::AgentFeed for Claude {
 }
 
 impl Engine for Claude {
+    fn native_variable(&self, name: &str, default: Option<&str>) -> Option<String> {
+        crate::native_variable(name, default)
+    }
+
     fn name(&self) -> &str {
         NAME
     }

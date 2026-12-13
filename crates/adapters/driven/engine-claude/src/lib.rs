@@ -237,17 +237,18 @@ impl EngineSurfaces for Claude {
 /// One server as `.mcp.json` spells it: a command to spawn, or a URL to
 /// reach.
 pub(crate) fn mcp_entry(server: &McpServer) -> Json {
+    let spelled = |text: &str| run_ports::native_references(text, &native_variable);
     let map = |m: &std::collections::BTreeMap<String, String>| {
         Json::Object(
             m.iter()
-                .map(|(k, v)| (k.clone(), Json::text(v.as_str())))
+                .map(|(k, v)| (k.clone(), Json::text(spelled(v))))
                 .collect(),
         )
     };
     if !server.url.is_empty() {
         let mut members = vec![
             ("type", Json::text("http")),
-            ("url", Json::text(server.url.as_str())),
+            ("url", Json::text(spelled(&server.url))),
         ];
         if !server.headers.is_empty() {
             members.push(("headers", map(&server.headers)));
@@ -256,12 +257,27 @@ pub(crate) fn mcp_entry(server: &McpServer) -> Json {
     }
     let mut members = vec![("command", Json::text(server.command.as_str()))];
     if !server.args.is_empty() {
-        members.push(("args", Json::strings(&server.args)));
+        let args: Vec<String> = server.args.iter().map(|arg| spelled(arg)).collect();
+        members.push(("args", Json::strings(&args)));
     }
     if !server.env.is_empty() {
         members.push(("env", map(&server.env)));
     }
     Json::object(members)
+}
+
+/// How claude spells a read of the caller's variable in a server's `command`'s
+/// args, `env`, `url` and `headers` (its MCP config expands `${VAR}` and
+/// `${VAR:-default}` itself when it starts the server). It has no way to
+/// write a default that holds a `}` (the expansion ends at the first one) or a
+/// second `:-` (it keeps the text before it): such a reference is left as
+/// written.
+pub(crate) fn native_variable(name: &str, default: Option<&str>) -> Option<String> {
+    match default {
+        None => Some(format!("${{{name}}}")),
+        Some(default) if default.contains('}') || default.contains(":-") => None,
+        Some(default) => Some(format!("${{{name}:-{default}}}")),
+    }
 }
 
 #[cfg(test)]

@@ -1222,10 +1222,13 @@ fn test_a_files_mode_is_the_plans_and_leaves_nothing_behind() {
     // The plan says plain: the tree's executable file is recorded plain, and its mode stays a
     // change in the tree for its own writer's record, never silently another request's.
     chmod("+x");
-    assert!(vcs()
+    let head = git(&tree, &["rev-parse", "HEAD"]);
+    let again = vcs()
         .record_revision(&dir(&tree), &executable(&id(b"run me\n"), false))
         .unwrap()
-        .is_none());
+        .expect("the revision this request already made");
+    assert_eq!(again.as_str(), head.trim(), "answered, not made again");
+    assert_eq!(head, git(&tree, &["rev-parse", "HEAD"]), "no new revision");
 }
 
 /// A compare-and-swap lost: another change moved HEAD after this began and before it was made. The
@@ -1463,4 +1466,107 @@ fn test_a_file_replaced_in_place_keeps_its_replaced_mode() {
     };
     vcs().record_revision(&dir(&tree), &step).unwrap().unwrap();
     assert_eq!(mode_in_head(&tree, SCRIPT), "100755");
+}
+
+// ------------------------------------------------ what a record cannot know, said and not guessed
+
+/// A file moved out of a tree ctxloom does not own, into one it does, arrives with no mode to keep (the source has no revision of ctxloom's to read it from): the destination is not recorded as a plain file, it is refused `mode-unknown`, and nothing is recorded there.
+#[test]
+fn test_a_move_out_of_an_unowned_tree_is_refused_in_the_destination_not_recorded_plain() {
+    if !crate::fixtures::runs_scripts() {
+        return;
+    }
+    let root = root();
+    let human = human_library(root.root());
+    commit_file(&human, SCRIPT, "echo\n", true);
+    let other = root.root().join("other");
+    mkdirs(&other);
+    let target = library(&other);
+    mkdirs(target.join(MOVED).parent().unwrap());
+    put(target.join(MOVED), "echo\n");
+    let before = git(&target, &["rev-parse", "HEAD"]);
+    let mut moving = Step {
+        change: change("req-u", &[SCRIPT]),
+        left: vec![left(SCRIPT, "", None, None)],
+        destination: None,
+    };
+    moving.destination = Some(Destination {
+        tree: dir(&target),
+        change: change("req-u", &[MOVED]),
+        left: vec![left(MOVED, &id(b"echo\n"), None, Some(SCRIPT))],
+    });
+    let recorded = vcs().record(&dir(&human), &moving).unwrap();
+    assert!(
+        recorded.revision.is_none(),
+        "the human's tree is not recorded in"
+    );
+    assert_eq!(
+        recorded.destination.unwrap_err().code(),
+        "worktree-git-mode-unknown"
+    );
+    assert_eq!(
+        git(&target, &["rev-parse", "HEAD"]),
+        before,
+        "nothing recorded"
+    );
+}
+
+/// A mode git cannot be asked for (a path it will not list) fails the record, so the step is recorded with no revision and the failure's code, rather than the file recorded plain.
+#[test]
+fn test_a_mode_git_cannot_be_asked_for_fails_the_record_not_plain() {
+    let root = root();
+    let tree = library(root.root());
+    put(tree.join(FILE), "two\n");
+    let step = Step {
+        change: change("req-bad", &[FILE]),
+        left: vec![left(FILE, &id(b"two\n"), None, Some("../outside"))],
+        destination: None,
+    };
+    let before = git(&tree, &["rev-parse", "HEAD"]);
+    let failed = vcs().record_revision(&dir(&tree), &step).unwrap_err();
+    assert_eq!(failed.code(), "worktree-git-library-vcs");
+    assert_eq!(
+        git(&tree, &["rev-parse", "HEAD"]),
+        before,
+        "nothing recorded"
+    );
+}
+
+/// A step killed after its record and resumed gives the same bytes to record again: the record answers the revision the first made (the head, which names this request and holds these paths), not none.
+#[test]
+fn test_a_record_resumed_after_it_was_made_answers_the_revision_it_made() {
+    let root = root();
+    let tree = library(root.root());
+    put(tree.join(FILE), "two\n");
+    let step = step("req-resume", &[(FILE, &id(b"two\n"))]);
+    let first = vcs()
+        .record_revision(&dir(&tree), &step)
+        .unwrap()
+        .expect("made");
+    let again = vcs()
+        .record_revision(&dir(&tree), &step)
+        .unwrap()
+        .expect("the resumed record answers it");
+    assert_eq!(again, first);
+    assert_eq!(
+        git(&tree, &["rev-list", "--count", "HEAD"]).trim(),
+        "2",
+        "no second commit"
+    );
+}
+
+/// Another request's revision at the head is no answer: the same bytes recorded under a different request find nothing to record and answer none.
+#[test]
+fn test_a_record_of_bytes_another_request_recorded_answers_none() {
+    let root = root();
+    let tree = library(root.root());
+    put(tree.join(FILE), "two\n");
+    vcs()
+        .record_revision(&dir(&tree), &step("req-a", &[(FILE, &id(b"two\n"))]))
+        .unwrap()
+        .expect("made");
+    let other = vcs()
+        .record_revision(&dir(&tree), &step("req-b", &[(FILE, &id(b"two\n"))]))
+        .unwrap();
+    assert!(other.is_none());
 }

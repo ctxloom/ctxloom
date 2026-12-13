@@ -1840,7 +1840,6 @@ fn a_session_has_a_run_open_from_the_incarnation_owed_until_its_run_ends() {
         incarnation: 1,
         unfinished: Vec::new(),
         viewed_trees: Vec::new(),
-        unfinished_messages: Vec::new(),
     })
     .to_any();
     board
@@ -1985,7 +1984,6 @@ fn a_run_ended_by_lapse_loss_or_orphaning_is_unproven_and_one_the_holder_reporte
             incarnation: 1,
             unfinished: Vec::new(),
             viewed_trees: Vec::new(),
-            unfinished_messages: Vec::new(),
         })
         .to_any();
         let mut events = run_events()[..1].to_vec();
@@ -2054,7 +2052,6 @@ fn a_project_move_waits_for_every_session_not_proven_settled() {
             incarnation: 1,
             unfinished: Vec::new(),
             viewed_trees: Vec::new(),
-            unfinished_messages: Vec::new(),
         })
         .to_any();
         let mut run_events = run_events()[..1].to_vec();

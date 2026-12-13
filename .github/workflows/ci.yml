@@ -26,8 +26,9 @@
 #
 # Both flavours (owner ruling 2026-11-26): every test step runs twice, the
 # purge flavour (the full suite) and the plain one (`CTXLOOM_TEST_FLAVOUR=
-# plain`: the default build, whose acceptance binary has no deleting verb and
-# which leaves out the scenarios tagged @purge).
+# plain`: the default build, whose acceptance binary shows the deleting verbs
+# and refuses them, which leaves out the scenarios tagged @purge and runs the
+# ones tagged @plain).
 #
 # Mutation on a pull request (`mutants-pr`): Cherenkov over ONLY the lines the
 # branch changes against its base (`just mutants-pr`, scripts/mutants-pr-scope.sh),
@@ -127,7 +128,8 @@ jobs:
           echo "test gates: memory cap: none (TESTS_MEMORY_MAX=none): this runner's VM is the job's alone"
           just test
       # The default flavour: the acceptance binary is built without `purge`
-      # and the scenarios tagged @purge are left out (CLAUDE.md, "CI").
+      # and the scenarios tagged @purge are left out, those tagged @plain run only here
+      # (CLAUDE.md, "CI").
       - name: just test (plain flavour, uncapped, TESTS_MEMORY_MAX=none)
         env:
           CTXLOOM_TEST_FLAVOUR: plain
@@ -215,7 +217,8 @@ jobs:
           echo "test gates: memory cap: none (TESTS_MEMORY_MAX=none): this runner's VM is the job's alone"
           just test
       # The default flavour: the acceptance binary is built without `purge`
-      # and the scenarios tagged @purge are left out (CLAUDE.md, "CI").
+      # and the scenarios tagged @purge are left out, those tagged @plain run only here
+      # (CLAUDE.md, "CI").
       - name: just test (plain flavour, uncapped, TESTS_MEMORY_MAX=none)
         env:
           CTXLOOM_TEST_FLAVOUR: plain
@@ -259,7 +262,8 @@ jobs:
           echo "test gates: memory cap: none (TESTS_MEMORY_MAX=none): this runner's VM is the job's alone"
           just test
       # The default flavour: the acceptance binary is built without `purge`
-      # and the scenarios tagged @purge are left out (CLAUDE.md, "CI").
+      # and the scenarios tagged @purge are left out, those tagged @plain run only here
+      # (CLAUDE.md, "CI").
       - name: just test (plain flavour, uncapped, TESTS_MEMORY_MAX=none)
         env:
           CTXLOOM_TEST_FLAVOUR: plain

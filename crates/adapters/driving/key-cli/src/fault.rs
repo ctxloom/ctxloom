@@ -13,6 +13,8 @@ pub enum CliFault {
     /// The file named is relative and the directory it is relative to is not
     /// known.
     NoDirectory { file: String, ext_err_txt: String },
+    /// A verb that destroys what the old key sealed, in the default build: shown, and refused.
+    NotInThisBuild { verb: String },
 }
 
 impl fmt::Display for CliFault {
@@ -27,6 +29,7 @@ impl Diagnostic for CliFault {
             CliFault::Runtime { .. } => code!("runtime"),
             CliFault::Output { .. } => code!("output"),
             CliFault::NoDirectory { .. } => code!("no-directory"),
+            CliFault::NotInThisBuild { .. } => code!("not-in-this-build"),
         }
     }
 
@@ -35,6 +38,7 @@ impl Diagnostic for CliFault {
             CliFault::Runtime { ext_err_txt } | CliFault::Output { ext_err_txt } => {
                 vec![("ext_err_txt", ext_err_txt.as_str().into())]
             }
+            CliFault::NotInThisBuild { verb } => vec![("verb", verb.as_str().into())],
             CliFault::NoDirectory { file, ext_err_txt } => vec![
                 ("file", file.as_str().into()),
                 ("ext_err_txt", ext_err_txt.as_str().into()),
@@ -62,6 +66,9 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(CliFault::NoDirectory {
             file: "key.out".to_string(),
             ext_err_txt: "no current directory".to_string(),
+        }),
+        Box::new(CliFault::NotInThisBuild {
+            verb: "project key import --replace".to_string(),
         }),
     ]
 }

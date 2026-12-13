@@ -192,15 +192,15 @@ purge-binary:
             "$1/scripts/plain-engines-check.sh" "$2/debug/ctxloom" &&
             "$1/scripts/purge-present-check.sh" "$2/debug/ctxloom"' purge-binary {{TOP}} "$target" "${terse[@]}"
 
-# The PLAIN flavour's build (no deleting verb), CI's alone (owner ruling
+# The PLAIN flavour's build (the deleting verbs shown and refused), CI's alone (owner ruling
 # 2026-11-27; the ci.yml and nightly.yml jobs call it): the workspace without
 # its dev-dependencies and without `purge`, held to knowing only the real
-# engines (scripts/plain-engines-check.sh) and to having no destroy (ruling
-# 94b: scripts/plain-destroy-check.sh). It builds into the same
+# engines (scripts/plain-engines-check.sh) and to refusing every destroy (ruling
+# 94b and the verb's visibility, 2026-12-12: scripts/plain-destroy-check.sh). It builds into the same
 # `target/debug/ctxloom` as `build`, so a checkout that runs it must run
 # `just build` again after.
 [group('check')]
-[doc("Build every crate, plain flavour, and hold the binary to no destroy (CI)")]
+[doc("Build every crate, plain flavour, and hold the binary to refusing every destroy (CI)")]
 [no-exit-message]
 build-plain:
     #!/usr/bin/env bash
@@ -444,9 +444,9 @@ install-windows:
 # Cargo.toml's release profile, fat LTO with line tables, which
 # `release-package` splits and strips) or `ci-artifact` (CI's per-push
 # artifact on main: cargo's release defaults, no LTO, unstripped). `flavour`
-# is `plain` (the default: append-only, no deleting verb; held to that by
+# is `plain` (the default: append-only, the deleting verbs shown and refused; held to that by
 # plain-destroy-check.sh, the one `just build-plain` runs too) or `purge` (the cargo feature of that name, the
-# destroy verbs; held to HAVING them by `session remove --help`). The two
+# destroy verbs; held to RUNNING them, not refusing, by purge-present-check.sh). The two
 # flavours build into one directory, so a caller packages one before it builds
 # the other. The gate's `ok`/`FAIL` line goes to stderr; stdout is the binary's
 # path alone (`ctxloom.exe` on Windows), for a caller to take with

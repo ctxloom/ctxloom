@@ -125,8 +125,8 @@ feature file; it belongs in git history.
   - a scenario showing that removing a remote stops its hooks and MCP servers.
 - **Switching an engine back** is `agent edit --engine <old>`; there is no new verb.
 - **Sessions:** `session remove <harp>` or `session remove --older-than <age>` is the one
-  destroyer (owner ruling 98, 2026-11-10: the verb is `remove`, built only under the
-  `purge` feature; `session purge` is dropped).
+  destroyer (owner ruling 98, 2026-11-10: the verb is `remove`, run only under the
+  `purge` feature; the default build shows it and refuses it; `session purge` is dropped).
   - The session is gone, from disk and the listing. A session holding anything the human wrote
     is destroyed with it after a warning naming each thing (owner ruling 104: a notice, not a
     refusal).

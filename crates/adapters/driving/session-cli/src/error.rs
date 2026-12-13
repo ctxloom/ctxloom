@@ -26,6 +26,8 @@ pub enum CliFault {
     DeckNeedsTerminal,
     /// `deck` was asked to watch a session the project does not have (DRAFT).
     DeckSessionUnknown { name: String },
+    /// A verb that destroys event-store history, in the default build: shown, and refused.
+    NotInThisBuild { verb: String },
 }
 
 impl ExitClass for CliFault {
@@ -38,7 +40,8 @@ impl ExitClass for CliFault {
             | CliFault::DeckTreeWithoutSession
             | CliFault::DeckAllWithSession
             | CliFault::DeckNeedsTerminal
-            | CliFault::DeckSessionUnknown { .. } => Exit::REFUSED,
+            | CliFault::DeckSessionUnknown { .. }
+            | CliFault::NotInThisBuild { .. } => Exit::REFUSED,
             CliFault::Runtime { .. } | CliFault::Output { .. } | CliFault::SweepFailed { .. } => {
                 Exit::FAILED
             }
@@ -64,6 +67,7 @@ impl Diagnostic for CliFault {
             CliFault::DeckAllWithSession => code!("deck-all-with-session"),
             CliFault::DeckNeedsTerminal => code!("deck-needs-terminal"),
             CliFault::DeckSessionUnknown { .. } => code!("deck-session-unknown"),
+            CliFault::NotInThisBuild { .. } => code!("not-in-this-build"),
         }
     }
 
@@ -82,6 +86,7 @@ impl Diagnostic for CliFault {
                 ("columns", columns.as_str().into()),
             ],
             CliFault::DeckSessionUnknown { name } => vec![("name", name.as_str().into())],
+            CliFault::NotInThisBuild { verb } => vec![("verb", verb.as_str().into())],
             CliFault::DeckTreeWithoutSession
             | CliFault::DeckAllWithSession
             | CliFault::DeckNeedsTerminal => Vec::new(),
@@ -142,6 +147,9 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(CliFault::DeckNeedsTerminal),
         Box::new(CliFault::DeckSessionUnknown {
             name: "projects/p/sessions/amber-swift-owl".to_string(),
+        }),
+        Box::new(CliFault::NotInThisBuild {
+            verb: "session remove".to_string(),
         }),
         Box::new(AlreadyClosed {
             harp: "brisk-copper-moth".to_string(),

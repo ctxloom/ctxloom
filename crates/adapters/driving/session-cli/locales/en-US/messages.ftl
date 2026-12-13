@@ -12,6 +12,7 @@ session-cli-deck-all-with-session = --all and --here cannot be given with a sess
 session-cli-deck-needs-terminal = --format text draws a full screen, and this output is not a terminal
 session-cli-deck-needs-terminal-fix = Use --format json for a stream of JSON lines.
 session-cli-deck-session-unknown = { $name }: this project has no such session
+session-cli-not-in-this-build = { $verb }: not available in the default `ctxloom` build; this verb exists only in `ctxloom-purge`.
 session-cli-already-closed = { $harp } was already closed: the close changed nothing
 
 # What `session asks` and `trust` say in text (step 8, texts.md §6):

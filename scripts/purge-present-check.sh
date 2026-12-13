@@ -2,7 +2,9 @@
 # The counterpart of plain-destroy-check.sh: a `purge` build HAS the deleting
 # verbs (owner ruling 2026-11-26: the purge flavour is built and released
 # beside the plain one). This runs the binary a `--features purge` build made,
-# in a temporary home, and refuses one where `session remove` is an unknown
+# in a temporary home, and refuses one where `session remove` or `project key import --replace`
+# answers with the default build's refusal (R-purge-visible: the default build shows them too, so
+# naming them proves nothing), or where `session remove` is an unknown
 # subcommand, or whose `session --help` does not name it, or whose `project key
 # import --help` does not name `--replace`. `session purge` exists in no build
 # (owner ruling 98) and `session sweep` was folded into `session remove`
@@ -41,6 +43,29 @@ for verb in remove; do
     said=$(ctxloom session "$verb" --help 2>&1) || rc=$?
     if [ "$rc" -ne 0 ]; then
         echo "purge build: session $verb --help failed (exit $rc)"
+        echo "$said"
+        exit 1
+    fi
+done
+# The default build shows `session remove` and `project key import --replace` and REFUSES them
+# (R-purge-visible), so naming them proves nothing: a purge build must RUN them. Run with no
+# HOME, a purge build fails at once on its home, opening nothing and asking no daemon, while the
+# default build refuses before it looks at its home, in the one line that says so. A purge
+# build that says that line is the default build. Nothing here opens a home or starts a daemon,
+# so nothing needs a `daemon stop` after.
+nohome=()
+[ -n "$root" ] && nohome=(SYSTEMROOT="$root" WINDIR="$root")
+for line in "session remove --session amber-swift-owl --yes" "session remove --older-than 90d --yes" "project key import --replace /nonexistent/key"; do
+    rc=0
+    # shellcheck disable=SC2086
+    said=$(cd "$home" && env -i PATH="$PATH" TMPDIR="$home" ${nohome[@]+"${nohome[@]}"} "$bin" $line --format text 2>&1) || rc=$?
+    if grep -qF "not available in the default" <<< "$said"; then
+        echo "purge build: $line refuses as the default build does"
+        echo "$said"
+        exit 1
+    fi
+    if [ "$rc" -eq 0 ]; then
+        echo "purge build: $line with no home exits 0, so it is not asking for its home as a running verb does"
         echo "$said"
         exit 1
     fi

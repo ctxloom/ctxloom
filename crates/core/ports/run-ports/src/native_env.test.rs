@@ -1,7 +1,10 @@
 //! A reference to the caller's variable is rewritten into the engine's own spelling of it, and any
 //! value the engine could not read as that is left exactly as it was written.
 
-use super::{native_names, native_references};
+use env_template::Entry;
+use surface_ports::{Inputs, McpServer};
+
+use super::{handed_on, native_names, native_references};
 
 /// Claude Code's spelling: `${NAME}` and `${NAME:-default}`.
 fn claude(name: &str, default: Option<&str>) -> Option<String> {
@@ -87,4 +90,35 @@ fn test_the_names_a_value_reads_are_listed_once_in_order() {
     assert!(native_names("plain").is_empty());
     assert!(native_names("${dotenv:A}").is_empty());
     assert!(native_names("${env:").is_empty());
+}
+
+fn server(name: &str) -> McpServer {
+    McpServer {
+        name: name.into(),
+        command: "cmd".into(),
+        ..McpServer::default()
+    }
+}
+
+/// Every name a server's args, env, url and headers read through `${env:..}` is handed on to the engine once, in order, and a name an entry already sets is not added again.
+#[test]
+fn test_the_names_the_servers_read_are_handed_on_once_each() {
+    let mut a = server("a");
+    a.args = vec!["--k".into(), "${env:ONE}".into()];
+    a.env.insert("T".into(), "${env:TWO}".into());
+    let mut b = server("b");
+    b.url = "https://h/x?k=${env:THREE}".into();
+    b.headers
+        .insert("A".into(), "Bearer ${env:ONE} ${dotenv:SKIPPED}".into());
+    let inputs = Inputs {
+        mcp: vec![a, b],
+        ..Inputs::default()
+    };
+    let existing = [Entry::pass_through("TWO")];
+    let handed: Vec<String> = handed_on(&inputs, &existing)
+        .into_iter()
+        .map(|e| e.variable)
+        .collect();
+    assert_eq!(handed, ["ONE", "THREE"]);
+    assert!(handed_on(&Inputs::default(), &[]).is_empty());
 }

@@ -291,6 +291,11 @@ pub(crate) fn settings_of(
         return run_ports::EngineSettings::default();
     }
     let drive = &plan.drive;
+    // The names an MCP server reads through `${env:..}` are the engine's to read
+    // when it starts the server, from its own environment: they ride the launch
+    // as pass-through entries, so they reach it (and are said by name when unset).
+    let mut env = drive.env.clone();
+    env.extend(run_ports::handed_on(&plan.surfaces, &drive.env));
     run_ports::EngineSettings {
         command: drive.command.clone(),
         session_home: if drive.session_home == "host" {
@@ -310,7 +315,7 @@ pub(crate) fn settings_of(
                 }
             }
         },
-        env: drive.env.clone(),
+        env,
         // Read with the plan, once per launch and re-host (T21, OD-41).
         approval_timeout: drive.approval_timeout,
         host_ports: drive.host_ports.clone(),

@@ -4004,3 +4004,51 @@ async fn an_internal_session_claims_no_project_name_and_is_named_under_its_purpo
         sessions::SessionEvent::SessionMinted(m) if m.harp.starts_with("distill-"))));
     assert_eq!(distiller.runs.core.0.claims.load(Ordering::SeqCst), 0);
 }
+
+/// A server's `${env:NAME}` rides the launch as a pass-through of NAME (the engine reads it from its own environment), once, and not where the engine block already sets NAME.
+#[test]
+fn the_names_the_servers_read_ride_the_launch_as_pass_throughs() {
+    let planner = ScriptedPlan {
+        prompt: String::new(),
+        backend: "fake".to_string(),
+        fatal: Vec::new(),
+        model: String::new(),
+        effort: String::new(),
+        permissions: None,
+        drive: Drive {
+            env: vec![run_ports::EnvEntry::pass_through("HELD")],
+            ..Drive::default()
+        },
+        error: None,
+        asked: Arc::default(),
+        axis: String::new(),
+        agent: String::new(),
+        untrusted: Vec::new(),
+    };
+    let mut plan = planner
+        .plan(&Flags::default(), &RunRequest::default())
+        .result
+        .unwrap_or_else(|_| panic!("a plan"))
+        .plan;
+    plan.surfaces.mcp = vec![
+        surface_ports::McpServer {
+            name: "docs".into(),
+            url: "https://h/x".into(),
+            headers: [(
+                "Authorization".to_string(),
+                "Bearer ${env:API_KEY}".to_string(),
+            )]
+            .into(),
+            ..Default::default()
+        },
+        surface_ports::McpServer {
+            name: "tool".into(),
+            command: "t".into(),
+            args: vec!["${env:API_KEY}".into(), "${env:HELD}".into()],
+            ..Default::default()
+        },
+    ];
+    let settings = crate::one_shot::settings_of(&plan, &plan.engine);
+    let names: Vec<&str> = settings.env.iter().map(|e| e.variable.as_str()).collect();
+    assert_eq!(names, ["HELD", "API_KEY"]);
+}

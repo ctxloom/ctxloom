@@ -63,6 +63,32 @@ pub fn native_names(text: &str) -> Vec<String> {
     names
 }
 
+/// The pass-through entries a launch must add to the engine's environment for the MCP servers it
+/// carries: the engine reads each `${env:NAME}` of a server's args, env, url and headers itself, and
+/// reads it from its own environment, which ctxloom builds from a bounded set. A name an entry
+/// already sets (`existing`) is not added again, and each is added once, in order.
+pub fn handed_on(
+    inputs: &surface_ports::Inputs,
+    existing: &[env_template::Entry],
+) -> Vec<env_template::Entry> {
+    let mut entries: Vec<env_template::Entry> = Vec::new();
+    for server in &inputs.mcp {
+        let texts = server
+            .args
+            .iter()
+            .chain(server.env.values())
+            .chain(std::iter::once(&server.url))
+            .chain(server.headers.values());
+        for name in texts.flat_map(|text| native_names(text)) {
+            let held = existing.iter().chain(&entries).any(|e| e.variable == name);
+            if !held {
+                entries.push(env_template::Entry::pass_through(&name));
+            }
+        }
+    }
+    entries
+}
+
 fn is_env(part: &Part) -> bool {
     matches!(
         part,

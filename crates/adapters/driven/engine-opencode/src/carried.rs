@@ -69,6 +69,10 @@ pub(crate) fn with_ctxloom(mut doc: Json, program: &str) -> Json {
     doc
 }
 
+/// Where opencode's own substitution begins: text in a server's value that holds it is substituted
+/// by opencode whatever ctxloom meant.
+const OPENER: &str = "{env:";
+
 /// How opencode spells a read of the caller's variable: `{env:NAME}`, which it
 /// substitutes anywhere in its config when it starts a server. It has no
 /// default, so a reference with one is left as written. opencode substitutes
@@ -86,7 +90,7 @@ pub(crate) fn with_servers(mut doc: Json, mcp: &[McpServer]) -> Json {
     if !matches!(doc.get("mcp"), Some(Json::Object(_))) {
         doc.set("mcp", Json::Object(Vec::new()));
     }
-    let spelled = |text: &str| run_ports::native_references(text, &native_variable);
+    let spelled = |text: &str| run_ports::native_references(text, OPENER, &native_variable);
     let map = |m: &std::collections::BTreeMap<String, String>| {
         Json::Object(
             m.iter()

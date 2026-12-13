@@ -593,6 +593,10 @@ pub enum Notice {
         server: String,
         cause: String,
     },
+    /// A server reads a variable the engine's credential policy governs
+    /// (`${env:NAME}`): it is not handed to the engine, whose auth setting
+    /// decides it. By server and name, never a value.
+    EnvServerWithheld { variable: String, server: String },
     /// An `env` entry of the project's own config reads a secret file
     /// (`${file:PATH}`) and the user has not trusted the project: the entry
     /// is held back with the rest of the project's `env` and the file is
@@ -743,6 +747,7 @@ impl Diagnostic for Notice {
             Notice::EnvSecretLiteral { .. } => code!("notice-env-secret-literal"),
             Notice::OverlayNotPrivate { .. } => code!("notice-overlay-not-private"),
             Notice::OverlayUnreadable { .. } => code!("notice-overlay-unreadable"),
+            Notice::EnvServerWithheld { .. } => code!("notice-env-server-withheld"),
             Notice::FileSourceUntrusted { .. } => code!("notice-file-source-untrusted"),
             Notice::EnvUnset { .. } => code!("notice-env-unset"),
             Notice::EnvNotPassed { .. } => code!("notice-env-not-passed"),
@@ -901,6 +906,10 @@ impl Diagnostic for Notice {
                 ("bundle", bundle.as_str().into()),
                 ("server", server.as_str().into()),
                 ("cause", cause.as_str().into()),
+            ],
+            Notice::EnvServerWithheld { variable, server } => vec![
+                ("variable", variable.as_str().into()),
+                ("server", server.as_str().into()),
             ],
             Notice::EnvSecretLiteral { path, file } => vec![
                 ("path", path.as_str().into()),
@@ -1234,6 +1243,10 @@ fn notice_samples() -> Vec<Box<dyn Diagnostic>> {
             bundle: "demo".to_string(),
             server: "docs".to_string(),
             cause: "content-fs-read-file".to_string(),
+        }),
+        Box::new(Notice::EnvServerWithheld {
+            variable: s("ANTHROPIC_AUTH_TOKEN"),
+            server: s("docs"),
         }),
         Box::new(Notice::EnvSecretLiteral {
             path: s("engines.opencode.env.OPENCODE_API_KEY"),

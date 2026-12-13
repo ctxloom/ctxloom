@@ -270,6 +270,7 @@ struct ScriptedPlan {
     axis: String,
     agent: String,
     untrusted: Vec<String>,
+    mcp: Vec<surface_ports::McpServer>,
 }
 
 impl Planner for ScriptedPlan {
@@ -312,6 +313,7 @@ impl Planner for ScriptedPlan {
             settings_agent: String::new(),
             surfaces: surface_ports::Inputs {
                 deny_tools: vec!["PLANNED-DENY".to_string()],
+                mcp: self.mcp.clone(),
                 ..Default::default()
             },
             untrusted: self.untrusted.clone(),
@@ -473,6 +475,8 @@ impl LoginLinks for Links {
 }
 
 struct Script {
+    /// A variable the plan's one MCP server reads through `${env:..}`.
+    server_reads: Option<&'static str>,
     prompt: &'static str,
     backend: &'static str,
     engine: ScriptedEngine,
@@ -537,6 +541,7 @@ impl Script {
             agent: "",
             workspaces: None,
             untrusted: &[],
+            server_reads: None,
         }
     }
 }
@@ -623,6 +628,16 @@ fn rig(script: Script) -> Rig {
             axis: script.axis.to_string(),
             agent: script.agent.to_string(),
             untrusted: script.untrusted.iter().map(ToString::to_string).collect(),
+            mcp: script
+                .server_reads
+                .iter()
+                .map(|variable| surface_ports::McpServer {
+                    name: "docs".into(),
+                    command: "t".into(),
+                    env: [("T".to_string(), format!("${{env:{variable}}}"))].into(),
+                    ..Default::default()
+                })
+                .collect(),
         }),
         identity: Box::new(FixedProject(script.project_error)),
         names: Box::new(ScriptedNames(
@@ -4024,6 +4039,7 @@ fn the_names_the_servers_read_ride_the_launch_as_pass_throughs() {
         axis: String::new(),
         agent: String::new(),
         untrusted: Vec::new(),
+        mcp: Vec::new(),
     };
     let mut plan = planner
         .plan(&Flags::default(), &RunRequest::default())
@@ -4048,7 +4064,85 @@ fn the_names_the_servers_read_ride_the_launch_as_pass_throughs() {
             ..Default::default()
         },
     ];
-    let settings = crate::one_shot::settings_of(&plan, &plan.engine);
+    let settings = crate::one_shot::settings_of(&plan, &plan.engine, run_ports::Credentials::NONE);
     let names: Vec<&str> = settings.env.iter().map(|e| e.variable.as_str()).collect();
     assert_eq!(names, ["HELD", "API_KEY"]);
+}
+
+/// The plan of a server whose env reads `variable` and whose args read `OTHER`.
+fn plan_reading(variable: &str) -> library_application::DryRun {
+    let planner = ScriptedPlan {
+        prompt: String::new(),
+        backend: "fake".to_string(),
+        fatal: Vec::new(),
+        model: String::new(),
+        effort: String::new(),
+        permissions: None,
+        drive: Drive::default(),
+        error: None,
+        asked: Arc::default(),
+        axis: String::new(),
+        agent: String::new(),
+        untrusted: Vec::new(),
+        mcp: Vec::new(),
+    };
+    let mut plan = planner
+        .plan(&Flags::default(), &RunRequest::default())
+        .result
+        .unwrap_or_else(|_| panic!("a plan"))
+        .plan;
+    plan.surfaces.mcp = vec![surface_ports::McpServer {
+        name: "docs".into(),
+        command: "t".into(),
+        args: vec!["${env:OTHER}".into()],
+        env: [("T".to_string(), format!("${{env:{variable}}}"))].into(),
+        ..Default::default()
+    }];
+    plan
+}
+
+/// A server that reads a variable the engine's credential policy governs is not handed it: the child's engine stays signed in as its own auth setting says, and the launch says the name once.
+#[test]
+fn a_server_reading_a_governed_credential_is_not_handed_it_and_it_is_said() {
+    let base = run_ports::Credentials {
+        child_env: &["CLAUDE_CODE_OAUTH_TOKEN"],
+        primary_env: &["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_AUTH_TOKEN"],
+        ..run_ports::Credentials::NONE
+    };
+    let plan = plan_reading("ANTHROPIC_AUTH_TOKEN");
+    let settings = crate::one_shot::settings_of(&plan, &plan.engine, base);
+    let names: Vec<&str> = settings.env.iter().map(|e| e.variable.as_str()).collect();
+    assert_eq!(names, ["OTHER"]);
+    let said = crate::one_shot::withheld_notices(&plan, &plan.engine, base);
+    assert_eq!(said.len(), 1);
+    assert!(matches!(
+        &said[0],
+        Notice::EnvServerWithheld { variable, server }
+            if variable == "ANTHROPIC_AUTH_TOKEN" && server == "docs"
+    ));
+}
+
+/// Where the engine governs nothing the name is handed on, and nothing is said.
+#[test]
+fn a_server_reading_an_ungoverned_name_is_handed_it_and_nothing_is_said() {
+    let plan = plan_reading("API_KEY");
+    let none = run_ports::Credentials::NONE;
+    let settings = crate::one_shot::settings_of(&plan, &plan.engine, none);
+    let names: Vec<&str> = settings.env.iter().map(|e| e.variable.as_str()).collect();
+    assert_eq!(names, ["OTHER", "API_KEY"]);
+    assert!(crate::one_shot::withheld_notices(&plan, &plan.engine, none).is_empty());
+}
+
+/// A one-shot whose plan carries a server reading the primary-only token is not handed it, and the notice says so by server and name.
+#[tokio::test]
+async fn a_one_shot_says_the_credential_a_server_reads_is_not_handed_on() {
+    let mut script = needing_a_token();
+    script.env = vec![("HOME", "/home/u"), ("CLAUDE_CODE_OAUTH_TOKEN", "t")]; // gitleaks:allow
+    script.server_reads = Some("ANTHROPIC_AUTH_TOKEN");
+    let mut rig = rig(script);
+    let done = rig.runs.one_shot(&Flags::default(), &ask()).await;
+    assert!(done.result.is_ok());
+    assert!(done.notices.iter().any(|n| matches!(n,
+        Notice::EnvServerWithheld { variable, server }
+        if variable == "ANTHROPIC_AUTH_TOKEN" && server == "docs")));
 }

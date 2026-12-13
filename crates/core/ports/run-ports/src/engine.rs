@@ -368,6 +368,18 @@ impl Credentials {
         no_link_on: &[],
         copy_on: &[],
     };
+
+    /// The environment variables the engine's auth setting governs: every one that
+    /// authenticates a child or the primary, whichever the setting leaves in force.
+    pub fn governed_env(&self) -> Vec<&'static str> {
+        let mut names: Vec<&'static str> = self.child_env.to_vec();
+        for name in self.primary_env {
+            if !names.contains(name) {
+                names.push(name);
+            }
+        }
+        names
+    }
 }
 
 /// What the plan resolved for a run on an engine, which the engine may
@@ -465,19 +477,6 @@ pub trait Engine: Send + Sync {
     #[cfg_attr(test, mutants::skip)]
     fn merges(&self) -> &'static [&'static str] {
         &[]
-    }
-
-    /// How this engine spells a read of the caller's variable `name` (with
-    /// `default`, what stands in when it is unset) in the configuration of an
-    /// MCP server it starts, so that it reads the variable itself when the
-    /// server starts and no value is written into the file ctxloom makes. None
-    /// where it has no way to say so, or none for the default: a value that
-    /// holds such a reference is then left as written.
-    // The default is `None` itself: the mutant is equivalent.
-    #[cfg_attr(test, mutants::skip)]
-    fn native_variable(&self, name: &str, default: Option<&str>) -> Option<String> {
-        let _ = (name, default);
-        None
     }
 
     /// The paths [`Prepared::workspace_files`] are written under, as git

@@ -99,7 +99,7 @@ pub use lease::{
     lease_seconds, renew_every, LEASE_SECONDS, RENEWALS_PER_LEASE, TEST_LEASE_VARIABLE,
 };
 pub use login::{LinkState, LoginLinks};
-pub use native_env::{handed_on, native_names, native_references, Spelling};
+pub use native_env::{handed_on, native_names, native_references, Handed, Spelling, Withheld};
 pub use permit::{carried, carriers_for, credential_set, owned_names, CARRIER_PREFIX};
 #[cfg(any(test, feature = "test-support"))]
 pub use process::NeverStarted;

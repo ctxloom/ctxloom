@@ -55,7 +55,7 @@ pub fn hosted_child(
     env: &BTreeMap<String, String>,
 ) -> HostedChild {
     let plan = &previewed.plan;
-    let settings = settings_of(plan, engine);
+    let settings = settings_of(plan, engine, base);
     let policy = settings.credentials(base);
     let evidence = Evidence {
         prompt_given: true,

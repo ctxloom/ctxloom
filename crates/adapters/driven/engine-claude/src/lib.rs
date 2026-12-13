@@ -237,7 +237,7 @@ impl EngineSurfaces for Claude {
 /// One server as `.mcp.json` spells it: a command to spawn, or a URL to
 /// reach.
 pub(crate) fn mcp_entry(server: &McpServer) -> Json {
-    let spelled = |text: &str| run_ports::native_references(text, &native_variable);
+    let spelled = |text: &str| run_ports::native_references(text, OPENER, &native_variable);
     let map = |m: &std::collections::BTreeMap<String, String>| {
         Json::Object(
             m.iter()
@@ -265,6 +265,10 @@ pub(crate) fn mcp_entry(server: &McpServer) -> Json {
     }
     Json::object(members)
 }
+
+/// Where claude's own expansion begins: text in a server's value that holds it is expanded by
+/// claude whatever ctxloom meant.
+const OPENER: &str = "${";
 
 /// How claude spells a read of the caller's variable in a server's `command`'s
 /// args, `env`, `url` and `headers` (its MCP config expands `${VAR}` and

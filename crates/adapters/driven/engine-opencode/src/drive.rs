@@ -168,10 +168,6 @@ impl Engine for Opencode {
         NAME
     }
 
-    fn native_variable(&self, name: &str, default: Option<&str>) -> Option<String> {
-        crate::carried::native_variable(name, default)
-    }
-
     fn declared(&self) -> run_ports::DeclaredEngine {
         run_ports::DeclaredEngine::new(NAME, &["provider-keys", "login", "none"])
     }

@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use run_ports::{Engine, LaunchSurfaces, PrepareRequest, Prepared};
 use surface_ports::{Command, Inputs, Json, McpServer};
 
+use super::native_variable;
 use crate::{Opencode, CONFIG_FILE};
 
 fn carried() -> Inputs {
@@ -220,14 +221,12 @@ fn test_a_reference_with_a_default_is_left_as_written_for_opencode() {
     );
 }
 
-/// The engine port offers opencode's spelling.
+/// opencode's spelling of a read has no default.
 #[test]
-fn test_the_engine_port_offers_opencodes_spelling() {
-    use run_ports::Engine as _;
-    let engine = crate::Opencode::new();
+fn test_opencodes_spelling_has_no_default() {
     assert_eq!(
-        engine.native_variable("API_KEY", None).as_deref(),
+        native_variable("API_KEY", None).as_deref(),
         Some("{env:API_KEY}")
     );
-    assert_eq!(engine.native_variable("HOST", Some("x")), None);
+    assert_eq!(native_variable("HOST", Some("x")), None);
 }

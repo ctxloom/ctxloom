@@ -69,6 +69,12 @@ pub trait ChildPlans: Send + Sync {
     /// The evidence for the launch `asked`, or none: the project it names is
     /// not registered, or its plan failed.
     fn plan(&self, run: &RunFacts, asked: &LaunchChild) -> Option<ChildEvidence>;
+
+    /// Where the session the run speaks for is, as its record says: what a
+    /// child of its own project is placed beside. None: not recorded, and a
+    /// same-project child is then placed nowhere (the launch is refused).
+    /// Required, so an impl decides.
+    fn owner_place(&self, run: &RunFacts) -> Option<crate::OwnerPlace>;
 }
 
 /// The commands a run may send: deny by default. Each is one of the
@@ -378,6 +384,7 @@ impl RunGate {
     /// `asked` with its evidence replaced by what the daemon derives.
     fn evidenced(&self, runner: &Runner, asked: LaunchChild) -> LaunchChild {
         let derived = self.plans.plan(&runner.facts, &asked);
+        let owner = self.plans.owner_place(&runner.facts);
         let (project_id, root, session, trust, output_dir) = match derived {
             Some(found) => (
                 found.project_id,
@@ -387,6 +394,13 @@ impl RunGate {
                 found.output_dir,
             ),
             None => Default::default(),
+        };
+        // A child of the owner's own project sits beside it, with no config
+        // read; one launched into another keeps its target project's.
+        let output_dir = match crate::output_source(owner.as_ref(), &project_id, &asked.harp) {
+            crate::OutputSource::Owner(Ok(Some(beside))) => beside,
+            crate::OutputSource::Owner(_) => String::new(),
+            crate::OutputSource::TargetConfig => output_dir,
         };
         LaunchChild {
             child_project_id: project_id,

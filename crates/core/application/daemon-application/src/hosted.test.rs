@@ -276,14 +276,6 @@ impl ChildEngine for Scripted {
 struct Plans;
 
 impl ChildPlans for Plans {
-    fn output_root(
-        &self,
-        project_dir: &str,
-        _: &BTreeMap<String, String>,
-    ) -> Result<String, String> {
-        Ok(format!("{project_dir}/the-outputs"))
-    }
-
     fn preview(
         &self,
         engine: &str,
@@ -472,7 +464,7 @@ impl Inputs {
             runtime: self.axis_runtime(),
             workspace: self.axis_workspace(),
             harp: String::new(),
-            output_dir: String::new(),
+            output_dir: "/work/the-outputs/kid".to_string(),
         }
     }
 }
@@ -1268,14 +1260,6 @@ fn child_document_denying(document: Option<&str>, denied: &[run_ports::NativeToo
 }
 
 impl ChildPlans for Permitted {
-    fn output_root(
-        &self,
-        project_dir: &str,
-        env: &BTreeMap<String, String>,
-    ) -> Result<String, String> {
-        Plans.output_root(project_dir, env)
-    }
-
     fn preview(
         &self,
         engine: &str,
@@ -1364,14 +1348,6 @@ async fn a_hosted_childs_run_journals_what_it_was_given() {
 struct Surfaced;
 
 impl ChildPlans for Surfaced {
-    fn output_root(
-        &self,
-        project_dir: &str,
-        env: &BTreeMap<String, String>,
-    ) -> Result<String, String> {
-        Plans.output_root(project_dir, env)
-    }
-
     fn preview(
         &self,
         engine: &str,
@@ -1792,14 +1768,6 @@ async fn a_hosted_child_is_live_and_never_swept_as_another_processs() {
 struct ForAgent(Arc<Mutex<Vec<String>>>);
 
 impl ChildPlans for ForAgent {
-    fn output_root(
-        &self,
-        project_dir: &str,
-        env: &BTreeMap<String, String>,
-    ) -> Result<String, String> {
-        Plans.output_root(project_dir, env)
-    }
-
     fn preview(
         &self,
         engine: &str,
@@ -2062,14 +2030,6 @@ impl crate::ChildWorkspaces for AllCheckouts {
 struct TrustSeen(Arc<Mutex<Vec<bool>>>);
 
 impl ChildPlans for TrustSeen {
-    fn output_root(
-        &self,
-        project_dir: &str,
-        env: &BTreeMap<String, String>,
-    ) -> Result<String, String> {
-        Plans.output_root(project_dir, env)
-    }
-
     fn preview(
         &self,
         engine: &str,
@@ -2134,14 +2094,6 @@ async fn a_hosted_child_is_planned_with_its_projects_trust() {
 struct WorktreePlans;
 
 impl ChildPlans for WorktreePlans {
-    fn output_root(
-        &self,
-        project_dir: &str,
-        env: &BTreeMap<String, String>,
-    ) -> Result<String, String> {
-        Plans.output_root(project_dir, env)
-    }
-
     fn preview(
         &self,
         engine: &str,
@@ -3180,14 +3132,6 @@ async fn a_hosted_childs_loadout_covers_the_home_and_its_projects_trees_only() {
 struct DevPlans;
 
 impl ChildPlans for DevPlans {
-    fn output_root(
-        &self,
-        project_dir: &str,
-        env: &BTreeMap<String, String>,
-    ) -> Result<String, String> {
-        Plans.output_root(project_dir, env)
-    }
-
     fn preview(
         &self,
         engine: &str,
@@ -3631,14 +3575,6 @@ async fn a_hosted_childs_enqueue_records_what_its_plan_decided() {
 struct Remodelled(String);
 
 impl ChildPlans for Remodelled {
-    fn output_root(
-        &self,
-        project_dir: &str,
-        env: &BTreeMap<String, String>,
-    ) -> Result<String, String> {
-        Plans.output_root(project_dir, env)
-    }
-
     fn preview(
         &self,
         engine: &str,
@@ -4785,7 +4721,7 @@ async fn two_concurrent_launches_at_the_limit_admit_exactly_one() {
                 runtime: "host".to_string(),
                 workspace: "none".to_string(),
                 harp: String::new(),
-                output_dir: String::new(),
+                output_dir: "/work/out/kid".to_string(),
             }),
         );
         world.edge.handle(book)

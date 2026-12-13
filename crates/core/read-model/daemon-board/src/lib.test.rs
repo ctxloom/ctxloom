@@ -480,6 +480,7 @@ fn a_session_keeps_its_admissions_and_clears() {
         [Admission {
             child: admitted.child.clone().unwrap(),
             child_root: "/work".to_string(),
+            output_dir: admitted.output_dir.clone(),
             depth: 1
         },],
         "an admission, in order"

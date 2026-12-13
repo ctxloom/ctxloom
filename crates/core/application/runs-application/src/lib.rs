@@ -35,6 +35,7 @@ mod hook_commands;
 mod identity;
 #[cfg(any(test, feature = "test-support"))]
 mod memory_records;
+mod outputs;
 mod run_gate;
 mod stamp;
 mod store_records;
@@ -80,12 +81,16 @@ pub use hook_commands::{EdgeCommands, EdgeFailure};
 pub use identity::{Identity, Role};
 #[cfg(any(test, feature = "test-support"))]
 pub use memory_records::MemoryRunRecords;
+/// The edge port the listener serves the kernel through, for the driving adapter
+/// that holds one without depending on the ports.
+pub use outputs::{
+    beside, harp_segment, source as output_source, HarpNotASegment, OwnerPlace,
+    Source as OutputSource,
+};
 pub use run_gate::{
     run_allowlist, run_request_id, ChildEvidence, ChildPlans, Issued, RunFacts, RunGate, RunRecord,
     RunRecords, Runner,
 };
-/// The edge port the listener serves the kernel through, for the driving adapter
-/// that holds one without depending on the ports.
 pub use run_ports::Edge;
 pub use stamp::stamped;
 pub use store_records::StoreRunRecords;

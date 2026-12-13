@@ -34,6 +34,10 @@ impl ChildPlans for NoPlans {
     fn plan(&self, _: &RunFacts, _: &LaunchChild) -> Option<ChildEvidence> {
         None
     }
+
+    fn owner_place(&self, _: &RunFacts) -> Option<runs_application::OwnerPlace> {
+        None
+    }
 }
 
 struct Fixed;

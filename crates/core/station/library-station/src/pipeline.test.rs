@@ -484,12 +484,13 @@ async fn make(
         files = files.file(path, oid);
     }
     let result = {
+        let points = Arc::clone(&events);
         let pipeline = Pipeline {
             recording: &record,
             scanner: Arc::new(files),
             operations: Some(Arc::new(Doing(Arc::clone(&events))) as Arc<dyn Operations>),
             vcs: Some(Arc::clone(&vcs) as Arc<dyn LibraryVcs>),
-            dies_at: &|_: &str| {},
+            dies_at: &move |point: &str| points.lock().unwrap().push(point.to_string()),
             say: &|_: &str| {},
         };
         let made = Made {
@@ -570,13 +571,16 @@ async fn test_a_replaced_file_is_recorded_from_the_plans_oid_and_mode() {
     assert!(step.destination.is_none());
 }
 
-/// The record is asked after the file is made and before the step is said done, and the done fact carries the revision it was answered.
+/// The record is asked after the file is made and before the step is said done, with the `renamed` kill point between the file and the record (where a killed daemon leaves a file made and not recorded), and the done fact carries the revision it was answered.
 #[tokio::test]
 async fn test_a_step_is_recorded_after_its_operation_and_before_its_done_fact() {
     let shape = replace("config.yaml", "a: b\n", false);
     let (made, result) = make(&shape, &[("config.yaml", &oid("a: b\n"))], None).await;
     result.unwrap();
-    assert_eq!(*made.events.lock().unwrap(), ["operate", "record", "send"]);
+    assert_eq!(
+        *made.events.lock().unwrap(),
+        ["operate", "renamed", "record", "send"]
+    );
     assert_eq!(done_of(&made), ("rev-1".to_string(), String::new()));
 }
 

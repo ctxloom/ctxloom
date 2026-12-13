@@ -317,6 +317,22 @@ impl RecordingContent {
 }
 
 impl ContentRepo for RecordingContent {
+    fn secret_overlay(&self, bundle: &str, server: &str) -> Result<Option<String>, Failure> {
+        self.inner.secret_overlay(bundle, server)
+    }
+
+    /// Made at once: a private file no event records and no reader of the tree sees, written
+    /// before the file that names it, so a refused write leaves an unreferenced overlay and
+    /// never a reference with no value.
+    fn write_secret_overlay(
+        &self,
+        bundle: &str,
+        server: &str,
+        text: &str,
+    ) -> Result<bool, Failure> {
+        self.inner.write_secret_overlay(bundle, server, text)
+    }
+
     fn has_root(&self) -> Result<bool, Failure> {
         self.inner.has_root()
     }

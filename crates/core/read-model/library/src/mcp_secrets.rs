@@ -121,6 +121,20 @@ pub fn unsealed_fields(file: &str) -> Vec<&'static str> {
         .collect()
 }
 
+/// A server's file as a write leaves it, from `text` (its file, with values or references as the
+/// writer gave them) and `held` (the overlay it had): the file keeps references, and the overlay
+/// is `held` under the values `text` carried, with only the entries the file still names.
+pub fn split_for_write(
+    text: &str,
+    held: &BTreeMap<String, String>,
+) -> (String, BTreeMap<String, String>) {
+    let read = current(text);
+    let mut overlay = held.clone();
+    overlay.extend(read.overlay);
+    overlay.retain(|name, _| read.file.contains(&format!("{REFERENCE}{name}}}")));
+    (read.file, overlay)
+}
+
 /// `file` with each reference replaced by its value in `overlay`: what a
 /// launch is given, never written. A reference with no value is left as
 /// written, so a missing secret is seen and not silently empty.

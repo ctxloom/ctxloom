@@ -43,7 +43,7 @@ fn guarded_files(wiring: &Wiring, files: ProjectFiles) -> ProjectFiles {
 /// `content`, refusing an unmigrated home where the library it reads is the home's.
 pub(crate) fn guarded_content(wiring: &Wiring, content: ContentFs) -> ContentFs {
     match crate::home_layout_guard(wiring) {
-        Some(guard) => content.guarded(guard),
+        Some(guard) => content.guarded(guard).with_overlays(),
         None => content,
     }
 }

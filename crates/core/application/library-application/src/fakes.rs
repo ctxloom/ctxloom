@@ -84,8 +84,10 @@ struct State {
     /// The secret files there are, by path as written, and the paths asked.
     secrets: BTreeMap<String, String>,
     secrets_asked: Vec<String>,
-    /// The MCP secrets overlay, by server.
+    /// The MCP secrets overlay, by `<bundle>/<server>`.
     overlays: BTreeMap<String, String>,
+    /// Whether the tree keeps an overlay a write may change (the home library's).
+    overlays_writable: bool,
 }
 
 /// The whole world of the fakes.
@@ -166,6 +168,14 @@ impl Mem {
                     exec: false,
                 },
             );
+    }
+
+    /// The overlay of a server of a bundle, as written.
+    pub fn overlay(&self, bundle: &str, server: &str) -> Option<String> {
+        self.lock()
+            .overlays
+            .get(&format!("{bundle}/{server}"))
+            .cloned()
     }
 
     /// A bundle's file's text.
@@ -358,6 +368,22 @@ impl ContentRepo for Mem {
             .overlays
             .get(&format!("{bundle}/{server}"))
             .cloned())
+    }
+
+    fn write_secret_overlay(
+        &self,
+        bundle: &str,
+        server: &str,
+        text: &str,
+    ) -> Result<bool, Failure> {
+        let mut state = self.lock();
+        if !state.overlays_writable {
+            return Ok(false);
+        }
+        state
+            .overlays
+            .insert(format!("{bundle}/{server}"), text.to_string());
+        Ok(true)
     }
 
     fn has_root(&self) -> Result<bool, Failure> {
@@ -718,6 +744,8 @@ pub struct Setup<'a> {
     /// The tree's MCP secrets overlay (D-secrets), by `<bundle>/<server>`: the
     /// text of `secrets/<bundle>/<server>.yaml`.
     pub overlays: &'a [(&'a str, &'a str)],
+    /// The tree keeps an overlay a write may change (the home library's).
+    pub overlays_writable: bool,
 }
 
 impl Setup<'_> {
@@ -757,6 +785,7 @@ impl Setup<'_> {
                 .iter()
                 .map(|(server, text)| ((*server).to_string(), (*text).to_string()))
                 .collect(),
+            overlays_writable: self.overlays_writable,
         };
         for (name, files) in self.bundles {
             let mut tree = tree_of(files);

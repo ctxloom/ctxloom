@@ -942,3 +942,33 @@ fn test_an_overlay_others_can_read_is_refused_not_read() {
         }
     }
 }
+
+/// A tree that keeps an overlay writes it private, each directory down to it private too, and one
+/// that does not writes none and says so (its values stay in its file).
+#[test]
+fn test_an_overlay_is_written_private_only_where_the_tree_keeps_one() {
+    let fs = rooted();
+    let plain = ContentFs::new(fs.clone(), &app());
+    assert!(!plain.write_secret_overlay("demo", "docs", "x").unwrap());
+    let repo = ContentFs::new(fs.clone(), &app()).with_overlays();
+    assert!(repo
+        .write_secret_overlay("team/demo", "docs", "headers:\n  A: v\n")
+        .unwrap());
+    assert_eq!(
+        repo.secret_overlay("team/demo", "docs").unwrap().as_deref(),
+        Some("headers:\n  A: v\n")
+    );
+    if os::host().flavor() == os::Flavor::Unix {
+        for rel in ["secrets", "secrets/team", "secrets/team/demo"] {
+            let mode = fs.metadata(&app().join(rel)).unwrap().mode.unwrap().bits() & 0o777;
+            assert_eq!(mode, 0o700, "{rel}");
+        }
+        let at = app().join("secrets/team/demo/docs.yaml");
+        assert_eq!(
+            fs.metadata(&at).unwrap().mode.unwrap().bits() & 0o777,
+            0o600
+        );
+    }
+    assert!(repo.write_secret_overlay("..", "docs", "x").is_err());
+    assert!(repo.write_secret_overlay("demo", "a/b", "x").is_err());
+}

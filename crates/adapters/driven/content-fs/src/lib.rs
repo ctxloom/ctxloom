@@ -43,6 +43,8 @@ pub struct ContentFs {
     app_dir: PathBuf,
     /// Asked before any read of the bundles; none, the tree is read as it is.
     guard: Option<ctxloom_ports::LayoutGuard>,
+    /// Whether this tree keeps a secrets overlay a write may change: the home library's.
+    overlays_writable: bool,
 }
 
 impl ContentFs {
@@ -53,6 +55,17 @@ impl ContentFs {
             root: join_rel(app_dir, BUNDLES_BELOW_APP_DIR),
             app_dir: app_dir.to_path_buf(),
             guard: None,
+            overlays_writable: false,
+        }
+    }
+
+    /// This, keeping a secrets overlay its writes may change (the home library's; a project's
+    /// has none).
+    #[must_use]
+    pub fn with_overlays(self) -> ContentFs {
+        ContentFs {
+            overlays_writable: true,
+            ..self
         }
     }
 
@@ -175,6 +188,55 @@ impl ContentRepo for ContentFs {
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(read_failure(&at, &e)),
         }
+    }
+
+    fn write_secret_overlay(
+        &self,
+        bundle: &str,
+        server: &str,
+        text: &str,
+    ) -> Result<bool, Failure> {
+        if !self.overlays_writable {
+            return Ok(false);
+        }
+        if server.is_empty()
+            || server == ".."
+            || server.contains('/')
+            || server.contains('\\')
+            || !ctxloom_ports::is_plain_relative(bundle)
+        {
+            return Err(Box::new(ContentError::BadName {
+                name: format!("{bundle}/{server}"),
+            }));
+        }
+        let secrets = self.app_dir.join(SECRETS_BELOW_APP_DIR);
+        let at = join_rel(&secrets, bundle).join(format!("{server}.yaml"));
+        // Each directory down to the file is private, as the migration makes them.
+        let mut dirs = Vec::new();
+        let mut climb = at.parent();
+        while let Some(dir) = climb {
+            dirs.push(dir.to_path_buf());
+            if dir == secrets {
+                break;
+            }
+            climb = dir.parent();
+        }
+        for dir in dirs.iter().rev() {
+            self.fs
+                .create_dir_all(dir, os::Mode::from_bits(0o700))
+                .map_err(|e| write_failure(dir, &e))?;
+            self.fs
+                .set_permissions(dir, os::Mode::from_bits(0o700))
+                .map_err(|e| write_failure(dir, &e))?;
+        }
+        self.fs
+            .write_atomic(
+                &at,
+                text.as_bytes(),
+                file_system::Perms::Exact(os::Mode::from_bits(0o600)),
+            )
+            .map_err(|e| write_failure(&at, &e))?;
+        Ok(true)
     }
 
     fn has_root(&self) -> Result<bool, Failure> {

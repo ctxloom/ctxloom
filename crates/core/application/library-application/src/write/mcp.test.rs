@@ -314,3 +314,107 @@ fn test_an_update_that_may_not_create_refuses_a_missing_server_and_saves_nothing
         .unwrap();
     assert_eq!(updated.status, "updated");
 }
+
+// D-secrets, the write side: a value written is split as the migration splits it.
+
+fn home_world() -> (Library, Arc<Mem>) {
+    Setup {
+        bundles: &[("demo", &[ENVELOPE])],
+        layers: &[CONFIG],
+        overlays_writable: true,
+        ..Setup::default()
+    }
+    .fixture()
+}
+
+/// A header or an env value set in a tree that keeps an overlay is the overlay's, and the file the
+/// write records holds its reference: no value is in the bundle's tree.
+#[test]
+fn test_a_value_set_goes_to_the_overlay_and_the_file_keeps_its_reference() {
+    let (library, mem) = home_world();
+    library
+        .mcp_set(
+            &plain(),
+            "demo#mcp/docs",
+            &McpPatch {
+                url: Some("https://docs.example/mcp".to_string()),
+                headers: Some(BTreeMap::from([(
+                    "Authorization".to_string(),
+                    "Bearer SET-VALUE".to_string(),
+                )])),
+                ..patch()
+            },
+        )
+        .result
+        .unwrap();
+    let file = mem.text("demo", "mcp/docs.yaml").unwrap();
+    assert!(!file.contains("SET-VALUE"), "{file}");
+    assert!(file.contains("${secret:headers.Authorization}"), "{file}");
+    let overlay = mem.overlay("demo", "docs").expect("an overlay");
+    assert!(overlay.contains("Bearer SET-VALUE"), "{overlay}");
+}
+
+/// A second set that names no header keeps the first's value, and one that clears the headers
+/// drops it: the overlay holds what the file names.
+#[test]
+fn test_a_later_set_keeps_or_drops_the_overlays_values_with_the_file() {
+    let (library, mem) = home_world();
+    let set = |headers: Option<BTreeMap<String, String>>, notes: &str| {
+        library
+            .mcp_set(
+                &plain(),
+                "demo#mcp/docs",
+                &McpPatch {
+                    url: Some("https://docs.example/mcp".to_string()),
+                    headers,
+                    notes: Some(notes.to_string()),
+                    ..patch()
+                },
+            )
+            .result
+            .unwrap();
+    };
+    set(
+        Some(BTreeMap::from([("A".to_string(), "V1".to_string())])),
+        "one",
+    );
+    set(None, "two");
+    assert!(mem.overlay("demo", "docs").unwrap().contains("V1"), "kept");
+    set(Some(BTreeMap::new()), "three");
+    assert!(
+        !mem.overlay("demo", "docs")
+            .unwrap_or_default()
+            .contains("V1"),
+        "dropped with its reference"
+    );
+}
+
+/// The editor shows the references, and a literal typed into one is split like a set's.
+#[test]
+fn test_an_edit_that_types_a_value_splits_it_too() {
+    let (library, mem) = home_world();
+    library
+        .mcp_set(
+            &plain(),
+            "demo#mcp/docs",
+            &McpPatch {
+                url: Some("https://docs.example/mcp".to_string()),
+                ..patch()
+            },
+        )
+        .result
+        .unwrap();
+    mem.set_editor(|_, content| {
+        Ok(content.replace(
+            "url: https://docs.example/mcp",
+            "url: https://docs.example/mcp\nheaders:\n  Authorization: Bearer EDITED-VALUE",
+        ))
+    });
+    library.mcp_edit(&plain(), "demo#mcp/docs").result.unwrap();
+    let file = mem.text("demo", "mcp/docs.yaml").unwrap();
+    assert!(!file.contains("EDITED-VALUE"), "{file}");
+    assert!(mem
+        .overlay("demo", "docs")
+        .unwrap()
+        .contains("EDITED-VALUE"));
+}

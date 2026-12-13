@@ -148,6 +148,8 @@ pub(crate) fn home_places(rel: &str) -> Vec<String> {
     }
 }
 
+/// A home path the library directory moved is looked for where it was and where it went; one it
+/// did not move is looked for once.
 #[test]
 fn test_a_path_the_library_directory_moved_is_looked_for_in_both_places() {
     assert_eq!(

@@ -79,6 +79,20 @@ pub trait ContentRepo {
         Ok(None)
     }
 
+    /// Write the overlay of `server` of `bundle` whole (`secrets/<bundle>/<server>.yaml`, private),
+    /// before the bundle's file that names its references is written. Whether the tree keeps an
+    /// overlay at all: a tree that does not (every project's) writes none and answers false, and
+    /// its values stay in the file.
+    fn write_secret_overlay(
+        &self,
+        bundle: &str,
+        server: &str,
+        text: &str,
+    ) -> Result<bool, Failure> {
+        let _ = (bundle, server, text);
+        Ok(false)
+    }
+
     /// Whether the bundles directory is there at all.
     fn has_root(&self) -> Result<bool, Failure>;
 

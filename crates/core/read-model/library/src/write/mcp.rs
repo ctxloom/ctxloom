@@ -40,16 +40,10 @@ pub fn placeholder(name: &str) -> McpServer {
 /// like a secret (a random-looking token: `secret_mask`'s judgement), in order. A reference is
 /// never one.
 pub fn secret_literals(server: &McpServer) -> Vec<String> {
-    let looks = |text: &str| {
-        env_template::Template::parse(text)
-            .ok()
-            .and_then(|template| template.literal_text())
-            .is_some_and(|literal| secret_mask::mask(&literal).changed())
-    };
     let mut found = Vec::new();
     for (map, entries) in [("env", &server.env), ("headers", &server.headers)] {
         for (name, value) in entries {
-            if looks(value) {
+            if crate::config::schema::looks_like_a_secret(value) {
                 found.push(format!("{map}.{name}"));
             }
         }

@@ -711,6 +711,37 @@ pub fn take_home_only(layer: &mut Value) -> Vec<String> {
     taken
 }
 
+/// Take out of a PROJECT layer each `env` entry that sets a governed variable, and return the
+/// dotted path and the variable of each: `engines.<e>.env.<NAME>` where `governed(Some(e), NAME)`,
+/// and `agents.<a>.env.<NAME>` where `governed(None, NAME)` (an agent's engine is settled later,
+/// so any engine's governed name counts). Only the home config may set one (R-env-ref-policy);
+/// nothing else in the layer is touched.
+pub fn take_governed_env(
+    layer: &mut Value,
+    governed: &dyn Fn(Option<&str>, &str) -> bool,
+) -> Vec<(String, String)> {
+    let mut taken = Vec::new();
+    for section in ["engines", "agents"] {
+        let Some(Value::Map(blocks)) = super::value_ops::entry_mut(layer, section) else {
+            continue;
+        };
+        for (name, block) in blocks.iter_mut() {
+            let Some(Value::Map(entries)) = super::value_ops::entry_mut(block, "env") else {
+                continue;
+            };
+            let engine = (section == "engines").then_some(name.as_str());
+            entries.retain(|(variable, _)| {
+                let refused = governed(engine, variable);
+                if refused {
+                    taken.push((format!("{section}.{name}.env.{variable}"), variable.clone()));
+                }
+                !refused
+            });
+        }
+    }
+    taken
+}
+
 pub fn validate(doc: &Value) -> Vec<Violation> {
     let mut out = Vec::new();
     check(schema(), doc, &mut Vec::new(), &mut out);
@@ -942,19 +973,24 @@ fn env_entries(doc: &Value) -> Vec<(String, String)> {
 
 /// The dotted paths of `env` entries whose value is a literal that looks like
 /// a secret (a random-looking token: `secret_mask`'s judgement), in document
-/// order. A reference is never one; a project's config refuses them (it is
-/// committed), the home's warns.
+/// order. A reference is never one. A config that holds one is said, never
+/// refused (R-secrets-warn-only).
 pub fn secret_literals(doc: &Value) -> Vec<String> {
     env_entries(doc)
         .into_iter()
-        .filter(|(_, text)| {
-            env_template::Template::parse(text)
-                .ok()
-                .and_then(|t| t.literal_text())
-                .is_some_and(|literal| secret_mask::mask(&literal).changed())
-        })
+        .filter(|(_, text)| looks_like_a_secret(text))
         .map(|(path, _)| path)
         .collect()
+}
+
+/// Whether `text` is a literal (no reference) that looks like a secret: a
+/// random-looking token, `secret_mask`'s judgement. The one predicate a
+/// config's `env` and an MCP server's `env` and `headers` are both judged by.
+pub fn looks_like_a_secret(text: &str) -> bool {
+    env_template::Template::parse(text)
+        .ok()
+        .and_then(|template| template.literal_text())
+        .is_some_and(|literal| secret_mask::mask(&literal).changed())
 }
 
 /// The dotted paths of `env` entries whose template reads a secret file

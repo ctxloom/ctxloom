@@ -175,6 +175,9 @@ pub struct TitleDue {
 pub struct Admission {
     pub child: SessionRef,
     pub child_root: String,
+    /// The outputs folder the owner's launch was admitted with (the gate's
+    /// stamp); empty where none was stamped.
+    pub output_dir: String,
     pub depth: u32,
 }
 
@@ -183,6 +186,7 @@ impl Admission {
         Some(Admission {
             child: admitted.child.clone()?,
             child_root: admitted.child_root.clone(),
+            output_dir: admitted.output_dir.clone(),
             depth: admitted.depth,
         })
     }

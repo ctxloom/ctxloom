@@ -23,6 +23,13 @@
 # Go-era ~/.ctxloom). That daemon is stopped before the home is removed, and
 # its idle time is short in any case. Held by scripts/mcp-env-probe.selftest.sh.
 set -euo pipefail
+# The real claude runs in a memory-capped scope of its own (engine-cap.sh):
+# a runaway meets its cap and dies alone. ENGINE_CAP_WRAPPED=1 opts out (the
+# self-test's, which runs a fake claude).
+if [ -z "${ENGINE_CAP_WRAPPED:-}" ]; then
+    export ENGINE_CAP_WRAPPED=1
+    exec "$(dirname "$0")/with-engine-cap.sh" "$0" "$@"
+fi
 
 if [ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; then
     echo "mcp-env-probe: CLAUDE_CODE_OAUTH_TOKEN is not set; the probe authenticates by an environment token only, never your login" >&2

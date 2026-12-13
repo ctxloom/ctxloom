@@ -34,6 +34,10 @@ impl ChildPlans for NoChildPlans {
     fn plan(&self, _: &RunFacts, _: &sessions::LaunchChild) -> Option<ChildEvidence> {
         None
     }
+
+    fn owner_place(&self, _: &RunFacts) -> Option<runs_application::OwnerPlace> {
+        None
+    }
 }
 
 /// What a runner's control stream says that the daemon does not act on yet:

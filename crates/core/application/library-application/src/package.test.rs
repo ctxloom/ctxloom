@@ -1049,3 +1049,32 @@ fn test_a_loose_overlay_is_used_and_said() {
         .count();
     assert_eq!(said, 1);
 }
+
+/// An overlay that cannot be read is said, once, and the server's references stay as written: it is not silently "no overlay".
+#[test]
+fn test_an_unreadable_overlay_is_said_not_silently_empty() {
+    let out = Setup {
+        bundles: &[("demo", DEMO), ("docs", DOCS), ("project", PROJECT_DOCS)],
+        layers: &[CONFIG],
+        overlays: &[(
+            "docs/docs",
+            "headers:\n  Authorization: Bearer NEVER-READ\n",
+        )],
+        unreadable_overlays: &["docs/docs"],
+        ..Setup::default()
+    }
+    .library()
+    .package(&plain(), &PackageRequest::default());
+    let p = out.result.expect("a package");
+    let docs = p.mcp.iter().find(|m| m.name == "docs").expect("docs");
+    assert_ne!(
+        docs.headers.get("Authorization").map(String::as_str),
+        Some("Bearer NEVER-READ")
+    );
+    let said: Vec<&crate::Notice> = out
+        .notices
+        .iter()
+        .filter(|n| matches!(n, crate::Notice::OverlayUnreadable { .. }))
+        .collect();
+    assert_eq!(said.len(), 1, "{:?}", out.notices);
+}

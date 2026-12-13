@@ -551,6 +551,16 @@ message Grant {
   // supplied by a runner. Unset on a run enqueued before it existed: such a
   // run may write no library tree. Additive.
   optional Footprint footprint = 3;
+  // The servers the launch does NOT carry, each for reading a credential the
+  // engine's auth setting governs (`${env:NAME}`): a server's reference does
+  // not widen that setting. Names only, never a value.
+  repeated WithheldServer withheld_servers = 4;
+}
+
+// An MCP server a launch left out, and the governed variable it reads.
+message WithheldServer {
+  string server = 1;
+  string variable = 2;
 }
 
 // The library trees a run's runner may touch (D-scope, design 5): granted at

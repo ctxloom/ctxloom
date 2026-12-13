@@ -191,3 +191,15 @@ fn test_an_engine_that_declares_nothing_offers_its_name_and_the_none_type() {
     assert_eq!(declared.name, "plain");
     assert_eq!(declared.auth_types, ["none"]);
 }
+
+/// The governed variables are the child's and the primary's credential names, each once, in order; an engine with none governs none.
+#[test]
+fn test_the_governed_env_is_every_credential_variable_once() {
+    let base = Credentials {
+        child_env: &["A", "B"],
+        primary_env: &["B", "C"],
+        ..Credentials::NONE
+    };
+    assert_eq!(base.governed_env(), ["A", "B", "C"]);
+    assert!(Credentials::NONE.governed_env().is_empty());
+}

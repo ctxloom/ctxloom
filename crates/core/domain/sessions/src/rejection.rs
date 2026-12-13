@@ -38,6 +38,8 @@ pub enum SessionRejection {
     UntrustedTarget { root: String },
     /// A launch whose target is not named: `field` of it is empty.
     ChildTargetMissing { field: String },
+    /// A launch whose child's outputs folder the gate could not place.
+    ChildOutputUnplaced { harp: String },
     /// A launch naming an isolation axis empty or outside its vocabulary.
     IsolationAxisInvalid { axis: String, value: String },
     /// A child launched less contained than its owner.
@@ -123,6 +125,7 @@ impl SessionRejection {
             SessionRejection::ChildTargetMissing { field } => {
                 vec![("field", field.as_str().into())]
             }
+            SessionRejection::ChildOutputUnplaced { harp } => vec![("harp", harp.as_str().into())],
             SessionRejection::IsolationAxisInvalid { axis, value } => {
                 vec![
                     ("axis", axis.as_str().into()),
@@ -157,6 +160,7 @@ impl Diagnostic for SessionRejection {
             SessionRejection::DelegationLimit { .. } => code!("delegation-limit"),
             SessionRejection::UntrustedTarget { .. } => code!("untrusted-target"),
             SessionRejection::ChildTargetMissing { .. } => code!("child-target-missing"),
+            SessionRejection::ChildOutputUnplaced { .. } => code!("child-output-unplaced"),
             SessionRejection::IsolationAxisInvalid { .. } => code!("isolation-axis-invalid"),
             SessionRejection::LessContainedChild { .. } => code!("less-contained-child"),
             SessionRejection::DeliveryUnsupported { .. } => code!("delivery-unsupported"),
@@ -219,6 +223,7 @@ impl Diagnostic for SessionRejection {
             | SessionRejection::DelegationLimit { .. }
             | SessionRejection::UntrustedTarget { .. }
             | SessionRejection::ChildTargetMissing { .. }
+            | SessionRejection::ChildOutputUnplaced { .. }
             | SessionRejection::IsolationAxisInvalid { .. }
             | SessionRejection::LessContainedChild { .. } => self.launch_args(),
             SessionRejection::DeliveryUnsupported {
@@ -319,6 +324,9 @@ fn rejection_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(SessionRejection::ChildTargetMissing {
             field: "child_root".to_string(),
+        }),
+        Box::new(SessionRejection::ChildOutputUnplaced {
+            harp: "kid".to_string(),
         }),
         Box::new(SessionRejection::IsolationAxisInvalid {
             axis: "runtime".to_string(),

@@ -593,6 +593,10 @@ fn show_in_text_names_what_its_run_was_given_and_how_its_last_turn_failed() {
     s.grant = Some(v1::SessionGrant {
         mcp_servers: vec!["ctxloom".to_string(), "review-tools".to_string()],
         permissions: r#"{"defaultMode":"plan"}"#.to_string(),
+        withheld_servers: vec![v1::SessionWithheldServer {
+            server: "docs".to_string(),
+            variable: "ANTHROPIC_AUTH_TOKEN".to_string(),
+        }],
     });
     s.last_failure = Some(v1::SessionFailure {
         kind: "rate-limited".to_string(),
@@ -611,6 +615,7 @@ fn show_in_text_names_what_its_run_was_given_and_how_its_last_turn_failed() {
     for line in [
         "granted:  MCP servers ctxloom, review-tools",
         r#"          permissions {"defaultMode":"plan"}"#,
+        "          not carried: docs (it reads ANTHROPIC_AUTH_TOKEN, a credential the engine's auth setting governs)",
         "failed:   rate-limited: its last turn ran into its rate limit",
         "          429",
     ] {

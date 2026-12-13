@@ -135,6 +135,12 @@ library-application-notice-session-ended = session { $harp } ended; resume it wi
 # DRAFT wordings (docs/plans/engine-env-templating.plan.md), the owner's to approve.
 library-application-notice-overlay-not-private = the secrets overlay { $path } can be read by others (mode { $mode }); it is used as it is
 library-application-notice-overlay-not-private-fix = make it private if you want to: `chmod 600 { $path }`
+library-application-notice-overlay-unreadable = the secrets overlay of server { $server } of bundle { $bundle } could not be read ({ $cause }); its references are left as written
+library-application-notice-overlay-unreadable-fix = check that the file exists and that you can read it, then launch again
+library-application-notice-governed-env-in-project = { $path } in { $file } sets { $variable }, a credential this engine's auth setting governs: it is ignored, for only your home config may hand it on
+library-application-notice-governed-env-in-project-fix = set it in your home config, { $home_file }, if you mean it
+library-application-notice-env-server-withheld = server { $server } is not started: it reads { $variable }, a credential this engine's auth setting governs, and a server's reference does not widen that setting
+library-application-notice-env-server-withheld-fix = give the server a variable of its own to read (a different name, set in your environment), or remove the reference
 library-application-notice-env-secret-literal = { $path } in { $file } is a literal that looks like a secret
 library-application-notice-env-secret-literal-fix = keep the secret in your environment and name it with a reference such as { "${env:NAME}" }
 library-application-notice-file-source-untrusted = { $path } in { $file } reads a secret file, which a project's config may do only once you trust it: it is held back and the file was not opened

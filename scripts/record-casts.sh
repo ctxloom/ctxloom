@@ -29,6 +29,12 @@
 # anything; a live run that records no cast (its scenario skipped, as off
 # Linux) fails too. Each live turn takes minutes; the whole run, several.
 set -euo pipefail
+# A live run starts a real claude: in a memory-capped scope of its own
+# (engine-cap.sh), so a runaway meets its cap and dies alone.
+if [ "${CTXLOOM_LIVE:-}" = 1 ] && [ -z "${ENGINE_CAP_WRAPPED:-}" ]; then
+    export ENGINE_CAP_WRAPPED=1
+    exec "$(dirname "$0")/with-engine-cap.sh" "$0" "$@"
+fi
 out=${1:?usage: record-casts.sh <absolute output dir>}
 case $out in /*) ;; *) echo "the output dir must be absolute" >&2; exit 2 ;; esac
 root=$(git rev-parse --show-toplevel)

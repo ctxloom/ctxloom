@@ -15,6 +15,14 @@ pub(crate) fn grant_of(run: &RunFold) -> Option<v1::SessionGrant> {
     run.state.grant.as_ref().map(|grant| v1::SessionGrant {
         mcp_servers: grant.mcp_servers.clone(),
         permissions: grant.permissions.clone(),
+        withheld_servers: grant
+            .withheld_servers
+            .iter()
+            .map(|w| v1::SessionWithheldServer {
+                server: w.server.clone(),
+                variable: w.variable.clone(),
+            })
+            .collect(),
     })
 }
 

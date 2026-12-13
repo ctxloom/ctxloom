@@ -296,6 +296,14 @@ pub(crate) fn child_launched(
             root: launch.child_root.clone(),
         });
     }
+    // The gate states the child's outputs folder, or leaves it empty where it
+    // could not place it: no owner folder, a harp that names no folder, a target
+    // config that could not be read. A child is minted with a folder or not at all.
+    if launch.output_dir.is_empty() {
+        return Err(SessionRejection::ChildOutputUnplaced {
+            harp: launch.harp.clone(),
+        });
+    }
     Ok(ChildAdmitted {
         child: Some(SessionRef {
             project_id: launch.child_project_id.clone(),

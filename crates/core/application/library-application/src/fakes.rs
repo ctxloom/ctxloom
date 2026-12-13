@@ -88,6 +88,8 @@ struct State {
     overlays: BTreeMap<String, String>,
     /// The overlays (`<bundle>/<server>`) whose file others can read.
     loose: Vec<String>,
+    /// The overlays (`<bundle>/<server>`) whose read fails.
+    unreadable: Vec<String>,
 }
 
 /// The whole world of the fakes.
@@ -363,11 +365,11 @@ impl ContentRepo for Mem {
     }
 
     fn secret_overlay(&self, bundle: &str, server: &str) -> Result<Option<String>, Failure> {
-        Ok(self
-            .lock()
-            .overlays
-            .get(&format!("{bundle}/{server}"))
-            .cloned())
+        let key = format!("{bundle}/{server}");
+        if self.lock().unreadable.contains(&key) {
+            return fail("the overlay cannot be read");
+        }
+        Ok(self.lock().overlays.get(&key).cloned())
     }
 
     fn has_root(&self) -> Result<bool, Failure> {
@@ -730,6 +732,8 @@ pub struct Setup<'a> {
     pub overlays: &'a [(&'a str, &'a str)],
     /// The overlays, as `<bundle>/<server>`, whose file others can read.
     pub loose_overlays: &'a [&'a str],
+    /// The overlays, as `<bundle>/<server>`, whose read fails.
+    pub unreadable_overlays: &'a [&'a str],
 }
 
 impl Setup<'_> {
@@ -771,6 +775,11 @@ impl Setup<'_> {
                 .collect(),
             loose: self
                 .loose_overlays
+                .iter()
+                .map(ToString::to_string)
+                .collect(),
+            unreadable: self
+                .unreadable_overlays
                 .iter()
                 .map(ToString::to_string)
                 .collect(),

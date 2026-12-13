@@ -37,9 +37,10 @@ pub fn noun() -> Command {
                          <home>/library-pre-migrate with a manifest that says how to go back.\n\n\
                          An MCP server's secret values (its env and headers) are taken out of its \
                          file into <home>/library/secrets/<bundle>/<server>.yaml (mode 0600, not in \
-                         git); the file keeps ${secret:NAME} references. References resolve in env \
-                         and headers only (a reference in url or args reaches the server as \
-                         written); best practice there is ${env:NAME} or ${secret:NAME}. \
+                         git); the file keeps ${secret:NAME} references. ${secret:NAME} resolves \
+                         from that overlay in env and headers only; ${env:NAME} is read by the \
+                         engine itself at launch (claude: args, env, url, headers; opencode: \
+                         command args, environment, url, headers). \
                          Not available while a daemon is serving: run `ctxloom daemon stop` first.",
                     ),
             ),

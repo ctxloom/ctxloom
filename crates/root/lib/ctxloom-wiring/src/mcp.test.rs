@@ -228,7 +228,7 @@ fn owner_launching(limit: u32) -> Result<(), String> {
             runtime: "host".to_string(),
             workspace: "none".to_string(),
             harp: String::new(),
-            output_dir: String::new(),
+            output_dir: "/work/out/kid".to_string(),
         })
         .result()
     {

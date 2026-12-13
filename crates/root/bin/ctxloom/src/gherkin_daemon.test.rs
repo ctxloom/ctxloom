@@ -221,7 +221,6 @@ pub(super) struct Fired {
     took: Duration,
     harp: String,
     events_before: usize,
-    unrecorded_answer: String,
 }
 
 impl Drop for State {
@@ -3065,14 +3064,12 @@ fn fire(w: &mut World, native: &str, payload: &str) {
     if std::mem::take(&mut w.daemon_spec.edited_by_hand) {
         settled(w);
     }
-    let (unrecorded, _) = hook_run(w, native, payload, None);
     let (ran, took) = hook_run(w, native, payload, Some(&name));
     w.daemon_spec.fired = Some(Fired {
         ran,
         took,
         harp,
         events_before,
-        unrecorded_answer: unrecorded.stdout,
     });
 }
 
@@ -3246,7 +3243,6 @@ fn ten_hooks_at_once(w: &mut World) {
         took: started.elapsed(),
         harp,
         events_before,
-        unrecorded_answer: String::new(),
     });
 }
 
@@ -4110,13 +4106,18 @@ fn once_startable_next_command_records(w: &mut World) {
     assert_eq!(prompt_lines(&lines).len(), 1, "{lines:#?}");
 }
 
+/// What a launched session's prompt hook answers its engine when it has nothing to add, as
+/// when its fact could not be delivered. A hook of a session ctxloom did not launch answers
+/// nothing at all, so it is no stand-in for it.
+const NOTHING_TO_SAY: &str = "{}\n";
+
 #[then("the hook exits 0, and its answer to the engine is unchanged")]
 fn hook_fails_open(w: &mut World) {
     let fired = fired(w);
     assert_eq!(fired.ran.code, 0, "{}", fired.ran.said());
     assert_eq!(
-        fired.ran.stdout, fired.unrecorded_answer,
-        "the same answer as a hook that records nothing"
+        fired.ran.stdout, NOTHING_TO_SAY,
+        "the answer of a hook with nothing to add, whether or not it recorded"
     );
 }
 
@@ -9437,8 +9438,10 @@ for a in "$@"; do
   prev="$a"
 done
 if [ -n "$sock" ]; then
+  rm -f "$sock"
   "$here/recorder" "$sock" "$here/posted.jsonl" &
   pid=$!
+  until [ -S "$sock" ]; do sleep 0.05; done
   printf '%s' "$sock" > "$here/socket"
   i=0
   while [ ! -e "$here/release" ] && [ "$i" -lt 900 ]; do sleep 0.1; i=$((i+1)); done

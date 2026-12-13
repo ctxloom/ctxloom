@@ -56,7 +56,7 @@ Feature: doctor — the deterministic diagnosis, and the one finding that fails 
       # changed: DRAFT, owner ruling 2026-11-19: a fail only when nothing can run, so the source is a variable alone (the built-in one lets the primary sign in, the next scenario).
       # substitution: exit codes per rulings 149, 152, 153 (32 failed, 48 refused, 49 fatal findings; Go's 1, 2, 3); a fail row is run's refusal, 48.
       Given an initialized ctxloom project
-      And the home already has the file ".ctxloom/config.yaml":
+      And the home already has the file ".ctxloom/library/config.yaml":
         """
         schema_version: 11
         engines:
@@ -100,7 +100,7 @@ Feature: doctor — the deterministic diagnosis, and the one finding that fails 
     Scenario: A credential source that is a file alone is a warn row in the refusal's words
       # new: owner rulings 53 and 81 (2026-11-10).
       Given an initialized ctxloom project
-      And the home already has the file ".ctxloom/config.yaml":
+      And the home already has the file ".ctxloom/library/config.yaml":
         """
         schema_version: 11
         engines:
@@ -450,7 +450,7 @@ Feature: doctor — the deterministic diagnosis, and the one finding that fails 
 
     Scenario: A home config that still says legacy.go is refused as an unknown key
       Given an initialized ctxloom project
-      And the home already has the file ".ctxloom/config.yaml":
+      And the home already has the file ".ctxloom/library/config.yaml":
         """
         schema_version: 9
         legacy:

@@ -25,8 +25,27 @@ use crate::{LibError, Wiring};
 /// project.
 pub fn build_deps(wiring: &Wiring) -> Result<Deps, LibError> {
     let (_, app) = wiring.locate();
-    let files = Arc::new(ProjectFiles::new(wiring.fs(), app.path.clone()));
+    let files = Arc::new(guarded_files(
+        wiring,
+        ProjectFiles::new(wiring.fs(), app.path.clone()),
+    ));
     build_deps_over(wiring, files.clone(), files)
+}
+
+/// `files`, refusing an unmigrated home where the library it reads is the home's.
+fn guarded_files(wiring: &Wiring, files: ProjectFiles) -> ProjectFiles {
+    match crate::home_deps_guard(wiring) {
+        Some(guard) => files.guarded(guard),
+        None => files,
+    }
+}
+
+/// `content`, refusing an unmigrated home where the library it reads is the home's.
+pub(crate) fn guarded_content(wiring: &Wiring, content: ContentFs) -> ContentFs {
+    match crate::home_layout_guard(wiring) {
+        Some(guard) => content.guarded(guard),
+        None => content,
+    }
 }
 
 /// The dependency use cases over `store`, the deps files they read and
@@ -42,7 +61,10 @@ pub fn build_deps_over(
     Ok(Deps::new(
         Arc::new(git_remotes(wiring, files)),
         store,
-        Arc::new(ContentFs::new(wiring.fs(), &app.path)),
+        Arc::new(guarded_content(
+            wiring,
+            ContentFs::new(wiring.fs(), &app.path),
+        )),
     )
     .with_forge(Arc::new(GitHub::with_env(move |name| {
         env.utf8(name).map(String::from)

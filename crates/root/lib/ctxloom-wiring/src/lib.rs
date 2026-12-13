@@ -12,6 +12,7 @@ pub mod interview;
 pub mod isolation;
 pub mod keys;
 pub mod library;
+mod library_migrate;
 pub mod mcp;
 pub(crate) mod routing;
 pub mod sessions;

@@ -286,7 +286,7 @@ Feature: config — the project's one configuration document, read and scaffolde
       # layers merged, home and project, nothing filled in; it was a copy of
       # the effective configuration.
       Given an initialized ctxloom project
-      And the home already has the file ".ctxloom/config.yaml":
+      And the home already has the file ".ctxloom/library/config.yaml":
         """
         schema_version: 9
         editor:

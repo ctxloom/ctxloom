@@ -241,9 +241,10 @@ fn declares_session_home(w: &mut World, home: String) {
         w.common
             .project
             .write(".ctxloom/config.yaml", "schema_version: 9\n");
-        w.common
-            .project
-            .write_home(".ctxloom/config.yaml", &isolated_config(Some(&home)));
+        w.common.project.write_home(
+            ".ctxloom/library/config.yaml",
+            &isolated_config(Some(&home)),
+        );
     } else {
         w.common
             .project

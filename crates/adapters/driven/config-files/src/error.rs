@@ -31,6 +31,10 @@ pub enum ConfigFileError {
     SecretFileNotAbsolute { path: String },
     /// A secret file under `~/` with no user home to resolve it against.
     SecretFileNoHome { path: String },
+    /// The home still holds its library's files at its root (`path` is the
+    /// first found), where the library directory `library` is not yet: the
+    /// layout moved (D-layout), and `ctxloom library migrate` moves the files.
+    HomeNotMigrated { path: String, library: String },
 }
 
 impl fmt::Display for ConfigFileError {
@@ -52,6 +56,7 @@ impl Diagnostic for ConfigFileError {
             ConfigFileError::SecretFileTooLarge { .. } => code!("secret-file-too-large"),
             ConfigFileError::SecretFileNotAbsolute { .. } => code!("secret-file-not-absolute"),
             ConfigFileError::SecretFileNoHome { .. } => code!("secret-file-no-home"),
+            ConfigFileError::HomeNotMigrated { .. } => code!("home-not-migrated"),
         }
     }
 
@@ -70,6 +75,10 @@ impl Diagnostic for ConfigFileError {
             | ConfigFileError::SecretFileTooLarge { path }
             | ConfigFileError::SecretFileNotAbsolute { path }
             | ConfigFileError::SecretFileNoHome { path } => vec![("path", path.as_str().into())],
+            ConfigFileError::HomeNotMigrated { path, library } => vec![
+                ("path", path.as_str().into()),
+                ("library", library.as_str().into()),
+            ],
         }
     }
 }
@@ -104,6 +113,10 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(ConfigFileError::SecretFileNoHome {
             path: "~/token".to_string(),
+        }),
+        Box::new(ConfigFileError::HomeNotMigrated {
+            path: "/home/u/.ctxloom/config.yaml".to_string(),
+            library: "/home/u/.ctxloom/library".to_string(),
         }),
     ]
 }

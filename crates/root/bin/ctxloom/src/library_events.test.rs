@@ -17,7 +17,7 @@ fn a_home_no_read_has_named_reads_no_tree_and_no_event() {
     assert_eq!(doc["tree"], serde_json::Value::Null, "{doc}");
     assert_eq!(doc["events"], serde_json::json!([]), "{doc}");
     assert!(
-        !files::exists(env.home().join(".ctxloom/state/checkout")),
+        !files::exists(env.home().join(".ctxloom/library/state/checkout")),
         "reading mints no checkout"
     );
 }
@@ -29,7 +29,7 @@ fn a_named_home_is_users_me_library_read_from_the_one_store() {
     let opened = env.run(&["test", "open-store", "library-events"]);
     assert_eq!(opened.code, 0, "{}", opened.said());
     files::put(
-        env.home().join(".ctxloom/state/checkout"),
+        env.home().join(".ctxloom/library/state/checkout"),
         "brisk-copper-moth\n",
     );
     let ran = env.run(&["test", "library-events", "--home", "--format", "json"]);

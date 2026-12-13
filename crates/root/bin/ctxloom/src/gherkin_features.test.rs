@@ -515,6 +515,7 @@ mod features {
             leases,
             launch_spec,
             library_changes,
+            library_layout,
             manage,
             materialize,
             mcp,

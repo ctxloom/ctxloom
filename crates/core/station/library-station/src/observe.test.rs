@@ -946,3 +946,37 @@ fn only_the_intents_this_writer_holds_are_in_flight() {
     assert!(!super::abandoned(&held, "gen-2", "mine"));
     assert!(!super::abandoned(&held, "gen-2", "not pending"));
 }
+
+/// A read of a home that refuses its layout is refused whole: no tree is observed, and no hook's
+/// trusted scan answers for it.
+#[tokio::test(flavor = "current_thread")]
+async fn test_a_home_that_refuses_its_layout_refuses_the_read_and_the_hook() {
+    struct Refusing(Callers);
+    impl super::Observers for Refusing {
+        fn scanner(&self) -> Arc<dyn ctxloom_ports::LibraryScanner> {
+            self.0.scanner()
+        }
+        fn home_tree(&self) -> Option<String> {
+            self.0.home_tree()
+        }
+        fn home_layout(&self) -> Result<(), ctxloom_ports::Failure> {
+            Err(Box::new(crate::StationError::failed(
+                "the home is not migrated",
+            )))
+        }
+    }
+    let under = under();
+    let refusing = Refusing(callers(Tree::default, None));
+    let project = || Some((ProjectName::new("calm-otter").unwrap(), "/work/demo"));
+    assert!(under
+        .observations
+        .observe_trees(&refusing, project())
+        .await
+        .is_err());
+    assert!(under
+        .observations
+        .observe_trees_trusting(&refusing, project(), 300)
+        .await
+        .is_err());
+    assert_eq!(*refusing.0.scans.lock().unwrap(), 0, "nothing was scanned");
+}

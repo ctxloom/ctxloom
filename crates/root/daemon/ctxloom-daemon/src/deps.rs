@@ -81,7 +81,11 @@ impl daemon_api::DepsPlans for DepsWriters {
             .map(|(name, value)| (name.as_str(), value.as_str()));
         let wiring = super::caller_wiring(&self.home, &self.temp, (&at, None), pairs);
         let (_, app) = wiring.locate();
-        let files = Arc::new(ProjectFiles::new(wiring.fs(), app.path.clone()));
+        let mut files = ProjectFiles::new(wiring.fs(), app.path.clone());
+        if let Some(guard) = ctxloom_compose::home_deps_guard(&wiring) {
+            files = files.guarded(guard);
+        }
+        let files = Arc::new(files);
         let store = Arc::new(RecordingDepsFiles::over(Arc::clone(&files)));
         let failed = |e: &dyn coded_diagnostic::Diagnostic| ApiError::diagnosed(e);
         let deps = Rc::new(

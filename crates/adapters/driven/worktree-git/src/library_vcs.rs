@@ -37,6 +37,10 @@ use crate::git::{Git, GitError};
 /// locks there are named by an id of their path, which cannot be this).
 const TREE_LOCK: &str = "tree.lock";
 
+/// What a library repository never tracks: the tree's state (its staging, its
+/// trash, its lock, its harp), its cache, and the secrets overlay (D-secrets).
+const IGNORED: &str = "state/\ncache/\nsecrets/\n";
+
 /// The git config key that marks a repository as ctxloom's own.
 const OWNED_KEY: &str = "ctxloom.owned";
 
@@ -69,6 +73,134 @@ impl GitLibraryVcs {
             git,
             lock_wait: file_lock::LOCK_WAIT,
         }
+    }
+
+    /// The repository at `tree` made ctxloom's own: `git init`, its mark
+    /// (`ctxloom.owned`, written here and nowhere else), a `.gitignore` for what
+    /// is never the library's (`state/`, `cache/`, `secrets/`), and the files
+    /// the library holds as its first revision. Whether it made one: a tree
+    /// that has a repository already, a human's or its own, is left as it is.
+    ///
+    /// Every git command after the init is told the tree's own `.git` and work
+    /// tree, and the init is checked to have made the tree's own repository,
+    /// so a tree inside another repository (a dotfiles home) can never have
+    /// its commands answered by the enclosing one. The tree is built in a
+    /// directory nobody reads yet ([`GitLibraryVcs::create_library`]): a kill
+    /// part-way leaves a directory that is thrown away, not a library.
+    pub fn create_owned(&self, tree: &str) -> Result<bool, Failure> {
+        let dir = Path::new(tree);
+        if self.fs.symlink_metadata(&dir.join(".git")).is_ok() {
+            return Ok(false);
+        }
+        self.fs
+            .write_atomic(
+                &dir.join(".gitignore"),
+                IGNORED.as_bytes(),
+                file_system::Perms::KeepOr(os::Mode::FILE),
+            )
+            .map_err(|e| -> Failure {
+                Box::new(WorktreeError::LibraryVcs {
+                    operation: "create".to_string(),
+                    why: e.to_string(),
+                })
+            })?;
+        self.mutating(
+            "create",
+            dir,
+            &[],
+            &["init", "--quiet", "--initial-branch=main"],
+        )?;
+        self.check_own_repository(dir)?;
+        self.own(tree)?;
+        let _locked = self.locked(dir)?;
+        self.in_own_repository(dir, &["add", "-A", "--", "."], &[])?;
+        let identity = self.identity(dir);
+        self.in_own_repository(
+            dir,
+            &[
+                "commit",
+                "--quiet",
+                "--no-verify",
+                "--allow-empty",
+                "-m",
+                "ctxloom: the home library",
+            ],
+            &identity,
+        )?;
+        Ok(true)
+    }
+
+    /// The library at `library` made, whole, by one rename: built in a
+    /// sibling directory (`<name>.new`, any left by a kill removed first)
+    /// with its repository, its mark, its `.gitignore` and its first
+    /// revision, then renamed into place. Whether it made one: a library that
+    /// is there is left as it is.
+    pub fn create_library(&self, library: &Path) -> Result<bool, Failure> {
+        if self.fs.symlink_metadata(library).is_ok() {
+            return Ok(false);
+        }
+        let staging = staging_of(library);
+        let failed = |why: String| -> Failure {
+            Box::new(WorktreeError::LibraryVcs {
+                operation: "create".to_string(),
+                why,
+            })
+        };
+        if self.fs.symlink_metadata(&staging).is_ok() {
+            self.fs
+                .remove_dir_all(&staging)
+                .map_err(|e| failed(e.to_string()))?;
+        }
+        self.fs
+            .create_dir_all(&staging, os::Mode::from_bits(0o755))
+            .map_err(|e| failed(e.to_string()))?;
+        self.create_owned(&staging.display().to_string())?;
+        self.fs
+            .rename_noreplace(&staging, library)
+            .map_err(|e| failed(e.to_string()))?;
+        Ok(true)
+    }
+
+    /// The tree's own repository, as `git init` just made it: the work tree
+    /// git finds from the tree is the tree, whatever encloses it.
+    fn check_own_repository(&self, tree: &Path) -> Result<(), Failure> {
+        let top = self.run("create", tree, &["rev-parse", "--show-toplevel"])?;
+        let same = matches!(
+            (self.fs.canonicalize(Path::new(top.trim())), self.fs.canonicalize(tree)),
+            (Ok(top), Ok(tree)) if top == tree
+        );
+        if same {
+            Ok(())
+        } else {
+            Err(Box::new(WorktreeError::LibraryVcs {
+                operation: "create".to_string(),
+                why: format!(
+                    "git made no repository at {}: its work tree is {}",
+                    tree.display(),
+                    top.trim()
+                ),
+            }))
+        }
+    }
+
+    /// A mutating `git args` that names the tree's own `.git` and work tree, so
+    /// no enclosing repository can answer it.
+    fn in_own_repository(
+        &self,
+        tree: &Path,
+        args: &[&str],
+        config: &[String],
+    ) -> Result<String, Failure> {
+        let git_dir = tree.join(".git").display().to_string();
+        let work_tree = tree.display().to_string();
+        let mut full = vec![
+            "--git-dir",
+            git_dir.as_str(),
+            "--work-tree",
+            work_tree.as_str(),
+        ];
+        full.extend(args);
+        self.mutating("create", tree, config, &full)
     }
 
     /// This, waiting `wait` for a tree's lock instead of the usual time.
@@ -116,9 +248,10 @@ impl GitLibraryVcs {
     /// repository and by no one else, so ctxloom never commits into one a
     /// human made.
     pub fn own(&self, tree: &str) -> Result<(), Failure> {
-        self.run(
+        self.mutating(
             "own",
             Path::new(tree),
+            &[],
             &["config", "--local", OWNED_KEY, "true"],
         )
         .map(drop)
@@ -584,6 +717,16 @@ impl GitLibraryVcs {
             format!("user.email={email}"),
         ]
     }
+}
+
+/// The directory a library is built in before it is renamed into place: beside it, so the rename
+/// stays on one filesystem.
+fn staging_of(library: &Path) -> PathBuf {
+    let mut name = library
+        .file_name()
+        .map_or_else(|| "library".into(), std::ffi::OsStr::to_os_string);
+    name.push(".new");
+    library.with_file_name(name)
 }
 
 fn failed(operation: &str, why: &GitError) -> Failure {

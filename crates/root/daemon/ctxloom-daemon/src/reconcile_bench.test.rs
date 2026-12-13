@@ -120,6 +120,13 @@ fn a_reconcile_on_a_large_repository_is_within_its_budget() {
     let gits = super::CallerGits {
         fs: fixtures::fs(),
         home: root.root().join("home"),
+        vcs: std::sync::Arc::new(worktree_git::GitLibraryVcs::new(
+            fixtures::fs(),
+            worktree_git::Git::on(
+                fixtures::fs(),
+                std::sync::Arc::new(process_env::EnvSnapshot::from_process()),
+            ),
+        )),
         scanner: std::sync::Arc::new(super::TreeScanner::new(fixtures::fs())),
     };
     let scanner = gits.scanner();

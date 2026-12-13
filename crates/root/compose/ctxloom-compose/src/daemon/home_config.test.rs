@@ -6,9 +6,13 @@ use crate::fixtures;
 fn home_with(text: Option<&str>) -> (file_system::Rooted, std::path::PathBuf) {
     let root = fixtures::root();
     let home = root.root().join("home").join(".ctxloom");
-    fixtures::mkdirs(&home);
+    fixtures::mkdirs(config_files::home_library(&home));
     if let Some(text) = text {
-        fixtures::put_mode(home.join(config_files::CONFIG_FILE_NAME), text, 0o644);
+        fixtures::put_mode(
+            config_files::home_library(&home).join(config_files::CONFIG_FILE_NAME),
+            text,
+            0o644,
+        );
     }
     (root, home)
 }

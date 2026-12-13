@@ -1570,3 +1570,153 @@ fn test_a_record_of_bytes_another_request_recorded_answers_none() {
         .unwrap();
     assert!(other.is_none());
 }
+
+// D-layout (S6): the home library is a repository ctxloom makes and marks as
+// its own; no other is ever committed into.
+
+/// A library directory with files and no repository: what a migrated home is.
+fn bare_library(root: &Path) -> PathBuf {
+    let tree = root.join("library");
+    mkdirs(tree.join("content/bundles/v2/demo/fragments"));
+    put(tree.join(FILE), "one\n");
+    put(tree.join("config.yaml"), "schema_version: 8\n");
+    mkdirs(tree.join("secrets"));
+    put(
+        tree.join("secrets/docs.yaml"),
+        "headers:\n  Authorization: SECRET\n",
+    );
+    tree
+}
+
+/// Creating the owned repository makes one at the tree's root, marks it, ignores what is never the
+/// library's (the state, the cache, the secrets), and records the files that are as its first
+/// revision, with no secret in it.
+#[test]
+fn test_creating_the_owned_library_makes_a_marked_repository_without_the_secrets() {
+    let root = root();
+    let tree = bare_library(root.root());
+    assert!(vcs().create_owned(&dir(&tree)).unwrap(), "it made one");
+    assert_eq!(
+        git(&tree, &["config", "--local", "--get", "ctxloom.owned"]).trim(),
+        "true"
+    );
+    let ignored = slurp(tree.join(".gitignore"));
+    for entry in ["state/", "cache/", "secrets/"] {
+        assert!(ignored.lines().any(|line| line == entry), "{ignored}");
+    }
+    let tracked = git(&tree, &["ls-files"]);
+    assert!(tracked.lines().any(|l| l == FILE), "{tracked}");
+    assert!(tracked.lines().any(|l| l == "config.yaml"), "{tracked}");
+    assert!(
+        !tracked.contains("secrets"),
+        "the overlay is untracked: {tracked}"
+    );
+    let log = git(&tree, &["log", "--format=%an|%s"]);
+    assert_eq!(log.lines().count(), 1, "one first revision: {log}");
+}
+
+/// A repository that is already there, the human's or ctxloom's own, is left as it is.
+#[test]
+fn test_creating_the_owned_library_never_touches_a_repository_that_is_there() {
+    let root = root();
+    let tree = bare_library(root.root());
+    git(&tree, &["init", "-q"]);
+    assert!(!vcs().create_owned(&dir(&tree)).unwrap(), "it made none");
+    assert!(
+        !git(&tree, &["config", "--local", "--list"]).contains("ctxloom"),
+        "no mark on a repository it did not make"
+    );
+    assert!(!exists(tree.join(".gitignore")), "nothing written into it");
+}
+
+/// A library the version control did not make whole is never made a repository by a commit: a tree
+/// with no repository is no one's, so a write into it records nothing.
+#[test]
+fn test_a_commit_never_makes_a_repository_of_a_tree_that_has_none() {
+    let root = root();
+    let tree = bare_library(root.root());
+    put(tree.join(FILE), "two\n");
+    assert_eq!(
+        vcs()
+            .commit(&dir(&tree), &change("req-9", &[FILE]))
+            .unwrap(),
+        None
+    );
+    assert!(!exists(tree.join(".git")));
+}
+
+/// A fresh library appears whole by one rename: marked, its secrets ignored, its first revision
+/// made, and no staging left beside it.
+#[test]
+fn test_a_fresh_library_appears_whole_and_leaves_no_staging() {
+    let root = root();
+    let library = root.root().join("library");
+    assert!(vcs().create_library(&library).unwrap(), "it made one");
+    assert_eq!(
+        git(&library, &["config", "--local", "--get", "ctxloom.owned"]).trim(),
+        "true"
+    );
+    assert!(slurp(library.join(".gitignore"))
+        .lines()
+        .any(|l| l == "secrets/"));
+    assert_eq!(git(&library, &["log", "--format=%s"]).lines().count(), 1);
+    assert!(
+        !exists(root.root().join("library.new")),
+        "no staging is left"
+    );
+    assert!(
+        !vcs().create_library(&library).unwrap(),
+        "a library that is there is left as it is"
+    );
+}
+
+/// A stale staging directory (a kill before the rename) is replaced, never reused half-built.
+#[test]
+fn test_a_stale_staging_directory_is_rebuilt_not_reused() {
+    let root = root();
+    let library = root.root().join("library");
+    mkdirs(root.root().join("library.new"));
+    git(&root.root().join("library.new"), &["init", "-q"]);
+    assert!(vcs().create_library(&library).unwrap());
+    assert_eq!(
+        git(&library, &["config", "--local", "--get", "ctxloom.owned"]).trim(),
+        "true",
+        "a repository left by the kill, unmarked, did not become the library"
+    );
+}
+
+/// A library made inside a human's repository (a dotfiles home) is its own repository, its first
+/// revision is its own, and the enclosing repository is not touched.
+#[test]
+fn test_a_library_made_inside_an_enclosing_repository_is_its_own_and_leaves_it_alone() {
+    let root = root();
+    let enclosing = root.root().join("dotfiles");
+    mkdirs(&enclosing);
+    git(&enclosing, &["init", "-q", "-b", "main"]);
+    put(enclosing.join("rc"), "x\n");
+    git(&enclosing, &["add", "rc"]);
+    git(
+        &enclosing,
+        &[
+            "-c",
+            "user.name=h",
+            "-c",
+            "user.email=h@x",
+            "commit",
+            "-q",
+            "-m",
+            "mine",
+        ],
+    );
+    let before = git(&enclosing, &["rev-parse", "HEAD"]);
+    let library = enclosing.join(".ctxloom/library");
+    mkdirs(library.parent().unwrap());
+    assert!(vcs().create_library(&library).unwrap());
+    let top = git(&library, &["rev-parse", "--show-toplevel"]);
+    assert_eq!(
+        fs().canonicalize(Path::new(top.trim())).unwrap(),
+        fs().canonicalize(&library).unwrap()
+    );
+    assert_eq!(git(&enclosing, &["rev-parse", "HEAD"]), before);
+    assert!(git(&enclosing, &["ls-files"]).lines().all(|l| l == "rc"));
+}

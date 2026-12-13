@@ -352,6 +352,6 @@ fn test_registering_a_first_remote_outside_any_project_creates_a_usable_home_reg
             "readable, writable and searchable by its owner"
         );
     }
-    let registry = files::read(home.join(".ctxloom/remotes.yaml")).expect("remotes.yaml");
+    let registry = files::read(home.join(".ctxloom/library/remotes.yaml")).expect("remotes.yaml");
     assert!(registry.contains("origin"), "{registry}");
 }

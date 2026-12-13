@@ -489,6 +489,9 @@ mod watches;
 #[path = "gherkin_launch_spec.test.rs"]
 mod launch_spec;
 
+#[path = "gherkin_library_layout.test.rs"]
+mod library_layout;
+
 #[path = "gherkin_cli.test.rs"]
 mod cli;
 #[path = "gherkin_deck.test.rs"]
@@ -766,17 +769,24 @@ fn home_files_match(w: &mut World, count: usize, pattern: String) {
 #[then(expr = "the home file {string} exists")]
 fn home_exists(w: &mut World, rel: String) {
     assert!(
-        files::exists(w.common.project.home().join(&rel)),
+        files::exists(
+            w.common
+                .project
+                .home()
+                .join(crate::tests::library::home_path(&rel))
+        ),
         "{rel} should exist"
     );
 }
 
 #[then(expr = "the home file {string} does not exist")]
 fn home_absent(w: &mut World, rel: String) {
-    assert!(
-        !files::exists(w.common.project.home().join(&rel)),
-        "{rel} should not exist"
-    );
+    for place in crate::tests::library::home_places(&rel) {
+        assert!(
+            !files::exists(w.common.project.home().join(&place)),
+            "{rel} should not exist (at {place})"
+        );
+    }
 }
 
 #[then(expr = "the home file {string} contains {string}")]

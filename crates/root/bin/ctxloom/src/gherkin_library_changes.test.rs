@@ -394,7 +394,7 @@ fn daemon_root_elsewhere(w: &mut World) {
     w.common
         .set_env("CTXLOOM_DATA_DIR", elsewhere.display().to_string());
     files::put(
-        home.join(".ctxloom/config.yaml"),
+        home.join(".ctxloom/library/config.yaml"),
         "schema_version: 9\neditor:\n  command: \"true\"\n",
     );
 }

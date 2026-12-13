@@ -1605,6 +1605,10 @@ fn served(
         &Arc<dyn run_ports::Sealing>,
     ),
 ) -> Arc<dyn daemon_api::Calls> {
+    let vcs = Arc::new(worktree_git::GitLibraryVcs::new(
+        Arc::clone(fs),
+        worktree_git::Git::on(Arc::clone(fs), Arc::clone(env)),
+    ));
     // Shared, so what follows from a run it hosts (a distill's write, step
     // 10b) reaches it once the call that started the run has answered.
     daemon_api::Api::shared(
@@ -1667,16 +1671,15 @@ fn served(
                 observers: Arc::new(super::places::CallerGits {
                     fs: Arc::clone(fs),
                     home: home.to_path_buf(),
+                    vcs: Arc::clone(&vcs),
                     scanner: Arc::new(super::places::TreeScanner::new(Arc::clone(fs))),
                 }),
                 // A write's change is one atomic operation (step 10b U8).
                 operations: Arc::new(content_fs::TreeOperations::new(Arc::clone(fs))),
                 // Each change recorded as a revision where the tree is a
-                // repository ctxloom owns.
-                versioning: Some(Arc::new(worktree_git::GitLibraryVcs::new(
-                    Arc::clone(fs),
-                    worktree_git::Git::on(Arc::clone(fs), Arc::clone(env)),
-                ))),
+                // repository ctxloom owns (the home library is made whole as
+                // one, D-layout).
+                versioning: Some(Arc::clone(&vcs) as Arc<dyn ctxloom_ports::LibraryVcs>),
                 // A kept trash slot's age is told by it (G12).
                 clock,
                 // `clean` measures a tree's cache (step 10b U9).

@@ -231,6 +231,8 @@ fn pairs(env: &[(String, String)]) -> impl Iterator<Item = (&str, &str)> {
 pub(crate) struct CallerGits {
     pub(crate) fs: Arc<dyn Fs>,
     pub(crate) home: PathBuf,
+    /// Makes the home library whole when a read finds it missing.
+    pub(crate) vcs: Arc<worktree_git::GitLibraryVcs>,
     /// The one scanner every read sees a tree through (step 10c U13
     /// rework), its memo shared.
     pub(crate) scanner: Arc<TreeScanner>,
@@ -241,13 +243,29 @@ impl library_station::Observers for CallerGits {
         Arc::clone(&self.scanner) as Arc<dyn ctxloom_ports::LibraryScanner>
     }
 
+    fn home_layout(&self) -> Result<(), ctxloom_ports::Failure> {
+        config_files::refuse_old_layout(self.fs.as_ref(), &self.home)
+    }
+
     fn home_tree(&self) -> Option<String> {
-        let app = self.home.clone();
-        let is_dir = self
-            .fs
-            .metadata(&app)
-            .is_ok_and(|meta| meta.kind == file_system::Kind::Dir);
-        is_dir.then(|| app.display().to_string())
+        let is_dir = |path: &std::path::Path| {
+            self.fs
+                .metadata(path)
+                .is_ok_and(|meta| meta.kind == file_system::Kind::Dir)
+        };
+        if !is_dir(&self.home) {
+            return None;
+        }
+        let library = config_files::home_library(&self.home);
+        if !is_dir(&library) {
+            // A home that still holds its files at its root is migrated by
+            // the one who asks, not given a library beside them.
+            if config_files::holds_old_layout(self.fs.as_ref(), &self.home) {
+                return None;
+            }
+            self.vcs.create_library(&library).ok()?;
+        }
+        Some(library.display().to_string())
     }
 }
 

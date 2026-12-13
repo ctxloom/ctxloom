@@ -1230,6 +1230,17 @@ pub fn child_caller<'a>(
     caller_in_project(wiring, stamp, None)
 }
 
+/// The USER's caller for the verbs of the machine's own site (`station`):
+/// no project is looked for, registered or minted, wherever it is run, and
+/// each write's id is minted per call.
+pub fn site_caller<'a>(wiring: &'a Wiring, stamp: &str) -> daemon_api_client::Caller<Reach<'a>> {
+    daemon_api_client::Caller::user_anywhere(
+        Reach::new(wiring, stamp),
+        caller_of(wiring.env(), daemon_proto::v1::client::Kind::Cli, stamp),
+        Box::new(request_id),
+    )
+}
+
 /// The user's caller for the permission asks (owner ruling 2026-11-30): in
 /// her project when her directory is in one, and from anywhere else a caller
 /// that names an ask by its full name alone ([`daemon_api_client::Caller::

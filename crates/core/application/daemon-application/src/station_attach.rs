@@ -32,7 +32,7 @@ fn cover_of(site: &str) -> Cover {
 }
 
 /// A fact on the site's station stream under `key`.
-fn fact_book(
+pub(crate) fn fact_book(
     site: &str,
     fact: impl angzarr_embedded::markup::DomainMessage,
     key: String,
@@ -60,6 +60,13 @@ pub struct Presented<'a> {
     pub ttl_seconds: u32,
     pub kind: StationKind,
     pub parent: &'a str,
+    /// The human's explicit takeover: the holder is ended in the same decision as
+    /// this attach, live or not. Only the takeover sets it; a station's own attach
+    /// never does.
+    pub take_over: bool,
+    /// The request this attach answers: a takeover's own id, recorded on the attachment so
+    /// the same request seen again is known done; empty for a station's own attach.
+    pub request: &'a str,
 }
 
 /// What an attach gives back: its epoch, and the attach key whose digest the
@@ -129,8 +136,9 @@ impl<E: Edge> StationAttach<E> {
             parent: presented.parent.to_string(),
             seen_epoch,
             holder_silent,
-            take_over: false,
+            take_over: presented.take_over,
             daemon_started: holder_silent.then_some(self.started).flatten(),
+            request: presented.request.to_string(),
         };
         // Silence without the daemon's start is refused by the aggregate: a
         // daemon that does not know its start leaves the holder held.
@@ -176,7 +184,7 @@ fn refused(failure: Failure<Rejected>) -> AttachError {
 }
 
 /// Starts the process of a station: given the bootstrap it attaches with, its
-/// pid. The root's is `ctxloom station` spawned detached, its bootstrap in a
+/// pid. The root's is `ctxloom station-process` spawned detached, its bootstrap in a
 /// file only its user reads (as `ProcessHosts` does a runner's); a test's a
 /// fake.
 pub trait StationHosts: Send + Sync {

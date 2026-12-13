@@ -49,6 +49,15 @@ impl Liveness {
             .insert((run.to_string(), holder.to_string()), now);
     }
 
+    /// How long ago `holder` of the lease on `run` was last heard from, on the
+    /// daemon's clock; none for one this daemon has not heard since it started.
+    pub fn heard_ago(&self, run: &str, holder: &str) -> Option<Duration> {
+        let now = self.clock.now();
+        let seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+        seen.get(&(run.to_string(), holder.to_string()))
+            .map(|last| now.saturating_sub(*last))
+    }
+
     /// Whether `holder` of the lease on `run` was last heard from more than
     /// `ttl_seconds` ago, or never: the evidence that it is silent. A restarted
     /// daemon has heard no one, so every holder is silent to it; whoever decides

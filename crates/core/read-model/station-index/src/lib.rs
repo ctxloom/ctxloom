@@ -42,6 +42,9 @@ pub struct StationRow {
     pub ttl_seconds: u32,
     /// When the last attach was recorded.
     pub attached_at: Option<Timestamp>,
+    /// The request that made the last attach (the human's takeover names one); empty for a
+    /// station's own.
+    pub attach_request: String,
 }
 
 /// What a command that needs a station carries: the site, the epoch it read
@@ -61,6 +64,7 @@ struct Folded {
     kind: Option<StationKind>,
     parent: String,
     attached_at: Option<Timestamp>,
+    request: String,
 }
 
 impl Folded {
@@ -74,6 +78,7 @@ impl Folded {
             parent: self.parent.clone(),
             ttl_seconds: self.state.ttl_seconds,
             attached_at: self.attached_at,
+            attach_request: self.request.clone(),
         }
     }
 }
@@ -124,6 +129,7 @@ impl StationIndex {
                 folded.kind = Some(attached.kind);
                 folded.parent = attached.parent.clone();
                 folded.attached_at = recorded;
+                folded.request.clone_from(&attached.request);
             }
             apply(&mut folded.state, &event, recorded);
             if !folded.state.site.is_empty() {

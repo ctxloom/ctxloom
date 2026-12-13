@@ -8,7 +8,9 @@ use std::time::Duration;
 use file_system::Fs;
 use site_station::{EndpointFile, EndpointRecord, RefusesEveryone, Usage};
 
-use super::{drive, endpoint_path, status, FileEndpoint, Listener, StopOnSignal};
+use super::{
+    drive, endpoint_path, probe_endpoint, EndpointStatus, FileEndpoint, Listener, StopOnSignal,
+};
 
 fn home() -> (file_system::Rooted, std::path::PathBuf) {
     let root = file_system::Rooted::temp().unwrap();
@@ -38,27 +40,42 @@ fn the_endpoint_file_is_published_read_back_and_retracted() {
     assert!(!fs.exists(&endpoint_path(&home)).unwrap());
 }
 
-/// `status` finds no station for a site that published nothing, one whose file names no loopback
-/// address, and one whose file names an address nothing answers at; it finds one that listens.
+/// The probe finds no station for a site that published nothing or a file that names no loopback
+/// address, finds a stale file for an address nothing answers at, and finds one that listens.
 #[test]
-fn status_tells_a_listening_station_from_a_stale_or_absent_one() {
+fn the_probe_tells_a_listening_station_from_a_stale_or_absent_one() {
     let (root, home) = home();
     let fs = fs_of(&root);
-    assert!(!status(&*fs, &home).0);
+    assert_eq!(probe_endpoint(&*fs, &home), EndpointStatus::Unpublished);
+    let path = endpoint_path(&home);
+    fs.create_dir_all(path.parent().unwrap(), os::Mode::from_bits(0o700))
+        .unwrap();
+    fs.write_atomic(
+        &path,
+        b"not an endpoint",
+        file_system::Perms::Exact(os::Mode::from_bits(0o600)),
+    )
+    .unwrap();
+    assert_eq!(probe_endpoint(&*fs, &home), EndpointStatus::Unreadable);
     let mut file = FileEndpoint::new(Arc::clone(&fs), &home);
     let listener = Listener::bind(Arc::new(RefusesEveryone)).unwrap();
     file.publish(&EndpointRecord::loopback(listener.port()))
         .unwrap();
-    let (found, said) = status(&*fs, &home);
-    assert!(found, "{said}");
-    assert!(said.contains(&listener.port().to_string()));
+    assert_eq!(
+        probe_endpoint(&*fs, &home),
+        EndpointStatus::Listening(EndpointRecord::loopback(listener.port()))
+    );
     drop(listener);
     // A port nothing listens on: a bound-and-dropped one.
     let dead = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = dead.local_addr().unwrap().port();
     drop(dead);
     file.publish(&EndpointRecord::loopback(port)).unwrap();
-    assert!(!status(&*fs, &home).0, "a stale endpoint file");
+    assert_eq!(
+        probe_endpoint(&*fs, &home),
+        EndpointStatus::Stale(EndpointRecord::loopback(port)),
+        "a stale endpoint file"
+    );
 }
 
 /// The listener is bound to loopback alone, and a connected client is use, which ends when it
@@ -136,7 +153,7 @@ fn the_hosts_start_the_station_verb_with_its_site_home_and_bootstrap_file() {
     assert_eq!(
         args,
         [
-            "station",
+            "station-process",
             "--home",
             "/home/u/.ctxloom",
             "--site",

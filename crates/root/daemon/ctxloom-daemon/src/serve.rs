@@ -1656,6 +1656,10 @@ fn served(
             }))
             // The trusts it reads (step 8 U1).
             .trusting(trusting(kept, (home, temp)))
+            // A site's station attachment read, and taken over by the human:
+            // the process is started as the runners' are, this binary's
+            // hidden verb.
+            .stationing_with(|edge, liveness| station_desk(edge, kept, liveness, (fs, home, env)))
             // The asks it records and reads (step 8 U4).
             .approving(daemon_api::Approving {
                 index: kept.approvals.clone().unwrap_or_default(),
@@ -1787,6 +1791,39 @@ fn under_runners(
     let dir = files.log_path().with_file_name(RUNNERS_DIR);
     let hosts = runners.hosts(fs, (runner_program(), dir), reach, runner_env(env));
     launcher.hosting_runners(Arc::new(hosts), Arc::new(OsTokenSource))
+}
+
+/// The station RPCs' use cases (`GetSiteStatus`, `TakeOverStation`): the daemon's
+/// station index and liveness, and the process host that starts `ctxloom
+/// station-process` under `home`. The daemon's start is the fence on a holder
+/// found silent.
+fn station_desk(
+    edge: &Arc<CoreEdge>,
+    kept: &Projectors,
+    liveness: &Arc<daemon_application::Liveness>,
+    (fs, home, env): (&Arc<dyn Fs>, &Path, &process_env::EnvSnapshot),
+) -> Arc<dyn daemon_api::Stations> {
+    use daemon_application::WallClock as _;
+    let stations = kept.stations.clone().unwrap_or_default();
+    let hosts = ctxloom_compose::station_process::ProcessStationHosts {
+        fs: Arc::clone(fs),
+        program: runner_program(),
+        home: home.to_path_buf(),
+        env: runner_env(env),
+    };
+    Arc::new(super::station_desk::StationDesk {
+        takeover: daemon_application::TakeOver::new(
+            Arc::clone(edge),
+            stations.clone(),
+            Arc::clone(liveness),
+            Arc::new(OsTokenSource),
+            hosts,
+            ctxloom_compose::daemon::lease_seconds(env),
+            Some(SystemClock.now()),
+        ),
+        stations,
+        liveness: Arc::clone(liveness),
+    })
 }
 
 /// The binary a runner process runs: this one, its hidden runner verb.

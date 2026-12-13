@@ -134,6 +134,8 @@ serde_json.workspace = true
 agent-feed-port.workspace = true
 isolation-ports = { workspace = true, features = ["test-support"] }
 run-ports = { workspace = true, features = ["test-support"] }
+# The kernel's real aggregates in memory: the takeover test's edge.
+run-launcher = { workspace = true, features = ["test-support"] }
 # One of the server's own warnings, as a command hears it (heard.test.rs).
 daemon-api.workspace = true
 fixture-program.workspace = true

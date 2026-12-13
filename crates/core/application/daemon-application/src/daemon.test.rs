@@ -1819,6 +1819,7 @@ async fn a_station_attached(edge: &TestEdge) {
             holder_silent: false,
             take_over: false,
             daemon_started: None,
+            request: String::new(),
         }),
     ))
     .await

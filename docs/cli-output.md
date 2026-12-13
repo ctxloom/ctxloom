@@ -69,6 +69,7 @@ Every envelope `type` the code declares, and the file that declares it.
 | `ctxloom.cli.v1.Loadout` | `crates/adapters/driving/library-cli/src/lib.rs` |
 | `ctxloom.cli.v1.MaterializeDiff` | `crates/adapters/driving/surface-cli/src/lib.rs` |
 | `ctxloom.cli.v1.OneShotReply` | `crates/adapters/driving/run-cli/src/lib.rs` |
+| `ctxloom.cli.v1.StationStatus` | `crates/adapters/driving/station-cli/src/lib.rs` |
 | `ctxloom.cli.v1.Statusline` | `crates/adapters/driving/surface-cli/src/lib.rs` |
 | `ctxloom.cli.v1.Version` | `crates/adapters/driving/ctxloom-cli/src/run.rs` |
 

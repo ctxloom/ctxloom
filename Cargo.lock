@@ -1234,6 +1234,7 @@ dependencies = [
  "sessions-application",
  "setup-application",
  "setup-cli",
+ "station-cli",
  "surface-ports",
  "tasks-ports",
  "time",
@@ -1602,6 +1603,7 @@ dependencies = [
  "sessions",
  "setup-application",
  "setup-cli",
+ "station-cli",
  "surface-cli",
  "surface-ports",
  "time",
@@ -6493,6 +6495,21 @@ dependencies = [
  "mutants",
  "sessions",
  "station-proto",
+]
+
+[[package]]
+name = "station-cli"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "cli-support",
+ "coded-diagnostic",
+ "ctxloom-presentation",
+ "daemon-proto",
+ "mutants",
+ "presentation",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

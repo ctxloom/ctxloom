@@ -18,7 +18,7 @@ const BOOTSTRAP_FILE: &str = "bootstrap";
 /// The station's log: its stderr, appended to.
 const LOG_FILE: &str = "station.log";
 
-/// [`StationHosts`] spawning `ctxloom station` processes.
+/// [`StationHosts`] spawning `ctxloom station-process` processes.
 pub struct ProcessStationHosts {
     pub fs: Arc<dyn Fs>,
     /// The ctxloom binary the station verb is run from.

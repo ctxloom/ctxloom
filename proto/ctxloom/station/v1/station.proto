@@ -121,6 +121,11 @@ message AttachStation {
   // expiry, so without the daemon's start the first expiry alone would let any
   // silent attach evict a holder that renewed a moment ago.
   optional google.protobuf.Timestamp daemon_started = 9;
+  // The request this attach answers (the human's takeover names its own; a
+  // station's attach names none). Recorded on `StationAttached`, so the
+  // attachment itself says which request made it, and a request seen again
+  // is told apart from a new one by reading the site, not by guessing.
+  string request = 10;
 }
 
 // The site is gone (its container ended): its attachment, if any, is
@@ -210,6 +215,8 @@ message StationAttached {
   uint32 ttl_seconds = 3;
   StationKind kind = 4;
   string parent = 5;
+  // The request that attached it (empty for a station's own attach).
+  string request = 6;
 }
 
 // The human took the attachment of `epoch` from its holder.

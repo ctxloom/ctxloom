@@ -17,7 +17,7 @@
 //!   loopback, a token, no TLS); the stub is [`RefusesEveryone`].
 //!
 //! The process shell (the loopback listener, the endpoint file, the hidden
-//! `ctxloom station` verb) is an adapter over these ports and lives beside the
+//! `ctxloom station-process` verb) is an adapter over these ports and lives beside the
 //! other process verbs.
 
 mod admission;

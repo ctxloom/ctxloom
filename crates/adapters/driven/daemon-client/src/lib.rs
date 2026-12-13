@@ -827,6 +827,13 @@ impl DaemonApi for DaemonClient {
         call!(self, get_run, "GetRun", request)
     }
 
+    async fn get_tree_state(
+        &self,
+        request: v1::GetTreeStateRequest,
+    ) -> Result<v1::TreeState, Called> {
+        call!(self, get_tree_state, "GetTreeState", request)
+    }
+
     async fn watch_run(&self, request: v1::WatchRunRequest) -> Result<Box<dyn RunEvents>, Called> {
         // The stream is answered within the read's deadline; its events
         // come as the run goes, unbounded (a turn has its own deadline).

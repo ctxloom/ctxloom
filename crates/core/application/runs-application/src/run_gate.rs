@@ -164,6 +164,11 @@ impl Runner {
         }
     }
 
+    /// What the run's footprint names, if it has one.
+    pub fn footprint(&self) -> Option<&runs::Footprint> {
+        self.footprint.as_ref()
+    }
+
     /// The run's address.
     pub fn identity(&self) -> &Identity {
         &self.facts.identity

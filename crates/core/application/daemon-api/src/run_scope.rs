@@ -36,6 +36,7 @@ pub const RUN_SCOPED: &[&str] = &[
     "GetProject",
     "ResolveProject",
     "GetTrust",
+    "GetTreeState",
 ];
 
 /// Whether a run's bearer may call the RPC `rpc` (its name, or its full

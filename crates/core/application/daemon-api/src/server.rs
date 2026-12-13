@@ -396,6 +396,12 @@ pub trait Calls: Send + Sync {
         let _ = request;
         Box::pin(async { Err(not_served("GetRun")) })
     }
+    /// `GetTreeState`: the record's state of one library tree, by path; as
+    /// `GetTranscript`.
+    fn get_tree_state(&self, request: v1::GetTreeStateRequest) -> Answer<'_, v1::TreeState> {
+        let _ = request;
+        Box::pin(async { Err(not_served("GetTreeState")) })
+    }
     /// `WatchRun` (U4): the run's events, a stream the edge pumps from a
     /// blocking thread; as `GetTranscript`.
     fn watch_run(&self, request: v1::WatchRunRequest) -> Answer<'_, crate::RunStream> {
@@ -773,6 +779,13 @@ impl<E: Edge + 'static> Calls for Api<E> {
         Box::pin(async move {
             self.open()?;
             Api::get_run(self, request).await
+        })
+    }
+
+    fn get_tree_state(&self, request: v1::GetTreeStateRequest) -> Answer<'_, v1::TreeState> {
+        Box::pin(async move {
+            self.open()?;
+            Api::get_tree_state(self, request).await
         })
     }
 

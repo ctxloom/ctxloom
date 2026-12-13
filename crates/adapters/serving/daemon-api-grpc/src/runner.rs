@@ -47,6 +47,7 @@ mod writes;
 /// How long a terminal client has to end its TUI after a stop is owed.
 const STOP_GRACE_SECONDS: i64 = 5;
 
+pub(crate) use writes::denied_status;
 pub use writes::{CoordinatedWrites, RunnerWrites};
 
 /// What a runner's control stream tells the daemon, after the daemon has

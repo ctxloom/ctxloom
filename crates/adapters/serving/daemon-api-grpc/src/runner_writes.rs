@@ -230,7 +230,7 @@ fn tree_cover(runner: &Runner, name: &str) -> Result<Cover, Status> {
 /// the coordinator's unknown-domain refusal it replaces, the refusal's stable
 /// code as the `ErrorInfo`'s reason and its args, rendered as text, as the
 /// metadata, with the `class` a runner acts on (`ask`, `replan` or `never`).
-fn denied_status(denied: &Denied) -> Status {
+pub(crate) fn denied_status(denied: &Denied) -> Status {
     let class = match denied.class() {
         DenialClass::Ask => "ask",
         DenialClass::Replan => "replan",

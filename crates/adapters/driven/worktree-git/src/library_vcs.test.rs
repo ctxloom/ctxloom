@@ -840,8 +840,8 @@ fn test_a_library_made_inside_an_enclosing_repository_is_its_own_and_leaves_it_a
     assert!(vcs().create_library(&library).unwrap());
     let top = git(&library, &["rev-parse", "--show-toplevel"]);
     assert_eq!(
-        std::fs::canonicalize(top.trim()).unwrap(),
-        std::fs::canonicalize(&library).unwrap()
+        fs().canonicalize(Path::new(top.trim())).unwrap(),
+        fs().canonicalize(&library).unwrap()
     );
     assert_eq!(git(&enclosing, &["rev-parse", "HEAD"]), before);
     assert!(git(&enclosing, &["ls-files"]).lines().all(|l| l == "rc"));

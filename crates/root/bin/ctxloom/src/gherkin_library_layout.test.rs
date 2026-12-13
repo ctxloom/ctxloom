@@ -40,7 +40,7 @@ fn old_layout(w: &mut World) {
     }
     // A home that held nothing yet still holds its config where it was.
     if !files::exists(data.join("config.yaml")) {
-        files::put(data.join("config.yaml"), "schema_version: 9\n".to_string());
+        files::put(data.join("config.yaml"), "schema_version: 9\n");
     }
 }
 

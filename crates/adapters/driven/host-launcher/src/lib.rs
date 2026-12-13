@@ -54,6 +54,7 @@ pub use run_within::Stop;
 use run_within::{run_piped, run_terminal, run_within_stopped_by, Piped, RunError, Spec, Within};
 
 mod find;
+pub mod scope;
 
 /// Launches a command on this host.
 #[derive(Clone, Debug, Default)]

@@ -3079,9 +3079,11 @@ dependencies = [
 name = "host-launcher"
 version = "0.1.0"
 dependencies = [
+ "coded-diagnostic",
  "file-system",
  "fixture-program",
  "os",
+ "presentation",
  "run-ports",
  "run-within",
 ]

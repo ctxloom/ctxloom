@@ -77,6 +77,8 @@ async fn attached(edge: &Arc<TestEdge>) {
         ttl_seconds: 30,
         kind: StationKind::Host,
         parent: "",
+        take_over: false,
+        request: "",
     })
     .await
     .unwrap();

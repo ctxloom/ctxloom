@@ -88,6 +88,11 @@ impl World {
             .aggregate::<trust::TrustAggregate>(trust::TrustAggregate::default)
             .unwrap();
         registry
+            .aggregate::<user_settings::SettingsAggregate>(
+                user_settings::SettingsAggregate::default,
+            )
+            .unwrap();
+        registry
             .aggregate::<approvals::ApprovalNameAggregate>(
                 approvals::ApprovalNameAggregate::default,
             )

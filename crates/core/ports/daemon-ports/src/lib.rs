@@ -121,6 +121,28 @@ pub trait DaemonApi: Send + Sync {
         async { Err(unserved("ListTrusts")) }
     }
 
+    /// `ListHomeWrites` (`home-write list`): the predefined home write set,
+    /// each entry with its ops, its change limit and whether the user disabled
+    /// it. The default is a daemon that does not serve it.
+    fn list_home_writes(
+        &self,
+        request: v1::ListHomeWritesRequest,
+    ) -> impl Future<Output = Result<v1::ListHomeWritesResponse, Called>> + Send {
+        let _ = request;
+        async { Err(unserved("ListHomeWrites")) }
+    }
+
+    /// `UpdateHomeWrite` (`home-write disable|enable`): one entry narrowed or
+    /// restored, keyed by the request's id. The default is a daemon that does
+    /// not serve it.
+    fn update_home_write(
+        &self,
+        request: v1::UpdateHomeWriteRequest,
+    ) -> impl Future<Output = Result<v1::UpdateHomeWriteResponse, Called>> + Send {
+        let _ = request;
+        async { Err(unserved("UpdateHomeWrite")) }
+    }
+
     /// `CreateApproval` (step 8 U4, D10): a session's permission ask
     /// recorded by the daemon, which fills what only it knows (the run, the
     /// engine, the root, the timeout, the name and the options); a retry of

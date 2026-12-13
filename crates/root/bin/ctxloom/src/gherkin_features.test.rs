@@ -511,6 +511,7 @@ mod features {
             engine_env,
             fragment,
             fragment_draft_premise,
+            home_write,
             init,
             leases,
             launch_spec,

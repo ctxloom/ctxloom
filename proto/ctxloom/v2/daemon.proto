@@ -361,6 +361,21 @@ service CtxloomService {
   rpc TakeOverStation(TakeOverStationRequest) returns (TakeOverStationResponse);
   // (-- endregion --)
 
+  // (-- region home writes: the predefined home write set a run is enqueued
+  // with, which the user narrows (owner ruling R-narrowing-cli) --)
+  // The predefined home write entries, each with its ops, its change limit and
+  // whether the user disabled it. User-wide, so it takes no `Caller`.
+  // (-- api-linter: core::0132=disabled
+  //     aip.dev/not-precedent: a fixed set declared in code, listed whole, never paged. --)
+  rpc ListHomeWrites(ListHomeWritesRequest) returns (ListHomeWritesResponse);
+  // Narrows (`disabled`) or restores one entry: a run enqueued after is left
+  // without it. `request_id` keys the fact, so a retry is answered as the
+  // first send was. An entry the set does not hold is `UnknownHomeWrite`.
+  // (-- api-linter: core::0134=disabled
+  //     aip.dev/not-precedent: it records a fact on the user's settings stream; the set is not a resource with an update mask. --)
+  rpc UpdateHomeWrite(UpdateHomeWriteRequest) returns (UpdateHomeWriteResponse);
+  // (-- endregion --)
+
   // (-- THE LIBRARY (OD-40; its messages are library.proto's, which documents
   // the resource tree, the ID grammar and the conventions). Every write
   // answers a response of its own (OQ-9). --)
@@ -3262,7 +3277,58 @@ message TakeOverStationResponse {
 
 // (-- endregion --)
 
+// (-- region home writes --)
+
+// One entry of the predefined home write set.
+message HomeWrite {
+  // The entry's name (`distill-target`).
+  string name = 1;
+  // The operations it allows, by name (`ReplaceFile`).
+  repeated string ops = 2;
+  // The most changes one run may make through it.
+  uint32 max_changes = 3;
+  // The user narrowed it: a run enqueued now is left without it.
+  bool disabled = 4;
+}
+
+// `home-write list`: the set, whole.
+message ListHomeWritesRequest {}
+
+// The set's entries, in the set's order.
+message ListHomeWritesResponse {
+  repeated HomeWrite home_writes = 1;
+}
+
+// `home-write disable` and `home-write enable`.
+message UpdateHomeWriteRequest {
+  // The entry's name.
+  string entry = 1 [(google.api.field_behavior) = REQUIRED];
+  // True narrows the entry; false restores it.
+  bool disabled = 2;
+  // Minted once per invocation by the client; keys the recorded fact, so a
+  // retry is a duplicate, not a second change.
+  string request_id = 3 [(google.api.field_behavior) = REQUIRED];
+}
+
+// What the entry stands at after the request.
+message UpdateHomeWriteResponse {
+  string entry = 1;
+  bool disabled = 2;
+}
+
+// (-- endregion --)
+
 // (-- region refusals --)
+
+// An entry the predefined home write set does not hold.
+message UnknownHomeWrite {
+  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
+
+  // The entry as given.
+  string entry = 1;
+  // The entries the set holds.
+  repeated string known = 2;
+}
 
 // The etag no longer matches what the preview was planned against (API Q5).
 // OQ-10 (owner, 2026-11-13) rules it ABORTED (AIP-154, 134, 135): angzarr

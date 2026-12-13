@@ -343,6 +343,12 @@ impl Commands {
     ) -> Result<Exit, Failure> {
         let command = session_cli::Session::from_arg_matches(matches_of(call, "session"))
             .unwrap_or_else(|e| unreachable!("clap parsed it: {e}"));
+        // A destroy is shown in every build and run by the `purge` one alone: the default build
+        // refuses it here, before a home is opened or the daemon is asked anything.
+        #[cfg(not(feature = "purge"))]
+        if let Some(refused) = session_cli::not_in_this_build(&command) {
+            return said(Err(refused));
+        }
         // The reads and the destroy are the daemon's (slice 2 step 6): this
         // process opens no store for them.
         let ran = if session_cli::is_read(&command) {
@@ -506,7 +512,8 @@ fn destroy<R: daemon_api_client::SessionRemovals>(
     session_cli::destroy(command, client, holds, asking, speaker, streams)
 }
 
-/// A plain build has no destroying verb, so nothing is a destroy.
+/// The default build refuses a destroy before this is reached (`not_in_this_build`, at the top
+/// of the command), so nothing here is a destroy.
 #[cfg(not(feature = "purge"))]
 fn destroy<R>(
     _: &session_cli::Session,
@@ -518,7 +525,7 @@ fn destroy<R>(
     _: &Speaker<'_>,
     _: (&mut dyn Write, &mut dyn Write),
 ) -> Result<session_cli::Done, session_cli::Failure> {
-    unreachable!("a plain build has no destroying verb")
+    unreachable!("the default build refused the destroy before the daemon was asked")
 }
 
 #[cfg(test)]

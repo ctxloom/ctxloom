@@ -190,6 +190,10 @@ pub enum BundleError {
     },
     /// A value of the wrong shape: the key's path and what is wrong.
     BadValue { path: String, detail: String },
+    /// A `${secret:..}` reference outside an MCP server's `env` and `headers`
+    /// (in its `args` or its `url`): a launch seals only those two, so the
+    /// value would ride the launch's record in the clear.
+    SecretOutsideEnvAndHeaders { path: String, field: String },
     /// A tree with no `bundle.yaml`.
     NoManifest { bundle: String },
     /// An envelope that declares items inline beside item files.
@@ -234,6 +238,9 @@ impl Diagnostic for BundleError {
             BundleError::Syntax { .. } => code!("bundle-syntax"),
             BundleError::UnknownKey { .. } => code!("bundle-unknown-key"),
             BundleError::BadValue { .. } => code!("bundle-bad-value"),
+            BundleError::SecretOutsideEnvAndHeaders { .. } => {
+                code!("bundle-secret-outside-env-headers")
+            }
             BundleError::NoManifest { .. } => code!("bundle-no-manifest"),
             BundleError::InlineAndItems { .. } => code!("bundle-inline-and-items"),
             BundleError::Item { .. } => code!("bundle-item"),
@@ -276,6 +283,10 @@ impl Diagnostic for BundleError {
             BundleError::BadValue { path, detail } => vec![
                 ("path", path.as_str().into()),
                 ("detail", detail.as_str().into()),
+            ],
+            BundleError::SecretOutsideEnvAndHeaders { path, field } => vec![
+                ("path", path.as_str().into()),
+                ("field", field.as_str().into()),
             ],
             BundleError::NoManifest { bundle } => vec![("bundle", bundle.as_str().into())],
             BundleError::InlineAndItems { bundle, keys } => vec![
@@ -601,6 +612,10 @@ fn bundle_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(BundleError::BadValue {
             path: "mcp.m.args".to_string(),
             detail: "expected a list".to_string(),
+        }),
+        Box::new(BundleError::SecretOutsideEnvAndHeaders {
+            path: "mcp/m".to_string(),
+            field: "url".to_string(),
         }),
         Box::new(BundleError::NoManifest {
             bundle: "demo".to_string(),

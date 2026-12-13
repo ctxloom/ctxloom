@@ -54,6 +54,9 @@ pub struct Migrated {
     pub moved: Vec<String>,
     /// The servers whose secrets were split out, by name.
     pub split: Vec<String>,
+    /// The servers whose `url` or `args` hold a value, as `bundle/server (field)`:
+    /// a launch seals only env and headers, so these are left as written.
+    pub unsplit: Vec<String>,
     /// Where the originals are.
     pub backup: PathBuf,
     /// Whether the library was made a repository of ctxloom's own.
@@ -120,13 +123,14 @@ pub fn migrate_home(
         .map_err(|e| failed("staging", e))?;
     let mut secrets: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
     let mut split = Vec::new();
+    let mut unsplit = Vec::new();
     for name in &present {
         copy(
             fs.as_ref(),
             &home.join(name),
             &staging.join(name),
             name,
-            &mut |rel, text| split_server(rel, text, &mut secrets, &mut split),
+            &mut |rel, text| split_server(rel, text, &mut secrets, (&mut split, &mut unsplit)),
         )?;
     }
     write_overlays(fs.as_ref(), &staging, &secrets)?;
@@ -152,6 +156,7 @@ pub fn migrate_home(
     Ok(Migration::Done(Migrated {
         moved: present.iter().map(ToString::to_string).collect(),
         split,
+        unsplit,
         backup,
         repository,
     }))
@@ -238,10 +243,13 @@ fn split_server(
     rel: &str,
     text: &str,
     secrets: &mut BTreeMap<String, BTreeMap<String, String>>,
-    split: &mut Vec<String>,
+    (split, unsplit): (&mut Vec<String>, &mut Vec<String>),
 ) -> Option<String> {
     let (bundle, server) = server_of(rel)?;
     let name = format!("{bundle}/{server}");
+    for field in library::mcp_secrets::unsealed_fields(text) {
+        unsplit.push(format!("{name} ({field})"));
+    }
     let read = library::mcp_secrets::current(text);
     if read.overlay.is_empty() {
         return None;

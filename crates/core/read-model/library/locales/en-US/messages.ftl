@@ -37,6 +37,8 @@ library-bundle-unknown-key =
        *[other] { "" }
     } (valid keys there: { $valid })
 library-bundle-bad-value = invalid bundle YAML: { $path }: { $detail }
+library-bundle-secret-outside-env-headers = invalid bundle YAML: { $path }: { $field } holds a secret reference (a `secret:` template), and a secret can be carried only in env and headers (a value in { $field } would travel in a launch's record in the clear)
+library-bundle-secret-outside-env-headers-fix = move it to an env variable or a header of the server, and name that in { $field } as the server reads it
 library-bundle-no-manifest = bundles: tree bundle "{ $bundle }" has no bundle.yaml, so it carries no version or description and cannot be read as a bundle
 library-bundle-inline-and-items = bundles: bundle.yaml of tree bundle "{ $bundle }" still declares { $keys } inline while the tree also holds item files; a half-migrated bundle has two answers for one item and no rule for which wins — finish the migration by removing the inline keys
 library-bundle-item = bundles: { $item } in tree bundle "{ $bundle }": { $detail }

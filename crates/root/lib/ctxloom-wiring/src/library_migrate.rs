@@ -30,9 +30,19 @@ pub fn noun() -> Command {
         Command::new(NOUN)
             .about("The home library: your own bundles, config and remotes")
             .subcommand(
-                Command::new("migrate").about(
-                    "Move the home library into <home>/library, keeping the originals whole",
-                ),
+                Command::new("migrate")
+                    .about("Move the home library into <home>/library, keeping the originals whole")
+                    .long_about(
+                        "Move the home library into <home>/library, keeping the originals whole in \
+                         <home>/library-pre-migrate with a manifest that says how to go back.\n\n\
+                         An MCP server's secret values (its env and headers) are taken out of its \
+                         file into <home>/library/secrets/<bundle>/<server>.yaml (mode 0600, not in \
+                         git); the file keeps references. A secret can be carried only in env and \
+                         headers: a reference in a server's `url` or `args` is refused when the \
+                         bundle is read, because a launch seals only env and headers, so migrate \
+                         leaves `url` and `args` as written and lists the servers that have them. \
+                         Not available while a daemon is serving: run `ctxloom daemon stop` first.",
+                    ),
             ),
     )
 }
@@ -44,6 +54,9 @@ struct Said<'a> {
     outcome: &'static str,
     moved: &'a [String],
     split: &'a [String],
+    /// Servers whose `url` or `args` hold a value, left as written (a launch seals
+    /// only env and headers).
+    unsplit: &'a [String],
     backup: String,
     repository: bool,
 }
@@ -57,6 +70,7 @@ impl Render for View {
                 outcome: "migrated",
                 moved: &done.moved,
                 split: &done.split,
+                unsplit: &done.unsplit,
                 backup: done.backup.display().to_string(),
                 repository: done.repository,
             },
@@ -81,6 +95,7 @@ fn said_nothing(outcome: &'static str) -> Said<'static> {
         outcome,
         moved: &[],
         split: &[],
+        unsplit: &[],
         backup: String::new(),
         repository: false,
     }
@@ -97,6 +112,13 @@ fn text_of(done: &Migrated, out: &mut dyn Write) -> std::io::Result<()> {
             out,
             "took the secret values of the MCP servers {} out of their files, into the library's secrets/ (mode 0600; not in git)",
             done.split.join(", ")
+        )?;
+    }
+    if !done.unsplit.is_empty() {
+        writeln!(
+            out,
+            "left as written, because a secret can be carried only in env and headers: {}; if a secret is in one of them, move it to an env variable or a header",
+            done.unsplit.join(", ")
         )?;
     }
     writeln!(

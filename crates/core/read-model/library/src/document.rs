@@ -354,7 +354,7 @@ pub(crate) fn mcp_server(item: &Value, path: &str) -> Result<McpServer, BundleEr
             None => Ok(BTreeMap::new()),
         }
     };
-    Ok(McpServer {
+    let server = McpServer {
         command: field(item, "command", path)?,
         args: list_field(item, "args", path)?,
         env: map("env")?,
@@ -364,7 +364,25 @@ pub(crate) fn mcp_server(item: &Value, path: &str) -> Result<McpServer, BundleEr
         tags: list_field(item, "tags", path)?,
         notes: field(item, "notes", path)?,
         installation: field(item, "installation", path)?,
-    })
+    };
+    // A launch seals a server's env and headers and nothing else, so a
+    // reference in the url or the args would put its value in the clear.
+    let reference = crate::mcp_secrets::REFERENCE;
+    for (field, holds) in [
+        ("url", server.url.contains(reference)),
+        (
+            "args",
+            server.args.iter().any(|arg| arg.contains(reference)),
+        ),
+    ] {
+        if holds {
+            return Err(BundleError::SecretOutsideEnvAndHeaders {
+                path: path.to_string(),
+                field: field.to_string(),
+            });
+        }
+    }
+    Ok(server)
 }
 
 /// Why an MCP server's target is not one a writer can use, in Go's words.

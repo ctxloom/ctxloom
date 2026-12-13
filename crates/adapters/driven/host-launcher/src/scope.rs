@@ -216,6 +216,14 @@ pub fn said(uncapped: &Uncapped) -> String {
     }
 }
 
+/// What a foreground command says a notice with: its own stderr.
+pub fn on_stderr() -> std::sync::Arc<dyn Fn(&str) + Send + Sync> {
+    use std::io::Write as _;
+    std::sync::Arc::new(|line: &str| {
+        let _ = writeln!(std::io::stderr(), "ctxloom: {line}");
+    })
+}
+
 /// This crate's en-US messages, its name first.
 pub const EN_US: (&str, &str) = (
     env!("CARGO_PKG_NAME"),

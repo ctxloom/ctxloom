@@ -2141,6 +2141,7 @@ fn launcher(
     (say, holders): (Say, daemon_api::Holders),
 ) -> Daemon<CoreEdge> {
     let lease_seconds = ctxloom_compose::daemon::lease_seconds(env);
+    let cap_say = Arc::clone(&say);
     Daemon::new(Ports {
         edge: Arc::clone(edge),
         engines,
@@ -2173,9 +2174,17 @@ fn launcher(
         },
         say: Box::new(move |line: &str| said(&say, line)),
     })
-    // A child's program found on its own PATH, as every launch's (T10).
+    // A child's program found on its own PATH, as every launch's (T10), and
+    // started, where no runner hosts it, in a memory-capped scope of its own:
+    // a runaway engine meets its cap and dies alone, never taking the
+    // daemon and every other session with it.
     .finding(Arc::new(
-        host_launcher::HostLauncher::default().searching(Arc::clone(fs)),
+        host_launcher::HostLauncher::default()
+            .searching(Arc::clone(fs))
+            .capped(
+                Arc::clone(fs),
+                Arc::new(move |line: &str| said(&cap_say, line)),
+            ),
     ))
     // A child follows its agent's `workspace` (s4-Q11): its checkout under
     // ctxloom's home, let go WIP-safe at its exit and, lost, at the next

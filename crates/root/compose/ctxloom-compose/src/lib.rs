@@ -217,6 +217,7 @@ pub fn catalog_sources() -> Vec<presentation::Source> {
         setup_application::EN_US,
         cache_files::EN_US,
         reclaim_application::EN_US,
+        host_launcher::scope::EN_US,
         held_projection::EN_US,
     ]);
     sources

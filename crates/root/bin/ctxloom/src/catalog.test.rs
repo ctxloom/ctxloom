@@ -241,6 +241,7 @@ fn test_the_binary_reports_the_diagnostics_of_every_crate_composed_in() {
         "forge-github",
         "held-projection",
         "hook-cli",
+        "host-launcher",
         "isolation-application",
         "isolation-axes",
         "isolation-ports",

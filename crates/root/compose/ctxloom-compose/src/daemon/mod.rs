@@ -1768,11 +1768,25 @@ fn spawn_daemon(
     files: &DaemonFiles,
 ) -> Option<os::process::Detached> {
     let exe = own_executable()?;
-    let mut command = os::process::Detach::new(exe);
-    command.args(["daemon", "supervise"]);
+    let mut args: Vec<String> = ["daemon", "supervise"].map(String::from).into();
     if let Some(idle) = env.utf8(IDLE_VARIABLE) {
-        command.args(["--idle-seconds", idle]);
+        args.extend(["--idle-seconds".to_string(), idle.to_string()]);
     }
+    // A scope of its own, never its launcher's (a terminal's, an editor's):
+    // when something in the launcher's scope runs away with memory, systemd
+    // stops that whole scope, and the daemon and every session with it.
+    // `systemd-run --scope` execs, so the pid spawned is the supervisor's.
+    let scoped = host_launcher::scope::Reach::on_host(wiring.fs().as_ref());
+    let (program, args) = match &scoped {
+        Ok(reach) => reach.daemon(
+            &host_launcher::scope::unit_name("daemon"),
+            &exe.display().to_string(),
+            &args,
+        ),
+        Err(_) => (exe.display().to_string(), args),
+    };
+    let mut command = os::process::Detach::new(PathBuf::from(program));
+    command.args(args);
     // The daemon's own environment is what it needs to run, nothing more: a
     // child's is its launcher's (S6, D-N45), so no spawner's credential
     // lives in the daemon.
@@ -1780,6 +1794,13 @@ fn spawn_daemon(
         .non_empty(run_ports::DATA_DIR_VARIABLE)
         .map(PathBuf::from);
     let mut kept = daemon_env(env.flavor(), env.vars(), ctxloom_home.as_deref());
+    // `systemd-run` reaches the user's manager through the runtime directory.
+    if let Ok(reach) = &scoped {
+        kept.push((
+            host_launcher::scope::RUNTIME_DIR_VARIABLE.into(),
+            reach.runtime_dir().as_os_str().to_os_string(),
+        ));
+    }
     // A test's place for the single-instance lock, and its account's home,
     // are the daemon's too.
     if let Some(dir) = instance_override(env) {
@@ -1832,7 +1853,13 @@ fn spawn_daemon(
     if let Some(dir) = log.parent() {
         let _ = wiring.fs().create_dir_all(dir, Mode::from_bits(0o700));
     }
-    if let Ok(file) = wiring.fs().open(&log, Open::Append(Mode::from_bits(0o600))) {
+    if let Ok(mut file) = wiring.fs().open(&log, Open::Append(Mode::from_bits(0o600))) {
+        // Said once per spawn, where the daemon says what it does: the
+        // spawner is a hook or a command whose stderr is not its own.
+        if let Err(uncapped) = &scoped {
+            use std::io::Write as _;
+            let _ = writeln!(file, "{}", host_launcher::scope::said(uncapped));
+        }
         command.stderr(os::process::Stream::File(file));
     }
     // DETACHED (T3, M8): a session of its own on unix (setsid), no console

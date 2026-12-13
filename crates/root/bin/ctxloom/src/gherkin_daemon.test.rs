@@ -3598,7 +3598,27 @@ fn started_detached(w: &mut World) {
             "its supervisor leads a session of its own"
         );
         assert_eq!(session, parent, "it is in its supervisor's session");
+        in_a_scope_of_its_own(parent);
+        in_a_scope_of_its_own(found.pid);
     }
+}
+
+/// Where a systemd user manager answers, the daemon's process is in a
+/// transient scope of ctxloom's own, never its launcher's: a runaway in the
+/// launcher's scope would otherwise stop the daemon with it. Elsewhere it
+/// runs as it did, and this says so.
+fn in_a_scope_of_its_own(pid: u32) {
+    let cwd = std::env::current_dir().expect("a working directory");
+    let fs = file_system::Os::new(os::host(), &cwd).expect("the host's filesystem");
+    if host_launcher::scope::Reach::on_host(&fs).is_err() {
+        eprintln!("SKIP daemon scope: no systemd user manager answers here");
+        return;
+    }
+    let cgroup = files::read(format!("/proc/{pid}/cgroup")).unwrap_or_default();
+    assert!(
+        cgroup.contains("ctxloom-daemon-"),
+        "pid {pid} is in a scope of its own: {cgroup}"
+    );
 }
 
 #[then(expr = "the daemon's output goes to {string}")]

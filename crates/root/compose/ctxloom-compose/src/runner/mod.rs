@@ -66,7 +66,16 @@ pub fn main(args: Vec<OsString>, env: &EnvSnapshot) -> u8 {
         Ok(fs) => Arc::new(fs),
         Err(why) => Arc::new(Os::without_cwd(host, why)),
     };
-    let launcher = Arc::new(host_launcher::HostLauncher::default().searching(Arc::clone(&fs)));
+    // Its engine runs in a memory-capped scope of its own: a runaway meets
+    // its cap and dies alone, and the runner and the daemon go on.
+    let launcher = Arc::new(
+        host_launcher::HostLauncher::default()
+            .searching(Arc::clone(&fs))
+            .capped(
+                Arc::clone(&fs),
+                Arc::new(move |line: &str| say(line.to_string())),
+            ),
+    );
     let args = RunnerArgs {
         endpoint: cli.endpoint,
         cert: cli.cert,

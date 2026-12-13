@@ -1201,6 +1201,7 @@ dependencies = [
  "futures",
  "held-projection",
  "hook-cli",
+ "host-launcher",
  "isolation-application",
  "key-cli",
  "library",

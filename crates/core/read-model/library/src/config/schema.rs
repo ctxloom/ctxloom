@@ -711,6 +711,37 @@ pub fn take_home_only(layer: &mut Value) -> Vec<String> {
     taken
 }
 
+/// Take out of a PROJECT layer each `env` entry that sets a governed variable, and return the
+/// dotted path and the variable of each: `engines.<e>.env.<NAME>` where `governed(Some(e), NAME)`,
+/// and `agents.<a>.env.<NAME>` where `governed(None, NAME)` (an agent's engine is settled later,
+/// so any engine's governed name counts). Only the home config may set one (R-env-ref-policy);
+/// nothing else in the layer is touched.
+pub fn take_governed_env(
+    layer: &mut Value,
+    governed: &dyn Fn(Option<&str>, &str) -> bool,
+) -> Vec<(String, String)> {
+    let mut taken = Vec::new();
+    for section in ["engines", "agents"] {
+        let Some(Value::Map(blocks)) = super::value_ops::entry_mut(layer, section) else {
+            continue;
+        };
+        for (name, block) in blocks.iter_mut() {
+            let Some(Value::Map(entries)) = super::value_ops::entry_mut(block, "env") else {
+                continue;
+            };
+            let engine = (section == "engines").then_some(name.as_str());
+            entries.retain(|(variable, _)| {
+                let refused = governed(engine, variable);
+                if refused {
+                    taken.push((format!("{section}.{name}.env.{variable}"), variable.clone()));
+                }
+                !refused
+            });
+        }
+    }
+    taken
+}
+
 pub fn validate(doc: &Value) -> Vec<Violation> {
     let mut out = Vec::new();
     check(schema(), doc, &mut Vec::new(), &mut out);

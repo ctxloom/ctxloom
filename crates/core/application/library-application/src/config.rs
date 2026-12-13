@@ -78,7 +78,9 @@ pub fn load(
     let mut found = Found::default();
     let mut judged: Vec<Judged> = Vec::new();
     for layer in &layers {
-        judged.extend(judge_layer(files, layer, flags, &mut found, notices)?);
+        judged.extend(judge_layer(
+            files, layer, flags, declared, &mut found, notices,
+        )?);
     }
     let Found {
         violations,
@@ -169,6 +171,7 @@ fn judge_layer(
     files: &dyn ConfigFiles,
     layer: &LayerText,
     flags: &Flags,
+    declared: &Declared,
     found_all: &mut Found,
     notices: &mut Vec<Notice>,
 ) -> Result<Option<Judged>, AppError> {
@@ -176,6 +179,27 @@ fn judge_layer(
     let Some(mut value) = read_layer(layer, notices)? else {
         return Ok(None);
     };
+    // A project's config does not hand on a credential the engine's auth setting governs: the
+    // entry is ignored, trusted or not, and said (R-env-ref-policy; only the home config may).
+    if is_project {
+        let governed = |engine: Option<&str>, variable: &str| match engine {
+            Some(engine) => declared
+                .engine(engine)
+                .is_some_and(|e| e.governed_env.iter().any(|n| n == variable)),
+            None => declared
+                .engines
+                .iter()
+                .any(|e| e.governed_env.iter().any(|n| n == variable)),
+        };
+        for (path, variable) in schema::take_governed_env(&mut value, &governed) {
+            notices.push(Notice::GovernedEnvInProject {
+                path,
+                variable,
+                file: layer.path.clone(),
+                home_file: files.layer_path(Scope::Home),
+            });
+        }
+    }
     // A literal that looks like a secret in an `env` entry is said, in the
     // project's config as in the home's, and loaded as written: nothing
     // refuses or rewrites what the user wrote (R-secrets-warn-only). Judged

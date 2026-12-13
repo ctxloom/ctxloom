@@ -593,6 +593,15 @@ pub enum Notice {
         server: String,
         cause: String,
     },
+    /// A project's config set an `env` entry for a variable the engine's auth
+    /// setting governs: it is ignored, and only the home config may set it.
+    /// By path, name and files, never a value.
+    GovernedEnvInProject {
+        path: String,
+        variable: String,
+        file: String,
+        home_file: String,
+    },
     /// A server reads a variable the engine's credential policy governs
     /// (`${env:NAME}`): the server is not carried, for a server's reference
     /// does not widen the policy. By server and name, never a value.
@@ -748,6 +757,7 @@ impl Diagnostic for Notice {
             Notice::OverlayNotPrivate { .. } => code!("notice-overlay-not-private"),
             Notice::OverlayUnreadable { .. } => code!("notice-overlay-unreadable"),
             Notice::EnvServerWithheld { .. } => code!("notice-env-server-withheld"),
+            Notice::GovernedEnvInProject { .. } => code!("notice-governed-env-in-project"),
             Notice::FileSourceUntrusted { .. } => code!("notice-file-source-untrusted"),
             Notice::EnvUnset { .. } => code!("notice-env-unset"),
             Notice::EnvNotPassed { .. } => code!("notice-env-not-passed"),
@@ -906,6 +916,17 @@ impl Diagnostic for Notice {
                 ("bundle", bundle.as_str().into()),
                 ("server", server.as_str().into()),
                 ("cause", cause.as_str().into()),
+            ],
+            Notice::GovernedEnvInProject {
+                path,
+                variable,
+                file,
+                home_file,
+            } => vec![
+                ("path", path.as_str().into()),
+                ("variable", variable.as_str().into()),
+                ("file", file.as_str().into()),
+                ("home_file", home_file.as_str().into()),
             ],
             Notice::EnvServerWithheld { variable, server } => vec![
                 ("variable", variable.as_str().into()),
@@ -1243,6 +1264,12 @@ fn notice_samples() -> Vec<Box<dyn Diagnostic>> {
             bundle: "demo".to_string(),
             server: "docs".to_string(),
             cause: "content-fs-read-file".to_string(),
+        }),
+        Box::new(Notice::GovernedEnvInProject {
+            path: s("engines.claude-code.env.CLAUDE_CODE_OAUTH_TOKEN"),
+            variable: s("CLAUDE_CODE_OAUTH_TOKEN"),
+            file: s("/p/.ctxloom/config.yaml"),
+            home_file: s("/h/.ctxloom/config.yaml"),
         }),
         Box::new(Notice::EnvServerWithheld {
             variable: s("ANTHROPIC_AUTH_TOKEN"),

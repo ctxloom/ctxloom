@@ -74,8 +74,7 @@ impl<E: Edge + 'static> crate::Api<E> {
             .map_err(ApiError::failed)?;
         let disabled = disabled_home_writes(&*self.parts.edge)
             .await
-            .iter()
-            .any(|held| *held == request.entry);
+            .contains(&request.entry);
         Ok(v1::UpdateHomeWriteResponse {
             entry: request.entry,
             disabled,

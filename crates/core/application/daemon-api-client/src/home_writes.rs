@@ -27,7 +27,7 @@ pub trait HomeWrites {
 impl<D: Daemons> HomeWrites for Caller<D> {
     async fn list_home_writes(&self) -> Result<v1::ListHomeWritesResponse, CallError> {
         let request = v1::ListHomeWritesRequest::default();
-        on_daemon!(self, |api| api.list_home_writes(request.clone()).await)
+        on_daemon!(self, |api| api.list_home_writes(request).await)
     }
 
     async fn update_home_write(

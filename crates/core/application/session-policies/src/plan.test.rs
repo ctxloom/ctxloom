@@ -1077,6 +1077,26 @@ fn a_report_waits_for_its_turns_notice_after_the_turn_ends() {
     assert_eq!(delivered_to_owner(&world), Vec::<String>::new());
 }
 
+/// A turn that sent its owner a message owes it no notice (the owner's session records none), so the
+/// message releases the hold at the turn's end.
+#[test]
+fn a_turn_that_replied_releases_its_report() {
+    let mut world = child_finished();
+    world.owner.push(report_in_turn("r1", Some(1)));
+    assert_eq!(delivered_to_owner(&world), ids_of(&["r1"]));
+}
+
+/// A message stamped with another turn, or with none, does not stand for the turn's notice: the report
+/// stays held until the notice is recorded.
+#[test]
+fn a_report_of_another_turn_or_of_none_stays_held_for_the_notice() {
+    for turn in [Some(2), None] {
+        let mut world = child_finished();
+        world.owner.push(report_in_turn("r1", turn));
+        assert_eq!(delivered_to_owner(&world), Vec::<String>::new(), "{turn:?}");
+    }
+}
+
 /// The hold waits only on a notice the plan owes, so a turn its own owner cut releases the report
 /// at its end.
 #[test]

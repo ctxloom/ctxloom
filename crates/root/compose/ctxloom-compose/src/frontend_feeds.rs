@@ -144,6 +144,11 @@ impl Feeding {
     }
 }
 
+/// The notices of a run's end for what its feed could not confirm, none for a run with no feed.
+pub(crate) fn unconfirmed(feeding: Option<&Feeding>) -> Vec<library_application::Notice> {
+    feeding.map(Feeding::unconfirmed).unwrap_or_default()
+}
+
 impl SocketWake {
     /// A poster on `feed`, for the run `run`.
     pub(crate) fn new(feed: Arc<dyn agent_feed_port::AgentFeed>, run: &str) -> SocketWake {

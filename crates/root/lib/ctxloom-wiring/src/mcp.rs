@@ -44,6 +44,7 @@ pub fn serve(
     };
     let session = session.to_string_lossy().into_owned();
     let wiring = Wiring::new(Arc::clone(env)).map_err(|e| Failure::new(e, Exit::FAILED))?;
+    let fs = wiring.fs();
     let backoff = crate::daemon::Reach::new(&wiring, stamp).backoff();
     // `child_launch`'s `project`: relative to the session's own project
     // root, `CTXLOOM_ROOT` (step 8 Q-C), never the engine's working
@@ -103,7 +104,7 @@ pub fn serve(
             .map(|value| value.to_string_lossy().into_owned())
     };
     let run_client = env.non_empty(run_ports::RUN_CLIENT_VARIABLE).is_some();
-    let server = match terminal_poster(wakes, &exported, run_client) {
+    let server = match terminal_poster(wakes, &exported, run_client, fs) {
         Some(post) => server.waking(mcp_server::wake::Wakes {
             post,
             mint: Box::new(nonce),
@@ -120,8 +121,8 @@ pub fn serve(
 /// child's deliveries being the daemon's, and only where its engine exported
 /// a way to wake it.
 ///
-/// A run whose client is fed by the daemon (`run_client`: only claude's sets
-/// the variable today, opencode's will when it lands) posts its own turns:
+/// A run whose client is fed by the daemon (`run_client`: every terminal with
+/// an engine feed sets the variable) posts its own turns:
 /// this server posts none beside it, or each message would start two. A
 /// claude terminal with no run client, which claude exports its socket to all
 /// the same, is woken here: nothing else would.
@@ -129,12 +130,16 @@ fn terminal_poster(
     wakes: bool,
     exported: &dyn Fn(&str) -> Option<String>,
     run_client: bool,
+    fs: Arc<dyn file_system::Fs>,
 ) -> Option<Arc<dyn daemon_api_client::AgentFeed>> {
     if !wakes || run_client {
         return None;
     }
     run_ports::wake_of(
-        &[&engine_claude::TerminalWake, &engine_opencode::TerminalWake],
+        &[
+            &engine_claude::TerminalWake,
+            &engine_opencode::TerminalWake::new(fs),
+        ],
         exported,
     )
 }

@@ -9,7 +9,6 @@ use agent_feed_port::{AgentFeed, Gate, Recorded};
 use run_ports::TerminalWake as _;
 
 use crate::terminal::{Poster, PASSWORD_VARIABLE, RENDEZVOUS_VARIABLE};
-use coded_diagnostic::Diagnostic as _;
 use file_system::{Fs as _, Rooted};
 
 const LINE: &str = "ctxloom: message from the owner 0123456789abcdef";

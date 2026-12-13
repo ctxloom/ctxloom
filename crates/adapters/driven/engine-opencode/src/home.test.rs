@@ -738,8 +738,7 @@ console.log(JSON.stringify(steps))
         let mut command = Command::new("node");
         command
             .args([&load, &plugin])
-            .env_remove("OPENCODE_CONFIG_DIR")
-            .env("PATH", std::env::var("PATH").unwrap_or_default());
+            .env_remove("OPENCODE_CONFIG_DIR");
         if named {
             command.env("CTXLOOM_OPENCODE_RENDEZVOUS", &ready);
         } else {

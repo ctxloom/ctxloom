@@ -23,6 +23,11 @@ pub use vcs::{Checkout, Commit, Integrated, LibraryVcs, Revision};
 /// Why an adapter could not do what it was asked: its own diagnostic.
 pub type Failure = Box<dyn Diagnostic>;
 
+/// What a reader of the home library asks first: whether the home's layout may be read at all.
+/// It refuses a home that still holds its files at the old place, so a reader never sees an
+/// empty home where there is an unmigrated one.
+pub type LayoutGuard = std::sync::Arc<dyn Fn() -> Result<(), Failure> + Send + Sync>;
+
 /// A bundle's files by path relative to the bundle (`bundle.yaml`,
 /// `fragments/solid.md`, `skills/code-reviewer/.meta.yaml`), slash separated.
 pub type TreeFiles = BTreeMap<String, Vec<u8>>;

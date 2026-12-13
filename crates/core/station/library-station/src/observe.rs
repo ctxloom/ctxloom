@@ -54,6 +54,13 @@ pub trait Observers: Send + Sync {
 
     /// The home's library directory (its `.ctxloom`), when it has one.
     fn home_tree(&self) -> Option<String>;
+
+    /// Whether the home's layout may be read at all: a home whose library has not been migrated
+    /// is refused, so no read of it is answered from an empty one. A home that is fine, or
+    /// none, answers well.
+    fn home_layout(&self) -> Result<(), Failure> {
+        Ok(())
+    }
 }
 
 /// The tree a read is of.
@@ -504,6 +511,7 @@ impl<E: Edge> Observations<E> {
         observers: &dyn Observers,
         project: Option<(ProjectName, &str)>,
     ) -> Result<Trees, ReadError> {
+        observers.home_layout().map_err(ReadError::Failed)?;
         let scanner = observers.scanner();
         let seeing = scanner.as_ref();
         let mut seen = Vec::new();
@@ -534,6 +542,7 @@ impl<E: Edge> Observations<E> {
         project: Option<(ProjectName, &str)>,
         trust: i64,
     ) -> Result<(), ReadError> {
+        observers.home_layout().map_err(ReadError::Failed)?;
         let dirs: Vec<String> = project
             .as_ref()
             .map(|(name, root)| Site::checkout(name.clone(), root).tree().to_string())

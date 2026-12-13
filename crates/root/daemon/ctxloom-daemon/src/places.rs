@@ -243,6 +243,10 @@ impl library_station::Observers for CallerGits {
         Arc::clone(&self.scanner) as Arc<dyn ctxloom_ports::LibraryScanner>
     }
 
+    fn home_layout(&self) -> Result<(), ctxloom_ports::Failure> {
+        config_files::refuse_old_layout(self.fs.as_ref(), &self.home)
+    }
+
     fn home_tree(&self) -> Option<String> {
         let is_dir = |path: &std::path::Path| {
             self.fs

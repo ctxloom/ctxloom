@@ -82,6 +82,24 @@ pub fn holds_old_layout(fs: &dyn Fs, home: &Path) -> bool {
 /// manifest that says the way back.
 pub const MIGRATION_BACKUP_DIR: &str = "library-pre-migrate";
 
+/// The refusal of a home that still holds its library at the old place, naming the verb that
+/// moves it: what every reader of the home answers with, so a home that moved is never read as
+/// empty.
+pub fn refuse_old_layout(fs: &dyn Fs, home: &Path) -> Result<(), Failure> {
+    if !holds_old_layout(fs, home) {
+        return Ok(());
+    }
+    let first = OLD_LAYOUT
+        .iter()
+        .map(|name| home.join(name))
+        .find(|at| fs.metadata(at).is_ok())
+        .unwrap_or_else(|| home.to_path_buf());
+    Err(Box::new(ConfigFileError::HomeNotMigrated {
+        path: first.display().to_string(),
+        library: home_library(home).display().to_string(),
+    }))
+}
+
 /// The home library of the data directory `home`: where the home layer's
 /// config and the home's bundles are, and the app dir when there is no project.
 pub fn home_library(home: &Path) -> PathBuf {
@@ -302,25 +320,6 @@ impl ConfigFilesFs {
         }
     }
 
-    /// The home's files still at the root of the data directory with no library
-    /// directory beside them (the layout before D-layout): refused, so that the
-    /// move cannot leave a home's config unread and unsaid.
-    fn refuse_old_layout(&self) -> Result<(), Failure> {
-        let library = home_library(&self.home);
-        if !holds_old_layout(self.fs.as_ref(), &self.home) {
-            return Ok(());
-        }
-        let first = OLD_LAYOUT
-            .iter()
-            .map(|name| self.home.join(name))
-            .find(|at| self.fs.metadata(at).is_ok())
-            .unwrap_or_else(|| self.home.clone());
-        Err(Box::new(ConfigFileError::HomeNotMigrated {
-            path: first.display().to_string(),
-            library: library.display().to_string(),
-        }))
-    }
-
     /// The file's text, or none where it is not there.
     fn read_layer(&self, path: &Path) -> Result<Option<LayerText>, Failure> {
         let shown = path.display().to_string();
@@ -429,7 +428,7 @@ impl ConfigFiles for ConfigFilesFs {
     }
 
     fn layers(&self) -> Result<Vec<LayerText>, Failure> {
-        self.refuse_old_layout()?;
+        refuse_old_layout(self.fs.as_ref(), &self.home)?;
         let home = home_library(&self.home).join(CONFIG_FILE_NAME);
         let mut paths = vec![home.clone()];
         let project = self.app_dir.path.join(CONFIG_FILE_NAME);

@@ -452,3 +452,31 @@ fn a_scratch_worktree_of_a_session_whose_run_lapsed_is_not_removed() {
     assert_eq!(report.reaped, 0, "{report:?}");
     assert!(fixtures::exists(&checkout), "the checkout is still there");
 }
+
+/// A read of a home that has not been migrated is refused with the code that names the verb,
+/// where it used to observe no home and answer from an empty library.
+#[test]
+fn a_reads_unmigrated_home_is_refused_not_observed_as_empty() {
+    use library_station::Observers;
+    let root = fixtures::root();
+    let home = root.root().join("home").join(".ctxloom");
+    fixtures::mkdirs(&home);
+    fixtures::put_mode(home.join("config.yaml"), "schema_version: 9\n", 0o644);
+    let gits = super::CallerGits {
+        fs: fixtures::fs(),
+        home: home.clone(),
+        vcs: std::sync::Arc::new(worktree_git::GitLibraryVcs::new(
+            fixtures::fs(),
+            worktree_git::Git::on(
+                fixtures::fs(),
+                std::sync::Arc::new(process_env::EnvSnapshot::from_process()),
+            ),
+        )),
+        scanner: std::sync::Arc::new(super::TreeScanner::new(fixtures::fs())),
+    };
+    let refused = gits.home_layout().expect_err("refused");
+    assert_eq!(
+        coded_diagnostic::Diagnostic::code(refused.as_ref()),
+        "config-files-home-not-migrated"
+    );
+}

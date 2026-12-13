@@ -887,3 +887,23 @@ fn test_a_name_that_leaves_secrets_names_no_overlay() {
         );
     }
 }
+
+/// A reader of the home's bundles that is given a refusing guard is refused on every read, and
+/// never answers an empty list for a home that has not been migrated.
+#[test]
+fn test_a_guarded_content_repo_refuses_every_read_when_the_guard_does() {
+    let fs = rooted();
+    put(&fs, "real/bundle.yaml", b"version: 1.0.0\n");
+    let refusing: ctxloom_ports::LayoutGuard = Arc::new(|| {
+        Err(Box::new(ContentError::BadName {
+            name: "the home is not migrated".to_string(),
+        }) as Failure)
+    });
+    let repo = ContentFs::new(fs.clone(), &app()).guarded(refusing);
+    assert!(repo.has_root().is_err(), "has_root");
+    assert!(repo.bundle_names().is_err(), "bundle_names");
+    assert!(repo.read_tree("real").is_err(), "read_tree");
+    let allowing: ctxloom_ports::LayoutGuard = Arc::new(|| Ok(()));
+    let repo = ContentFs::new(fs, &app()).guarded(allowing);
+    assert_eq!(repo.bundle_names().unwrap(), ["real"]);
+}

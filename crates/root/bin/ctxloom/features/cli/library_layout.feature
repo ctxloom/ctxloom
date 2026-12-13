@@ -35,6 +35,13 @@ Feature: library layout — the home library is a directory of its own, a reposi
         | command                                         |
         | ctxloom bundle list                             |
         | ctxloom config show --format json               |
+        | ctxloom remote list                             |
+        | ctxloom profile list                            |
+        | ctxloom agent list                              |
+        | ctxloom search anything                         |
+        | ctxloom deps list                               |
+        | ctxloom doctor                                  |
+        | ctxloom bundle list --format json               |
 
     Scenario: A migrated tree keeps its identity, so its stream continues
       # new: D-layout. The tree's harp is in state/checkout and moves with it.

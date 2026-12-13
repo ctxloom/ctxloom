@@ -688,3 +688,26 @@ mod tests;
 #[cfg(any(test, feature = "test-support"))]
 #[path = "fixtures.test.rs"]
 pub mod fixtures;
+
+/// What the readers of the home library ask first, where the library they read is the home's (no
+/// project): that the home is migrated. A project's library has no layout to be refused.
+#[must_use]
+pub fn home_layout_guard(wiring: &Wiring) -> Option<ctxloom_ports::LayoutGuard> {
+    let (_, app) = wiring.locate();
+    if app.source != ctxloom_ports::Source::Home {
+        return None;
+    }
+    let (fs, home) = (wiring.fs(), wiring.home().to_path_buf());
+    Some(Arc::new(move || {
+        config_files::refuse_old_layout(fs.as_ref(), &home)
+    }))
+}
+
+/// [`home_layout_guard`] for the files of the dependency use cases, whose failures are reports.
+#[must_use]
+pub fn home_deps_guard(wiring: &Wiring) -> Option<deps_files::LayoutGuard> {
+    let guard = home_layout_guard(wiring)?;
+    Some(Arc::new(move || {
+        guard().map_err(|refused| coded_diagnostic::Report::of(refused.as_ref()))
+    }))
+}

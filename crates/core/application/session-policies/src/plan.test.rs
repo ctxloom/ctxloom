@@ -980,21 +980,6 @@ fn report(id: &str, delivery: Delivery, sender: Option<&str>) -> SessionEvent {
     })
 }
 
-/// A message the child sent in its first incarnation's `turn`, as the daemon
-/// stamps it; `None`, as one recorded before the stamp existed.
-fn report_in_turn(id: &str, turn: Option<u64>) -> SessionEvent {
-    let SessionEvent::MessageSent(sent) = report(id, Delivery::Wake, Some(CHILD)) else {
-        unreachable!()
-    };
-    SessionEvent::MessageSent(MessageSent {
-        sender_turn: turn.map(|turn| sessions::SenderTurn {
-            incarnation: 1,
-            turn,
-        }),
-        ..sent
-    })
-}
-
 /// The ids of the owner's pending messages `world` leaves it, after the hold.
 fn delivered_to_owner(world: &World) -> Vec<String> {
     let (board, pending) = world.projections();

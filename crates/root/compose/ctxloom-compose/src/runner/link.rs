@@ -403,7 +403,7 @@ pub(crate) async fn attach_run(
     tokio::spawn(run_orders(
         channel,
         attach_key.clone(),
-        attached.down,
+        (attached.down, attached.up),
         to_client,
         Arc::clone(&routes),
     ));
@@ -420,10 +420,17 @@ pub(crate) async fn attach_run(
 async fn run_orders(
     channel: Channel,
     attach_key: String,
-    mut down: tonic::Streaming<AttachResponse>,
+    (mut down, up): (
+        tonic::Streaming<AttachResponse>,
+        mpsc::Sender<AttachRequest>,
+    ),
     to_client: mpsc::Sender<Inbound>,
     routes: Arc<Mutex<HashMap<u64, mpsc::Sender<TurnRequest>>>>,
 ) {
+    // The control stream's way up stays open as long as its way down: the daemon
+    // ends a run's attachment when the client's side of it closes, and a client
+    // that dropped it here was dismissed the moment it attached.
+    let _held_open = up;
     while let Ok(Some(message)) = down.message().await {
         match message.kind {
             Some(attach_response::Kind::TurnReady(ready)) => {

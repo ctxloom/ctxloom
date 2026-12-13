@@ -219,3 +219,83 @@ fn test_a_refused_library_fact_carries_its_code_and_says_ask() {
         .denial(&runner, &fact_on(OWN, step_done(), "k"))
         .is_none());
 }
+
+fn abandon_on(tree: &str) -> CommandBook {
+    let command: library_tree::LibraryCommand = library_tree::AbandonIntent {
+        name: tree.to_string(),
+        request_id: "r1".to_string(),
+        by_cause: "c".to_string(),
+        writer: "w".to_string(),
+    }
+    .into();
+    CommandBook {
+        cover: Some(Cover {
+            domain: LIBRARY_DOMAIN.to_string(),
+            root: Some(tree_root(tree)),
+            edition: None,
+        }),
+        page: Some(CommandPage {
+            body: Some(command_page::Body::Command(angzarr_embedded::v1::Command {
+                payload: Some(command.to_any()),
+                handling: None,
+            })),
+            ..CommandPage::default()
+        }),
+    }
+}
+
+/// A run may abandon an intent of a tree its footprint writes, whatever path the intent was for: the command names no path.
+#[test]
+fn test_a_run_may_abandon_an_intent_on_a_tree_it_writes() {
+    assert!(owned_after_stamp(abandon_on(OWN)));
+}
+
+/// An abandon on a tree the footprint only reads, or does not name, is refused as no grant, to be asked for.
+#[test]
+fn test_an_abandon_off_the_footprint_or_on_a_read_tree_is_refused() {
+    use coded_diagnostic::Diagnostic;
+    let (gate, runner) = admitted();
+    for tree in [HOME, ELSEWHERE] {
+        assert!(!owned_after_stamp(abandon_on(tree)), "{tree}");
+        let denied = gate.denial(&runner, &abandon_on(tree)).expect("refused");
+        assert_eq!(denied.code(), "runs-application-footprint-no-grant");
+        assert_eq!(denied.class(), DenialClass::Ask);
+    }
+    assert!(gate.denial(&runner, &abandon_on(OWN)).is_none());
+}
+
+/// A command sent to another tree's stream than the one it names is still refused: the abandon is judged as every library command is.
+#[test]
+fn test_an_abandon_addressed_to_another_trees_stream_is_refused() {
+    let mut book = abandon_on(OWN);
+    book.cover = Some(Cover {
+        domain: LIBRARY_DOMAIN.to_string(),
+        root: Some(tree_root(HOME)),
+        edition: None,
+    });
+    assert!(!owned_after_stamp(book));
+}
+
+/// The library commands a run may send are exactly these six, read from every command the library handles.
+#[test]
+fn test_the_run_list_of_library_commands_is_exactly_the_six() {
+    let (_, runner) = admitted();
+    let _ = runner;
+    let list = crate::run_allowlist();
+    let mut permitted: Vec<String> =
+        <library_tree::LibraryAggregate as Domain>::Command::type_urls()
+            .into_iter()
+            .filter(|url| list.permits_body(BodyKind::Command, url).is_ok())
+            .collect();
+    let mut wanted = vec![
+        url::<library_tree::ReplaceFile>(),
+        url::<library_tree::CreateDirectory>(),
+        url::<library_tree::TrashPath>(),
+        url::<library_tree::MovePath>(),
+        url::<library_tree::RunSequence>(),
+        url::<library_tree::AbandonIntent>(),
+    ];
+    permitted.sort();
+    wanted.sort();
+    assert_eq!(permitted, wanted);
+}

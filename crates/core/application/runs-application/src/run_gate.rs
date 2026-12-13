@@ -88,6 +88,8 @@ pub fn run_allowlist() -> Allowlist {
         url::<library_tree::TrashPath>(),
         url::<library_tree::MovePath>(),
         url::<library_tree::RunSequence>(),
+        // An intent a gone writer left, put to the aggregate as abandoned.
+        url::<library_tree::AbandonIntent>(),
         url::<runs::RequestGrant>(),
     ]
     .into_iter()

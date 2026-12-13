@@ -935,7 +935,7 @@ fn decode<T: Message + Default>(refusal: &Any) -> Option<T> {
 /// One value of every diagnostic here.
 #[cfg(any(test, feature = "test-support"))]
 pub(crate) fn samples() -> Vec<Box<dyn Diagnostic>> {
-    vec![
+    let early: Vec<Box<dyn Diagnostic>> = vec![
         Box::new(ApiError::Failed {
             detail: "the store".to_string(),
         }),
@@ -1024,6 +1024,14 @@ pub(crate) fn samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(ApiRejection::SessionNotHosted {
             name: "projects/calm-otter/sessions/amber-swift-owl".to_string(),
         }),
+    ];
+    early.into_iter().chain(answer_samples()).collect()
+}
+
+/// One value of the rejections of an answer and of the home write set.
+#[cfg(any(test, feature = "test-support"))]
+fn answer_samples() -> Vec<Box<dyn Diagnostic>> {
+    vec![
         Box::new(ApiRejection::ApprovalAmbiguous {
             harp: "brisk-copper-moth".to_string(),
             asks: vec!["ask-tidy-wren".to_string(), "ask-pale-moth".to_string()],

@@ -77,7 +77,21 @@ pub fn migrate_home(
 ) -> Result<Migration, LibError> {
     let library = home_library(home);
     if fs.metadata(&library).is_ok() {
-        return Ok(Migration::AlreadyMigrated);
+        if !config_files::holds_old_layout(fs.as_ref(), home) {
+            return Ok(Migration::AlreadyMigrated);
+        }
+        // Old files beside a library directory: an empty one (made by
+        // anything) is moved into; one holding files is never merged or
+        // overwritten.
+        fs.remove_dir(&library).map_err(|_| {
+            failed(
+                "library",
+                format!(
+                    "{} holds files and so does the root of the home: move one of them aside",
+                    library.display()
+                ),
+            )
+        })?;
     }
     let present: Vec<&str> = MOVED
         .iter()

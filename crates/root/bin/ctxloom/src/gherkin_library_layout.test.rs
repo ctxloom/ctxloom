@@ -35,7 +35,18 @@ fn old_layout(w: &mut World) {
             files::rename(library.join(name), data.join(name));
         }
     }
-    files::remove_tree(&library);
+    if files::exists(&library) {
+        files::remove_tree(&library);
+    }
+    // A home that held nothing yet still holds its config where it was.
+    if !files::exists(data.join("config.yaml")) {
+        files::put(data.join("config.yaml"), "schema_version: 9\n".to_string());
+    }
+}
+
+#[given(expr = "the home's tree has the identity {string}")]
+fn tree_identity(w: &mut World, harp: String) {
+    files::put(data_dir(w).join("state/checkout"), harp);
 }
 
 #[given(expr = "the home's MCP server {string} holds the inline header secret {string}")]

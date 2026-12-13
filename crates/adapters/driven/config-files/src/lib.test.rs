@@ -1251,3 +1251,14 @@ fn test_an_empty_home_is_not_the_old_layout() {
     let fs = rooted();
     assert!(files_of(fs, project_app()).layers().unwrap().is_empty());
 }
+
+/// A library directory that is there but empty (made by anything) does not hide a home's old
+/// files: the home is refused, not read as empty.
+#[test]
+fn test_an_empty_library_directory_does_not_hide_the_old_layout() {
+    let fs = rooted();
+    dir(&fs, "/home/u/.ctxloom/library");
+    file(&fs, "/home/u/.ctxloom/config.yaml", "schema_version: 8\n");
+    let refused = files_of(fs, project_app()).layers().unwrap_err();
+    assert_eq!(refused.code(), "config-files-home-not-migrated");
+}

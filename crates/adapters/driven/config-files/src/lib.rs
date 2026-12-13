@@ -61,13 +61,15 @@ pub const SECRETS_DIR: &str = "secrets";
 const OLD_LAYOUT: [&str; 4] = ["config.yaml", "remotes.yaml", "lock.yaml", "content"];
 
 /// Whether the data directory `home` still holds files of its library at its
-/// root (the layout before D-layout) and has no library directory: the home
-/// that `ctxloom library migrate` moves.
+/// root (the layout before D-layout) that its library directory does not hold
+/// too: the home that `ctxloom library migrate` moves. A library directory
+/// that exists but lacks what the root holds (made empty by anything) does not
+/// hide the old files: a home that moved is never read as empty.
 pub fn holds_old_layout(fs: &dyn Fs, home: &Path) -> bool {
-    fs.metadata(&home_library(home)).is_err()
-        && OLD_LAYOUT
-            .iter()
-            .any(|name| fs.metadata(&home.join(name)).is_ok())
+    let library = home_library(home);
+    OLD_LAYOUT.iter().any(|name| {
+        fs.metadata(&home.join(name)).is_ok() && fs.metadata(&library.join(name)).is_err()
+    })
 }
 
 /// The home library of the data directory `home`: where the home layer's

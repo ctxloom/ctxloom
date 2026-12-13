@@ -188,3 +188,34 @@ fn the_library_is_offered_to_the_version_control_to_own() {
         [home.join("library").display().to_string()]
     );
 }
+
+/// A library directory made empty beside the old files is no migration: the old files move into it.
+#[test]
+fn an_empty_library_directory_beside_old_files_is_migrated_into() {
+    let root = fixtures::root();
+    let home = old_home(root.root());
+    fixtures::mkdirs(home.join("library"));
+    let done = migrate_home(&fixtures::fs(), &home, &no_repository).unwrap();
+    assert!(matches!(done, Migration::Done(_)), "{done:?}");
+    assert_eq!(
+        read(home.join("library/config.yaml")),
+        "schema_version: 9\n"
+    );
+    assert!(fixtures::fs().metadata(&home.join("config.yaml")).is_err());
+}
+
+/// A library that holds files of its own beside old ones is not overwritten, and says so.
+#[test]
+fn a_library_holding_files_beside_old_files_is_refused_not_overwritten() {
+    let root = fixtures::root();
+    let home = old_home(root.root());
+    fixtures::mkdirs(home.join("library"));
+    fixtures::put_mode(home.join("library/lock.yaml"), "mine\n", 0o644);
+    let err = migrate_home(&fixtures::fs(), &home, &no_repository).unwrap_err();
+    assert_eq!(
+        coded_diagnostic::Diagnostic::code(&err),
+        "ctxloom-compose-library-migrate"
+    );
+    assert_eq!(read(home.join("library/lock.yaml")), "mine\n");
+    assert_eq!(read(home.join("config.yaml")), "schema_version: 9\n");
+}

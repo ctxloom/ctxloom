@@ -22,6 +22,29 @@ Feature: library layout — the home library is a directory of its own, a reposi
       Then the command fails
       And the output contains "ctxloom library migrate"
 
+    Scenario Outline: A home entry point with no project refuses an unmigrated home and names the verb
+      # new: D-layout. One layout: the old place is never read, and a home that moved is never read as empty.
+      Given an empty project directory that is a git repository
+      And the home keeps its library files at its root, as before the library directory
+      When I run "<command>"
+      Then the command fails
+      And the output contains "ctxloom library migrate"
+      And the home's file ".ctxloom/library" does not exist
+
+      Examples:
+        | command                                         |
+        | ctxloom bundle list                             |
+        | ctxloom config show --format json               |
+
+    Scenario: A migrated tree keeps its identity, so its stream continues
+      # new: D-layout. The tree's harp is in state/checkout and moves with it.
+      Given an initialized ctxloom project
+      And the home keeps its library files at its root, as before the library directory
+      And the home's tree has the identity "CHECKOUT-HARP-BEFORE"
+      When I run "ctxloom library migrate"
+      Then the command succeeds
+      And the home's file ".ctxloom/library/state/checkout" contains "CHECKOUT-HARP-BEFORE"
+
     Scenario: The migration moves the library, keeps the originals whole and splits the secrets out
       # new: D-layout, D-secrets, and the way back.
       Given an initialized ctxloom project

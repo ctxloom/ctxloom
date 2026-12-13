@@ -16,6 +16,9 @@ pub enum Written {
     /// The run's record that messages were fed (`runs::turn_fed_key`): the
     /// turn is the page that queued them.
     Fed(runs::RecordTurnFed),
+    /// The run's record that messages its engine only held were lost with it
+    /// (`runs::HELD_LOST_ATTEMPT` keys it): they were never handed over.
+    Unhanded(runs::RecordFeedRefused, u32),
 }
 
 /// The records `fact` is written as. `transcripts` is where the engine writes
@@ -83,6 +86,18 @@ pub fn written(fact: &Fact, transcripts: Option<&str>) -> Vec<Written> {
                 diagnosis: Default::default(),
             },
         ))],
+        Fact::HeldLost {
+            cause,
+            message_ids,
+            ordinal,
+        } => vec![Written::Unhanded(
+            runs::RecordFeedRefused {
+                turn: cause.sequence,
+                message_ids: message_ids.clone(),
+                held_lost: true,
+            },
+            *ordinal,
+        )],
         Fact::TurnFed { cause, message_ids } => vec![Written::Fed(runs::RecordTurnFed {
             turn: cause.sequence,
             message_ids: message_ids.clone(),

@@ -494,10 +494,12 @@ mod feeding {
         assert_eq!(world.recorded.facts.lock().unwrap().len(), 2);
     }
 
-    /// A message the engine only holds behind a turn in flight is not handed over: it is recorded
-    /// refused after its fed record, so it is owed again and not lost with a host that dies holding it.
+    /// A message the engine only holds behind a turn in flight stays recorded fed (recorded before it was
+    /// sent, as every message is): the engine's adapter writes it itself when the turn ends, and a host lost
+    /// after that write and before the engine's turn start is recorded must not owe it again, which an
+    /// un-feeding at the hold would. The runner un-feeds it only when its engine exits still holding it.
     #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
-    async fn a_message_the_engine_only_holds_is_recorded_unhanded() {
+    async fn a_message_the_engine_only_holds_stays_recorded_fed() {
         let world = world(vec![turn_due(3, &["m1"])]).await;
         let mut turn = dial_turn(&world.daemon, &attach_key(), open_turn("3"))
             .await
@@ -512,10 +514,15 @@ mod feeding {
             })
             .await
             .unwrap();
-        let facts = world.recorded.until(2).await;
+        assert!(
+            turn.down.message().await.unwrap().is_none(),
+            "the turn's stream ends"
+        );
+        let facts = world.recorded.facts.lock().unwrap().clone();
+        assert_eq!(facts.len(), 1, "only its fed record: {facts:?}");
         assert_eq!(
-            facts[1].fact_id,
-            runs::feed_refused_key(RUN, 3, &["m1".to_string()], 0)
+            facts[0].fact_id,
+            runs::turn_fed_key(RUN, 3, &["m1".to_string()])
         );
     }
 

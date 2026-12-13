@@ -78,6 +78,13 @@ pub use state::{apply, OpenTurn, RunState, RUN_DOMAIN};
 /// engine refuses for good leaves a bounded number of events.
 pub const FEED_GIVE_UP_AFTER: u32 = 3;
 
+/// The attempt number that keys the refusal recorded when an engine exits
+/// holding messages, its `ordinal`th such exit (0 for the first): counted down
+/// from the top, so no refusal of the feed's own, which counts up, reaches it.
+pub fn held_lost_attempt(ordinal: u32) -> u32 {
+    u32::MAX - ordinal
+}
+
 /// The root of the run stream for `session`'s `incarnation`: UUIDv5 of the
 /// incarnation's decimal text in the session's own UUID namespace. FIXED once
 /// chosen: run ids are derived from it. A session that is not UUID text has

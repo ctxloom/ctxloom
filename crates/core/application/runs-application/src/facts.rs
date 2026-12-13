@@ -259,6 +259,32 @@ pub fn clear_handed_book(session: &Uuid, session_text: &str, clear_id: &str) -> 
     )
 }
 
+/// The book of the fact that the engine of `run`, exiting for the `ordinal`th
+/// time with `message_ids` still held, lost them: they were never handed over
+/// (`runs::held_lost_attempt` keys it).
+pub fn held_lost_book(run: &Uuid, turn: u64, message_ids: &[String], ordinal: u32) -> CommandBook {
+    let cover = Cover {
+        domain: runs::RUN_DOMAIN.to_string(),
+        root: Some(run.clone()),
+        edition: None,
+    };
+    let fact = runs::RecordFeedRefused {
+        turn,
+        message_ids: message_ids.to_vec(),
+        held_lost: true,
+    };
+    book_of(
+        cover,
+        any_of(&fact),
+        runs::feed_refused_key(
+            &text(run),
+            turn,
+            message_ids,
+            runs::held_lost_attempt(ordinal),
+        ),
+    )
+}
+
 /// The book of the daemon's fact that the engine of `run` refused
 /// `message_ids` of the turn `turn` the feed gave it
 /// (`runs::feed_refused_key`).
@@ -276,6 +302,8 @@ pub fn feed_refused_book(
     let fact = runs::RecordFeedRefused {
         turn,
         message_ids: message_ids.to_vec(),
+
+        held_lost: false,
     };
     book_of(
         cover,
@@ -673,6 +701,21 @@ impl<E: Edge> Facts<E> {
         message_ids: &[String],
     ) -> Result<Recorded, AppError> {
         self.unexposed(turn_fed_book(run, turn, message_ids)).await
+    }
+
+    /// The record that `message_ids` of `run`, queued by the page `turn`, were
+    /// lost unhanded with an engine that exited holding them
+    /// ([`feed_refused_book`] under `runs::HELD_LOST_ATTEMPT`), through the
+    /// unexposed path.
+    pub async fn held_lost(
+        &self,
+        run: &Uuid,
+        turn: u64,
+        message_ids: &[String],
+        ordinal: u32,
+    ) -> Result<Recorded, AppError> {
+        self.unexposed(held_lost_book(run, turn, message_ids, ordinal))
+            .await
     }
 
     /// Say `book`, a fact of the core's own, through the unexposed path.

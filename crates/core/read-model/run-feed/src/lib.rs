@@ -260,7 +260,11 @@ impl Run {
             _ => return,
         };
         self.owed.insert(refused.turn, again);
-        self.held.insert(refused.turn);
+        // An engine that refused the feed is told again after a turn ends; one
+        // that exited holding them is a new engine, offered them at once.
+        if !refused.held_lost {
+            self.held.insert(refused.turn);
+        }
         *self.attempts.entry(refused.turn).or_insert(0) += 1;
     }
 

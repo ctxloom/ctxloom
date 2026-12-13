@@ -12,6 +12,7 @@ use sessions_proto::v1 as wire;
 
 use super::{delivery_of, reason_of, Caller};
 use crate::KeyWrites as _;
+use crate::StationCalls as _;
 use crate::{ApiRejection, CallError, Rejection};
 use sessions::Delivery;
 
@@ -388,6 +389,37 @@ impl DaemonApi for Fake {
         Ok(v1::ImportSealKeyResponse {
             key_id: "k-1".to_string(),
             installed: true,
+        })
+    }
+
+    async fn get_site_status(
+        &self,
+        r: v1::GetSiteStatusRequest,
+    ) -> Result<v1::GetSiteStatusResponse, Called> {
+        self.ask(&format!("site-status [{}]", r.site));
+        Ok(v1::GetSiteStatusResponse {
+            site: r.site,
+            epoch: 3,
+            ..v1::GetSiteStatusResponse::default()
+        })
+    }
+
+    async fn take_over_station(
+        &self,
+        r: v1::TakeOverStationRequest,
+    ) -> Result<v1::TakeOverStationResponse, Called> {
+        assert!(
+            r.caller.is_some(),
+            "a request made for the user carries the caller"
+        );
+        self.ask(&format!(
+            "take-over [{}] {} {}",
+            r.site, r.even_if_live, r.request_id
+        ));
+        Ok(v1::TakeOverStationResponse {
+            epoch: 4,
+            ended_epoch: Some(3),
+            duplicate: false,
         })
     }
 
@@ -2048,6 +2080,35 @@ async fn a_key_import_is_asked_of_the_daemon_under_the_calls_id() {
         .unwrap();
     assert!(done.installed);
     assert_eq!(world.asked(), ["1:import-key demo /in/k id-1"]);
+}
+
+/// A site's status is asked of the daemon for the site named, or the host's when none is.
+#[tokio::test]
+async fn test_a_site_status_is_asked_of_the_daemon_for_the_named_site_or_the_hosts() {
+    let world = World::new();
+    let caller = world.user(false);
+    assert_eq!(caller.site_status(Some("site-9")).await.unwrap().epoch, 3);
+    caller.site_status(None).await.unwrap();
+    let asked: Vec<String> = world
+        .asked()
+        .iter()
+        .filter_map(|line| line.split_once(':').map(|(_, said)| said.to_string()))
+        .collect();
+    assert_eq!(asked, ["site-status [site-9]", "site-status []"]);
+}
+
+/// A takeover is asked under the call's own request id, with the flag as given, so its retry on
+/// another daemon is the same request.
+#[tokio::test]
+async fn test_a_takeover_is_asked_of_the_daemon_under_the_calls_request_id() {
+    let world = World::new();
+    let taken = world
+        .user(false)
+        .take_over_station(None, true)
+        .await
+        .unwrap();
+    assert_eq!((taken.epoch, taken.ended_epoch), (4, Some(3)));
+    assert_eq!(world.asked(), ["1:take-over [] true id-1"]);
 }
 
 // ------------------------------------- a session's writes, queued offline

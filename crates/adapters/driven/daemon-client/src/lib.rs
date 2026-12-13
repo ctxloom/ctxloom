@@ -957,6 +957,26 @@ impl DaemonApi for DaemonClient {
         )
     }
 
+    async fn get_site_status(
+        &self,
+        request: v1::GetSiteStatusRequest,
+    ) -> Result<v1::GetSiteStatusResponse, Called> {
+        call!(self, get_site_status, "GetSiteStatus", request)
+    }
+
+    async fn take_over_station(
+        &self,
+        request: v1::TakeOverStationRequest,
+    ) -> Result<v1::TakeOverStationResponse, Called> {
+        call!(
+            self,
+            take_over_station,
+            "TakeOverStation",
+            request,
+            self.destroying
+        )
+    }
+
     async fn export_seal_key(
         &self,
         request: v1::ExportSealKeyRequest,

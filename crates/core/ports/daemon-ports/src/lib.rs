@@ -414,6 +414,25 @@ pub trait DaemonApi: Send + Sync {
         async { Err(unserved("ReplaceSealKey")) }
     }
 
+    /// `GetSiteStatus`: the site's station attachment, as the daemon records
+    /// and sees it.
+    fn get_site_status(
+        &self,
+        request: v1::GetSiteStatusRequest,
+    ) -> impl Future<Output = Result<v1::GetSiteStatusResponse, Called>> + Send {
+        let _ = request;
+        async { Err(unserved("GetSiteStatus")) }
+    }
+
+    /// `TakeOverStation`: the human's takeover of the site's station.
+    fn take_over_station(
+        &self,
+        request: v1::TakeOverStationRequest,
+    ) -> impl Future<Output = Result<v1::TakeOverStationResponse, Called>> + Send {
+        let _ = request;
+        async { Err(unserved("TakeOverStation")) }
+    }
+
     /// `SweepSessions`: every session by the sweep's table; as
     /// `DeleteSession`, a `purge` build's.
     fn sweep_sessions(

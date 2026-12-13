@@ -73,11 +73,14 @@ fn refuse_fault(name: &str, server: &McpServer) -> Result<(), AppError> {
 impl Project {
     /// Said, never refused or rewritten: each env or header value of `server` that is a literal
     /// that looks like a secret, with the reference to put there instead.
-    fn warn_secret_literals(&mut self, file: &str, server: &McpServer) {
+    fn warn_secret_literals(&mut self, manifest: &str, name: &str, server: &McpServer) {
+        // The literal is in the server's own file, beside the bundle's manifest.
+        let dir = manifest.rsplit_once(['/', '\\']).map_or("", |(dir, _)| dir);
+        let file = format!("{dir}/mcp/{name}.yaml");
         for path in mcpfile::secret_literals(server) {
             self.notices.push(crate::Notice::EnvSecretLiteral {
                 path,
-                file: file.to_string(),
+                file: file.clone(),
             });
         }
     }
@@ -109,7 +112,7 @@ impl Project {
         let manifest = entry.manifest_path.clone();
         let bundle_name = entry.name.clone();
         self.commit(&bundle_name, plan)?;
-        self.warn_secret_literals(&manifest, &server);
+        self.warn_secret_literals(&manifest, &name, &server);
         Ok(McpSet {
             status: if existed { "updated" } else { "created" }.to_string(),
             bundle: bundle.clone(),
@@ -150,7 +153,7 @@ impl Project {
         let manifest = entry.manifest_path.clone();
         let bundle_name = entry.name.clone();
         self.commit(&bundle_name, plan)?;
-        self.warn_secret_literals(&manifest, &server);
+        self.warn_secret_literals(&manifest, &name, &server);
         Ok(McpEdited::Updated { name, bundle })
     }
 }

@@ -586,6 +586,13 @@ pub enum Notice {
     /// A secrets overlay others can read: read all the same, and said. By path and mode, never a
     /// value.
     OverlayNotPrivate { path: String, mode: String },
+    /// A server's secrets overlay that could not be read: its references are left as written, and
+    /// said, never taken for "no overlay". By bundle, server and the failure's code.
+    OverlayUnreadable {
+        bundle: String,
+        server: String,
+        cause: String,
+    },
     /// An `env` entry of the project's own config reads a secret file
     /// (`${file:PATH}`) and the user has not trusted the project: the entry
     /// is held back with the rest of the project's `env` and the file is
@@ -735,6 +742,7 @@ impl Diagnostic for Notice {
             Notice::SessionEnded { .. } => code!("notice-session-ended"),
             Notice::EnvSecretLiteral { .. } => code!("notice-env-secret-literal"),
             Notice::OverlayNotPrivate { .. } => code!("notice-overlay-not-private"),
+            Notice::OverlayUnreadable { .. } => code!("notice-overlay-unreadable"),
             Notice::FileSourceUntrusted { .. } => code!("notice-file-source-untrusted"),
             Notice::EnvUnset { .. } => code!("notice-env-unset"),
             Notice::EnvNotPassed { .. } => code!("notice-env-not-passed"),
@@ -884,6 +892,15 @@ impl Diagnostic for Notice {
             Notice::OverlayNotPrivate { path, mode } => vec![
                 ("path", path.as_str().into()),
                 ("mode", mode.as_str().into()),
+            ],
+            Notice::OverlayUnreadable {
+                bundle,
+                server,
+                cause,
+            } => vec![
+                ("bundle", bundle.as_str().into()),
+                ("server", server.as_str().into()),
+                ("cause", cause.as_str().into()),
             ],
             Notice::EnvSecretLiteral { path, file } => vec![
                 ("path", path.as_str().into()),
@@ -1212,6 +1229,11 @@ fn notice_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(Notice::OverlayNotPrivate {
             path: "/h/.ctxloom/library/secrets/demo/docs.yaml".to_string(),
             mode: "644".to_string(),
+        }),
+        Box::new(Notice::OverlayUnreadable {
+            bundle: "demo".to_string(),
+            server: "docs".to_string(),
+            cause: "content-fs-read-file".to_string(),
         }),
         Box::new(Notice::EnvSecretLiteral {
             path: s("engines.opencode.env.OPENCODE_API_KEY"),

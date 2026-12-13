@@ -46,6 +46,24 @@ pub struct ContentFs {
 }
 
 impl ContentFs {
+    /// Where a server's secrets overlay is, `secrets/<bundle>/<server>.yaml`
+    /// below the app directory. A server is one file's name, and a bundle a
+    /// path below `secrets/`: nothing that climbs names one, so none.
+    fn overlay_path(&self, bundle: &str, server: &str) -> Option<PathBuf> {
+        if server.is_empty()
+            || server == ".."
+            || server.contains('/')
+            || server.contains('\\')
+            || !ctxloom_ports::is_plain_relative(bundle)
+        {
+            return None;
+        }
+        Some(
+            join_rel(&self.app_dir.join(SECRETS_BELOW_APP_DIR), bundle)
+                .join(format!("{server}.yaml")),
+        )
+    }
+
     /// The bundles under `app_dir` (the `.ctxloom` directory), on `fs`.
     pub fn new(fs: Arc<dyn Fs>, app_dir: &Path) -> ContentFs {
         ContentFs {
@@ -146,18 +164,9 @@ fn list_failure(path: &Path, error: &io::Error) -> Failure {
 
 impl ContentRepo for ContentFs {
     fn secret_overlay(&self, bundle: &str, server: &str) -> Result<Option<String>, Failure> {
-        // A server is one file's name, and a bundle a path below `secrets/`:
-        // nothing that climbs names one.
-        if server.is_empty()
-            || server == ".."
-            || server.contains('/')
-            || server.contains('\\')
-            || !ctxloom_ports::is_plain_relative(bundle)
-        {
+        let Some(at) = self.overlay_path(bundle, server) else {
             return Ok(None);
-        }
-        let at = join_rel(&self.app_dir.join(SECRETS_BELOW_APP_DIR), bundle)
-            .join(format!("{server}.yaml"));
+        };
         match self.fs.read(&at) {
             Ok(bytes) => Ok(String::from_utf8(bytes).ok()),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
@@ -166,16 +175,7 @@ impl ContentRepo for ContentFs {
     }
 
     fn secret_overlay_looseness(&self, bundle: &str, server: &str) -> Option<(String, String)> {
-        if server.is_empty()
-            || server == ".."
-            || server.contains('/')
-            || server.contains('\\')
-            || !ctxloom_ports::is_plain_relative(bundle)
-        {
-            return None;
-        }
-        let at = join_rel(&self.app_dir.join(SECRETS_BELOW_APP_DIR), bundle)
-            .join(format!("{server}.yaml"));
+        let at = self.overlay_path(bundle, server)?;
         let mode = self.fs.metadata(&at).ok()?.mode?.bits() & 0o777;
         (mode & 0o077 != 0).then(|| (at.display().to_string(), format!("{mode:o}")))
     }

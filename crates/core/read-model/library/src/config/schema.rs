@@ -947,14 +947,19 @@ fn env_entries(doc: &Value) -> Vec<(String, String)> {
 pub fn secret_literals(doc: &Value) -> Vec<String> {
     env_entries(doc)
         .into_iter()
-        .filter(|(_, text)| {
-            env_template::Template::parse(text)
-                .ok()
-                .and_then(|t| t.literal_text())
-                .is_some_and(|literal| secret_mask::mask(&literal).changed())
-        })
+        .filter(|(_, text)| looks_like_a_secret(text))
         .map(|(path, _)| path)
         .collect()
+}
+
+/// Whether `text` is a literal (no reference) that looks like a secret: a
+/// random-looking token, `secret_mask`'s judgement. The one predicate a
+/// config's `env` and an MCP server's `env` and `headers` are both judged by.
+pub fn looks_like_a_secret(text: &str) -> bool {
+    env_template::Template::parse(text)
+        .ok()
+        .and_then(|template| template.literal_text())
+        .is_some_and(|literal| secret_mask::mask(&literal).changed())
 }
 
 /// The dotted paths of `env` entries whose template reads a secret file

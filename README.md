@@ -177,7 +177,8 @@ of the key a project already has changes nothing; a different key is refused.
 
 `ctxloom project key import --replace <file>` installs a key over the project's own,
 after which anything the old key sealed no longer opens. Not available in the
-default `ctxloom` build; this exists only in `ctxloom-purge`.
+default `ctxloom` build; this verb exists only in `ctxloom-purge`: the default build lists
+it in its help and refuses it.
 
 ## Licence
 

@@ -880,7 +880,7 @@ async fn test_start_up_without_a_clock_says_no_timing() {
 
 /// A clock a test moves by hand.
 #[derive(Clone, Default)]
-struct Passing(Arc<Mutex<std::time::Duration>>);
+pub(crate) struct Passing(pub(crate) Arc<Mutex<std::time::Duration>>);
 
 impl crate::Monotonic for Passing {
     fn now(&self) -> std::time::Duration {
@@ -930,7 +930,7 @@ async fn watching_a_frontend(
 
 /// The store's clock, as the daemon's wall clock: a test moves it with
 /// [`TestEdge::advance`].
-struct StoreClock(Arc<TestEdge>);
+pub(crate) struct StoreClock(pub(crate) Arc<TestEdge>);
 
 impl crate::WallClock for StoreClock {
     fn now(&self) -> angzarr_embedded::Timestamp {
@@ -1623,6 +1623,8 @@ async fn a_fresh_daemon_catches_every_read_model_up_before_its_first_round() {
             requester: None,
             in_reply_to: None,
             record_unwakeable: false,
+            sender_turn: None,
+            notice_of: None,
         }),
     )
     .await;

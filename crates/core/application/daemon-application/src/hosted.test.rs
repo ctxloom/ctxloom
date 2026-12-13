@@ -1702,6 +1702,8 @@ pub(crate) fn message_to_child(id: &str, delivery: Delivery) -> sessions::SendMe
         requester: None,
         in_reply_to: None,
         record_unwakeable: false,
+        sender_turn: None,
+        notice_of: None,
     }
 }
 
@@ -2583,6 +2585,8 @@ async fn a_hosted_childs_turn_is_in_flight_until_it_ends() {
                 requester: None,
                 in_reply_to: None,
                 record_unwakeable: false,
+                sender_turn: None,
+                notice_of: None,
             },
         )
         .await;
@@ -2639,6 +2643,8 @@ fn wake(id: &str) -> sessions::SendMessage {
         requester: None,
         in_reply_to: None,
         record_unwakeable: false,
+        sender_turn: None,
+        notice_of: None,
     }
 }
 

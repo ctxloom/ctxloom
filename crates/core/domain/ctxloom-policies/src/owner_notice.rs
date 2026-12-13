@@ -14,7 +14,8 @@ use angzarr_embedded::v1::Uuid;
 use angzarr_embedded::{Any, Payload as _, Registry};
 use runs::{RunAggregate, RunEvent};
 use sessions::{
-    parse_id, Delivery, IncarnationEnded, SendMessage, SessionAggregate, SessionEvent, SessionRef,
+    parse_id, ChildTurn, Delivery, IncarnationEnded, SendMessage, SessionAggregate, SessionEvent,
+    SessionRef,
 };
 
 /// The start of the id of a notice the policy sends.
@@ -68,13 +69,20 @@ fn notice(child: &str, ended: &IncarnationEnded) -> Option<(Uuid, SendMessage)> 
         "child {} ended its run {}: {}",
         ended.harp, ended.incarnation, ended.cause
     );
-    addressed(&owner.session, key, text)
+    addressed(&owner.session, key, text, None)
 }
 
 /// A wake to the session `owner` carrying `text` under the message id `key`,
-/// none when `owner` names no session stream. Recorded even for an owner that takes no
+/// none when `owner` names no session stream. `notice_of` names the turn it
+/// tells of, when it tells of one: the owner's session records it as nothing
+/// when that turn already sent it a message. Recorded even for an owner that takes no
 /// wake (`record_unwakeable`), as the daemon's notices are.
-fn addressed(owner: &str, key: String, text: String) -> Option<(Uuid, SendMessage)> {
+fn addressed(
+    owner: &str,
+    key: String,
+    text: String,
+    notice_of: Option<ChildTurn>,
+) -> Option<(Uuid, SendMessage)> {
     let root = Uuid::from_bytes(*parse_id(owner).ok()?.as_bytes());
     Some((
         root,
@@ -85,6 +93,8 @@ fn addressed(owner: &str, key: String, text: String) -> Option<(Uuid, SendMessag
             requester: None,
             in_reply_to: None,
             record_unwakeable: true,
+            sender_turn: None,
+            notice_of,
         },
     ))
 }
@@ -116,10 +126,11 @@ impl Policy for OwnerTurnNotice {
 /// it was given, a turn cut by the run's stop (told as the run's end), the
 /// owner's own interrupt, or an event that is no turn's end.
 fn turn_notice(run: &str, event: &RunEvent) -> Option<(Uuid, SendMessage)> {
-    let (session, turn, ids, owner, harp, how) = match event {
+    let (session, turn, incarnation, ids, owner, harp, how) = match event {
         RunEvent::TurnCompletedRecorded(done) => (
             &done.session,
             done.turn,
+            done.incarnation,
             &done.message_ids,
             &done.owner,
             &done.harp,
@@ -128,6 +139,7 @@ fn turn_notice(run: &str, event: &RunEvent) -> Option<(Uuid, SendMessage)> {
         RunEvent::TurnFailedRecorded(failed) => (
             &failed.session,
             failed.turn,
+            failed.incarnation,
             &failed.message_ids,
             &failed.owner,
             &failed.harp,
@@ -138,6 +150,7 @@ fn turn_notice(run: &str, event: &RunEvent) -> Option<(Uuid, SendMessage)> {
                 &cut.owner.as_ref()?.session,
                 turn_key(&cut.session, run, cut.turn),
                 interrupted_line(cut)?,
+                Some(of_turn(&cut.session, cut.incarnation, cut.turn)),
             );
         }
         _ => return None,
@@ -149,7 +162,17 @@ fn turn_notice(run: &str, event: &RunEvent) -> Option<(Uuid, SendMessage)> {
         &owner.as_ref()?.session,
         turn_key(session, run, turn),
         format!("child {harp} {how} its turn for {}", ids.join(", ")),
+        Some(of_turn(session, incarnation, turn)),
     )
+}
+
+/// The turn of `session`'s run `incarnation` a notice tells of.
+fn of_turn(session: &str, incarnation: u32, turn: u64) -> ChildTurn {
+    ChildTurn {
+        session: session.to_string(),
+        incarnation,
+        turn,
+    }
 }
 
 /// The key of the notice of turn `turn` of `run`, a run of `child`.

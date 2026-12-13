@@ -12,6 +12,7 @@ session-cli-deck-all-with-session = --all and --here cannot be given with a sess
 session-cli-deck-needs-terminal = --format text draws a full screen, and this output is not a terminal
 session-cli-deck-needs-terminal-fix = Use --format json for a stream of JSON lines.
 session-cli-deck-session-unknown = { $name }: this project has no such session
+session-cli-not-in-this-build = { $verb }: not available in the default `ctxloom` build; this verb exists only in `ctxloom-purge`.
 session-cli-already-closed = { $harp } was already closed: the close changed nothing
 
 # What `session asks` and `trust` say in text (step 8, texts.md §6):
@@ -39,3 +40,7 @@ session-cli-trust-undo-question = Take back your trust in this project?
 session-cli-trust-none = No project is trusted.
 session-cli-trust-by = { $name }  by { $actor }
 session-cli-trust-by-since = { $name }  by { $actor } since { $when }
+session-cli-home-write-enabled = { $name }  { $ops }  limit { $max_changes } per run  enabled
+session-cli-home-write-disabled = { $name }  { $ops }  limit { $max_changes } per run  disabled
+session-cli-home-write-now-enabled = { $entry }: enabled
+session-cli-home-write-now-disabled = { $entry }: disabled, for runs enqueued from now on

@@ -25,6 +25,7 @@ const ENGINE: &str = "claude-code";
 const PROJECT: &str = "calm-otter";
 const OWNER: &str = "0a0a0a0a-0a0a-0a0a-0a0a-0a0a0a0a0a0a";
 const CHILD: &str = "0c0c0c0c-0c0c-0c0c-0c0c-0c0c0c0c0c0c";
+const OTHER: &str = "0d0d0d0d-0d0d-0d0d-0d0d-0d0d0d0d0d0d";
 
 fn at(session: &str) -> SessionRef {
     SessionRef {
@@ -104,6 +105,7 @@ fn sent(id: &str, delivery: Delivery, text: &str) -> SessionEvent {
         text: text.to_string(),
         sender: None,
         in_reply_to: None,
+        sender_turn: None,
     })
 }
 
@@ -148,6 +150,8 @@ fn queued(ids: &[&str], delivery: TurnDelivery) -> RunEvent {
 struct World {
     owner: Vec<SessionEvent>,
     child: Vec<SessionEvent>,
+    /// A third session's stream, to which the child may send.
+    other: Vec<SessionEvent>,
     run: Vec<RunEvent>,
     /// The owner's first run's events: what its hooks observed is the run's.
     owner_run: Vec<RunEvent>,
@@ -237,7 +241,11 @@ impl World {
     fn projections(&self) -> (Board, Pending) {
         let mut board = Board::new();
         let mut pending = Pending::new();
-        let streams = [(OWNER, &self.owner), (CHILD, &self.child)];
+        let streams = [
+            (OWNER, &self.owner),
+            (CHILD, &self.child),
+            (OTHER, &self.other),
+        ];
         for (id, events) in streams {
             if events.is_empty() {
                 continue;
@@ -968,6 +976,22 @@ fn report(id: &str, delivery: Delivery, sender: Option<&str>) -> SessionEvent {
         text: format!("text of {id}"),
         sender: sender.map(at),
         in_reply_to: None,
+        sender_turn: None,
+    })
+}
+
+/// A message the child sent in its first incarnation's `turn`, as the daemon
+/// stamps it; `None`, as one recorded before the stamp existed.
+fn report_in_turn(id: &str, turn: Option<u64>) -> SessionEvent {
+    let SessionEvent::MessageSent(sent) = report(id, Delivery::Wake, Some(CHILD)) else {
+        unreachable!()
+    };
+    SessionEvent::MessageSent(MessageSent {
+        sender_turn: turn.map(|turn| sessions::SenderTurn {
+            incarnation: 1,
+            turn,
+        }),
+        ..sent
     })
 }
 
@@ -1070,6 +1094,7 @@ fn a_turn_its_owner_interrupted_releases_the_report_at_its_end() {
         owner: None,
         session: String::new(),
         engine: String::new(),
+        incarnation: 0,
     });
     let mut world =
         World::with_child().hosting(vec![enqueued(), queued(&["m1"], TurnDelivery::Wake), cut]);
@@ -1090,6 +1115,7 @@ fn an_abnormal_end_still_delivers_the_held_reports() {
         owner: None,
         session: String::new(),
         engine: String::new(),
+        incarnation: 0,
     });
     let mut world = World::with_child().hosting(vec![
         enqueued(),

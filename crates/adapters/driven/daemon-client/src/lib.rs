@@ -738,6 +738,20 @@ impl DaemonApi for DaemonClient {
         call!(self, list_trusts, "ListTrusts", request)
     }
 
+    async fn list_home_writes(
+        &self,
+        request: v1::ListHomeWritesRequest,
+    ) -> Result<v1::ListHomeWritesResponse, Called> {
+        call!(self, list_home_writes, "ListHomeWrites", request)
+    }
+
+    async fn update_home_write(
+        &self,
+        request: v1::UpdateHomeWriteRequest,
+    ) -> Result<v1::UpdateHomeWriteResponse, Called> {
+        call!(self, update_home_write, "UpdateHomeWrite", request)
+    }
+
     async fn create_approval(
         &self,
         request: v1::CreateApprovalRequest,

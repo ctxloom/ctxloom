@@ -62,6 +62,9 @@ pub struct PendingMessage {
     pub sender: Option<SessionRef>,
     /// The id of the message it answers.
     pub in_reply_to: Option<String>,
+    /// The turn its sender was in when it sent it, as the daemon stamped it;
+    /// none when unknown.
+    pub sender_turn: Option<sessions::SenderTurn>,
 }
 
 /// A turn recorded (`TurnQueued`, or a steer `MessagesJoined`) whose messages
@@ -419,6 +422,7 @@ impl Pending {
                     text: sent.text,
                     sender: sent.sender,
                     in_reply_to: sent.in_reply_to,
+                    sender_turn: sent.sender_turn,
                 });
             }
             SessionEvent::SessionClosed(_) => {

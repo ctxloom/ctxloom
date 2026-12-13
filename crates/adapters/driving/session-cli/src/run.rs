@@ -18,9 +18,10 @@ use reclaim_application::{destroys_held, ReclaimError, SessionHolds};
 use serde::Serialize;
 #[cfg(feature = "purge")]
 use sessions_application::Timestamp;
+use sessions_application::REMOVE_VERB;
 use sessions_application::{Delivery, State, STATES};
 #[cfg(feature = "purge")]
-use sessions_application::{DestroysAuthored, DestroysHeld, REMOVE_VERB};
+use sessions_application::{DestroysAuthored, DestroysHeld};
 
 use crate::render::{
     conversation_text, listing_text, session_text, transcripts_text, worktrees_text,
@@ -81,19 +82,22 @@ pub fn is_read(session: &Session) -> bool {
     )
 }
 
-/// Whether `session`'s command is a destroy the daemon runs (`remove`: owner,
-/// 2026-11-12), which [`destroy`] runs; none in a plain build, which has no
-/// such verb.
+/// Whether `session`'s command is a destroy (`remove`, one session or a sweep: owner,
+/// 2026-11-12). Both builds show it; a `purge` build runs it with [`destroy`] on the daemon, and
+/// the default build refuses it ([`not_in_this_build`]).
 pub fn is_destroy(session: &Session) -> bool {
-    #[cfg(feature = "purge")]
-    {
-        matches!(session.verb, Some(SessionVerb::Remove(_)))
-    }
-    #[cfg(not(feature = "purge"))]
-    {
-        let _ = session;
-        false
-    }
+    matches!(session.verb, Some(SessionVerb::Remove(_)))
+}
+
+/// The refusal of a destroy in the default build, said before the daemon is asked anything:
+/// the verb is shown, and refused with a typed diagnostic. None for any other command. The
+/// `purge` build never asks it; the answer itself holds no destroying code.
+pub fn not_in_this_build(session: &Session) -> Option<Failure> {
+    is_destroy(session).then(|| {
+        Failure::of(CliFault::NotInThisBuild {
+            verb: REMOVE_VERB.to_string(),
+        })
+    })
 }
 
 /// Run `session`'s destroy ([`is_destroy`]) on the daemon's client

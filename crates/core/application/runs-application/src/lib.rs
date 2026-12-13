@@ -45,7 +45,10 @@ pub use capture::{
     Report,
 };
 pub use diagnostic::{diagnosis_of_cause, run_diagnostic};
-pub use enqueue::{CredentialEvidence, EnqueueError, EnqueueRequest, Enqueued, Enqueuer, Evidence};
+pub use enqueue::{
+    disabled_home_writes, CredentialEvidence, EnqueueError, EnqueueRequest, Enqueued, Enqueuer,
+    Evidence,
+};
 #[cfg(any(test, feature = "test-support"))]
 pub use error::diagnostic_samples;
 pub use error::{AppError, EN_US};

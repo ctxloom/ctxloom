@@ -357,8 +357,12 @@ fn test_execute_of_the_data_events_answers_silence_and_notes_what_it_did_not_rec
 }
 
 const STOP: &str = r#"{"session_id":"s","prompt_id":"p","hook_event_name":"Stop","last_assistant_message":"done"}"#;
-/// A well formed bearer: `<run>.<64 hex>`.
-const A_BEARER: &str = "0a1b2c3d-0000-4000-8000-000000000001.\
+/// A well formed bearer: `<kind>.<root>.<64 hex>`, kind `r` for a run.
+const A_BEARER: &str = "r.0a1b2c3d-0000-4000-8000-000000000001.\
+    abababababababababababababababababababababababababababababababab"; // gitleaks:allow
+
+/// The bearer in the form before holders were named: `<run>.<64 hex>`. No longer a bearer.
+const AN_OLD_BEARER: &str = "0a1b2c3d-0000-4000-8000-000000000001.\
     abababababababababababababababababababababababababababababababab"; // gitleaks:allow
 
 /// The session a run's hook is told by its resource name (`CTXLOOM_SESSION`,
@@ -488,6 +492,33 @@ fn test_a_hook_whose_endpoint_is_dead_says_it_could_not_reach_the_listener() {
         ran.stderr
     );
     assert!(!ran.stderr.contains(A_BEARER), "{}", ran.stderr);
+}
+
+/// The bearer's old two-part form names no holder, so it is no bearer: the hook names no usable
+/// listener, says the listener is not running, and exits 0 (it fails open), however good the
+/// endpoint. A fixture still in that form made every endpoint check below report this instead.
+#[test]
+fn test_a_hook_with_the_old_two_part_bearer_names_no_listener() {
+    let env = Env::new();
+    let ran = env.run_hook(
+        &["hook", "claude-code", "execute", "Stop"],
+        STOP,
+        &[
+            ("CTXLOOM_SESSION", RECORDED_SESSION),
+            ("CTXLOOM_RUN", RECORDED_RUN.as_str()),
+            ("CTXLOOM_INCARNATION", "1"),
+            ("CTXLOOM_ENDPOINT", &closed_endpoint()),
+            ("CTXLOOM_BEARER", AN_OLD_BEARER),
+            ("CTXLOOM_TLS_CERT", A_CERT),
+        ],
+    );
+    assert_eq!(ran.code, 0, "{}", ran.said());
+    assert!(
+        ran.stderr.contains("the listener is not running"),
+        "{}",
+        ran.stderr
+    );
+    assert!(!ran.stderr.contains("cannot reach"), "{}", ran.stderr);
 }
 
 /// A certificate in the form the run sets (base64 of a DER SEQUENCE); a hook

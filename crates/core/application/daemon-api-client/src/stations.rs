@@ -33,6 +33,7 @@ impl<D: Daemons> StationCalls for Caller<D> {
     ) -> Result<v1::GetSiteStatusResponse, CallError> {
         let request = v1::GetSiteStatusRequest {
             site: site.unwrap_or_default().to_string(),
+            caller: Some(self.filled(None)),
         };
         on_daemon!(self, |api| api.get_site_status(request.clone()).await)
     }

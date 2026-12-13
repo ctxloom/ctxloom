@@ -94,6 +94,7 @@ fn test_a_turn_end_tells_the_session_only_for_a_hosted_run() {
             owner: None,
             harp: String::new(),
             engine: "claude-code".to_string(),
+            incarnation: 0,
         }))
         .is_some()
     );

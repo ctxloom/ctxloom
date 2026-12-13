@@ -277,6 +277,8 @@ fn prompt(child: &SessionRef, text: &str) -> Option<Sent> {
                 requester: None,
                 in_reply_to: None,
                 record_unwakeable: false,
+                sender_turn: None,
+                notice_of: None,
             },
         }
         .into(),
@@ -364,6 +366,8 @@ fn notices(scene: &Scene<'_>, steps: &mut Vec<Step>) {
                         requester: None,
                         in_reply_to: None,
                         record_unwakeable: true,
+                        sender_turn: None,
+                        notice_of: None,
                     },
                 }
                 .into(),
@@ -413,11 +417,21 @@ pub(crate) fn last_turn_notice(
     session: &SessionState,
 ) -> Option<String> {
     let owner = session.owner.as_ref()?;
-    let (incarnation, ended) = (1..=session.incarnation).rev().find_map(|incarnation| {
+    let (incarnation, ended) = last_ended_turn(board, child, session)?;
+    turn_notice(board, child, &session.harp, owner, incarnation, ended).map(|(key, _)| key)
+}
+
+/// The last turn `child` (its state `session`) ended, with the incarnation
+/// of the run it ended in.
+pub(crate) fn last_ended_turn<'a>(
+    board: &'a Board,
+    child: &str,
+    session: &SessionState,
+) -> Option<(u32, &'a daemon_board::EndedTurn)> {
+    (1..=session.incarnation).rev().find_map(|incarnation| {
         let last = board.run(child, incarnation)?.ended_turns.last()?;
         Some((incarnation, last))
-    })?;
-    turn_notice(board, child, &session.harp, owner, incarnation, ended).map(|(key, _)| key)
+    })
 }
 
 /// The keys of the notices `owner`'s children's reports wait on: for each

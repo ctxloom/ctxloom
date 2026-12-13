@@ -139,7 +139,7 @@ impl<E: Edge> Enqueuer<E> {
         // user's narrowing read from its own store, whatever a caller put in
         // its own grant. Boxed: the enqueue sits under callers whose futures
         // are nested deep.
-        let disabled = Box::pin(self.disabled_home_writes()).await;
+        let disabled = Box::pin(disabled_home_writes(&*self.edge)).await;
         let mut evidence = *request.footprint;
         // A distill run's one target is the evidence its own purpose
         // records on the run.
@@ -204,34 +204,33 @@ impl<E: Edge> Enqueuer<E> {
     }
 }
 
-impl<E: Edge> Enqueuer<E> {
-    /// The predefined home write entries the user disabled, by name, read from
-    /// the settings stream; every entry when it cannot be read, so a store that
-    /// fails closes the set rather than opening it.
-    async fn disabled_home_writes(&self) -> Vec<String> {
-        let cover = Cover {
-            domain: user_settings::SETTINGS_DOMAIN.to_string(),
-            root: Some(user_settings::settings_root()),
-            edition: None,
-        };
-        let Ok(pages) = self.edge.events(&cover, 0).await else {
-            return crate::HOME_WRITE_SET
-                .iter()
-                .map(|entry| entry.name.to_string())
-                .collect();
-        };
-        let mut settings = user_settings::UserSettings::default();
-        for page in &pages {
-            if let Some(event_page::Body::Event(any)) = &page.body {
-                if let Ok(user_settings::SettingsEvent::HomeWriteNarrowed(narrowed)) =
-                    user_settings::SettingsEvent::from_any(any)
-                {
-                    settings.narrow(&narrowed.entry, narrowed.disabled);
-                }
+/// The predefined home write entries the user disabled, by name, folded from
+/// the settings stream; every entry when it cannot be read, so a store that
+/// fails closes the set rather than opening it. The one read the enqueue and
+/// the home-write listing share, so they cannot disagree.
+pub async fn disabled_home_writes<E: Edge + ?Sized>(edge: &E) -> Vec<String> {
+    let cover = Cover {
+        domain: user_settings::SETTINGS_DOMAIN.to_string(),
+        root: Some(user_settings::settings_root()),
+        edition: None,
+    };
+    let Ok(pages) = edge.events(&cover, 0).await else {
+        return crate::HOME_WRITE_SET
+            .iter()
+            .map(|entry| entry.name.to_string())
+            .collect();
+    };
+    let mut settings = user_settings::UserSettings::default();
+    for page in &pages {
+        if let Some(event_page::Body::Event(any)) = &page.body {
+            if let Ok(user_settings::SettingsEvent::HomeWriteNarrowed(narrowed)) =
+                user_settings::SettingsEvent::from_any(any)
+            {
+                settings.narrow(&narrowed.entry, narrowed.disabled);
             }
         }
-        settings.home_writes_disabled.into_iter().collect()
     }
+    settings.home_writes_disabled.into_iter().collect()
 }
 
 /// A child's credential evidence as the command carries it; a session's (none)

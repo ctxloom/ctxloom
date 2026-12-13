@@ -67,6 +67,7 @@ for v in CTXLOOM_RUN CTXLOOM_INCARNATION CTXLOOM_DATA_DIR CTXLOOM_SESSION OPENCO
   eval "[ -n \"\${$v:-}\" ]" || echo "$v" >> "$here/opencode-missing"
 done
 env | grep -E '^(CTXLOOM_|OPENCODE_|XDG_|HOME=)' > "$here/opencode-env"
+printf '%s\n' "$@" > "$here/opencode-args"
 node "$here/driver.mjs" "$OPENCODE_CONFIG_DIR/plugins/ctxloom.js" "$here/steps.json" > "$here/driver-out" 2>&1
 echo "$?" > "$here/driver-code"
 "#;
@@ -494,4 +495,41 @@ fn opencode_checkout_lacks(w: &mut World, name: String) {
         w.ran().said()
     );
     assert!(files::read(cwd.join(&name)).is_err(), "{}", cwd.display());
+}
+
+#[cucumber::then(
+    "opencode was launched on a local port under a password only its environment held, and its plugin made the rendezvous the run client waits for"
+)]
+fn opencode_served_and_fed(w: &mut World) {
+    w.ran().succeeds();
+    let dir = w.opencode_dir();
+    let args = files::read(dir.join("opencode-args")).expect("opencode ran");
+    let args: Vec<&str> = args.lines().collect();
+    let at = args
+        .iter()
+        .position(|a| *a == "--port")
+        .expect("a --port flag");
+    assert!(
+        args[at + 1].parse::<u16>().is_ok_and(|port| port > 0),
+        "{args:?}"
+    );
+    let host = args
+        .iter()
+        .position(|a| *a == "--hostname")
+        .expect("a --hostname flag");
+    assert_eq!(args[host + 1], "127.0.0.1");
+    let env = files::read(dir.join("opencode-env")).expect("opencode ran");
+    let var = |name: &str| {
+        env.lines()
+            .find_map(|l| l.strip_prefix(&format!("{name}=")))
+            .map(str::to_string)
+    };
+    let password = var("OPENCODE_SERVER_PASSWORD").expect("a password in its environment");
+    assert_eq!(password.len(), 64, "256 random bits as hex");
+    assert!(
+        !args.iter().any(|a| a.contains(&password)),
+        "the password was in argv"
+    );
+    let rendezvous = var("CTXLOOM_OPENCODE_RENDEZVOUS").expect("a rendezvous named");
+    assert!(files::exists(&rendezvous), "the plugin made {rendezvous}");
 }

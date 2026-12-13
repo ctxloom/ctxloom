@@ -48,13 +48,6 @@ Feature: a message sent to a child reaches its engine once, on every engine
       And a ctxloom daemon starts serving for this home
       Then the child's engine is started again, and it received "check the tests" exactly once
 
-    # EXPECTED RED until the loop path is deleted (unit U3 of the engines MVP
-    # plan; task angelic-theater: an opencode child's messages are told from
-    # the pending-messages read model, and exactly-once across a restart is
-    # not held there). It is left out of the run, as every known-red scenario
-    # is (`@pending`), and runs again when the tag is dropped: the unit that
-    # puts opencode children under the runner (U2) drops it and turns it green.
-    @pending
     Scenario: An opencode child is not told a received message again after its daemon is restarted
       # new: the restart of the daemon that hosts the child.
       Given an initialized ctxloom project
@@ -65,3 +58,51 @@ Feature: a message sent to a child reaches its engine once, on every engine
       When the daemon is killed outright
       And a ctxloom daemon starts serving for this home
       Then the child's engine is started again, and it received "check the tests" exactly once
+
+  Rule: A message whose turn was in flight when the daemon was killed is not told again by the daemon that comes after
+
+    Scenario: A claude-code child is not told a message again whose turn was in flight when its daemon was killed
+      # new: the restart of the daemon that hosts the child, mid-turn.
+      Given an initialized ctxloom project
+      And an open, idle child "brisk-copper-moth" on engine "claude-code"
+      And the child's engine holds the turn of its next prompt open
+      When I run 'ctxloom session send --session brisk-copper-moth wake "check the tests" --id m1'
+      Then the command succeeds
+      And the child received "check the tests" exactly once
+      When the daemon is killed outright
+      And a ctxloom daemon starts serving for this home
+      Then the child's engine is started again, and it received "check the tests" exactly once
+
+    Scenario: An opencode child is not told a message again whose turn was in flight when its daemon was killed
+      # new: the restart of the daemon that hosts the child, mid-turn.
+      Given an initialized ctxloom project
+      And an open, idle child "quiet-silver-fern" on engine "opencode"
+      And the child's engine holds the turn of its next prompt open
+      When I run 'ctxloom session send --session quiet-silver-fern wake "check the tests" --id m1'
+      Then the command succeeds
+      And the child received "check the tests" exactly once
+      When the daemon is killed outright
+      And a ctxloom daemon starts serving for this home
+      Then the child's engine is started again, and it received "check the tests" exactly once
+
+  Rule: A message waiting for a turn when the daemon was killed is told once by the daemon that comes after
+
+    Scenario Outline: A message waiting behind a turn in flight is told once after the daemon is killed and another comes
+      # new: the restart of the daemon that hosts the child, with a message queued.
+      Given an initialized ctxloom project
+      And an open, idle child "<child>" on engine "<engine>"
+      And the child's engine holds the turn of its next prompt open
+      When I run 'ctxloom session send --session <child> wake "the first one" --id m1'
+      Then the command succeeds
+      And the child received "the first one" exactly once
+      When I run 'ctxloom session send --session <child> wake "check the tests" --id m2'
+      Then the command succeeds
+      And the child has not received "check the tests"
+      When the daemon is killed outright
+      And a ctxloom daemon starts serving for this home
+      Then the child's engine is started again, and it received "check the tests" exactly once
+
+      Examples:
+        | engine      | child             |
+        | claude-code | brisk-copper-moth |
+        | opencode    | quiet-silver-fern |

@@ -666,6 +666,10 @@ for line in sys.stdin:
         said = " ".join(b.get("text", "") for b in blocks if isinstance(b, dict))
         with open(os.path.join(sys.argv[1], "prompts"), "a") as log:
             log.write(said.replace("\n", " ") + "\n")
+        hold = os.path.join(sys.argv[1], "hold")
+        if os.path.exists(hold):
+            os.remove(hold)
+            continue
         send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "ses_stub", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "ok"}}}})
         send({"jsonrpc": "2.0", "id": ident, "result": {"stopReason": "end_turn"}})
     elif ident is not None:

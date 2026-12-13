@@ -47,6 +47,15 @@ fn open_idle_child(w: &mut World, child: String, engine: String) {
     }
 }
 
+#[given("the child's engine holds the turn of its next prompt open")]
+fn engine_holds_next_turn(w: &mut World) {
+    let dir = match daemon_spec::opencode_logs(w) {
+        Some((prompts, _)) => prompts.parent().expect("beside its program").to_path_buf(),
+        None => daemon_spec::stub_dir(w),
+    };
+    files::put(dir.join("hold"), "once");
+}
+
 /// The prompts the child's engine received, one line each, oldest first.
 fn prompts(w: &World) -> Vec<String> {
     let log = match daemon_spec::opencode_logs(w) {
@@ -99,4 +108,11 @@ fn engine_restarted_received_once(w: &mut World, text: String) {
         (starts(w) >= 2).then_some(())
     });
     received_exactly_once(w, &text);
+}
+
+#[then(expr = "the child has not received {string}")]
+fn child_has_not_received(w: &mut World, text: String) {
+    std::thread::sleep(SETTLE);
+    let seen = prompts(w);
+    assert_eq!(receipts(w, &text), 0, "its prompts: {seen:?}");
 }

@@ -1077,26 +1077,6 @@ fn a_report_waits_for_its_turns_notice_after_the_turn_ends() {
     assert_eq!(delivered_to_owner(&world), Vec::<String>::new());
 }
 
-/// A turn that sent its owner a message owes it no notice (the owner's session records none), so the
-/// message releases the hold at the turn's end.
-#[test]
-fn a_turn_that_replied_releases_its_report() {
-    let mut world = child_finished();
-    world.owner.push(report_in_turn("r1", Some(1)));
-    assert_eq!(delivered_to_owner(&world), ids_of(&["r1"]));
-}
-
-/// A message stamped with another turn, or with none, does not stand for the turn's notice: the report
-/// stays held until the notice is recorded.
-#[test]
-fn a_report_of_another_turn_or_of_none_stays_held_for_the_notice() {
-    for turn in [Some(2), None] {
-        let mut world = child_finished();
-        world.owner.push(report_in_turn("r1", turn));
-        assert_eq!(delivered_to_owner(&world), Vec::<String>::new(), "{turn:?}");
-    }
-}
-
 /// The hold waits only on a notice the plan owes, so a turn its own owner cut releases the report
 /// at its end.
 #[test]
@@ -1120,6 +1100,43 @@ fn a_turn_its_owner_interrupted_releases_the_report_at_its_end() {
         World::with_child().hosting(vec![enqueued(), queued(&["m1"], TurnDelivery::Wake), cut]);
     world.owner.push(report("r1", Delivery::Wake, Some(CHILD)));
     assert_eq!(delivered_to_owner(&world), ids_of(&["r1"]));
+}
+
+// ------------------------------------------------- notices of a turn that replied
+
+/// A child's finished turn 1, the owner's stream holding what the child sent
+/// it `sent`.
+fn finished_having_sent(sent: Vec<SessionEvent>) -> World {
+    let mut world = child_finished();
+    world.owner.extend(sent);
+    world
+}
+
+/// A turn that sent its owner a message owes it no notice (its session
+/// records none), so the hold on the child's reports does not wait for one.
+#[test]
+fn the_hold_does_not_wait_for_the_notice_of_a_turn_that_replied() {
+    let world = finished_having_sent(vec![report_in_turn("r1", Some(1))]);
+    assert_eq!(delivered_to_owner(&world), ids_of(&["r1"]));
+}
+
+/// A message of another turn, or one recorded before turns were stamped, does
+/// not show this turn replied: its report still waits for the turn's notice.
+#[test]
+fn the_hold_still_waits_when_the_reply_is_of_another_turn_or_unstamped() {
+    for sent in [report_in_turn("r1", Some(7)), report_in_turn("r1", None)] {
+        let world = finished_having_sent(vec![sent]);
+        assert_eq!(delivered_to_owner(&world), Vec::<String>::new());
+    }
+}
+
+/// A turn that sent only to another session told its owner nothing: the
+/// owner's held report is the child's and stamped for no turn of it.
+#[test]
+fn a_message_to_another_session_does_not_release_the_hold() {
+    let mut world = finished_having_sent(vec![report_in_turn("r0", None)]);
+    world.other.push(report_in_turn("o1", Some(1)));
+    assert_eq!(delivered_to_owner(&world), Vec::<String>::new());
 }
 
 /// A failed turn, or a closed child with its turn open, delivers its held reports instead of

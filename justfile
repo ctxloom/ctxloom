@@ -195,12 +195,12 @@ purge-binary:
 # The PLAIN flavour's build (no deleting verb), CI's alone (owner ruling
 # 2026-11-27; the ci.yml and nightly.yml jobs call it): the workspace without
 # its dev-dependencies and without `purge`, held to knowing only the real
-# engines (scripts/plain-engines-check.sh) and to having no destroy (ruling
-# 94b: scripts/plain-destroy-check.sh). It builds into the same
+# engines (scripts/plain-engines-check.sh) and to refusing every destroy (ruling
+# 94b and the verb's visibility, 2026-12-12: scripts/plain-destroy-check.sh). It builds into the same
 # `target/debug/ctxloom` as `build`, so a checkout that runs it must run
 # `just build` again after.
 [group('check')]
-[doc("Build every crate, plain flavour, and hold the binary to no destroy (CI)")]
+[doc("Build every crate, plain flavour, and hold the binary to refusing every destroy (CI)")]
 [no-exit-message]
 build-plain:
     #!/usr/bin/env bash

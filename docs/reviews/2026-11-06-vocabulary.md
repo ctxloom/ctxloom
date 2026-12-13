@@ -47,7 +47,7 @@ alias, and no spec asserts that a retired name is gone.
 | `create <x> [--field …]` | make a new thing; refuses an existing name and names `edit` | With no content given, opens `$EDITOR` on a template and stores the result (owner ruling). An empty result is refused. |
 | `edit <x> [--field …]` | change a thing: flags patch; no flags opens `$EDITOR` on its document | Replaces `profile modify`, `mcp server set`. Where there is no document, no flags is refused, naming the fields (`session edit`'s behaviour). |
 | `remove <x>` (alias `rm`) | destroy what was authored | One alias rule for every noun (drop `del`). |
-| `session remove <harp>` / `session remove --older-than <age>` | the session is gone, from disk and the listing | The one session destroyer, built only into the destructive `ctxloom-purge` build; `session purge` exists in no build (§8). |
+| `session remove <harp>` / `session remove --older-than <age>` | the session is gone, from disk and the listing | The one session destroyer. Not available in the default `ctxloom` build; this verb exists only in `ctxloom-purge` (shown there, and refused); `session purge` exists in no build (§8). |
 | `companion enable <name>` / `companion disable <name>` | a disabled companion stays registered, and its guidance reaches nothing until enabled | Writes the user's home, as `companion add` / `remove` do. |
 | `session pause` / `resume` / `stop <harp>`, `session send <harp> {wake\|steer\|urgent\|interrupt} "<text>"` | control a running session, by harp: hold it, let it go again, end it, send it a message | `agent` stays the definition; a running session is steered on `session`. `send` replaces `ask`; its urgency is a required word (owner ruling S19). |
 | `top [<harp> [--tree]]` | DRAFT: watch what the daemon hosts, live: a table of sessions with the selected one's waiting permission asks (answerable) and log; `<harp>` scopes it to one session, `--tree` to that session and its descendants; `--format json` (the default off a terminal) is a stream of JSON lines, one message each | New (owner ruling). Read-only plus answering asks as the user; not a session control. Not `watch`: a watch is named under the thing it watches (`session transcript watch`), and `top` watches the daemon. `--tag` there names the bundles a session's profiles loaded, `--sort <column>`, `--log <harp>`, `--state` as `session list`. |
@@ -140,7 +140,7 @@ The codes are rust-support's `exit_code::Exit` bands, and features name the outc
 ## 8. Session destroyers (owner rulings 98 and 104)
 **`session remove <harp>`** or **`session remove --older-than <age>`**: the session is gone. Its
 index entry, its transcript and its scratch worktrees go, from disk and from `session list`.
-It exists only in the destructive build (`ctxloom-purge`): the default build has no such verb.
+Not available in the default `ctxloom` build; this verb exists only in `ctxloom-purge`. The default build lists it in its help with that line, and running it exits 48 with the line as its diagnostic, destroying nothing.
 `session purge` exists in no build.
 
 - **One override:** `--even-if-live` for a session whose lock cannot prove it ended.

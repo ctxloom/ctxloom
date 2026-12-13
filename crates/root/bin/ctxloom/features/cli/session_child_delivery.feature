@@ -37,11 +37,11 @@ Feature: a message sent to a child reaches its engine once, on every engine
 
   Rule: A child runs under a runner process, whatever its engine
 
-    Scenario Outline: A child's run records its runner started
-      # new: the one hosting path for every engine; a child the daemon hosted itself records none.
+    Scenario Outline: A child's run issued a bootstrap credential to its runner
+      # new: the one hosting path for every engine; a child the daemon hosted itself issues none.
       Given an initialized ctxloom project
       And an open, idle child "<child>" on engine "<engine>"
-      Then the run of "<child>" records its runner started
+      Then the run of "<child>" issued its runner a bootstrap credential
 
       Examples:
         | engine      | child             |

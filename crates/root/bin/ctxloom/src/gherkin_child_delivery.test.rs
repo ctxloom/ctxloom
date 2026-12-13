@@ -122,13 +122,14 @@ fn child_has_not_received(w: &mut World, text: String) {
     assert_eq!(receipts(w, &text), 0, "its prompts: {seen:?}");
 }
 
-/// A child whatever its engine runs under a runner process: its run records the runner's start, which
-/// the daemon records for a child it hosts under a runner and never for one it hosts itself.
-#[then(expr = "the run of {string} records its runner started")]
-fn run_records_its_runner_started(w: &mut World, child: String) {
-    until(w, "the child's runner started", DAEMON_WAIT, |w| {
+/// A child, whatever its engine, runs under a runner process: its run issued a bootstrap credential, the one a
+/// runner is started with, which the daemon issues for a child it hosts under a runner and never for one it
+/// hosts itself.
+#[then(expr = "the run of {string} issued its runner a bootstrap credential")]
+fn run_issued_a_bootstrap(w: &mut World, child: String) {
+    until(w, "the child's runner credential", DAEMON_WAIT, |w| {
         run_events(w, &child)
-            .contains(&"RunnerStartedRecorded".to_string())
+            .contains(&"RunCredentialIssued".to_string())
             .then_some(())
     });
 }

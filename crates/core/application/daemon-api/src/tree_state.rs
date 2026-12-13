@@ -35,13 +35,18 @@ impl<E: Edge + 'static> Api<E> {
         &self,
         request: v1::GetTreeStateRequest,
     ) -> Result<v1::TreeState, ApiError> {
-        let (observations, _) = self.observing.as_ref().ok_or_else(|| ApiError::Failed {
-            detail: "this daemon observes no library".to_string(),
-        })?;
+        // A daemon that observes no library serves no tree state: not that
+        // something broke.
+        let (observations, _) = self
+            .observing
+            .as_ref()
+            .ok_or_else(|| ApiError::Unimplemented {
+                method: "GetTreeState".to_string(),
+            })?;
         if request.tree.is_empty() {
-            return Err(ApiError::Failed {
-                detail: "a tree state needs a tree".to_string(),
-            });
+            return Err(ApiError::stream_id_invalid(sessions::IdInvalid {
+                id: request.tree,
+            }));
         }
         let root = library_tree::tree_root(&request.tree);
         let checkouts = observations.checkouts();

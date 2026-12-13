@@ -56,7 +56,7 @@ pub use facts::{
 };
 pub use feeds::{Cursor, Feeds, Follow};
 pub use footprint::{
-    footprint_for, home_mount, judge, normalised, DenialClass, Denied, DistillTarget,
+    covers, footprint_for, home_mount, judge, normalised, DenialClass, Denied, DistillTarget,
     FootprintEvidence, HomeMount, HomeWrite, DISTILL_TARGET, HOME_WRITE_SET,
 };
 pub use gate::owns;

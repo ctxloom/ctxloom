@@ -392,9 +392,18 @@ impl Calls for Scripted {
     fn get_tree_state(&self, request: v1::GetTreeStateRequest) -> Answer<'_, v1::TreeState> {
         self.trees.lock().unwrap().push(request.tree.clone());
         Box::pin(async move {
+            let entry = |path: &str| v1::TreeEntry {
+                path: path.to_string(),
+                content_id: format!("id-of-{path}"),
+            };
             Ok(v1::TreeState {
                 tree: request.tree,
-                ..v1::TreeState::default()
+                head: String::new(),
+                entries: vec![
+                    entry("docs/a.md"),
+                    entry("secrets/k.env"),
+                    entry("src/x.rs"),
+                ],
             })
         })
     }
@@ -2598,4 +2607,42 @@ async fn the_user_reads_any_tree_state() {
         .await
         .unwrap();
     assert_eq!(*calls.trees.lock().unwrap(), ["anything/at/all"]);
+}
+
+/// A run is told the files its grants' paths cover and no others: a read grant on `docs/` shows it `docs/a.md` and not the names or ids of `secrets/` or `src/`; the user is shown the tree whole.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_run_reads_only_the_paths_its_grants_cover() {
+    let mut limited = tree_grant("users/me/library", runs::GrantAccess::Read);
+    limited.paths = vec!["docs/".to_string()];
+    let footprint = runs::Footprint {
+        trees: vec![limited],
+    };
+    let calls = Arc::new(Scripted::default());
+    let mut run = CtxloomClient::new(
+        serve_run_over(Arc::clone(&calls), run_gate_over(Some(footprint))).await,
+    );
+    let seen = run
+        .get_tree_state(with_bearer(
+            v1::GetTreeStateRequest {
+                tree: "users/me/library".to_string(),
+            },
+            &run_bearer(),
+        ))
+        .await
+        .unwrap()
+        .into_inner();
+    let paths: Vec<&str> = seen.entries.iter().map(|e| e.path.as_str()).collect();
+    assert_eq!(paths, ["docs/a.md"]);
+    let mut user = CtxloomClient::new(serve(Arc::clone(&calls)).await);
+    let whole = user
+        .get_tree_state(with_bearer(
+            v1::GetTreeStateRequest {
+                tree: "users/me/library".to_string(),
+            },
+            BEARER,
+        ))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(whole.entries.len(), 3);
 }

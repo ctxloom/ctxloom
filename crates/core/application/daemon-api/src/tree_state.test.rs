@@ -58,3 +58,41 @@ fn test_a_tree_never_observed_is_empty() {
         }
     );
 }
+
+mod answers {
+    use std::sync::Arc;
+
+    use daemon_proto::v1;
+
+    use crate::server::tests::{fixture, observing, Gits};
+    use crate::ApiError;
+
+    /// A daemon that observes no library says it serves no tree state (unimplemented), not that something broke; one that does, asked for no tree, says the request is invalid.
+    #[tokio::test]
+    async fn a_tree_state_that_cannot_be_asked_is_unimplemented_or_invalid() {
+        let f = fixture(vec!["calm-quiet-heron"]);
+        let none = f
+            .api
+            .get_tree_state(v1::GetTreeStateRequest {
+                tree: "users/me/library".to_string(),
+            })
+            .await
+            .unwrap_err();
+        assert!(matches!(none, ApiError::Unimplemented { .. }), "{none:?}");
+        let gits = Arc::new(Gits::default());
+        let api = f.restarted().await.observing(observing(&f.world, &gits));
+        let empty = api
+            .get_tree_state(v1::GetTreeStateRequest::default())
+            .await
+            .unwrap_err();
+        assert!(matches!(empty, ApiError::Refused(_)), "{empty:?}");
+        let named = api
+            .get_tree_state(v1::GetTreeStateRequest {
+                tree: "users/me/library".to_string(),
+            })
+            .await
+            .unwrap();
+        assert_eq!(named.tree, "users/me/library");
+        assert!(named.entries.is_empty(), "a tree never observed is empty");
+    }
+}

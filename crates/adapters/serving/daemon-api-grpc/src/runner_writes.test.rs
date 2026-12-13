@@ -98,7 +98,10 @@ fn records_with(
                 message_url::<runs::RecordTurnEnded>(),
                 message_url::<sessions::BindEngineSession>(),
                 message_url::<runs::RecordTurnFed>(),
-            ],
+            ]
+            .into_iter()
+            .chain(runs_application::library_fact_urls())
+            .collect(),
             bootstrap: bootstrap().digest(),
             attach,
             footprint,
@@ -614,6 +617,10 @@ fn replace_any(tree: &str, path: &str, base_oid: &str) -> Any {
         path: path.to_string(),
         base_oid: base_oid.to_string(),
         new_oid: "n".to_string(),
+        evidence: library_tree::Evidence {
+            tree_reads: true,
+            ..library_tree::Evidence::default()
+        },
         ..library_tree::ReplaceFile::default()
     }
     .into();
@@ -908,4 +915,59 @@ async fn a_station_is_unauthenticated_unless_it_acts_for_a_run_it_fronts() {
         .expect_err("not fronted here");
     assert_eq!(not_ours.code(), Code::Unauthenticated);
     assert_eq!(world.run_pages().await, before);
+}
+
+/// A library fact recorded under its key and sent again is a DUPLICATE and writes nothing more; one with no key is refused, as a run's own are.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_tree_fact_sent_twice_is_a_duplicate_and_one_with_no_key_is_refused() {
+    let world = World::over(records_with(Some(key().digest()), Some(footprint(false)))).await;
+    const INTENT: &str = "5f0c7a52-aaaa-5aaa-8aaa-000000000001";
+    let mut intent = send_to_tree(OWN, replace_any(OWN, "content/a.md", ""));
+    intent.command_id = INTENT.to_string();
+    let sent = world
+        .client()
+        .send(presenting(intent, &key()))
+        .await
+        .expect("the intent is sent");
+    let answer = sent.into_inner().answer;
+    assert!(
+        matches!(answer, Some(send_response::Answer::Accepted(_))),
+        "{answer:?}"
+    );
+    let done = || RecordRequest {
+        stream: OwnStream::Tree.into(),
+        fact_id: "done:1".to_string(),
+        fact: Some(any_of(&library_tree::RecordStepDone {
+            request_id: INTENT.to_string(),
+            step: 0,
+            observed: Vec::new(),
+            commit: String::new(),
+            revision_failed: String::new(),
+        })),
+        tree: OWN.to_string(),
+    };
+    let first = world
+        .client()
+        .record(presenting(done(), &key()))
+        .await
+        .expect("recorded")
+        .into_inner();
+    assert_eq!(first.accepted, accepted(WriteDelivery::Applied));
+    let again = world
+        .client()
+        .record(presenting(done(), &key()))
+        .await
+        .expect("recorded again")
+        .into_inner();
+    assert_eq!(again.accepted, accepted(WriteDelivery::Duplicate));
+    let keyless = RecordRequest {
+        fact_id: String::new(),
+        ..done()
+    };
+    let refused = world
+        .client()
+        .record(presenting(keyless, &key()))
+        .await
+        .expect_err("a fact needs its key");
+    assert_ne!(refused.code(), Code::Ok);
 }

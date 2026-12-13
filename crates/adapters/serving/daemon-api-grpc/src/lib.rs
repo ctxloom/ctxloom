@@ -505,9 +505,10 @@ async fn admitted(gate: &UserGate, metadata: &MetadataMap) -> bool {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunScope {
     session: String,
-    /// The library trees the run's footprint names, read or write: what a
-    /// read of a tree's state is limited to.
-    trees: Vec<String>,
+    /// The library trees the run's footprint names, read or write, each with
+    /// the paths its grants cover: what a read of a tree's state is limited
+    /// to.
+    trees: Vec<(String, Vec<String>)>,
 }
 
 impl RunScope {
@@ -522,11 +523,14 @@ impl RunScope {
 
     /// This scope, limited to the trees `footprint` names.
     pub fn over(mut self, footprint: Option<&runs::Footprint>) -> RunScope {
-        self.trees = footprint
-            .iter()
-            .flat_map(|footprint| &footprint.trees)
-            .map(|grant| grant.tree.clone())
-            .collect();
+        let mut trees: Vec<(String, Vec<String>)> = Vec::new();
+        for grant in footprint.iter().flat_map(|footprint| &footprint.trees) {
+            match trees.iter_mut().find(|(tree, _)| *tree == grant.tree) {
+                Some((_, paths)) => paths.extend(grant.paths.clone()),
+                None => trees.push((grant.tree.clone(), grant.paths.clone())),
+            }
+        }
+        self.trees = trees;
         self
     }
 
@@ -1116,18 +1120,33 @@ impl Ctxloom for Served {
         request: Request<v1::GetTreeStateRequest>,
     ) -> Result<Response<v1::TreeState>, Status> {
         let scope = RunScope::of_request(&request);
-        if let Some(scope) = &scope {
-            let tree = &request.get_ref().tree;
-            if !scope.trees.contains(tree) {
-                return Err(crate::runner::denied_status(
-                    &runs_application::Denied::NoGrant { tree: tree.clone() },
-                ));
+        let paths = match &scope {
+            Some(scope) => {
+                let tree = &request.get_ref().tree;
+                match scope.trees.iter().find(|(named, _)| named == tree) {
+                    Some((_, paths)) => Some(paths.clone()),
+                    None => {
+                        return Err(crate::runner::denied_status(
+                            &runs_application::Denied::NoGrant { tree: tree.clone() },
+                        ))
+                    }
+                }
             }
+            None => None,
+        };
+        let mut answered = self
+            .answer(request, |calls, message| async move {
+                calls.get_tree_state(message).await
+            })
+            .await?;
+        // A run is told the files its grants cover and no others.
+        if let Some(paths) = paths {
+            answered
+                .get_mut()
+                .entries
+                .retain(|entry| runs_application::covers(&paths, &entry.path));
         }
-        self.answer(request, |calls, message| async move {
-            calls.get_tree_state(message).await
-        })
-        .await
+        Ok(answered)
     }
 
     /// The run's events, awaited on a task of its own as its stream tells

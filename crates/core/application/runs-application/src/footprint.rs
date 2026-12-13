@@ -283,7 +283,7 @@ fn intents_of(command: &LibraryCommand) -> Result<Vec<Intent>, Denied> {
 
 /// Whether the path set `paths` covers `path`: an entry ending in `/` covers
 /// what is below it, any other entry that one file.
-fn covers(paths: &[String], path: &str) -> bool {
+pub fn covers(paths: &[String], path: &str) -> bool {
     paths.iter().any(|entry| match entry.strip_suffix('/') {
         Some(_) => path.starts_with(entry.as_str()),
         None => path == entry,

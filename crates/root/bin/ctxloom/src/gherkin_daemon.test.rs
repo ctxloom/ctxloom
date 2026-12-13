@@ -300,7 +300,7 @@ pub(super) fn env_of(w: &World) -> Vec<(String, String)> {
 }
 
 /// `ctxloom args` in the project, now, with the scenario's environment.
-fn run_now(w: &World, args: &[&str]) -> crate::tests::Ran {
+pub(super) fn run_now(w: &World, args: &[&str]) -> crate::tests::Ran {
     let env = env_of(w);
     let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
     w.common.project.run_with(&env, args)
@@ -642,8 +642,10 @@ pub(super) fn hold_owner_live(w: &mut World, owner: &str) {
 /// `opencode acp`, as an ACP agent: it answers the client's opening, takes
 /// each prompt with one reply and ends the turn, and exits when its input
 /// ends. (A hosted opencode child is this one long-lived process.)
-const OPENCODE_CHILD_STUB: &str = r#"exec python3 -I -c '
-import json, sys
+const OPENCODE_CHILD_STUB: &str = r#"here=$(dirname "$0")
+echo started >> "$here/starts"
+exec python3 -I -c '
+import json, sys, os
 
 def send(message):
     sys.stdout.write(json.dumps(message) + "\n")
@@ -660,12 +662,33 @@ for line in sys.stdin:
     elif method == "session/new":
         send({"jsonrpc": "2.0", "id": ident, "result": {"sessionId": "ses_stub"}})
     elif method == "session/prompt":
+        blocks = (message.get("params") or {}).get("prompt") or []
+        said = " ".join(b.get("text", "") for b in blocks if isinstance(b, dict))
+        with open(os.path.join(sys.argv[1], "prompts"), "a") as log:
+            log.write(said.replace("\n", " ") + "\n")
+        hold = os.path.join(sys.argv[1], "hold")
+        if os.path.exists(hold):
+            os.remove(hold)
+            continue
         send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "ses_stub", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "ok"}}}})
         send({"jsonrpc": "2.0", "id": ident, "result": {"stopReason": "end_turn"}})
     elif ident is not None:
         send({"jsonrpc": "2.0", "id": ident, "result": {}})
-'
+' "$here"
 "#;
+
+/// The file the stand-in `opencode acp` writes each prompt it receives to,
+/// one line a prompt; and the file it writes a line to at each start. Both
+/// beside its program; none until a step has put the stand-in there.
+pub(super) fn opencode_logs(w: &World) -> Option<(PathBuf, PathBuf)> {
+    let dir = w
+        .daemon_spec
+        .opencode_stub
+        .as_ref()?
+        .parent()?
+        .to_path_buf();
+    Some((dir.join("prompts"), dir.join("starts")))
+}
 
 /// A child of `owner` launched on `agent`, which the project says is on
 /// claude-code; its first turn ended and told. The project's config is made
@@ -942,7 +965,7 @@ done
 "#;
 
 /// The stub child's directory.
-fn stub_dir(w: &World) -> PathBuf {
+pub(super) fn stub_dir(w: &World) -> PathBuf {
     w.common.project.home().join("fake-claude")
 }
 
@@ -957,7 +980,7 @@ fn turns(w: &World) -> Vec<(String, String)> {
 }
 
 /// Wait, at most `limit`, for `ready` to answer.
-fn until<T>(
+pub(super) fn until<T>(
     w: &World,
     what: &str,
     limit: Duration,
@@ -980,7 +1003,7 @@ fn until<T>(
 }
 
 /// How long a scenario waits for what its daemon does.
-const DAEMON_WAIT: Duration = Duration::from_secs(30);
+pub(super) const DAEMON_WAIT: Duration = Duration::from_secs(30);
 
 /// The turn whose message holds `text`, once the stub has taken one.
 fn turn_on(w: &World, text: &str) -> (String, String) {
@@ -1010,7 +1033,7 @@ fn hand_offs(w: &World) -> Vec<PathBuf> {
 /// children for the scenario's life, so its default idle time), for a
 /// scenario whose own command launches its first child; every daemon a
 /// command spawns idles out soon.
-fn hosting_daemon(w: &mut World) {
+pub(super) fn hosting_daemon(w: &mut World) {
     if w.daemon_spec.daemon.is_some() {
         return;
     }
@@ -1095,12 +1118,16 @@ fn hosted_child_unwatched(w: &mut World) {
     host_child(w, false);
 }
 
-fn host_child(w: &mut World, watched: bool) {
-    let dir = stub_claude(w, &child_stub());
+pub(super) fn seed_owner(w: &mut World) {
     // Its terminal's run open: the owner is live as the record says.
     let seeded = run_now(w, &["test", "seed-session", "amber-quiet-heron", "--run"]);
     assert_eq!(seeded.code, 0, "{}", seeded.said());
     await_known(w, None, "amber-quiet-heron");
+}
+
+fn host_child(w: &mut World, watched: bool) {
+    let dir = stub_claude(w, &child_stub());
+    seed_owner(w);
     if watched {
         watch_session(w, "amber-quiet-heron");
     }

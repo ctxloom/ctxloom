@@ -492,6 +492,8 @@ mod launch_spec;
 #[path = "gherkin_library_layout.test.rs"]
 mod library_layout;
 
+#[path = "gherkin_child_delivery.test.rs"]
+mod child_delivery;
 #[path = "gherkin_cli.test.rs"]
 mod cli;
 #[path = "gherkin_deck.test.rs"]

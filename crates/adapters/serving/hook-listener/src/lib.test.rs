@@ -447,7 +447,7 @@ async fn a_credential_that_does_not_identify_is_unauthenticated_and_writes_nothi
 /// A refusal of the gate after identify is answered permission-denied, and nothing is written.
 ///
 /// The gate no longer answers it as the kernel answers a domain that is not there: angzarr 14.143
-/// has the coordinator's own gate answer PERMISSION_DENIED, and the Captain ruled the old property
+/// has the coordinator's own gate answer permission-denied, and the Captain ruled the old property
 /// (a probe learns nothing of which streams, types or domains exist) dropped. A domain that is not
 /// there is still answered by the kernel, not by the gate.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

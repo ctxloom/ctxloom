@@ -296,7 +296,7 @@ async fn a_fact_on_its_own_session_lands_on_the_session_stream() {
 
 /// A fact type the run's record does not list is answered permission-denied, and nothing is
 /// written. It is no longer answered as the kernel answers a domain it does not serve: angzarr
-/// 14.143 has the coordinator's gate answer PERMISSION_DENIED, and the Captain ruled the old
+/// 14.143 has the coordinator's gate answer permission-denied, and the Captain ruled the old
 /// property (a runner learns nothing of what exists) dropped.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_fact_off_the_records_list_is_answered_permission_denied_and_nothing_is_written() {

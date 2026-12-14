@@ -1,19 +1,21 @@
+use angzarr_embedded::markup::TypedRefusal;
 use angzarr_embedded::testing::{Harness, Samples};
-use angzarr_embedded::v1::{Cover, Uuid};
-use angzarr_embedded::{Failure, Registry};
+use angzarr_embedded::v1::{Cover, EventPage, Uuid};
+use angzarr_embedded::{Answer, Handled, Payload, Registry};
 
 use crate::{
     ApprovalNameAggregate, ApprovalNameClaimed, ApprovalNameCommand, ApprovalNameEvent,
     ApprovalsRejection, ClaimApprovalName, APPROVAL_NAMES_DOMAIN,
 };
 
-fn claim() -> Harness<ApprovalNameAggregate> {
+/// The name claim as the kernel runs it: its generated adapter.
+type Adapter = crate::adapters::ApprovalName<ApprovalNameAggregate>;
+
+fn claim() -> Harness<Adapter> {
     let mut registry = Registry::new();
-    registry
-        .aggregate::<ApprovalNameAggregate>(ApprovalNameAggregate::default)
-        .unwrap();
+    crate::register_approval_name(&mut registry, ApprovalNameAggregate::default).unwrap();
     let cover = Cover {
-        domain: APPROVAL_NAMES_DOMAIN.to_string(),
+        aggregate: APPROVAL_NAMES_DOMAIN.to_string(),
         root: Some(Uuid::from_bytes([3; 16])),
         edition: None,
     };
@@ -30,18 +32,30 @@ fn claiming(approval: &str) -> ApprovalNameCommand {
 }
 
 fn run(
-    harness: &mut Harness<ApprovalNameAggregate>,
+    harness: &mut Harness<Adapter>,
     command: ApprovalNameCommand,
 ) -> Result<Vec<ApprovalNameEvent>, ApprovalsRejection> {
-    match harness.when(command).result() {
-        Ok(events) => Ok(events),
-        Err(Failure::Rejected(rejected)) => {
+    let before = harness.pages().len();
+    match harness.when(command).handled() {
+        Ok(Answer::Accepted(Handled::Applied(_))) => Ok(harness.pages()[before..]
+            .iter()
+            .map(|page| ApprovalNameEvent::from_any(event_any(page)).expect("an event of ours"))
+            .collect()),
+        Ok(Answer::Refused(rejected)) => {
             let typed = rejected
-                .rejection::<angzarr_embedded::markup::TypedRefusal>()
+                .rejection::<TypedRefusal>()
                 .expect("a typed refusal");
             Err(ApprovalsRejection::try_from(typed).expect("an approvals refusal"))
         }
-        Err(other) => panic!("not a rejection: {other:?}"),
+        other => panic!("not a rejection: {other:?}"),
+    }
+}
+
+/// The domain event a page carries.
+fn event_any(page: &EventPage) -> &angzarr_embedded::Any {
+    match &page.body {
+        Some(angzarr_embedded::v1::event_page::Body::Event(event)) => event,
+        other => panic!("not a domain event: {other:?}"),
     }
 }
 
@@ -73,13 +87,13 @@ fn a_free_name_is_claimed_its_holder_again_records_nothing_and_another_is_refuse
 /// Restoring a name claim from its snapshot yields the claim the fold produced.
 #[test]
 fn a_claim_restored_from_its_snapshot_is_the_claim_the_fold_made() {
-    use angzarr_embedded::markup::Snapshots;
     let mut harness = claim();
     run(&mut harness, claiming("a-1")).unwrap();
     let folded = harness.state();
     assert_eq!(folded.state().approval, "a-1");
-    let anchor = folded.snapshot().expect("a held name offers a snapshot");
+    let anchor =
+        crate::domain::ApprovalName::snapshot(&folded.0).expect("a held name offers a snapshot");
     let mut restored = ApprovalNameAggregate::default();
-    restored.restore(anchor).unwrap();
+    crate::domain::ApprovalName::restore(&mut restored, anchor).unwrap();
     assert_eq!(restored.state(), folded.state());
 }

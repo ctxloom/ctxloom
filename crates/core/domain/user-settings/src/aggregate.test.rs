@@ -2,20 +2,25 @@
 //! once, a re-read of it nothing.
 
 use angzarr_embedded::markup::DomainMessage;
-use angzarr_embedded::testing::{Harness, Samples};
-use angzarr_embedded::v1::{command_page, CommandBook, CommandPage, Cover, Fact, FactOrigin};
-use angzarr_embedded::{Any, Registry};
+use angzarr_embedded::testing::{block_on_ready, Harness, Samples};
+use angzarr_embedded::v1::{Cover, FactOrigin, ReferenceBook};
+use angzarr_embedded::{Any, Handled, Kernel, OnRetryable, Payload, ReferenceBookExt, Registry};
 
 use crate::{
     settings_root, RecordHomeWriteNarrowed, RecordSettingsObserved, SettingsAggregate,
-    SettingsEvent, SettingsKind, SETTINGS_DOMAIN,
+    SettingsKind, UserSettingsEvent, SETTINGS_DOMAIN,
 };
+
+/// The settings aggregate as the kernel runs it: its generated adapter.
+type Adapter = crate::adapters::UserSettings<SettingsAggregate>;
 
 const CLAUDE: SettingsKind = SettingsKind::ClaudeSettings;
 const OPENCODE: SettingsKind = SettingsKind::OpencodeConfig;
 
 struct Settings {
-    harness: Harness<SettingsAggregate>,
+    harness: Harness<Adapter>,
+    /// The clock the facts are sampled from, in order.
+    clock: Samples,
     /// Deliveries so far: each scan is its own fact, so the aggregate (not
     /// the kernel's duplicate check) is what drops an unchanged re-read.
     deliveries: u32,
@@ -24,46 +29,66 @@ struct Settings {
 impl Settings {
     fn new() -> Settings {
         let mut registry = Registry::new();
-        registry
-            .aggregate::<SettingsAggregate>(SettingsAggregate::default)
-            .unwrap();
+        crate::register_user_settings(&mut registry, SettingsAggregate::default).unwrap();
         let cover = Cover {
-            domain: SETTINGS_DOMAIN.to_string(),
+            aggregate: SETTINGS_DOMAIN.to_string(),
             root: Some(settings_root()),
             edition: None,
         };
         Settings {
             harness: Harness::new(registry, cover).with_samples(Samples::starting_at(100)),
+            clock: Samples::starting_at(100),
             deliveries: 0,
         }
     }
 
-    fn observe(&mut self, fact: RecordSettingsObserved) -> Vec<SettingsEvent> {
+    /// `fact` recorded under the external id `key`: the events it recorded.
+    fn record(&mut self, fact: impl DomainMessage, key: String) -> Vec<UserSettingsEvent> {
+        let book = ReferenceBook::fact(
+            self.cover(),
+            Any::from_msg(&fact.to_wire()).unwrap(),
+            FactOrigin {
+                external_id: key,
+                description: String::new(),
+            },
+        );
+        let sampled = self.clock.next_sample();
+        let kernel = Kernel::new(self.harness.registry()).on_retryable(OnRetryable {
+            max_retries: 0,
+            ..OnRetryable::default()
+        });
+        let recorded =
+            block_on_ready(kernel.record::<Adapter, _>(self.harness.store(), book, &sampled))
+                .expect("a fact is never refused");
+        let Handled::Applied(recorded) = recorded else {
+            return Vec::new();
+        };
+        recorded
+            .books()
+            .iter()
+            .filter(|book| book.cover.as_ref() == Some(&self.cover()))
+            .flat_map(|book| &book.pages)
+            .map(|page| match &page.body {
+                Some(angzarr_embedded::v1::event_page::Body::Event(event)) => {
+                    UserSettingsEvent::from_any(event).expect("an event of ours")
+                }
+                other => panic!("not a domain event: {other:?}"),
+            })
+            .collect()
+    }
+
+    fn observe(&mut self, fact: RecordSettingsObserved) -> Vec<UserSettingsEvent> {
         self.deliveries += 1;
         let key = format!(
             "settings:{:?}:{}:{}",
             fact.kind, fact.content_id, self.deliveries
         );
-        let any = Any::from_msg(&fact.to_wire()).unwrap();
-        let book = CommandBook {
-            cover: Some(self.cover()),
-            page: Some(CommandPage {
-                body: Some(command_page::Body::Fact(Fact {
-                    payload: Some(any),
-                    origin: Some(FactOrigin {
-                        external_id: key,
-                        description: String::new(),
-                    }),
-                })),
-                ..CommandPage::default()
-            }),
-        };
-        self.harness.when_book(book).events()
+        self.record(fact, key)
     }
 
     fn cover(&self) -> Cover {
         Cover {
-            domain: SETTINGS_DOMAIN.to_string(),
+            aggregate: SETTINGS_DOMAIN.to_string(),
             root: Some(settings_root()),
             edition: None,
         }
@@ -98,7 +123,7 @@ fn gone(kind: SettingsKind) -> RecordSettingsObserved {
 fn a_file_seen_first_is_recorded_with_its_bytes() {
     let mut settings = Settings::new();
     let events = settings.observe(file(CLAUDE, "c1", "{}"));
-    let [SettingsEvent::SettingsObserved(seen)] = &events[..] else {
+    let [UserSettingsEvent::SettingsObserved(seen)] = &events[..] else {
         panic!("one SettingsObserved: {events:?}");
     };
     assert_eq!(
@@ -146,7 +171,7 @@ fn a_file_that_goes_is_recorded_once_and_a_file_never_seen_absent_is_nothing() {
     assert!(settings.observe(gone(CLAUDE)).is_empty(), "never there");
     settings.observe(file(CLAUDE, "c1", "{}"));
     let events = settings.observe(gone(CLAUDE));
-    let [SettingsEvent::SettingsObserved(seen)] = &events[..] else {
+    let [UserSettingsEvent::SettingsObserved(seen)] = &events[..] else {
         panic!("one SettingsObserved: {events:?}");
     };
     assert!(!seen.present);
@@ -199,39 +224,27 @@ fn settings_with_files_present_and_gone_are_the_settings_their_anchor_restores()
 /// The snapshot of folded settings restores the settings the fold made.
 #[test]
 fn settings_restored_from_their_snapshot_are_the_settings_the_fold_made() {
-    use angzarr_embedded::markup::Snapshots;
     let mut settings = Settings::new();
     settings.observe(file(CLAUDE, "c1", "{}"));
     settings.observe(file(OPENCODE, "o1", "{}"));
     settings.observe(gone(CLAUDE));
     let folded = settings.harness.state();
     assert_eq!(folded.state().files.len(), 2);
-    let anchor = folded.snapshot().expect("settings offer a snapshot");
+    let anchor =
+        crate::domain::UserSettings::snapshot(&folded.0).expect("settings offer a snapshot");
     let mut restored = SettingsAggregate::default();
-    restored.restore(anchor).unwrap();
+    crate::domain::UserSettings::restore(&mut restored, anchor).unwrap();
     assert_eq!(restored.state(), folded.state());
 }
 
-fn narrow(settings: &mut Settings, entry: &str, disabled: bool) -> Vec<SettingsEvent> {
+fn narrow(settings: &mut Settings, entry: &str, disabled: bool) -> Vec<UserSettingsEvent> {
     settings.deliveries += 1;
     let fact = RecordHomeWriteNarrowed {
         entry: entry.to_string(),
         disabled,
     };
-    let book = CommandBook {
-        cover: Some(settings.cover()),
-        page: Some(CommandPage {
-            body: Some(command_page::Body::Fact(Fact {
-                payload: Some(Any::from_msg(&fact.to_wire()).unwrap()),
-                origin: Some(FactOrigin {
-                    external_id: format!("home-write:{entry}:{disabled}:{}", settings.deliveries),
-                    description: String::new(),
-                }),
-            })),
-            ..CommandPage::default()
-        }),
-    };
-    settings.harness.when_book(book).events()
+    let key = format!("home-write:{entry}:{disabled}:{}", settings.deliveries);
+    settings.record(fact, key)
 }
 
 /// The user disabling a predefined home write entry is recorded and held; the same again records nothing.
@@ -239,7 +252,7 @@ fn narrow(settings: &mut Settings, entry: &str, disabled: bool) -> Vec<SettingsE
 fn a_disabled_home_write_is_recorded_once() {
     let mut settings = Settings::new();
     let events = narrow(&mut settings, "distill-target", true);
-    assert!(matches!(events.as_slice(), [SettingsEvent::HomeWriteNarrowed(n)] if n.disabled));
+    assert!(matches!(events.as_slice(), [UserSettingsEvent::HomeWriteNarrowed(n)] if n.disabled));
     assert!(narrow(&mut settings, "distill-target", true).is_empty());
     let state = settings.harness.state();
     assert!(state
@@ -255,7 +268,7 @@ fn a_restored_home_write_leaves_the_disabled_set() {
     assert!(narrow(&mut settings, "distill-target", false).is_empty());
     narrow(&mut settings, "distill-target", true);
     let events = narrow(&mut settings, "distill-target", false);
-    assert!(matches!(events.as_slice(), [SettingsEvent::HomeWriteNarrowed(n)] if !n.disabled));
+    assert!(matches!(events.as_slice(), [UserSettingsEvent::HomeWriteNarrowed(n)] if !n.disabled));
     let state = settings.harness.state();
     assert!(state.state().home_writes_disabled.is_empty());
 }

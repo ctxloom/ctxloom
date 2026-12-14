@@ -116,7 +116,7 @@ impl crate::domain::UserSettings for SettingsAggregate {
     }
 
     fn apply_settings_observed(state: &mut Self, event: &SettingsObserved, page: &PageContext<'_>) {
-        state.settings.apply(event.clone(), page.sequence);
+        state.settings.apply(event.clone(), page.sequence.sequence);
     }
 
     /// Snapshots the folded settings as their anchor, which holds every file as

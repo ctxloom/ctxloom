@@ -1,14 +1,11 @@
 //! The trust aggregate on angzarr-embedded's markup.
 
-use angzarr_embedded::markup::{
-    Context, Failed, PageContext, Refuses, Report, Snapshots, Unrefusable,
-};
-use angzarr_embedded_macros::{aggregate, applies, handles_cmd};
+use angzarr_embedded::markup::{Context, Failed, PageContext, Report, Unrefusable};
 
 use crate::refusal::plan_stale;
 use crate::{
-    GrantTrust, PlanStale, RevokeTrust, TrustCommand, TrustEvent, TrustGranted, TrustRevoked,
-    Trusted,
+    GrantTrust, GrantTrustEmits, PlanStale, RevokeTrust, RevokeTrustEmits, TrustGranted,
+    TrustRevoked, Trusted,
 };
 
 #[derive(Clone, Debug, Default)]
@@ -23,46 +20,16 @@ impl TrustAggregate {
     }
 }
 
-/// Snapshots the folded trust as its anchor, which holds every field of it
-/// (the actor is the user who acted last).
-impl Snapshots for TrustAggregate {
-    type Anchor = crate::generated::TrustState;
-
-    fn snapshot(&self) -> Option<Self::Anchor> {
-        Some(crate::generated::TrustState {
-            name: self.trust.name.clone(),
-            project_id: self.trust.project_id.clone(),
-            trusted: self.trust.trusted,
-            actor: crate::generated::Actor {
-                user: self.trust.user.clone(),
-            },
-        })
-    }
-
-    fn restore(&mut self, anchor: Self::Anchor) -> Result<(), Report> {
-        self.trust = Trusted {
-            name: anchor.name,
-            project_id: anchor.project_id,
-            trusted: anchor.trusted,
-            user: anchor.actor.user,
-        };
-        Ok(())
-    }
-}
-
-#[aggregate(domain = "trust", command = TrustCommand, event = TrustEvent)]
 impl TrustAggregate {
     /// Trust the project until revoked: refused stale when what the preview
     /// showed (`etag`) is not what is there now (`current_etag`), whether
     /// or not it is trusted already; trusting what is trusted records
     /// nothing more.
-    #[handles_cmd(GrantTrust, refuses(PlanStale))]
-    fn grant(
+    fn decide_grant_trust(
         &self,
         cmd: GrantTrust,
-        ctx: &Context,
-    ) -> Result<Option<TrustGranted>, Failed<Refuses<Self, GrantTrust>>> {
-        let _ = ctx;
+        _ctx: &Context,
+    ) -> Result<Option<TrustGranted>, Failed<PlanStale>> {
         if cmd.etag != cmd.current_etag {
             return Err(plan_stale(cmd.etag, cmd.current_etag));
         }
@@ -77,40 +44,79 @@ impl TrustAggregate {
     }
 
     /// Take trust back; revoking what is not trusted records nothing.
-    #[handles_cmd(RevokeTrust)]
-    fn revoke(
+    fn decide_revoke_trust(
         &self,
         cmd: RevokeTrust,
-        ctx: &Context,
+        _ctx: &Context,
     ) -> Result<Option<TrustRevoked>, Failed<Unrefusable>> {
-        let _ = ctx;
         Ok(self.trust.trusted.then_some(TrustRevoked {
             name: cmd.name,
             project_id: cmd.project_id,
             actor: cmd.actor,
         }))
     }
+}
 
-    #[applies(TrustGranted)]
-    fn granted(&mut self, event: TrustGranted, page: &PageContext) {
-        let _ = page;
-        self.trust = Trusted {
-            user: event.actor.user,
-            name: event.name,
-            project_id: event.project_id,
+/// The trust's generated interface: the proto declares each command's emits and
+/// refusals, and the adapter registered by `register_trust` carries the rest.
+impl crate::domain::Trust for TrustAggregate {
+    fn grant_trust(
+        &self,
+        cmd: &GrantTrust,
+        ctx: &Context,
+    ) -> Result<GrantTrustEmits<Self>, Failed<PlanStale>> {
+        self.decide_grant_trust(cmd.clone(), ctx)
+            .map(|event| event.map_or_else(GrantTrustEmits::none, Into::into))
+    }
+
+    fn revoke_trust(
+        &self,
+        cmd: &RevokeTrust,
+        ctx: &Context,
+    ) -> Result<RevokeTrustEmits<Self>, Failed<Unrefusable>> {
+        self.decide_revoke_trust(cmd.clone(), ctx)
+            .map(|event| event.map_or_else(RevokeTrustEmits::none, Into::into))
+    }
+
+    fn apply_trust_granted(state: &mut Self, event: &TrustGranted, _page: &PageContext<'_>) {
+        state.trust = Trusted {
+            user: event.actor.user.clone(),
+            name: event.name.clone(),
+            project_id: event.project_id.clone(),
             trusted: true,
         };
     }
 
-    #[applies(TrustRevoked)]
-    fn revoked(&mut self, event: TrustRevoked, page: &PageContext) {
-        let _ = page;
-        self.trust = Trusted {
-            user: event.actor.user,
-            name: event.name,
-            project_id: event.project_id,
+    fn apply_trust_revoked(state: &mut Self, event: &TrustRevoked, _page: &PageContext<'_>) {
+        state.trust = Trusted {
+            user: event.actor.user.clone(),
+            name: event.name.clone(),
+            project_id: event.project_id.clone(),
             trusted: false,
         };
+    }
+
+    /// Snapshots the folded trust as its anchor, which holds every field of it
+    /// (the actor is the user who acted last).
+    fn snapshot(&self) -> Option<crate::domain::TrustState> {
+        Some(crate::domain::TrustState {
+            name: self.trust.name.clone(),
+            project_id: self.trust.project_id.clone(),
+            trusted: self.trust.trusted,
+            actor: crate::domain::Actor {
+                user: self.trust.user.clone(),
+            },
+        })
+    }
+
+    fn restore(&mut self, anchor: crate::domain::TrustState) -> Result<(), Report> {
+        self.trust = Trusted {
+            name: anchor.name,
+            project_id: anchor.project_id,
+            trusted: anchor.trusted,
+            user: anchor.actor.user,
+        };
+        Ok(())
     }
 }
 

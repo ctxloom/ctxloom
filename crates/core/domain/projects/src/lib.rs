@@ -14,25 +14,31 @@
 
 // Generated code: the event enum's conversions grow a line per event.
 #[allow(dead_code, clippy::too_many_lines)]
-mod generated {
+mod domain {
     include!(concat!(env!("OUT_DIR"), "/ctxloom.projects.v1.domain.rs"));
 }
+include!(concat!(env!("OUT_DIR"), "/refusals.rs"));
+include!(concat!(env!("OUT_DIR"), "/angzarr-adapters.rs"));
+/// Each component's generated descriptor: the proto is its only declaration.
+mod descriptors {
+    include!(concat!(env!("OUT_DIR"), "/angzarr-descriptors.rs"));
+}
+/// The generated registration reads each component's first implementation at
+/// `crate::default_<component>::Default<Component>`.
+mod default_project {
+    pub use crate::ProjectAggregate as DefaultProject;
+}
+mod default_project_name {
+    pub use crate::ProjectNameAggregate as DefaultProjectName;
+}
+include!(concat!(env!("OUT_DIR"), "/angzarr-register.rs"));
 mod aggregate;
 mod refusal;
 mod rejection;
 mod state;
 
-/// The project aggregate's commands (S54).
-pub type ProjectCommand = ProjectStateCommand;
-/// The project aggregate's events (S54).
-pub type ProjectEvent = ProjectStateEvent;
-/// The project harp claim's commands (S54).
-pub type ProjectNameCommand = ProjectNameStateCommand;
-/// The project harp claim's events (S54).
-pub type ProjectNameEvent = ProjectNameStateEvent;
-
 pub use aggregate::{fold_project, ProjectAggregate, ProjectNameAggregate};
-pub use generated::*;
+pub use domain::*;
 pub use refusal::NotOurs;
 #[cfg(any(test, feature = "test-support"))]
 pub use rejection::diagnostic_samples;

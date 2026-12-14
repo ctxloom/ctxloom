@@ -346,7 +346,6 @@ fn test_a_trash_expects_each_of_its_files_gone_and_what_is_left_is_read_back() {
 /// A write's command book carries its request id as the command id and the tree as its cover, and a step-done fact carries its own external id.
 #[test]
 fn test_a_writes_book_carries_its_request_id_as_the_command_id() {
-    use angzarr_embedded::v1::command_page::Body;
     let tree = library_tree::TreeName::home("brisk-copper-moth").unwrap();
     let replace = Shape::Replace {
         path: "config.yaml".to_string(),
@@ -362,10 +361,7 @@ fn test_a_writes_book_carries_its_request_id_as_the_command_id() {
         page.command_id,
         Some(angzarr_embedded::v1::Uuid::from_bytes(id))
     );
-    let Some(Body::Command(command)) = page.body else {
-        panic!()
-    };
-    assert!(command.payload.unwrap().type_url.ends_with("ReplaceFile"));
+    assert!(page.payload.unwrap().type_url.ends_with("ReplaceFile"));
     assert_eq!(book.cover.unwrap().root, Some(tree.root()));
     let fact = library_tree::RecordStepDone {
         request_id: "r".to_string(),
@@ -375,10 +371,12 @@ fn test_a_writes_book_carries_its_request_id_as_the_command_id() {
         revision_failed: String::new(),
     };
     let book = super::step_book(&tree, &fact, "done:r:0");
-    let Some(Body::Fact(fact)) = book.page.unwrap().body else {
+    let Some(angzarr_embedded::v1::fact_page::Provenance::External(origin)) =
+        book.page.unwrap().provenance
+    else {
         panic!()
     };
-    assert_eq!(fact.origin.unwrap().external_id, "done:r:0");
+    assert_eq!(origin.external_id, "done:r:0");
 }
 
 /// Each step is made by the one atomic operation of its kind, replace, create, trash or purge, at the step's path below its tree; a sequence is no single operation.
@@ -611,10 +609,7 @@ fn test_a_sequences_intent_lists_its_steps_its_trash_its_own() {
         &intended,
         [1; 16],
     );
-    let Some(angzarr_embedded::v1::command_page::Body::Command(sent)) = book.page.unwrap().body
-    else {
-        panic!()
-    };
+    let sent = book.page.unwrap();
     assert!(sent.payload.unwrap().type_url.ends_with("RunSequence"));
 }
 

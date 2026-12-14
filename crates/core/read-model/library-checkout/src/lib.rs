@@ -443,6 +443,11 @@ pub fn caught_up(model: LibraryCheckouts) -> CatchUp<LibraryCheckouts> {
     CatchUp::new(&SOURCES, model).expect("the library checkouts read the library domain")
 }
 
+/// What `model` registers under: its name and the domains it folds.
+pub fn descriptor(model: &LibraryCheckouts) -> angzarr_embedded::v1::ComponentDescriptor {
+    held_projection::descriptor(model.name(), &SOURCES)
+}
+
 /// The domains the model folds.
 pub const SOURCES: [&str; 1] = [LIBRARY_DOMAIN];
 

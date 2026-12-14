@@ -5,10 +5,10 @@
 use std::sync::{Arc, Mutex};
 
 use angzarr_embedded::testing::{MemoryStore, Samples};
-use angzarr_embedded::v1::{CommandBook, Cover, EventBook, EventPage};
+use angzarr_embedded::v1::{CommandBook, Cover, EventBook, EventPage, ReferenceBook};
 use angzarr_embedded::{
-    Answered, Failure, Handled, Kernel, OnRetryable, Registry, Rejected, Sampled, StoreError,
-    StreamRef,
+    Answer, Answered, Failure, Handled, Kernel, OnRetryable, Registry, Rejected, Sampled,
+    StoreError, StreamRef,
 };
 use library_checkout::LibraryCheckouts;
 use library_tree::{LibraryTreeRejection, TreeName, LIBRARY_DOMAIN};
@@ -35,11 +35,10 @@ struct World {
 impl World {
     fn new(checkouts: &LibraryCheckouts) -> Arc<World> {
         let mut registry = Registry::new();
-        registry
-            .aggregate::<library_tree::LibraryAggregate>(library_tree::LibraryAggregate::default)
+        library_tree::register_library(&mut registry, library_tree::LibraryAggregate::default)
             .unwrap();
         registry
-            .projector_handler(&library_checkout::SOURCES, checkouts.clone())
+            .described_projector(library_checkout::descriptor(checkouts), checkouts.clone())
             .unwrap();
         Arc::new(World {
             registry,
@@ -48,6 +47,31 @@ impl World {
             handled: Mutex::new(0),
             refusing: std::sync::atomic::AtomicBool::new(false),
         })
+    }
+}
+
+/// A failure that cannot be a refusal, as one that may.
+fn narrow(failure: Failure<std::convert::Infallible>) -> Failure<Rejected> {
+    match failure {
+        Failure::Rejected(never) => match never {},
+        Failure::Kernel(error) => Failure::Kernel(error),
+        other => panic!("the test kernel failed past the stream: {other:?}"),
+    }
+}
+
+/// What a handled input is answered: the addressed stream's events, or none.
+fn accepted(handled: Handled, cover: Option<Cover>) -> Answered {
+    let events = handled
+        .books()
+        .into_iter()
+        .find(|book| book.cover == cover)
+        .unwrap_or(EventBook {
+            cover,
+            ..EventBook::default()
+        });
+    Answered::Accepted {
+        events: Some(events),
+        delivery: handled.delivery(),
     }
 }
 
@@ -64,8 +88,8 @@ impl Edge for World {
         *self.handled.lock().unwrap() += 1;
         if self.refusing.load(std::sync::atomic::Ordering::SeqCst) {
             return Err(Failure::Kernel(angzarr_embedded::KernelError::Malformed(
-                angzarr_embedded::Malformed::UnknownDomain {
-                    domain: "stand-in".to_string(),
+                angzarr_embedded::Malformed::UnknownAggregate {
+                    aggregate: "stand-in".to_string(),
                 },
             )));
         }
@@ -75,19 +99,38 @@ impl Edge for World {
             ..OnRetryable::default()
         });
         let cover = book.cover.clone();
-        let handled: Handled = kernel.handle_any(&self.store, book, &sampled).await?;
-        let events = handled
-            .books()
-            .into_iter()
-            .find(|book| book.cover == cover)
-            .unwrap_or(EventBook {
-                cover,
-                ..EventBook::default()
-            });
-        Ok(Answered {
-            events: Some(events),
-            delivery: handled.delivery(),
-        })
+        let handled = match kernel
+            .handle_any(&self.store, book, &sampled)
+            .await
+            .map_err(narrow)?
+        {
+            Answer::Accepted(handled) => handled,
+            Answer::Refused(rejected) => return Err(Failure::Rejected(rejected)),
+        };
+        Ok(accepted(handled, cover))
+    }
+
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "a test kernel or store of its own"
+    )]
+    async fn record(&self, book: ReferenceBook) -> Result<Answered, Failure<Rejected>> {
+        *self.handled.lock().unwrap() += 1;
+        if self.refusing.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(Failure::Kernel(angzarr_embedded::KernelError::Malformed(
+                angzarr_embedded::Malformed::UnknownAggregate {
+                    aggregate: "stand-in".to_string(),
+                },
+            )));
+        }
+        let sampled: Sampled = self.samples.lock().unwrap().next_sample();
+        let kernel = Kernel::new(&self.registry);
+        let cover = book.cover.clone();
+        let handled = kernel
+            .record_any(&self.store, book, &sampled)
+            .await
+            .map_err(narrow)?;
+        Ok(accepted(handled, cover))
     }
 
     async fn events(&self, cover: &Cover, from: u64) -> Result<Vec<EventPage>, StoreError> {
@@ -162,7 +205,7 @@ fn under() -> Under {
 /// The tree's events, as its stream holds them.
 async fn events(world: &World) -> Vec<EventPage> {
     let cover = Cover {
-        domain: LIBRARY_DOMAIN.to_string(),
+        aggregate: LIBRARY_DOMAIN.to_string(),
         root: Some(tree().root()),
         edition: None,
     };
@@ -243,7 +286,7 @@ async fn two_reads_that_see_one_change_against_one_state_record_it_once() {
     for _ in 0..2 {
         under
             .world
-            .handle(library_tree::listing_book(&tree(), &listing))
+            .record(library_tree::listing_book(&tree(), &listing))
             .await
             .unwrap();
     }
@@ -367,7 +410,7 @@ async fn a_read_observes_its_checkout_then_the_home() {
     );
     assert_eq!(events(&under.world).await.len(), 1);
     let home = Cover {
-        domain: LIBRARY_DOMAIN.to_string(),
+        aggregate: LIBRARY_DOMAIN.to_string(),
         root: Some(home_events_root()),
         edition: None,
     };
@@ -389,7 +432,7 @@ async fn a_home_s_library_is_observed_as_it_is_and_nothing_said() {
         .unwrap();
     assert!(said.is_empty(), "{said:?}");
     let home = Cover {
-        domain: LIBRARY_DOMAIN.to_string(),
+        aggregate: LIBRARY_DOMAIN.to_string(),
         root: Some(home_events_root()),
         edition: None,
     };
@@ -412,7 +455,7 @@ async fn a_checkout_outside_git_and_the_home_are_both_observed() {
         .unwrap();
     assert_eq!(events(&under.world).await.len(), 1);
     let home = Cover {
-        domain: LIBRARY_DOMAIN.to_string(),
+        aggregate: LIBRARY_DOMAIN.to_string(),
         root: Some(home_events_root()),
         edition: None,
     };
@@ -558,7 +601,7 @@ async fn with_a_slot(
         revision_failed: String::new(),
     };
     world
-        .handle(crate::writes::step_book(&tree(), &done, "done:r:0"))
+        .record(crate::writes::step_book(&tree(), &done, "done:r:0"))
         .await
         .unwrap();
     let slot = plain.held(&tree()).trashed[REMOVAL].clone();

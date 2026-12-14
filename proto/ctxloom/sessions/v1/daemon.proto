@@ -69,7 +69,7 @@ message CloseSession {
 message SendMessage {
   option (io.angzarr.v1.command) = {
     component: "ctxloom.sessions.v1.SessionState"
-    emits: ["ctxloom.sessions.v1.MessageSent", "ctxloom.sessions.v1.IncarnationOwed"]
+    emits: ["ctxloom.sessions.v1.MessageSent", "ctxloom.sessions.v1.IncarnationOwed", "ctxloom.sessions.v1.PendingHanded"]
     refuses: "ctxloom.sessions.v1.NoSession"
     refuses: "ctxloom.sessions.v1.SessionIsClosed"
     refuses: "ctxloom.sessions.v1.NotOwner"
@@ -129,7 +129,7 @@ message SenderTurn {
 message ClearChild {
   option (io.angzarr.v1.command) = {
     component: "ctxloom.sessions.v1.SessionState"
-    emits: ["ctxloom.sessions.v1.ClearRequested"]
+    emits: ["ctxloom.sessions.v1.ClearRequested", "ctxloom.sessions.v1.ClearsDue"]
     refuses: "ctxloom.sessions.v1.NoSession"
     refuses: "ctxloom.sessions.v1.SessionIsClosed"
     refuses: "ctxloom.sessions.v1.NotOwner"
@@ -284,7 +284,7 @@ message MintChild {
 message RecordChildAdmission {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.sessions.v1.SessionState"
-    emits: ["ctxloom.sessions.v1.ChildAdmissionRecorded"]
+    emits: ["ctxloom.sessions.v1.ChildAdmissionRecorded", "ctxloom.sessions.v1.SessionMinted", "ctxloom.sessions.v1.IncarnationOwed"]
   };
 
   string project_id = 1;
@@ -516,7 +516,7 @@ message ClearRequested {
 message RecordClearHanded {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.sessions.v1.SessionState"
-    emits: ["ctxloom.sessions.v1.ClearHanded"]
+    emits: ["ctxloom.sessions.v1.ClearHanded", "ctxloom.sessions.v1.PendingHanded"]
   };
 
   // The `ClearRequested.clear_id` it hands.
@@ -794,7 +794,7 @@ message ClearRefused {
 message RecordRunTurnEnded {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.sessions.v1.SessionState"
-    emits: ["ctxloom.sessions.v1.PendingHanded"]
+    emits: ["ctxloom.sessions.v1.PendingHanded", "ctxloom.sessions.v1.ClearsDue"]
   };
 }
 

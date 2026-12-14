@@ -24,10 +24,14 @@ const PROTOS: &[&str] = &[
 const WIRE: &[(&str, &str)] = &[
     ("ctxloom.sessions.v1", "::sessions_proto::v1"),
     ("ctxloom.type.v1", "::sessions_proto::ctxloom::r#type::v1"),
+    ("io.angzarr.scheduler.v1", "::scheduler_proto::v1"),
 ];
 /// The shared value types' domain layer is this crate's own copy (`shared`), which the
 /// package's messages name.
-const DOMAIN: &[(&str, &str)] = &[("ctxloom.type.v1", "crate::shared")];
+const DOMAIN: &[(&str, &str)] = &[
+    ("ctxloom.type.v1", "crate::shared"),
+    ("io.angzarr.scheduler.v1", "::scheduler"),
+];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Every proto of the tree, not only the ones named below: a message a

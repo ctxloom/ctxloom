@@ -280,8 +280,13 @@ impl SessionAggregate {
                 [NoSession => NoSession]
             )
         })?;
-        Ok(DeliverMessagesEmits::from(delivered)
-            .then(move |_: &Self, _: &Context| Ok::<_, Failed<NoSession>>(redeemed)))
+        Ok(delivered
+            .map_or_else(DeliverMessagesEmits::none, Into::into)
+            .then(move |_: &Self, _: &Context| {
+                Ok::<_, Failed<NoSession>>(
+                    redeemed.map_or_else(DeliverMessagesEmits::none, Into::into),
+                )
+            }))
     }
     /// Remove the session (O2): judged on its evidence, then intended under
     /// the request id, its steps listed ([`crate::RemovalStep`]).
@@ -600,16 +605,18 @@ impl SessionAggregate {
         &self,
         fact: RecordRunTurnEnded,
         ctx: &Context,
-    ) -> Result<Option<PendingHanded>, Bug> {
+    ) -> Result<RecordRunTurnEndedEmits, Bug> {
         let _ = (fact, ctx);
         // A clear owed goes first: nothing is handed past it (`wake::handed`).
         if live(&self.session).is_err() {
-            return record(None::<crate::PendingHanded>);
+            return Ok(RecordRunTurnEndedEmits::none());
         }
-        match self.clears_due_now() {
-            Some(due) => record(Some(due)),
-            None => record(self.handed_now()),
-        }
+        Ok(match self.clears_due_now() {
+            Some(due) => due.into(),
+            None => self
+                .handed_now()
+                .map_or_else(RecordRunTurnEndedEmits::none, Into::into),
+        })
     }
     /// The run refused to queue a clear: recorded, the next hand-over hands it
     /// again; recorded on a live session only.
@@ -1078,7 +1085,6 @@ impl crate::domain::Session for SessionAggregate {
         ctx: &Context,
     ) -> Result<RecordRunTurnEndedEmits, Bug> {
         self.decide_record_run_turn_ended(fact.clone(), ctx)
-            .map(|event| event.map_or_else(RecordRunTurnEndedEmits::none, Into::into))
     }
 
     fn record_clear_refused(

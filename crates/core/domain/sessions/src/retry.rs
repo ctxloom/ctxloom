@@ -88,8 +88,6 @@ impl ArmsTitleRetry {
     }
 }
 
-scheduler::delivery!(DeliverToSessions, SessionAggregate);
-
 #[cfg(test)]
 #[path = "retry.test.rs"]
 mod tests;

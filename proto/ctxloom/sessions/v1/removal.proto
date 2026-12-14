@@ -61,6 +61,7 @@ message RemoveSession {
     refuses: "ctxloom.sessions.v1.WithinRetention"
     refuses: "ctxloom.sessions.v1.KeepsSession"
     refuses: "ctxloom.sessions.v1.SessionLockHeld"
+    refuses: "ctxloom.sessions.v1.NoSession"
   };
 
   reserved 1;

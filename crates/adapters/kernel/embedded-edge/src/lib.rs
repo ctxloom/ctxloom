@@ -408,5 +408,12 @@ const UPCAST_FAILED: &str = "embedded-edge-upcast-failed";
 const READ_FAILED: &str = "embedded-edge-read-failed";
 
 #[cfg(test)]
+#[path = "lamp_fixture.rs"]
+mod lamp_fixture;
+// The generated lamp code names these at the crate root.
+#[cfg(test)]
+use lamp_fixture::{adapters, default_lamp, domain, lamp};
+
+#[cfg(test)]
 #[path = "lib.test.rs"]
 mod tests;

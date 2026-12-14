@@ -19,5 +19,8 @@ tokio = { workspace = true, features = ["macros", "rt"] }
 # The tests define a tiny aggregate of their own, so no domain is linked.
 prost.workspace = true
 
+[build-dependencies]
+angzarr-build.workspace = true
+
 [lints]
 workspace = true

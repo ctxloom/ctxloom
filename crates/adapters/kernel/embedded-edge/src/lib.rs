@@ -213,13 +213,6 @@ impl<R: Stores<Key = ()>> EmbeddedEdge<R> {
         }
     }
 
-    fn said_unserved(&self, unserved: Unserved) -> Unserved {
-        if let Unserved::Failed(failure) = &unserved {
-            self.said(failure);
-        }
-        unserved
-    }
-
     fn hear(&self, input: Input<'_>) {
         if let Some(heard) = self.heard.get() {
             heard(input);

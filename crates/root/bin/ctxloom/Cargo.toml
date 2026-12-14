@@ -122,6 +122,7 @@ test-support = [
     "station-cli/test-support",
     "isolation-application/test-support",
     "held-projection/test-support",
+    "ctxloom-policies/test-support",
     "worktree-git/test-support",
     "library-api/test-support",
     "library-station/test-support",

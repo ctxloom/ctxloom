@@ -41,7 +41,6 @@
 
 use std::collections::BTreeSet;
 
-use angzarr_embedded::v1::CommandBook;
 use angzarr_embedded::Timestamp;
 use daemon_board::{run_text, Board, TitleOwed};
 use sessions::{Delivery, SendMessage, SessionRef, SessionState};

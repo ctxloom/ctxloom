@@ -153,8 +153,8 @@ fn test_the_one_daemon_lock_is_still_a_file_lock() {
 fn test_the_runs_lease_is_an_alarm_consumer_of_the_daemons_core() {
     let core = source("crates/root/daemon/ctxloom-daemon/src/core_link.rs");
     assert!(
-        count(&core, "DeliverToRuns") > 0,
-        "core_link.rs does not register DeliverToRuns"
+        count(&core, "register_runs_lease") > 0,
+        "core_link.rs does not register the runs lease delivery (register_runs_lease)"
     );
 }
 

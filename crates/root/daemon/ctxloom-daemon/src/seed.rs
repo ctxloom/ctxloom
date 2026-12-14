@@ -25,8 +25,8 @@ use ports::{Clock, CommandIds, Project, ProjectIdentity};
 use run_ports::Book;
 use session_ports::ProjectStores;
 use sessions::{
-    BindEngineSession, ClaimName, MintSession, NameClaimAggregate, NameClaimCommand, Origin,
-    RecordEnd, SessionAggregate, SessionCommand, SetKept, NAMES_DOMAIN, SESSION_DOMAIN,
+    BindEngineSession, ClaimName, MintSession, NameClaimCommand, Origin, RecordEnd,
+    SessionAggregate, SessionCommand, SetKept, NAMES_DOMAIN, SESSION_DOMAIN,
 };
 use system::System;
 

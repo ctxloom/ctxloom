@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 
 use angzarr_embedded::testing::{MemoryStore, Samples};
 use angzarr_embedded::v1::{
-    command_page, CommandBook, CommandPage, Cover, DeliveryOutcome, Fact, FactOrigin, Uuid,
+    fact_page, CommandBook, Cover, DeliveryOutcome, FactOrigin, FactPage, ReferenceBook, Uuid,
 };
 use angzarr_embedded::{Any, CommandBookExt, OnRetryable, Registry};
 use angzarr_embedded_host::config::Expose;
@@ -61,7 +61,7 @@ fn uuid(text: &str) -> Uuid {
 
 fn cover(domain: &str, root: &Uuid) -> Cover {
     Cover {
-        domain: domain.to_string(),
+        aggregate: domain.to_string(),
         root: Some(root.clone()),
         edition: None,
     }
@@ -72,38 +72,27 @@ fn fact(
     cover: Cover,
     message: &impl angzarr_embedded::markup::DomainMessage,
     id: &str,
-) -> CommandBook {
-    CommandBook {
+) -> ReferenceBook {
+    ReferenceBook {
         cover: Some(cover),
-        page: Some(CommandPage {
-            body: Some(command_page::Body::Fact(Fact {
-                payload: Some(Any::from_msg(&message.to_wire()).unwrap()),
-                origin: Some(FactOrigin {
-                    external_id: id.to_string(),
-                    description: String::new(),
-                }),
+        page: Some(FactPage {
+            payload: Some(Any::from_msg(&message.to_wire()).unwrap()),
+            provenance: Some(fact_page::Provenance::External(FactOrigin {
+                external_id: id.to_string(),
+                description: String::new(),
             })),
-            ..CommandPage::default()
+            ..FactPage::default()
         }),
     }
 }
 
-/// A COMMAND body carrying `message`, of a type that is a fact's: what the
+/// A COMMAND carrying `message`, of a type that is a fact's: what the
 /// allowlist refuses by kind, not by type.
 fn command_of_type(
     cover: Cover,
     message: &impl angzarr_embedded::markup::DomainMessage,
 ) -> CommandBook {
-    CommandBook {
-        cover: Some(cover),
-        page: Some(CommandPage {
-            body: Some(command_page::Body::Command(angzarr_embedded::v1::Command {
-                payload: Some(Any::from_msg(&message.to_wire()).unwrap()),
-                handling: None,
-            })),
-            ..CommandPage::default()
-        }),
-    }
+    CommandBook::command(cover, Any::from_msg(&message.to_wire()).unwrap())
 }
 
 /// The daemon's identity for the loopback, minted once for the tests that
@@ -138,7 +127,7 @@ async fn connect(addr: SocketAddr) -> Channel {
 }
 
 /// `book`, presenting `authorization` as given (none when `None`).
-fn request(book: CommandBook, authorization: Option<&str>) -> tonic::Request<CommandBook> {
+fn request<B>(book: B, authorization: Option<&str>) -> tonic::Request<B> {
     let mut request = tonic::Request::new(book);
     if let Some(value) = authorization {
         request
@@ -168,12 +157,8 @@ impl World {
     )]
     async fn new() -> World {
         let mut registry = Registry::new();
-        registry
-            .aggregate::<sessions::SessionAggregate>(sessions::SessionAggregate::default)
-            .unwrap();
-        registry
-            .aggregate::<runs::RunAggregate>(runs::RunAggregate::default)
-            .unwrap();
+        sessions::register_session(&mut registry, sessions::SessionAggregate::default).unwrap();
+        runs::register_run(&mut registry, runs::RunAggregate::default).unwrap();
         let exposed = std::collections::BTreeMap::from([
             (sessions::SESSION_DOMAIN.to_string(), Expose::Ip),
             (runs::RUN_DOMAIN.to_string(), Expose::Ip),
@@ -189,8 +174,10 @@ impl World {
         let app = App::builder(OneStore::new(MemoryStore::default()), registry)
             .exposed(exposed)
             .on_retryable(retries)
+            .spawn_on(Arc::new(angzarr_embedded_host::TokioSpawn::current()))
             .start()
-            .await;
+            .await
+            .unwrap();
         let samples = Mutex::new(Samples::starting_at(1_000));
         let edge = Arc::new(EmbeddedEdge::new(Arc::new(app), move || {
             samples.lock().unwrap().next_sample()
@@ -268,7 +255,7 @@ impl World {
         CommandHandlerCoordinatorServiceClient::new(connect(self.addr()).await)
     }
 
-    fn turn_ended(&self, id: &str) -> CommandBook {
+    fn turn_ended(&self, id: &str) -> ReferenceBook {
         Observation::TurnEnded(runs::RecordTurnEnded {
             prompt_id: id.to_string(),
             ..Default::default()
@@ -305,7 +292,7 @@ async fn a_capture_fact_with_the_user_bearer_is_applied_to_the_run_stream() {
     let before = world.watched().await;
     let mut client = world.client().await;
     let answered = client
-        .handle(request(
+        .record(request(
             world.turn_ended("p1"),
             Some(&format!("Bearer {}", world.bearer)),
         ))
@@ -394,7 +381,7 @@ async fn the_front_stands_before_the_coordinator_and_sees_each_request() {
     let mut client = world.client().await;
     let bearer = format!("Bearer {}", world.bearer);
     let answered = client
-        .handle(request(world.turn_ended("p1"), Some(&bearer)))
+        .record(request(world.turn_ended("p1"), Some(&bearer)))
         .await
         .unwrap()
         .into_inner();
@@ -412,14 +399,14 @@ async fn the_same_origin_again_is_a_duplicate_and_writes_no_page() {
     let mut client = world.client().await;
     let bearer = format!("Bearer {}", world.bearer);
     let first = client
-        .handle(request(world.turn_ended("p1"), Some(&bearer)))
+        .record(request(world.turn_ended("p1"), Some(&bearer)))
         .await
         .unwrap()
         .into_inner();
     assert_eq!(first.delivery(), DeliveryOutcome::Applied);
     let held = world.watched().await;
     let again = client
-        .handle(request(world.turn_ended("p1"), Some(&bearer)))
+        .record(request(world.turn_ended("p1"), Some(&bearer)))
         .await
         .unwrap()
         .into_inner();
@@ -448,7 +435,7 @@ async fn a_credential_that_does_not_identify_is_unauthenticated_and_writes_nothi
     ];
     for (what, authorization) in cases {
         let status = client
-            .handle(request(world.turn_ended("p1"), authorization.as_deref()))
+            .record(request(world.turn_ended("p1"), authorization.as_deref()))
             .await
             .expect_err(what);
         assert_eq!(status.code(), Code::Unauthenticated, "{what}");
@@ -469,12 +456,12 @@ async fn what_the_gate_forbids_is_answered_as_an_unknown_domain_and_writes_nothi
     let held = world.watched().await;
     let mine = cover(sessions::SESSION_DOMAIN, &world.session);
     let nowhere = Cover {
-        domain: "nowhere".to_string(),
+        aggregate: "nowhere".to_string(),
         root: Some(world.session.clone()),
         edition: None,
     };
     let unknown = client
-        .handle(request(
+        .record(request(
             fact(
                 nowhere,
                 &runs::RecordTurnEnded {
@@ -488,33 +475,38 @@ async fn what_the_gate_forbids_is_answered_as_an_unknown_domain_and_writes_nothi
         .await
         .expect_err("a domain that is not there");
     assert_ne!(unknown.code(), Code::Unauthenticated);
-    let forbidden: Vec<(&str, CommandBook)> = vec![
+    let forbidden: Vec<(&str, run_ports::Book)> = vec![
         (
             "a runner-lifecycle fact the user's processes never report",
-            fact(
+            run_ports::Book::Fact(fact(
                 cover(runs::RUN_DOMAIN, &world.run),
                 &runs::RecordRunnerLost {
                     unfinished: Vec::new(),
                 },
                 "runner-lost:forged",
-            ),
+            )),
         ),
         (
             "a command body of a capture type",
-            command_of_type(
+            run_ports::Book::Command(command_of_type(
                 mine.clone(),
                 &runs::RecordTurnEnded {
                     prompt_id: "p".to_string(),
                     ..Default::default()
                 },
-            ),
+            )),
         ),
     ];
     for (what, book) in forbidden {
-        let status = client
-            .handle(request(book, Some(&bearer)))
-            .await
-            .expect_err(what);
+        let status = match book {
+            run_ports::Book::Fact(book) => {
+                client.record(request(book, Some(&bearer))).await.map(drop)
+            }
+            run_ports::Book::Command(book) => {
+                client.handle(request(book, Some(&bearer))).await.map(drop)
+            }
+        }
+        .expect_err(what);
         assert_eq!(status.code(), unknown.code(), "{what}");
         assert_eq!(status.message(), unknown.message(), "{what}");
     }
@@ -522,7 +514,7 @@ async fn what_the_gate_forbids_is_answered_as_an_unknown_domain_and_writes_nothi
     listener.stop().await.unwrap();
 }
 
-fn world_fact(session: &Uuid, run: &Uuid, id: &str) -> CommandBook {
+fn world_fact(session: &Uuid, run: &Uuid, id: &str) -> ReferenceBook {
     Observation::TurnEnded(runs::RecordTurnEnded {
         prompt_id: id.to_string(),
         ..Default::default()
@@ -553,7 +545,7 @@ fn the_listener_serves_while_the_thread_that_drives_the_run_is_blocked() {
             client_runtime.block_on(async {
                 let mut client = CommandHandlerCoordinatorServiceClient::new(connect(addr).await);
                 client
-                    .handle(request(book, Some(&bearer)))
+                    .record(request(book, Some(&bearer)))
                     .await
                     .unwrap()
                     .into_inner()
@@ -589,7 +581,7 @@ async fn a_capture_fact_over_tcp_is_applied_to_the_run_stream() {
     assert_ne!(addr.port(), 0, "port 0 is replaced by the port given");
     let before = world.watched().await;
     let answered = CommandHandlerCoordinatorServiceClient::new(connect(addr).await)
-        .handle(request(
+        .record(request(
             world.turn_ended("p1"),
             Some(&format!("Bearer {}", world.bearer)),
         ))
@@ -641,7 +633,7 @@ async fn a_request_over_the_size_limit_is_refused_and_writes_nothing() {
     );
     let status = tcp_client(listener.local_addr())
         .await
-        .handle(request(huge, Some(&format!("Bearer {}", world.bearer))))
+        .record(request(huge, Some(&format!("Bearer {}", world.bearer))))
         .await
         .expect_err("over the limit");
     assert_eq!(
@@ -672,7 +664,7 @@ async fn an_authentication_failure_says_nothing_of_the_token_or_its_digest() {
     let attempted = "ee".repeat(32);
     let status = tcp_client(listener.local_addr())
         .await
-        .handle(request(
+        .record(request(
             world.turn_ended("p1"),
             Some(&format!("Bearer {attempted}")),
         ))
@@ -688,7 +680,7 @@ async fn an_authentication_failure_says_nothing_of_the_token_or_its_digest() {
 
 /// A capture fact whose encoded request is exactly `size` bytes: the text is
 /// padded, then the message id, until the encoded length lands on it.
-fn fact_of_encoded_size(world: &World, size: usize) -> CommandBook {
+fn fact_of_encoded_size(world: &World, size: usize) -> ReferenceBook {
     use prost::Message as _;
     let build = |text: usize, id: usize| {
         fact(
@@ -729,14 +721,14 @@ async fn the_request_limit_is_exactly_one_mebibyte() {
     let mut client = tcp_client(listener.local_addr()).await;
     let at_limit = fact_of_encoded_size(&world, crate::MAX_REQUEST_BYTES);
     let answered = client
-        .handle(request(at_limit, Some(&bearer)))
+        .record(request(at_limit, Some(&bearer)))
         .await
         .expect("a request of exactly the limit is admitted")
         .into_inner();
     assert_eq!(answered.delivery(), DeliveryOutcome::Applied);
     let over = fact_of_encoded_size(&world, crate::MAX_REQUEST_BYTES + 1);
     let status = client
-        .handle(request(over, Some(&bearer)))
+        .record(request(over, Some(&bearer)))
         .await
         .expect_err("one byte over is refused");
     assert_eq!(status.code(), Code::OutOfRange);
@@ -763,13 +755,13 @@ async fn the_daemons_listener_admits_the_user_bearer_alone() {
     let mut client = tcp_client(listener.local_addr()).await;
     let theirs = user.to_authorization().to_string();
     let mine = client
-        .handle(request(world.turn_ended("p1"), Some(&theirs)))
+        .record(request(world.turn_ended("p1"), Some(&theirs)))
         .await
         .expect("the user's fact is applied")
         .into_inner();
     assert_eq!(mine.delivery(), DeliveryOutcome::Applied);
     let elsewhere = client
-        .handle(request(
+        .record(request(
             world_fact(&world.other_session, &world.other_run, "p2"),
             Some(&theirs),
         ))
@@ -789,7 +781,7 @@ async fn the_daemons_listener_admits_the_user_bearer_alone() {
         "Bearer garbage".to_string(),
     ] {
         let status = client
-            .handle(request(world.turn_ended("p3"), Some(&authorization)))
+            .record(request(world.turn_ended("p3"), Some(&authorization)))
             .await
             .expect_err("refused");
         assert_eq!(status.code(), Code::Unauthenticated);
@@ -825,7 +817,7 @@ async fn a_bare_health_probe_is_serving_and_a_bare_command_is_unauthenticated() 
     let before = world.watched().await;
     let refused = tcp_client(listener.local_addr())
         .await
-        .handle(request(world.turn_ended("p1"), None))
+        .record(request(world.turn_ended("p1"), None))
         .await
         .expect_err("no token, no command");
     assert_eq!(refused.code(), Code::Unauthenticated);
@@ -998,7 +990,7 @@ mod runners {
                     fact_id: "started:listener".to_string(),
                     fact: Some(daemon_proto::google::protobuf::Any {
                         type_url: packed.type_url,
-                        value: packed.value,
+                        value: packed.value.to_vec(),
                     }),
                     tree: String::new(),
                 },
@@ -1013,7 +1005,7 @@ mod runners {
         );
         assert_eq!(world.pages(runs::RUN_DOMAIN, &world.run).await, before + 1);
         let refused = CommandHandlerCoordinatorServiceClient::new(channel)
-            .handle(request(
+            .record(request(
                 world.turn_ended("runner"),
                 Some(&format!("Bearer {}", welcome.attach_key)),
             ))

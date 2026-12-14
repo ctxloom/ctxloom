@@ -81,7 +81,7 @@ fn delivery_to_a_root_that_is_not_a_uuid_delivers_nothing() {
 fn delivery_of_an_event_the_scheduler_cannot_read_is_a_bug() {
     let stranger = Any {
         type_url: "/toy.v1.Stranger".to_string(),
-        value: Vec::new(),
+        value: Vec::new().into(),
     };
     assert!(delivered(&stranger, "hold").is_err());
 }

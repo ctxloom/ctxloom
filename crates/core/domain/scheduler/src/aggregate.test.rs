@@ -1,15 +1,18 @@
 //! The scheduler aggregate, driven through its kernel as the binary drives it
 //! (`Harness`, over an in-memory store).
 
-use angzarr_embedded::markup::DomainMessage;
-use angzarr_embedded::testing::{Harness, Samples};
-use angzarr_embedded::v1::{command_page, CommandBook, CommandPage, Cover, Fact, FactOrigin};
-use angzarr_embedded::{Any, Failure, Handled, Payload, Registry, Timestamp};
+use angzarr_embedded::markup::{DomainMessage, TypedRefusal};
+use angzarr_embedded::testing::{block_on_ready, Harness, Samples};
+use angzarr_embedded::v1::{Cover, FactOrigin, ReferenceBook};
+use angzarr_embedded::{
+    Answer, Handled, Kernel, OnRetryable, Payload, ReferenceBookExt, Registry, Rejected, Timestamp,
+};
 use coded_diagnostic::{Arg, Diagnostic};
 
 use crate::{
     alarm_external_id, stream_for, AlarmArmed, AlarmCancelled, AlarmFired, ArmAlarm, CancelAlarm,
-    RecordAlarmDue, SchedulerAggregate, SchedulerCommand, SchedulerEvent, Stream, SCHEDULER_DOMAIN,
+    RecordAlarmDue, SchedulerAggregate, SchedulerCommand, SchedulerEvent, SchedulerFact, Stream,
+    SCHEDULER_DOMAIN,
 };
 
 fn target() -> Stream {
@@ -26,7 +29,7 @@ fn at(seconds: i64) -> Timestamp {
 
 fn cover_of(target: &Stream) -> Cover {
     Cover {
-        domain: SCHEDULER_DOMAIN.to_string(),
+        aggregate: SCHEDULER_DOMAIN.to_string(),
         root: Some(stream_for(target)),
         edition: target.edition.clone(),
     }
@@ -50,8 +53,24 @@ fn due(alarm_id: &str, seconds: i64) -> RecordAlarmDue {
 /// A refusal's code and args.
 type Refusal = (String, Vec<(String, String)>);
 
+/// The scheduler aggregate as the kernel runs it: its generated adapter.
+type Adapter = crate::adapters::Scheduler<SchedulerAggregate>;
+
 struct Scheduler {
-    harness: Harness<SchedulerAggregate>,
+    harness: Harness<Adapter>,
+    /// The clock the facts are recorded at, apart from the harness's.
+    facts: Samples,
+}
+
+/// The typed refusal a rejection carries, of the scheduler's refusal messages.
+fn typed(rejected: &Rejected) -> TypedRefusal {
+    if let Some(refusal) = rejected.refusal::<crate::AlarmIdEmpty>() {
+        return TypedRefusal::of(&refusal);
+    }
+    let refusal = rejected
+        .refusal::<crate::TargetMismatch>()
+        .expect("a scheduler refusal");
+    TypedRefusal::of(&refusal)
 }
 
 impl Scheduler {
@@ -61,11 +80,10 @@ impl Scheduler {
 
     fn on(cover: Cover) -> Scheduler {
         let mut registry = Registry::new();
-        registry
-            .aggregate::<SchedulerAggregate>(SchedulerAggregate::default)
-            .unwrap();
+        crate::register_scheduler(&mut registry, SchedulerAggregate::default).unwrap();
         Scheduler {
             harness: Harness::new(registry, cover).with_samples(Samples::starting_at(100)),
+            facts: Samples::starting_at(100_000),
         }
     }
 
@@ -78,14 +96,16 @@ impl Scheduler {
         &mut self,
         command: impl Into<SchedulerCommand>,
     ) -> Result<Vec<SchedulerEvent>, Refusal> {
-        match self.harness.when(command).result() {
-            Ok(events) => Ok(events),
-            Err(Failure::Rejected(rejected)) => {
-                let typed = rejected
-                    .rejection::<angzarr_embedded::markup::TypedRefusal>()
-                    .expect("a typed refusal");
+        let before = self.harness.pages().len();
+        match self.harness.when(command).handled() {
+            Ok(Answer::Accepted(Handled::Applied(_))) => Ok(self.harness.pages()[before..]
+                .iter()
+                .map(|page| SchedulerEvent::from_any(event_any(page)).expect("an event of ours"))
+                .collect()),
+            Ok(Answer::Refused(rejected)) => {
+                let typed = typed(&rejected);
                 let rejection =
-                    crate::SchedulerRejection::try_from(typed).expect("a scheduler refusal");
+                    crate::SchedulerRejection::try_from(&typed).expect("a scheduler refusal");
                 Err((
                     rejection.code().to_string(),
                     rejection
@@ -101,15 +121,19 @@ impl Scheduler {
                         .collect(),
                 ))
             }
-            Err(other) => panic!("not a rejection: {other:?}"),
+            other => panic!("not a rejection: {other:?}"),
         }
     }
 
     fn fact(&mut self, fact: RecordAlarmDue, external_id: &str) -> Handled {
-        self.harness
-            .when_book(fact_book(self.harness.cover().clone(), fact, external_id))
-            .handled()
-            .unwrap()
+        let book = fact_book(self.harness.cover().clone(), fact, external_id);
+        let sampled = self.facts.next_sample();
+        let kernel = Kernel::new(self.harness.registry()).on_retryable(OnRetryable {
+            max_retries: 0,
+            ..OnRetryable::default()
+        });
+        block_on_ready(kernel.record::<Adapter, _>(self.harness.store(), book, &sampled))
+            .expect("the fact is recorded")
     }
 
     fn pages(&self) -> usize {
@@ -117,21 +141,15 @@ impl Scheduler {
     }
 }
 
-fn fact_book(cover: Cover, fact: RecordAlarmDue, external_id: &str) -> CommandBook {
-    CommandBook {
-        cover: Some(cover),
-        page: Some(CommandPage {
-            body: Some(command_page::Body::Fact(Fact {
-                payload: Some(Any::from_msg(&fact.to_wire()).unwrap()),
-                origin: Some(FactOrigin {
-                    external_id: external_id.to_string(),
-                    description: String::new(),
-                }),
-            })),
-
-            ..CommandPage::default()
-        }),
-    }
+fn fact_book(cover: Cover, fact: RecordAlarmDue, external_id: &str) -> ReferenceBook {
+    ReferenceBook::fact_of(
+        cover,
+        &SchedulerFact::from(fact),
+        FactOrigin {
+            external_id: external_id.to_string(),
+            description: String::new(),
+        },
+    )
 }
 
 fn armed(alarm_id: &str, seconds: i64) -> SchedulerEvent {
@@ -212,10 +230,17 @@ fn arm_in(cover: Cover, cmd: ArmAlarm) -> Result<Option<AlarmArmed>, String> {
         cover: Some(cover),
         ..CommandContext::default()
     });
-    SchedulerAggregate::default()
-        .arm(cmd, &ctx)
-        .map_err(|failed| match failed {
-            angzarr_embedded::markup::Failed::Rejected { rejection, .. } => {
+    let decided = <SchedulerAggregate as crate::Scheduler>::arm_alarm(
+        &SchedulerAggregate::default(),
+        &cmd,
+        &ctx,
+    );
+    match decided {
+        Ok(crate::ArmAlarmEmits::AlarmArmed(armed)) => Ok(Some(armed)),
+        Ok(crate::ArmAlarmEmits::Each(none)) if none.is_empty() => Ok(None),
+        Ok(other) => panic!("not an arming: {other:?}"),
+        Err(failed) => Err(match failed {
+            angzarr_embedded::markup::Failed::Rejected(rejection) => {
                 let typed: angzarr_embedded::markup::TypedRefusal = rejection.into();
                 crate::SchedulerRejection::try_from(&typed)
                     .expect("a scheduler refusal")
@@ -223,7 +248,8 @@ fn arm_in(cover: Cover, cmd: ArmAlarm) -> Result<Option<AlarmArmed>, String> {
                     .to_string()
             }
             _ => "not a refusal".to_string(),
-        })
+        }),
+    }
 }
 
 /// Arming a main-timeline target from a stream in an edition is refused as a target
@@ -459,15 +485,14 @@ fn a_stream_with_alarms_in_every_condition_is_the_stream_its_anchor_restores() {
 /// Restoring a snapshot of a folded stream yields the stream the fold made.
 #[test]
 fn a_stream_restored_from_its_snapshot_is_the_stream_the_fold_made() {
-    use angzarr_embedded::markup::Snapshots;
     let mut s = Scheduler::new();
     s.command(arm("a", 10)).unwrap();
     s.command(arm("b", 40)).unwrap();
     s.fact(due("a", 10), "reached");
     let folded = s.harness.state();
     assert_eq!(folded.state().alarms.len(), 2);
-    let anchor = folded.snapshot().expect("a stream offers a snapshot");
+    let anchor = crate::Scheduler::snapshot(&folded.0).expect("a stream offers a snapshot");
     let mut restored = SchedulerAggregate::default();
-    restored.restore(anchor).unwrap();
+    crate::Scheduler::restore(&mut restored, anchor).unwrap();
     assert_eq!(restored.state(), folded.state());
 }

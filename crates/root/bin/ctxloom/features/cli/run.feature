@@ -418,6 +418,18 @@ Feature: run — assembling a project's context and handing it to an engine
       And the assistant was resumed on its own session "00000000-0000-4000-8000-0000000000aa"
       And the session is no longer closed
 
+    # A message to a primary whose run ended owes no run: nothing starts one
+    # for an owner-less session, so it waits and her resume takes it.
+    Scenario: A wake sent to Alice's ended session waits, and her next turn on it is accepted
+      Given Alice has a project that has never used ctxloom
+      And Alice has set ctxloom up in her project
+      And Alice has started her assistant through ctxloom
+      And the session was sent the wake "while you were out"
+      When Alice takes another turn on that session with "and then?"
+      Then the command succeeds
+      And the reply names the same session
+      And the assistant was resumed on its own session "00000000-0000-4000-8000-0000000000aa"
+
     Scenario: A name no session holds is refused, and nothing is launched
       # new: owner ruling 115 (2026-11-10).
       Given Alice has a project that has never used ctxloom

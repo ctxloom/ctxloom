@@ -1,0 +1,32 @@
+syntax = "proto3";
+
+// The test-only dummy's policies towards the scheduler, in the wiring crate
+// `scheduler-fixture-wiring`: the dummy and the scheduler live in crates that do not
+// depend on each other, so the policies between them are the wiring crate's. The
+// dummy's events and the scheduler's AlarmFired name these anchors by string, in
+// their own protos.
+package io.angzarr.scheduler.fixture.policies.v1;
+
+import "io/angzarr/v1/options.proto";
+
+// A deadline set arms the dummy's alarm with the scheduler; its close cancels it.
+message ArmsDeadlinePolicy {
+  option (io.angzarr.v1.component) = {
+    component_name: "policy-arms-deadline"
+    policy: {
+      output_aggregate: "scheduler"
+      sends: ["io.angzarr.scheduler.v1.ArmAlarm", "io.angzarr.scheduler.v1.CancelAlarm"]
+    }
+  };
+}
+
+// A fired deadline alarm is delivered to the dummy.
+message SchedulerDummyDeliveryPolicy {
+  option (io.angzarr.v1.component) = {
+    component_name: "policy-scheduler-dummy-delivery"
+    policy: {
+      output_aggregate: "dummy"
+      sends: ["io.angzarr.scheduler.fixture.v1.RecordDeadlineAlarmReached"]
+    }
+  };
+}

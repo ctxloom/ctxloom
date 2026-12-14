@@ -42,14 +42,14 @@ message Close {
 
 message DeadlineSet {
   option (io.angzarr.v1.event) = {component: "io.angzarr.scheduler.fixture.v1.DummyState"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.ArmsDeadlinePolicy"};
+  option (io.angzarr.v1.event) = {component: "io.angzarr.scheduler.fixture.policies.v1.ArmsDeadlinePolicy"};
 
   google.protobuf.Timestamp deadline = 1;
 }
 
 message DummyClosed {
   option (io.angzarr.v1.event) = {component: "io.angzarr.scheduler.fixture.v1.DummyState"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.ArmsDeadlinePolicy"};
+  option (io.angzarr.v1.event) = {component: "io.angzarr.scheduler.fixture.policies.v1.ArmsDeadlinePolicy"};
 }
 
 // The dummy's own event for a deadline that passed while it was still open.

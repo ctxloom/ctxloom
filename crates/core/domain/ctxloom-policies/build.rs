@@ -23,7 +23,6 @@ const PROTOS: &[&str] = &[
     "ctxloom/library/v1/library.proto",
     "ctxloom/tree_viewers/v1/tree_viewers.proto",
     "io/angzarr/scheduler/v1/scheduler.proto",
-    "io/angzarr/scheduler/fixture/v1/fixture.proto",
     "ctxloom/policies/v1/policies.proto",
 ];
 const DOMAIN: &[(&str, &str)] = &[
@@ -32,10 +31,6 @@ const DOMAIN: &[(&str, &str)] = &[
     ("ctxloom.library.v1", "::library_tree::domain"),
     ("ctxloom.tree_viewers.v1", "::tree_viewers::domain"),
     ("io.angzarr.scheduler.v1", "::scheduler::domain"),
-    (
-        "io.angzarr.scheduler.fixture.v1",
-        "::scheduler_fixture::domain",
-    ),
 ];
 
 fn main() -> Result<(), angzarr_build::BuildError> {

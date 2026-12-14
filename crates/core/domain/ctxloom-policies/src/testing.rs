@@ -20,9 +20,6 @@ pub(crate) type TreeViewersAdapter =
 pub(crate) type LibraryAdapter = library_tree::adapters::Library<library_tree::LibraryAggregate>;
 /// The scheduler aggregate as the kernel runs it.
 pub(crate) type SchedulerAdapter = scheduler::adapters::Scheduler<scheduler::SchedulerAggregate>;
-/// The test-only dummy as the kernel runs it.
-pub(crate) type DummyAdapter =
-    scheduler_fixture::adapters::Dummy<scheduler_fixture::DummyAggregate>;
 
 /// A fact as the listener delivers one: the book that records `fact` on the stream `cover`
 /// names, keyed by `external_id`, so a repeat is answered DUPLICATE.

@@ -72,3 +72,7 @@ impl ArmsDeadlinePolicy for ArmsDeadline {
             .arg("refusal", refusal))
     }
 }
+
+#[cfg(test)]
+#[path = "arms_deadline.test.rs"]
+mod tests;

@@ -2,7 +2,10 @@
 //! target's own fact, `Record<Consumer>AlarmReached`, which the target re-checks against its
 //! own arming. One policy per consumer, because a policy has one output aggregate and each
 //! consumer owns the fact it is delivered; a consumer hears the alarms of its domain whose id
-//! it armed (the id's prefix).
+//! it armed (the id's prefix). That is the proto's truth, and no narrower than before: each
+//! consumer's handler already ignored an alarm that was not its own (a run's
+//! `an_alarm_that_is_not_the_asks_due_one_records_nothing`), so an alarm of another kind
+//! reaching it recorded nothing either way.
 //!
 //! Nothing here reads a stream: the firing names its target (domain, root) and the alarm, so
 //! a firing aimed at another domain, or an alarm of another kind, is delivered to none of
@@ -16,12 +19,10 @@ use runs::{
     LEASE_ALARM_PREFIX, RUN_DOMAIN,
 };
 use scheduler::AlarmFired;
-use scheduler_fixture::{DummyRoot, RecordDeadlineAlarmReached, DEADLINE_ALARM, DUMMY_DOMAIN};
 use sessions::{RecordTitleAlarmReached, SessionRoot, SESSION_DOMAIN, TITLE_RETRY_ALARM_PREFIX};
 
 use crate::domain::{
-    AggregateRoot, Bug, PolicyContext, SchedulerDummyDeliveryPolicy,
-    SchedulerDummyDeliveryPolicySends, SchedulerRunsAskDeliveryPolicy,
+    AggregateRoot, Bug, PolicyContext, SchedulerRunsAskDeliveryPolicy,
     SchedulerRunsAskDeliveryPolicySends, SchedulerRunsLeaseDeliveryPolicy,
     SchedulerRunsLeaseDeliveryPolicySends, SchedulerSessionsTitleDeliveryPolicy,
     SchedulerSessionsTitleDeliveryPolicySends,
@@ -96,27 +97,6 @@ impl SchedulerRunsAskDeliveryPolicy for RunsAskDelivery {
             Some((root, alarm_id, at)) => {
                 Outputs::new().send_to(RunRoot::of(root), RecordAskAlarmReached { alarm_id, at })
             }
-            None => Outputs::new(),
-        })
-    }
-}
-
-/// `AlarmFired` for the test-only dummy's deadline → `RecordDeadlineAlarmReached`.
-#[derive(Clone, Debug, Default)]
-pub struct DummyDelivery;
-
-impl SchedulerDummyDeliveryPolicy for DummyDelivery {
-    fn alarm_fired(
-        &self,
-        fired: &AlarmFired,
-        _ctx: &PolicyContext,
-    ) -> Result<Outputs<SchedulerDummyDeliveryPolicySends>, Bug> {
-        let ours = |id: &str| id == DEADLINE_ALARM;
-        Ok(match delivered(fired, DUMMY_DOMAIN, ours) {
-            Some((root, alarm_id, at)) => Outputs::new().send_to(
-                DummyRoot::of(root),
-                RecordDeadlineAlarmReached { alarm_id, at },
-            ),
             None => Outputs::new(),
         })
     }

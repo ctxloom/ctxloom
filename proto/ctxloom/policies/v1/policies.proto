@@ -242,17 +242,6 @@ message ArmsTitleRetryPolicy {
   };
 }
 
-// The test-only dummy's deadline arms an alarm; its close cancels it.
-message ArmsDeadlinePolicy {
-  option (io.angzarr.v1.component) = {
-    component_name: "policy-arms-deadline"
-    policy: {
-      output_aggregate: "scheduler"
-      sends: ["io.angzarr.scheduler.v1.ArmAlarm", "io.angzarr.scheduler.v1.CancelAlarm"]
-    }
-  };
-}
-
 // A fired titler-retry alarm is delivered to its session.
 message SchedulerSessionsTitleDeliveryPolicy {
   option (io.angzarr.v1.component) = {
@@ -282,17 +271,6 @@ message SchedulerRunsAskDeliveryPolicy {
     policy: {
       output_aggregate: "runs"
       sends: ["ctxloom.runs.v1.RecordAskAlarmReached"]
-    }
-  };
-}
-
-// A fired deadline alarm is delivered to the test-only dummy.
-message SchedulerDummyDeliveryPolicy {
-  option (io.angzarr.v1.component) = {
-    component_name: "policy-scheduler-dummy-delivery"
-    policy: {
-      output_aggregate: "dummy"
-      sends: ["io.angzarr.scheduler.fixture.v1.RecordDeadlineAlarmReached"]
     }
   };
 }

@@ -7,8 +7,8 @@
 //! [`register`] registers every policy that runs in any core. The policies that arm and
 //! deliver alarms run in the daemon's core alone (owner ruling 2026-11-16: the daemon commits
 //! every alarm's trigger), so each family has its own entry: [`register_ask_expiry`],
-//! [`register_runs_lease`], [`register_title_retry`] and, for the scheduler's end-to-end tests,
-//! [`register_dummy_alarms`].
+//! [`register_runs_lease`] and [`register_title_retry`]. The test-only dummy's alarm policies
+//! are not here: `scheduler-fixture-wiring` holds them, so production depends on no fixture.
 
 /// The wiring layer: every policy's interface, its sends and its refusal choices.
 pub mod domain {
@@ -78,9 +78,6 @@ mod default_arms_expiry_policy {
 mod default_arms_title_retry_policy {
     pub(crate) use crate::title_retry::ArmsTitleRetryOnFailure as DefaultArmsTitleRetryPolicy;
 }
-mod default_arms_deadline_policy {
-    pub(crate) use crate::arms_deadline::ArmsDeadline as DefaultArmsDeadlinePolicy;
-}
 mod default_scheduler_sessions_title_delivery_policy {
     pub(crate) use crate::delivery::SessionsTitleDelivery as DefaultSchedulerSessionsTitleDeliveryPolicy;
 }
@@ -90,9 +87,6 @@ mod default_scheduler_runs_lease_delivery_policy {
 mod default_scheduler_runs_ask_delivery_policy {
     pub(crate) use crate::delivery::RunsAskDelivery as DefaultSchedulerRunsAskDeliveryPolicy;
 }
-mod default_scheduler_dummy_delivery_policy {
-    pub(crate) use crate::delivery::DummyDelivery as DefaultSchedulerDummyDeliveryPolicy;
-}
 /// The generated registration of every policy: `register` here registers all of them, the
 /// alarm policies too, and `register_<policy>` one with an implementation of its own.
 pub mod wiring {
@@ -100,7 +94,6 @@ pub mod wiring {
 }
 
 mod approval_expiry;
-mod arms_deadline;
 mod bugs;
 mod child_mint;
 mod close_cascade;
@@ -185,16 +178,6 @@ pub fn register_title_retry(registry: &mut Registry) {
         registry,
         register_arms_title_retry_policy::<crate::default_arms_title_retry_policy::DefaultArmsTitleRetryPolicy> => "title-retry arming policy",
         register_scheduler_sessions_title_delivery_policy::<crate::default_scheduler_sessions_title_delivery_policy::DefaultSchedulerSessionsTitleDeliveryPolicy> => "title-alarm delivery policy",
-    );
-}
-
-/// Registers the test-only dummy's alarm: its deadline arms it, its close cancels it, and the
-/// alarm reached is delivered to the dummy.
-pub fn register_dummy_alarms(registry: &mut Registry) {
-    register_each!(
-        registry,
-        register_arms_deadline_policy::<crate::default_arms_deadline_policy::DefaultArmsDeadlinePolicy> => "dummy deadline policy",
-        register_scheduler_dummy_delivery_policy::<crate::default_scheduler_dummy_delivery_policy::DefaultSchedulerDummyDeliveryPolicy> => "dummy alarm delivery policy",
     );
 }
 

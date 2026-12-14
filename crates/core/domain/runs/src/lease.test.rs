@@ -383,7 +383,8 @@ fn an_alarm_an_old_store_armed_reaches_a_run_and_ends_nothing() {
     run.fact(started(), "started:r");
     let due = crate::RecordLeaseAlarmReached {
         alarm_id: format!(
-            "run-lease:{}",
+            "{}{}",
+            crate::LEASE_ALARM_PREFIX,
             uuid::Uuid::from_slice(&crate::run_root(&run.state().session, 1).value).unwrap()
         ),
         at: Timestamp {

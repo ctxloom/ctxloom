@@ -23,7 +23,7 @@
 // rest now that the engine's observations are the run's; boxing a generated
 // variant is not ours to do, as in the runs, approvals and library-tree layers.
 #[allow(dead_code, clippy::too_many_lines, clippy::large_enum_variant)]
-mod domain {
+pub mod domain {
     include!(concat!(env!("OUT_DIR"), "/ctxloom.sessions.v1.domain.rs"));
 }
 include!(concat!(env!("OUT_DIR"), "/refusals.rs"));

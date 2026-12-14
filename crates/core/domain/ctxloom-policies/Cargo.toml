@@ -12,9 +12,13 @@ angzarr-embedded.workspace = true
 library-tree.workspace = true
 runs.workspace = true
 scheduler.workspace = true
+scheduler-fixture.workspace = true
 sessions.workspace = true
 tree-viewers.workspace = true
 uuid.workspace = true
+
+[build-dependencies]
+angzarr-build.workspace = true
 
 [lints]
 workspace = true

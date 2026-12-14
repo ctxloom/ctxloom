@@ -13,7 +13,7 @@
 //! as it is (scheduler.plan.md section 8).
 
 #[allow(dead_code)]
-mod domain {
+pub mod domain {
     include!(concat!(
         env!("OUT_DIR"),
         "/io.angzarr.scheduler.v1.domain.rs"

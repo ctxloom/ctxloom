@@ -3,6 +3,7 @@
 //! reaches the viewing session as a content-id change judged against the
 //! loadout the viewer carries.
 
+use crate::testing::{accepted, SessionAdapter, TreeViewersAdapter};
 use angzarr_embedded::angzarr_ports::memory::MemoryStore;
 use angzarr_embedded::testing::{block_on_ready as ready, Samples};
 use angzarr_embedded::v1::{event_page, CommandBook, Cover, Uuid};
@@ -21,7 +22,7 @@ const FILE: &str = "content/bundles/v2/demo/a.md";
 
 fn session_cover() -> Cover {
     Cover {
-        domain: SESSION_DOMAIN.to_string(),
+        aggregate: SESSION_DOMAIN.to_string(),
         root: Some(Uuid::from_bytes(SESSION_BYTES)),
         edition: None,
     }
@@ -29,7 +30,7 @@ fn session_cover() -> Cover {
 
 fn viewers_cover() -> Cover {
     Cover {
-        domain: TREE_VIEWERS_DOMAIN.to_string(),
+        aggregate: TREE_VIEWERS_DOMAIN.to_string(),
         root: Some(tree_viewers_root(TREE)),
         edition: None,
     }
@@ -44,12 +45,9 @@ struct World {
 impl World {
     fn new() -> World {
         let mut registry = Registry::new();
-        registry
-            .aggregate::<SessionAggregate>(SessionAggregate::default)
-            .unwrap()
-            .aggregate::<TreeViewersAggregate>(TreeViewersAggregate::default)
-            .unwrap();
-        super::register(&mut registry);
+        sessions::register_session(&mut registry, SessionAggregate::default).unwrap();
+        tree_viewers::register_tree_viewers(&mut registry, TreeViewersAggregate::default).unwrap();
+        crate::register(&mut registry);
         World {
             registry,
             store: MemoryStore::new(),
@@ -71,21 +69,21 @@ impl World {
     fn session_command(&mut self, command: impl Into<SessionCommand>) {
         let sampled = self.samples.next_sample();
         let book = CommandBook::command_of(session_cover(), &command.into());
-        ready(
-            self.kernel()
-                .handle::<SessionAggregate, _>(&self.store, book, &sampled),
-        )
-        .unwrap_or_else(|failure| panic!("{failure:?}"));
+        accepted(ready(self.kernel().handle::<SessionAdapter, _>(
+            &self.store,
+            book,
+            &sampled,
+        )));
     }
 
     fn viewers_command(&mut self, command: impl Into<TreeViewersCommand>) {
         let sampled = self.samples.next_sample();
         let book = CommandBook::command_of(viewers_cover(), &command.into());
-        ready(
-            self.kernel()
-                .handle::<TreeViewersAggregate, _>(&self.store, book, &sampled),
-        )
-        .unwrap_or_else(|failure| panic!("{failure:?}"));
+        accepted(ready(self.kernel().handle::<TreeViewersAdapter, _>(
+            &self.store,
+            book,
+            &sampled,
+        )));
     }
 
     /// A live session, and a run of it viewing the tree with `FILE` at `id`.

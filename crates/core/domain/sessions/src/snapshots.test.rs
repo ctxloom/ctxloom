@@ -161,7 +161,7 @@ fn a_snapshot_this_build_wrote_is_restored_as_it_is() {
     anchor.sent_messages = vec!["m1".to_string(), "m2".to_string()];
     anchor.unhanded = vec![crate::generated::UnhandedMessage {
         message_id: "m2".to_string(),
-        delivery: crate::shared::Delivery::Steer.into(),
+        delivery: crate::shared::Delivery::Steer,
         sender: None,
     }];
     let state = restored(anchor);

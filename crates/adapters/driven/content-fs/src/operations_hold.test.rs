@@ -2,14 +2,14 @@
 //! `state/locks/write.lock` and held for a whole write, so writers on one tree
 //! take turns, and the kernel frees it the instant its holder dies.
 
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
-use ctxloom_ports::{Operated, Operation, Operations, Put, WRITE_LOCK};
+use ctxloom_ports::{Operated, Operation, Operations, Put};
 use file_system::{Fs, Rooted};
 use os::Mode;
 
@@ -25,31 +25,45 @@ fn setup() -> (Arc<Rooted>, String) {
     (fs, tree)
 }
 
-/// The tree's lock file on the real disk, which a process other than this
-/// one can lock.
-fn lock_file(fs: &Rooted) -> PathBuf {
-    fs.root().join("proj/.ctxloom").join(WRITE_LOCK)
+/// Run in another process (see [`dying_holder`]): reads from its stdin the temporary
+/// root to hold the tree's write lock under, takes it, says so, and holds it until
+/// it is killed. A plain run of the suite gives it no stdin, and it does nothing.
+#[test]
+fn holder_process() {
+    let mut root = String::new();
+    if std::io::stdin().read_line(&mut root).unwrap_or(0) == 0 {
+        return;
+    }
+    let root = PathBuf::from(root.trim_end());
+    let ops = TreeOperations::new(Arc::new(Rooted::new(&root, &root).unwrap()));
+    let _held = ops.hold(&os::host().flavor().from_top(TREE)).unwrap();
+    println!("held");
+    std::thread::sleep(Duration::from_secs(600));
 }
 
-/// Another process that holds the tree's write lock, until it is killed: a
-/// shell that takes the `flock`, says so, and becomes `sleep` still holding
-/// the descriptor, so killing it is a writer dying with the lock held.
+/// Another process that holds the tree's write lock, until it is killed: this
+/// test binary run as `holder_process`, so killing it is a writer dying with
+/// the lock held.
 fn dying_holder(fs: &Rooted) -> Child {
-    let file = lock_file(fs);
-    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-    let mut child = Command::new("sh")
-        .arg("-c")
-        .arg(r#"exec 9>"$1"; flock -x 9; echo held; exec sleep 600"#)
-        .arg("sh")
-        .arg(&file)
+    let mut child = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "operations::hold_tests::holder_process",
+            "--nocapture",
+        ])
+        .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
-        .expect("sh and flock(1) are on the PATH");
-    let mut said = String::new();
-    BufReader::new(child.stdout.take().unwrap())
-        .read_line(&mut said)
-        .unwrap();
-    assert_eq!(said.trim(), "held", "the holder holds the lock");
+        .expect("the test binary runs");
+    let mut stdin = child.stdin.take().unwrap();
+    writeln!(stdin, "{}", fs.root().display()).unwrap();
+    // Held open, so the holder's read is a line and not the end of input.
+    std::mem::forget(stdin);
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    assert!(
+        lines.any(|line| line.is_ok_and(|line| line == "held")),
+        "the holder holds the lock"
+    );
     child
 }
 

@@ -278,44 +278,6 @@ message RecordStepDone {
   string revision_failed = 5;
 }
 
-// A writer takes up an intent a writer that is gone left pending (the retry of
-// a request a killed daemon was making): it stamps the intent with its own
-// generation, so no other writer takes it for abandoned. Keyed
-// `resumed:{request_id}:{writer}`; an intent that is not pending, or that this
-// writer holds already, records nothing. Additive.
-message RecordIntentResumed {
-  option (io.angzarr.v1.fact) = {
-    component: "ctxloom.library.v1.LibraryState"
-    emits: ["ctxloom.library.v1.IntentResumed"]
-  };
-
-  string request_id = 1;
-  // The resuming writer's generation.
-  string writer = 2;
-}
-
-// A writer that met another request's intent covering its path decides it
-// abandoned: the intent's writer is gone, so it is superseded. The evidence is
-// the deciding writer's own generation; the intent is refused `IntentLive`
-// when it is stamped with that generation (its writer is the one that is
-// current), so the judgement is the aggregate's, atomic with the state.
-// Its command id is derived from `abandon:{tree}:{request_id}:{writer}`.
-// Additive.
-message AbandonIntent {
-  option (io.angzarr.v1.command) = {
-    component: "ctxloom.library.v1.LibraryState"
-    emits: ["ctxloom.library.v1.IntentSuperseded"]
-    refuses: "ctxloom.library.v1.IntentLive"
-  };
-
-  string name = 1;
-  string request_id = 2;
-  // The request that found it.
-  string by_cause = 3;
-  // The deciding writer's generation.
-  string writer = 4;
-}
-
 // 10b (U3): a step failed; final.
 message RecordStepFailed {
   option (io.angzarr.v1.fact) = {
@@ -364,14 +326,11 @@ message Evidence {
   optional PlanRejected plan_rejection = 2;
   // The path is the built-in bundle's (ruling 127).
   bool builtin = 3;
-  // The generation of the writer that sent the command: an id the daemon
-  // mints at each start (a station's epoch, later). The intent it records is
-  // stamped with it. Additive.
-  string writer = 8;
   // Were `in_motion` (4), `in_git` (5), `ignored` (6) and `root` (7), git's
-  // evidence (G1, L11; gone: the library is git-free).
-  reserved 4, 5, 6, 7;
-  reserved "in_motion", "in_git", "ignored", "root";
+  // evidence (G1, L11; gone: the library is git-free); `writer` (8) was the
+  // writer-generation stamp (gone: writers on a tree take its OS lock).
+  reserved 4, 5, 6, 7, 8;
+  reserved "in_motion", "in_git", "ignored", "root", "writer";
 }
 
 // One step of an intent: exactly one of its fields is set (a oneof on the
@@ -404,7 +363,6 @@ message ReplaceFile {
     refuses: "ctxloom.library.v1.BuiltinReadOnly"
     refuses: "ctxloom.library.v1.PlanRejected"
     refuses: "ctxloom.library.v1.OneChangePerCall"
-    refuses: "ctxloom.library.v1.PathPending"
   };
 
   string name = 1;
@@ -434,7 +392,6 @@ message CreateDirectory {
     refuses: "ctxloom.library.v1.ResourceExists"
     refuses: "ctxloom.library.v1.BuiltinReadOnly"
     refuses: "ctxloom.library.v1.PlanRejected"
-    refuses: "ctxloom.library.v1.PathPending"
   };
 
   string name = 1;
@@ -452,7 +409,6 @@ message TrashPath {
     refuses: "ctxloom.library.v1.NoSuchResource"
     refuses: "ctxloom.library.v1.PlanStale"
     refuses: "ctxloom.library.v1.BuiltinReadOnly"
-    refuses: "ctxloom.library.v1.PathPending"
   };
 
   string name = 1;
@@ -488,10 +444,9 @@ message PurgeTrash {
   string request_id = 2;
   // Whole days since `trashed_at`, by the daemon's clock.
   uint32 age_days = 3;
-  // The generation of the writer that sent the purge: the intent it records
-  // is stamped with it, so a purge in flight is live to that writer and not
-  // another's to supersede. Additive; empty reads as a gone writer's.
-  string writer = 4;
+  // Was `string writer = 4` (the writer-generation stamp, gone).
+  reserved 4;
+  reserved "writer";
 }
 
 // ctxloom's own move: one rename, recorded as such (L7).
@@ -502,7 +457,6 @@ message MovePath {
     refuses: "ctxloom.library.v1.NoSuchResource"
     refuses: "ctxloom.library.v1.ResourceExists"
     refuses: "ctxloom.library.v1.PlanStale"
-    refuses: "ctxloom.library.v1.PathPending"
   };
 
   string name = 1;
@@ -533,7 +487,6 @@ message RunSequence {
     emits: ["ctxloom.library.v1.ChangeIntended"]
     refuses: "ctxloom.library.v1.PlanStale"
     refuses: "ctxloom.library.v1.PlanRejected"
-    refuses: "ctxloom.library.v1.PathPending"
   };
 
   string name = 1;
@@ -596,16 +549,11 @@ message Intent {
   // (materialize, manage uninstall, bundle move --to
   // <remote>). Additive.
   repeated ForeignFile foreign = 6;
-  // When the intent was recorded: the recorded time of its `ChangeIntended`
-  // page, set by the fold, never carried by the event. Absent on an intent
-  // an earlier build recorded: its age is unknown, and an intent of unknown
-  // age covers no path (`PathPending`). Additive.
-  google.protobuf.Timestamp intended_at = 7;
-  // The generation of the writer that holds the intent: the command's
-  // `Evidence.writer`, restamped by `IntentResumed`. A writer that is not the
-  // holder may decide it abandoned (`AbandonIntent`). Empty on an intent an
-  // earlier build recorded: held by no current writer. Additive.
-  string writer = 8;
+  // Were `intended_at` (7, the age a pending path was held against) and
+  // `writer` (8, the writer generation): gone, writers on a tree take its
+  // OS lock.
+  reserved 7, 8;
+  reserved "intended_at", "writer";
 }
 
 // 10c (U10, L15, T26): a file of another tool's that a command writes (an
@@ -681,13 +629,6 @@ message HomeRepositoryMade {
   string name = 1;
 }
 
-// A writer took up a pending intent a gone writer left, and holds it now.
-message IntentResumed {
-  option (io.angzarr.v1.event) = {component: "ctxloom.library.v1.LibraryState"};
-  string request_id = 1;
-  string writer = 2;
-}
-
 // A pending intent whose base an observation changed (Q6, U13).
 message IntentSuperseded {
   option (io.angzarr.v1.event) = {component: "ctxloom.library.v1.LibraryState"};
@@ -727,23 +668,6 @@ message PlanStale {
   // files' ids.
   string expected = 4;
   string found = 5;
-}
-
-// `library-tree-path-pending`: another intent not yet applied covers the
-// path (or a path above or below it), recorded within the bound; retry
-// once it settles. ABORTED, as `PlanStale`: the caller looks again.
-message PathPending {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_ABORTED;
-  string path = 1;
-  // The pending intent that covers it.
-  string request_id = 2;
-}
-
-// `library-tree-intent-live`: the intent is held by the writer that asked to
-// abandon it, so it is not abandoned.
-message IntentLive {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
-  string request_id = 1;
 }
 
 // `library-tree-resource-exists`.

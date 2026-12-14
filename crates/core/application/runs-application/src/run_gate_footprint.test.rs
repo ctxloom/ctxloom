@@ -327,7 +327,6 @@ fn test_replanning_and_never_are_told_apart() {
         name: OWN.to_string(),
         request_id: "r".to_string(),
         age_days: 9,
-        writer: String::new(),
     }
     .into();
     assert_eq!(

@@ -125,13 +125,13 @@ Feature: writes — every change to ctxloom's own trees is whole or absent, and 
       And the output reports "events[<applied>].type" as "StepApplied"
       And the output reports "events[<applied>].request_id" as the value of "events[1].request_id"
 
-      # A retry that finds its intent still pending takes it up (`IntentResumed`, the retry's own
-      # daemon generation) before it goes on; one that finds it done is answered from the record,
-      # and so is one whose file the first observation of the tree attributes to the intent.
+      # A retry that finds its intent still pending goes on from its first step not done, and
+      # records nothing of taking it up; one that finds it done is answered from the record, and
+      # so is one whose file the first observation of the tree attributes to the intent.
       Examples:
         | point                                                     | events | applied |
-        | after the write's intent is recorded, before it is staged | 4      | 3       |
-        | after the write is staged, before it is renamed in        | 4      | 3       |
+        | after the write's intent is recorded, before it is staged | 3      | 2       |
+        | after the write is staged, before it is renamed in        | 3      | 2       |
         | after the write is renamed in, before it is recorded done | 3      | 2       |
         | after the write is recorded done, before it is answered   | 3      | 2       |
 

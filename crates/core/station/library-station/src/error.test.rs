@@ -82,8 +82,8 @@ fn a_refusal_says_its_code_and_args() {
 #[test]
 fn a_rejection_is_named_by_its_refusals_type() {
     assert_eq!(
-        refusal_name("type.googleapis.com/ctxloom.library.v1.PathPending"),
-        "PathPending"
+        refusal_name("type.googleapis.com/ctxloom.library.v1.PlanStale"),
+        "PlanStale"
     );
     assert_eq!(refusal_name(""), "");
 }

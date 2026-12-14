@@ -100,13 +100,11 @@ pub fn run_allowlist() -> Allowlist {
 /// The library commands a run may send, judged against its footprint by the
 /// stamp: its writes. The one list a station acting for a run is allowed too.
 ///
-/// A run is allowed NONE of the four messages that bind it to an intent:
-/// `RecordStepDone`, `RecordStepFailed`, `RecordTreeObserved` (facts) and
-/// `AbandonIntent` (a command). The step-fact and abandon halves of the binding
-/// machinery are built and tested but off, since nothing lists those messages:
-/// `fact_denial` holds a step done's observed paths to the grant's, the abandon's
-/// `writer` is stamped from the run, and the library aggregate refuses an abandon
-/// that names no writer.
+/// A run is allowed NONE of the three facts that bind it to an intent:
+/// `RecordStepDone`, `RecordStepFailed` and `RecordTreeObserved`. The step-fact
+/// half of the binding machinery is built and tested but off, since nothing lists
+/// those messages: `fact_denial` holds a step done's observed paths to the
+/// grant's.
 ///
 /// The command-id half is LIVE. `namespaced` derives every allowed library
 /// command's `command_id` (the intent's request id) through `run_request_id`, for
@@ -115,11 +113,8 @@ pub fn run_allowlist() -> Allowlist {
 /// deterministic, so a resend is still a duplicate, and a run sending another
 /// run's command id gets an intent of its own.
 ///
-/// A deliberate widening lists the facts on a run's record and the abandon here,
-/// after the two gaps are closed: (5) the aggregate still refuses a run abandoning
-/// its own intent when the intent's evidence writer is the run's, and cannot tell
-/// a run's decision from the daemon's, so it needs a typed own-marker on the
-/// abandon; (6i) the aggregate does not check a step fact's observed paths against
+/// A deliberate widening lists the facts on a run's record here, after this gap
+/// is closed: the aggregate does not check a step fact's observed paths against
 /// the intent's own step paths, so a run could restate ids inside its grant that
 /// its step did not write, which matters where two runs' grants overlap.
 pub(crate) fn run_library_commands() -> Vec<String> {
@@ -525,7 +520,7 @@ impl Gate for RunGate {
 /// and the id, so each run's intents are its own and a run naming another's
 /// id names an intent of its own that is not there. The gate sends every id a
 /// run names a library intent by through this: a command's own id (the
-/// intent's request id), a step fact's `request_id`, an abandon's.
+/// intent's request id) and a step fact's `request_id`.
 pub fn run_request_id(run: &str, given: &str) -> String {
     uuid::Uuid::new_v5(
         &uuid::Uuid::NAMESPACE_URL,
@@ -535,15 +530,8 @@ pub fn run_request_id(run: &str, given: &str) -> String {
     .to_string()
 }
 
-/// The writer a run's decisions are stamped with: the run, never the
-/// sender's word.
-pub(crate) fn run_writer(run: &str) -> String {
-    format!("run:{run}")
-}
-
 /// A run's library intents put into the run's own namespace: its command
-/// ids, the request ids of its step facts, and an abandon's (which also names
-/// the run as the writer that decides, whatever it sent).
+/// ids and the request ids of its step facts.
 fn namespaced(runner: &Runner, book: &mut CommandBook) {
     let run = runner.run_id();
     let Some(CommandPage {
@@ -554,19 +542,17 @@ fn namespaced(runner: &Runner, book: &mut CommandBook) {
     };
     match body {
         Some(command_page::Body::Command(command)) => {
-            let Some(Ok(library)) = command.payload.as_ref().map(LibraryCommand::from_any) else {
+            if !matches!(
+                command.payload.as_ref().map(LibraryCommand::from_any),
+                Some(Ok(_))
+            ) {
                 return;
-            };
+            }
             if let Some(id) = command_id.as_mut() {
                 let given = uuid_text(&id.value);
                 let mapped = uuid::Uuid::parse_str(&run_request_id(&run, &given))
                     .expect("a derived id is a UUID");
                 id.value = mapped.as_bytes().to_vec().into();
-            }
-            if let LibraryCommand::AbandonIntent(mut abandon) = library {
-                abandon.request_id = run_request_id(&run, &abandon.request_id);
-                abandon.writer = run_writer(&run);
-                command.payload = Some(LibraryCommand::AbandonIntent(abandon).to_any());
             }
         }
         Some(command_page::Body::Fact(fact)) => {

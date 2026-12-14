@@ -19,16 +19,15 @@ use angzarr_embedded_macros::{aggregate, applies, handles_cmd, handles_fact};
 
 use crate::refusal::refuse;
 use crate::{
-    AbandonIntent, BundleExported, ChangeFailed, ChangeIntended, ChangeStatus, CreateDirectory,
-    DirtyPath, Evidence, External, HomeRepositoryMade, Intent, IntentResumed, IntentSuperseded,
-    Library, LibraryCommand, LibraryEvent, LibraryTreeRejection, MovePath, PurgeSlot, PurgeTrash,
-    RecordBundleExported, RecordIntentResumed, RecordStepDone, RecordStepFailed,
-    RecordTreeInstalled, RecordTreeListed, RecordTreeObserved, ReplaceFile, RunSequence, Step,
-    StepApplied, TrashPath, TreeInstalled, TreeObserved, KEEP_DAYS,
+    BuiltinReadOnly, NoSuchResource, NoSuchSlot, OneChangePerCall, PlanRejected, PlanStale,
+    ResourceExists, SlotNotDue,
 };
 use crate::{
-    BuiltinReadOnly, IntentLive, NoSuchResource, NoSuchSlot, OneChangePerCall, PathPending,
-    PlanRejected, PlanStale, ResourceExists, SlotNotDue,
+    BundleExported, ChangeFailed, ChangeIntended, ChangeStatus, CreateDirectory, DirtyPath,
+    Evidence, External, HomeRepositoryMade, Intent, IntentSuperseded, Library, LibraryCommand,
+    LibraryEvent, LibraryTreeRejection, MovePath, PurgeSlot, PurgeTrash, RecordBundleExported,
+    RecordStepDone, RecordStepFailed, RecordTreeInstalled, RecordTreeListed, RecordTreeObserved,
+    ReplaceFile, RunSequence, Step, StepApplied, TrashPath, TreeInstalled, TreeObserved, KEEP_DAYS,
 };
 use std::collections::BTreeMap;
 
@@ -45,16 +44,6 @@ pub const FOREIGN_WRITERS: &[&str] = &[
     "project uninstall",
     "bundle move",
 ];
-
-/// How long an intent not yet applied covers its paths against another
-/// request's write, in seconds of recorded time. Past it the intent is
-/// superseded: a writer that died mid-sequence frees its paths. The library's
-/// own steps carry no timeout (each is one filesystem operation); the longest
-/// existing bounds in a write's reach are a git invocation's 30 s
-/// (`worktree_git::DEFAULT_TIMEOUT`) and a run's lease of 60 s
-/// (`run_ports::LEASE_SECONDS`, the time a holder may be silent before it is
-/// taken to be gone). The bound is twice the first and equals the second.
-pub const PENDING_BOUND_SECONDS: i64 = 60;
 
 /// The code of a foreign step planned where no foreign writer's sequence
 /// holds it (protos.md §1.1: a bug of the plan, never the caller's).
@@ -81,14 +70,6 @@ impl LibraryAggregate {
     }
 }
 
-/// Who is writing and when, as the command's context records it: its own
-/// request, which no pending intent of its own covers against it, and the
-/// recorded time its pending intents are aged against.
-struct Claim {
-    request: String,
-    at: i64,
-}
-
 /// The request id the command of `ctx` is: its command id as UUID text.
 fn request_of(ctx: &Context) -> String {
     ctx.command
@@ -97,44 +78,6 @@ fn request_of(ctx: &Context) -> String {
         .and_then(|id| uuid::Uuid::from_slice(&id.value).ok())
         .map(|id| id.to_string())
         .unwrap_or_default()
-}
-
-fn claim(ctx: &Context) -> Claim {
-    Claim {
-        request: request_of(ctx),
-        at: ctx.recorded_at().seconds,
-    }
-}
-
-/// Whether `a` and `b` are one path, or one is below the other.
-fn overlaps(a: &str, b: &str) -> bool {
-    let below = |outer: &str, inner: &str| {
-        let outer = outer.trim_end_matches('/');
-        inner == outer || inner.starts_with(&format!("{outer}/"))
-    };
-    below(a, b) || below(b, a)
-}
-
-/// The library paths the not-yet-done `step` writes: the same paths
-/// [`overtakes`] reads an outside change against.
-fn written(step: &Step) -> Vec<&str> {
-    let mut paths = Vec::new();
-    if let Some(replace) = step.replace.as_ref().filter(|replace| !replace.foreign) {
-        paths.push(replace.path.as_str());
-    }
-    if let Some(create) = &step.create {
-        paths.push(create.path.as_str());
-    }
-    if let Some(trash) = &step.trash {
-        paths.push(trash.path.as_str());
-    }
-    if let Some(moved) = &step.r#move {
-        paths.push(moved.from.as_str());
-        if moved.to_tree.is_empty() {
-            paths.push(moved.to.as_str());
-        }
-    }
-    paths
 }
 
 /// Which of the evidence's checks a command answers to: each command
@@ -256,52 +199,12 @@ impl LibraryAggregate {
         Ok(())
     }
 
-    /// The request of a pending intent, recorded within
-    /// [`PENDING_BOUND_SECONDS`] of `at`, with a step not yet done that
-    /// writes at, above or below `path`: none of `except`'s own. An intent
-    /// with no recorded time (one an earlier build recorded) covers nothing.
-    fn pending_cover(&self, path: &str, at: i64, except: &str) -> Option<String> {
-        if !crate::in_library(path) {
-            return None;
-        }
-        self.library
-            .pending
-            .values()
-            .filter(|intent| intent.request_id != except)
-            .filter(|intent| {
-                let since = intent.intended_at.seconds;
-                since > 0 && at - since < PENDING_BOUND_SECONDS
-            })
-            .find(|intent| {
-                intent
-                    .steps
-                    .iter()
-                    .skip(intent.done as usize)
-                    .any(|step| written(step).into_iter().any(|held| overlaps(held, path)))
-            })
-            .map(|intent| intent.request_id.clone())
-    }
-
-    /// `path` refused when another request's pending intent covers it.
-    fn unclaimed(&self, path: &str, claim: &Claim) -> Result<(), LibraryTreeRejection> {
-        match self.pending_cover(path, claim.at, &claim.request) {
-            Some(request_id) => Err(LibraryTreeRejection::PathPending {
-                path: path.to_string(),
-                request_id,
-            }),
-            None => Ok(()),
-        }
-    }
-
     /// One step of a sequence judged on the content its plan read. Not on
     /// existence: a sequence refuses only what its `refuses` lists, and a
     /// retry resumes steps whose paths an earlier try already made or took
     /// away (T28), so the operation's own NOREPLACE is the word on that
     /// (10b, U8).
-    fn step(&self, step: &Step, claim: &Claim) -> Result<(), LibraryTreeRejection> {
-        for path in written(step) {
-            self.unclaimed(path, claim)?;
-        }
+    fn step(&self, step: &Step) -> Result<(), LibraryTreeRejection> {
         if let Some(replace) = step.replace.as_ref().filter(|replace| !replace.foreign) {
             return self.fresh(&replace.path, &replace.base_oid);
         }
@@ -315,12 +218,7 @@ impl LibraryAggregate {
     }
 
     /// The intent of the command `ctx` carries, its steps `steps`.
-    fn intent(
-        &self,
-        verb: String,
-        steps: Vec<Step>,
-        (ctx, writer): (&Context, &str),
-    ) -> ChangeIntended {
+    fn intent(&self, verb: String, steps: Vec<Step>, ctx: &Context) -> ChangeIntended {
         let request_id = request_of(ctx);
         ChangeIntended {
             intent: Intent {
@@ -332,10 +230,6 @@ impl LibraryAggregate {
                 // A foreign writer's sequence lists its files (step 10c
                 // U10): `sequence` sets them.
                 foreign: Vec::new(),
-                // Set by the fold, from the page's recorded time.
-                intended_at: angzarr_embedded::Timestamp::default(),
-                // The generation of the writer that sent the command.
-                writer: writer.to_string(),
             },
         }
     }
@@ -655,13 +549,7 @@ impl LibraryAggregate {
     /// plan, then on the content the plan read there.
     #[handles_cmd(
         ReplaceFile,
-        refuses(
-            PlanStale,
-            BuiltinReadOnly,
-            PlanRejected,
-            OneChangePerCall,
-            PathPending
-        )
+        refuses(PlanStale, BuiltinReadOnly, PlanRejected, OneChangePerCall)
     )]
     fn replace(
         &self,
@@ -680,7 +568,6 @@ impl LibraryAggregate {
                 Ok(())
             })
             .and_then(|()| self.one_file(&cmd.path))
-            .and_then(|()| self.unclaimed(&cmd.path, &claim(ctx)))
             .and_then(|()| self.fresh(&cmd.path, &cmd.base_oid))
             .map_err(|rejection| {
                 refuse!(
@@ -689,7 +576,6 @@ impl LibraryAggregate {
                     Refuses<Self, ReplaceFile>,
                     [
                         OneChangePerCall { paths } => OneChangePerCall,
-                        PathPending { path, request_id } => PathPending,
                         PlanStale { path, expected, found } => PlanStale,
                         BuiltinReadOnly { bundle } => BuiltinReadOnly,
                         PlanRejected { code, args } => PlanRejected,
@@ -697,7 +583,6 @@ impl LibraryAggregate {
                 )
             })?;
         let verb = cmd.verb.clone();
-        let writer = cmd.evidence.writer.clone();
         let step = Step {
             replace: Some(cmd),
             create: None,
@@ -705,13 +590,13 @@ impl LibraryAggregate {
             r#move: None,
             purge: None,
         };
-        Ok(Some(self.intent(verb, vec![step], (ctx, &writer))))
+        Ok(Some(self.intent(verb, vec![step], ctx)))
     }
 
     /// A new directory, never over something the record knows is there.
     #[handles_cmd(
         CreateDirectory,
-        refuses(ResourceExists, BuiltinReadOnly, PlanRejected, PathPending)
+        refuses(ResourceExists, BuiltinReadOnly, PlanRejected)
     )]
     fn create(
         &self,
@@ -723,7 +608,6 @@ impl LibraryAggregate {
             builtin: true,
         };
         judge(&cmd.evidence, &cmd.path, checks)
-            .and_then(|()| self.unclaimed(&cmd.path, &claim(ctx)))
             .and_then(|()| self.absent(&cmd.path))
             .map_err(|rejection| {
                 refuse!(
@@ -731,7 +615,6 @@ impl LibraryAggregate {
                     rejection,
                     Refuses<Self, CreateDirectory>,
                     [
-                        PathPending { path, request_id } => PathPending,
                         ResourceExists { path } => ResourceExists,
                         BuiltinReadOnly { bundle } => BuiltinReadOnly,
                         PlanRejected { code, args } => PlanRejected,
@@ -739,7 +622,6 @@ impl LibraryAggregate {
                 )
             })?;
         let verb = cmd.verb.clone();
-        let writer = cmd.evidence.writer.clone();
         let step = Step {
             replace: None,
             create: Some(cmd),
@@ -747,15 +629,12 @@ impl LibraryAggregate {
             r#move: None,
             purge: None,
         };
-        Ok(Some(self.intent(verb, vec![step], (ctx, &writer))))
+        Ok(Some(self.intent(verb, vec![step], ctx)))
     }
 
     /// A path into the trash: it must not be known gone, and its files
     /// must be the one the caller saw.
-    #[handles_cmd(
-        TrashPath,
-        refuses(NoSuchResource, PlanStale, BuiltinReadOnly, PathPending)
-    )]
+    #[handles_cmd(TrashPath, refuses(NoSuchResource, PlanStale, BuiltinReadOnly))]
     fn trash(
         &self,
         cmd: TrashPath,
@@ -767,7 +646,6 @@ impl LibraryAggregate {
         };
         judge(&cmd.evidence, &cmd.path, checks)
             .and_then(|()| self.present(&cmd.path))
-            .and_then(|()| self.unclaimed(&cmd.path, &claim(ctx)))
             .and_then(|()| self.fresh_under(&cmd.path, &cmd.bases))
             .map_err(|rejection| {
                 refuse!(
@@ -776,14 +654,12 @@ impl LibraryAggregate {
                     Refuses<Self, TrashPath>,
                     [
                         NoSuchResource { path } => NoSuchResource,
-                        PathPending { path, request_id } => PathPending,
                         PlanStale { path, expected, found } => PlanStale,
                         BuiltinReadOnly { bundle } => BuiltinReadOnly,
                     ]
                 )
             })?;
         let verb = cmd.verb.clone();
-        let writer = cmd.evidence.writer.clone();
         let step = Step {
             replace: None,
             create: None,
@@ -791,15 +667,12 @@ impl LibraryAggregate {
             r#move: None,
             purge: None,
         };
-        Ok(Some(self.intent(verb, vec![step], (ctx, &writer))))
+        Ok(Some(self.intent(verb, vec![step], ctx)))
     }
 
     /// ctxloom's own move: from a path not known gone, to one not known
     /// there, `from`'s files the ones the plan read.
-    #[handles_cmd(
-        MovePath,
-        refuses(NoSuchResource, ResourceExists, PlanStale, PathPending)
-    )]
+    #[handles_cmd(MovePath, refuses(NoSuchResource, ResourceExists, PlanStale))]
     fn move_path(
         &self,
         cmd: MovePath,
@@ -810,11 +683,6 @@ impl LibraryAggregate {
         let here = cmd.to_tree.is_empty();
         judge(&cmd.evidence, &cmd.from, Checks::default())
             .and_then(|()| self.present(&cmd.from))
-            .and_then(|()| self.unclaimed(&cmd.from, &claim(ctx)))
-            .and_then(|()| match here {
-                true => self.unclaimed(&cmd.to, &claim(ctx)),
-                false => Ok(()),
-            })
             .and_then(|()| if here { self.absent(&cmd.to) } else { Ok(()) })
             .and_then(|()| self.fresh_under(&cmd.from, &cmd.bases))
             .map_err(|rejection| {
@@ -824,14 +692,12 @@ impl LibraryAggregate {
                     Refuses<Self, MovePath>,
                     [
                         NoSuchResource { path } => NoSuchResource,
-                        PathPending { path, request_id } => PathPending,
                         ResourceExists { path } => ResourceExists,
                         PlanStale { path, expected, found } => PlanStale,
                     ]
                 )
             })?;
         let verb = cmd.verb.clone();
-        let writer = cmd.evidence.writer.clone();
         let step = Step {
             replace: None,
             create: None,
@@ -839,12 +705,12 @@ impl LibraryAggregate {
             r#move: Some(cmd),
             purge: None,
         };
-        Ok(Some(self.intent(verb, vec![step], (ctx, &writer))))
+        Ok(Some(self.intent(verb, vec![step], ctx)))
     }
 
     /// A retryable sequence (T28): its evidence judged once, each step's
     /// content judged as its own command's; the steps kept in the intent.
-    #[handles_cmd(RunSequence, refuses(PlanStale, PlanRejected, PathPending))]
+    #[handles_cmd(RunSequence, refuses(PlanStale, PlanRejected))]
     fn sequence(
         &self,
         cmd: RunSequence,
@@ -866,60 +732,21 @@ impl LibraryAggregate {
                 }
                 Ok(())
             })
-            .and_then(|()| {
-                cmd.steps
-                    .iter()
-                    .try_for_each(|step| self.step(step, &claim(ctx)))
-            })
+            .and_then(|()| cmd.steps.iter().try_for_each(|step| self.step(step)))
             .map_err(|rejection| {
                 refuse!(
                     LibraryTreeRejection,
                     rejection,
                     Refuses<Self, RunSequence>,
                     [
-                        PathPending { path, request_id } => PathPending,
                         PlanStale { path, expected, found } => PlanStale,
                         PlanRejected { code, args } => PlanRejected,
                     ]
                 )
             })?;
-        let writer = cmd.evidence.writer.clone();
-        let mut intended = self.intent(cmd.verb, cmd.steps, (ctx, &writer));
+        let mut intended = self.intent(cmd.verb, cmd.steps, ctx);
         intended.intent.foreign = cmd.foreign;
         Ok(Some(intended))
-    }
-
-    /// A writer that met another request's intent over its path decides it
-    /// abandoned: its writer is gone, so it is superseded. Refused
-    /// `IntentLive` when the intent is stamped with the deciding writer's own
-    /// generation, or when the decision names no writer, so the judgement is made on the state it judges. An intent
-    /// not pending (settled meanwhile) records nothing.
-    #[handles_cmd(AbandonIntent, refuses(IntentLive))]
-    fn abandon(
-        &self,
-        cmd: AbandonIntent,
-        ctx: &Context,
-    ) -> Result<Option<IntentSuperseded>, Failed<Refuses<Self, AbandonIntent>>> {
-        let _ = ctx;
-        let Some(intent) = self.library.pending.get(&cmd.request_id) else {
-            return Ok(None);
-        };
-        // A decision that names no writer is evidence of nothing: it is
-        // refused as live, as a decision by the holder is.
-        if cmd.writer.is_empty() || intent.writer == cmd.writer {
-            return Err(refuse!(
-                LibraryTreeRejection,
-                LibraryTreeRejection::IntentLive {
-                    request_id: cmd.request_id,
-                },
-                Refuses<Self, AbandonIntent>,
-                [IntentLive { request_id } => IntentLive]
-            ));
-        }
-        Ok(Some(IntentSuperseded {
-            request_id: cmd.request_id,
-            by_cause: cmd.by_cause,
-        }))
     }
 
     /// The purge of a kept trash slot (G12, L12): the slot must be in the
@@ -967,7 +794,7 @@ impl LibraryAggregate {
         Ok(Some(self.intent(
             "trash purge".to_string(),
             vec![step],
-            (ctx, &cmd.writer),
+            ctx,
         )))
     }
 
@@ -1074,27 +901,6 @@ impl LibraryAggregate {
         }))
     }
 
-    /// A pending intent a gone writer left, taken up by the writer that
-    /// retries it: stamped with that writer's generation. An intent not
-    /// pending, or already held by that writer, records nothing.
-    #[handles_fact(RecordIntentResumed)]
-    fn intent_resumed(
-        &self,
-        fact: RecordIntentResumed,
-        ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
-        let _ = ctx;
-        let held_elsewhere = self
-            .library
-            .pending
-            .get(&fact.request_id)
-            .is_some_and(|intent| intent.writer != fact.writer);
-        recorded(held_elsewhere.then_some(IntentResumed {
-            request_id: fact.request_id,
-            writer: fact.writer,
-        }))
-    }
-
     /// A bundle of this tree exported, as it was made (AIP-155).
     #[handles_fact(RecordBundleExported)]
     fn bundle_exported(
@@ -1162,15 +968,6 @@ impl LibraryAggregate {
     fn tree_installed(&mut self, event: TreeInstalled, page: &PageContext) {
         self.library.apply_page(
             &LibraryEvent::TreeInstalled(event),
-            page.sequence,
-            page.meta,
-        );
-    }
-
-    #[applies(IntentResumed)]
-    fn intent_resumed_applied(&mut self, event: IntentResumed, page: &PageContext) {
-        self.library.apply_page(
-            &LibraryEvent::IntentResumed(event),
             page.sequence,
             page.meta,
         );

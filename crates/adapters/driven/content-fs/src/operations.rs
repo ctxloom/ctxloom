@@ -689,6 +689,6 @@ mod tests;
 #[path = "operations_refill.test.rs"]
 mod refill_tests;
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 #[path = "operations_hold.test.rs"]
 mod hold_tests;

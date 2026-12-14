@@ -280,22 +280,6 @@ impl<E: Edge + 'static> Api<E> {
             .map_err(api_error)
     }
 
-    /// The intent of the request `request_id` a gone writer left pending,
-    /// taken up by this daemon's generation before its retry goes on with
-    /// it (the station's recording port).
-    pub(crate) async fn resume_intent(
-        &self,
-        tree: &TreeName,
-        request_id: &str,
-        steps: &[library_tree::Step],
-    ) -> Result<(), ApiError> {
-        station_pipeline!(self, pipeline);
-        pipeline
-            .resume(tree, request_id, steps)
-            .await
-            .map_err(api_error)
-    }
-
     /// The step `step` (number `at`) of the write `made` makes (the
     /// station's `Pipeline::make_step`).
     pub(crate) async fn make_step(

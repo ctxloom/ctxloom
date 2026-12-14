@@ -1034,29 +1034,5 @@ async fn a_run_is_refused_the_step_facts_the_observation_and_the_abandon_on_the_
         assert_eq!(status.code(), unserved.code());
         assert_eq!(status.message(), unserved.message());
     }
-    let abandon: library_tree::LibraryCommand = library_tree::AbandonIntent {
-        name: OWN.to_string(),
-        request_id: "5f0c7a52-aaaa-5aaa-8aaa-000000000001".to_string(),
-        by_cause: "c".to_string(),
-        writer: "w".to_string(),
-    }
-    .into();
-    let packed = abandon.to_any();
-    let status = world
-        .client()
-        .send(presenting(
-            send_to_tree(
-                OWN,
-                Any {
-                    type_url: packed.type_url,
-                    value: packed.value,
-                },
-            ),
-            &key(),
-        ))
-        .await
-        .expect_err("refused");
-    assert_eq!(status.code(), unserved.code());
-    assert_eq!(status.message(), unserved.message());
     assert_eq!(world.run_pages().await, before, "nothing was written");
 }

@@ -357,20 +357,6 @@ pub(crate) fn observed_denial(
     })
 }
 
-/// Whether the footprint holds a write grant on `tree`, any path.
-fn writes_tree(footprint: Option<&Footprint>, tree: &str) -> Result<(), Denied> {
-    let writes = footprint
-        .into_iter()
-        .flat_map(|footprint| footprint.trees.iter())
-        .any(|grant| grant.tree == tree && grant.access == GrantAccess::Write);
-    match writes {
-        true => Ok(()),
-        false => Err(Denied::NoGrant {
-            tree: tree.to_string(),
-        }),
-    }
-}
-
 /// The tree `command` is for, by its name: the stream its cover must name.
 pub(crate) fn tree_of(command: &LibraryCommand) -> Option<&str> {
     match command {
@@ -379,7 +365,6 @@ pub(crate) fn tree_of(command: &LibraryCommand) -> Option<&str> {
         LibraryCommand::TrashPath(c) => Some(&c.name),
         LibraryCommand::MovePath(c) => Some(&c.name),
         LibraryCommand::RunSequence(c) => Some(&c.name),
-        LibraryCommand::AbandonIntent(c) => Some(&c.name),
         _ => None,
     }
 }
@@ -530,11 +515,6 @@ pub fn home_mount(footprint: Option<&Footprint>) -> HomeMount {
 /// Whether `footprint` allows `command`: every place it touches is judged,
 /// and one refused refuses the command whole.
 pub fn judge(footprint: Option<&Footprint>, command: &LibraryCommand) -> Result<(), Denied> {
-    // Putting an intent of a tree it writes to the aggregate as abandoned
-    // names no path: it needs the write grant alone.
-    if let LibraryCommand::AbandonIntent(abandon) = command {
-        return writes_tree(footprint, &abandon.name);
-    }
     let touched = intents_of(command)?;
     touched
         .iter()

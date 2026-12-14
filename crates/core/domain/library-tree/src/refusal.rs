@@ -13,8 +13,8 @@
 use angzarr_embedded::markup::TypedRefusal;
 
 use crate::{
-    BuiltinReadOnly, IntentLive, LibraryTreeRejection, NoSuchResource, NoSuchSlot,
-    OneChangePerCall, PathPending, PlanRejected, PlanStale, ResourceExists, SlotNotDue,
+    BuiltinReadOnly, LibraryTreeRejection, NoSuchResource, NoSuchSlot, OneChangePerCall,
+    PlanRejected, PlanStale, ResourceExists, SlotNotDue,
 };
 
 /// What a command handler fails with for `rejection`: the typed refusal
@@ -59,12 +59,6 @@ impl TryFrom<&TypedRefusal> for LibraryTreeRejection {
                 expected,
                 found,
             });
-        }
-        if let Some(PathPending { path, request_id }) = refusal.object() {
-            return Ok(LibraryTreeRejection::PathPending { path, request_id });
-        }
-        if let Some(IntentLive { request_id }) = refusal.object() {
-            return Ok(LibraryTreeRejection::IntentLive { request_id });
         }
         if let Some(ResourceExists { path }) = refusal.object() {
             return Ok(LibraryTreeRejection::ResourceExists { path });

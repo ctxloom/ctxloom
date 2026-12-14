@@ -92,7 +92,7 @@ fn a_removal_resumed_from_its_intent_alone_empties_nothing_above_its_root() {
 use std::sync::{Arc, Mutex};
 
 use ctxloom_ports::{Failure, Operated, Operation, Operations, Point};
-use library_tree::{Evidence, LibraryTreeRejection, Step, TreeName};
+use library_tree::{Evidence, Step, TreeName};
 use sessions::ProjectName;
 
 use crate::fakes::Record;
@@ -143,7 +143,6 @@ fn evidence() -> Evidence {
         tree_reads: true,
         plan_rejection: None,
         builtin: false,
-        writer: String::new(),
     }
 }
 
@@ -156,10 +155,10 @@ struct Rig {
     site: Site,
 }
 
-fn rig(resume_holds: bool) -> Rig {
+fn rig() -> Rig {
     let project = ProjectName::parse("projects/amber-quiet-heron").unwrap();
     Rig {
-        record: Record::new(resume_holds),
+        record: Record::new(),
         operations: Arc::new(Makes::default()),
         points: Mutex::default(),
         tree: TreeName::checkout(project.clone(), "brisk-copper-moth").unwrap(),
@@ -211,7 +210,7 @@ impl Rig {
 /// A fresh foreign write sends its sequence intent once, makes each file in order, records each step done, and stops at its kill points in order: intended, after each step, done.
 #[tokio::test]
 async fn test_a_fresh_foreign_write_intends_once_makes_each_file_and_records_each_step() {
-    let rig = rig(true);
+    let rig = rig();
     let puts = [
         put("/p/CLAUDE.md", "one"),
         put("/home/a/record.yaml", "two"),
@@ -229,7 +228,7 @@ async fn test_a_fresh_foreign_write_intends_once_makes_each_file_and_records_eac
 /// A retry resumes where it stopped: the intent is taken up (not sent again), the step already done is not made again, and the rest are.
 #[tokio::test]
 async fn test_a_retried_foreign_write_resumes_at_the_first_step_not_done() {
-    let rig = rig(true);
+    let rig = rig();
     let puts = [put("/p/CLAUDE.md", "one"), put("/p/out/a.md", "two")];
     let pending = Some((1, rig.steps_of(&puts)));
     rig.write(pending, &puts).await.unwrap();
@@ -242,25 +241,10 @@ async fn test_a_retried_foreign_write_resumes_at_the_first_step_not_done() {
     assert_eq!(rig.reached(), ["intended", "step-2", "done"]);
 }
 
-/// A retry whose intent was superseded before it was taken up is refused stale and makes nothing.
-#[tokio::test]
-async fn test_a_retry_whose_intent_was_superseded_makes_nothing() {
-    let rig = rig(false);
-    let puts = [put("/p/CLAUDE.md", "one")];
-    let pending = Some((0, rig.steps_of(&puts)));
-    let refused = rig.write(pending, &puts).await.unwrap_err();
-    assert!(matches!(
-        refused,
-        StationError::Refused(LibraryTreeRejection::PlanStale { .. })
-    ));
-    assert!(rig.made().is_empty());
-    assert!(rig.record.sent.lock().unwrap().is_empty());
-}
-
 /// A removal the re-plan no longer holds is made from its intent alone, so resuming it removes the file and records the step done.
 #[tokio::test]
 async fn test_a_removal_the_plan_no_longer_holds_is_made_from_its_intent_alone() {
-    let rig = rig(true);
+    let rig = rig();
     let gone = ForeignPut {
         bytes: None,
         ..put("/p/CLAUDE.md", "")
@@ -274,7 +258,7 @@ async fn test_a_removal_the_plan_no_longer_holds_is_made_from_its_intent_alone()
 /// A step that writes content the plan no longer holds cannot be resumed: it fails, saying which request and step, and nothing is made.
 #[tokio::test]
 async fn test_a_step_the_plan_no_longer_holds_cannot_be_resumed() {
-    let rig = rig(true);
+    let rig = rig();
     let pending = Some((0, rig.steps_of(&[put("/p/CLAUDE.md", "one")])));
     let failed = rig.write(pending, &[]).await.unwrap_err();
     let StationError::Failed { detail } = failed else {
@@ -310,7 +294,7 @@ async fn test_a_file_that_cannot_be_made_stops_the_write_unrecorded() {
             Ok(())
         }
     }
-    let mut rig = rig(true);
+    let mut rig = rig();
     rig.operations = Arc::new(Makes::default());
     let puts = [put("/p/CLAUDE.md", "one")];
     let record = &rig.record;

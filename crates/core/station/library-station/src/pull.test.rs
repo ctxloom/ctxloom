@@ -134,7 +134,7 @@ fn the_first_tree_and_the_last_are_each_a_kill_point() {
 use std::sync::{Arc, Mutex};
 
 use ctxloom_ports::{Failure, Operated, Operation, Operations, Point};
-use library_tree::{LibraryTreeRejection, Step};
+use library_tree::Step;
 use sessions::ProjectName;
 
 use super::PullPlan;
@@ -189,10 +189,10 @@ struct Rig {
     site: Site,
 }
 
-fn rig(resume_holds: bool) -> Rig {
+fn rig() -> Rig {
     let project = ProjectName::parse("projects/amber-quiet-heron").unwrap();
     Rig {
-        record: Record::new(resume_holds),
+        record: Record::new(),
         operations: Arc::new(Makes::default()),
         points: Mutex::default(),
         tree: TreeName::checkout(project.clone(), "brisk-copper-moth").unwrap(),
@@ -243,7 +243,7 @@ impl Rig {
 /// A fresh pull intends its sequence once, installs each tree in order, records each installed, and reaches its kill points in order: intended, the first tree, the last, done.
 #[tokio::test]
 async fn test_a_fresh_pull_intends_once_installs_each_tree_and_reaches_its_points() {
-    let rig = rig(true);
+    let rig = rig();
     let plan = plan_of(&["a1", "b2"]);
     rig.pull(&plan, None).await.unwrap();
     assert_eq!(
@@ -264,7 +264,7 @@ async fn test_a_fresh_pull_intends_once_installs_each_tree_and_reaches_its_point
 /// A retried pull takes its intent up and installs only the trees from the first step not done.
 #[tokio::test]
 async fn test_a_retried_pull_installs_from_the_first_step_not_done() {
-    let rig = rig(true);
+    let rig = rig();
     let plan = plan_of(&["a1", "b2"]);
     let pending = Some((1, rig.steps_of(&plan)));
     rig.pull(&plan, pending).await.unwrap();
@@ -276,24 +276,10 @@ async fn test_a_retried_pull_installs_from_the_first_step_not_done() {
     );
 }
 
-/// A retry whose intent was superseded before it was taken up is refused stale and installs nothing.
-#[tokio::test]
-async fn test_a_retried_pull_whose_intent_was_superseded_installs_nothing() {
-    let rig = rig(false);
-    let plan = plan_of(&["a1"]);
-    let pending = Some((0, rig.steps_of(&plan)));
-    let refused = rig.pull(&plan, pending).await.unwrap_err();
-    assert!(matches!(
-        refused,
-        StationError::Refused(LibraryTreeRejection::PlanStale { .. })
-    ));
-    assert!(rig.operations.0.lock().unwrap().is_empty());
-}
-
 /// A create step the plan no longer holds cannot be resumed: it fails naming the request and the step, and installs nothing.
 #[tokio::test]
 async fn test_an_install_the_plan_no_longer_holds_cannot_be_resumed() {
-    let rig = rig(true);
+    let rig = rig();
     let pending = Some((0, rig.steps_of(&plan_of(&["a1"]))));
     let failed = rig.pull(&plan_of(&["zz"]), pending).await.unwrap_err();
     let StationError::Failed { detail } = failed else {

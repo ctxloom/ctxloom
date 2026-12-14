@@ -411,7 +411,7 @@ fn footprinted(footprint: runs::Footprint) -> runs::Grant {
     }
 }
 
-/// A run's record lists no library fact, whatever its footprint: the step's record, its failure and the tree's observation are the daemon's and the station's, and the abandon of an intent is no run's command. Writing a tree gives a run the commands its footprint judges and nothing that binds it to an intent.
+/// A run's record lists no library fact, whatever its footprint: the step's record, its failure and the tree's observation are the daemon's and the station's. Writing a tree gives a run the commands its footprint judges and nothing that binds it to an intent.
 #[tokio::test]
 async fn a_run_with_a_write_grant_is_listed_no_library_fact() {
     let library = [

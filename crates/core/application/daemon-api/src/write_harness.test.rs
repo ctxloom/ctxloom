@@ -348,8 +348,6 @@ pub(crate) struct Writing {
     mems: Arc<Mutex<Vec<Arc<library_application::fakes::Mem>>>>,
     /// The version control the writes record their changes in, when it has one.
     pub(crate) versioned: Option<Arc<Versioned>>,
-    caches: Arc<dyn crate::Caches>,
-    now: i64,
     /// What the API said in the daemon's log.
     pub(crate) said: Said,
 }
@@ -366,27 +364,6 @@ impl crate::server::DaemonLog for Logged {
 }
 
 impl Writing {
-    /// The daemon restarted: a new API of generation `generation` on the same kernel, files and
-    /// kill point, what the daemon before it left pending left pending.
-    pub(crate) async fn restart(&mut self, generation: &str) {
-        let api = api_of(
-            &self._f,
-            &Wiring {
-                operations: &self.operations,
-                mems: &self.mems,
-                versioned: self.versioned.as_ref(),
-                caches: &self.caches,
-                now: self.now,
-                points: &self.points,
-                killing: &self.killing,
-                after_intent: &self.after_intent,
-                said: &self.said,
-            },
-        )
-        .await;
-        self.api = api.in_generation(generation);
-    }
-
     /// The kill point set to `at` (empty: none), as a daemon about to be killed there.
     pub(crate) fn kill_at(&self, at: &str) {
         *self.killing.lock().unwrap() = (!at.is_empty()).then(|| at.to_string());
@@ -544,8 +521,6 @@ async fn built(
         after_intent,
         mems,
         versioned,
-        caches,
-        now,
         said,
     }
 }

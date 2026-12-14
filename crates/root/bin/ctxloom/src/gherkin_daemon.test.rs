@@ -1039,7 +1039,7 @@ fn turn_on(w: &World, text: &str) -> (String, String) {
 }
 
 /// The session `harp` as `session show` has it.
-fn shown(w: &World, harp: &str) -> Value {
+pub(super) fn shown(w: &World, harp: &str) -> Value {
     let ran = run_now(w, &["session", "show", harp, "--format", "json"]);
     assert_eq!(ran.code, 0, "{}", ran.said());
     ran.json()["session"].clone()

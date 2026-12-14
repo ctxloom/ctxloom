@@ -776,7 +776,20 @@ impl Project {
     }
 
     fn spawn(&self, cwd: &Path, env: &[(&str, &str)], args: &[&str]) -> Ran {
-        Ran::of(self.process(cwd, env, args).output().expect("ctxloom runs"))
+        let started = std::time::Instant::now();
+        let ran = Ran::of(self.process(cwd, env, args).output().expect("ctxloom runs"));
+        // The profile's command rows (`GHERKIN_TIMINGS`): `ctxloom` itself.
+        if let Some(file) = super::host_var("GHERKIN_TIMINGS") {
+            use std::io::Write as _;
+            let line = format!(
+                "{:.2}\t(cmd) {}\n",
+                started.elapsed().as_secs_f64(),
+                args.join(" ")
+            );
+            let _ = super::files::open_append(std::path::Path::new(&file))
+                .and_then(|mut f| f.write_all(line.as_bytes()));
+        }
+        ran
     }
 
     /// `ctxloom args` from `cwd`, in the project's home, with `env`.

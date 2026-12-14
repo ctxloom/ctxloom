@@ -154,7 +154,27 @@ fn incarnation_owed_records_the_runtime_it_is_given() {
         .unwrap();
     assert_eq!(owed_of(&events).runtime, "container-rootful");
 
-    let mut session = ended_on("host");
+    // A wake owes an incarnation to a child only: a primary waits for a resume.
+    let mut session = Session::new();
+    session
+        .run(MintSession {
+            owner: Some(crate::SessionRef {
+                project_id: "calm-otter".to_string(),
+                session: "0a0a0a0a-0a0a-0a0a-0a0a-0a0a0a0a0a0a".to_string(),
+            }),
+            depth: 1,
+            ..minted_on("host", "")
+        })
+        .unwrap();
+    session.fact(
+        RecordIncarnationEnded {
+            incarnation: 1,
+            cause: "runner-exit".to_string(),
+            unfinished: Vec::new(),
+            unfinished_messages: Vec::new(),
+        },
+        "end:s:1",
+    );
     session.fact(
         crate::RecordWatchOpened {
             watcher: "mcp:1".to_string(),

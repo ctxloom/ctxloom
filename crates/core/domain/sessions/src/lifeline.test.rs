@@ -197,6 +197,39 @@ fn a_resume_owes_the_next_incarnation_on_the_same_stream() {
     assert!(matches!(&events[..], [SessionEvent::IncarnationOwed(o)] if o.incarnation == 3));
 }
 
+/// A message to a primary with no run open waits unhanded and owes no
+/// incarnation (nothing starts a run for an owner-less session), so the
+/// human's next resume is accepted and hands it.
+#[test]
+fn a_wake_to_a_primary_with_no_run_open_waits_and_the_resume_hands_it() {
+    let mut session = bound_and_ended();
+    let events = session
+        .run(crate::SendMessage {
+            message_id: "m1".to_string(),
+            delivery: crate::Delivery::Wake,
+            text: "while you were out".to_string(),
+            requester: None,
+            in_reply_to: None,
+            record_unwakeable: false,
+            sender_turn: None,
+            notice_of: None,
+        })
+        .unwrap();
+    assert!(
+        matches!(&events[..], [SessionEvent::MessageSent(m)] if m.message_id == "m1" && m.run == 0),
+        "{events:?}"
+    );
+    let state = session.state();
+    assert_eq!(state.unhanded.len(), 1);
+    assert_eq!(state.open_incarnation, None);
+    let events = session.run(resume("")).unwrap();
+    assert!(
+        matches!(&events[..], [SessionEvent::IncarnationOwed(o), SessionEvent::PendingHanded(h)]
+            if o.incarnation == 2 && h.run == 2 && h.messages.len() == 1 && h.messages[0].message_id == "m1"),
+        "{events:?}"
+    );
+}
+
 /// A resume while a run is still open is refused as the session running.
 #[test]
 fn a_resume_while_an_incarnation_is_open_is_refused_as_running() {
@@ -293,7 +326,16 @@ fn rehost(cause: &str) -> crate::RehostSession {
 /// incarnation ended `orphaned` by a sweep.
 fn lost_child() -> Session {
     let mut session = Session::new();
-    session.run(mint(crate::aggregate::tests::HARP)).unwrap();
+    session
+        .run(MintSession {
+            owner: Some(crate::SessionRef {
+                project_id: "calm-otter".to_string(),
+                session: "0a0a0a0a-0a0a-0a0a-0a0a-0a0a0a0a0a0a".to_string(),
+            }),
+            depth: 1,
+            ..mint(crate::aggregate::tests::HARP)
+        })
+        .unwrap();
     session
         .bound(crate::BindEngineSession {
             native_id: "native-1".to_string(),

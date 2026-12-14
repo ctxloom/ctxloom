@@ -15,7 +15,7 @@ use angzarr_proto_transport_distributed::v1::{
     Accepted, AcceptedSync, CommandResult, CommandSyncResult, HandleSyncRequest, RecordSyncRequest,
 };
 use local_record::TlsIdentity;
-use run_ports::{Bearer, Delivery, FactSink, Token, DEAD_LETTERED};
+use run_ports::{Bearer, Delivery, FactSink, Token};
 use std::time::SystemTime;
 use tonic::transport::{Identity, ServerTlsConfig};
 use tonic::{Request, Response, Status};
@@ -757,31 +757,12 @@ fn each_status_maps_as_the_table_says() {
     }
 }
 
-/// A dead-lettered fact is parked whether the key is the status's message or its ErrorInfo reason,
-/// and only INTERNAL parks.
-#[test]
-fn a_dead_lettered_fact_is_parked_by_message_or_by_reason() {
-    assert_eq!(
-        delivery_of_code(Code::Internal, DEAD_LETTERED, ""),
-        Delivery::Parked
-    );
-    assert_eq!(
-        delivery_of_code(Code::Internal, "x", DEAD_LETTERED),
-        Delivery::Parked
-    );
-    // Only INTERNAL parks.
-    assert!(matches!(
-        delivery_of_code(Code::NotFound, DEAD_LETTERED, DEAD_LETTERED),
-        Delivery::Refused { .. }
-    ));
-}
-
 /// The reason of a status's google.rpc.ErrorInfo detail is read, and a status with none has an
 /// empty reason.
 #[test]
 fn the_reason_of_an_error_info_detail_is_read() {
     let info = ErrorInfo {
-        reason: DEAD_LETTERED.to_string(),
+        reason: "A_REASON".to_string(),
     };
     let rpc = RpcStatus {
         code: Code::Internal as i32,
@@ -792,7 +773,7 @@ fn the_reason_of_an_error_info_detail_is_read() {
         }],
     };
     let status = Status::with_details(Code::Internal, "other", rpc.encode_to_vec().into());
-    assert_eq!(reason_of(&status), DEAD_LETTERED);
+    assert_eq!(reason_of(&status), "A_REASON");
     assert_eq!(reason_of(&Status::internal("plain")), "");
 }
 
@@ -1139,7 +1120,6 @@ fn each_infrastructure_error_reads_back_as_its_delivery() {
         let delivery = delivery_of_code(status.code(), status.message(), "");
         let kind = match &delivery {
             Delivery::NoSuchSession => "no such session",
-            Delivery::Parked => "parked",
             Delivery::TimedOut => "timed out",
             Delivery::Unavailable { .. } => "unavailable",
             Delivery::Refused { .. } => "refused",
@@ -1147,7 +1127,6 @@ fn each_infrastructure_error_reads_back_as_its_delivery() {
         };
         let expected = match error {
             Infrastructure::SessionUnknown => "no such session",
-            Infrastructure::Parked => "parked",
             Infrastructure::TimedOut => "timed out",
             Infrastructure::Conflict
             | Infrastructure::Failed
@@ -1165,15 +1144,12 @@ fn each_infrastructure_error_reads_back_as_its_delivery() {
     }
 }
 
-/// The keyed infrastructure errors, session-unknown and parked, read back as `NoSuchSession` and
-/// `Parked` over a real listener, not just from a status.
+/// The keyed infrastructure error, session-unknown, reads back as `NoSuchSession` over a real
+/// listener, not just from a status.
 #[test]
 fn the_keyed_infrastructure_errors_read_back_over_the_wire() {
     use run_ports::Infrastructure;
-    for (error, expected) in [
-        (Infrastructure::SessionUnknown, Delivery::NoSuchSession),
-        (Infrastructure::Parked, Delivery::Parked),
-    ] {
+    for (error, expected) in [(Infrastructure::SessionUnknown, Delivery::NoSuchSession)] {
         let status = answered(error);
         let message: &'static str = error.key().expect("a keyed error");
         let server = serve(Answer::Fail(status.code(), message));

@@ -22,8 +22,6 @@ pub enum Delivery {
     Applied,
     /// The handler had it already (same `origin.external_id`).
     Duplicate,
-    /// The handler dead-lettered it: final, a retry would be parked again.
-    Parked,
     /// Nobody answered (no listener, connection refused, no credential).
     Unavailable { detail: String },
     /// Nobody answered within the deadline.
@@ -49,7 +47,7 @@ pub const NO_SUCH_SESSION: &str = "ctxloom.sessions.v1.FactSessionUnknown";
 
 impl Delivery {
     /// Whether nothing more can come of delivering this book again: the
-    /// handler has it, or has finally refused or parked it. `Unavailable` and
+    /// handler has it, or has finally refused it. `Unavailable` and
     /// `TimedOut` are not settled (a later delivery may succeed).
     pub fn settled(&self) -> bool {
         !matches!(self, Delivery::Unavailable { .. } | Delivery::TimedOut)

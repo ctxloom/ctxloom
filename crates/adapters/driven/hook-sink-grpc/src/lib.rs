@@ -26,7 +26,6 @@
 //! | `Accepted` APPLIED                                   | `Applied`     |
 //! | `Accepted` DUPLICATE   (an answer, not an error)    | `Duplicate`   |
 //! | `Accepted` with no outcome                          | `Refused`     |
-//! | INTERNAL `ANGZARR_REASON_FACT_DEAD_LETTERED`           | `Parked`      |
 //! | DEADLINE_EXCEEDED, or the deadline passing             | `TimedOut`    |
 //! | connect or transport failure, UNAVAILABLE, ABORTED, RESOURCE_EXHAUSTED, UNKNOWN, INTERNAL, DATA_LOSS | `Unavailable` |
 //! | a plaintext (`http://`) endpoint, never dialed           | `Unavailable` |
@@ -268,7 +267,6 @@ fn delivery_of_code(code: Code, message: &str, reason: &str) -> Delivery {
     let detail = format!("{code:?}: {message}");
     match Infrastructure::read(code as i32, &[message, reason]) {
         Some(Infrastructure::TimedOut) => Delivery::TimedOut,
-        Some(Infrastructure::Parked) => Delivery::Parked,
         // The daemon has no record of the fact's session (s4-Q14, H3).
         Some(Infrastructure::SessionUnknown) => Delivery::NoSuchSession,
         Some(

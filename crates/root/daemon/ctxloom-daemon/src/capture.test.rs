@@ -201,20 +201,20 @@ async fn a_fact_to_a_session_with_no_record_is_no_such_session() {
     );
 }
 
-/// A fact that loses every optimistic-concurrency race is parked instead of failing or being
-/// dropped.
+/// A fact that loses every optimistic-concurrency race is left unsettled, for its sender to hold
+/// and resend: never dead-lettered, never dropped.
 #[tokio::test]
-async fn a_fact_that_loses_every_race_is_parked() {
+async fn a_fact_that_loses_every_race_is_left_unsettled() {
     let (store, edge) = world().await;
     store.fail(std::iter::repeat_n(
         Fault::Conflict,
         crate::core_link::RACE_RUNS.get() as usize,
     ));
     let sink = EdgeSink::new(edge);
-    assert_eq!(
+    assert!(matches!(
         sink.deliver(book_of(&prompt("p1")), None, Duration::from_secs(5)),
-        Delivery::Parked
-    );
+        Delivery::Unavailable { .. }
+    ));
 }
 
 /// An edge that never answers.

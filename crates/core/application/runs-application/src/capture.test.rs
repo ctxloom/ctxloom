@@ -609,7 +609,7 @@ fn a_refusal_of_one_fact_does_not_stop_the_others() {
         Delivery::Refused {
             detail: "not allowlisted".to_string(),
         },
-        Delivery::Parked,
+        Delivery::NoSuchSession,
     ]);
     let report = Capture::new(&sink).record((&uuid(S), &run_of(&uuid(S))), &three_calls(), BUDGET);
     assert_eq!(sink.got.lock().unwrap().len(), 3);

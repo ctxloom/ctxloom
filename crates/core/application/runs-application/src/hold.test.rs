@@ -690,15 +690,14 @@ fn an_unsettled_held_delivery_keeps_it_and_holds_the_hook_behind() {
     assert_eq!(report.said().len(), 1, "the own fact held behind is said");
 }
 
-/// A final answer to a held fact (refused, parked, no such session) settles it into the set-aside
+/// A final answer to a held fact (refused, no such session) settles it into the set-aside
 /// part, said and never retried, while what follows is still delivered.
 #[test]
-fn a_refused_or_parked_held_fact_is_set_aside_and_said() {
+fn a_refused_held_fact_is_set_aside_and_said() {
     for answer in [
         Delivery::Refused {
             detail: "no".to_string(),
         },
-        Delivery::Parked,
         // A session the daemon has no record of (H3 follow-up).
         Delivery::NoSuchSession,
     ] {
@@ -1384,7 +1383,7 @@ fn a_session_flush_names_its_session_and_what_it_set_aside() {
     ]);
     let clock = long();
     let sink = Sink::new().answering([
-        Delivery::Parked,
+        Delivery::NoSuchSession,
         Delivery::Applied,
         Delivery::Refused {
             detail: "no".to_string(),

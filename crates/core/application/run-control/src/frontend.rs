@@ -277,7 +277,6 @@ fn undelivered(report: &Report, delivery: &Delivery) -> Notice {
             "the daemon cannot take this client's offer ({})",
             refusal.type_url
         ),
-        Delivery::Parked => "the daemon parked it".to_string(),
         Delivery::TimedOut => "no daemon answered in time".to_string(),
         Delivery::NoSuchSession => "the daemon has no record of this session".to_string(),
         Delivery::Applied | Delivery::Duplicate => String::new(),

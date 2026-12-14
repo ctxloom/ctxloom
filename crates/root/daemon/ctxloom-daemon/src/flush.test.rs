@@ -662,7 +662,13 @@ fn a_parked_and_a_foreign_record_are_set_aside_each_reason_said_once() {
         .of_run(1),
     )
     .unwrap();
-    let flushed = flush_with(&held, &soon(), OWN, OWN, &Answering(Delivery::Parked));
+    let flushed = flush_with(
+        &held,
+        &soon(),
+        OWN,
+        OWN,
+        &Answering(Delivery::NoSuchSession),
+    );
     assert_eq!(
         notices(&flushed),
         vec![
@@ -670,7 +676,7 @@ fn a_parked_and_a_foreign_record_are_set_aside_each_reason_said_once() {
                 session: "amber-swift-owl".to_string(),
                 count: 3,
                 why: Why::Said(
-                    "the daemon parked it, as a fact it can never record; \
+                    "the daemon has no record of this session; \
                      it is not a fact of this session's stream"
                         .to_string()
                 ),
@@ -932,7 +938,7 @@ fn a_start_flush_says_why_it_left_what_it_left() {
             },
             runs_application::Kept {
                 external_id: "b".to_string(),
-                outcome: runs_application::Outcome::Delivered(Delivery::Parked),
+                outcome: runs_application::Outcome::Delivered(Delivery::NoSuchSession),
             },
         ],
         left,

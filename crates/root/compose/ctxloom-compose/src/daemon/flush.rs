@@ -17,7 +17,7 @@
 //! bound leaves is the next command's (or the session's next hook's).
 //!
 //! What it could not deliver stays held, unsaid. What it can never deliver
-//! (the daemon finally refused or parked it, or it is no fact of its hold's
+//! (the daemon finally refused it, or it is no fact of its hold's
 //! session) goes to the hold's set-aside part and is said ONCE a session,
 //! [`HeldSetAside`], on stderr when the command ends ([`take_said`]); never
 //! a silent drop (owner, H3).
@@ -344,9 +344,6 @@ fn why_set_aside(outcome: &Outcome) -> Why {
                     refusal.type_url.rsplit('/').next().unwrap_or_default()
                 )),
             }
-        }
-        Outcome::Delivered(Delivery::Parked) => {
-            said("the daemon parked it, as a fact it can never record")
         }
         Outcome::Delivered(Delivery::NoSuchSession) => {
             said("the daemon has no record of this session")

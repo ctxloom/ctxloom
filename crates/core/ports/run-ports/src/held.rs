@@ -337,7 +337,7 @@ pub enum Fate {
     /// It goes: delivered.
     Cut,
     /// It goes from the hold to its set-aside part (as corruption does),
-    /// never delivered again: the daemon finally refused or parked it, or
+    /// never delivered again: the daemon finally refused it, or
     /// it is not a fact of the hold's session (s4-Q14, H3: no silent drop).
     SetAside,
 }

@@ -29,13 +29,13 @@
 //! daemon has (DUPLICATE) is settled; one it refused is set aside with its
 //! refusal said, as a refused fact is.
 //!
-//! A final answer (`Refused`, `Parked`) is never held: a retry would be
+//! A final answer (`Refused`) is never held: a retry would be
 //! answered the same. A held record the daemon is not up to date for (a
 //! downgrade) is kept and passed over, so it blocks nothing after it; a gap
 //! record is delivered as the gap fact in its place (`RecordCaptureGap`,
 //! H3), so the session's record says what is missing; a record that is not
 //! a fact of this session (its external id is not its book's, or its book is
-//! another stream's), and one the daemon finally refused or parked, goes to
+//! another stream's), and one the daemon finally refused, goes to
 //! the hold's set-aside part (never a silent drop, H3) and is said. The hook's time is the
 //! [`HookClock`]'s: the core reads no clock. Nothing here fails: whatever
 //! went wrong is a [`Kept`] in the [`HoldReport`], for the hook to say.
@@ -134,15 +134,12 @@ pub struct Kept {
 
 impl Kept {
     /// Whether a flush set it aside (H3: no silent drop): the daemon
-    /// finally refused or parked it, or it is no fact of its hold's session.
+    /// finally refused it, or it is no fact of its hold's session.
     pub fn set_aside(&self) -> bool {
         matches!(
             self.outcome,
             Outcome::Delivered(
-                Delivery::Refused { .. }
-                    | Delivery::Unaccepted { .. }
-                    | Delivery::Parked
-                    | Delivery::NoSuchSession
+                Delivery::Refused { .. } | Delivery::Unaccepted { .. } | Delivery::NoSuchSession
             ) | Outcome::NotHeld(NotHeld::Foreign)
         )
     }
@@ -482,7 +479,7 @@ pub struct SessionFlush {
 
 impl SessionFlush {
     /// The records it set aside, in held order: those the daemon finally
-    /// refused or parked, and those that are no fact of the hold's session.
+    /// refused, and those that are no fact of the hold's session.
     pub fn set_aside(&self) -> Vec<&Kept> {
         self.flushed
             .iter()
@@ -765,12 +762,11 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Flush<'a, H, C> {
                     stopped = Some(Left::Unsettled(delivery));
                     break;
                 }
-                // A final answer that is no record (refused, parked) is set
+                // A final answer that is no record (refused) is set
                 // aside, never retried and never dropped (H3).
                 fates[i] = match delivery {
                     Delivery::Refused { .. }
                     | Delivery::Unaccepted { .. }
-                    | Delivery::Parked
                     | Delivery::NoSuchSession => Fate::SetAside,
                     _ => Fate::Cut,
                 };

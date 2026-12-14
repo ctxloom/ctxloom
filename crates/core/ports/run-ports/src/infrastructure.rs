@@ -30,10 +30,6 @@ pub use angzarr_coordinator::angzarr_coordinator_base::Code;
 
 use crate::NO_SUCH_SESSION;
 
-/// The reason key angzarr answers a fact its kernel dead-lettered with,
-/// under INTERNAL: final, a resend would be parked again.
-pub const DEAD_LETTERED: &str = "ANGZARR_REASON_FACT_DEAD_LETTERED";
-
 /// The `google.rpc.ErrorInfo` domain of a failure the daemon says in a
 /// diagnostic of its own (its reason the diagnostic's code): the key of
 /// [`Infrastructure::Unmet`] under failed-precondition.
@@ -48,9 +44,6 @@ pub enum Infrastructure {
     /// (capture.proto's `FactSessionUnknown`): not found, keyed
     /// [`NO_SUCH_SESSION`]. Final.
     SessionUnknown,
-    /// A fact the kernel dead-lettered: INTERNAL, keyed [`DEAD_LETTERED`].
-    /// Final.
-    Parked,
     /// A write that lost the race to its stream's head (the kernel's etag,
     /// or sequence, conflict): ABORTED. A resend may succeed.
     Conflict,
@@ -87,9 +80,8 @@ pub enum Infrastructure {
 
 impl Infrastructure {
     /// Every infrastructure error, in the order the enum lists them.
-    pub const ALL: [Infrastructure; 14] = [
+    pub const ALL: [Infrastructure; 13] = [
         Infrastructure::SessionUnknown,
-        Infrastructure::Parked,
         Infrastructure::Conflict,
         Infrastructure::Failed,
         Infrastructure::Malformed,
@@ -108,7 +100,6 @@ impl Infrastructure {
     pub fn code(self) -> Code {
         match self {
             Infrastructure::SessionUnknown => Code::NotFound,
-            Infrastructure::Parked => Code::Internal,
             Infrastructure::Conflict => Code::Aborted,
             Infrastructure::Failed => Code::Internal,
             Infrastructure::Malformed => Code::InvalidArgument,
@@ -135,7 +126,6 @@ impl Infrastructure {
     pub fn key(self) -> Option<&'static str> {
         match self {
             Infrastructure::SessionUnknown => Some(NO_SUCH_SESSION),
-            Infrastructure::Parked => Some(DEAD_LETTERED),
             Infrastructure::Unmet | Infrastructure::Denied => Some(DIAGNOSED),
             _ => None,
         }
@@ -145,17 +135,13 @@ impl Infrastructure {
     /// the texts that may carry its key (`keys`: the status's message and
     /// its reason), or `None` when it names none (a business refusal's
     /// status, OK, CANCELLED, a number that is no status). A passed deadline
-    /// is that, whatever the texts; a dead letter is keyed under INTERNAL
-    /// alone; the no-such-session key names its error under any other
+    /// is that, whatever the texts; the no-such-session key names its error under any other
     /// status; otherwise the status names the error it alone travels with.
     pub fn read(status: i32, keys: &[&str]) -> Option<Infrastructure> {
         let code = Code::from_number(status)?;
         let keyed = |key: &str| keys.contains(&key);
         if code == Infrastructure::TimedOut.code() {
             return Some(Infrastructure::TimedOut);
-        }
-        if code == Infrastructure::Parked.code() && keyed(DEAD_LETTERED) {
-            return Some(Infrastructure::Parked);
         }
         if code == Infrastructure::Unmet.code() && keyed(DIAGNOSED) {
             return Some(Infrastructure::Unmet);

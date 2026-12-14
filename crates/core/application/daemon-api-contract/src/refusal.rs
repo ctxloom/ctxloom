@@ -683,7 +683,7 @@ fn write_rejection(name: &str, refusal: &Any) -> Option<ApiRejection> {
 pub fn rejection_of_parts(type_url: &str, value: &[u8]) -> Option<Rejection> {
     rejection_of(&Any {
         type_url: type_url.to_string(),
-        value: value.to_vec(),
+        value: value.to_vec().into(),
     })
 }
 

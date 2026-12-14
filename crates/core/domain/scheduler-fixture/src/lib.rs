@@ -133,7 +133,7 @@ pub struct ArmsDeadline;
 fn scheduler_of(ctx: &PolicyContext) -> (angzarr_embedded::v1::Uuid, Stream) {
     let trigger = ctx.trigger().stream.clone().unwrap_or_default();
     let target = Stream {
-        domain: trigger.domain,
+        domain: trigger.aggregate,
         root: ctx.source_root().value.to_vec(),
         edition: trigger.edition,
     };

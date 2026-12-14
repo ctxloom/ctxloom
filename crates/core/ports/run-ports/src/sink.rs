@@ -1,7 +1,7 @@
 //! The port a hook process delivers a fact
 //! book through. One method, no transport: the in-process `Edge` is one
 //! implementation, a gRPC client of `CommandHandlerCoordinatorService.Handle`
-//! (a `CommandBook` whose page body is a `Fact` carrying
+//! (a `ReferenceBook` carrying
 //! `origin.external_id`) is another, and neither changes the caller.
 //!
 //! Invariant: delivery never panics and never blocks past `within`; every way
@@ -9,7 +9,7 @@
 
 use std::time::Duration;
 
-use angzarr_embedded::v1::CommandBook;
+use angzarr_embedded::v1::ReferenceBook;
 use daemon_proto::google::protobuf::Any;
 use daemon_proto::Packages;
 
@@ -62,7 +62,7 @@ pub trait FactSink {
     /// presenting `offer`, the `ctxloom-api` packages a held fact was
     /// written under; none presents the sink's own (a fact delivered live,
     /// or held before offers were recorded).
-    fn deliver(&self, book: CommandBook, offer: Option<&Packages>, within: Duration) -> Delivery;
+    fn deliver(&self, book: ReferenceBook, offer: Option<&Packages>, within: Duration) -> Delivery;
 }
 
 /// Where a process sends the keyed commands it held (the outbox's second

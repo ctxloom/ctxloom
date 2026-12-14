@@ -42,7 +42,7 @@ use angzarr_embedded::angzarr_router::cpb::{ProjectRequest, ProjectResponse};
 use angzarr_embedded::angzarr_router::error::CodedError;
 use angzarr_embedded::v1::{event_page, Cover, EventBook};
 use angzarr_embedded::{
-    Any, CatchUp, Domain, PageContext, Payload, PayloadError, ProjectorHandler, Timestamp,
+    Aggregate, Any, CatchUp, PageContext, Payload, PayloadError, ProjectorHandler, Timestamp,
 };
 use held_projection::{Fill, Held, Lock, Model};
 use projects::{ProjectEvent, PROJECTS_DOMAIN};
@@ -375,7 +375,7 @@ pub type SessionRows = Arc<BTreeMap<String, Arc<SessionRow>>>;
 pub struct SessionIndex {
     /// Every session stream projected, by root: the session as its events
     /// leave it.
-    streams: BTreeMap<Vec<u8>, SessionAggregate>,
+    streams: BTreeMap<Vec<u8>, sessions::adapters::Session<SessionAggregate>>,
     /// The root of each session's stream, by the stable id the root is
     /// rendered as: what finds a session by its id without rendering every
     /// root.
@@ -579,7 +579,7 @@ impl SessionIndex {
                 self.loadouts.remove(&root);
                 self.loadout_epochs.remove(&root);
                 self.owing.remove(&root);
-                session = SessionAggregate::default();
+                session = sessions::adapters::Session::default();
                 closed = true;
                 continue;
             }
@@ -595,7 +595,11 @@ impl SessionIndex {
                 meta: page.meta.as_ref(),
             };
             let event = SessionEvent::from_any(event)?;
-            SessionAggregate::apply(&mut session, &event, &at);
+            <sessions::adapters::Session<SessionAggregate> as Aggregate>::apply(
+                &mut session,
+                &event,
+                &at,
+            );
             self.handed(&root, &event);
         }
         let id = uuid_text(&root);

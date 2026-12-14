@@ -413,7 +413,7 @@ impl<R: Recording> Pipeline<'_, R> {
         id: [u8; 16],
     ) -> Result<(), StationError> {
         let book = writes::command_book(tree, intended, id);
-        match self.recording.send(book).await {
+        match self.recording.send(book.into()).await {
             Ok(_) => Ok(()),
             Err(angzarr_embedded::Failure::Rejected(rejected)) => {
                 Err(StationError::Rejected(Box::new(rejected)))
@@ -482,7 +482,7 @@ impl<R: Recording> Pipeline<'_, R> {
         };
         let key = format!("done:{request_id}:{at}");
         self.recording
-            .send(writes::step_book(made.tree, &fact, &key))
+            .send(writes::step_book(made.tree, &fact, &key).into())
             .await
             .map_err(StationError::failed)?;
         Ok(())
@@ -565,7 +565,7 @@ impl<R: Recording> Pipeline<'_, R> {
         };
         let key = format!("failed:{request_id}:{step}");
         self.recording
-            .send(writes::step_book(tree, &fact, &key))
+            .send(writes::step_book(tree, &fact, &key).into())
             .await
             .map(|_| ())
             .map_err(StationError::failed)

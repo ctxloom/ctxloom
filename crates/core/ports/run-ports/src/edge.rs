@@ -66,6 +66,25 @@ impl Input<'_> {
     }
 }
 
+/// One book to send, a command's or a fact's: what a port that sends either takes.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Book {
+    Command(CommandBook),
+    Fact(ReferenceBook),
+}
+
+impl From<CommandBook> for Book {
+    fn from(book: CommandBook) -> Book {
+        Book::Command(book)
+    }
+}
+
+impl From<ReferenceBook> for Book {
+    fn from(book: ReferenceBook) -> Book {
+        Book::Fact(book)
+    }
+}
+
 /// What a SIMPLE (`HandleSync`) request answers (T16, S32): the command's
 /// outcome as [`Edge::serve`] answers it, and each projector it named's
 /// projection, in the order first named.
@@ -97,6 +116,16 @@ pub trait Edge: Send + Sync {
         &self,
         book: ReferenceBook,
     ) -> impl Future<Output = Result<Answered, Failure<Rejected>>> + Send;
+
+    /// `book`, a command or a fact, as the core's own: [`Edge::handle`] or [`Edge::record`].
+    fn send(&self, book: Book) -> impl Future<Output = Result<Answered, Failure<Rejected>>> + Send {
+        async move {
+            match book {
+                Book::Command(book) => self.handle(book).await,
+                Book::Fact(book) => self.record(book).await,
+            }
+        }
+    }
 
     /// One SIMPLE request to the listener (angzarr's `HandleSync`, T16), from
     /// `arrival`: served as [`Edge::serve`] serves it, and answered once each

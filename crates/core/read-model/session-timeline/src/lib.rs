@@ -198,7 +198,7 @@ impl TimelineIndex {
     /// tombstone (a purge's `StreamClosed`) closes the stream: what the
     /// index held of it leaves. Another domain's book is none of its.
     pub fn project(&mut self, book: &EventBook) -> Result<(), PayloadError> {
-        match book.cover.as_ref().map(|cover| cover.domain.as_str()) {
+        match book.cover.as_ref().map(|cover| cover.aggregate.as_str()) {
             Some(SESSION_DOMAIN) => self.project_session(book),
             Some(RUN_DOMAIN) => self.project_ask(book),
             _ => Ok(()),
@@ -253,7 +253,12 @@ impl TimelineIndex {
             }
             if let Some(session) = self.run_sessions.get(&root) {
                 let transcript = self.transcripts.entry(root.clone()).or_default();
-                if let Some(entry) = transcript.fold(&root, page.sequence, recorded, &event) {
+                if let Some(entry) = transcript.fold(
+                    &root,
+                    page.sequence.map_or(0, |at| at.sequence),
+                    recorded,
+                    &event,
+                ) {
                     self.sessions
                         .entry(session.clone())
                         .or_default()

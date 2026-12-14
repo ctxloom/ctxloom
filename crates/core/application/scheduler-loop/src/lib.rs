@@ -26,16 +26,15 @@ use std::time::Duration;
 
 use angzarr_embedded::angzarr_ports::Changes;
 use angzarr_embedded::markup::pack_message;
-use angzarr_embedded::v1::{
-    command_page, event_page, CommandBook, CommandPage, Cover, Fact, FactOrigin,
-};
+use angzarr_embedded::v1::{event_page, Cover, FactOrigin, ReferenceBook, Uuid};
 use angzarr_embedded::{
-    ids, CatchUp, Failure, Handled, Kernel, Payload, Processed, ProjectorHandler, ReadStore,
-    Rejected, Sampled, Store, Timestamp,
+    CatchUp, Failure, Handled, Kernel, Payload, Processed, ProjectorHandler, ReadStore,
+    ReferenceBookExt, Sampled, Store, Timestamp,
 };
 use scheduler::{alarm_external_id, stream_for, RecordAlarmDue, SchedulerEvent, SCHEDULER_DOMAIN};
 use scheduler_due::{catch_up, DueAlarm, DueModel, ReadsDue};
 use scheduler_ports::{Clock, Wait};
+use std::convert::Infallible;
 
 #[cfg(any(test, feature = "test-support"))]
 pub use error::diagnostic_samples;
@@ -199,7 +198,7 @@ async fn fire<S: Store>(
 ) -> Result<Sent, String> {
     let external_id = alarm_external_id(&alarm.target, &alarm.alarm_id, &alarm.at);
     let cover = Cover {
-        domain: SCHEDULER_DOMAIN.to_string(),
+        aggregate: SCHEDULER_DOMAIN.to_string(),
         root: Some(stream_for(&alarm.target)),
         edition: alarm.target.edition.clone(),
     };
@@ -207,35 +206,32 @@ async fn fire<S: Store>(
         alarm_id: alarm.alarm_id.clone(),
         at: alarm.at,
     };
-    let book = CommandBook {
-        cover: Some(cover.clone()),
-        page: Some(CommandPage {
-            body: Some(command_page::Body::Fact(Fact {
-                payload: Some(pack_message(&due)),
-                origin: Some(FactOrigin {
-                    external_id: external_id.clone(),
-                    description: String::new(),
-                }),
-            })),
-            correlation_id: alarm.correlation.clone(),
-            ..CommandPage::default()
-        }),
-    };
-    // A fact's command id is the kernel's derivation from its external id; the
-    // sample's is unused for it.
+    let mut book = ReferenceBook::fact(
+        cover.clone(),
+        pack_message(&due),
+        FactOrigin {
+            external_id: external_id.clone(),
+            description: String::new(),
+        },
+    );
+    if let Some(page) = book.page.as_mut() {
+        page.correlation_id = alarm.correlation.clone();
+    }
+    // A fact's id is the kernel's derivation from its external id; the sample's command id
+    // is unused for it.
     let sampled = Sampled {
         now,
-        command_id: ids::fact_command_id(&external_id),
+        command_id: Uuid::default(),
     };
-    match kernel.handle_any(store, book, &sampled).await {
+    match kernel.record_any(store, book, &sampled).await {
         Ok(Handled::Applied(recorded)) => {
             let root = cover.root.as_ref();
             let fired = recorded
                 .books()
                 .iter()
                 .filter(|book| {
-                    book.cover.as_ref().map(|c| (&c.domain, c.root.as_ref()))
-                        == Some((&cover.domain, root))
+                    book.cover.as_ref().map(|c| (&c.aggregate, c.root.as_ref()))
+                        == Some((&cover.aggregate, root))
                 })
                 .flat_map(|book| &book.pages)
                 .filter_map(|page| match &page.body {
@@ -255,7 +251,7 @@ async fn fire<S: Store>(
     }
 }
 
-fn failure_code(failure: &Failure<Rejected>) -> String {
+fn failure_code(failure: &Failure<Infallible>) -> String {
     use coded_diagnostic::Diagnostic as _;
     failure.code().to_string()
 }

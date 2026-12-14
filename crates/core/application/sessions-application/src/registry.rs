@@ -2,20 +2,20 @@
 
 use angzarr_embedded::Registry;
 use projects::{ProjectAggregate, ProjectNameAggregate};
-use sessions::{session_upcaster, NameClaimAggregate, SessionAggregate};
+use sessions::{session_upcaster, NameClaimAggregate, SessionAggregate, SESSION_DOMAIN};
 
 /// The registry the sessions domains run under: the session aggregate and the
 /// name claims'.
 pub fn registry() -> Registry {
     let mut registry = Registry::new();
+    let expected = "the sessions, session-names, projects and project-names domains, each once";
+    sessions::register_session(&mut registry, SessionAggregate::default).expect(expected);
     registry
-        .aggregate_upcast::<SessionAggregate>(SessionAggregate::default, session_upcaster())
-        .and_then(|registry| registry.aggregate::<NameClaimAggregate>(NameClaimAggregate::default))
-        .and_then(|registry| registry.aggregate::<ProjectAggregate>(ProjectAggregate::default))
-        .and_then(|registry| {
-            registry.aggregate::<ProjectNameAggregate>(ProjectNameAggregate::default)
-        })
-        .expect("the sessions, session-names, projects and project-names domains, each once");
+        .upcast_with(SESSION_DOMAIN, session_upcaster())
+        .expect(expected);
+    sessions::register_name_claim(&mut registry, NameClaimAggregate::default).expect(expected);
+    projects::register_project(&mut registry, ProjectAggregate::default).expect(expected);
+    projects::register_project_name(&mut registry, ProjectNameAggregate::default).expect(expected);
     registry
 }
 

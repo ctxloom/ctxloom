@@ -23,9 +23,9 @@
 //!
 //! | outcome                                                | delivery      |
 //! |--------------------------------------------------------|---------------|
-//! | `CommandResult` APPLIED                                | `Applied`     |
-//! | `CommandResult` DUPLICATE (an answer, not an error)    | `Duplicate`   |
-//! | `CommandResult` with no outcome                        | `Refused`     |
+//! | `Accepted` APPLIED                                   | `Applied`     |
+//! | `Accepted` DUPLICATE   (an answer, not an error)    | `Duplicate`   |
+//! | `Accepted` with no outcome                          | `Refused`     |
 //! | INTERNAL `ANGZARR_REASON_FACT_DEAD_LETTERED`           | `Parked`      |
 //! | DEADLINE_EXCEEDED, or the deadline passing             | `TimedOut`    |
 //! | connect or transport failure, UNAVAILABLE, ABORTED, RESOURCE_EXHAUSTED, UNKNOWN, INTERNAL, DATA_LOSS | `Unavailable` |
@@ -51,9 +51,9 @@
 use std::fmt;
 use std::time::Duration;
 
-use angzarr_embedded::v1::{CommandBook, DeliveryOutcome};
+use angzarr_embedded::v1::{DeliveryOutcome, ReferenceBook};
 use angzarr_proto_transport_distributed::v1::command_handler_coordinator_service_client::CommandHandlerCoordinatorServiceClient;
-use angzarr_proto_transport_distributed::v1::CommandResult;
+use angzarr_proto_transport_distributed::v1::Accepted;
 use daemon_proto::{v1, Packages};
 use hook_line::HookLine;
 use prost::{Message, Name};
@@ -121,9 +121,9 @@ impl GrpcSink {
 
     async fn call(
         &self,
-        book: CommandBook,
+        book: ReferenceBook,
         offer: Option<&Packages>,
-    ) -> Result<CommandResult, Failed> {
+    ) -> Result<Accepted, Failed> {
         let channel = connect(&self.endpoint, &self.cert).await?;
         let mut request = Request::new(book);
         let mut value = MetadataValue::try_from(format!("Bearer {}", self.bearer.expose()))
@@ -136,7 +136,7 @@ impl GrpcSink {
             .metadata_mut()
             .insert(daemon_proto::API_METADATA, offered);
         CommandHandlerCoordinatorServiceClient::new(channel)
-            .handle(request)
+            .record(request)
             .await
             .map(tonic::Response::into_inner)
             .map_err(Failed::Status)
@@ -149,7 +149,12 @@ impl GrpcSink {
         }
     }
 
-    fn block_on(&self, book: CommandBook, offer: Option<&Packages>, within: Duration) -> Delivery {
+    fn block_on(
+        &self,
+        book: ReferenceBook,
+        offer: Option<&Packages>,
+        within: Duration,
+    ) -> Delivery {
         HookLine::process().block_on(async {
             match tokio::time::timeout(within, self.call(book, offer)).await {
                 Err(_) => Delivery::TimedOut,
@@ -198,7 +203,7 @@ impl fmt::Debug for GrpcSink {
 }
 
 impl FactSink for GrpcSink {
-    fn deliver(&self, book: CommandBook, offer: Option<&Packages>, within: Duration) -> Delivery {
+    fn deliver(&self, book: ReferenceBook, offer: Option<&Packages>, within: Duration) -> Delivery {
         // A thread of its own: this may be called from inside another
         // runtime's thread, which cannot block on one.
         std::thread::scope(|scope| {
@@ -244,8 +249,8 @@ async fn check(channel: Channel, service: &str) -> Result<ServingStatus, Failed>
         .map_err(Failed::Status)
 }
 
-/// What a `CommandResult` means to its sender.
-fn delivery_of_result(result: &CommandResult) -> Delivery {
+/// What an `Accepted` means to its sender.
+fn delivery_of_result(result: &Accepted) -> Delivery {
     match DeliveryOutcome::try_from(result.delivery) {
         Ok(DeliveryOutcome::Applied) => Delivery::Applied,
         Ok(DeliveryOutcome::Duplicate) => Delivery::Duplicate,

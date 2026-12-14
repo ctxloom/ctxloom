@@ -2018,7 +2018,7 @@ impl<E: Edge + 'static> Api<E> {
             return Ok(id.to_string());
         };
         let cover = Cover {
-            domain: PROJECT_NAMES_DOMAIN.to_string(),
+            aggregate: PROJECT_NAMES_DOMAIN.to_string(),
             root: Some(name.root()),
             edition: None,
         };
@@ -2077,7 +2077,7 @@ impl<E: Edge + 'static> Api<E> {
                 project_id: id.to_string(),
             };
             let cover = Cover {
-                domain: PROJECT_NAMES_DOMAIN.to_string(),
+                aggregate: PROJECT_NAMES_DOMAIN.to_string(),
                 root: Some(name.root()),
                 edition: None,
             };
@@ -2101,8 +2101,8 @@ impl<E: Edge + 'static> Api<E> {
 
     /// Send `book` through the core: a refusal is the domain's, as it
     /// refused.
-    async fn send(&self, book: angzarr_embedded::v1::CommandBook) -> Result<(), ApiError> {
-        match self.parts.edge.handle(book).await {
+    async fn send(&self, book: impl Into<run_ports::Book>) -> Result<(), ApiError> {
+        match self.parts.edge.send(book.into()).await {
             Ok(_) => Ok(()),
             Err(Failure::Rejected(rejected)) => {
                 Err(ApiRefusal::rejected(&rejected, crate::refusal_status::of(&rejected)).into())
@@ -2378,7 +2378,7 @@ pub(crate) fn probe_state(
 /// A project's own stream, rooted on its id (S54).
 fn project_cover(project_id: &str) -> Cover {
     Cover {
-        domain: PROJECTS_DOMAIN.to_string(),
+        aggregate: PROJECTS_DOMAIN.to_string(),
         root: Some(project_id_root(project_id)),
         edition: None,
     }

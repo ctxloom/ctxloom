@@ -150,7 +150,11 @@ async fn what_the_users_allowlist_forbids_is_answered_as_an_unknown_domain_and_w
     let mine_cover = session_cover(&world.me.identity.session);
     let served = world.edge.served();
     let before = pages(&world, &mine_cover).await;
-    let hidden = |domain: &str| coordinator.commands().unknown_aggregate(domain).coded();
+    // The coordinator answers a call its gate denies PERMISSION_DENIED, keyed and naming the
+    // operation (angzarr decision 14.143), and no longer as the unknown aggregate a hidden one is
+    // answered with by the kernel.
+    let denied =
+        |operation: &'static str| angzarr_coordinator::PermissionDenied { operation }.coded();
     // A command body, of a type a fact could have been.
     let command = session
         .handle(command_book(
@@ -162,7 +166,7 @@ async fn what_the_users_allowlist_forbids_is_answered_as_an_unknown_domain_and_w
         ))
         .await
         .unwrap_err();
-    assert_eq!(command.coded(), hidden(sessions::SESSION_DOMAIN));
+    assert_eq!(command.coded(), denied("handle"));
     // A runner-lifecycle fact the user's processes never report.
     let lifecycle = session
         .record(fact_book(
@@ -174,7 +178,7 @@ async fn what_the_users_allowlist_forbids_is_answered_as_an_unknown_domain_and_w
         ))
         .await
         .unwrap_err();
-    assert_eq!(lifecycle.coded(), hidden(runs::RUN_DOMAIN));
+    assert_eq!(lifecycle.coded(), denied("record"));
     assert_eq!(world.edge.served(), served, "nothing reached the kernel");
     assert_eq!(pages(&world, &mine_cover).await, before);
 }
@@ -198,10 +202,12 @@ async fn a_bearer_that_is_not_the_users_is_unauthenticated() {
     assert_eq!(refused.coded().code, Code::Unauthenticated);
 }
 
-/// A fact the kernel parks is answered with the fact-dead-lettered spec key and an Internal status,
-/// which reads back as Parked through the infrastructure root.
+/// A fact that loses every write race is answered with the retry-cap-exhausted spec key and an
+/// Aborted status, which reads back as a conflict through the infrastructure root: the sender holds
+/// the fact and resends it. angzarr no longer dead-letters a client's fact (decision 14.120), so
+/// the fact-dead-lettered key is no longer answered.
 #[tokio::test]
-async fn a_fact_the_kernel_parks_is_answered_with_its_spec_key() {
+async fn a_fact_that_loses_every_race_is_answered_with_its_retry_cap_spec_key() {
     let world = World::new().await;
     let coordinator = coordinator(&world);
     let cover = world.me.identity.run_cover();
@@ -216,27 +222,28 @@ async fn a_fact_the_kernel_parks_is_answered_with_its_spec_key() {
         .await
         .unwrap_err();
     let coded = parked.coded();
-    assert_eq!(coded.key, "ANGZARR_REASON_FACT_DEAD_LETTERED");
-    assert_eq!(coded.code, Code::Internal);
+    assert_eq!(coded.key, "ANGZARR_REASON_RETRY_CAP_EXHAUSTED");
+    assert_eq!(coded.code, Code::Aborted);
     assert_eq!(
         Infrastructure::read(coded.code.number(), &[&coded.key]),
-        Some(Infrastructure::Parked),
+        Some(Infrastructure::Conflict),
         "read back through the infrastructure root"
     );
 }
 
-/// An unknown domain is answered as InvalidArgument with an unknown-domain key and the domain as an
-/// arg, matching the kernel's malformed-book answer.
+/// An unknown aggregate is answered as InvalidArgument with an unknown-aggregate key and the
+/// aggregate as an arg, matching the kernel's malformed-book answer (angzarr's pinned revision
+/// renamed domain to aggregate: `Cover.aggregate`, `Malformed::UnknownAggregate`).
 #[tokio::test]
 async fn an_unknown_domain_is_answered_the_way_the_kernel_answers_a_malformed_book() {
     let world = World::new().await;
     let commands = EdgeCommands::new(Arc::clone(&world.edge));
     let coded = commands.unknown_aggregate("nowhere").coded();
     assert_eq!(coded.code, Code::InvalidArgument);
-    assert!(coded.key.contains("unknown-domain"), "{}", coded.key);
+    assert!(coded.key.contains("unknown-aggregate"), "{}", coded.key);
     assert_eq!(coded.code, Infrastructure::Malformed.code());
     assert_eq!(
-        coded.args.get("domain").map(String::as_str),
+        coded.args.get("aggregate").map(String::as_str),
         Some("nowhere")
     );
 }
@@ -284,23 +291,36 @@ fn an_edge_failure_made_of_a_coded_answers_that_coded() {
 /// `Coded` the status is built from carries the packed refusal beside the key
 /// and args, so a client reads the refusal's own fields (a delegation limit's
 /// real counts), not its type alone.
-// Compiled out: `CodedError` carries no refusal object and `Coded` no `refusal` in the
-// pinned angzarr (a refusal is an OK `Answer::Refused`, never a `Coded`); what this test
-// asserted is open with the owner.
-#[cfg(any())]
-#[test]
-fn a_typed_refusal_crossing_the_coordinator_keeps_its_object() {
-    use angzarr_embedded::angzarr_router::error::CodedError;
-    use angzarr_embedded::v1::ExpectedSequenceMismatch;
-    use runs::{NoRun, Refusal};
+/// A domain's typed refusal crossing the coordinator keeps its object: a refused command is the OK
+/// answer `Refused` carrying the packed refusal the kernel made (angzarr answers a refusal, never a
+/// coded failure), so a client reads the refusal's own fields, not its type alone.
+#[tokio::test]
+async fn a_typed_refusal_crossing_the_coordinator_keeps_its_object() {
+    use angzarr_coordinator::angzarr_coordinator_base::Answer;
+    use angzarr_embedded::{Failure, Rejected};
 
-    let object = angzarr_embedded::pack(&ExpectedSequenceMismatch {
-        expected: 4,
-        head: 7,
-    });
-    let refused = CodedError::refused(<NoRun as Refusal>::REFUSAL_STATUS, object.clone());
-    let coded = super::coded_of_router(refused);
-    assert_eq!(coded.refusal, Some(object));
+    let world = World::new().await;
+    let book = command_book(
+        Cover {
+            aggregate: runs::RUN_DOMAIN.to_string(),
+            root: Some(Uuid::from_bytes([9; 16])),
+            edition: None,
+        },
+        runs::NotifyHolder {
+            text: "t".to_string(),
+        },
+    );
+    let Err(Failure::Rejected(rejected)): Result<_, Failure<Rejected>> =
+        world.edge.handle(book.clone()).await
+    else {
+        panic!("a command to a run nobody enqueued is refused");
+    };
+    let commands = EdgeCommands::new(Arc::clone(&world.edge));
+    let Ok(Answer::Refused(object)) = commands.handle(book).await else {
+        panic!("the coordinator answers the refusal, not a failure");
+    };
+    assert_eq!(&object, rejected.refusal_object());
+    assert!(object.type_url.ends_with("NoRun"), "{}", object.type_url);
 }
 
 /// An edge whose SIMPLE requests answer what it is told, recording what it

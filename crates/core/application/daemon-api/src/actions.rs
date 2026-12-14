@@ -8,6 +8,7 @@
 //! coded it, and a check made here is the one a client made before. Which
 //! deliveries a target takes is its aggregate's decision, never made here.
 
+use crate::answered::Accepted as _;
 use std::sync::Arc;
 
 use angzarr_embedded::v1::{CommandBook, Cover, DeliveryOutcome, Uuid};
@@ -81,7 +82,7 @@ impl<E: Edge + 'static> Api<E> {
         key: &str,
     ) -> Result<bool, ApiError> {
         let cover = Cover {
-            domain: sessions::SESSION_DOMAIN.to_string(),
+            aggregate: sessions::SESSION_DOMAIN.to_string(),
             root: Some(target.root()),
             edition: None,
         };
@@ -96,7 +97,7 @@ impl<E: Edge + 'static> Api<E> {
         match self.parts.edge.handle(book).await {
             Ok(answered) => {
                 self.dies_at("done");
-                Ok(answered.delivery != DeliveryOutcome::Duplicate)
+                Ok(answered.delivery() != DeliveryOutcome::Duplicate)
             }
             Err(angzarr_embedded::Failure::Rejected(rejected)) => {
                 Err(ApiRefusal::rejected(&rejected, crate::refusal_status::of(&rejected)).into())
@@ -206,7 +207,7 @@ impl<E: Edge + 'static> Api<E> {
             .into());
         }
         let cover = Cover {
-            domain: runs::RUN_DOMAIN.to_string(),
+            aggregate: runs::RUN_DOMAIN.to_string(),
             root: Some(runs::run_root(&target.uid(), held.incarnation)),
             edition: None,
         };
@@ -272,7 +273,7 @@ impl<E: Edge + 'static> Api<E> {
             })
         })?;
         let cover = Cover {
-            domain: runs::RUN_DOMAIN.to_string(),
+            aggregate: runs::RUN_DOMAIN.to_string(),
             root: Some(Uuid::from_bytes(*run.as_bytes())),
             edition: None,
         };

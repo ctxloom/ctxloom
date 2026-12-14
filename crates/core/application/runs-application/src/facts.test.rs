@@ -8,7 +8,7 @@ use angzarr_embedded::v1::{DeliveryOutcome, Uuid};
 use angzarr_embedded::Answered;
 
 use crate::fakes::{uuid, World, SESSION_ME};
-use crate::{turn_fed_book, Facts, Identity, ModelFact, Recorded, RunnerFact};
+use crate::{turn_fed_book, AppError, Facts, Identity, ModelFact, Recorded, RunnerFact};
 
 fn identity() -> Identity {
     Identity {
@@ -252,40 +252,26 @@ async fn a_session_fact_lands_on_the_callers_session_and_not_its_run() {
     assert_eq!(world.edge.pages(&who.run_cover()).await.len(), run_before);
 }
 
-/// A fact that loses every write race is answered Parked after exactly one kernel call and persists
-/// nothing, so the client stops retrying it.
+/// A fact that loses every write race is answered a failure after exactly one kernel call, persists
+/// nothing and leaves no dead letter: angzarr no longer dead-letters a client's fact (decision
+/// 14.120: it is answered and its sender resends), so the sender's hold keeps it for a retry.
 #[tokio::test]
-async fn a_fact_at_the_race_cap_is_parked_and_asked_once() {
+async fn a_fact_at_the_race_cap_is_a_failure_the_sender_holds_and_nothing_is_kept() {
     let world = World::new().await;
     let facts = Facts::new(Arc::clone(&world.edge));
     let who = &world.me.identity;
     let before = world.edge.pages(&who.run_cover()).await.len();
     world.edge.lose_every_race();
-    let served = world.edge.served();
-    assert_eq!(
-        facts.record(who, turn_started(1)).await,
-        Ok(Recorded::Parked)
-    );
-    assert_eq!(world.edge.served(), served + 1, "no retry of a parked fact");
+    let answered = facts.record(who, turn_started(1)).await;
+    let Err(AppError::Failed { reason }) = answered else {
+        panic!("a failure the sender retries: {answered:?}");
+    };
+    assert!(reason.contains("RETRY_CAP_EXHAUSTED"), "{reason}");
     assert_eq!(world.edge.pages(&who.run_cover()).await.len(), before);
-}
-
-/// A fact the kernel dead-letters is answered Parked, leaves nothing on the stream, and its dead
-/// letter for the run's stream is readable from the store.
-#[tokio::test]
-async fn a_fact_the_kernel_dead_letters_is_parked_and_its_letter_is_in_the_store() {
-    let world = World::new().await;
-    let facts = Facts::new(Arc::clone(&world.edge));
-    let who = &world.me.identity;
-    assert!(world.edge.dead_letters(&who.run_cover()).await.is_empty());
-    world.edge.lose_every_race();
-    assert_eq!(
-        facts.record(who, turn_started(1)).await,
-        Ok(Recorded::Parked)
+    assert!(
+        world.edge.dead_letters(&who.run_cover()).await.is_empty(),
+        "the kernel keeps no letter for a client's fact"
     );
-    let letters = world.edge.dead_letters(&who.run_cover()).await;
-    assert_eq!(letters.len(), 1, "the kernel's own dead letter");
-    assert_eq!(letters[0].stream, who.run_cover());
 }
 
 /// Model claims (summary and final) are applied once then DUPLICATE on the run's stream, and are

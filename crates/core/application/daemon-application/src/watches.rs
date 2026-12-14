@@ -83,7 +83,7 @@ impl<E: Edge + 'static> Daemon<E> {
                     continue;
                 }
             };
-            if let Err(error) = self.edge.handle(book).await {
+            if let Err(error) = self.edge.record(book).await {
                 (self.say)(&format!("{session}: a stale watch not closed: {error:?}"));
             }
         }

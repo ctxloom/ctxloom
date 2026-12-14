@@ -209,7 +209,7 @@ impl DaemonApi for Fake {
             });
             return Err(Called::Refused {
                 code: refusal.code,
-                refusal: refusal.refusal,
+                refusal: refusal.refusal.into(),
             });
         }
         Ok(plan)

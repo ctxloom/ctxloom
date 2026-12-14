@@ -292,7 +292,7 @@ impl<E: Edge + 'static> Daemon<E> {
                 continue;
             };
             let cover = angzarr_embedded::v1::Cover {
-                domain: runs::RUN_DOMAIN.to_string(),
+                aggregate: runs::RUN_DOMAIN.to_string(),
                 root: Some(root),
                 edition: None,
             };

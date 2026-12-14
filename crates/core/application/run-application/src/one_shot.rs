@@ -1048,7 +1048,7 @@ where
     /// session's own.
     fn claim_cover(&self, harp: &str) -> Result<Cover, SessionRejection> {
         Ok(Cover {
-            domain: NAMES_DOMAIN.to_string(),
+            aggregate: NAMES_DOMAIN.to_string(),
             root: Some(self.name_of(harp)?.root()),
             edition: None,
         })
@@ -1360,7 +1360,7 @@ where
         result: Result<Answer, RunError>,
     ) -> Result<Answer, RunError> {
         let cover = Cover {
-            domain: runs::RUN_DOMAIN.to_string(),
+            aggregate: runs::RUN_DOMAIN.to_string(),
             root: Some(run.clone()),
             edition: None,
         };
@@ -1548,7 +1548,7 @@ where
         };
         self.core
             .edge()
-            .handle(runs::loadout_book(session, incarnation, 0, loadout))
+            .record(runs::loadout_book(session, incarnation, 0, loadout))
             .await
             .map(|_| ())
             .map_err(|e| {
@@ -1561,7 +1561,7 @@ where
     /// The run's stream holds its end.
     async fn ended(&self, run: &Uuid) -> Result<(), RunError> {
         let cover = Cover {
-            domain: runs::RUN_DOMAIN.to_string(),
+            aggregate: runs::RUN_DOMAIN.to_string(),
             root: Some(run.clone()),
             edition: None,
         };
@@ -1653,7 +1653,7 @@ fn event_bodies(pages: &[angzarr_embedded::v1::EventPage]) -> Vec<&angzarr_embed
 fn session_cover(session: &str) -> Result<Cover, sessions::IdInvalid> {
     let id = sessions::parse_id(session)?;
     Ok(Cover {
-        domain: SESSION_DOMAIN.to_string(),
+        aggregate: SESSION_DOMAIN.to_string(),
         root: Some(Uuid::from_bytes(*id.as_bytes())),
         edition: None,
     })

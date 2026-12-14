@@ -213,7 +213,9 @@ impl CallError {
 impl From<Called> for CallError {
     fn from(called: Called) -> CallError {
         let rejection = match &called {
-            Called::Refused { refusal, .. } => daemon_api_contract::rejection_of(refusal),
+            Called::Refused { refusal, .. } => {
+                daemon_api_contract::rejection_of(&refusal.clone().into())
+            }
             _ => None,
         };
         match rejection {

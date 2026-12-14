@@ -48,7 +48,12 @@ fn after_tombstone(n: u8, domain: &str, at: u64, events: Vec<RunEvent>) -> Event
     after
         .pages
         .insert(0, angzarr_embedded::angzarr_ports::tombstone::page(at));
-    after.next_sequence = after.pages.last().map_or(at + 1, |p| p.sequence + 1);
+    let last = after
+        .pages
+        .last()
+        .and_then(|p| p.sequence)
+        .map_or(at + 1, |s| s.sequence + 1);
+    after.next_sequence = Some(angzarr_embedded::v1::Sequence::at(last));
     after
 }
 
@@ -56,7 +61,7 @@ fn on(n: u8, domain: &str, first: u64, events: Vec<RunEvent>) -> EventBook {
     let pages: Vec<EventPage> = (first..)
         .zip(events)
         .map(|(sequence, event)| EventPage {
-            sequence,
+            sequence: Some(angzarr_embedded::v1::Sequence::at(sequence)),
             body: Some(event_page::Body::Event(event.to_any())),
             meta: Some(EventMeta {
                 recorded_at: Some(Timestamp {
@@ -67,11 +72,13 @@ fn on(n: u8, domain: &str, first: u64, events: Vec<RunEvent>) -> EventBook {
             }),
         })
         .collect();
-    let next = pages.last().map_or(0, |p| p.sequence + 1);
+    let next = pages
+        .last()
+        .map_or(0, |p| p.sequence.map_or(0, |at| at.sequence) + 1);
     EventBook {
         cover: Some(cover(n, domain)),
         pages,
-        next_sequence: next,
+        next_sequence: Some(angzarr_embedded::v1::Sequence::at(next)),
         snapshot: None,
         ..Default::default()
     }
@@ -79,7 +86,7 @@ fn on(n: u8, domain: &str, first: u64, events: Vec<RunEvent>) -> EventBook {
 
 fn cover(n: u8, domain: &str) -> Cover {
     Cover {
-        domain: domain.to_string(),
+        aggregate: domain.to_string(),
         root: Some(Uuid::from_bytes([n; 16])),
         edition: None,
     }
@@ -393,7 +400,7 @@ fn the_projection_is_the_streams_ask_as_its_resource() {
         view.type_url,
         <daemon_proto::v1::Approval as prost::Name>::type_url()
     );
-    let approval = daemon_proto::v1::Approval::decode(view.value.as_slice()).unwrap();
+    let approval = daemon_proto::v1::Approval::decode(view.value.as_ref()).unwrap();
     assert_eq!(approval.name, "projects/amber/approvals/ask-a");
     assert_eq!(model.name(), "pending-approvals");
     assert_eq!(model.index().listed("projects/amber", None, true).len(), 1);
@@ -431,7 +438,7 @@ fn a_run_holds_many_asks_and_its_view_is_the_one_it_last_changed() {
     );
     let view = index.view(&cover(1, APPROVALS_DOMAIN)).expect("a view");
     let approval =
-        <daemon_proto::v1::Approval as prost::Message>::decode(view.value.as_slice()).unwrap();
+        <daemon_proto::v1::Approval as prost::Message>::decode(view.value.as_ref()).unwrap();
     assert_eq!(approval.name, "projects/amber/approvals/ask-a");
     index
         .project(&after_tombstone(1, APPROVALS_DOMAIN, 3, vec![]))

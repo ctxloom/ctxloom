@@ -20,7 +20,7 @@ fn root() -> Uuid {
 
 fn page(sequence: u64, any: Any) -> EventPage {
     EventPage {
-        sequence,
+        sequence: Some(angzarr_embedded::v1::Sequence::at(sequence)),
         body: Some(event_page::Body::Event(any)),
         meta: None,
     }
@@ -35,11 +35,11 @@ fn run(events: Vec<RunEvent>) -> EventBook {
         .collect();
     EventBook {
         cover: Some(Cover {
-            domain: RUN_DOMAIN.to_string(),
+            aggregate: RUN_DOMAIN.to_string(),
             root: Some(root()),
             edition: None,
         }),
-        next_sequence: pages.len() as u64,
+        next_sequence: Some(angzarr_embedded::v1::Sequence::at(pages.len() as u64)),
         pages,
         snapshot: None,
         ..Default::default()
@@ -172,7 +172,7 @@ fn a_purge_forgets_the_run_and_what_follows_starts_afresh() {
         .unwrap();
     let mut closed = run(vec![]);
     closed.pages = vec![angzarr_embedded::angzarr_ports::tombstone::page(2)];
-    closed.next_sequence = 3;
+    closed.next_sequence = Some(angzarr_embedded::v1::Sequence::at(3));
     model.project(&closed).unwrap();
     assert_eq!(model.open(), vec![]);
 }

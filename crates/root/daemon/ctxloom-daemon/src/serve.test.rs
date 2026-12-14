@@ -265,19 +265,23 @@ fn what_the_daemon_hosts_is_the_children_of_the_round_and_the_live_one_shots_of_
         ..Default::default()
     };
     let hand = |pages: Vec<EventPage>| {
-        angzarr_embedded::testing::block_on_ready(board.dispatch(&ProjectRequest {
-            events: Some(EventBook {
-                cover: Some(Cover {
-                    domain: runs::RUN_DOMAIN.to_string(),
-                    root: Some(root.clone()),
-                    edition: None,
+        angzarr_embedded::testing::block_on_ready(
+            board.dispatch(&ProjectRequest {
+                events: Some(EventBook {
+                    cover: Some(Cover {
+                        domain: runs::RUN_DOMAIN.to_string(),
+                        root: Some(root.clone()),
+                        edition: None,
+                    }),
+                    next_sequence: pages
+                        .last()
+                        .map_or(0, |p| p.sequence.map_or(0, |at| at.sequence) + 1),
+                    pages,
+                    snapshot: None,
+                    ..Default::default()
                 }),
-                next_sequence: pages.last().map_or(0, |p| p.sequence + 1),
-                pages,
-                snapshot: None,
-                ..Default::default()
             }),
-        }))
+        )
         .unwrap();
     };
     let shared = super::Shared::new(

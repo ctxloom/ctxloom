@@ -164,7 +164,7 @@ fn projected(projector: &str, name: &str) -> crate::Projection {
     crate::Projection {
         projector: projector.to_string(),
         projection: Some(
-            Any::from_msg(&v1::Session {
+            angzarr_embedded::Any::from_msg(&v1::Session {
                 name: name.to_string(),
                 ..v1::Session::default()
             })

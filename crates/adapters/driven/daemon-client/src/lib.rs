@@ -508,7 +508,9 @@ struct ErrorInfo {
 /// The `ErrorInfo` domain of a failure the daemon says in a diagnostic of
 /// its own (daemon-api-grpc's): its reason is the diagnostic's code.
 /// A command the coordinator service refused: it answers OK with the typed refusal packed and
-/// no code of its own, so the call is refused as an unmet precondition, the typed refusal beside it.
+/// no code of its own, so the call is refused as an unmet precondition (a business-class code),
+/// the typed refusal beside it for a caller to branch on its type. Per-refusal codes at the client
+/// need a shared table; tracked.
 fn refused(refusal: angzarr_embedded::Any) -> Called {
     Called::Refused {
         code: Infrastructure::Unmet.status(),

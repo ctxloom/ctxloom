@@ -45,6 +45,7 @@ use angzarr_embedded::angzarr_ports::Changes;
 use angzarr_embedded::angzarr_router::cpb::{ProjectRequest, ProjectResponse};
 use angzarr_embedded::angzarr_router::error::CodedError;
 use angzarr_embedded::angzarr_router::router::{DynProjectorHandler, ProjectorHandler};
+use angzarr_embedded::angzarr_store_sqlite::connect::{self, Settings};
 use angzarr_embedded::angzarr_store_sqlite::SqliteStore;
 use angzarr_embedded::testing::MemoryStore;
 use angzarr_embedded::v1::EventBook;
@@ -129,7 +130,7 @@ fn root_of_book(b: &EventBook) -> (String, uuid::Uuid) {
     let cover = b.cover.as_ref().expect("a cover");
     let root = cover.root.as_ref().expect("a root");
     (
-        cover.domain.clone(),
+        cover.aggregate.clone(),
         uuid::Uuid::from_slice(&root.value).expect("sixteen bytes"),
     )
 }
@@ -138,9 +139,9 @@ fn root_of_book(b: &EventBook) -> (String, uuid::Uuid) {
 async fn append<S: Backend>(store: &S, b: &EventBook) {
     let (domain, root) = root_of_book(b);
     let stream = StreamRef::main(&domain, root);
-    let expected = b.pages[0].sequence;
+    let expected = b.pages[0].sequence.map_or(0, |at| at.sequence);
     store
-        .write(Write::append(stream.domain, stream, expected, &b.pages))
+        .write(Write::append(stream.aggregate, stream, expected, &b.pages))
         .await
         .expect("the append lands");
 }
@@ -326,7 +327,10 @@ impl Shared {
     fn holds(&self, books: &[EventBook]) -> bool {
         let folded = self.folded.lock().expect("the record is whole");
         books.iter().all(|book| {
-            let head = book.pages.last().map_or(0, |page| page.sequence + 1);
+            let head = book
+                .pages
+                .last()
+                .map_or(0, |page| page.sequence.map_or(0, |at| at.sequence) + 1);
             folded
                 .get(&stream_key(book))
                 .is_some_and(|next| *next >= head)
@@ -340,7 +344,7 @@ impl Shared {
         };
         let mut folded = self.folded.lock().expect("the record is whole");
         let next = folded.entry(stream_key(book)).or_default();
-        *next = (*next).max(last.sequence + 1);
+        *next = (*next).max(last.sequence.map_or(0, |at| at.sequence) + 1);
     }
 }
 
@@ -382,7 +386,7 @@ type Heads = std::collections::BTreeMap<(String, Vec<u8>), u64>;
 fn stream_key(book: &EventBook) -> (String, Vec<u8>) {
     let cover = book.cover.as_ref().expect("a cover");
     let root = cover.root.as_ref().map(|root| root.value.to_vec());
-    (cover.domain.clone(), root.unwrap_or_default())
+    (cover.aggregate.clone(), root.unwrap_or_default())
 }
 
 /// `shared` on `bus`: an ephemeral projector subscription over both
@@ -532,11 +536,20 @@ struct Sqlite {
     store: SqliteStore,
 }
 
+/// The store of the file at `path`, opened to write.
+async fn opened(path: &std::path::Path) -> SqliteStore {
+    SqliteStore::over(
+        connect::to_write(path, &Settings::default())
+            .await
+            .expect("the store opens"),
+    )
+}
+
 impl Sqlite {
     async fn new() -> Sqlite {
         let dir = TestDir::new("pending-launches-bus");
         let path = dir.path().join("ctxloom.db");
-        let store = SqliteStore::open(&path).await.expect("the store opens");
+        let store = opened(&path).await;
         Sqlite {
             _dir: dir,
             path,
@@ -548,9 +561,7 @@ impl Sqlite {
     /// (which is shared in this process, so a poll-only bus is the other
     /// process's reader).
     async fn other(&self) -> SqliteStore {
-        SqliteStore::open(&self.path)
-            .await
-            .expect("a second handle")
+        opened(&self.path).await
     }
 
     async fn close(self) {

@@ -24,22 +24,24 @@ fn session(n: u8) -> (Uuid, String) {
 
 fn page(sequence: u64, any: Any) -> EventPage {
     EventPage {
-        sequence,
+        sequence: Some(angzarr_embedded::v1::Sequence::at(sequence)),
         body: Some(event_page::Body::Event(any)),
         meta: None,
     }
 }
 
 fn book(domain: &str, root: Uuid, pages: Vec<EventPage>) -> EventBook {
-    let next = pages.last().map_or(0, |p| p.sequence + 1);
+    let next = pages
+        .last()
+        .map_or(0, |p| p.sequence.map_or(0, |at| at.sequence) + 1);
     EventBook {
         cover: Some(Cover {
-            domain: domain.to_string(),
+            aggregate: domain.to_string(),
             root: Some(root),
             edition: None,
         }),
         pages,
-        next_sequence: next,
+        next_sequence: Some(angzarr_embedded::v1::Sequence::at(next)),
         snapshot: None,
         ..Default::default()
     }
@@ -393,7 +395,7 @@ fn the_projection_is_the_sessions_pending_messages_as_its_resource() {
         view.type_url,
         <daemon_proto::v1::Session as prost::Name>::type_url()
     );
-    let resource = daemon_proto::v1::Session::decode(view.value.as_slice()).unwrap();
+    let resource = daemon_proto::v1::Session::decode(view.value.as_ref()).unwrap();
     assert_eq!(resource.uid, session(1).1);
     let pending: Vec<(&str, &str)> = resource
         .pending
@@ -431,17 +433,17 @@ fn a_filled_model_reads_a_gap_through_its_fill() {
     let model = crate::PendingMessages::filled(fill.clone());
     let late = angzarr_embedded::v1::EventBook {
         cover: Some(angzarr_embedded::v1::Cover {
-            domain: sessions::SESSION_DOMAIN.to_string(),
+            aggregate: sessions::SESSION_DOMAIN.to_string(),
             root: Some(angzarr_embedded::v1::Uuid::from_bytes([7; 16])),
             edition: None,
         }),
         pages: vec![angzarr_embedded::v1::EventPage {
-            sequence: 2,
+            sequence: Some(angzarr_embedded::v1::Sequence::at(2)),
             body: None,
             meta: None,
         }],
         snapshot: None,
-        next_sequence: 3,
+        next_sequence: Some(angzarr_embedded::v1::Sequence::at(3)),
         ..Default::default()
     };
     angzarr_embedded::testing::block_on_ready(

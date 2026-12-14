@@ -247,9 +247,10 @@ fn test_every_name_of_the_current_enums_is_its_number() {
     }
 }
 
-/// What is retyped, as the upcasters name it: each frozen name is `v0` of the current `v1`.
+/// What is retyped, as the upcasters and the packages name it: each frozen name is `v0` of the
+/// current `v1`, and each event that was once recorded in another package is in its package now.
 #[test]
-fn test_the_retyped_types_are_the_ones_the_upcasters_take() {
+fn test_the_retyped_types_are_the_ones_the_upcasters_take_and_the_packages_now_hold() {
     assert_eq!(
         retyped(),
         [
@@ -269,8 +270,78 @@ fn test_the_retyped_types_are_the_ones_the_upcasters_take() {
                 "ctxloom.library.v1.TreeObserved",
                 "ctxloom.library.v0.TreeObserved"
             ),
+            (
+                "ctxloom.sessions.v1.ProjectNamed",
+                "ctxloom.projects.v1.ProjectNamed"
+            ),
+            (
+                "ctxloom.sessions.v1.ProjectNameClaimed",
+                "ctxloom.projects.v1.ProjectNameClaimed"
+            ),
+            (
+                "ctxloom.sessions.v1.PromptSubmitted",
+                "ctxloom.runs.v1.PromptSubmitted"
+            ),
         ]
     );
+}
+
+/// The project events an old store holds under the sessions package (the type URL kept verbatim,
+/// with its empty authority) are in the projects package, and nothing else of them changes.
+#[test]
+fn test_the_project_events_of_the_old_sessions_package_move_to_the_projects_package() {
+    let named =
+        json!({"@type": "/ctxloom.sessions.v1.ProjectNamed", "projectId": "p", "harp": "h"});
+    let claimed = json!({
+        "@type": "/ctxloom.sessions.v1.ProjectNameClaimed",
+        "harp": "h",
+        "projectId": "p",
+    });
+    let moved = retype(&page(named)).unwrap();
+    assert_eq!(
+        event_of(&moved),
+        &json!({"@type": "/ctxloom.projects.v1.ProjectNamed", "projectId": "p", "harp": "h"})
+    );
+    let moved = retype(&page(claimed)).unwrap();
+    assert_eq!(
+        event_of(&moved),
+        &json!({
+            "@type": "/ctxloom.projects.v1.ProjectNameClaimed",
+            "harp": "h",
+            "projectId": "p",
+        })
+    );
+}
+
+/// A prompt a session's stream once held under the sessions package is the runs package's now.
+#[test]
+fn test_a_prompt_submitted_of_the_old_sessions_package_moves_to_the_runs_package() {
+    let prompt = json!({
+        "@type": "/ctxloom.sessions.v1.PromptSubmitted",
+        "promptId": "seed",
+        "prompt": "Seeded prompt.",
+    });
+    let moved = retype(&page(prompt)).unwrap();
+    assert_eq!(
+        event_of(&moved),
+        &json!({
+            "@type": "/ctxloom.runs.v1.PromptSubmitted",
+            "promptId": "seed",
+            "prompt": "Seeded prompt.",
+        })
+    );
+}
+
+/// A type already in its new package is untouched, and so is a move's own result.
+#[test]
+fn test_a_type_already_in_its_new_package_is_untouched() {
+    for url in [
+        "/ctxloom.projects.v1.ProjectNamed",
+        "type.googleapis.com/ctxloom.runs.v1.PromptSubmitted",
+    ] {
+        let record = page(json!({"@type": url, "harp": "h"}));
+        assert_eq!(retype(&record).unwrap(), record);
+    }
 }
 
 /// Every error code has an en-US message using exactly its args, and every catalog message

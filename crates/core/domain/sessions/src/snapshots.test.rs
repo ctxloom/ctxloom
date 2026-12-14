@@ -92,3 +92,79 @@ fn a_command_on_a_long_stream_loads_from_its_snapshot_not_from_its_first_event()
         "the command read {read} of {events} events: from its snapshot"
     );
 }
+
+/// The anchor as main wrote it: main's `SessionState` has `pending_messages`
+/// (field 30) and no `sent_messages` (52) or `unhanded` (56), so the fields
+/// this build added are absent, and the ids main sent and had not delivered
+/// are in field 30 alone.
+fn written_by_main(
+    session: &Session,
+    owner: Option<&str>,
+    pending: &[&str],
+) -> crate::generated::SessionState {
+    let mut anchor = session.aggregate().snapshot().expect("a minted session");
+    anchor.owner = owner.map(|session| crate::shared::SessionRef {
+        session: session.to_string(),
+        ..Default::default()
+    });
+    anchor.pending_messages = pending.iter().map(|id| (*id).to_string()).collect();
+    anchor.sent_messages = Vec::new();
+    anchor.unhanded = Vec::new();
+    anchor
+}
+
+fn restored(anchor: crate::generated::SessionState) -> crate::SessionState {
+    let mut aggregate = SessionAggregate::default();
+    aggregate.restore(anchor).unwrap();
+    aggregate.state().clone()
+}
+
+fn ids(unhanded: &[crate::UnhandedMessage]) -> Vec<&str> {
+    unhanded.iter().map(|m| m.message_id.as_str()).collect()
+}
+
+/// A primary restored from a main snapshot holds its undelivered messages
+/// only in field 30, which nothing but the hook read: they are seeded into
+/// `unhanded` (a wake, from the user, in the order sent) and into
+/// `sent_messages`, so the next run hands them once and a resend of one
+/// records nothing.
+#[test]
+fn a_primary_restored_from_a_main_snapshot_is_handed_its_undelivered_messages() {
+    let state = restored(written_by_main(&Session::minted(), None, &["m1", "m2"]));
+    assert_eq!(ids(&state.unhanded), ["m1", "m2"]);
+    assert!(state
+        .unhanded
+        .iter()
+        .all(|m| m.delivery == crate::Delivery::Wake && m.sender.is_none()));
+    assert_eq!(state.sent_messages, ["m1", "m2"]);
+}
+
+/// A child's undelivered messages on main were consumed on its run's stream,
+/// which the session cannot see: feeding them again would break rule 6, so
+/// nothing is seeded into `unhanded`. They are still messages it was sent.
+#[test]
+fn a_child_restored_from_a_main_snapshot_is_handed_nothing() {
+    let state = restored(written_by_main(
+        &Session::minted(),
+        Some("owner-1"),
+        &["m1"],
+    ));
+    assert!(state.unhanded.is_empty());
+    assert_eq!(state.sent_messages, ["m1"]);
+}
+
+/// A snapshot this build wrote has every pending id in `sent_messages`, and
+/// holds what it handed: it is restored as it is.
+#[test]
+fn a_snapshot_this_build_wrote_is_restored_as_it_is() {
+    let mut anchor = written_by_main(&Session::minted(), None, &["m1", "m2"]);
+    anchor.sent_messages = vec!["m1".to_string(), "m2".to_string()];
+    anchor.unhanded = vec![crate::generated::UnhandedMessage {
+        message_id: "m2".to_string(),
+        delivery: crate::shared::Delivery::Steer.into(),
+        sender: None,
+    }];
+    let state = restored(anchor);
+    assert_eq!(ids(&state.unhanded), ["m2"]);
+    assert_eq!(state.unhanded[0].delivery, crate::Delivery::Steer);
+}

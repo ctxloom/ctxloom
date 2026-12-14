@@ -162,6 +162,7 @@ fn sent(session: &mut Session, ids: &[&str]) {
             face: crate::Face::Driven,
             engine: String::new(),
             sender_turn: None,
+            settled: false,
         })]);
     }
 }

@@ -125,14 +125,19 @@ struct MessageSentV0 {
     engine: String,
     #[prost(message, optional, tag = "9")]
     sender_turn: Option<sessions_proto::v1::SenderTurn>,
+    #[prost(bool, tag = "10")]
+    settled: bool,
 }
 
 /// 0 to 1: an inform becomes a wake whose text opens with
 /// [`INFORM_RECAST_NOTE`]; any other delivery is carried as it is. A message
-/// that predates its addressing has no incarnation, and the gated face.
+/// that predates its addressing has no incarnation, and the gated face; one
+/// that recorded no face is settled (its consumption is not in this stream).
 impl From<MessageSentV0> for sessions_proto::v1::MessageSent {
     fn from(old: MessageSentV0) -> Self {
         let inform = old.delivery == INFORM;
+        // No face: the build that wrote it handled delivery its own way.
+        let settled = old.settled || old.face == UNSPECIFIED_FACE;
         Self {
             message_id: old.message_id,
             delivery: if inform {
@@ -154,6 +159,7 @@ impl From<MessageSentV0> for sessions_proto::v1::MessageSent {
             },
             engine: old.engine,
             sender_turn: old.sender_turn,
+            settled,
         }
     }
 }
@@ -293,6 +299,37 @@ fn session_minted() -> Versions<sessions_proto::v1::SessionMinted> {
     }
 }
 
+/// A snapshot written by the build that kept the session's undelivered
+/// messages in `pending_messages` alone, as the current one reads it: the ids
+/// it holds that `sent_messages` (which that build never wrote) does not are
+/// the build's own. A snapshot is a stored shape with no stamp, so it is told
+/// by its contents.
+///
+/// - A primary (no owner) was handed its messages only by its hook, which
+///   recorded each delivery: what is still pending was never delivered, so it
+///   is seeded into `unhanded` as a wake from the user, in the order sent, for
+///   the next run to be handed once.
+/// - A child's messages were consumed on its run's stream, which the session
+///   cannot see: feeding them again would break at-most-once, so nothing is
+///   seeded.
+///
+/// Either way the ids join `sent_messages`, so a message sent again records
+/// nothing. Business logic reads only the current fields.
+pub(crate) fn snapshot(state: &mut crate::SessionState) {
+    let stored: Vec<String> = state
+        .pending_messages
+        .iter()
+        .filter(|id| !state.sent_messages.contains(id))
+        .cloned()
+        .collect();
+    for id in stored {
+        if state.owner.is_none() {
+            crate::wake::unhand(state, &id, crate::Delivery::Wake, None);
+        }
+        state.sent_messages.push(id);
+    }
+}
+
 /// The page the pre-upgrade daemon recorded for a message sent as an inform
 /// at `sequence`: the wire event with the retired delivery, as the old
 /// schema wrote it. A fixture for the tests of what reads a stored stream.
@@ -310,6 +347,7 @@ pub fn recorded_inform(sequence: u64, id: &str, text: &str) -> angzarr_embedded:
         face: UNSPECIFIED_FACE,
         engine: String::new(),
         sender_turn: None,
+        settled: false,
     };
     let command =
         Uuid::from_bytes([u8::try_from(sequence).unwrap_or(u8::MAX).saturating_add(1); 16]);

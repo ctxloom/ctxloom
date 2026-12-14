@@ -204,6 +204,7 @@ fn sent(held: &SessionState, send: &SendMessage) -> MessageSent {
         },
         engine: held.engine.clone(),
         sender_turn: send.sender_turn.clone(),
+        settled: false,
     }
 }
 

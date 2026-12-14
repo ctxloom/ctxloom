@@ -1363,16 +1363,6 @@ impl Ctxloom for Served {
         .await
     }
 
-    async fn take_over_station(
-        &self,
-        request: Request<v1::TakeOverStationRequest>,
-    ) -> Result<Response<v1::TakeOverStationResponse>, Status> {
-        self.answer(request, |calls, message| async move {
-            calls.take_over_station(message).await
-        })
-        .await
-    }
-
     async fn export_seal_key(
         &self,
         request: Request<v1::ExportSealKeyRequest>,

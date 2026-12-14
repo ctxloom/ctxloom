@@ -6,7 +6,7 @@
 //! index does not keep, and the kind of the last attach.
 //!
 //! A site's attach key is issued by the attachment itself
-//! ([`crate::StationAttach::exchange`], which also fences the old epoch), so
+//! ([`crate::StationAttach::exchange`], which replaces the old key), so
 //! an issue through these records is refused for a site.
 
 use std::collections::BTreeMap;
@@ -98,8 +98,7 @@ impl<E: Edge + 'static> StoreHolderRecords<E> {
             if let StationEvent::StationAttached(attached) = &event {
                 held.kind = Some(attached.kind);
             }
-            let recorded = page.meta.as_ref().and_then(|meta| meta.recorded_at);
-            apply(&mut held.state, &event, recorded);
+            apply(&mut held.state, &event);
         }
         let (state, kind) = (held.state.clone(), held.kind.unwrap_or(StationKind::Host));
         self.folded
@@ -127,7 +126,6 @@ impl<E: Edge + 'static> StoreHolderRecords<E> {
                     StationKind::Remote => SiteKind::Remote,
                     _ => SiteKind::Host,
                 },
-                epoch: state.epoch,
                 // Which trees a site's station writes facts on is not
                 // recorded yet.
                 trees: Vec::new(),

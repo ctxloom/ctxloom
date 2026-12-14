@@ -10,8 +10,10 @@
 //!   refused by [`site_station::RefusesEveryone`] until S7), the endpoint
 //!   file, the process clock.
 //! - [`hosts`]: the daemon's `StationHosts`, spawning the verb detached.
-//! - the verb: serve. The human's `ctxloom station status` and `takeover` are the visible
-//!   verbs; [`probe_endpoint`] is the one probe of a station's endpoint file.
+//! - [`site_lock`]: the site's one-station lock, an OS `flock` on `station/lock` that the
+//!   station holds for its life and the kernel frees at its death.
+//! - the verb: serve. The human's `ctxloom station status` is the visible verb;
+//!   [`probe_endpoint`] is the one probe of a station's endpoint file.
 //!
 //! The files (endpoint, bootstrap, log) are per HOME, not per site: a home is one site's
 //! (the host's, or a container's own filesystem), and a container's station keeps its files in
@@ -20,11 +22,12 @@
 //! The verb stops on SIGTERM or SIGINT: its loop reads a flag the signals raise
 //! ([`shell::StopOnSignal`]), so a clean stop sends the release and takes the
 //! endpoint away. Where the process cannot listen for them it says so and runs
-//! on without ([`shell::StopOnSignal::never`]); it is then ended by the
-//! daemon's lapse or by being killed.
+//! on without ([`shell::StopOnSignal::never`]); it is then ended by being killed, which frees
+//! the site's lock.
 
 mod hosts;
 mod shell;
+mod site_lock;
 
 use std::ffi::OsString;
 use std::io::Write as _;
@@ -38,6 +41,7 @@ use site_station::{Config, EndpointRecord, Exit, Station, UnadmittedLink};
 
 pub use hosts::ProcessStationHosts;
 pub use shell::{endpoint_path, FileEndpoint, Listener, ProcessClock, StopOnSignal, STATION_DIR};
+pub use site_lock::{lock_path, site_lock_held, FileSiteLock};
 
 /// The hidden verb a station process is started as.
 pub const STATION_VERB: &str = "station-process";
@@ -104,6 +108,7 @@ fn serve(fs: &Arc<dyn Fs>, home: &Path, say: impl Fn(String)) -> u8 {
         endpoint: EndpointRecord::loopback(listener.port()),
     };
     let mut station = Station::new(
+        FileSiteLock::new(Arc::clone(fs), home),
         UnadmittedLink,
         FileEndpoint::new(Arc::clone(fs), home),
         ProcessClock::new(),
@@ -126,12 +131,13 @@ fn serve(fs: &Arc<dyn Fs>, home: &Path, say: impl Fn(String)) -> u8 {
 }
 
 /// Tick `station` every `round` until it exits.
-fn drive<L, E, C, U>(
-    station: &mut Station<L, E, C, U>,
+fn drive<K, L, E, C, U>(
+    station: &mut Station<K, L, E, C, U>,
     stop: &StopOnSignal,
     round: Duration,
 ) -> Exit
 where
+    K: site_station::SiteLock,
     L: site_station::Link,
     E: site_station::EndpointFile,
     C: site_station::Clock,
@@ -149,29 +155,28 @@ where
 /// whether anything answers at the address in it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EndpointStatus {
-    /// No station published an endpoint (or it retracted it on exit).
+    /// No live station published an endpoint: none did, or it retracted it on exit, or the file
+    /// is a dead station's (nothing holds the site's lock).
     Unpublished,
     /// The file is there and names no loopback address.
     Unreadable,
-    /// The file names an address something answers at.
+    /// The file names an address and a station holds the site's lock: it is published by a live
+    /// station.
     Listening(EndpointRecord),
-    /// The file names an address nothing answers at: a station that died
-    /// without retracting it.
-    Stale(EndpointRecord),
 }
 
-/// Read the endpoint file of the site at `home` and probe the address in it.
-pub fn probe_endpoint(fs: &dyn Fs, home: &Path) -> EndpointStatus {
+/// Read the endpoint file of the site at `home`; it is live while a station holds the site's lock.
+pub fn probe_endpoint(fs: &Arc<dyn Fs>, home: &Path) -> EndpointStatus {
     let Ok(text) = fs.read_to_string(&endpoint_path(home)) else {
         return EndpointStatus::Unpublished;
     };
     let Some(record) = EndpointRecord::parse(&text) else {
         return EndpointStatus::Unreadable;
     };
-    if shell::probe(&record) {
+    if site_lock_held(fs, home) {
         EndpointStatus::Listening(record)
     } else {
-        EndpointStatus::Stale(record)
+        EndpointStatus::Unpublished
     }
 }
 
@@ -180,5 +185,5 @@ pub fn probe_endpoint(fs: &dyn Fs, home: &Path) -> EndpointStatus {
 mod tests;
 
 #[cfg(test)]
-#[path = "takeover.test.rs"]
-mod takeover_tests;
+#[path = "site_lock.test.rs"]
+mod site_lock_tests;

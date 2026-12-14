@@ -1,15 +1,12 @@
 //! The station index: a read model a projector folds from the station
-//! streams, one row per site (`stations/{site}`): the epoch of its last
-//! attach, whether a station holds the attachment now, and the kind and
-//! parent the attach carried. It is the `{site, epoch, live}` EVIDENCE a
-//! command that needs a station carries (the station aggregate reads no
-//! projection; the application handler reads this and puts the answer on the
-//! command).
+//! streams, one row per site (`stations/{site}`): whether a station holds the
+//! attachment now, and the kind and parent the attach carried.
 //!
-//! `live` is what the RECORD says: attached, and not lapsed, released, taken
-//! over or retired since. A holder gone silent whose lapse the daemon has not
-//! recorded yet still reads live; the daemon's own liveness map is the
-//! evidence for that (`holder_silent` on an attach).
+//! `live` is what the RECORD says: attached, and not released, revoked or
+//! retired since. A station killed outright leaves its attachment recorded
+//! until its release is (the daemon's dropped connection records it) or the
+//! next station attaches; which process IS the site's station is the site's
+//! lock, not this row.
 //!
 //! It is HELD in memory, like `trust-index`: registered in the daemon's
 //! kernel on the projector port and caught up from the store ([`caught_up`]).
@@ -29,8 +26,6 @@ use station::{apply, Station, StationEvent, StationKind, STATION_DOMAIN};
 #[derive(Clone, Debug, PartialEq)]
 pub struct StationRow {
     pub site: String,
-    /// The epoch of the last attach; 0 before any.
-    pub epoch: u32,
     /// A station holds the attachment now, as recorded.
     pub live: bool,
     /// The site ended: nothing attaches again.
@@ -38,22 +33,8 @@ pub struct StationRow {
     /// What the last attach said the site is (none before any), and its parent site.
     pub kind: Option<StationKind>,
     pub parent: String,
-    /// The attachment's time to live.
-    pub ttl_seconds: u32,
     /// When the last attach was recorded.
     pub attached_at: Option<Timestamp>,
-    /// The request that made the last attach (the human's takeover names one); empty for a
-    /// station's own.
-    pub attach_request: String,
-}
-
-/// What a command that needs a station carries: the site, the epoch it read
-/// and whether a station holds it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct StationEvidence {
-    pub site: String,
-    pub epoch: u32,
-    pub live: bool,
 }
 
 /// One stream's fold: the aggregate's own state plus what only the index
@@ -64,21 +45,17 @@ struct Folded {
     kind: Option<StationKind>,
     parent: String,
     attached_at: Option<Timestamp>,
-    request: String,
 }
 
 impl Folded {
     fn row(&self) -> StationRow {
         StationRow {
             site: self.state.site.clone(),
-            epoch: self.state.epoch,
             live: self.state.attached,
             retired: self.state.retired,
             kind: self.kind,
             parent: self.parent.clone(),
-            ttl_seconds: self.state.ttl_seconds,
             attached_at: self.attached_at,
-            attach_request: self.request.clone(),
         }
     }
 }
@@ -129,9 +106,8 @@ impl StationIndex {
                 folded.kind = Some(attached.kind);
                 folded.parent = attached.parent.clone();
                 folded.attached_at = recorded;
-                folded.request.clone_from(&attached.request);
             }
-            apply(&mut folded.state, &event, recorded);
+            apply(&mut folded.state, &event);
             if !folded.state.site.is_empty() {
                 self.roots
                     .entry(folded.state.site.clone())
@@ -145,35 +121,6 @@ impl StationIndex {
     /// it was retired.
     pub fn site(&self, site: &str) -> Option<StationRow> {
         self.rows.get(self.roots.get(site)?).map(Folded::row)
-    }
-
-    /// The evidence a command that needs `site`'s station carries: epoch 0,
-    /// not live, for a site nothing attached to.
-    pub fn evidence(&self, site: &str) -> StationEvidence {
-        match self.site(site) {
-            Some(row) => StationEvidence {
-                site: row.site,
-                epoch: row.epoch,
-                live: row.live,
-            },
-            None => StationEvidence {
-                site: site.to_string(),
-                epoch: 0,
-                live: false,
-            },
-        }
-    }
-
-    /// The sites a station holds now, by id.
-    pub fn live_sites(&self) -> Vec<StationRow> {
-        let mut rows: Vec<StationRow> = self
-            .rows
-            .values()
-            .map(Folded::row)
-            .filter(|row| row.live)
-            .collect();
-        rows.sort_by(|a, b| a.site.cmp(&b.site));
-        rows
     }
 }
 

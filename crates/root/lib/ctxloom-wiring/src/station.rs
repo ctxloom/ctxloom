@@ -1,6 +1,6 @@
 //! The `station` noun mounted on the command line: the user's daemon asked for
-//! the site's attachment and to take it over, and the address the station
-//! published probed on this machine. The noun is the host's, answered before
+//! the site's attachment, and this machine's site lock and the address the station published
+//! probed. The noun is the host's, answered before
 //! any project is looked at.
 
 use std::io::Write;
@@ -69,10 +69,6 @@ pub(crate) fn endpoint_of(probed: &EndpointStatus) -> Endpoint {
             host: record.host.clone(),
             port: record.port,
         },
-        EndpointStatus::Stale(record) => Endpoint::Stale {
-            host: record.host.clone(),
-            port: record.port,
-        },
     }
 }
 
@@ -81,24 +77,11 @@ impl Served for Daemon<'_> {
         block_on(self.caller.site_status(site))?.map_err(|e| failed("GetSiteStatus", e))
     }
 
-    fn take_over(
-        &self,
-        site: Option<&str>,
-        even_if_live: bool,
-    ) -> Result<v1::TakeOverStationResponse, Failure> {
-        block_on(self.caller.take_over_station(site, even_if_live))?
-            .map_err(|e| failed("TakeOverStation", e))
-    }
-
     /// The address this machine's station published is the host site's: probed
     /// when no other site is named.
     fn endpoint(&self, site: Option<&str>) -> Option<Endpoint> {
-        site.is_none().then(|| {
-            endpoint_of(&probe_endpoint(
-                self.wiring.fs().as_ref(),
-                self.wiring.home(),
-            ))
-        })
+        site.is_none()
+            .then(|| endpoint_of(&probe_endpoint(&self.wiring.fs(), self.wiring.home())))
     }
 }
 

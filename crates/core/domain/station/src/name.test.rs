@@ -11,23 +11,22 @@ fn a_sites_stream_root_is_fixed_by_its_id() {
     assert_ne!(station_root("host-1"), station_root("host-2"));
 }
 
-/// A bootstrap's key names the site, the epoch it buys and the digest, so a relaunch's bootstrap
-/// for the same epoch is a key of its own, and the same digest again is the same key.
+/// A bootstrap's key names the site and the digest, so a relaunch's bootstrap is a key of its own,
+/// and the same digest again is the same key; an attach key's key is its own kind.
 #[test]
-fn a_bootstraps_key_is_its_site_epoch_and_digest() {
-    use super::bootstrap_key;
+fn a_credentials_key_is_its_site_kind_and_digest() {
+    use super::{attach_key, bootstrap_key};
     assert_eq!(
-        bootstrap_key("host-1", 1, &[0xab, 0x01]),
-        "station:host-1:1:bootstrap:ab01"
+        bootstrap_key("host-1", &[0xab, 0x01]),
+        "station:host-1:bootstrap:ab01"
     );
-    assert_ne!(
-        bootstrap_key("host-1", 1, &[1]),
-        bootstrap_key("host-1", 1, &[2])
-    );
+    assert_ne!(bootstrap_key("host-1", &[1]), bootstrap_key("host-1", &[2]));
+    assert_eq!(bootstrap_key("host-1", &[1]), bootstrap_key("host-1", &[1]));
     assert_eq!(
-        bootstrap_key("host-1", 1, &[1]),
-        bootstrap_key("host-1", 1, &[1])
+        attach_key("host-1", &[0xab, 0x01]),
+        "station:host-1:attach:ab01"
     );
+    assert_ne!(attach_key("host-1", &[1]), bootstrap_key("host-1", &[1]));
 }
 
 /// The host site of a ctxloom home is one fixed id, the UUIDv5 of `sites/host` in ctxloom's

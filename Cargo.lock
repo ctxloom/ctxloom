@@ -6228,7 +6228,6 @@ version = "0.1.0"
 dependencies = [
  "coded-diagnostic",
  "mutants",
- "run-ports",
 ]
 
 [[package]]

@@ -4,30 +4,18 @@
 
 use std::time::Duration;
 
-use run_ports::renew_every;
-
 use crate::endpoint::{EndpointFile, EndpointRecord};
 use crate::error::StationError;
 
-/// What the daemon's attach gave the station: its epoch, and how long the
-/// attachment lasts without a renewal.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Attachment {
-    pub epoch: u32,
-    pub ttl_seconds: u32,
-}
-
 /// The station's calls to the daemon. S7's is credentialed with the holder
 /// bearer and exchanges the bootstrap; [`UnadmittedLink`] stands until then.
+/// Nothing here says the station is alive: the site's lock does, and the
+/// connection the daemon holds to the station.
 pub trait Link {
     /// Exchange the bootstrap for the attachment.
-    fn attach(&mut self) -> Result<Attachment, StationError>;
-    /// Say the station is alive. [`StationError::Superseded`] when the
-    /// daemon refuses the epoch as stale; any other error is a failed call,
-    /// tried again at the next renewal.
-    fn renew(&mut self, attachment: &Attachment) -> Result<(), StationError>;
+    fn attach(&mut self) -> Result<(), StationError>;
     /// The clean exit: the attachment is let go.
-    fn release(&mut self, attachment: &Attachment);
+    fn release(&mut self);
 }
 
 /// The stub that stands until the gate admits a station (S7): every attach is
@@ -35,15 +23,20 @@ pub trait Link {
 pub struct UnadmittedLink;
 
 impl Link for UnadmittedLink {
-    fn attach(&mut self) -> Result<Attachment, StationError> {
+    fn attach(&mut self) -> Result<(), StationError> {
         Err(StationError::Unadmitted)
     }
 
-    fn renew(&mut self, _: &Attachment) -> Result<(), StationError> {
-        Err(StationError::Unadmitted)
-    }
+    fn release(&mut self) {}
+}
 
-    fn release(&mut self, _: &Attachment) {}
+/// The site's one-station lock: taken for the station's life, freed by the
+/// kernel when the holder dies. Which process is a site's station is decided
+/// here and nowhere else; the daemon's record of the attachment follows it.
+pub trait SiteLock {
+    /// Take the lock at once or not at all: [`StationError::SiteHeld`] while
+    /// another holds it.
+    fn take(&mut self) -> Result<(), StationError>;
 }
 
 /// The station's monotonic clock: the process's `Instant`, a test's a fake.
@@ -74,32 +67,19 @@ pub enum Exit {
     Idle,
     /// It was asked to stop: its attachment was released.
     Stopped,
-    /// It could not go on. Nothing is released for a refused or lost
-    /// attachment: the daemon holds none for it.
+    /// It could not go on. Nothing is released for a refused attach: the
+    /// daemon holds none for it.
     Failed(StationError),
-}
-
-/// How long the station goes unheard before it stops itself: two thirds of the attachment's
-/// time. The daemon lapses a holder a full time after it received the last renewal, which is
-/// earlier than the station heard its answer, so stopping at the whole time could overlap the
-/// daemon's lapse (and a successor's attach): two thirds leaves the margin of a renewal's
-/// cadence (a third) and its round trip.
-fn self_stop_after(ttl_seconds: u32) -> Duration {
-    Duration::from_secs(u64::from(ttl_seconds)) * 2 / 3
 }
 
 enum State {
     Detached,
-    Attached {
-        attachment: Attachment,
-        last_renewed: Duration,
-        last_heard: Duration,
-        last_used: Duration,
-    },
+    Attached { last_used: Duration },
 }
 
 /// The station.
-pub struct Station<L, E, C, U> {
+pub struct Station<K, L, E, C, U> {
+    lock: K,
     link: L,
     endpoint: E,
     clock: C,
@@ -108,9 +88,17 @@ pub struct Station<L, E, C, U> {
     state: State,
 }
 
-impl<L: Link, E: EndpointFile, C: Clock, U: Usage> Station<L, E, C, U> {
-    pub fn new(link: L, endpoint: E, clock: C, usage: U, config: Config) -> Station<L, E, C, U> {
+impl<K: SiteLock, L: Link, E: EndpointFile, C: Clock, U: Usage> Station<K, L, E, C, U> {
+    pub fn new(
+        lock: K,
+        link: L,
+        endpoint: E,
+        clock: C,
+        usage: U,
+        config: Config,
+    ) -> Station<K, L, E, C, U> {
         Station {
+            lock,
             link,
             endpoint,
             clock,
@@ -120,98 +108,54 @@ impl<L: Link, E: EndpointFile, C: Clock, U: Usage> Station<L, E, C, U> {
         }
     }
 
-    /// The attachment it holds now.
-    pub fn attachment(&self) -> Option<&Attachment> {
-        match &self.state {
-            State::Attached { attachment, .. } => Some(attachment),
-            State::Detached => None,
-        }
+    /// Whether it holds the attachment now.
+    pub fn attached(&self) -> bool {
+        matches!(self.state, State::Attached { .. })
     }
 
     /// One look. `stop` says it was asked to stop. None while it goes on.
-    /// Attaching comes first and publishes the endpoint only once attached,
-    /// so no hook finds a station the daemon does not hold.
+    /// The site's lock comes first, then the attach; the endpoint is
+    /// published only once attached, so no hook finds a station the daemon
+    /// does not hold. A station never gives up the role on silence: only its
+    /// death, or its own exit, frees the site.
     pub fn tick(&mut self, stop: bool) -> Option<Exit> {
         let now = self.clock.now();
         match std::mem::replace(&mut self.state, State::Detached) {
             State::Detached if stop => Some(Exit::Stopped),
             State::Detached => self.attach(now),
-            State::Attached {
-                attachment,
-                last_renewed,
-                last_heard,
-                last_used,
-            } => {
+            State::Attached { last_used } => {
                 let last_used = if self.usage.in_use() { now } else { last_used };
                 if stop {
-                    return Some(self.leave(&attachment, Exit::Stopped));
+                    return Some(self.leave(Exit::Stopped));
                 }
                 if now.saturating_sub(last_used) >= self.config.idle_after {
-                    return Some(self.leave(&attachment, Exit::Idle));
+                    return Some(self.leave(Exit::Idle));
                 }
-                self.renew(attachment, (last_renewed, last_heard, last_used), now)
+                self.state = State::Attached { last_used };
+                None
             }
         }
     }
 
     fn attach(&mut self, now: Duration) -> Option<Exit> {
-        let attachment = match self.link.attach() {
-            Ok(attachment) => attachment,
-            Err(refused) => return Some(Exit::Failed(refused)),
-        };
+        if let Err(held) = self.lock.take() {
+            return Some(Exit::Failed(held));
+        }
+        if let Err(refused) = self.link.attach() {
+            return Some(Exit::Failed(refused));
+        }
         if let Err(reason) = self.endpoint.publish(&self.config.endpoint) {
-            self.link.release(&attachment);
+            self.link.release();
             return Some(Exit::Failed(StationError::EndpointUnpublished { reason }));
         }
-        self.state = State::Attached {
-            attachment,
-            last_renewed: now,
-            last_heard: now,
-            last_used: now,
-        };
-        None
-    }
-
-    /// Renew when a third of the attachment's time has passed since the last
-    /// renewal. A stale epoch ends the station; a failed call is tried again
-    /// next cadence, until two thirds of the attachment's time have gone unheard.
-    fn renew(
-        &mut self,
-        attachment: Attachment,
-        (last_renewed, last_heard, last_used): (Duration, Duration, Duration),
-        now: Duration,
-    ) -> Option<Exit> {
-        let (mut renewed, mut heard) = (last_renewed, last_heard);
-        if now.saturating_sub(last_renewed) >= renew_every(attachment.ttl_seconds) {
-            match self.link.renew(&attachment) {
-                Ok(()) => (renewed, heard) = (now, now),
-                Err(stale @ StationError::Superseded { .. }) => {
-                    self.endpoint.retract();
-                    return Some(Exit::Failed(stale));
-                }
-                Err(_) => renewed = now,
-            }
-        }
-        let silent = now.saturating_sub(heard);
-        if silent >= self_stop_after(attachment.ttl_seconds) {
-            self.endpoint.retract();
-            return Some(Exit::Failed(StationError::Lost {
-                seconds: silent.as_secs(),
-            }));
-        }
-        self.state = State::Attached {
-            attachment,
-            last_renewed: renewed,
-            last_heard: heard,
-            last_used,
-        };
+        self.state = State::Attached { last_used: now };
         None
     }
 
     /// A clean exit: the endpoint taken away, the attachment let go.
-    fn leave(&mut self, attachment: &Attachment, exit: Exit) -> Exit {
+    fn leave(&mut self, exit: Exit) -> Exit {
         self.endpoint.retract();
-        self.link.release(attachment);
+        self.link.release();
         exit
     }
 }

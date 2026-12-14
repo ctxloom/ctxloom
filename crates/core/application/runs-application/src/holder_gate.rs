@@ -2,14 +2,14 @@
 //! names a RUN (`r`) or a SITE's station (`s`), and one gate admits the
 //! recorded attach key of either. A run is exactly what [`RunGate`] admits,
 //! unchanged; a site has an allowlist of its own ([`site_allowlist`]), is
-//! fenced by its epoch, and reaches a run only by ACTING FOR it
+//! fenced by its attach key, and reaches a run only by ACTING FOR it
 //! ([`HolderGate::acting_for`]), where the run's own footprint check judges
 //! every message: a station's authority over a run is that run's footprint,
 //! never the union.
 //!
 //! Commands are a closed list per kind; a holder's record can add FACTS to
-//! its list and never a command, so the command that takes a held site over
-//! ([`station_attach_url()`], the human's) is on no holder's list.
+//! its list and never a command, so the command that attaches a station
+//! ([`station_attach_url()`], the daemon's) is on no holder's list.
 
 use std::sync::Arc;
 
@@ -26,9 +26,9 @@ use crate::gate::url;
 use crate::run_gate::{ChildPlans, Issued, RunFacts, RunGate, RunRecord, RunRecords, Runner};
 use crate::user_gate::user_entries;
 
-/// The type URL of the command that attaches a station to its site, whose
-/// `take_over` ends a held attachment. Only the human sends it: it is on no
-/// run's list and no site's, and a record cannot add a command.
+/// The type URL of the command that attaches a station to its site. Only the daemon sends it, on
+/// the bootstrap exchange: it is on no run's list and no site's, and a record cannot add a
+/// command.
 pub fn station_attach_url() -> String {
     url::<station::AttachStation>()
 }
@@ -41,12 +41,10 @@ pub enum SiteKind {
     Remote,
 }
 
-/// The site, and the epoch of its attachment, that fronts a run: the station
-/// that may act for it.
+/// The site whose station fronts a run: the station that may act for it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Fronting {
     pub site: String,
-    pub epoch: u32,
 }
 
 /// What the daemon holds of a run holder.
@@ -67,8 +65,6 @@ pub struct RunPrincipal {
 pub struct SitePrincipal {
     pub site: String,
     pub kind: SiteKind,
-    /// The site's current epoch.
-    pub epoch: u32,
     /// The library trees of the site the station may write facts on.
     pub trees: Vec<String>,
 }
@@ -81,8 +77,8 @@ pub enum HolderPrincipal {
 
 /// One holder's record: whom it is, the facts it may add to its kind's list,
 /// and the digests of its two credentials. A site's attach key is revoked
-/// when its epoch ends, so a record that holds a key holds the current
-/// epoch's.
+/// when its station is released or replaced, so a record that holds a key
+/// holds the current station's.
 #[derive(Clone, Debug, PartialEq)]
 pub struct HolderRecord {
     pub principal: HolderPrincipal,
@@ -105,7 +101,9 @@ pub trait HolderRecords: Send + Sync {
 pub struct Station {
     pub site: String,
     pub kind: SiteKind,
-    pub epoch: u32,
+    /// The digest of the attach key it was admitted by (none before it attached): the station
+    /// is current only while the record holds this key.
+    attach: Option<Vec<u8>>,
     trees: Vec<String>,
 }
 
@@ -115,7 +113,7 @@ pub enum Holder {
     Run(Runner),
     Site(Station),
     /// A station acting for a run it fronts: the run's own view, held by the
-    /// station and the epoch it was admitted at, so a stream open for it is
+    /// station and the key it was admitted by, so a stream open for it is
     /// fenced when the station is.
     Acting {
         runner: Runner,
@@ -126,13 +124,13 @@ pub enum Holder {
 /// Why a station may not act for a run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ActingRefused {
-    /// The station's epoch is no longer its site's.
+    /// The station's attach key is no longer its site's: it was released or replaced.
     Fenced,
     /// The daemon holds no such run.
     NoSuchRun,
     /// The run has ended.
     NotLive,
-    /// Another site, another epoch or no station fronts the run.
+    /// Another site or no station fronts the run.
     NotYours,
 }
 
@@ -350,7 +348,7 @@ impl HolderGate {
         if record.attach.is_some() || !record.bootstrap.matches(&token) {
             return Err(Unauthenticated);
         }
-        Ok(holder_of(&record.principal))
+        Ok(holder_of(&record))
     }
 
     /// The bootstrap exchange of either kind: the attach bearer, shown once;
@@ -368,22 +366,17 @@ impl HolderGate {
     }
 
     /// Whether `station` is still its site's current attachment: the record
-    /// holds its attach key and its site's epoch is the one the station was
-    /// admitted at.
+    /// holds the attach key the station was admitted by.
     async fn current(&self, station: &Station) -> bool {
         let Some(record) = self.records.record(&HolderId::site(&station.site)).await else {
             return false;
         };
-        let HolderPrincipal::Site(site) = &record.principal else {
-            return false;
-        };
-        record.attach.is_some() && site.epoch == station.epoch
+        station.attach.is_some() && attach_of(&record) == station.attach
     }
 
     /// The runner view of the run `run` for `station`, to be judged by the
     /// run's own `owns` and `stamp`: only when the station is current, the
-    /// run is live and the run is fronted by this station's site at this
-    /// station's epoch.
+    /// run is live and the run is fronted by this station's site.
     pub async fn acting_for(&self, station: &Station, run: &str) -> Result<Runner, ActingRefused> {
         if !self.current(station).await {
             return Err(ActingRefused::Fenced);
@@ -400,7 +393,7 @@ impl HolderGate {
         let ours = principal
             .fronted_by
             .as_ref()
-            .is_some_and(|f| f.site == station.site && f.epoch == station.epoch);
+            .is_some_and(|f| f.site == station.site);
         if !ours {
             return Err(ActingRefused::NotYours);
         }
@@ -482,8 +475,13 @@ impl HolderGate {
     }
 }
 
-fn holder_of(principal: &HolderPrincipal) -> Holder {
-    match principal {
+/// The digest of the attach key `record` holds.
+fn attach_of(record: &HolderRecord) -> Option<Vec<u8>> {
+    record.attach.as_ref().map(|key| key.as_bytes().to_vec())
+}
+
+fn holder_of(record: &HolderRecord) -> Holder {
+    match &record.principal {
         HolderPrincipal::Run(run) => Holder::Run(Runner::of(
             run.facts.clone(),
             run.delegation_limit,
@@ -492,7 +490,7 @@ fn holder_of(principal: &HolderPrincipal) -> Holder {
         HolderPrincipal::Site(site) => Holder::Site(Station {
             site: site.site.clone(),
             kind: site.kind,
-            epoch: site.epoch,
+            attach: attach_of(record),
             trees: site.trees.clone(),
         }),
     }
@@ -528,7 +526,7 @@ impl Gate for HolderGate {
                 return Err(Unauthenticated);
             }
             Ok(Principal::new(
-                holder_of(&record.principal),
+                holder_of(&record),
                 site_allowlist(&record.urls),
             ))
         })

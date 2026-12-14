@@ -228,11 +228,3 @@ fn read_opening(stream: &mut TcpStream) -> Vec<u8> {
         Err(_) => Vec::new(),
     }
 }
-
-/// Whether something answers at `record`.
-pub fn probe(record: &EndpointRecord) -> bool {
-    let Ok(ip) = record.host.parse::<std::net::IpAddr>() else {
-        return false;
-    };
-    TcpStream::connect_timeout(&SocketAddr::new(ip, record.port), Duration::from_secs(1)).is_ok()
-}

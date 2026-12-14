@@ -1660,10 +1660,8 @@ fn served(
             }))
             // The trusts it reads (step 8 U1).
             .trusting(trusting(kept, (home, temp)))
-            // A site's station attachment read, and taken over by the human:
-            // the process is started as the runners' are, this binary's
-            // hidden verb.
-            .stationing_with(|edge, liveness| station_desk(edge, kept, liveness, (fs, home, env)))
+            // A site's station attachment read.
+            .stationing_with(|| station_desk(kept))
             // The asks it records and reads (step 8 U4).
             .approving(daemon_api::Approving {
                 index: kept.approvals.clone().unwrap_or_default(),
@@ -1852,36 +1850,10 @@ fn under_runners(
     launcher.hosting_runners(Arc::new(hosts), Arc::new(OsTokenSource))
 }
 
-/// The station RPCs' use cases (`GetSiteStatus`, `TakeOverStation`): the daemon's
-/// station index and liveness, and the process host that starts `ctxloom
-/// station-process` under `home`. The daemon's start is the fence on a holder
-/// found silent.
-fn station_desk(
-    edge: &Arc<CoreEdge>,
-    kept: &Projectors,
-    liveness: &Arc<daemon_application::Liveness>,
-    (fs, home, env): (&Arc<dyn Fs>, &Path, &process_env::EnvSnapshot),
-) -> Arc<dyn daemon_api::Stations> {
-    use daemon_application::WallClock as _;
-    let stations = kept.stations.clone().unwrap_or_default();
-    let hosts = ctxloom_compose::station_process::ProcessStationHosts {
-        fs: Arc::clone(fs),
-        program: runner_program(),
-        home: home.to_path_buf(),
-        env: runner_env(env),
-    };
+/// The station RPC's use case (`GetSiteStatus`): the daemon's station index.
+fn station_desk(kept: &Projectors) -> Arc<dyn daemon_api::Stations> {
     Arc::new(super::station_desk::StationDesk {
-        takeover: daemon_application::TakeOver::new(
-            Arc::clone(edge),
-            stations.clone(),
-            Arc::clone(liveness),
-            Arc::new(OsTokenSource),
-            hosts,
-            ctxloom_compose::daemon::lease_seconds(env),
-            Some(SystemClock.now()),
-        ),
-        stations,
-        liveness: Arc::clone(liveness),
+        stations: kept.stations.clone().unwrap_or_default(),
     })
 }
 

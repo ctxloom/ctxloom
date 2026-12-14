@@ -399,28 +399,8 @@ impl DaemonApi for Fake {
         self.ask(&format!("site-status [{}]", r.site));
         Ok(v1::GetSiteStatusResponse {
             site: r.site,
-            epoch: 3,
-            ..v1::GetSiteStatusResponse::default()
-        })
-    }
-
-    async fn take_over_station(
-        &self,
-        r: v1::TakeOverStationRequest,
-    ) -> Result<v1::TakeOverStationResponse, Called> {
-        assert!(
-            r.caller.is_some(),
-            "a request made for the user carries the caller"
-        );
-        self.ask(&format!(
-            "take-over [{}] {} {}",
-            r.site, r.even_if_live, r.request_id
-        ));
-        Ok(v1::TakeOverStationResponse {
-            epoch: 4,
-            ended_epoch: Some(3),
-            duplicate: false,
             attached: true,
+            ..v1::GetSiteStatusResponse::default()
         })
     }
 
@@ -2088,7 +2068,7 @@ async fn a_key_import_is_asked_of_the_daemon_under_the_calls_id() {
 async fn test_a_site_status_is_asked_of_the_daemon_for_the_named_site_or_the_hosts() {
     let world = World::new();
     let caller = world.user(false);
-    assert_eq!(caller.site_status(Some("site-9")).await.unwrap().epoch, 3);
+    assert!(caller.site_status(Some("site-9")).await.unwrap().attached);
     caller.site_status(None).await.unwrap();
     let asked: Vec<String> = world
         .asked()
@@ -2096,20 +2076,6 @@ async fn test_a_site_status_is_asked_of_the_daemon_for_the_named_site_or_the_hos
         .filter_map(|line| line.split_once(':').map(|(_, said)| said.to_string()))
         .collect();
     assert_eq!(asked, ["site-status [site-9]", "site-status []"]);
-}
-
-/// A takeover is asked under the call's own request id, with the flag as given, so its retry on
-/// another daemon is the same request.
-#[tokio::test]
-async fn test_a_takeover_is_asked_of_the_daemon_under_the_calls_request_id() {
-    let world = World::new();
-    let taken = world
-        .user(false)
-        .take_over_station(None, true)
-        .await
-        .unwrap();
-    assert_eq!((taken.epoch, taken.ended_epoch), (4, Some(3)));
-    assert_eq!(world.asked(), ["1:take-over [] true id-1"]);
 }
 
 // ------------------------------------- a session's writes, queued offline

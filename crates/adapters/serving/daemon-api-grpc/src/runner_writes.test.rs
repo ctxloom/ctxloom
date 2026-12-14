@@ -778,7 +778,7 @@ async fn a_library_fact_off_the_footprint_says_ask() {
 
 const SITE: &str = "host-1";
 
-/// The runs of `runs`, fronted by `fronted`, and one site's station holding `key()` at epoch 2.
+/// The runs of `runs`, fronted by `fronted`, and one site's station holding `key()`.
 struct WithStation {
     runs: Arc<MemoryRunRecords>,
     fronted: Option<Fronting>,
@@ -810,7 +810,6 @@ impl HolderRecords for WithStation {
                     principal: HolderPrincipal::Site(SitePrincipal {
                         site: SITE.to_string(),
                         kind: SiteKind::Host,
-                        epoch: 2,
                         trees: Vec::new(),
                     }),
                     urls: Vec::new(),
@@ -858,7 +857,6 @@ async fn station_world(fronted: Option<Fronting>) -> World {
 fn fronted_here() -> Option<Fronting> {
     Some(Fronting {
         site: SITE.to_string(),
-        epoch: 2,
     })
 }
 
@@ -923,7 +921,6 @@ async fn a_station_is_unauthenticated_unless_it_acts_for_a_run_it_fronts() {
     assert_eq!(by_run.code(), Code::Unauthenticated);
     let elsewhere = station_world(Some(Fronting {
         site: "host-2".to_string(),
-        epoch: 2,
     }))
     .await;
     let not_ours = elsewhere

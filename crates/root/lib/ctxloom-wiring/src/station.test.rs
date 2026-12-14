@@ -25,7 +25,7 @@ fn test_a_daemon_that_does_not_serve_the_method_is_said_older_than_the_command()
 #[test]
 fn test_any_other_failed_call_is_the_daemons_own() {
     let failure = failed(
-        "TakeOverStation",
+        "GetSiteStatus",
         CallError::Call(Called::Unreachable {
             detail: "gone".to_string(),
         }),
@@ -33,10 +33,10 @@ fn test_any_other_failed_call_is_the_daemons_own() {
     assert_ne!(failure.cause.code(), "station-cli-daemon-older");
 }
 
-/// What the probe found is said as the command's own four states, an address with its host and
+/// What the probe found is said as the command's own three states, an address with its host and
 /// port when there is one.
 #[test]
-fn test_an_endpoint_probe_is_said_in_the_commands_four_states() {
+fn test_an_endpoint_probe_is_said_in_the_commands_three_states() {
     assert_eq!(
         endpoint_of(&EndpointStatus::Unpublished),
         Endpoint::Unpublished

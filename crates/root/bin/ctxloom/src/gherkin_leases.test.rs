@@ -187,25 +187,6 @@ fn clock_passes_the_lease(w: &mut World) {
     });
 }
 
-/// A station that never renews (the stub link) is lapsed by the daemon's own watch once the
-/// lease's time has passed: the site's status then says no station holds it.
-#[when("the daemon has lapsed the site's station")]
-fn station_lapsed(w: &mut World) {
-    eventually("the site's station lapsed", WAIT, || {
-        let ran = run_now(w, &["station", "status", "--format", "json"]);
-        assert_eq!(ran.code, 0, "{}", ran.said());
-        // proto3 JSON leaves a false field out: held is `true`, free is absent. The answer
-        // must still be the status document, or absence would read as free.
-        let document = ran.json();
-        let status = &document;
-        assert!(
-            status["site"].is_string(),
-            "not a status document: {document}"
-        );
-        (status["attached"] != true).then_some(())
-    });
-}
-
 #[when("the daemon is killed and the next command starts another")]
 fn daemon_restarted(w: &mut World) {
     super::daemon_spec::kill_daemon(w);

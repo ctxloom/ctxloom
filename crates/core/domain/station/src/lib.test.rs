@@ -28,8 +28,8 @@ fn every_diagnostic_has_a_message_and_its_code_is_prefixed() {
 #[test]
 fn rejections_display_their_code_and_the_samples_hold_each() {
     assert_eq!(
-        StationRejection::StationHeld { epoch: 1 }.code(),
-        "station-held"
+        StationRejection::BootstrapInvalid.code(),
+        "station-bootstrap-invalid"
     );
-    assert_eq!(diagnostic_samples().len(), 6);
+    assert_eq!(diagnostic_samples().len(), 2);
 }

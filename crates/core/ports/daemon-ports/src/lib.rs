@@ -456,15 +456,6 @@ pub trait DaemonApi: Send + Sync {
         async { Err(unserved("GetSiteStatus")) }
     }
 
-    /// `TakeOverStation`: the human's takeover of the site's station.
-    fn take_over_station(
-        &self,
-        request: v1::TakeOverStationRequest,
-    ) -> impl Future<Output = Result<v1::TakeOverStationResponse, Called>> + Send {
-        let _ = request;
-        async { Err(unserved("TakeOverStation")) }
-    }
-
     /// `SweepSessions`: every session by the sweep's table; as
     /// `DeleteSession`, a `purge` build's.
     fn sweep_sessions(

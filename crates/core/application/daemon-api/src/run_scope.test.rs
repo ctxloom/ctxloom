@@ -67,15 +67,13 @@ fn export_import_and_replace_seal_key_are_not_admitted_to_a_run_token() {
     }
 }
 
-/// A station's status and its takeover are the user's alone: a run's bearer is refused each,
-/// and so no run's allowlist carries the takeover (the station holders' own list is the gate's,
-/// closed and separate from a run's).
+/// A station's status is the user's alone: a run's bearer is refused it (the station holders' own
+/// list is the gate's, closed and separate from a run's).
 #[test]
-fn the_station_status_and_takeover_are_not_admitted_to_a_run_token() {
-    for rpc in ["GetSiteStatus", "TakeOverStation"] {
-        assert!(!run_scoped(rpc), "{rpc}");
-        assert!(!run_scoped(&format!("{SERVICE}{rpc}")), "{rpc} by path");
-    }
+fn the_station_status_is_not_admitted_to_a_run_token() {
+    let rpc = "GetSiteStatus";
+    assert!(!run_scoped(rpc), "{rpc}");
+    assert!(!run_scoped(&format!("{SERVICE}{rpc}")), "{rpc} by path");
 }
 
 /// Every RPC of the service that is not on the table is refused: deny by

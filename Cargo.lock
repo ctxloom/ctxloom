@@ -86,7 +86,7 @@ dependencies = [
 [[package]]
 name = "angzarr-build"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=1d1b74a67ecf640fd99c1113a16fd31b3578ee2f#1d1b74a67ecf640fd99c1113a16fd31b3578ee2f"
+source = "git+https://github.com/angzarr-io/angzarr?rev=8cbe9516ea3df934d05857163b26bebc64cf1a5f#8cbe9516ea3df934d05857163b26bebc64cf1a5f"
 dependencies = [
  "angzarr-codegen",
  "angzarr-proto",
@@ -99,7 +99,7 @@ dependencies = [
 [[package]]
 name = "angzarr-bus"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=1d1b74a67ecf640fd99c1113a16fd31b3578ee2f#1d1b74a67ecf640fd99c1113a16fd31b3578ee2f"
+source = "git+https://github.com/angzarr-io/angzarr?rev=8cbe9516ea3df934d05857163b26bebc64cf1a5f#8cbe9516ea3df934d05857163b26bebc64cf1a5f"
 dependencies = [
  "angzarr-ports",
  "angzarr-proto",
@@ -109,7 +109,7 @@ dependencies = [
 [[package]]
 name = "angzarr-bus-nats"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=1d1b74a67ecf640fd99c1113a16fd31b3578ee2f#1d1b74a67ecf640fd99c1113a16fd31b3578ee2f"
+source = "git+https://github.com/angzarr-io/angzarr?rev=8cbe9516ea3df934d05857163b26bebc64cf1a5f#8cbe9516ea3df934d05857163b26bebc64cf1a5f"
 dependencies = [
  "angzarr-bus",
  "angzarr-proto",
@@ -123,7 +123,7 @@ dependencies = [
 [[package]]
 name = "angzarr-codegen"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=1d1b74a67ecf640fd99c1113a16fd31b3578ee2f#1d1b74a67ecf640fd99c1113a16fd31b3578ee2f"
+source = "git+https://github.com/angzarr-io/angzarr?rev=8cbe9516ea3df934d05857163b26bebc64cf1a5f#8cbe9516ea3df934d05857163b26bebc64cf1a5f"
 dependencies = [
  "angzarr-embedded-host-config",
  "angzarr-proto",
@@ -140,7 +140,7 @@ dependencies = [
 [[package]]
 name = "angzarr-coordinator"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=1d1b74a67ecf640fd99c1113a16fd31b3578ee2f#1d1b74a67ecf640fd99c1113a16fd31b3578ee2f"
+source = "git+https://github.com/angzarr-io/angzarr?rev=8cbe9516ea3df934d05857163b26bebc64cf1a5f#8cbe9516ea3df934d05857163b26bebc64cf1a5f"
 dependencies = [
  "angzarr-coordinator-base",
  "angzarr-ports",
@@ -151,7 +151,7 @@ dependencies = [
 [[package]]
 name = "angzarr-coordinator-base"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=1d1b74a67ecf640fd99c1113a16fd31b3578ee2f#1d1b74a67ecf640fd99c1113a16fd31b3578ee2f"
+source = "git+https://github.com/angzarr-io/angzarr?rev=8cbe9516ea3df934d05857163b26bebc64cf1a5f#8cbe9516ea3df934d05857163b26bebc64cf1a5f"
 dependencies = [
  "angzarr-ports",
  "angzarr-proto",
@@ -162,7 +162,7 @@ dependencies = [
 [[package]]
 name = "angzarr-coordinator-grpc"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=1d1b74a67ecf640fd99c1113a16fd31b3578ee2f#1d1b74a67ecf640fd99c1113a16fd31b3578ee2f"
+source = "git+https://github.com/angzarr-io/angzarr?rev=8cbe9516ea3df934d05857163b26bebc64cf1a5f#8cbe9516ea3df934d05857163b26bebc64cf1a5f"
 dependencies = [
  "angzarr-coordinator",
  "angzarr-coordinator-base",
@@ -182,7 +182,7 @@ dependencies = [
 [[package]]
 name = "angzarr-embedded"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=1d1b74a67ecf640fd99c1113a16fd31b3578ee2f#1d1b74a67ecf640fd99c1113a16fd31b3578ee2f"
+source = "git+https://github.com/angzarr-io/angzarr?rev=8cbe9516ea3df934d05857163b26bebc64cf1a5f#8cbe9516ea3df934d05857163b26bebc64cf1a5f"
 dependencies = [
  "angzarr-bus",
  "angzarr-coordinator-base",
@@ -199,7 +199,7 @@ dependencies = [
 [[package]]
 name = "angzarr-embedded-host"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=1d1b74a67ecf640fd99c1113a16fd31b3578ee2f#1d1b74a67ecf640fd99c1113a16fd31b3578ee2f"
+source = "git+https://github.com/angzarr-io/angzarr?rev=8cbe9516ea3df934d05857163b26bebc64cf1a5f#8cbe9516ea3df934d05857163b26bebc64cf1a5f"
 dependencies = [
  "angzarr-embedded",
  "angzarr-embedded-host-config",
@@ -226,7 +226,7 @@ dependencies = [
 [[package]]
 name = "angzarr-embedded-host-config"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=1d1b74a67ecf640fd99c1113a16fd31b3578ee2f#1d1b74a67ecf640fd99c1113a16fd31b3578ee2f"
+source = "git+https://github.com/angzarr-io/angzarr?rev=8cbe9516ea3df934d05857163b26bebc64cf1a5f#8cbe9516ea3df934d05857163b26bebc64cf1a5f"
 dependencies = [
  "angzarr-yaml",
  "serde",
@@ -235,7 +235,7 @@ dependencies = [
 [[package]]
 name = "angzarr-embedded-runner"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=1d1b74a67ecf640fd99c1113a16fd31b3578ee2f#1d1b74a67ecf640fd99c1113a16fd31b3578ee2f"
+source = "git+https://github.com/angzarr-io/angzarr?rev=8cbe9516ea3df934d05857163b26bebc64cf1a5f#8cbe9516ea3df934d05857163b26bebc64cf1a5f"
 dependencies = [
  "coded-diagnostic",
 ]
@@ -243,7 +243,7 @@ dependencies = [
 [[package]]
 name = "angzarr-ports"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=1d1b74a67ecf640fd99c1113a16fd31b3578ee2f#1d1b74a67ecf640fd99c1113a16fd31b3578ee2f"
+source = "git+https://github.com/angzarr-io/angzarr?rev=8cbe9516ea3df934d05857163b26bebc64cf1a5f#8cbe9516ea3df934d05857163b26bebc64cf1a5f"
 dependencies = [
  "angzarr-proto",
  "coded-diagnostic",
@@ -255,12 +255,12 @@ dependencies = [
 [[package]]
 name = "angzarr-project"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr-project?rev=90494bb8e852a439cfa2c02936458c93681ddd13#90494bb8e852a439cfa2c02936458c93681ddd13"
+source = "git+https://github.com/angzarr-io/angzarr-project?rev=28a90c38d71101d312b24bb955d75aeb25674082#28a90c38d71101d312b24bb955d75aeb25674082"
 
 [[package]]
 name = "angzarr-proto"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=1d1b74a67ecf640fd99c1113a16fd31b3578ee2f#1d1b74a67ecf640fd99c1113a16fd31b3578ee2f"
+source = "git+https://github.com/angzarr-io/angzarr?rev=8cbe9516ea3df934d05857163b26bebc64cf1a5f#8cbe9516ea3df934d05857163b26bebc64cf1a5f"
 dependencies = [
  "angzarr-project",
  "bytes",
@@ -275,7 +275,7 @@ dependencies = [
 [[package]]
 name = "angzarr-proto-component"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=1d1b74a67ecf640fd99c1113a16fd31b3578ee2f#1d1b74a67ecf640fd99c1113a16fd31b3578ee2f"
+source = "git+https://github.com/angzarr-io/angzarr?rev=8cbe9516ea3df934d05857163b26bebc64cf1a5f#8cbe9516ea3df934d05857163b26bebc64cf1a5f"
 dependencies = [
  "angzarr-project",
  "angzarr-proto",
@@ -291,7 +291,7 @@ dependencies = [
 [[package]]
 name = "angzarr-proto-transport-distributed"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=1d1b74a67ecf640fd99c1113a16fd31b3578ee2f#1d1b74a67ecf640fd99c1113a16fd31b3578ee2f"
+source = "git+https://github.com/angzarr-io/angzarr?rev=8cbe9516ea3df934d05857163b26bebc64cf1a5f#8cbe9516ea3df934d05857163b26bebc64cf1a5f"
 dependencies = [
  "angzarr-project",
  "angzarr-proto",
@@ -308,7 +308,7 @@ dependencies = [
 [[package]]
 name = "angzarr-proto-transport-embedded"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=1d1b74a67ecf640fd99c1113a16fd31b3578ee2f#1d1b74a67ecf640fd99c1113a16fd31b3578ee2f"
+source = "git+https://github.com/angzarr-io/angzarr?rev=8cbe9516ea3df934d05857163b26bebc64cf1a5f#8cbe9516ea3df934d05857163b26bebc64cf1a5f"
 dependencies = [
  "angzarr-project",
  "angzarr-proto",
@@ -320,7 +320,7 @@ dependencies = [
 [[package]]
 name = "angzarr-router"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=1d1b74a67ecf640fd99c1113a16fd31b3578ee2f#1d1b74a67ecf640fd99c1113a16fd31b3578ee2f"
+source = "git+https://github.com/angzarr-io/angzarr?rev=8cbe9516ea3df934d05857163b26bebc64cf1a5f#8cbe9516ea3df934d05857163b26bebc64cf1a5f"
 dependencies = [
  "angzarr-ports",
  "angzarr-proto",
@@ -333,7 +333,7 @@ dependencies = [
 [[package]]
 name = "angzarr-sealed"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=1d1b74a67ecf640fd99c1113a16fd31b3578ee2f#1d1b74a67ecf640fd99c1113a16fd31b3578ee2f"
+source = "git+https://github.com/angzarr-io/angzarr?rev=8cbe9516ea3df934d05857163b26bebc64cf1a5f#8cbe9516ea3df934d05857163b26bebc64cf1a5f"
 dependencies = [
  "bytes",
  "coded-diagnostic",
@@ -347,7 +347,7 @@ dependencies = [
 [[package]]
 name = "angzarr-store-sqlite"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=1d1b74a67ecf640fd99c1113a16fd31b3578ee2f#1d1b74a67ecf640fd99c1113a16fd31b3578ee2f"
+source = "git+https://github.com/angzarr-io/angzarr?rev=8cbe9516ea3df934d05857163b26bebc64cf1a5f#8cbe9516ea3df934d05857163b26bebc64cf1a5f"
 dependencies = [
  "angzarr-ports",
  "coded-diagnostic",
@@ -361,7 +361,7 @@ dependencies = [
 [[package]]
 name = "angzarr-yaml"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=1d1b74a67ecf640fd99c1113a16fd31b3578ee2f#1d1b74a67ecf640fd99c1113a16fd31b3578ee2f"
+source = "git+https://github.com/angzarr-io/angzarr?rev=8cbe9516ea3df934d05857163b26bebc64cf1a5f#8cbe9516ea3df934d05857163b26bebc64cf1a5f"
 dependencies = [
  "coded-diagnostic",
  "serde",
@@ -2881,7 +2881,7 @@ dependencies = [
 [[package]]
 name = "harp-names"
 version = "0.1.0"
-source = "git+https://github.com/ctxloom/taskloom?rev=06973e248cbc3b645b418ee2b3ae18f0fed0d1d0#06973e248cbc3b645b418ee2b3ae18f0fed0d1d0"
+source = "git+https://github.com/ctxloom/taskloom?rev=85f0e151aff8d12c8fb0e8c93436dcda716f1a3e#85f0e151aff8d12c8fb0e8c93436dcda716f1a3e"
 dependencies = [
  "harp-core",
  "ports",
@@ -4601,7 +4601,7 @@ dependencies = [
 [[package]]
 name = "ports"
 version = "0.1.0"
-source = "git+https://github.com/ctxloom/taskloom?rev=06973e248cbc3b645b418ee2b3ae18f0fed0d1d0#06973e248cbc3b645b418ee2b3ae18f0fed0d1d0"
+source = "git+https://github.com/ctxloom/taskloom?rev=85f0e151aff8d12c8fb0e8c93436dcda716f1a3e#85f0e151aff8d12c8fb0e8c93436dcda716f1a3e"
 dependencies = [
  "angzarr-ports",
  "coded-diagnostic",
@@ -4711,7 +4711,7 @@ dependencies = [
 [[package]]
 name = "project-registry"
 version = "0.1.0"
-source = "git+https://github.com/ctxloom/taskloom?rev=06973e248cbc3b645b418ee2b3ae18f0fed0d1d0#06973e248cbc3b645b418ee2b3ae18f0fed0d1d0"
+source = "git+https://github.com/ctxloom/taskloom?rev=85f0e151aff8d12c8fb0e8c93436dcda716f1a3e#85f0e151aff8d12c8fb0e8c93436dcda716f1a3e"
 dependencies = [
  "coded-diagnostic",
  "file-lock",
@@ -6295,7 +6295,7 @@ dependencies = [
 [[package]]
 name = "sqlite-store-opener"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=1d1b74a67ecf640fd99c1113a16fd31b3578ee2f#1d1b74a67ecf640fd99c1113a16fd31b3578ee2f"
+source = "git+https://github.com/angzarr-io/angzarr?rev=8cbe9516ea3df934d05857163b26bebc64cf1a5f#8cbe9516ea3df934d05857163b26bebc64cf1a5f"
 dependencies = [
  "angzarr-ports",
  "angzarr-store-sqlite",
@@ -6736,7 +6736,7 @@ dependencies = [
 [[package]]
 name = "system"
 version = "0.1.0"
-source = "git+https://github.com/ctxloom/taskloom?rev=06973e248cbc3b645b418ee2b3ae18f0fed0d1d0#06973e248cbc3b645b418ee2b3ae18f0fed0d1d0"
+source = "git+https://github.com/ctxloom/taskloom?rev=85f0e151aff8d12c8fb0e8c93436dcda716f1a3e#85f0e151aff8d12c8fb0e8c93436dcda716f1a3e"
 dependencies = [
  "ports",
  "prost-types",

@@ -265,6 +265,66 @@ fn an_edge_that_never_answers_is_timed_out_at_the_deadline() {
     assert!(started.elapsed() < Duration::from_secs(5));
 }
 
+/// An edge that notes the runtime it was served on, then never answers.
+struct Noting(std::sync::Mutex<Vec<tokio::runtime::Id>>);
+
+impl Edge for Noting {
+    async fn serve(
+        &self,
+        _: angzarr_embedded::v1::CommandBook,
+        _: Arrival,
+    ) -> Result<Answered, Unserved> {
+        std::future::pending().await
+    }
+
+    async fn handle(
+        &self,
+        _: angzarr_embedded::v1::CommandBook,
+    ) -> Result<Answered, Failure<Rejected>> {
+        std::future::pending().await
+    }
+
+    async fn record(
+        &self,
+        _: angzarr_embedded::v1::ReferenceBook,
+    ) -> Result<Answered, Failure<Rejected>> {
+        self.0
+            .lock()
+            .unwrap()
+            .push(tokio::runtime::Handle::current().id());
+        std::future::pending().await
+    }
+
+    async fn events(&self, _: &Cover, _: u64) -> Result<Vec<EventPage>, StoreError> {
+        Ok(Vec::new())
+    }
+
+    async fn head(&self, _: &Cover) -> Result<u64, StoreError> {
+        Ok(0)
+    }
+}
+
+/// A sink made `on` a runtime serves every delivery on that runtime, not on one built and dropped
+/// per delivery: the edge's store keeps its connections on the runtime that made them, and loses
+/// them (angzarr-store-sqlite-connection-lost) when it ends.
+#[test]
+fn a_sink_on_a_runtime_serves_every_delivery_on_it() {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .unwrap();
+    let edge = Arc::new(Noting(std::sync::Mutex::new(Vec::new())));
+    let sink = EdgeSink::on(Arc::clone(&edge), runtime.handle().clone());
+    for _ in 0..2 {
+        assert_eq!(
+            sink.deliver(book_of(&prompt("p1")), None, Duration::from_millis(50)),
+            Delivery::TimedOut
+        );
+    }
+    assert_eq!(*edge.0.lock().unwrap(), vec![runtime.handle().id(); 2]);
+}
+
 /// The sink of a hook process that has no listener answers unavailable, naming the missing
 /// listener.
 #[test]

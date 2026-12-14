@@ -49,12 +49,72 @@ use runs_application::{
 /// A sink over an in-process edge.
 pub struct EdgeSink<E: Edge + 'static> {
     edge: Arc<E>,
+    /// The runtime the edge's store lives on. None: each delivery builds a runtime of its own,
+    /// for an edge whose store holds nothing that outlives a call.
+    runtime: Option<tokio::runtime::Handle>,
 }
 
 impl<E: Edge + 'static> EdgeSink<E> {
-    /// A sink that serves the books it is handed at `edge`.
+    /// A sink that serves the books it is handed at `edge`, each on a runtime of its own.
     pub fn new(edge: Arc<E>) -> EdgeSink<E> {
-        EdgeSink { edge }
+        EdgeSink {
+            edge,
+            runtime: None,
+        }
+    }
+
+    /// A sink that serves the books it is handed at `edge`, on `runtime`: the edge's store keeps
+    /// its connections on the runtime that made them, and a runtime dropped after each delivery
+    /// takes them with it (angzarr-store-sqlite-connection-lost on the next).
+    pub fn on(edge: Arc<E>, runtime: tokio::runtime::Handle) -> EdgeSink<E> {
+        EdgeSink {
+            edge,
+            runtime: Some(runtime),
+        }
+    }
+
+    /// `book` served at the edge within `within`, on this sink's runtime, waiting for the answer
+    /// on the calling thread.
+    fn served(
+        &self,
+        book: angzarr_embedded::v1::ReferenceBook,
+        within: Duration,
+    ) -> Result<Result<angzarr_embedded::Answered, Failure<Rejected>>, Delivery> {
+        let edge = Arc::clone(&self.edge);
+        let serve = async move {
+            tokio::time::timeout(within, edge.record(book))
+                .await
+                .map_err(|_| Delivery::TimedOut)
+        };
+        if let Some(runtime) = &self.runtime {
+            let (answer, answered) = std::sync::mpsc::channel();
+            runtime.spawn(async move {
+                let _ = answer.send(serve.await);
+            });
+            return answered.recv().unwrap_or_else(|_| {
+                Err(Delivery::Unavailable {
+                    detail: "the delivery's runtime ended it".to_string(),
+                })
+            });
+        }
+        // A runtime of its own, on a thread of its own: this may be called
+        // from inside another runtime's thread, which cannot block on one.
+        std::thread::scope(|scope| {
+            let served = scope.spawn(move || {
+                let runtime = tokio::runtime::Builder::new_current_thread()
+                    .enable_time()
+                    .build()
+                    .map_err(|e| Delivery::Unavailable {
+                        detail: e.to_string(),
+                    })?;
+                runtime.block_on(serve)
+            });
+            served.join().unwrap_or_else(|_| {
+                Err(Delivery::Unavailable {
+                    detail: "the delivery panicked".to_string(),
+                })
+            })
+        })
     }
 }
 
@@ -65,36 +125,15 @@ impl<E: Edge + 'static> FactSink for EdgeSink<E> {
         _: Option<&daemon_proto::Packages>,
         within: Duration,
     ) -> Delivery {
-        // A runtime of its own, on a thread of its own: this may be called
-        // from inside another runtime's thread, which cannot block on one.
-        let edge = &self.edge;
         let asked = book.clone();
-        std::thread::scope(|scope| {
-            let served = scope.spawn(move || {
-                let runtime = tokio::runtime::Builder::new_current_thread()
-                    .enable_time()
-                    .build()
-                    .map_err(|e| Delivery::Unavailable {
-                        detail: e.to_string(),
-                    })?;
-                runtime.block_on(async {
-                    tokio::time::timeout(within, edge.record(book))
-                        .await
-                        .map_err(|_| Delivery::TimedOut)
-                })
-            });
-            match served.join() {
-                // As the daemon's listener answers it (s4-Q14, H3).
-                Ok(Ok(Ok(answered))) if runs_application::no_such_session(&asked, &answered) => {
-                    Delivery::NoSuchSession
-                }
-                Ok(Ok(served)) => delivery_of(served),
-                Ok(Err(delivery)) => delivery,
-                Err(_) => Delivery::Unavailable {
-                    detail: "the delivery panicked".to_string(),
-                },
+        match self.served(book, within) {
+            // As the daemon's listener answers it (s4-Q14, H3).
+            Ok(Ok(answered)) if runs_application::no_such_session(&asked, &answered) => {
+                Delivery::NoSuchSession
             }
-        })
+            Ok(served) => delivery_of(served),
+            Err(delivery) => delivery,
+        }
     }
 }
 

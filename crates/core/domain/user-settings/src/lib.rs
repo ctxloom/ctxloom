@@ -28,9 +28,6 @@ mod aggregate;
 mod name;
 mod state;
 
-/// The aggregate's events, one variant per event type.
-pub type SettingsEvent = UserSettingsStateEvent;
-
 pub use aggregate::SettingsAggregate;
 pub use domain::*;
 pub use name::{settings_root, SETTINGS_NAME};

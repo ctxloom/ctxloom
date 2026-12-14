@@ -7,33 +7,44 @@
 //! standing retitle request lets it replace a title already held. An answer that
 //! yields no usable title offers nothing.
 
-use angzarr_embedded::coded_diagnostic::Report;
-use angzarr_embedded::markup::{Commands, Policy, PolicyContext};
+use angzarr_embedded::markup::{Outputs, Refused};
 use angzarr_embedded::v1::Uuid;
-use angzarr_embedded::{Any, Payload as _, Registry};
-use runs::{RunAggregate, RunEvent, TitleAnswered};
-use sessions::{generated_title, parse_id, SessionAggregate, SuggestTitle};
+use runs::TitleAnswered;
+use sessions::{generated_title, parse_id, SessionRoot, SuggestTitle};
+
+use crate::bugs::REFUSAL_UNANSWERED;
+use crate::domain::{
+    AggregateRoot, Bug, PolicyContext, TitleAnswerPolicy, TitleAnswerPolicyCommand,
+    TitleAnswerPolicyRefusal, TitleAnswerPolicyRefusalSends, TitleAnswerPolicySends,
+};
 
 /// `TitleAnswered` on a titler's run → `SuggestTitle` on the session it titles.
-pub(crate) struct TitleAnswer;
+#[derive(Clone, Debug, Default)]
+pub struct TitleAnswer;
 
-impl Policy for TitleAnswer {
-    const NAME: &'static str = "ctxloom-policies::title_answer";
-    type Source = RunAggregate;
-    type Target = SessionAggregate;
-
-    fn on_event(
+impl TitleAnswerPolicy for TitleAnswer {
+    fn title_answered(
         &self,
-        event: &Any,
+        answered: &TitleAnswered,
         ctx: &PolicyContext,
-    ) -> Result<Option<Commands<SessionAggregate>>, Report> {
-        let RunEvent::TitleAnswered(answered) =
-            RunEvent::from_any(event).map_err(|e| Report::of(&e))?
-        else {
-            return Ok(None);
-        };
+    ) -> Result<Outputs<TitleAnswerPolicySends>, Bug> {
         let run = ctx.source_root().to_string();
-        Ok(suggestion(&run, &answered).map(|(to, suggest)| Commands::none().to(to, suggest)))
+        Ok(match suggestion(&run, answered) {
+            Some((to, suggest)) => Outputs::new().send_to(SessionRoot::of(to), suggest),
+            None => Outputs::new(),
+        })
+    }
+
+    fn refused(
+        &self,
+        _command: TitleAnswerPolicyCommand,
+        refusal: TitleAnswerPolicyRefusal,
+        _ctx: &Refused,
+    ) -> Result<Outputs<TitleAnswerPolicyRefusalSends>, Bug> {
+        let TitleAnswerPolicyRefusal::NoSession(_) = refusal;
+        Err(Bug::new(REFUSAL_UNANSWERED)
+            .arg("command", "SuggestTitle")
+            .arg("refusal", "NoSession"))
     }
 }
 
@@ -50,13 +61,6 @@ fn suggestion(run: &str, answered: &TitleAnswered) -> Option<(Uuid, SuggestTitle
             run: run.to_string(),
         },
     ))
-}
-
-/// Registers this module's policies on `registry`.
-pub(crate) fn register(registry: &mut Registry) {
-    registry
-        .policy(TitleAnswer)
-        .expect("the title-answer policy registers once");
 }
 
 #[cfg(test)]

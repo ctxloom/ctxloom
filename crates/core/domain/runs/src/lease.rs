@@ -24,6 +24,10 @@ pub const LOST_TURN: &str = "its host was lost while the turn was in flight";
 /// The detail of the `RunEnded` a lapsed lease records.
 pub const LEASE_EXPIRED: &str = "lease expired";
 
+/// What the id of a lease alarm an earlier store armed begins with: the run holds no lease
+/// alarm now, but the scheduler may still fire one, and the run settles it as nothing.
+pub const LEASE_ALARM_PREFIX: &str = "run-lease:";
+
 /// The folded lease of a run: none until one was taken, none after it was
 /// released.
 #[derive(Clone, Debug, Default, PartialEq)]

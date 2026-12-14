@@ -1,0 +1,276 @@
+syntax = "proto3";
+
+// The cross-domain policies: each is an anchor message here, `policy:
+// {output_aggregate, sends}`, generated through `angzarr_build::policies` in
+// the wiring crate `ctxloom-policies`, which depends on every aggregate's
+// crate while none of those depends on another. A policy's source events
+// name its anchor in their own protos (`(event) = {component: ".."}`), by
+// string: the scheduler's AlarmFired names the deliveries without importing
+// them. An aggregate owns the fact a delivery sends it, in its own proto.
+package ctxloom.policies.v1;
+
+import "io/angzarr/v1/options.proto";
+
+// A message sent to a session whose run is open becomes a turn queued on that run; a refused turn is the session's RecordTurnRefused.
+message MessageToTurnPolicy {
+  option (io.angzarr.v1.component) = {
+    component_name: "policy-message-to-turn"
+    policy: {
+      output_aggregate: "runs"
+      sends: ["ctxloom.runs.v1.QueueTurn", "ctxloom.sessions.v1.RecordTurnRefused"]
+    }
+  };
+}
+
+// What a session hands its run (PendingHanded) becomes one turn per message; a refused turn is the session's RecordTurnRefused.
+message HandedToTurnsPolicy {
+  option (io.angzarr.v1.component) = {
+    component_name: "policy-handed-to-turns"
+    policy: {
+      output_aggregate: "runs"
+      sends: ["ctxloom.runs.v1.QueueTurn", "ctxloom.sessions.v1.RecordTurnRefused"]
+    }
+  };
+}
+
+// The clears a session hands its run (ClearsDue) are queued on it; a refused clear is the session's RecordClearRefused.
+message ClearsToQueuePolicy {
+  option (io.angzarr.v1.component) = {
+    component_name: "policy-clears-to-queue"
+    policy: {
+      output_aggregate: "runs"
+      sends: ["ctxloom.runs.v1.QueueClear", "ctxloom.sessions.v1.RecordClearRefused"]
+    }
+  };
+}
+
+// A run's FeedGaveUp returns each message to the session as a refused turn.
+message GaveUpToSessionPolicy {
+  option (io.angzarr.v1.component) = {
+    component_name: "policy-gave-up-to-session"
+    policy: {
+      output_aggregate: "sessions"
+      sends: ["ctxloom.sessions.v1.RecordTurnRefused"]
+    }
+  };
+}
+
+// A turn's end, or the enqueue, on a run tells its session to hand over what it still holds.
+message TurnEndToHandOverPolicy {
+  option (io.angzarr.v1.component) = {
+    component_name: "policy-turn-end-to-hand-over"
+    policy: {
+      output_aggregate: "sessions"
+      sends: ["ctxloom.sessions.v1.RecordRunTurnEnded"]
+    }
+  };
+}
+
+// A run's end is the end of its session's incarnation.
+message RunEndToIncarnationEndPolicy {
+  option (io.angzarr.v1.component) = {
+    component_name: "policy-run-end-to-incarnation-end"
+    policy: {
+      output_aggregate: "sessions"
+      sends: ["ctxloom.sessions.v1.RecordIncarnationEnded"]
+    }
+  };
+}
+
+// A session's close closes each child it held open.
+message CloseCascadePolicy {
+  option (io.angzarr.v1.component) = {
+    component_name: "policy-close-cascade"
+    policy: {
+      output_aggregate: "sessions"
+      sends: ["ctxloom.sessions.v1.CloseSession"]
+    }
+  };
+}
+
+// An owner's ChildAdmitted is recorded on the child's own stream.
+message AdmissionToChildPolicy {
+  option (io.angzarr.v1.component) = {
+    component_name: "policy-admission-to-child"
+    policy: {
+      output_aggregate: "sessions"
+      sends: ["ctxloom.sessions.v1.RecordChildAdmission"]
+    }
+  };
+}
+
+// An owner's ChildAdmitted claims the child's name; a taken name fails the launch on the owner.
+message ClaimOnAdmissionPolicy {
+  option (io.angzarr.v1.component) = {
+    component_name: "policy-claim-on-admission"
+    policy: {
+      output_aggregate: "session-names"
+      sends: ["ctxloom.sessions.v1.ClaimName", "ctxloom.sessions.v1.RecordChildLaunchFailed"]
+    }
+  };
+}
+
+// A name's Claimed mints the session that holds it.
+message MintOnClaimPolicy {
+  option (io.angzarr.v1.component) = {
+    component_name: "policy-mint-on-claim"
+    policy: {
+      output_aggregate: "sessions"
+      sends: ["ctxloom.sessions.v1.MintChild"]
+    }
+  };
+}
+
+// A child's ended incarnation wakes its owner.
+message OwnerNoticePolicy {
+  option (io.angzarr.v1.component) = {
+    component_name: "policy-owner-notice"
+    policy: {
+      output_aggregate: "sessions"
+      sends: ["ctxloom.sessions.v1.SendMessage"]
+    }
+  };
+}
+
+// A turn's end on a child's run wakes its owner.
+message OwnerTurnNoticePolicy {
+  option (io.angzarr.v1.component) = {
+    component_name: "policy-owner-turn-notice"
+    policy: {
+      output_aggregate: "sessions"
+      sends: ["ctxloom.sessions.v1.SendMessage"]
+    }
+  };
+}
+
+// A session's close stops the run of the incarnation that was open.
+message CloseStopsRunPolicy {
+  option (io.angzarr.v1.component) = {
+    component_name: "policy-close-stops-run"
+    policy: {
+      output_aggregate: "runs"
+      sends: ["ctxloom.runs.v1.RequestStop"]
+    }
+  };
+}
+
+// A run's loadout opens its view on each library tree it drew on.
+message OpenViewsPolicy {
+  option (io.angzarr.v1.component) = {
+    component_name: "policy-open-views"
+    policy: {
+      output_aggregate: "tree-viewers"
+      sends: ["ctxloom.tree_viewers.v1.OpenView"]
+    }
+  };
+}
+
+// A run's end closes its views.
+message CloseViewsPolicy {
+  option (io.angzarr.v1.component) = {
+    component_name: "policy-close-views"
+    policy: {
+      output_aggregate: "tree-viewers"
+      sends: ["ctxloom.tree_viewers.v1.CloseView"]
+    }
+  };
+}
+
+// A change recorded on a library tree is announced to the tree's viewers.
+message AnnounceTreeChangePolicy {
+  option (io.angzarr.v1.component) = {
+    component_name: "policy-announce-tree-change"
+    policy: {
+      output_aggregate: "tree-viewers"
+      sends: ["ctxloom.tree_viewers.v1.Announce"]
+    }
+  };
+}
+
+// An announcement becomes one RecordContentChanged per viewer's session.
+message FanOutToViewersPolicy {
+  option (io.angzarr.v1.component) = {
+    component_name: "policy-fan-out-to-viewers"
+    policy: {
+      output_aggregate: "sessions"
+      sends: ["ctxloom.sessions.v1.RecordContentChanged"]
+    }
+  };
+}
+
+// A titler run's answer is offered to the session it titles.
+message TitleAnswerPolicy {
+  option (io.angzarr.v1.component) = {
+    component_name: "policy-title-answer"
+    policy: {
+      output_aggregate: "sessions"
+      sends: ["ctxloom.sessions.v1.SuggestTitle"]
+    }
+  };
+}
+
+// A distill session closes once its answer is written.
+message InternalClosePolicy {
+  option (io.angzarr.v1.component) = {
+    component_name: "policy-internal-close"
+    policy: {
+      output_aggregate: "sessions"
+      sends: ["ctxloom.sessions.v1.CloseSession"]
+    }
+  };
+}
+
+// A run's ask arms its expiry alarm with the scheduler; its answer or withdrawal cancels it.
+message ArmsExpiryPolicy {
+  option (io.angzarr.v1.component) = {
+    component_name: "policy-arms-expiry"
+    policy: {
+      output_aggregate: "scheduler"
+      sends: ["io.angzarr.scheduler.v1.ArmAlarm", "io.angzarr.scheduler.v1.CancelAlarm"]
+    }
+  };
+}
+
+// A retryable titler failure arms its retry alarm with the scheduler.
+message ArmsTitleRetryPolicy {
+  option (io.angzarr.v1.component) = {
+    component_name: "policy-arms-title-retry"
+    policy: {
+      output_aggregate: "scheduler"
+      sends: ["io.angzarr.scheduler.v1.ArmAlarm"]
+    }
+  };
+}
+
+// A fired titler-retry alarm is delivered to its session.
+message SchedulerSessionsTitleDeliveryPolicy {
+  option (io.angzarr.v1.component) = {
+    component_name: "policy-scheduler-sessions-title-delivery"
+    policy: {
+      output_aggregate: "sessions"
+      sends: ["ctxloom.sessions.v1.RecordTitleAlarmReached"]
+    }
+  };
+}
+
+// A fired lease alarm of an earlier store is delivered to its run.
+message SchedulerRunsLeaseDeliveryPolicy {
+  option (io.angzarr.v1.component) = {
+    component_name: "policy-scheduler-runs-lease-delivery"
+    policy: {
+      output_aggregate: "runs"
+      sends: ["ctxloom.runs.v1.RecordLeaseAlarmReached"]
+    }
+  };
+}
+
+// A fired ask-expiry alarm is delivered to its run.
+message SchedulerRunsAskDeliveryPolicy {
+  option (io.angzarr.v1.component) = {
+    component_name: "policy-scheduler-runs-ask-delivery"
+    policy: {
+      output_aggregate: "runs"
+      sends: ["ctxloom.runs.v1.RecordAskAlarmReached"]
+    }
+  };
+}

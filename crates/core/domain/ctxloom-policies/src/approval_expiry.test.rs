@@ -1,16 +1,18 @@
 //! The ask-expiry policy's outputs, by the run event that triggers it. The
 //! path through the kernel and the clock loop is the wiring's.
 
-use angzarr_embedded::markup::{pack_message, Commands, DomainMessage, Policy, PolicyContext};
-use angzarr_embedded::v1::{Cover, EventRef, Uuid};
-use angzarr_embedded::{Payload as _, Timestamp};
+use angzarr_embedded::markup::PolicyContext;
+use angzarr_embedded::v1::{Cover, EventRef, Sequence, Uuid};
+use angzarr_embedded::Timestamp;
 use runs::{
     ask_expiry_alarm, ask_expiry_at, OptionKind, Requester, RunAskAnswered, RunAskExpired,
-    RunAskWithdrawn, RunAsked, RUN_DOMAIN,
+    RunAskWithdrawn, RunAsked, RunEvent, RUN_DOMAIN,
 };
-use scheduler::{stream_for, ArmAlarm, CancelAlarm, SchedulerAggregate, SchedulerCommand, Stream};
+use scheduler::{stream_for, ArmAlarm, CancelAlarm, SchedulerCommand, Stream};
 
-use super::AskExpiry;
+use super::ArmsExpiry;
+use crate::domain::ArmsExpiryPolicy as _;
+use crate::testing::sent_as;
 
 const ROOT: [u8; 16] = [9; 16];
 const REQUEST: &str = "toolu_1";
@@ -18,11 +20,11 @@ const REQUEST: &str = "toolu_1";
 fn ctx(recorded: i64) -> PolicyContext {
     let trigger = EventRef {
         stream: Some(Cover {
-            domain: RUN_DOMAIN.to_string(),
+            aggregate: RUN_DOMAIN.to_string(),
             root: Some(Uuid::from_bytes(ROOT)),
             edition: None,
         }),
-        sequence: 0,
+        sequence: Some(Sequence::at(0)),
     };
     PolicyContext::new(
         trigger,
@@ -34,23 +36,18 @@ fn ctx(recorded: i64) -> PolicyContext {
     )
 }
 
-/// What the policy sends the scheduler for `event`.
-fn sent(event: impl DomainMessage) -> Vec<(Uuid, SchedulerCommand)> {
-    let commands: Option<Commands<SchedulerAggregate>> = AskExpiry
-        .on_event(&pack_message(&event), &ctx(1000))
-        .expect("the policy never fails");
-    commands
-        .map(|c| {
-            c.orders()
-                .iter()
-                .enumerate()
-                .map(|(i, (root, any))| {
-                    assert!(!c.is_fact(i), "a command, not a fact");
-                    (root.clone(), SchedulerCommand::from_any(any).unwrap())
-                })
-                .collect()
-        })
-        .unwrap_or_default()
+/// What the policy sends the scheduler for `event`: nothing for an event of the run that is
+/// no ask's, which it does not handle.
+fn sent(event: impl Into<RunEvent>) -> Vec<(Uuid, SchedulerCommand)> {
+    let ctx = ctx(1000);
+    let outputs = match event.into() {
+        RunEvent::RunAsked(asked) => ArmsExpiry.run_asked(&asked, &ctx),
+        RunEvent::RunAskAnswered(answered) => ArmsExpiry.run_ask_answered(&answered, &ctx),
+        RunEvent::RunAskWithdrawn(withdrawn) => ArmsExpiry.run_ask_withdrawn(&withdrawn, &ctx),
+        _ => return Vec::new(),
+    }
+    .expect("the policy never fails");
+    sent_as::<SchedulerCommand, _>(outputs)
 }
 
 fn target() -> Stream {

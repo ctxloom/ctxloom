@@ -7,29 +7,50 @@
 //! the kernel keys it from this policy's `NAME` and that event, so a replay
 //! announces nothing twice.
 
-use angzarr_embedded::coded_diagnostic::Report;
-use angzarr_embedded::markup::{Commands, Policy, PolicyContext};
-use angzarr_embedded::{Any, Payload as _, Registry};
-use library_tree::{announced, LibraryAggregate, LibraryEvent};
-use tree_viewers::{tree_viewers_root, Announce, Change, TreeViewersAggregate};
+use angzarr_embedded::markup::Outputs;
+use library_tree::{announced, LibraryEvent, StepApplied, TreeObserved};
+use tree_viewers::{tree_viewers_root, Announce, Change, TreeViewersRoot};
+
+use crate::domain::{
+    AggregateRoot, AnnounceTreeChangePolicy, AnnounceTreeChangePolicySends, Bug, PolicyContext,
+};
 
 /// A change on a library tree → `Announce` on that tree's viewers.
-pub(crate) struct AnnounceTreeChange;
+#[derive(Clone, Debug, Default)]
+pub struct AnnounceTreeChange;
 
-impl Policy for AnnounceTreeChange {
-    const NAME: &'static str = "ctxloom-policies::announce_tree_change";
-    type Source = LibraryAggregate;
-    type Target = TreeViewersAggregate;
-
-    fn on_event(
-        &self,
-        event: &Any,
+impl AnnounceTreeChange {
+    /// The announcement `event` owes, at the sequence of the page it was recorded on.
+    fn announce(
+        event: &LibraryEvent,
         ctx: &PolicyContext,
-    ) -> Result<Option<Commands<TreeViewersAggregate>>, Report> {
-        let event = LibraryEvent::from_any(event).map_err(|e| Report::of(&e))?;
-        let seq = ctx.trigger().sequence;
-        Ok(announce_of(&event, seq)
-            .map(|announce| Commands::none().to(tree_viewers_root(&announce.tree), announce)))
+    ) -> Result<Outputs<AnnounceTreeChangePolicySends>, Bug> {
+        let seq = ctx.trigger().sequence.as_ref().map_or(0, |at| at.sequence);
+        Ok(match announce_of(event, seq) {
+            Some(announce) => Outputs::new().send_to(
+                TreeViewersRoot::of(tree_viewers_root(&announce.tree)),
+                announce,
+            ),
+            None => Outputs::new(),
+        })
+    }
+}
+
+impl AnnounceTreeChangePolicy for AnnounceTreeChange {
+    fn tree_observed(
+        &self,
+        event: &TreeObserved,
+        ctx: &PolicyContext,
+    ) -> Result<Outputs<AnnounceTreeChangePolicySends>, Bug> {
+        Self::announce(&LibraryEvent::TreeObserved(event.clone()), ctx)
+    }
+
+    fn step_applied(
+        &self,
+        event: &StepApplied,
+        ctx: &PolicyContext,
+    ) -> Result<Outputs<AnnounceTreeChangePolicySends>, Bug> {
+        Self::announce(&LibraryEvent::StepApplied(event.clone()), ctx)
     }
 }
 
@@ -46,13 +67,6 @@ fn announce_of(event: &LibraryEvent, seq: u64) -> Option<Announce> {
             .map(|(path, content_id)| Change { path, content_id })
             .collect(),
     })
-}
-
-/// Registers this module's policies on `registry`.
-pub(crate) fn register(registry: &mut Registry) {
-    registry
-        .policy(AnnounceTreeChange)
-        .expect("the tree-announce policy registers once");
 }
 
 #[cfg(test)]

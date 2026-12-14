@@ -9,48 +9,61 @@
 //! its own: a bug, so the policy translates none and the kernel dead-letters
 //! the command.
 
-use angzarr_embedded::coded_diagnostic::Report;
-use angzarr_embedded::markup::{Commands, Policy, PolicyContext};
+use angzarr_embedded::markup::{Outputs, Refused};
 use angzarr_embedded::v1::Uuid;
-use angzarr_embedded::{Any, Payload as _, Registry};
-use sessions::{parse_id, CloseSession, SessionAggregate, SessionClosed, SessionEvent, SessionRef};
+use sessions::{parse_id, CloseSession, SessionClosed, SessionRef, SessionRoot};
+
+use crate::bugs::{CHILD_NOT_A_SESSION, REFUSAL_UNANSWERED};
+use crate::domain::{
+    AggregateRoot, Bug, CloseCascadePolicy, CloseCascadePolicyCommand, CloseCascadePolicyRefusal,
+    CloseCascadePolicyRefusalSends, CloseCascadePolicySends, PolicyContext,
+};
 
 /// The cause a cascaded close records.
 const CASCADE_CAUSE: &str = "cascade";
 
 /// `SessionClosed` on an owner → `CloseSession` on each child it held.
-pub(crate) struct CloseCascade;
+#[derive(Clone, Debug, Default)]
+pub struct CloseCascade;
 
-impl Policy for CloseCascade {
-    const NAME: &'static str = "ctxloom-policies::close_cascade";
-    type Source = SessionAggregate;
-    type Target = SessionAggregate;
-
-    fn on_event(
+impl CloseCascadePolicy for CloseCascade {
+    fn session_closed(
         &self,
-        event: &Any,
+        closed: &SessionClosed,
         ctx: &PolicyContext,
-    ) -> Result<Option<Commands<SessionAggregate>>, Report> {
-        let SessionEvent::SessionClosed(closed) =
-            SessionEvent::from_any(event).map_err(|e| Report::of(&e))?
-        else {
-            return Ok(None);
+    ) -> Result<Outputs<CloseCascadePolicySends>, Bug> {
+        cascade(closed, &ctx.source_root().to_string())
+    }
+
+    fn refused(
+        &self,
+        command: CloseCascadePolicyCommand,
+        refusal: CloseCascadePolicyRefusal,
+        _ctx: &Refused,
+    ) -> Result<Outputs<CloseCascadePolicyRefusalSends>, Bug> {
+        let CloseCascadePolicyCommand::CloseSession(_) = command;
+        let refusal = match refusal {
+            CloseCascadePolicyRefusal::NoSession(_) => "NoSession",
+            CloseCascadePolicyRefusal::NotOwner(_) => "NotOwner",
         };
-        cascade(&closed, &ctx.source_root().to_string()).map(Some)
+        Err(Bug::new(REFUSAL_UNANSWERED)
+            .arg("command", "CloseSession")
+            .arg("refusal", refusal))
     }
 }
 
 /// A close of each of `closed`'s children, each asked for by the closed
 /// `owner` (its stream root as text), the requester a child's owner check
 /// accepts.
-fn cascade(closed: &SessionClosed, owner: &str) -> Result<Commands<SessionAggregate>, Report> {
+fn cascade(closed: &SessionClosed, owner: &str) -> Result<Outputs<CloseCascadePolicySends>, Bug> {
     closed
         .children
         .iter()
-        .try_fold(Commands::none(), |commands, child| {
-            let root = parse_id(&child.session).map_err(|e| Report::of(&e))?;
-            Ok(commands.to(
-                Uuid::from_bytes(*root.as_bytes()),
+        .try_fold(Outputs::new(), |outputs, child| {
+            let root = parse_id(&child.session)
+                .map_err(|_| Bug::new(CHILD_NOT_A_SESSION).arg("session", &child.session))?;
+            Ok(outputs.send_to(
+                SessionRoot::of(Uuid::from_bytes(*root.as_bytes())),
                 CloseSession {
                     cause: CASCADE_CAUSE.to_string(),
                     requester: Some(SessionRef {
@@ -60,13 +73,6 @@ fn cascade(closed: &SessionClosed, owner: &str) -> Result<Commands<SessionAggreg
                 },
             ))
         })
-}
-
-/// Registers this module's policies on `registry`.
-pub(crate) fn register(registry: &mut Registry) {
-    registry
-        .policy(CloseCascade)
-        .expect("the close-cascade policy registers once");
 }
 
 #[cfg(test)]

@@ -514,6 +514,7 @@ message External {
 // `resources` and sets `baseline_sequence` to it.
 message TreeObserved {
   option (io.angzarr.v1.event) = {component: "ctxloom.library.v1.LibraryState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.AnnounceTreeChangePolicy"};
 
   string name = 1;
   // Its cause: exactly one of `external` and `intended` (a oneof on the
@@ -588,6 +589,7 @@ message ChangeIntended {
 // (G4 superseded): a write of ctxloom's own moves its paths' tokens here.
 message StepApplied {
   option (io.angzarr.v1.event) = {component: "ctxloom.library.v1.LibraryState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.AnnounceTreeChangePolicy"};
   string request_id = 1;
   uint32 step = 2;
   // `RecordStepDone.observed`, what the step left: every file under the

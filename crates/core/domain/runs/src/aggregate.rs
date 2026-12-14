@@ -89,18 +89,6 @@ impl RunAggregate {
 }
 
 impl RunAggregate {
-    /// The scheduler says an alarm is reached: expires the ask whose expiry alarm it is, while it
-    /// waits ([`asks::decide_expired`]). Its fact is the scheduler's, which no aggregate of this
-    /// crate owns in the generated shape yet.
-    pub fn alarm_reached(
-        &self,
-        fact: &scheduler::RecordAlarmReached,
-        _ctx: &Context,
-    ) -> Result<Option<RunAskExpired>, Bug> {
-        let _ = asks::decide_expired(&self.run, fact);
-        todo!("alarm delivery: awaiting the R9 pattern ruling")
-    }
-
     /// Whether an enqueue has been folded.
     fn enqueued(&self) -> bool {
         self.run.mode.is_some()
@@ -1910,6 +1898,28 @@ impl crate::domain::Run for RunAggregate {
         ctx: &Context,
     ) -> Result<RecordRunAskedEmits, Bug> {
         self.decide_record_run_asked(fact.clone(), ctx)
+    }
+
+    /// The scheduler's alarm for an ask's expiry is reached: re-checked against the
+    /// ask's own state, it expires the ask only while it waits, for its own alarm at
+    /// the instant it armed ([`asks::decide_expired`]); anything else records nothing.
+    fn record_ask_alarm_reached(
+        &self,
+        fact: &RecordAskAlarmReached,
+        _ctx: &Context,
+    ) -> Result<RecordAskAlarmReachedEmits, Bug> {
+        Ok(asks::decide_expired(&self.run, fact)
+            .map_or_else(RecordAskAlarmReachedEmits::none, Into::into))
+    }
+
+    /// A lease alarm an earlier store armed is reached: a run holds none now, so it
+    /// records nothing and ends nothing.
+    fn record_lease_alarm_reached(
+        &self,
+        _fact: &RecordLeaseAlarmReached,
+        _ctx: &Context,
+    ) -> Result<RecordLeaseAlarmReachedEmits, Bug> {
+        Ok(RecordLeaseAlarmReachedEmits::none())
     }
 
     fn record_run_ask_withdrawn(

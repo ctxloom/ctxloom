@@ -1,15 +1,11 @@
 //! The tree-announce policy: what an event announces, and a library tree's
 //! change reaching a viewer end to end.
 
+use crate::testing::{accepted, fact_book, LibraryAdapter, TreeViewersAdapter};
 use angzarr_embedded::angzarr_ports::memory::MemoryStore;
-use angzarr_embedded::markup::DomainMessage;
 use angzarr_embedded::testing::{block_on_ready as ready, Samples};
-use angzarr_embedded::v1::{
-    command_page, event_page, CommandBook, CommandPage, Cover, Fact, FactOrigin,
-};
-use angzarr_embedded::{
-    Any, CommandBookExt as _, Kernel, OnRetryable, Payload, Registry, StreamRef,
-};
+use angzarr_embedded::v1::{event_page, CommandBook, Cover};
+use angzarr_embedded::{CommandBookExt as _, Kernel, OnRetryable, Payload, Registry, StreamRef};
 use library_tree::{
     tree_root, Change as TreeChange, ChangeStatus, LibraryAggregate, LibraryEvent,
     RecordTreeObserved, TreeKind, LIBRARY_DOMAIN,
@@ -68,7 +64,7 @@ fn test_events_that_change_no_path_announce_nothing() {
 
 fn library_cover() -> Cover {
     Cover {
-        domain: LIBRARY_DOMAIN.to_string(),
+        aggregate: LIBRARY_DOMAIN.to_string(),
         root: Some(tree_root(TREE)),
         edition: None,
     }
@@ -76,7 +72,7 @@ fn library_cover() -> Cover {
 
 fn viewers_cover() -> Cover {
     Cover {
-        domain: TREE_VIEWERS_DOMAIN.to_string(),
+        aggregate: TREE_VIEWERS_DOMAIN.to_string(),
         root: Some(tree_viewers_root(TREE)),
         edition: None,
     }
@@ -106,12 +102,9 @@ fn observation(
 #[test]
 fn test_library_change_is_announced_to_a_viewer_of_the_tree() {
     let mut registry = Registry::new();
-    registry
-        .aggregate::<LibraryAggregate>(LibraryAggregate::default)
-        .unwrap()
-        .aggregate::<TreeViewersAggregate>(TreeViewersAggregate::default)
-        .unwrap();
-    super::register(&mut registry);
+    library_tree::register_library(&mut registry, LibraryAggregate::default).unwrap();
+    tree_viewers::register_tree_viewers(&mut registry, TreeViewersAggregate::default).unwrap();
+    crate::register(&mut registry);
     let store = MemoryStore::new();
     let mut samples = Samples::starting_at(100);
     #[allow(
@@ -135,26 +128,13 @@ fn test_library_change_is_announced_to_a_viewer_of_the_tree() {
         },
     };
     let sampled = samples.next_sample();
-    ready(kernel.handle::<TreeViewersAggregate, _>(
+    accepted(ready(kernel.handle::<TreeViewersAdapter, _>(
         &store,
         CommandBook::command_of(viewers_cover(), &TreeViewersCommand::from(open)),
         &sampled,
-    ))
-    .unwrap_or_else(|failure| panic!("{failure:?}"));
+    )));
 
-    let fact = |fact: RecordTreeObserved, key: &str| CommandBook {
-        cover: Some(library_cover()),
-        page: Some(CommandPage {
-            body: Some(command_page::Body::Fact(Fact {
-                payload: Some(Any::from_msg(&fact.to_wire()).unwrap()),
-                origin: Some(FactOrigin {
-                    external_id: key.to_string(),
-                    description: String::new(),
-                }),
-            })),
-            ..CommandPage::default()
-        }),
-    };
+    let fact = |fact: RecordTreeObserved, key: &str| fact_book(library_cover(), fact, key);
     for (book, key) in [
         (fact(observation("", "h-0", Vec::new(), true), "k0"), "k0"),
         (
@@ -167,7 +147,7 @@ fn test_library_change_is_announced_to_a_viewer_of_the_tree() {
     ] {
         let _ = key;
         let sampled = samples.next_sample();
-        ready(kernel.handle::<LibraryAggregate, _>(&store, book, &sampled))
+        ready(kernel.record::<LibraryAdapter, _>(&store, book, &sampled))
             .unwrap_or_else(|failure| panic!("{failure:?}"));
     }
 

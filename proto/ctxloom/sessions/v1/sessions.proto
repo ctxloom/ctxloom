@@ -473,6 +473,7 @@ message RetitleRequested {
 
 message TitleFailed {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.ArmsTitleRetryPolicy"};
 
   string retitle = 1;
   string reason = 2;
@@ -489,6 +490,21 @@ message TitleRetryDue {
 
   // The attempt it makes owed: the failures held plus one.
   uint32 attempt = 1;
+}
+
+// The scheduler's alarm for a titler's backoff is reached, delivered to the
+// session it was armed for by the wiring crate's title-delivery policy. The
+// session re-checks it against its own failures: it records `TitleRetryDue`
+// only for the retry alarm armed for the failure it holds, at the instant it
+// was armed, so a stale or foreign alarm records nothing.
+message RecordTitleAlarmReached {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.sessions.v1.SessionState"
+    emits: ["ctxloom.sessions.v1.TitleRetryDue"]
+  };
+
+  string alarm_id = 1; // As armed
+  google.protobuf.Timestamp at = 2; // The instant armed, not the clock's reading when it fired
 }
 
 message SessionAdopted {
@@ -681,6 +697,7 @@ message MessagesRequeued {
 
 message IncarnationEnded {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.OwnerNoticePolicy"};
 
   uint32 incarnation = 1;
   string cause = 2;

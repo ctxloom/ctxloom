@@ -431,6 +431,8 @@ message RecordTurnRefused {
 
 message SessionClosed {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.CloseCascadePolicy"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.CloseStopsRunPolicy"};
 
   string cause = 1;
   // Who asked for the close, as `CloseSession.requester` named them; absent,
@@ -467,6 +469,7 @@ message SessionReopened {
 
 message MessageSent {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.MessageToTurnPolicy"};
 
   string message_id = 1;
   ctxloom.type.v1.Delivery delivery = 2;
@@ -626,6 +629,8 @@ message AgentLaunched {
 // `AgentLaunched` does.
 message ChildAdmitted {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.AdmissionToChildPolicy"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.ClaimOnAdmissionPolicy"};
 
   optional ctxloom.type.v1.SessionRef child = 1;
   string child_root = 2;
@@ -747,6 +752,7 @@ message UnhandedMessage {
 // hands.
 message PendingHanded {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.HandedToTurnsPolicy"};
 
   // The incarnation (the run) the messages are handed to.
   uint32 run = 1;
@@ -763,6 +769,7 @@ message PendingHanded {
 // session whose engine a runner hosts is handed clears this way.
 message ClearsDue {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.ClearsToQueuePolicy"};
 
   uint32 run = 1;
   string engine = 2;

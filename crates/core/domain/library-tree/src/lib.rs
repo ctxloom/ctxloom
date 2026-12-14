@@ -19,7 +19,7 @@
 // one change, so its variants differ in size; a command is built once per
 // change, so the size costs nothing.
 #[allow(dead_code, clippy::large_enum_variant)]
-mod domain {
+pub mod domain {
     include!(concat!(env!("OUT_DIR"), "/ctxloom.library.v1.domain.rs"));
 }
 include!(concat!(env!("OUT_DIR"), "/refusals.rs"));

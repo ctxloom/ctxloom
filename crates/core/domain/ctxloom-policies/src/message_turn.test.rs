@@ -3,13 +3,10 @@
 //! runs the policy steps a committed event sets off.
 
 use angzarr_embedded::angzarr_ports::memory::MemoryStore;
-use angzarr_embedded::markup::DomainMessage;
 use angzarr_embedded::testing::{block_on_ready as ready, Samples};
-use angzarr_embedded::v1::{
-    command_page, event_page, CommandBook, CommandPage, Cover, Fact, FactOrigin, Uuid,
-};
+use angzarr_embedded::v1::{event_page, CommandBook, Cover, ReferenceBook, Uuid};
 use angzarr_embedded::{
-    Any, CommandBookExt as _, Handled, Kernel, OnRetryable, Payload, Registry, Sampled, StreamRef,
+    CommandBookExt as _, Handled, Kernel, OnRetryable, Payload, Registry, Sampled, StreamRef,
 };
 use runs::{
     run_root, CredentialEvidence, EnqueueRun, Face as RunFace, RecordRunExited, RunAggregate,
@@ -19,6 +16,9 @@ use sessions::{
     Delivery, MintSession, Origin, RecordIncarnationEnded, RecordWatchOpened, SendMessage,
     SessionAggregate, SessionCommand, SessionEvent, SessionRef, SESSION_DOMAIN,
 };
+
+pub(crate) use crate::testing::fact_book;
+use crate::testing::{accepted, RunAdapter, SessionAdapter};
 
 const SESSION_BYTES: [u8; 16] = [7; 16];
 const OWNER: &str = "owner-session";
@@ -34,7 +34,7 @@ pub(crate) fn session_text() -> String {
 
 pub(crate) fn session_cover() -> Cover {
     Cover {
-        domain: SESSION_DOMAIN.to_string(),
+        aggregate: SESSION_DOMAIN.to_string(),
         root: Some(session_root()),
         edition: None,
     }
@@ -42,10 +42,18 @@ pub(crate) fn session_cover() -> Cover {
 
 pub(crate) fn run_cover(incarnation: u32) -> Cover {
     Cover {
-        domain: RUN_DOMAIN.to_string(),
+        aggregate: RUN_DOMAIN.to_string(),
         root: Some(run_root(&session_text(), incarnation)),
         edition: None,
     }
+}
+
+/// The registry of the two aggregates alone, without a policy.
+pub(crate) fn bare_registry() -> Registry {
+    let mut registry = Registry::new();
+    sessions::register_session(&mut registry, SessionAggregate::default).unwrap();
+    runs::register_run(&mut registry, RunAggregate::default).unwrap();
+    registry
 }
 
 /// The two aggregates and the policy under test, over one store.
@@ -57,12 +65,7 @@ pub(crate) struct World {
 
 impl World {
     pub(crate) fn new() -> World {
-        let mut registry = Registry::new();
-        registry
-            .aggregate::<SessionAggregate>(SessionAggregate::default)
-            .unwrap()
-            .aggregate::<RunAggregate>(RunAggregate::default)
-            .unwrap();
+        let mut registry = bare_registry();
         crate::register(&mut registry);
         World {
             registry,
@@ -83,18 +86,37 @@ impl World {
     }
 
     pub(crate) fn handle_session(&self, book: CommandBook, sampled: &Sampled) -> Handled {
+        accepted(ready(self.kernel().handle::<SessionAdapter, _>(
+            &self.store,
+            book,
+            sampled,
+        )))
+    }
+
+    /// `book`, a fact of the session, recorded at `sampled`.
+    pub(crate) fn record_session(&self, book: ReferenceBook, sampled: &Sampled) -> Handled {
         ready(
             self.kernel()
-                .handle::<SessionAggregate, _>(&self.store, book, sampled),
+                .record::<SessionAdapter, _>(&self.store, book, sampled),
         )
         .unwrap_or_else(|failure| panic!("{failure:?}"))
     }
 
     pub(crate) fn handle_run(&mut self, book: CommandBook) {
         let sampled = self.samples.next_sample();
+        accepted(ready(self.kernel().handle::<RunAdapter, _>(
+            &self.store,
+            book,
+            &sampled,
+        )));
+    }
+
+    /// `book`, a fact of the run, recorded at the next sample.
+    pub(crate) fn record_run(&mut self, book: ReferenceBook) {
+        let sampled = self.samples.next_sample();
         ready(
             self.kernel()
-                .handle::<RunAggregate, _>(&self.store, book, &sampled),
+                .record::<RunAdapter, _>(&self.store, book, &sampled),
         )
         .unwrap_or_else(|failure| panic!("{failure:?}"));
     }
@@ -131,7 +153,7 @@ impl World {
                 watcher: "mcp:1".to_string(),
             };
             let sampled = self.samples.next_sample();
-            self.handle_session(
+            self.record_session(
                 fact_book(session_cover(), watch, "watch:s:mcp:1:open"),
                 &sampled,
             );
@@ -233,7 +255,7 @@ impl World {
             clear_id: clear_id.to_string(),
         };
         let sampled = self.samples.next_sample();
-        self.handle_session(
+        self.record_session(
             fact_book(session_cover(), fact, &format!("clear-handed:s:{clear_id}")),
             &sampled,
         );
@@ -265,7 +287,7 @@ impl World {
             unfinished_messages: Vec::new(),
         };
         let sampled = self.samples.next_sample();
-        self.handle_session(fact_book(session_cover(), ended, "inc:1:end"), &sampled);
+        self.record_session(fact_book(session_cover(), ended, "inc:1:end"), &sampled);
     }
 
     /// The first run exits.
@@ -275,7 +297,7 @@ impl World {
             signal: 0,
             diagnosis: Default::default(),
         };
-        self.handle_run(fact_book(run_cover(1), exited, "exit:r"));
+        self.record_run(fact_book(run_cover(1), exited, "exit:r"));
     }
 }
 
@@ -283,22 +305,6 @@ fn session_ref(session: &str) -> SessionRef {
     SessionRef {
         project_id: "calm-otter".to_string(),
         session: session.to_string(),
-    }
-}
-
-pub(crate) fn fact_book(cover: Cover, fact: impl DomainMessage, external_id: &str) -> CommandBook {
-    CommandBook {
-        cover: Some(cover),
-        page: Some(CommandPage {
-            body: Some(command_page::Body::Fact(Fact {
-                payload: Some(Any::from_msg(&fact.to_wire()).unwrap()),
-                origin: Some(FactOrigin {
-                    external_id: external_id.to_string(),
-                    description: String::new(),
-                }),
-            })),
-            ..CommandPage::default()
-        }),
     }
 }
 
@@ -417,12 +423,7 @@ fn test_message_to_ended_run_is_recorded_refused_and_stays_pending() {
     // The run ends before the run-end policy has recorded the session's end
     // (the window W4-3's policy closes): the incarnation is still open, so
     // the message is addressed to an ended run, which refuses its turn.
-    let mut bare = Registry::new();
-    bare.aggregate::<SessionAggregate>(SessionAggregate::default)
-        .unwrap()
-        .aggregate::<RunAggregate>(RunAggregate::default)
-        .unwrap();
-    let full = std::mem::replace(&mut world.registry, bare);
+    let full = std::mem::replace(&mut world.registry, bare_registry());
     world.end_run();
     world.registry = full;
     world.send("m1");

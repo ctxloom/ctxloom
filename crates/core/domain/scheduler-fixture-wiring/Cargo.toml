@@ -1,0 +1,24 @@
+[package]
+name = "scheduler-fixture-wiring"
+version = "0.1.0"
+description = "Test-only: the policies between the scheduler and the scheduler-fixture dummy (arming its deadline, delivering its alarm), generated alone in a wiring crate of their own"
+edition.workspace = true
+rust-version.workspace = true
+# Liftable with the scheduler it exercises (scheduler.plan.md OD-13).
+license = "Apache-2.0 OR BSD-3-Clause"
+publish = false
+
+[dependencies]
+angzarr-embedded.workspace = true
+coded-diagnostic.workspace = true
+scheduler.workspace = true
+scheduler-fixture.workspace = true
+
+[build-dependencies]
+angzarr-build.workspace = true
+
+[dev-dependencies]
+angzarr-embedded = { workspace = true, features = ["test-support"] }
+
+[lints]
+workspace = true

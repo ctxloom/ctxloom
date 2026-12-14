@@ -17,16 +17,20 @@
 //!   admission mints it in the same decision (a policy may not answer its own
 //!   stream's event, so no policy can send that mint).
 
-use angzarr_embedded::coded_diagnostic::Report;
-use angzarr_embedded::markup::{
-    no_refusal_handler, pack_message, Commands, Policy, PolicyContext, Refused,
-};
+use angzarr_embedded::markup::{Outputs, Refused};
 use angzarr_embedded::v1::Uuid;
-use angzarr_embedded::{Any, Payload as _, Registry};
 use sessions::{
-    ChildAdmitted, ClaimName, Claimed, MintChild, NameClaimAggregate, NameClaimEvent,
-    RecordChildAdmission, RecordChildLaunchFailed, SessionAggregate, SessionEvent, SessionName,
-    SessionRef,
+    ChildAdmitted, ClaimName, Claimed, MintChild, NameClaimRoot, RecordChildAdmission,
+    RecordChildLaunchFailed, SessionName, SessionRef, SessionRoot,
+};
+
+use crate::bugs::REFUSAL_UNANSWERED;
+use crate::domain::{
+    AdmissionToChildPolicy, AdmissionToChildPolicySends, AggregateRoot, Bug,
+    ClaimOnAdmissionPolicy, ClaimOnAdmissionPolicyCommand, ClaimOnAdmissionPolicyRefusal,
+    ClaimOnAdmissionPolicyRefusalSends, ClaimOnAdmissionPolicySends, MintOnClaimPolicy,
+    MintOnClaimPolicyCommand, MintOnClaimPolicyRefusal, MintOnClaimPolicyRefusalSends,
+    MintOnClaimPolicySends, PolicyContext,
 };
 
 /// The root a session id's text names; none for text that is no UUID.
@@ -35,25 +39,19 @@ fn root_of_text(text: &str) -> Option<Uuid> {
 }
 
 /// `ChildAdmitted` on the owner → the admission recorded on the child.
-pub(crate) struct AdmissionToChild;
+#[derive(Clone, Debug, Default)]
+pub struct AdmissionToChild;
 
-impl Policy for AdmissionToChild {
-    const NAME: &'static str = "ctxloom-policies::child_admission";
-    type Source = SessionAggregate;
-    type Target = SessionAggregate;
-
-    fn on_event(
+impl AdmissionToChildPolicy for AdmissionToChild {
+    fn child_admitted(
         &self,
-        event: &Any,
-        _: &PolicyContext,
-    ) -> Result<Option<Commands<SessionAggregate>>, Report> {
-        let SessionEvent::ChildAdmitted(admitted) =
-            SessionEvent::from_any(event).map_err(|e| Report::of(&e))?
-        else {
-            return Ok(None);
-        };
-        Ok(admission_of(&admitted)
-            .map(|(child, admission)| Commands::none().fact(child, admission)))
+        admitted: &ChildAdmitted,
+        _ctx: &PolicyContext,
+    ) -> Result<Outputs<AdmissionToChildPolicySends>, Bug> {
+        Ok(match admission_of(admitted) {
+            Some((child, admission)) => Outputs::new().send_to(SessionRoot::of(child), admission),
+            None => Outputs::new(),
+        })
     }
 }
 
@@ -73,49 +71,42 @@ fn admission_of(admitted: &ChildAdmitted) -> Option<(Uuid, RecordChildAdmission)
 }
 
 /// `ChildAdmitted` on the owner → the claim of the child's name.
-pub(crate) struct ClaimOnAdmission;
+#[derive(Clone, Debug, Default)]
+pub struct ClaimOnAdmission;
 
-impl Policy for ClaimOnAdmission {
-    const NAME: &'static str = "ctxloom-policies::child_claim";
-    type Source = SessionAggregate;
-    type Target = NameClaimAggregate;
-
-    fn on_event(
+impl ClaimOnAdmissionPolicy for ClaimOnAdmission {
+    fn child_admitted(
         &self,
-        event: &Any,
-        _: &PolicyContext,
-    ) -> Result<Option<Commands<NameClaimAggregate>>, Report> {
-        let SessionEvent::ChildAdmitted(admitted) =
-            SessionEvent::from_any(event).map_err(|e| Report::of(&e))?
-        else {
-            return Ok(None);
-        };
-        Ok(claim_of(&admitted).map(|(root, claim)| Commands::none().to(root, claim)))
+        admitted: &ChildAdmitted,
+        _ctx: &PolicyContext,
+    ) -> Result<Outputs<ClaimOnAdmissionPolicySends>, Bug> {
+        Ok(match claim_of(admitted) {
+            Some((root, claim)) => Outputs::new().send_to(NameClaimRoot::of(root), claim),
+            None => Outputs::new(),
+        })
     }
 
-    fn on_refused(&self, refused: &Refused) -> Result<Any, Report> {
-        Self::refusal_answer(refused).ok_or_else(|| no_refusal_handler(refused))
-    }
-}
-
-impl ClaimOnAdmission {
     /// A refused claim answered as the owner's `RecordChildLaunchFailed`,
-    /// naming the child and the refusal's type.
-    fn refusal_answer(refused: &Refused) -> Option<Any> {
-        let claim = refused.command::<ClaimName>()?;
-        let reason = refused
-            .refusal_object()?
-            .type_url
-            .rsplit('.')
-            .next()?
-            .to_string();
-        Some(pack_message(&RecordChildLaunchFailed {
-            child: Some(SessionRef {
-                project_id: claim.project_id,
-                session: claim.session,
-            }),
-            reason,
-        }))
+    /// naming the child and the refusal's type, so the launch fails there and
+    /// nothing is dead-lettered.
+    fn refused(
+        &self,
+        command: ClaimOnAdmissionPolicyCommand,
+        refusal: ClaimOnAdmissionPolicyRefusal,
+        ctx: &Refused,
+    ) -> Result<Outputs<ClaimOnAdmissionPolicyRefusalSends>, Bug> {
+        let ClaimOnAdmissionPolicyCommand::ClaimName(claim) = command;
+        let ClaimOnAdmissionPolicyRefusal::NamesTaken(_) = refusal;
+        Ok(Outputs::new().send_to(
+            SessionRoot::of(ctx.source_root()),
+            RecordChildLaunchFailed {
+                child: Some(SessionRef {
+                    project_id: claim.project_id,
+                    session: claim.session,
+                }),
+                reason: "NamesTaken".to_string(),
+            },
+        ))
     }
 }
 
@@ -139,36 +130,36 @@ fn claim_of(admitted: &ChildAdmitted) -> Option<(Uuid, ClaimName)> {
 }
 
 /// `Claimed` → the mint of its holder.
-pub(crate) struct MintOnClaim;
+#[derive(Clone, Debug, Default)]
+pub struct MintOnClaim;
 
-impl Policy for MintOnClaim {
-    const NAME: &'static str = "ctxloom-policies::child_mint_on_claim";
-    type Source = NameClaimAggregate;
-    type Target = SessionAggregate;
-
-    fn on_event(
+impl MintOnClaimPolicy for MintOnClaim {
+    fn claimed(
         &self,
-        event: &Any,
-        _: &PolicyContext,
-    ) -> Result<Option<Commands<SessionAggregate>>, Report> {
-        let NameClaimEvent::Claimed(Claimed { session, .. }) =
-            NameClaimEvent::from_any(event).map_err(|e| Report::of(&e))?
-        else {
-            return Ok(None);
-        };
-        Ok(root_of_text(&session).map(|holder| Commands::none().to(holder, MintChild {})))
+        claimed: &Claimed,
+        _ctx: &PolicyContext,
+    ) -> Result<Outputs<MintOnClaimPolicySends>, Bug> {
+        Ok(match root_of_text(&claimed.session) {
+            Some(holder) => Outputs::new().send_to(SessionRoot::of(holder), MintChild {}),
+            None => Outputs::new(),
+        })
     }
-}
 
-/// Registers this module's policies on `registry`.
-pub(crate) fn register(registry: &mut Registry) {
-    registry
-        .policy(AdmissionToChild)
-        .expect("the child-admission policy registers once")
-        .policy(ClaimOnAdmission)
-        .expect("the child-claim policy registers once")
-        .policy(MintOnClaim)
-        .expect("the mint-on-claim policy registers once");
+    fn refused(
+        &self,
+        _command: MintOnClaimPolicyCommand,
+        refusal: MintOnClaimPolicyRefusal,
+        _ctx: &Refused,
+    ) -> Result<Outputs<MintOnClaimPolicyRefusalSends>, Bug> {
+        let refusal = match refusal {
+            MintOnClaimPolicyRefusal::SessionExists(_) => "SessionExists",
+            MintOnClaimPolicyRefusal::HarpInvalid(_) => "HarpInvalid",
+            MintOnClaimPolicyRefusal::ChildTargetMissing(_) => "ChildTargetMissing",
+        };
+        Err(Bug::new(REFUSAL_UNANSWERED)
+            .arg("command", "MintChild")
+            .arg("refusal", refusal))
+    }
 }
 
 #[cfg(test)]

@@ -2,15 +2,12 @@
 //! over one in-memory store, driven through `Kernel::handle`, which runs the
 //! policy steps a committed event sets off.
 
+use crate::testing::{accepted, fact_book, RunAdapter};
 use angzarr_embedded::angzarr_ports::memory::MemoryStore;
 use angzarr_embedded::markup::DomainMessage;
 use angzarr_embedded::testing::{block_on_ready as ready, Samples};
-use angzarr_embedded::v1::{
-    command_page, event_page, CommandBook, CommandPage, Cover, Fact, FactOrigin,
-};
-use angzarr_embedded::{
-    Any, CommandBookExt as _, Kernel, OnRetryable, Payload, Registry, StreamRef,
-};
+use angzarr_embedded::v1::{event_page, CommandBook, Cover};
+use angzarr_embedded::{CommandBookExt as _, Kernel, OnRetryable, Payload, Registry, StreamRef};
 use runs::{
     run_root, CredentialEvidence, EnqueueRun, LoadedFile, Loadout, RecordLoadout, RecordRunExited,
     RunAggregate, RunCommand, RunMode, RUN_DOMAIN,
@@ -27,7 +24,7 @@ const FILE_B: &str = "config.yaml";
 
 fn run_cover() -> Cover {
     Cover {
-        domain: RUN_DOMAIN.to_string(),
+        aggregate: RUN_DOMAIN.to_string(),
         root: Some(run_root(SESSION, 1)),
         edition: None,
     }
@@ -35,7 +32,7 @@ fn run_cover() -> Cover {
 
 fn viewers_cover(tree: &str) -> Cover {
     Cover {
-        domain: TREE_VIEWERS_DOMAIN.to_string(),
+        aggregate: TREE_VIEWERS_DOMAIN.to_string(),
         root: Some(tree_viewers_root(tree)),
         edition: None,
     }
@@ -54,12 +51,18 @@ struct World {
 impl World {
     fn new() -> World {
         let mut registry = Registry::new();
-        registry
-            .aggregate::<RunAggregate>(RunAggregate::default)
-            .unwrap()
-            .aggregate::<TreeViewersAggregate>(TreeViewersAggregate::default)
-            .unwrap();
-        super::register(&mut registry);
+        runs::register_run(&mut registry, RunAggregate::default).unwrap();
+        tree_viewers::register_tree_viewers(&mut registry, TreeViewersAggregate::default).unwrap();
+        // Only the two view policies: the kernel refuses a policy whose target aggregate
+        // it does not hold.
+        crate::wiring::register_open_views_policy::<
+            crate::default_open_views_policy::DefaultOpenViewsPolicy,
+        >(&mut registry, Default::default())
+        .unwrap();
+        crate::wiring::register_close_views_policy::<
+            crate::default_close_views_policy::DefaultCloseViewsPolicy,
+        >(&mut registry, Default::default())
+        .unwrap();
         World {
             registry,
             store: MemoryStore::new(),
@@ -80,11 +83,11 @@ impl World {
 
     fn run_book(&mut self, book: CommandBook) {
         let sampled = self.samples.next_sample();
-        ready(
-            self.kernel()
-                .handle::<RunAggregate, _>(&self.store, book, &sampled),
-        )
-        .unwrap_or_else(|failure| panic!("{failure:?}"));
+        accepted(ready(self.kernel().handle::<RunAdapter, _>(
+            &self.store,
+            book,
+            &sampled,
+        )));
     }
 
     fn enqueue(&mut self) {
@@ -120,19 +123,13 @@ impl World {
     }
 
     fn fact(&mut self, fact: impl DomainMessage, external_id: &str) {
-        self.run_book(CommandBook {
-            cover: Some(run_cover()),
-            page: Some(CommandPage {
-                body: Some(command_page::Body::Fact(Fact {
-                    payload: Some(Any::from_msg(&fact.to_wire()).unwrap()),
-                    origin: Some(FactOrigin {
-                        external_id: external_id.to_string(),
-                        description: String::new(),
-                    }),
-                })),
-                ..CommandPage::default()
-            }),
-        });
+        let sampled = self.samples.next_sample();
+        ready(self.kernel().record::<RunAdapter, _>(
+            &self.store,
+            fact_book(run_cover(), fact, external_id),
+            &sampled,
+        ))
+        .unwrap_or_else(|failure| panic!("{failure:?}"));
     }
 
     fn record_loadout(&mut self, epoch: u32, files: Vec<LoadedFile>) {

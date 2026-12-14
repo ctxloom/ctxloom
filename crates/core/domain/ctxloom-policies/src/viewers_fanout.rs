@@ -9,46 +9,38 @@
 //! keyed fact of the session's stream, recorded through the coordinator, so a
 //! replay of the announcement owes nothing twice.
 
-use angzarr_embedded::coded_diagnostic::Report;
-use angzarr_embedded::markup::{Commands, Policy, PolicyContext};
+use angzarr_embedded::markup::Outputs;
 use angzarr_embedded::v1::Uuid;
-use angzarr_embedded::{Any, Payload as _, Registry};
-use sessions::{parse_id, LoadedFile, Loadout, RecordContentChanged, SessionAggregate};
-use tree_viewers::{Announced, TreeViewersAggregate, TreeViewersEvent, Viewer};
+use sessions::{parse_id, LoadedFile, Loadout, RecordContentChanged, SessionRoot};
+use tree_viewers::{Announced, Viewer};
+
+use crate::domain::{
+    AggregateRoot, Bug, FanOutToViewersPolicy, FanOutToViewersPolicySends, PolicyContext,
+};
 
 /// `Announced` on a tree's viewers → `RecordContentChanged` on each viewer's
 /// session.
-pub(crate) struct FanOutToViewers;
+#[derive(Clone, Debug, Default)]
+pub struct FanOutToViewers;
 
-impl Policy for FanOutToViewers {
-    const NAME: &'static str = "ctxloom-policies::fan_out_to_viewers";
-    type Source = TreeViewersAggregate;
-    type Target = SessionAggregate;
-
-    fn on_event(
+impl FanOutToViewersPolicy for FanOutToViewers {
+    fn announced(
         &self,
-        event: &Any,
+        announced: &Announced,
         _ctx: &PolicyContext,
-    ) -> Result<Option<Commands<SessionAggregate>>, Report> {
-        let TreeViewersEvent::Announced(announced) =
-            TreeViewersEvent::from_any(event).map_err(|e| Report::of(&e))?
-        else {
-            return Ok(None);
-        };
-        let mut commands = Commands::none();
-        let mut any = false;
+    ) -> Result<Outputs<FanOutToViewersPolicySends>, Bug> {
+        let mut outputs = Outputs::new();
         for viewer in &announced.viewers {
             // A viewer whose session is no stream id has no one to tell.
             let Ok(session) = parse_id(&viewer.session) else {
                 continue;
             };
-            any = true;
-            commands = commands.fact(
-                Uuid::from_bytes(*session.as_bytes()),
-                told(&announced, viewer),
+            outputs = outputs.send_to(
+                SessionRoot::of(Uuid::from_bytes(*session.as_bytes())),
+                told(announced, viewer),
             );
         }
-        Ok(any.then_some(commands))
+        Ok(outputs)
     }
 }
 
@@ -80,13 +72,6 @@ fn told(announced: &Announced, viewer: &Viewer) -> RecordContentChanged {
             profiles: Vec::new(),
         }),
     }
-}
-
-/// Registers this module's policies on `registry`.
-pub(crate) fn register(registry: &mut Registry) {
-    registry
-        .policy(FanOutToViewers)
-        .expect("the viewers fan-out policy registers once");
 }
 
 #[cfg(test)]

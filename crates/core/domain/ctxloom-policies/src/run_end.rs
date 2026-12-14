@@ -9,31 +9,30 @@
 //! recorded once. The session records the end of its OPEN incarnation only,
 //! so an end for any other records nothing.
 
-use angzarr_embedded::coded_diagnostic::Report;
-use angzarr_embedded::markup::{Commands, Policy, PolicyContext};
+use angzarr_embedded::markup::Outputs;
 use angzarr_embedded::v1::Uuid;
-use angzarr_embedded::{Any, Payload as _, Registry};
-use runs::{EndCause, RunAggregate, RunEnded, RunEvent};
-use sessions::{parse_id, RecordIncarnationEnded, SessionAggregate};
+use runs::{EndCause, RunEnded};
+use sessions::{parse_id, RecordIncarnationEnded, SessionRoot};
+
+use crate::domain::{
+    AggregateRoot, Bug, PolicyContext, RunEndToIncarnationEndPolicy,
+    RunEndToIncarnationEndPolicySends,
+};
 
 /// `RunEnded` on a run → `RecordIncarnationEnded` on its session.
-pub(crate) struct RunEndToIncarnationEnd;
+#[derive(Clone, Debug, Default)]
+pub struct RunEndToIncarnationEnd;
 
-impl Policy for RunEndToIncarnationEnd {
-    const NAME: &'static str = "ctxloom-policies::run_end";
-    type Source = RunAggregate;
-    type Target = SessionAggregate;
-
-    fn on_event(
+impl RunEndToIncarnationEndPolicy for RunEndToIncarnationEnd {
+    fn run_ended(
         &self,
-        event: &Any,
+        ended: &RunEnded,
         _ctx: &PolicyContext,
-    ) -> Result<Option<Commands<SessionAggregate>>, Report> {
-        let RunEvent::RunEnded(ended) = RunEvent::from_any(event).map_err(|e| Report::of(&e))?
-        else {
-            return Ok(None);
-        };
-        Ok(told(&ended).map(|(root, fact)| Commands::none().fact(root, fact)))
+    ) -> Result<Outputs<RunEndToIncarnationEndPolicySends>, Bug> {
+        Ok(match told(ended) {
+            Some((root, fact)) => Outputs::new().send_to(SessionRoot::of(root), fact),
+            None => Outputs::new(),
+        })
     }
 }
 
@@ -101,13 +100,6 @@ fn cause_of(ended: &RunEnded) -> &'static str {
         EndCause::Drained | EndCause::DrainInterrupted => DRAINED,
         EndCause::RunnerExit => RUNNER_EXIT,
     }
-}
-
-/// Registers this module's policies on `registry`.
-pub(crate) fn register(registry: &mut Registry) {
-    registry
-        .policy(RunEndToIncarnationEnd)
-        .expect("the run-end policy registers once");
 }
 
 #[cfg(test)]

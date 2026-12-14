@@ -1,15 +1,12 @@
 //! The owner-notice policy: unit tests of what an ended incarnation owes, and
 //! one end-to-end run over an in-memory store.
 
+use crate::testing::{accepted, fact_book, RunAdapter, SessionAdapter};
 use angzarr_embedded::angzarr_ports::memory::MemoryStore;
 use angzarr_embedded::markup::DomainMessage;
 use angzarr_embedded::testing::{block_on_ready as ready, Samples};
-use angzarr_embedded::v1::{
-    command_page, event_page, CommandBook, CommandPage, Cover, Fact, FactOrigin, Uuid,
-};
-use angzarr_embedded::{
-    Any, CommandBookExt as _, Kernel, OnRetryable, Payload, Registry, StreamRef,
-};
+use angzarr_embedded::v1::{event_page, CommandBook, Cover, Uuid};
+use angzarr_embedded::{CommandBookExt as _, Kernel, OnRetryable, Payload, Registry, StreamRef};
 use runs::{
     run_root, CredentialEvidence, EnqueueRun, QueueTurn, RecordTurnCompleted, RunAggregate,
     RunCommand, RunEvent, RunMode, TurnCompletedRecorded, TurnDelivery, TurnFailedRecorded,
@@ -29,7 +26,7 @@ fn root(bytes: [u8; 16]) -> Uuid {
 
 fn cover(bytes: [u8; 16]) -> Cover {
     Cover {
-        domain: SESSION_DOMAIN.to_string(),
+        aggregate: SESSION_DOMAIN.to_string(),
         root: Some(root(bytes)),
         edition: None,
     }
@@ -124,11 +121,11 @@ fn test_owner_with_a_malformed_id_owes_no_notice() {
 #[test]
 fn test_register_adds_the_owner_notice_policy() {
     let mut registry = Registry::new();
-    super::register(&mut registry);
+    crate::register(&mut registry);
     assert!(registry
         .catalog()
         .policy_names()
-        .any(|name| name == "ctxloom-policies::owner_notice"));
+        .any(|name| name == "policy-owner-notice"));
 }
 
 struct World {
@@ -140,12 +137,9 @@ struct World {
 impl World {
     fn new() -> World {
         let mut registry = Registry::new();
-        registry
-            .aggregate::<SessionAggregate>(SessionAggregate::default)
-            .unwrap()
-            .aggregate::<RunAggregate>(RunAggregate::default)
-            .unwrap();
-        super::register(&mut registry);
+        sessions::register_session(&mut registry, SessionAggregate::default).unwrap();
+        runs::register_run(&mut registry, RunAggregate::default).unwrap();
+        crate::register(&mut registry);
         World {
             registry,
             store: MemoryStore::new(),
@@ -163,7 +157,24 @@ impl World {
             max_retries: 0,
             ..OnRetryable::default()
         });
-        ready(kernel.handle::<SessionAggregate, _>(&self.store, book, &sampled))
+        accepted(ready(kernel.handle::<SessionAdapter, _>(
+            &self.store,
+            book,
+            &sampled,
+        )));
+    }
+
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "a test kernel or store of its own"
+    )]
+    fn record_session(&mut self, book: angzarr_embedded::v1::ReferenceBook) {
+        let sampled = self.samples.next_sample();
+        let kernel = Kernel::new(&self.registry).on_retryable(OnRetryable {
+            max_retries: 0,
+            ..OnRetryable::default()
+        });
+        ready(kernel.record::<SessionAdapter, _>(&self.store, book, &sampled))
             .unwrap_or_else(|failure| panic!("{failure:?}"));
     }
 
@@ -196,19 +207,7 @@ impl World {
 
             unfinished_messages: Vec::new(),
         };
-        self.handle(CommandBook {
-            cover: Some(cover(CHILD_BYTES)),
-            page: Some(CommandPage {
-                body: Some(command_page::Body::Fact(Fact {
-                    payload: Some(Any::from_msg(&fact.to_wire()).unwrap()),
-                    origin: Some(FactOrigin {
-                        external_id: "inc:1:end".to_string(),
-                        description: String::new(),
-                    }),
-                })),
-                ..CommandPage::default()
-            }),
-        });
+        self.record_session(fact_book(cover(CHILD_BYTES), fact, "inc:1:end"));
     }
 
     fn owner_events(&self) -> Vec<SessionEvent> {
@@ -291,7 +290,7 @@ fn child() -> String {
 
 fn run_cover() -> Cover {
     Cover {
-        domain: RUN_DOMAIN.to_string(),
+        aggregate: RUN_DOMAIN.to_string(),
         root: Some(run_root(&child(), 1)),
         edition: None,
     }
@@ -439,8 +438,11 @@ impl World {
             ..OnRetryable::default()
         });
         let book = CommandBook::command_of(run_cover(), &command.into());
-        ready(kernel.handle::<RunAggregate, _>(&self.store, book, &sampled))
-            .unwrap_or_else(|failure| panic!("{failure:?}"));
+        accepted(ready(kernel.handle::<RunAdapter, _>(
+            &self.store,
+            book,
+            &sampled,
+        )));
     }
 
     #[allow(
@@ -453,20 +455,8 @@ impl World {
             max_retries: 0,
             ..OnRetryable::default()
         });
-        let book = CommandBook {
-            cover: Some(run_cover()),
-            page: Some(CommandPage {
-                body: Some(command_page::Body::Fact(Fact {
-                    payload: Some(Any::from_msg(&fact.to_wire()).unwrap()),
-                    origin: Some(FactOrigin {
-                        external_id: external_id.to_string(),
-                        description: String::new(),
-                    }),
-                })),
-                ..CommandPage::default()
-            }),
-        };
-        ready(kernel.handle::<RunAggregate, _>(&self.store, book, &sampled))
+        let book = fact_book(run_cover(), fact, external_id);
+        ready(kernel.record::<RunAdapter, _>(&self.store, book, &sampled))
             .unwrap_or_else(|failure| panic!("{failure:?}"));
     }
 }

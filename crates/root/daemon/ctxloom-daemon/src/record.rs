@@ -10,7 +10,7 @@ use angzarr_embedded::{
 };
 use ports::{Clock, CommandIds};
 use serde_json::{json, Value};
-use sessions::{SessionAggregate, SessionEvent, SESSION_DOMAIN};
+use sessions::{SessionEvent, SESSION_DOMAIN};
 use system::System;
 
 use crate::store_tests::Harness;

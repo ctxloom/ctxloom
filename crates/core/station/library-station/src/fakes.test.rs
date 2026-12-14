@@ -5,7 +5,6 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use angzarr_embedded::v1::CommandBook;
 use angzarr_embedded::{Answered, Failure, Rejected};
 use library_tree::TreeName;
 

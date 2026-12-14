@@ -286,7 +286,6 @@ fn what_the_daemon_hosts_is_the_children_of_the_round_and_the_live_one_shots_of_
                                 ),
                             pages,
                             snapshot: None,
-                            ..Default::default()
                         },
                     ),
             }))
@@ -1906,7 +1905,6 @@ fn the_board_limits_are_the_grants_the_launches_recorded() {
             next_sequence: Some(angzarr_embedded::v1::Sequence::at(pages.len() as u64)),
             pages,
             snapshot: None,
-            ..Default::default()
         };
         ready(boards.dispatch(&ProjectRequest { events: Some(book) })).unwrap();
     };
@@ -1985,7 +1983,6 @@ async fn the_board_limits_are_read_from_inside_a_task_on_the_blocking_side() {
                     .collect(),
                 next_sequence: Some(angzarr_embedded::v1::Sequence::at(2)),
                 snapshot: None,
-                ..Default::default()
             }),
         })
         .await

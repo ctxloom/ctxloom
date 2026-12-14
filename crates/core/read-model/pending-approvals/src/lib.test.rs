@@ -80,7 +80,6 @@ fn on(n: u8, domain: &str, first: u64, events: Vec<RunEvent>) -> EventBook {
         pages,
         next_sequence: Some(angzarr_embedded::v1::Sequence::at(next)),
         snapshot: None,
-        ..Default::default()
     }
 }
 

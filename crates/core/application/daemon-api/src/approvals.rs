@@ -65,7 +65,6 @@ fn book_of(
         pages,
         next_sequence: Some(angzarr_embedded::v1::Sequence::at(next)),
         snapshot: None,
-        ..Default::default()
     }
 }
 

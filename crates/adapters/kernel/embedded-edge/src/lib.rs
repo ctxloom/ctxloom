@@ -68,6 +68,10 @@ fn widen(failure: Failure<Infallible>) -> Failure<Rejected> {
 
 /// What a command was answered, as the edge answers it: accepted as its events, or its
 /// refusal as the failure it always was.
+#[allow(
+    clippy::result_large_err,
+    reason = "the kernel's whole failure, as `Edge` types it"
+)]
 fn accepted(answer: Result<Answer, Failure<Infallible>>) -> Result<Handled, Failure<Rejected>> {
     match answer {
         Ok(Answer::Accepted(handled)) => Ok(handled),

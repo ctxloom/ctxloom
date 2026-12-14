@@ -183,7 +183,7 @@ pub(crate) fn decide_withdrawn(
     let waiting = state
         .ask(&fact.request_id)
         .is_some_and(|ask| ask.status == AskStatus::Waiting);
-    waiting.then(|| RunAskWithdrawn {
+    waiting.then_some(RunAskWithdrawn {
         request_id: fact.request_id,
         reason: fact.reason,
     })

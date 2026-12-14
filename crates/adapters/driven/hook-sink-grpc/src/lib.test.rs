@@ -1149,16 +1149,15 @@ fn each_infrastructure_error_reads_back_as_its_delivery() {
 #[test]
 fn the_keyed_infrastructure_errors_read_back_over_the_wire() {
     use run_ports::Infrastructure;
-    for (error, expected) in [(Infrastructure::SessionUnknown, Delivery::NoSuchSession)] {
-        let status = answered(error);
-        let message: &'static str = error.key().expect("a keyed error");
-        let server = serve(Answer::Fail(status.code(), message));
-        assert_eq!(
-            server
-                .sink()
-                .deliver(ReferenceBook::default(), None, BUDGET),
-            expected,
-            "{error:?}"
-        );
-    }
+    let error = Infrastructure::SessionUnknown;
+    let status = answered(error);
+    let message: &'static str = error.key().expect("a keyed error");
+    let server = serve(Answer::Fail(status.code(), message));
+    assert_eq!(
+        server
+            .sink()
+            .deliver(ReferenceBook::default(), None, BUDGET),
+        Delivery::NoSuchSession,
+        "{error:?}"
+    );
 }

@@ -29,6 +29,10 @@ mod dummy {
         Harness::new(registry, cover).with_samples(Samples::starting_at(10))
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "a test kernel or store of its own"
+    )]
     fn reach(h: &mut Harness<Adapter>, alarm_id: &str, seconds: i64, id: &str) -> usize {
         let fact = RecordDeadlineAlarmReached {
             alarm_id: alarm_id.to_string(),

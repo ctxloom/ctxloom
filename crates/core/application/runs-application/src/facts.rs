@@ -11,8 +11,8 @@ use std::sync::Arc;
 
 use angzarr_embedded::markup::DomainMessage;
 use angzarr_embedded::v1::{Cover, DeliveryOutcome, FactOrigin, ReferenceBook, Uuid};
-use angzarr_embedded::{Answered, Any, Failure, KernelError, ReferenceBookExt};
-use run_ports::{Arrival, Edge, Unserved};
+use angzarr_embedded::{Answered, Any, ReferenceBookExt};
+use run_ports::Edge;
 
 use crate::error::AppError;
 use crate::identity::Identity;

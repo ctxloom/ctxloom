@@ -753,10 +753,6 @@ fn seed_error_of(report: coded_diagnostic::Report) -> TestError {
 }
 
 /// Claim the session's name, first, as the real mint does.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the daemon crate's test-support seed plants before any daemon serves: it writes the store as the daemon's composition does"
-)]
 async fn claim_name<S: Store + ReadStore + Processed + Send + Sync>(
     store: &S,
     project_id: &str,

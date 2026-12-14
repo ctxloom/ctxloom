@@ -665,7 +665,6 @@ fn a_loop_sharing_a_model_reads_what_another_driver_folded_into_it() {
         }],
         next_sequence: Some(angzarr_embedded::v1::Sequence::at(1)),
         snapshot: None,
-        ..Default::default()
     };
     ready(
         model.dispatch(&angzarr_embedded::angzarr_router::cpb::ProjectRequest {

@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use angzarr_embedded::v1::{ReferenceBook, Uuid};
 use angzarr_embedded::Payload;
-use run_ports::{Arrival, Delivery, Edge, FactSink};
+use run_ports::{Delivery, Edge, FactSink};
 use sha2::{Digest, Sha256};
 use surface_ports::{HookEvent, MessageDisplay, ToolCall, ToolStatus};
 

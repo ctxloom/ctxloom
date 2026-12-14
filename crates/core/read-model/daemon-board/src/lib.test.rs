@@ -49,7 +49,6 @@ pub(crate) fn book(domain: &str, root: Uuid, first: u64, events: Vec<Any>) -> Ev
         pages,
         next_sequence: Some(angzarr_embedded::v1::Sequence::at(next)),
         snapshot: None,
-        ..Default::default()
     }
 }
 
@@ -562,7 +561,6 @@ fn a_filled_model_reads_a_gap_through_its_fill() {
         }],
         snapshot: None,
         next_sequence: Some(angzarr_embedded::v1::Sequence::at(3)),
-        ..Default::default()
     };
     angzarr_embedded::testing::block_on_ready(
         model.dispatch(&ProjectRequest { events: Some(late) }),

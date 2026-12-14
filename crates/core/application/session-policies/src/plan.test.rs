@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use angzarr_embedded::v1::{command_page, event_page, Cover, EventBook, EventPage};
+use angzarr_embedded::v1::{event_page, Cover, EventBook, EventPage};
 use angzarr_embedded::{Any, Payload, Timestamp};
 use daemon_board::{run_text, Board};
 use pending_messages::Pending;
@@ -67,7 +67,6 @@ fn book(domain: &str, root: angzarr_embedded::v1::Uuid, events: Vec<Any>) -> Eve
         next_sequence: Some(angzarr_embedded::v1::Sequence::at(pages.len() as u64)),
         pages,
         snapshot: None,
-        ..Default::default()
     }
 }
 

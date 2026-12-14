@@ -63,7 +63,6 @@ fn on(harp: &str, domain: &str, first: u64, events: Vec<TrustEvent>) -> EventBoo
         pages,
         next_sequence: Some(angzarr_embedded::v1::Sequence::at(next)),
         snapshot: None,
-        ..Default::default()
     }
 }
 

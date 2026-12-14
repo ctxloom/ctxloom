@@ -176,7 +176,7 @@ async fn test_a_message_with_no_daemon_waits_in_the_sessions_hold_under_the_home
 
 use angzarr_embedded::testing::{Harness, Samples};
 use angzarr_embedded::v1::{Cover, Uuid};
-use angzarr_embedded::Failure;
+use angzarr_embedded::Answer;
 
 /// One table drives both ends of a grant: each row is the limit a session's
 /// launch granted it, whether its aggregate then admits a child it launches,
@@ -187,15 +187,13 @@ const GRANTS: [(u32, bool, bool); 3] = [(0, false, false), (1, true, true), (16,
 
 fn owner_launching(limit: u32) -> Result<(), String> {
     let cover = Cover {
-        domain: sessions::SESSION_DOMAIN.to_string(),
+        aggregate: sessions::SESSION_DOMAIN.to_string(),
         root: Some(Uuid::from_bytes([7; 16])),
         edition: None,
     };
     let mut registry = angzarr_embedded::Registry::new();
-    registry
-        .aggregate::<sessions::SessionAggregate>(sessions::SessionAggregate::default)
-        .unwrap();
-    let mut owner: Harness<sessions::SessionAggregate> =
+    sessions::register_session(&mut registry, sessions::SessionAggregate::default).unwrap();
+    let mut owner: Harness<sessions::adapters::Session<sessions::SessionAggregate>> =
         Harness::new(registry, cover).with_samples(Samples::starting_at(100));
     owner
         .when(sessions::MintSession {
@@ -212,7 +210,7 @@ fn owner_launching(limit: u32) -> Result<(), String> {
             title: None,
             runtime: String::new(),
         })
-        .result()
+        .handled()
         .unwrap();
     match owner
         .when(sessions::LaunchChild {
@@ -230,11 +228,11 @@ fn owner_launching(limit: u32) -> Result<(), String> {
             harp: String::new(),
             output_dir: "/work/out/kid".to_string(),
         })
-        .result()
+        .handled()
     {
-        Ok(_) => Ok(()),
-        Err(Failure::Rejected(_)) => Err("refused".to_string()),
-        Err(other) => panic!("not a rejection: {other:?}"),
+        Ok(Answer::Accepted(_)) => Ok(()),
+        Ok(Answer::Refused(_)) => Err("refused".to_string()),
+        Err(other) => panic!("not an answer: {other:?}"),
     }
 }
 

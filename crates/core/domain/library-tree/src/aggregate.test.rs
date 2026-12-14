@@ -3,6 +3,15 @@
 //! tying its paths to its own sequence; commands decided on their evidence
 //! and on the content the plan read.
 
+#![allow(
+    clippy::disallowed_methods,
+    reason = "a test kernel or store of its own"
+)]
+#![allow(
+    clippy::result_large_err,
+    reason = "the generated `Failed` a decision answers is not ours to box"
+)]
+
 use std::collections::BTreeMap;
 
 use angzarr_embedded::markup::{DomainMessage, TypedRefusal};

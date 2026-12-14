@@ -66,7 +66,6 @@ fn on(site: &str, domain: &str, first: u64, events: Vec<StationEvent>) -> EventB
         pages,
         next_sequence: Some(angzarr_embedded::v1::Sequence::at(next)),
         snapshot: None,
-        ..Default::default()
     }
 }
 

@@ -120,6 +120,7 @@ pub(crate) fn refusals(
     source.push_str(
         "\n/// The status the refusal message of the type URL `type_url` is refused with, by its\n\
          /// type alone; none for a type that declares none.\n\
+         #[allow(clippy::too_many_lines, clippy::match_single_binding)]\n\
          pub fn refusal_status_of(type_url: &str) -> Option<i32> {\n\
          \x20   match type_url.rsplit('/').next().unwrap_or(type_url) {\n",
     );

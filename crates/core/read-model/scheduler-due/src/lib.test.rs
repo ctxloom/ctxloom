@@ -313,7 +313,6 @@ fn book(pages: Vec<EventPage>, next: u64) -> EventBook {
         pages,
         next_sequence: Some(angzarr_embedded::v1::Sequence::at(next)),
         snapshot: None,
-        ..Default::default()
     }
 }
 

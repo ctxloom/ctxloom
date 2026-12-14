@@ -15,6 +15,10 @@
 //! intent; nothing sends them before 10b (U3). Nothing here holds a
 //! file's text, a config value or a key.
 
+// The generated adapters (`angzarr-adapters.rs`, included below) route every command and apply
+// every event in one function each, which grows a line per event and command.
+#![allow(clippy::too_many_lines)]
+
 // The generated command enum: `RunSequence` carries steps and the others
 // one change, so its variants differ in size; a command is built once per
 // change, so the size costs nothing.

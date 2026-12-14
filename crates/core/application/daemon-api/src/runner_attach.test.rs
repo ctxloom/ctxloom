@@ -67,7 +67,6 @@ fn folded(events: Vec<RunEvent>) -> Feed {
         next_sequence: Some(angzarr_embedded::v1::Sequence::at(pages.len() as u64)),
         pages,
         snapshot: None,
-        ..Default::default()
     })
     .unwrap();
     feed
@@ -208,7 +207,6 @@ async fn test_the_run_feed_projection_serves_dues_and_wakes_on_a_fold() {
                 next_sequence: Some(angzarr_embedded::v1::Sequence::at(2)),
                 pages,
                 snapshot: None,
-                ..Default::default()
             }),
         })
         .await

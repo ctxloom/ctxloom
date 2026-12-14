@@ -99,7 +99,6 @@ fn on(domain: &str, first: u64, events: Vec<LibraryEvent>) -> EventBook {
         pages,
         next_sequence: Some(angzarr_embedded::v1::Sequence::at(next)),
         snapshot: None,
-        ..Default::default()
     }
 }
 

@@ -155,7 +155,7 @@ impl Scheduler for SchedulerAggregate {
             Some(target) => AlarmFired {
                 target,
                 alarm_id: fact.alarm_id.clone(),
-                at: fact.at.clone(),
+                at: fact.at,
             }
             .into(),
             None => RecordAlarmDueEmits::none(),

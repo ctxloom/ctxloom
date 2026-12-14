@@ -3,6 +3,11 @@
 //! second incarnation is a new stream and a late fact for an ended run can
 //! never touch the resumed one. ONE run per incarnation, NOT per turn.
 
+// The generated adapters (`angzarr-adapters.rs`, included below) route every command and apply
+// every event in one function each, which grows a line per event and command; and the decisions
+// return the generated `Failed<..Refuses>`, whose size is not ours to box.
+#![allow(clippy::too_many_lines, clippy::result_large_err)]
+
 // The generated command enum: `EnqueueRun` carries the run's evidence and its
 // lock (rulings 73e, 92), the other commands little, so its variants differ in
 // size; a command is built once per run, so the size costs nothing. The event

@@ -83,7 +83,6 @@ fn book(root: u8, sequences: std::ops::Range<u64>, cause: &str) -> EventBook {
         pages: sequences.map(|s| page(s, cause)).collect(),
         snapshot: None,
         next_sequence: Some(angzarr_embedded::v1::Sequence::at(next)),
-        ..Default::default()
     }
 }
 
@@ -283,7 +282,6 @@ fn a_book_of_pages_no_store_recorded_is_folded_once() {
             .collect(),
         snapshot: None,
         next_sequence: Some(angzarr_embedded::v1::Sequence::at(n)),
-        ..Default::default()
     };
     hand(&held, bare(2));
     hand(&held, bare(1));

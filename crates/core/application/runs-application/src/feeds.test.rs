@@ -55,7 +55,7 @@ async fn a_dropped_follow_resumes_from_its_cursor_with_no_gap_and_no_duplicate()
     let seen = follow.next().await.unwrap();
     assert_eq!(
         seen.iter()
-            .map(|p| p.sequence.clone().unwrap_or_default().sequence)
+            .map(|p| p.sequence.unwrap_or_default().sequence)
             .collect::<Vec<_>>(),
         [0, 1]
     );
@@ -68,7 +68,7 @@ async fn a_dropped_follow_resumes_from_its_cursor_with_no_gap_and_no_duplicate()
     let more = resumed.next().await.unwrap();
     assert_eq!(
         more.iter()
-            .map(|p| p.sequence.clone().unwrap_or_default().sequence)
+            .map(|p| p.sequence.unwrap_or_default().sequence)
             .collect::<Vec<_>>(),
         [2, 3]
     );

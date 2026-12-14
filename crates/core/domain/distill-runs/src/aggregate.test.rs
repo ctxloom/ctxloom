@@ -1,6 +1,15 @@
 //! The distill-run stream through the kernel (`Harness`): the launch handed is
 //! recorded once, and a resend of it nothing.
 
+#![allow(
+    clippy::disallowed_methods,
+    reason = "a test kernel or store of its own"
+)]
+#![allow(
+    clippy::result_large_err,
+    reason = "the generated `Failed` a decision answers is not ours to box"
+)]
+
 use angzarr_embedded::markup::DomainMessage;
 use angzarr_embedded::testing::{block_on_ready, Harness, Samples};
 use angzarr_embedded::v1::{Cover, FactOrigin, ReferenceBook};

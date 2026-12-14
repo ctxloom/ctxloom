@@ -4,7 +4,7 @@
 
 use angzarr_embedded::angzarr_router::cpb::output::Body;
 use angzarr_embedded::markup::{DomainMessage, Outputs};
-use angzarr_embedded::v1::{event_page, Cover, EventPage, FactOrigin, ReferenceBook, Uuid};
+use angzarr_embedded::v1::{Cover, FactOrigin, ReferenceBook, Uuid};
 use angzarr_embedded::{Answer, Any, Failure, Handled, ReferenceBookExt as _};
 
 /// The session aggregate as the kernel runs it.
@@ -18,8 +18,6 @@ pub(crate) type TreeViewersAdapter =
     tree_viewers::adapters::TreeViewers<tree_viewers::TreeViewersAggregate>;
 /// The library tree aggregate as the kernel runs it.
 pub(crate) type LibraryAdapter = library_tree::adapters::Library<library_tree::LibraryAggregate>;
-/// The scheduler aggregate as the kernel runs it.
-pub(crate) type SchedulerAdapter = scheduler::adapters::Scheduler<scheduler::SchedulerAggregate>;
 
 /// A fact as the listener delivers one: the book that records `fact` on the stream `cover`
 /// names, keyed by `external_id`, so a repeat is answered DUPLICATE.
@@ -44,14 +42,6 @@ pub(crate) fn accepted<E: std::fmt::Debug>(answer: Result<Answer, Failure<E>>) -
     match answer {
         Ok(Answer::Accepted(handled)) => handled,
         other => panic!("not accepted: {other:?}"),
-    }
-}
-
-/// The domain event a page carries.
-pub(crate) fn event_any(page: &EventPage) -> &Any {
-    match &page.body {
-        Some(event_page::Body::Event(event)) => event,
-        other => panic!("not a domain event: {other:?}"),
     }
 }
 

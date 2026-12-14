@@ -37,7 +37,6 @@ fn book(domain: &str, root: Uuid, pages: Vec<EventPage>) -> EventBook {
         pages,
         next_sequence: Some(angzarr_embedded::v1::Sequence::at(next)),
         snapshot: None,
-        ..Default::default()
     }
 }
 

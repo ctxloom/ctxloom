@@ -197,6 +197,10 @@ fn answer_of(answered: angzarr_embedded::Answered) -> Answer {
 
 /// A command the kernel refused is the OK answer it is in the coordinator's contract: the typed
 /// refusal, packed. Any other failure of it stays a failure.
+#[allow(
+    clippy::result_large_err,
+    reason = "EdgeFailure carries the kernel's whole failure, as the coordinator's `Commands` types it"
+)]
 fn refused_or_failed(unserved: Unserved) -> Result<Answer, EdgeFailure> {
     match unserved {
         Unserved::Failed(Failure::Rejected(rejected)) => {

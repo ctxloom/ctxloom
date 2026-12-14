@@ -111,7 +111,7 @@ impl StationAggregate {
             StationCredentialKind::Attach => held.attached && held.attach_digest.is_empty(),
         };
         let due = due && !held.retired && fact.digest.len() == DIGEST_LEN;
-        Ok(due.then(|| StationCredentialIssued {
+        Ok(due.then_some(StationCredentialIssued {
             site: fact.site,
             kind: fact.kind,
             digest: fact.digest,

@@ -18,6 +18,10 @@
 //! without never displaces), `AppendRotations`, `SetKeep` and `harp.Validate`;
 //! a session's title is S55's (a harp never changes).
 
+// The generated adapters (`angzarr-adapters.rs`, included below) route every command and apply
+// every event of the session in one function each, which grows a line per event and command.
+#![allow(clippy::too_many_lines)]
+
 // Generated code: the event enum's conversions grow a line per event.
 // `large_enum_variant`: the fact enum's biggest message (a loadout) dwarfs the
 // rest now that the engine's observations are the run's; boxing a generated

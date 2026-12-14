@@ -4,7 +4,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use daemon_ports::{Called, CommandBook, DaemonApi, Daemons, Unreached};
+use daemon_ports::{Called, DaemonApi, Daemons, Unreached};
 use daemon_proto::v1;
 use prost::Message;
 use sessions::SessionName;

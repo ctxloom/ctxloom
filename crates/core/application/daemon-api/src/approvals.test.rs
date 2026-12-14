@@ -364,7 +364,6 @@ async fn settling(
         }],
         next_sequence: Some(angzarr_embedded::v1::Sequence::at(next + 1)),
         snapshot: None,
-        ..Default::default()
     }
 }
 

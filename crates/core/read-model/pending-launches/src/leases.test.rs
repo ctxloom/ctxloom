@@ -42,7 +42,6 @@ fn run(events: Vec<RunEvent>) -> EventBook {
         next_sequence: Some(angzarr_embedded::v1::Sequence::at(pages.len() as u64)),
         pages,
         snapshot: None,
-        ..Default::default()
     }
 }
 

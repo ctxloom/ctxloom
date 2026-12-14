@@ -576,7 +576,7 @@ fn a_meta_event_is_not_folded() {
             meta: None,
         }],
         next_sequence: Some(angzarr_embedded::v1::Sequence::at(1)),
-        ..EventBook::default()
+        ..Default::default()
     };
     index.project(&meta).unwrap();
 }
@@ -1170,7 +1170,6 @@ fn project_book(harp: Option<&str>, next_sequence: u64) -> angzarr_embedded::v1:
         pages,
         snapshot: None,
         next_sequence: Some(angzarr_embedded::v1::Sequence::at(next_sequence)),
-        ..Default::default()
     }
 }
 
@@ -1387,7 +1386,6 @@ fn a_filled_model_reads_a_gap_through_its_fill() {
         }],
         snapshot: None,
         next_sequence: Some(angzarr_embedded::v1::Sequence::at(3)),
-        ..Default::default()
     };
     angzarr_embedded::testing::block_on_ready(
         model.dispatch(&ProjectRequest { events: Some(late) }),

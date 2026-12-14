@@ -185,7 +185,7 @@ mod through_an_app {
     async fn a_command_that_records_nothing_is_answered_with_its_stream_and_no_events() {
         let edge = edge().await;
         edge.handle(on()).await.unwrap();
-        let (events, delivery) = accepted(edge.handle(on()).await.unwrap());
+        let (events, _) = accepted(edge.handle(on()).await.unwrap());
         let book = events.expect("events");
         assert_eq!(book.cover, Some(cover()));
         assert!(book.pages.is_empty());

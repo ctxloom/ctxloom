@@ -36,29 +36,35 @@ message ComponentOptions {
 
 // An aggregate's declaration.
 message AggregateDecl {
-  // The domain of the event stream it owns. Required; carried by the
-  // aggregate's angzarr.io/domain label.
-  string domain = 1;
+  // The aggregate of the event stream it owns. Required; carried by the
+  // aggregate's angzarr.io/aggregate label.
+  string aggregate = 1;
 }
 
-// A process manager's declaration (a PM is a domain, decision 14.31).
+// A process manager's declaration: an event handler with its own stream
+// (decision 14.118). Its sources are derived from the events it names.
 message ProcessManagerDecl {
-  // The domain of its own workflow stream. Required; carried by its
+  // The aggregate of its own workflow stream. Required; carried by its
   // angzarr.io/pm label.
-  string domain = 1;
-  // The fully-qualified names of the commands and facts that may START an
-  // instance (decision 14.91); copied into
-  // ProcessManagerDescriptor.starting_types. Rules:
-  // docs/design/component-options.md §9 and docs/design/process-managers.md §4.
+  string aggregate = 1;
+  // The fully-qualified names of the events, of those it handles, that may
+  // START an instance; copied into ProcessManagerDescriptor.starting_types.
+  // docs/design/component-options.md §9; docs/design/process-managers.md §4.
   repeated string starting_types = 2;
+  // The fully-qualified names of the commands and facts it may send
+  // (decision 14.126). docs/design/component-options.md §10.
+  repeated string sends = 3;
 }
 
-// A policy's declaration. Its source is derived from the events it names
+// A policy's declaration. Its sources are derived from the events it names
 // (docs/design/component-options.md §4).
 message PolicyDecl {
-  // The one domain it sends commands and facts to (decision 14.24).
+  // The one aggregate it sends commands and facts to (decision 14.24).
   // Required.
-  string output_domain = 1;
+  string output_aggregate = 1;
+  // The fully-qualified names of the commands and facts, of its
+  // destination, it may send (decision 14.126). docs/design/component-options.md §10.
+  repeated string sends = 2;
 }
 
 // A projector's declaration: nothing. Its sources are derived from the
@@ -66,48 +72,65 @@ message PolicyDecl {
 // (docs/design/component-options.md §4 and §5).
 message ProjectorDecl {}
 
-// Marks a message as a COMMAND: a request its component decides and may
-// refuse (decision 14.91). Owned by exactly one aggregate or process
-// manager. A message carries (command) or (fact), never both.
+// Marks a message as a COMMAND: a request its aggregate decides and may
+// refuse (decision 14.91). Owned by exactly one aggregate. A message
+// carries (command) or (fact), never both.
 // docs/design/component-options.md §6.
 message CommandOptions {
   // The anchor message of the component that handles this command.
   string component = 1;
-  // Fully-qualified event type(s) this command emits; empty means any of
-  // the component's events (docs/design/component-options.md §6).
+  // Fully-qualified event type(s) this command emits: the whole set its
+  // handler may answer. Required as refuses is: empty means it records no
+  // events. An answered event it does not list is a bug
+  // (ANGZARR_REASON_UNDECLARED_EVENT). docs/design/component-options.md §6.
   repeated string emits = 2;
   // Fully-qualified type(s) of the typed REFUSAL messages, of the
-  // command's own domain, its handler may refuse with; empty means it
-  // cannot refuse (decision 14.95). docs/design/component-options.md
-  // §6 and §11.
+  // command's own aggregate, its handler may refuse with; empty means it
+  // cannot refuse (decision 14.95), which the generator warns of.
+  // docs/design/component-options.md §6 and §11.
   repeated string refuses = 3;
+  // How a stale expected sequence is judged; unset is STRICT (decision
+  // 14.122). docs/design/pipeline.md §5.
+  ConflictMode conflict = 4;
+}
+
+// How the coordinator judges a client's command whose expected sequence is
+// not the head (decision 14.122). docs/design/pipeline.md §5.
+enum ConflictMode {
+  // STRICT: anything but the head is ANGZARR_REASON_EXPECTED_SEQUENCE_MISMATCH.
+  CONFLICT_MODE_UNSPECIFIED = 0;
+  // The handler decides at the head, handed the window to resolve.
+  CONFLICT_MODE_AGGREGATE_HANDLES = 1;
+  // Accepted at the head when every (window, command) event pair commutes.
+  CONFLICT_MODE_COMMUTATIVE = 2;
 }
 
 // Marks a message as a FACT: something that already happened, which its
-// component records and cannot refuse (decision 14.91). Why its own
+// aggregate records and cannot refuse (decision 14.91). Why its own
 // option: docs/design/component-options.md §7.
 message FactOptions {
   // The anchor message of the component that records this fact, as
   // CommandOptions.component.
   string component = 1;
   // Fully-qualified event type(s) this fact records, as
-  // CommandOptions.emits.
+  // CommandOptions.emits: empty means it records no events.
   repeated string emits = 2;
 }
 
 // Marks a message as an EVENT consumed by ONE component: a state applier
-// for an aggregate or process manager, a reaction handler for a policy or
-// projector. Repeated, one entry per consumer.
+// for the aggregate or process manager that owns it, a handler for an
+// event handler (a policy, a process manager, a projector) of another
+// aggregate's. Repeated, one entry per consumer.
 // docs/design/component-options.md §8.
 message EventConsumer {
   // The anchor message of the component that consumes this event. One
   // outside the descriptor set is a reference, skipped and warned
   // (docs/design/component-options.md §8).
   string component = 1;
-  // OVERRIDE ONLY (decision 14.78): the event's source domain, for an
+  // OVERRIDE ONLY (decision 14.78): the event's source aggregate, for an
   // event whose owner is outside the descriptor set
   // (docs/design/component-options.md §8).
-  string domain = 2;
+  string aggregate = 2;
 }
 
 extend google.protobuf.MessageOptions {
@@ -115,56 +138,47 @@ extend google.protobuf.MessageOptions {
   // 50100 across every extended options message (MessageOptions here and
   // below, EnumValueOptions in reasons.proto, FileOptions in the child
   // protocol): component 50100, command 50101, fact 50102, event 50103,
-  // refusal_status 50104, reason 50105, child_protocol 50106. angzarr-build
+  // commutes_with 50104, reason 50105, child_protocol 50106. angzarr-build
   // holds the next five, in package io.angzarr.codegen.v1 (its
   // crates/angzarr-codegen/proto/io/angzarr/codegen/v1/codegen.proto):
   // field 50107 (FieldOptions), message 50108 (MessageOptions), value 50109
   // (EnumValueOptions), enumeration 50110 (EnumOptions), choice 50111
-  // (OneofOptions).
+  // (OneofOptions). root 50112 (FieldOptions) is below.
   ComponentOptions component = 50100;
   CommandOptions command = 50101;
   // A fact's declaration (decision 14.91).
   FactOptions fact = 50102;
   // Repeated: one entry per consuming component.
   repeated EventConsumer event = 50103;
+  // On an aggregate's event: the fully-qualified names of the events of the
+  // same aggregate it commutes with, for COMMUTATIVE commands (decision
+  // 14.122). Both events of a pair declare it.
+  // docs/design/component-options.md §13.
+  repeated string commutes_with = 50104;
 }
 
-// region refusal_status
-// The status a typed refusal is refused with (decision 14.52, as amended by
-// 14.82 and 14.111): one of the six business-fatal statuses, or ABORTED,
-// declared on each refusal message, never defaulted. Each value's number is
-// its google.rpc.Code number, and the status alone decides the class
-// (decision 14.37): ABORTED is "re-read and re-decide", returned at once to
-// an outside caller, and a policy step refused with it is reloaded and run
-// again, never handed to Translate. Also the type of
-// io.angzarr.handler.v1.Refusal.status. Rules:
-// docs/design/component-options.md §10.
-enum RefusalStatus {
-  // proto3's zero: no status. Never a refusal's declaration (generation
-  // fails on it).
-  REFUSAL_STATUS_UNSPECIFIED = 0;
-  REFUSAL_STATUS_INVALID_ARGUMENT = 3;
-  REFUSAL_STATUS_NOT_FOUND = 5;
-  REFUSAL_STATUS_ALREADY_EXISTS = 6;
-  REFUSAL_STATUS_PERMISSION_DENIED = 7;
-  REFUSAL_STATUS_FAILED_PRECONDITION = 9;
-  REFUSAL_STATUS_ABORTED = 10;
-  REFUSAL_STATUS_OUT_OF_RANGE = 11;
-}
 
-extend google.protobuf.MessageOptions {
-  // On a typed refusal message: the status it is refused with (decision
-  // 14.82).
-  RefusalStatus refusal_status = 50104;
+extend google.protobuf.FieldOptions {
+  // On ONE field of a (command) or (fact) message: the field that names the
+  // stream the input lands on (the owner's ruling R9, 2026-12-10; decision
+  // 14.150). Its type says how: a `string` field is a natural key, the root
+  // compute_root(the type's aggregate, the key)
+  // (docs/design/identity-and-streams.md §3.1); an io.angzarr.v1.UUID
+  // field is the root itself. Any other type, a repeated or map field, a
+  // oneof member, two marked fields, or a mark on a message that is neither
+  // a command nor a fact fails generation. Generated senders derive the
+  // root from it (typed roots); the coordinator refuses an input addressed
+  // elsewhere (ANGZARR_REASON_NOT_ITS_STREAM). Unmarked, a sender names the
+  // root itself, as a typed root of the aggregate.
+  // docs/design/component-options.md §15.
+  bool root = 50112;
 }
-// endregion
 
 // region refusals
-// Refusals (decision 14.31, amending 2.2): a command names its typed
-// refusal messages in CommandOptions.refuses, one message per refusal
-// (decision 14.82), each travelling under
-// ANGZARR_REASON_COMMAND_REFUSED; a refused policy command takes the one
-// path through PolicyService.Translate. The refusing side:
-// docs/design/component-options.md §11; the policy's side and the
-// generator's checks: §12 and docs/design/policies.md §3.
+// Refusals (decisions 14.82 and 14.124): a command names its typed refusal
+// messages in CommandOptions.refuses, one message per refusal. A refusal is
+// an OK answer in the refused arm, never a status; one the command does not
+// list is a bug (ANGZARR_REASON_UNDECLARED_REFUSAL). A refused command an
+// event handler sent comes back to its one refusal callback, ReactToRefusal.
+// docs/design/component-options.md §11 and §12; docs/design/policies.md §3.
 // endregion

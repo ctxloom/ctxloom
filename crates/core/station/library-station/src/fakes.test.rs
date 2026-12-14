@@ -2,7 +2,8 @@
 //! what it is asked.
 
 use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use angzarr_embedded::v1::CommandBook;
 use angzarr_embedded::{Answered, Failure, Rejected};
@@ -42,6 +43,59 @@ impl ctxloom_ports::LibraryScanner for Tree {
             .iter()
             .filter_map(|path| Some((path.to_string(), self.files.get(*path)?.clone())))
             .collect())
+    }
+}
+
+/// A tree lock that says when it is taken and let go, and, for each point a
+/// write reaches, whether it was held then.
+#[derive(Default)]
+pub(crate) struct Lock {
+    trace: Arc<Mutex<Vec<String>>>,
+    held: Arc<AtomicUsize>,
+}
+
+/// A taken lock: let go when it drops.
+struct Taken(Arc<Mutex<Vec<String>>>, Arc<AtomicUsize>);
+
+impl Drop for Taken {
+    fn drop(&mut self) {
+        self.1.fetch_sub(1, Ordering::SeqCst);
+        self.0.lock().unwrap().push("release".to_string());
+    }
+}
+
+impl Lock {
+    /// The lock taken, as `Operations::hold` answers it.
+    pub(crate) fn hold(&self) -> ctxloom_ports::WriteHold {
+        self.held.fetch_add(1, Ordering::SeqCst);
+        self.trace.lock().unwrap().push("hold".to_string());
+        ctxloom_ports::WriteHold::over(Taken(Arc::clone(&self.trace), Arc::clone(&self.held)))
+    }
+
+    /// `point` reached, with how many holds were up.
+    pub(crate) fn reached(&self, point: &str) {
+        let held = self.held.load(Ordering::SeqCst);
+        self.trace.lock().unwrap().push(format!("{point}@{held}"));
+    }
+
+    /// The write took the tree once, before anything else, made and recorded
+    /// everything with it held, and let it go last.
+    pub(crate) fn assert_held_throughout(&self) {
+        let trace = self.trace.lock().unwrap().clone();
+        assert_eq!(trace.first().map(String::as_str), Some("hold"), "{trace:?}");
+        assert_eq!(
+            trace.last().map(String::as_str),
+            Some("release"),
+            "{trace:?}"
+        );
+        assert_eq!(
+            trace.iter().filter(|line| *line == "hold").count(),
+            1,
+            "{trace:?}"
+        );
+        let between = &trace[1..trace.len() - 1];
+        assert!(!between.is_empty(), "the write reached points: {trace:?}");
+        assert!(between.iter().all(|line| line.ends_with("@1")), "{trace:?}");
     }
 }
 

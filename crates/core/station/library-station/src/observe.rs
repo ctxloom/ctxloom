@@ -256,9 +256,7 @@ impl<E: Edge> Observations<E> {
         if swept.contains(tree) {
             return Ok(());
         }
-        operations
-            .sweep_staging(tree, &[])
-            .map_err(ReadError::Failed)?;
+        operations.sweep_staging(tree).map_err(ReadError::Failed)?;
         swept.insert(tree.to_string());
         Ok(())
     }

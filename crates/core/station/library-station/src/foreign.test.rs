@@ -120,7 +120,7 @@ impl Operations for Makes {
         Ok(Operated::Done)
     }
 
-    fn sweep_staging(&self, _: &str, _: &[String]) -> Result<(), Failure> {
+    fn sweep_staging(&self, _: &str) -> Result<(), Failure> {
         Ok(())
     }
 
@@ -287,7 +287,7 @@ async fn test_a_file_that_cannot_be_made_stops_the_write_unrecorded() {
                 detail: "disk full".to_string(),
             }))
         }
-        fn sweep_staging(&self, _: &str, _: &[String]) -> Result<(), Failure> {
+        fn sweep_staging(&self, _: &str) -> Result<(), Failure> {
             Ok(())
         }
         fn purge_slot(&self, _: &str, _: &str) -> Result<(), Failure> {

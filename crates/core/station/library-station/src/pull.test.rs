@@ -162,7 +162,7 @@ impl Operations for Makes {
         Ok(Operated::Done)
     }
 
-    fn sweep_staging(&self, _: &str, _: &[String]) -> Result<(), Failure> {
+    fn sweep_staging(&self, _: &str) -> Result<(), Failure> {
         Ok(())
     }
 

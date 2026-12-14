@@ -225,6 +225,7 @@ fn test_the_binary_reports_the_diagnostics_of_every_crate_composed_in() {
         "ctxloom-cli",
         "ctxloom-compose",
         "ctxloom-daemon",
+        "ctxloom-policies",
         "ctxloom-store-sqlite",
         "ctxloom-wiring",
         "daemon-api",

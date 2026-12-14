@@ -332,6 +332,10 @@ impl Run {
             // A turn's end frees the gate and ends the cut asked of it.
             // The engine started a turn: what it refused is told again.
             RunEvent::TurnStartedRecorded(_) => self.held.clear(),
+            // A terminal's turns are marked only by its capture (claude's Stop
+            // hook): a turn ending or failing there frees the gate as a
+            // recorded turn end does.
+            RunEvent::TurnEnded(_) | RunEvent::TurnFailed(_) => self.held.clear(),
             RunEvent::TurnCompletedRecorded(done) => self.turn_ended(done.turn),
             RunEvent::TurnFailedRecorded(failed) => self.turn_ended(failed.turn),
             RunEvent::TurnInterrupted(cut) => self.turn_ended(cut.turn),

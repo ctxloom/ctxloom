@@ -178,11 +178,7 @@ impl Harness<'_> {
             };
             let read = async {
                 let mut streams = Vec::new();
-                for cover in store
-                    .list_streams(Some(SESSION_DOMAIN))
-                    .await
-                    .map_err(record_error)?
-                {
+                for cover in store.list_streams(None).await.map_err(record_error)? {
                     let stream = StreamRef::try_from(&cover).map_err(record_error)?;
                     let slice = store.read(stream, 0, None).await.map_err(record_error)?;
                     let events: Vec<Value> = slice

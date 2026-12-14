@@ -2,28 +2,20 @@ use super::*;
 
 const NO_VERSION: &str = "sessions";
 
+fn decoded<T: prost::Message + Default>(refusal: angzarr_embedded::Any) -> T {
+    T::decode(refusal.value.as_ref()).expect("the refusal's message")
+}
+
 fn newer(refused: Result<Agreed, ApiRefusal>) -> v1::ClientRevisionNewer {
-    refused
-        .expect_err("refused")
-        .refusal
-        .to_msg::<v1::ClientRevisionNewer>()
-        .expect("a ClientRevisionNewer")
+    decoded::<v1::ClientRevisionNewer>(refused.expect_err("refused").refusal)
 }
 
 fn unliftable(refused: Result<Agreed, ApiRefusal>) -> v1::ClientRevisionUnliftable {
-    refused
-        .expect_err("refused")
-        .refusal
-        .to_msg::<v1::ClientRevisionUnliftable>()
-        .expect("a ClientRevisionUnliftable")
+    decoded::<v1::ClientRevisionUnliftable>(refused.expect_err("refused").refusal)
 }
 
 fn unoffered(refused: Result<Agreed, ApiRefusal>) -> v1::ClientRevisionUnoffered {
-    refused
-        .expect_err("refused")
-        .refusal
-        .to_msg::<v1::ClientRevisionUnoffered>()
-        .expect("a ClientRevisionUnoffered")
+    decoded::<v1::ClientRevisionUnoffered>(refused.expect_err("refused").refusal)
 }
 
 fn offering(packages: &[&str]) -> String {
@@ -189,11 +181,7 @@ fn before_runners() -> Vec<v1::PackageRange> {
 }
 
 fn call_unoffered(refused: Result<Agreed, ApiRefusal>) -> v1::CallPackageUnoffered {
-    refused
-        .expect_err("refused")
-        .refusal
-        .to_msg::<v1::CallPackageUnoffered>()
-        .expect("a CallPackageUnoffered")
+    decoded::<v1::CallPackageUnoffered>(refused.expect_err("refused").refusal)
 }
 
 /// What a daemon built before the station family existed accepts: this build's families, the

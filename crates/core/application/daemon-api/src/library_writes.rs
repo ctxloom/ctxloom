@@ -61,7 +61,10 @@ pub(crate) fn api_error(error: library_station::StationError) -> ApiError {
                 .collect(),
         },
         StationError::Refused(rejection) => refused(&rejection),
-        StationError::Rejected(rejected) => ApiError::Refused(ApiRefusal::rejected(&rejected)),
+        StationError::Rejected(rejected) => ApiError::Refused(ApiRefusal::rejected(
+            &rejected,
+            crate::refusal_status::of(&rejected),
+        )),
         StationError::RequestIdInvalid(invalid) => ApiError::request_id_invalid(invalid),
         StationError::Refusal {
             status,

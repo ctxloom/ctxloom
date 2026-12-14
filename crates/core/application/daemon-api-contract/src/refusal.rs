@@ -31,22 +31,21 @@ impl ApiRefusal {
     }
 
     /// A domain's typed refusal `refusal`, made here before any command is
-    /// sent (a hand-off's checks, S10), under `status`, the status its
-    /// message declares.
-    pub fn typed(
-        refusal: &angzarr_embedded::markup::TypedRefusal,
-        status: angzarr_embedded::markup::BusinessStatus,
-    ) -> ApiRefusal {
+    /// sent (a hand-off's checks, S10), under `status` (a `google.rpc.Code`
+    /// number), the status its message declares.
+    pub fn typed(refusal: &angzarr_embedded::markup::TypedRefusal, status: i32) -> ApiRefusal {
         ApiRefusal {
-            code: angzarr_embedded::angzarr_router::error::GrpcCode::from(status) as i32,
+            code: status,
             refusal: refusal.packed().clone(),
         }
     }
 
-    /// A domain's refusal, as the kernel rejected the command.
-    pub fn rejected(rejected: &Rejected) -> ApiRefusal {
+    /// A domain's refusal, as the kernel rejected the command, under `status`:
+    /// the caller names it, because this client-side contract knows no domain
+    /// that could say what its message declares.
+    pub fn rejected(rejected: &Rejected, status: i32) -> ApiRefusal {
         ApiRefusal {
-            code: rejected.as_coded().grpc as i32,
+            code: status,
             refusal: rejected.refusal_object().clone(),
         }
     }
@@ -774,8 +773,10 @@ pub fn rejection_of(refusal: &Any) -> Option<Rejection> {
             .map(|r| Rejection::LibraryRead(cause_report(r.cause))),
         "ctxloom.v1.SetupFatalFindings" => decode::<v1::SetupFatalFindings>(refusal)
             .map(|r| Rejection::FatalFindings(cause_report(r.cause))),
-        _ => domain_rejection(refusal)
-            .or_else(|| crate::library_refusals::rejection(refusal).map(Rejection::LibraryRead)),
+        _ => domain_rejection(refusal).or_else(|| {
+            crate::library_refusals::rejection(&daemon_ports::Any::from(refusal.clone()))
+                .map(Rejection::LibraryRead)
+        }),
     }
 }
 
@@ -923,7 +924,7 @@ pub fn library_refusal(rejection: &library_tree::LibraryTreeRejection) -> ApiRef
 }
 
 fn decode<T: Message + Default>(refusal: &Any) -> Option<T> {
-    T::decode(refusal.value.as_slice()).ok()
+    T::decode(refusal.value.as_ref()).ok()
 }
 
 /// One value of every diagnostic here.

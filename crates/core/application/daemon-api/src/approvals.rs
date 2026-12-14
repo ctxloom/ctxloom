@@ -192,7 +192,11 @@ impl<E: Edge + 'static> Api<E> {
             .await
         {
             Ok(_) => {}
-            Err(Failure::Rejected(rejected)) => return Err(ApiRefusal::rejected(&rejected).into()),
+            Err(Failure::Rejected(rejected)) => {
+                return Err(
+                    ApiRefusal::rejected(&rejected, crate::refusal_status::of(&rejected)).into(),
+                )
+            }
             Err(other) => return Err(ApiError::failed(other)),
         }
         self.recorded(&cover, &uid).await

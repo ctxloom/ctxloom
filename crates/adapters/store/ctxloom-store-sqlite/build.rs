@@ -7,11 +7,13 @@
 const PROTOS: &[&str] = &[
     "ctxloom/type/v1/type.proto",
     "ctxloom/approvals/v1/approvals.proto",
+    "ctxloom/library/v0/library.proto",
     "ctxloom/library/v1/library.proto",
     "ctxloom/projects/v1/projects.proto",
     "ctxloom/runs/v1/runs.proto",
     "ctxloom/runs/v1/capture.proto",
     "ctxloom/runs/v1/distill_runs.proto",
+    "ctxloom/sessions/v0/sessions.proto",
     "ctxloom/sessions/v1/sessions.proto",
     "ctxloom/sessions/v1/capture.proto",
     "ctxloom/sessions/v1/daemon.proto",

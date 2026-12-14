@@ -182,6 +182,7 @@ purge = [
 test-support = [
     "ctxloom-compose/test-support",
     "ctxloom-store-sqlite/test-support",
+    "store-carry/test-support",
     "library-application/test-support",
     "engine-claude/test-support",
 ]

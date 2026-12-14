@@ -33,7 +33,8 @@ pub const EXPORT_FILE_NAME: &str = "ctxloom.db.export.jsonl";
 
 /// The descriptors of every message a store of this build holds (`build.rs`): what the export
 /// expands each stored `Any` through.
-const DESCRIPTORS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/angzarr.descriptors"));
+pub(crate) const DESCRIPTORS: &[u8] =
+    include_bytes!(concat!(env!("OUT_DIR"), "/angzarr.descriptors"));
 
 /// What was exported.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -120,7 +121,7 @@ impl Stores {
     }
 
     /// The store's file and the log and shared memory beside it, copied to `copy` and beside it.
-    fn copy_of_store(&self, source: &Path, copy: &Path) -> Result<(), ExportError> {
+    pub(crate) fn copy_of_store(&self, source: &Path, copy: &Path) -> Result<(), ExportError> {
         for suffix in ["", "-wal", "-shm"] {
             let (from, to) = (suffixed(source, suffix), suffixed(copy, suffix));
             if suffix.is_empty() || self.fs.exists(&from).unwrap_or(false) {

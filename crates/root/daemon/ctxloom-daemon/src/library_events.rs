@@ -307,7 +307,7 @@ impl Harness<'_> {
             .build()
             .map_err(read_error)?;
         runtime.block_on(async {
-            let stores = ctxloom_store_sqlite::Stores::new(self.fs(), self.home().to_path_buf());
+            let stores = crate::carry::stores(self.fs(), self.home());
             let Some(store) = stores.open_existing().await.map_err(read_error)? else {
                 return Ok(document(tree.as_ref(), &[]));
             };

@@ -32,6 +32,26 @@ fn root_text(cover: &Cover) -> String {
         .unwrap_or_default()
 }
 
+/// An event of a frozen shape the carry wrote (`ctxloom.sessions.v0.*`) as the current type of the
+/// same bytes, so the record shows what the store holds: the payload and its fields as held, with
+/// no upcaster's defaults.
+fn as_current(any: &angzarr_embedded::Any) -> angzarr_embedded::Any {
+    let name = any
+        .type_url
+        .rsplit_once('/')
+        .map_or(any.type_url.as_str(), |(_, name)| name);
+    match store_carry::retyped()
+        .into_iter()
+        .find(|(_, frozen)| *frozen == name)
+    {
+        Some((current, _)) => angzarr_embedded::Any {
+            type_url: format!("type.googleapis.com/{current}"),
+            value: any.value.clone(),
+        },
+        None => any.clone(),
+    }
+}
+
 /// One event as the record prints it: its type, its payload's bytes (hex:
 /// two events alike are one fact recorded twice), and what the record's
 /// readers ask of it (a session removal's harp and steps among them).
@@ -39,7 +59,8 @@ fn row(any: &angzarr_embedded::Any) -> Value {
     let kind = any.type_url.rsplit('.').next().unwrap_or_default();
     let hex = hex::encode(&any.value);
     let mut row = json!({"type": kind, "payload": hex});
-    if let Ok(event) = SessionEvent::from_any(any) {
+    let read = as_current(any);
+    if let Ok(event) = SessionEvent::from_any(&read) {
         match event {
             SessionEvent::SessionMinted(minted) => {
                 row["harp"] = minted.harp.into();
@@ -172,7 +193,7 @@ impl Harness<'_> {
             .build()
             .map_err(record_error)?;
         runtime.block_on(async {
-            let stores = ctxloom_store_sqlite::Stores::new(self.fs(), self.home().to_path_buf());
+            let stores = crate::carry::stores(self.fs(), self.home());
             let Some(store) = stores.open_existing().await.map_err(record_error)? else {
                 return Ok(Value::Array(Vec::new()));
             };
@@ -220,7 +241,7 @@ impl Harness<'_> {
             .build()
             .map_err(record_error)?;
         runtime.block_on(async {
-            let stores = ctxloom_store_sqlite::Stores::new(self.fs(), self.home().to_path_buf());
+            let stores = crate::carry::stores(self.fs(), self.home());
             let store = stores.open().await.map_err(record_error)?;
             let planted = plant_rehosts(&store, harp, count).await;
             let closed = store.close().await.map_err(record_error);
@@ -246,7 +267,7 @@ impl Harness<'_> {
             .build()
             .map_err(record_error)?;
         runtime.block_on(async {
-            let stores = ctxloom_store_sqlite::Stores::new(self.fs(), self.home().to_path_buf());
+            let stores = crate::carry::stores(self.fs(), self.home());
             let store = stores.open().await.map_err(record_error)?;
             let ended = async {
                 let (cover, _) = session_named(&store, harp).await?;

@@ -202,6 +202,22 @@ impl Stores {
         Some(holders)
     }
 
+    /// A store of the previous generation, before anything opens it: carried when a carry is
+    /// configured, else refused, untouched ([`StoreOpenError::PreviousGeneration`]). A current
+    /// store, or none, costs a read of its header and nothing more.
+    async fn ensure_current(&self) -> Result<(), StoreOpenError> {
+        match &self.carry {
+            Some(_) => self.carry().await.map(drop).map_err(StoreOpenError::Carry),
+            None => match self.previous_level().await.map_err(StoreOpenError::Carry)? {
+                Some(level) => Err(StoreOpenError::PreviousGeneration {
+                    path: self.path().display().to_string(),
+                    level,
+                }),
+                None => Ok(()),
+            },
+        }
+    }
+
     /// The project's id checked as one plain name, so it names no path
     /// outside the projects directory.
     pub fn check_project(&self, project: &str) -> Result<(), StoreOpenError> {
@@ -222,6 +238,9 @@ impl Stores {
     /// The store, read-only: `None` where there is no database, and nothing
     /// is made. A store from before the embedded store is refused.
     pub async fn open_existing(&self) -> Result<Option<SqliteStore>, StoreError> {
+        self.ensure_current()
+            .await
+            .map_err(StoreOpenError::into_store_error)?;
         self.opener
             .open_existing(&self.path())
             .await
@@ -256,6 +275,7 @@ impl Stores {
     /// The store, opened to write: the app dir and file made and migrated if
     /// need be. A store from before the embedded store is refused.
     pub async fn open(&self) -> Result<SqliteStore, StoreOpenError> {
+        self.ensure_current().await?;
         self.opener
             .open_for_write(&self.path())
             .await

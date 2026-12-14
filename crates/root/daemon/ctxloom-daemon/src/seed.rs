@@ -138,7 +138,7 @@ impl Harness<'_> {
         apart: Option<&str>,
     ) -> Result<(Project, String), TestError> {
         let project = self.identity().for_write(project).map_err(seed_error_of)?;
-        let stores = ctxloom_store_sqlite::Stores::new(self.fs(), self.home().to_path_buf());
+        let stores = crate::carry::stores(self.fs(), self.home());
         let store = stores.open_for(&project.id).await.map_err(seed_error)?;
         let core = crate::InProcessCore::start(store).await;
         let mut dispatch = crate::EdgeDispatch { edge: core.edge() };

@@ -10,6 +10,7 @@
 use std::path::Path;
 
 use angzarr_embedded::angzarr_store_sqlite::connect::{self, Settings};
+use angzarr_embedded::angzarr_store_sqlite::sqlx::sqlite::SqliteConnectOptions;
 use angzarr_embedded::angzarr_store_sqlite::SqliteStore;
 use angzarr_embedded::StoreError;
 
@@ -31,10 +32,34 @@ pub enum Generation {
 /// module, a copy). Nothing is migrated, backed up or written but what SQLite's own reading
 /// makes beside the file.
 pub async fn judge(path: &Path) -> Result<Generation, StoreError> {
-    let settings = Settings::default();
+    judged_with(path, Settings::default()).await
+}
+
+/// As [`judge`], the file opened IMMUTABLE and read-only: SQLite makes no log or shared memory
+/// beside it, so a store is judged where it lies; the price is that a log beside it is ignored,
+/// so only a verdict of `Current` or `Absent` is to be trusted.
+pub async fn judge_immutable(path: &Path) -> Result<Generation, StoreError> {
+    let options = SqliteConnectOptions::new().immutable(true);
+    judged_with(
+        path,
+        Settings {
+            options,
+            ..Settings::default()
+        },
+    )
+    .await
+}
+
+async fn judged_with(path: &Path, settings: Settings) -> Result<Generation, StoreError> {
     let Some(ledger) = connect::ledger_at(path, &settings).await? else {
         return Ok(Generation::Absent);
     };
+    // A ledger of the first migration only is an earlier event store's, which the opener refuses
+    // by its own account (naming a backup); it is no store of either generation, and no carry
+    // takes it.
+    if ledger.iter().map(|applied| applied.version).eq([1]) {
+        return Ok(Generation::Current);
+    }
     let level = ledger.last().map_or(0, |applied| applied.version);
     let build = SqliteStore::build_migrations();
     let prefix = ledger.len() <= build.len()

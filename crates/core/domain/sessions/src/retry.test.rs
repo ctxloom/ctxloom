@@ -3,11 +3,14 @@
 
 use angzarr_embedded::v1::{Cover, Uuid};
 use angzarr_embedded::Timestamp;
-use scheduler::{stream_for, ArmAlarm, RecordAlarmReached, SchedulerCommand, Stream};
+use scheduler::{stream_for, ArmAlarm, SchedulerCommand, Stream};
 
 use super::{title_backoff_seconds, title_retry_alarm, title_retry_at, ArmsTitleRetry};
 use crate::aggregate::tests::Session;
-use crate::{RecordTitleFailed, SessionEvent, TitleFailed, TitleFailureKind, SESSION_DOMAIN};
+use crate::{
+    RecordTitleAlarmReached, RecordTitleFailed, SessionEvent, TitleFailed, TitleFailureKind,
+    SESSION_DOMAIN,
+};
 
 const ROOT: [u8; 16] = [7; 16];
 
@@ -109,10 +112,9 @@ fn session_failed_once(kind: TitleFailureKind) -> (Session, Timestamp) {
 /// When the retry alarm is reached the session records the next title attempt
 /// as due.
 #[test]
-#[ignore = "alarm delivery: awaiting the R9 pattern ruling"]
 fn the_alarm_reached_makes_the_next_attempt_owed_and_records_it() {
     let (mut session, at) = session_failed_once(TitleFailureKind::Retryable);
-    let reached = RecordAlarmReached {
+    let reached = RecordTitleAlarmReached {
         alarm_id: title_retry_alarm(&ROOT, 1),
         at,
     };
@@ -128,10 +130,9 @@ fn the_alarm_reached_makes_the_next_attempt_owed_and_records_it() {
 /// An alarm for a different instant, or for a failure that schedules no retry,
 /// records nothing, so a stale alarm cannot start a titler.
 #[test]
-#[ignore = "alarm delivery: awaiting the R9 pattern ruling"]
 fn an_alarm_for_another_instant_or_a_failure_no_retry_follows_records_nothing() {
     let (mut session, at) = session_failed_once(TitleFailureKind::Retryable);
-    let stale = RecordAlarmReached {
+    let stale = RecordTitleAlarmReached {
         alarm_id: title_retry_alarm(&ROOT, 1),
         at: Timestamp {
             seconds: at.seconds + 1,
@@ -140,7 +141,7 @@ fn an_alarm_for_another_instant_or_a_failure_no_retry_follows_records_nothing() 
     };
     assert!(session.fact(stale, "alarm:s:stale").is_empty());
     let (mut session, at) = session_failed_once(TitleFailureKind::NeedsChange);
-    let reached = RecordAlarmReached {
+    let reached = RecordTitleAlarmReached {
         alarm_id: title_retry_alarm(&ROOT, 1),
         at,
     };

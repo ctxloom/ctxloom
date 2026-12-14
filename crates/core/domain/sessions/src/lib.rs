@@ -64,7 +64,6 @@ mod upcast;
 mod wake;
 
 use angzarr_embedded::Timestamp;
-use scheduler::RecordAlarmReached;
 
 pub use aggregate::SessionAggregate;
 pub use context::{drawn_on, touched, CONFIG_CHANGED};
@@ -466,7 +465,7 @@ fn title_failed(held: &SessionState, failed: &RecordTitleFailed) -> Option<Title
 fn title_retry_due(
     held: &SessionState,
     root: &[u8],
-    alarm: &RecordAlarmReached,
+    alarm: &RecordTitleAlarmReached,
 ) -> Option<TitleRetryDue> {
     let failed_at = held.title_failed_at?;
     let failures = held.title_failures;

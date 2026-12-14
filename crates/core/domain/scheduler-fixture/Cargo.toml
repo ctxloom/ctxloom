@@ -12,7 +12,6 @@ publish = false
 angzarr-embedded.workspace = true
 prost.workspace = true
 prost-types.workspace = true
-scheduler.workspace = true
 
 [build-dependencies]
 angzarr-build.workspace = true

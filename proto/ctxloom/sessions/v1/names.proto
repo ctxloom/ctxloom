@@ -53,6 +53,7 @@ message ReleaseName {
 
 message Claimed {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.NameClaimState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.MintOnClaimPolicy"};
 
   string project_id = 1;
   string harp = 2;

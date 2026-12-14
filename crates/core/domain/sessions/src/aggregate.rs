@@ -1091,6 +1091,23 @@ impl crate::domain::Session for SessionAggregate {
         self.decide_record_run_turn_ended(fact.clone(), ctx)
     }
 
+    /// The scheduler's alarm of this session is reached: re-checked against the
+    /// session's own failures, it records [`TitleRetryDue`] only for the titler-retry
+    /// alarm of the attempt now owed, at the instant it was armed, while that failure
+    /// is retryable and the session is live. Anything else records nothing.
+    fn record_title_alarm_reached(
+        &self,
+        fact: &RecordTitleAlarmReached,
+        ctx: &Context,
+    ) -> Result<RecordTitleAlarmReachedEmits, Bug> {
+        let root = ctx
+            .root()
+            .map(|root| root.value.to_vec())
+            .unwrap_or_default();
+        Ok(crate::title_retry_due(&self.session, &root, fact)
+            .map_or_else(RecordTitleAlarmReachedEmits::none, Into::into))
+    }
+
     fn record_clear_refused(
         &self,
         fact: &RecordClearRefused,

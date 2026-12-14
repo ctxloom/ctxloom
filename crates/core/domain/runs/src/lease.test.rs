@@ -378,11 +378,10 @@ fn an_old_stores_renewals_and_graces_fold_as_no_ops() {
 
 /// An old store's lease alarm, reaching the run, records nothing and does not end it.
 #[test]
-#[ignore = "alarm delivery: awaiting the R9 pattern ruling"]
 fn an_alarm_an_old_store_armed_reaches_a_run_and_ends_nothing() {
     let mut run = held(1);
     run.fact(started(), "started:r");
-    let due = scheduler::RecordAlarmReached {
+    let due = crate::RecordLeaseAlarmReached {
         alarm_id: format!(
             "run-lease:{}",
             uuid::Uuid::from_slice(&crate::run_root(&run.state().session, 1).value).unwrap()

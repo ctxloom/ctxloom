@@ -13,13 +13,12 @@
 use angzarr_embedded::markup::{DomainMessage, Failed};
 use angzarr_embedded::v1::{Cover, FactOrigin, ReferenceBook};
 use angzarr_embedded::{Any, ReferenceBookExt, Timestamp};
-use scheduler::RecordAlarmReached;
 
 use crate::refusal::refuse;
 use crate::{
     run_root, AnswerRunAsk, AnswerRunAskRefuses, ApprovalOption, ApprovalStatus, Bug,
-    RecordRunAskWithdrawn, RecordRunAsked, RecordRunAskedEmits, RunAskAnswered, RunAskExpired,
-    RunAskWithdrawn, RunAsked, RunEnded, RunRejection, RunState,
+    RecordAskAlarmReached, RecordRunAskWithdrawn, RecordRunAsked, RecordRunAskedEmits,
+    RunAskAnswered, RunAskExpired, RunAskWithdrawn, RunAsked, RunEnded, RunRejection, RunState,
 };
 
 /// What an ask's expiry alarm's id begins with.
@@ -193,7 +192,10 @@ pub(crate) fn decide_withdrawn(
 /// The scheduler says an alarm is reached: re-checked against the ask's own
 /// state, it expires the ask only while it waits, for its own alarm at the
 /// instant it armed. Anything else records nothing.
-pub(crate) fn decide_expired(state: &RunState, fact: &RecordAlarmReached) -> Option<RunAskExpired> {
+pub(crate) fn decide_expired(
+    state: &RunState,
+    fact: &RecordAskAlarmReached,
+) -> Option<RunAskExpired> {
     let ask = state
         .asks
         .iter()

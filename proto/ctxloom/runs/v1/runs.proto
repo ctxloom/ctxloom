@@ -1126,6 +1126,7 @@ message RecordRunAskWithdrawn {
 
 message RunEnqueued {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.TurnEndToHandOverPolicy"};
 
   string session = 1;
   uint32 incarnation = 2;
@@ -1217,6 +1218,7 @@ message RecordDistillWritten {
 
 message DistillWritten {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.InternalClosePolicy"};
 
   bytes end = 1;
   repeated bytes notices = 2;
@@ -1229,6 +1231,7 @@ message DistillWritten {
 // a decision about the target: whether the target takes it is its own.
 message TitleAnswered {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.TitleAnswerPolicy"};
 
   // The titled session (its id) and its project.
   string target = 1;
@@ -1413,6 +1416,7 @@ message TurnFed {
 // refusal counts: the run feed stops owing them.
 message FeedGaveUp {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.GaveUpToSessionPolicy"};
 
   uint64 turn = 1;
   repeated string message_ids = 2;
@@ -1435,6 +1439,8 @@ message FeedRefused {
 // A turn completed; the run is idle again.
 message TurnCompletedRecorded {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.TurnEndToHandOverPolicy"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.OwnerTurnNoticePolicy"};
 
   // The turn's number; 0 with `message_ids` names it by them: the run
   // aggregate resolves the number from the turn its messages queued (a
@@ -1468,6 +1474,7 @@ message TurnCompletedRecorded {
 
 message LoadoutRecorded {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.OpenViewsPolicy"};
 
   uint32 epoch = 1;
   ctxloom.type.v1.Loadout loadout = 2;
@@ -1478,6 +1485,8 @@ message LoadoutRecorded {
 
 message TurnFailedRecorded {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.TurnEndToHandOverPolicy"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.OwnerTurnNoticePolicy"};
 
   uint64 turn = 1;
   ctxloom.type.v1.TurnFailureClass class = 2;
@@ -1506,6 +1515,8 @@ message StopRequested {
 // the turn was cut, in full; agent-facing surfaces show one line.
 message TurnInterrupted {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.TurnEndToHandOverPolicy"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.OwnerTurnNoticePolicy"};
 
   uint64 turn = 1;
   repeated string message_ids = 2;
@@ -1540,6 +1551,8 @@ message FinalReportedRecorded {
 // The exactly-once end, whatever the cause.
 message RunEnded {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.RunEndToIncarnationEndPolicy"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.CloseViewsPolicy"};
 
   EndCause cause = 1;
   optional int32 exit_code = 2;
@@ -1632,6 +1645,7 @@ message HolderNotified {
 // An ask the run holds: its change only. The ask's state is the fold.
 message RunAsked {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.ArmsExpiryPolicy"};
 
   string request_id = 1;
   string ask_id = 2;
@@ -1662,6 +1676,7 @@ message GrantExtended {
 
 message RunAskAnswered {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.ArmsExpiryPolicy"};
 
   string request_id = 1;
   string option = 2;
@@ -1676,9 +1691,34 @@ message RunAskExpired {
   string request_id = 1;
 }
 
+// The scheduler's alarm for an ask's expiry is reached, delivered to the run
+// it was armed for by the wiring crate's ask-delivery policy. The run
+// re-checks it against the ask's own state: it expires the ask only while it
+// waits, for its own alarm at the instant it armed.
+message RecordAskAlarmReached {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.runs.v1.RunState"
+    emits: ["ctxloom.runs.v1.RunAskExpired"]
+  };
+
+  string alarm_id = 1; // As armed
+  google.protobuf.Timestamp at = 2; // The instant armed, not the clock's reading when it fired
+}
+
+// A lease alarm of an earlier store is reached. A run holds no lease alarm
+// now (its lease lapses by the record's own clock), so the fact is taken and
+// records nothing: an alarm an old store armed must not end a run.
+message RecordLeaseAlarmReached {
+  option (io.angzarr.v1.fact) = {component: "ctxloom.runs.v1.RunState"};
+
+  string alarm_id = 1; // As armed
+  google.protobuf.Timestamp at = 2; // The instant armed, not the clock's reading when it fired
+}
+
 // Withdrawn: its engine cancelled the call, or the run ended while it waited.
 message RunAskWithdrawn {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.ArmsExpiryPolicy"};
 
   string request_id = 1;
   string reason = 2;

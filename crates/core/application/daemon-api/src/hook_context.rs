@@ -284,7 +284,11 @@ impl<E: Edge + 'static> Api<E> {
             .await
         {
             Ok(answered) => answered,
-            Err(Failure::Rejected(rejected)) => return Err(ApiRefusal::rejected(&rejected).into()),
+            Err(Failure::Rejected(rejected)) => {
+                return Err(
+                    ApiRefusal::rejected(&rejected, crate::refusal_status::of(&rejected)).into(),
+                )
+            }
             Err(other) => return Err(ApiError::failed(other)),
         };
         let delivered = delivered_ids(answered.events.as_ref());
@@ -357,7 +361,11 @@ impl<E: Edge + 'static> Api<E> {
             .await
         {
             Ok(answered) => answered,
-            Err(Failure::Rejected(rejected)) => return Err(ApiRefusal::rejected(&rejected).into()),
+            Err(Failure::Rejected(rejected)) => {
+                return Err(
+                    ApiRefusal::rejected(&rejected, crate::refusal_status::of(&rejected)).into(),
+                )
+            }
             Err(other) => return Err(ApiError::failed(other)),
         };
         if answered.delivery == DeliveryOutcome::Duplicate {

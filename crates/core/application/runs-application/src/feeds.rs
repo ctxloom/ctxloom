@@ -24,7 +24,7 @@ impl Cursor {
     /// The start of `cover`'s stream.
     pub fn start(cover: &Cover) -> Cursor {
         Cursor {
-            domain: cover.domain.clone(),
+            domain: cover.aggregate.clone(),
             root: cover.root.clone().unwrap_or_default(),
             next_sequence: 0,
         }
@@ -32,7 +32,7 @@ impl Cursor {
 
     pub fn cover(&self) -> Cover {
         Cover {
-            domain: self.domain.clone(),
+            aggregate: self.domain.clone(),
             root: Some(self.root.clone()),
             edition: None,
         }
@@ -102,7 +102,7 @@ impl<E: Edge> Follow<E> {
         )
         .await?;
         if let Some(last) = pages.last() {
-            self.cursor.next_sequence = last.sequence + 1;
+            self.cursor.next_sequence = last.sequence.as_ref().map_or(0, |at| at.sequence) + 1;
         }
         Ok(pages)
     }

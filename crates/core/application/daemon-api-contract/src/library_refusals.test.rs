@@ -16,7 +16,8 @@ fn every_decline_round_trips_by_its_type_to_its_own_diagnostic() {
             "one type per cause: {}",
             refused.refusal.type_url
         );
-        let back = rejection(&refused.refusal).expect("mapped back by its type");
+        let back = rejection(&daemon_ports::Any::from(refused.refusal.clone()))
+            .expect("mapped back by its type");
         let want = Report::of(error);
         assert_eq!(back.code(), want.code(), "{}", refused.refusal.type_url);
         assert_eq!(back.to_string(), want.to_string(), "{}", error.code());
@@ -102,7 +103,8 @@ fn every_deps_read_decline_is_typed_and_round_trips_by_its_type() {
         assert!(types.insert(refused.refusal.type_url.clone()), "{code}");
         // google.rpc.Code 9, the status every message declares.
         assert_eq!(refused.code, 9, "{code}");
-        let back = rejection(&refused.refusal).expect("mapped back by its type");
+        let back = rejection(&daemon_ports::Any::from(refused.refusal.clone()))
+            .expect("mapped back by its type");
         assert_eq!(back.code(), code);
         assert_eq!(back.to_string(), want.to_string(), "{code}");
     }

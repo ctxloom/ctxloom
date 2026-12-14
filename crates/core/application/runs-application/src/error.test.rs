@@ -50,28 +50,22 @@ fn an_error_displays_its_code_and_the_samples_are_not_empty() {
 mod domains {
     use std::sync::Arc;
 
-    use angzarr_embedded::v1::{command_page, Command, CommandBook, CommandPage, Cover, Uuid};
-    use angzarr_embedded::Payload;
+    use angzarr_embedded::v1::{CommandBook, Cover, Uuid};
+    use angzarr_embedded::{CommandBookExt, Payload};
     use run_ports::{Arrival, Edge};
 
     use crate::fakes::KernelEdge;
     use crate::AppError;
 
     fn to(domain: &str, command: impl Payload) -> CommandBook {
-        CommandBook {
-            cover: Some(Cover {
-                domain: domain.to_string(),
+        CommandBook::command(
+            Cover {
+                aggregate: domain.to_string(),
                 root: Some(Uuid::from_bytes([5; 16])),
                 edition: None,
-            }),
-            page: Some(CommandPage {
-                body: Some(command_page::Body::Command(Command {
-                    payload: Some(command.to_any()),
-                    handling: None,
-                })),
-                ..CommandPage::default()
-            }),
-        }
+            },
+            command.to_any(),
+        )
     }
 
     async fn refused(book: CommandBook) -> (String, Vec<(String, String)>) {

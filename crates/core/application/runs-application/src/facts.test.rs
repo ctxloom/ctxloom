@@ -200,7 +200,6 @@ fn a_fact_addresses_only_the_callers_own_run_or_session() {
 /// Every fact is sent as a Fact body carrying its origin external id, never as a Command body.
 #[test]
 fn a_fact_is_sent_as_a_fact_body_with_its_external_id() {
-    use angzarr_embedded::v1::command_page::Body;
     let who = identity();
     let books = RunnerFact::samples()
         .iter()
@@ -213,11 +212,14 @@ fn a_fact_is_sent_as_a_fact_body_with_its_external_id() {
         .collect::<Vec<_>>();
     for (url, book, external_id) in books {
         let page = book.page.expect("a page");
-        assert!(matches!(page.body, Some(Body::Fact(_))), "{url}");
-        let Some(Body::Fact(fact)) = page.body else {
-            unreachable!("asserted a fact above")
-        };
-        assert_eq!(fact.origin.expect("an origin").external_id, external_id);
+        assert!(
+            matches!(
+                page.provenance,
+                Some(angzarr_embedded::v1::fact_page::Provenance::External(_))
+            ),
+            "{url}"
+        );
+        assert_eq!(crate::fakes::origin_of(&page).external_id, external_id);
     }
 }
 
@@ -385,7 +387,7 @@ async fn every_agent_fact_applies_in_every_state() {
 /// unspecified outcome maps to none.
 #[test]
 fn recorded_is_the_specs_delivery_outcome() {
-    let answered = |delivery| Answered {
+    let answered = |delivery| Answered::Accepted {
         events: None,
         delivery,
     };
@@ -440,20 +442,19 @@ async fn a_launch_that_never_started_ends_the_run_once() {
 /// collapses into one.
 #[tokio::test]
 async fn a_launch_failed_book_is_the_one_the_core_records() {
-    use angzarr_embedded::v1::command_page::Body;
     let world = World::new().await;
     let who = &world.me.identity;
     let book = crate::launch_failed_book(&who.run, true, "no claude");
     assert_eq!(book.cover, Some(who.run_cover()));
-    let Some(Body::Fact(fact)) = book.page.clone().and_then(|page| page.body) else {
+    let Some(fact) = book.page.clone() else {
         panic!("a fact body")
     };
     let run = uuid::Uuid::from_slice(&who.run.value).unwrap().hyphenated();
     assert_eq!(
-        fact.origin.expect("an origin").external_id,
+        crate::fakes::origin_of(&fact).external_id.clone(),
         format!("launch-failed:{run}")
     );
-    assert!(world.edge.handle(book).await.is_ok());
+    assert!(world.edge.record(book).await.is_ok());
     let facts = Facts::new(Arc::clone(&world.edge));
     assert_eq!(
         facts.launch_failed(&who.run, true, "no claude").await,
@@ -491,19 +492,18 @@ async fn an_observation_lands_on_the_sessions_stream_once_and_only_for_the_runne
 /// messages it covers.
 #[test]
 fn a_turn_fed_is_a_fact_on_the_runs_stream_keyed_by_its_range() {
-    use angzarr_embedded::v1::command_page;
     let run = identity().run;
     let book = turn_fed_book(&run, 3, &["m-1".to_string(), "m-2".to_string()]);
     let cover = book.cover.unwrap();
     assert_eq!(
-        (cover.domain.as_str(), cover.root),
+        (cover.aggregate.as_str(), cover.root),
         (runs::RUN_DOMAIN, Some(run))
     );
-    let Some(command_page::Body::Fact(fact)) = book.page.unwrap().body else {
+    let Some(fact) = book.page else {
         panic!("a fact");
     };
     assert_eq!(
-        fact.origin.unwrap().external_id,
+        crate::fakes::origin_of(&fact).external_id.clone(),
         format!("fed:{RUN}:3:m-1:2")
     );
     assert!(fact.payload.unwrap().type_url.ends_with("RecordTurnFed"));
@@ -530,15 +530,13 @@ async fn a_turn_fed_is_recorded_once_through_the_unexposed_path() {
 /// of a kind reuses the key.
 #[test]
 fn a_credential_is_recorded_as_a_fact_keyed_by_run_and_kind() {
-    use angzarr_embedded::v1::command_page::Body;
     let run = uuid(RUN_TEXT);
     let key_of = |kind| {
         let book = crate::credential_book(&run, kind, &[7; 32]);
-        assert_eq!(book.cover.as_ref().unwrap().domain, runs::RUN_DOMAIN);
-        match book.page.unwrap().body.unwrap() {
-            Body::Fact(fact) => fact.origin.unwrap().external_id,
-            Body::Command(_) => panic!("a fact"),
-        }
+        assert_eq!(book.cover.as_ref().unwrap().aggregate, runs::RUN_DOMAIN);
+        crate::fakes::origin_of(&book.page.unwrap())
+            .external_id
+            .clone()
     };
     assert_eq!(
         key_of(runs::CredentialKind::Bootstrap),

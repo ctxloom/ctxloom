@@ -48,7 +48,7 @@ fn title_written_suggests_keyed_by_run_and_records_written_applied() {
     assert_eq!(suggest.command.title, "Fixing the build");
     assert_eq!(suggest.command.run, RUN);
     assert_eq!(written.external_id, format!("title-written:{RUN}"));
-    assert_eq!(written.cover.domain, runs::RUN_DOMAIN);
+    assert_eq!(written.cover.aggregate, runs::RUN_DOMAIN);
     assert!(written.fact.applied);
 }
 

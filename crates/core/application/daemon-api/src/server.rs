@@ -2104,7 +2104,9 @@ impl<E: Edge + 'static> Api<E> {
     async fn send(&self, book: angzarr_embedded::v1::CommandBook) -> Result<(), ApiError> {
         match self.parts.edge.handle(book).await {
             Ok(_) => Ok(()),
-            Err(Failure::Rejected(rejected)) => Err(ApiRefusal::rejected(&rejected).into()),
+            Err(Failure::Rejected(rejected)) => {
+                Err(ApiRefusal::rejected(&rejected, crate::refusal_status::of(&rejected)).into())
+            }
             Err(other) => Err(ApiError::failed(other)),
         }
     }

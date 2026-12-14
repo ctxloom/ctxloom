@@ -15,12 +15,11 @@ use angzarr_embedded::angzarr_ports::{DeadLetter, DeadLetterStore};
 use angzarr_embedded::markup::DomainMessage;
 use angzarr_embedded::testing::{Fault, FaultyStore, MemoryStore, Samples};
 use angzarr_embedded::v1::{
-    command_page, Command, CommandBook, CommandPage, Cover, EventBook, EventPage, Fact, FactOrigin,
-    Uuid,
+    fact_page, CommandBook, Cover, EventBook, EventPage, FactOrigin, FactPage, ReferenceBook, Uuid,
 };
 use angzarr_embedded::{
-    Answered, Any, Failure, Handled, Kernel, OnRetryable, Registry, Rejected, Sampled, StoreError,
-    StreamRef,
+    Answer, Answered, Any, CommandBookExt, Failure, Handled, Kernel, OnRetryable, ReferenceBookExt,
+    Registry, Rejected, Sampled, StoreError, StreamRef,
 };
 use run_ports::{Arrival, Edge, Unserved};
 
@@ -55,17 +54,13 @@ impl KernelEdge {
     /// reaches what the agent needs).
     pub(crate) fn new() -> KernelEdge {
         let mut registry = Registry::new();
-        registry
-            .aggregate::<sessions::SessionAggregate>(sessions::SessionAggregate::default)
-            .unwrap();
-        registry
-            .aggregate::<runs::RunAggregate>(runs::RunAggregate::default)
-            .unwrap();
-        registry
-            .aggregate::<user_settings::SettingsAggregate>(
-                user_settings::SettingsAggregate::default,
-            )
-            .unwrap();
+        sessions::register_session(&mut registry, sessions::SessionAggregate::default).unwrap();
+        runs::register_run(&mut registry, runs::RunAggregate::default).unwrap();
+        user_settings::register_user_settings(
+            &mut registry,
+            user_settings::SettingsAggregate::default,
+        )
+        .unwrap();
         KernelEdge {
             registry,
             store: FaultyStore::default(),
@@ -120,29 +115,77 @@ impl KernelEdge {
         clippy::disallowed_methods,
         reason = "a test kernel or store of its own"
     )]
-    async fn run(&self, book: CommandBook) -> Result<Answered, Failure<Rejected>> {
-        let sampled = self.sample();
-        let kernel = Kernel::new(&self.registry).on_retryable(OnRetryable {
+    fn kernel(&self) -> Kernel<'_> {
+        Kernel::new(&self.registry).on_retryable(OnRetryable {
             max_retries: 0,
             max_race_runs: RACE_RUNS,
             initial_backoff: std::time::Duration::ZERO,
             max_backoff: std::time::Duration::ZERO,
             ..OnRetryable::default()
-        });
-        let cover = book.cover.clone();
-        let handled: Handled = kernel.handle_any(&self.store, book, &sampled).await?;
-        let events = handled
-            .books()
-            .into_iter()
-            .find(|book| book.cover == cover)
-            .unwrap_or(EventBook {
-                cover,
-                ..EventBook::default()
-            });
-        Ok(Answered {
-            events: Some(events),
-            delivery: handled.delivery(),
         })
+    }
+
+    async fn run(&self, book: CommandBook) -> Result<Answered, Failure<Rejected>> {
+        let sampled = self.sample();
+        let cover = book.cover.clone();
+        let handled = match self.kernel().handle_any(&self.store, book, &sampled).await {
+            Ok(Answer::Accepted(handled)) => handled,
+            Ok(Answer::Refused(rejected)) => return Err(Failure::Rejected(rejected)),
+            Err(failure) => return Err(widen(failure)),
+        };
+        Ok(answered(handled, cover))
+    }
+
+    async fn fact(&self, book: ReferenceBook) -> Result<Answered, Failure<Rejected>> {
+        let sampled = self.sample();
+        let cover = book.cover.clone();
+        let handled = self
+            .kernel()
+            .record_any(&self.store, book, &sampled)
+            .await
+            .map_err(widen)?;
+        Ok(answered(handled, cover))
+    }
+}
+
+/// A failure that cannot be a refusal, as one that may.
+fn widen(failure: Failure<std::convert::Infallible>) -> Failure<Rejected> {
+    match failure {
+        Failure::Rejected(never) => match never {},
+        Failure::Downstream {
+            path,
+            error,
+            dead_letters,
+        } => Failure::Downstream {
+            path,
+            error,
+            dead_letters,
+        },
+        Failure::Kernel(error) => Failure::Kernel(error),
+        Failure::Projection {
+            committed,
+            failures,
+            dead_letters,
+        } => Failure::Projection {
+            committed,
+            failures,
+            dead_letters,
+        },
+    }
+}
+
+fn answered(handled: Handled, cover: Option<Cover>) -> Answered {
+    let events = handled
+        .books()
+        .into_iter()
+        .find(|book| book.cover == cover)
+        .unwrap_or(EventBook {
+            cover,
+            ..EventBook::default()
+        });
+    Answered::Accepted {
+        events: Some(events),
+        delivery: handled.delivery(),
     }
 }
 
@@ -152,7 +195,7 @@ impl Edge for KernelEdge {
         let domain = book
             .cover
             .as_ref()
-            .map(|c| c.domain.clone())
+            .map(|c| c.aggregate.clone())
             .unwrap_or_default();
         if !self.admits(&domain, arrival) {
             return Err(Unserved::Hidden { domain });
@@ -162,6 +205,10 @@ impl Edge for KernelEdge {
 
     async fn handle(&self, book: CommandBook) -> Result<Answered, Failure<Rejected>> {
         self.run(book).await
+    }
+
+    async fn record(&self, book: ReferenceBook) -> Result<Answered, Failure<Rejected>> {
+        self.fact(book).await
     }
 
     async fn events(&self, cover: &Cover, from: u64) -> Result<Vec<EventPage>, StoreError> {
@@ -195,16 +242,7 @@ pub(crate) fn uuid(text: &str) -> Uuid {
 
 /// A command as the core sends its own.
 pub(crate) fn command_book(cover: Cover, message: impl DomainMessage) -> CommandBook {
-    CommandBook {
-        cover: Some(cover),
-        page: Some(CommandPage {
-            body: Some(command_page::Body::Command(Command {
-                payload: Some(Any::from_msg(&message.to_wire()).unwrap()),
-                handling: None,
-            })),
-            ..CommandPage::default()
-        }),
-    }
+    CommandBook::command(cover, Any::from_msg(&message.to_wire()).unwrap())
 }
 
 /// A fact as the listener delivers one, built here and not by `RunnerFact`, so a
@@ -213,20 +251,22 @@ pub(crate) fn fact_book(
     cover: Cover,
     message: impl DomainMessage,
     external_id: &str,
-) -> CommandBook {
-    CommandBook {
-        cover: Some(cover),
-        page: Some(CommandPage {
-            body: Some(command_page::Body::Fact(Fact {
-                payload: Some(Any::from_msg(&message.to_wire()).unwrap()),
-                origin: Some(FactOrigin {
-                    external_id: external_id.to_string(),
-                    description: String::new(),
-                }),
-            })),
+) -> ReferenceBook {
+    ReferenceBook::fact(
+        cover,
+        Any::from_msg(&message.to_wire()).unwrap(),
+        FactOrigin {
+            external_id: external_id.to_string(),
+            description: String::new(),
+        },
+    )
+}
 
-            ..CommandPage::default()
-        }),
+/// The origin of an external fact's page.
+pub(crate) fn origin_of(page: &FactPage) -> &FactOrigin {
+    match page.provenance.as_ref() {
+        Some(fact_page::Provenance::External(origin)) => origin,
+        other => panic!("an external fact: {other:?}"),
     }
 }
 
@@ -254,7 +294,7 @@ impl World {
     async fn party(edge: &Arc<KernelEdge>, session: &str, harp: &str, depth: u32) -> Party {
         let session_root = uuid(session);
         let session_cover = Cover {
-            domain: sessions::SESSION_DOMAIN.to_string(),
+            aggregate: sessions::SESSION_DOMAIN.to_string(),
             root: Some(session_root.clone()),
             edition: None,
         };
@@ -279,7 +319,7 @@ impl World {
         .unwrap();
         let run_root = runs::run_root(session, 1);
         let run_cover = Cover {
-            domain: runs::RUN_DOMAIN.to_string(),
+            aggregate: runs::RUN_DOMAIN.to_string(),
             root: Some(run_root.clone()),
             edition: None,
         };
@@ -334,6 +374,6 @@ impl World {
             },
             "exit:fixture",
         );
-        self.edge.handle(book).await.unwrap();
+        self.edge.record(book).await.unwrap();
     }
 }

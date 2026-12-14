@@ -229,7 +229,7 @@ pub fn uuid(text: &str) -> Uuid {
 
 pub fn session_cover(session: &str) -> Cover {
     Cover {
-        domain: sessions::SESSION_DOMAIN.to_string(),
+        aggregate: sessions::SESSION_DOMAIN.to_string(),
         root: Some(uuid(session)),
         edition: None,
     }
@@ -237,7 +237,7 @@ pub fn session_cover(session: &str) -> Cover {
 
 pub fn run_cover(session: &str) -> Cover {
     Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(runs::run_root(session, 1)),
         edition: None,
     }

@@ -86,7 +86,7 @@ fn a_registrations_refusals_are_the_projects_domains() {
 fn an_unknown_refusal_is_none() {
     let other = Any {
         type_url: "type.googleapis.com/some.Other".to_string(),
-        value: Vec::new(),
+        value: Vec::new().into(),
     };
     assert_eq!(rejection_of(&other), None);
 }
@@ -413,9 +413,7 @@ fn a_library_refusal_travels_as_the_domains_own_and_comes_back_by_its_type() {
 /// a read refusal of the library domain is answered under.
 pub(crate) fn precondition_status() -> i32 {
     use library_tree::Refusal;
-    angzarr_embedded::angzarr_router::error::GrpcCode::from(
-        <library_tree::PlanRejected as Refusal>::REFUSAL_STATUS,
-    ) as i32
+    <library_tree::PlanRejected as Refusal>::REFUSAL_STATUS
 }
 
 /// The code of the cause [`a_library_decline_is_refused_and_a_failure_failed`]

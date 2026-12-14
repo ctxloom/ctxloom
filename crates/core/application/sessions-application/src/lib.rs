@@ -51,7 +51,7 @@ pub fn dead_letter_sample(component: &str) -> DeadLetter {
     use angzarr_embedded::v1::{angzarr_dead_letter::Why, AngzarrDeadLetter, Cover, Diagnostic};
     DeadLetter {
         stream: Cover {
-            domain: sessions::SESSION_DOMAIN.to_string(),
+            aggregate: sessions::SESSION_DOMAIN.to_string(),
             root: Some(angzarr_embedded::v1::Uuid::from_bytes([7; 16])),
             edition: None,
         },

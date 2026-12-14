@@ -385,16 +385,14 @@ impl DaemonApi for Fake {
     async fn handle(&self, book: daemon_ports::CommandBook) -> Result<bool, Called> {
         let page = book.page.expect("a page");
         let id = page.command_id.expect("a command id");
-        let any = match page.body {
-            Some(angzarr_embedded::v1::command_page::Body::Command(command)) => {
-                command.payload.expect("a payload")
-            }
-            other => panic!("a command: {other:?}"),
-        };
-        let stop: <runs::RequestStop as angzarr_embedded::markup::DomainMessage>::Wire =
-            any.to_msg().expect("a RequestStop");
+        let any = page.payload.expect("a payload");
+        let stop = angzarr_embedded::decode_as::<
+            <runs::RequestStop as angzarr_embedded::markup::DomainMessage>::Wire,
+            runs::RequestStop,
+        >(&any)
+        .expect("a RequestStop");
         let cover = book.cover.expect("a cover");
-        assert_eq!(cover.domain, runs::RUN_DOMAIN);
+        assert_eq!(cover.aggregate, runs::RUN_DOMAIN);
         self.stops
             .lock()
             .unwrap()

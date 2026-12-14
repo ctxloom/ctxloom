@@ -131,7 +131,7 @@ impl<E: Edge> Enqueuer<E> {
     pub async fn enqueue(&self, request: EnqueueRequest) -> Result<Enqueued, EnqueueError> {
         let run = runs::run_root(&request.session, request.incarnation);
         let cover = Cover {
-            domain: runs::RUN_DOMAIN.to_string(),
+            aggregate: runs::RUN_DOMAIN.to_string(),
             root: Some(run.clone()),
             edition: None,
         };
@@ -210,7 +210,7 @@ impl<E: Edge> Enqueuer<E> {
 /// the home-write listing share, so they cannot disagree.
 pub async fn disabled_home_writes<E: Edge + ?Sized>(edge: &E) -> Vec<String> {
     let cover = Cover {
-        domain: user_settings::SETTINGS_DOMAIN.to_string(),
+        aggregate: user_settings::SETTINGS_DOMAIN.to_string(),
         root: Some(user_settings::settings_root()),
         edition: None,
     };

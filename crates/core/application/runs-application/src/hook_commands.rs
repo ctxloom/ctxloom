@@ -132,14 +132,13 @@ impl Refusal for EdgeFailure {
     }
 }
 
-/// A kernel failure as its key, args and status: a refusal under its own
-/// (the status the domain's refusal declared); a failure the kernel codes under a
-/// spec key as that key; a malformed book an invalid-argument status; anything else
-/// INTERNAL under its own code. Every status this side names is an
+/// A kernel failure as its key, args and status: a failure the kernel codes
+/// under a spec key as that key; a malformed book an invalid-argument status;
+/// anything else INTERNAL under its own code. A refusal is never a failure here:
+/// it is the OK answer `refused_or_failed` makes it. Every status this side names is an
 /// infrastructure error's ([`Infrastructure`], the tree's one root).
 fn coded_of(failure: &Failure<Rejected>) -> Coded {
     match failure {
-        Failure::Rejected(rejected) => coded_of_router(rejected.as_coded()),
         Failure::Kernel(kernel) => match kernel.as_coded() {
             Some(coded) => coded_of_router(coded),
             None => {
@@ -155,18 +154,13 @@ fn coded_of(failure: &Failure<Rejected>) -> Coded {
 }
 
 /// The router's coded error as the coordinator's [`Coded`]: key, args and
-/// status, and a typed refusal's object, which the status carries in its
-/// details so a client reads the refusal's own fields.
+/// status.
 fn coded_of_router(coded: CodedError) -> Coded {
-    let answered = Coded::new(
+    Coded::new(
         Code::from_number(coded.grpc as i32).unwrap_or(Infrastructure::Failed.code()),
         coded.code,
         coded.extras,
-    );
-    match coded.refusal {
-        Some(refusal) => answered.with_refusal(*refusal),
-        None => answered,
-    }
+    )
 }
 
 /// The answer to a capture fact addressed to a session the daemon has no

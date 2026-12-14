@@ -99,7 +99,7 @@ impl<E: Edge + 'static> Api<E> {
                 Ok(answered.delivery != DeliveryOutcome::Duplicate)
             }
             Err(angzarr_embedded::Failure::Rejected(rejected)) => {
-                Err(ApiRefusal::rejected(&rejected).into())
+                Err(ApiRefusal::rejected(&rejected, crate::refusal_status::of(&rejected)).into())
             }
             Err(other) => Err(ApiError::failed(other)),
         }

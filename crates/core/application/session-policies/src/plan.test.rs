@@ -53,18 +53,18 @@ fn book(domain: &str, root: angzarr_embedded::v1::Uuid, events: Vec<Any>) -> Eve
     let pages: Vec<EventPage> = (0..)
         .zip(events)
         .map(|(sequence, any)| EventPage {
-            sequence,
+            sequence: Some(angzarr_embedded::v1::Sequence::at(sequence)),
             body: Some(event_page::Body::Event(any)),
             meta: None,
         })
         .collect();
     EventBook {
         cover: Some(Cover {
-            domain: domain.to_string(),
+            aggregate: domain.to_string(),
             root: Some(root),
             edition: None,
         }),
-        next_sequence: pages.len() as u64,
+        next_sequence: Some(angzarr_embedded::v1::Sequence::at(pages.len() as u64)),
         pages,
         snapshot: None,
         ..Default::default()
@@ -307,22 +307,30 @@ fn keys(steps: &[Step]) -> Vec<&str> {
     steps.iter().map(Step::key).collect()
 }
 
-fn command<M: angzarr_embedded::markup::DomainMessage>(step: &Step) -> M {
+fn command_book(sent: &crate::Sent) -> &angzarr_embedded::v1::CommandBook {
+    let run_ports::Book::Command(book) = &sent.book else {
+        panic!("not a command: {sent:?}");
+    };
+    book
+}
+
+fn command<
+    M: angzarr_embedded::markup::DomainMessage + TryFrom<M::Wire, Error = angzarr_embedded::WireError>,
+>(
+    step: &Step,
+) -> M {
     let Step::Send(sent) = step else {
         panic!("not a send: {step:?}");
     };
-    let Some(command_page::Body::Command(command)) =
-        sent.book.page.as_ref().and_then(|p| p.body.as_ref())
-    else {
+    let run_ports::Book::Command(book) = &sent.book else {
         panic!("not a command: {step:?}");
     };
-    let wire = command
-        .payload
+    let payload = book
+        .page
         .as_ref()
-        .unwrap()
-        .to_msg::<M::Wire>()
+        .and_then(|page| page.payload.as_ref())
         .unwrap();
-    M::from_wire(wire).unwrap()
+    angzarr_embedded::decode_as::<M::Wire, M>(payload).unwrap()
 }
 
 fn child_run() -> RunAt {
@@ -349,7 +357,7 @@ fn a_minted_child_is_sent_its_launch_prompt_as_a_wake() {
         unreachable!()
     };
     assert_eq!(
-        sent.book.page.as_ref().unwrap().command_id,
+        command_book(sent).page.as_ref().unwrap().command_id,
         Some(sessions::command_id(&key))
     );
     world.done.insert(key.clone());
@@ -761,7 +769,10 @@ fn a_closed_child_in_another_project_is_ended_on_its_owner() {
     let steps = world.plan_for(FAR);
     let sent = sent_keyed(&steps, &key);
     assert_eq!(sent.project_id, PROJECT);
-    assert_eq!(sent.book.cover.as_ref().unwrap().root, Some(root(OWNER)));
+    assert_eq!(
+        command_book(sent).cover.as_ref().unwrap().root,
+        Some(root(OWNER))
+    );
     let end: EndChild = command(steps.iter().find(|s| s.key() == key).unwrap());
     assert_eq!(end.child, Some(far(CHILD)));
     assert!(!keys(&world.plan()).contains(&key.as_str()));

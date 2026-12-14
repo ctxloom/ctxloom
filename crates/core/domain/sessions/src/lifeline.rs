@@ -11,7 +11,7 @@
 //! inbox (owner ruling 101; mail returns as one command to the recipient
 //! session, the daemon's design).
 
-use angzarr_embedded::markup::{pack_message, Bug, FactEmit};
+use crate::{Bug, RecordIncarnationEndedEmits};
 use angzarr_embedded::Timestamp;
 
 use crate::{
@@ -220,9 +220,9 @@ fn counts_against_budget(reason: &str) -> bool {
 pub(crate) fn ended(
     held: &SessionState,
     end: &RecordIncarnationEnded,
-) -> Result<FactEmit<SessionAggregate>, Bug> {
+) -> Result<RecordIncarnationEndedEmits, Bug> {
     if live(held).is_err() || held.open_incarnation != Some(end.incarnation) {
-        return Ok(FactEmit::none());
+        return Ok(RecordIncarnationEndedEmits::none());
     }
     let fresh = end.cause == CAUSE_ORPHANED
         && held.native_id.is_empty()
@@ -243,38 +243,38 @@ pub(crate) fn ended(
         engine: held.engine.clone(),
         closed_by: held.closed.then(|| held.closed_by.clone()).flatten(),
     };
-    let mut events = vec![pack_message(&ended)];
+    let mut events = RecordIncarnationEndedEmits::from(ended);
     // What the ended run never handed its engine is owed a run again: the run
     // reports only messages never recorded fed, so the next incarnation (fresh,
     // or a re-host later) is handed each as a new delivery, never a replay.
     let unfinished = pending_again(held, &end.unfinished_messages, &end.unfinished);
     if starts_fresh {
-        events.push(pack_message(&IncarnationOwed {
+        events = events.and(IncarnationOwed {
             incarnation: end.incarnation + 1,
             reason: FRESH.to_string(),
             runtime: held.runtime.clone(),
-        }));
+        });
     }
     if !unfinished.is_empty() {
-        events.push(pack_message(&MessagesRequeued {
+        events = events.and(MessagesRequeued {
             incarnation: end.incarnation,
             message_ids: unfinished.iter().map(|m| m.message_id.clone()).collect(),
             messages: unfinished.clone(),
-        }));
+        });
     }
     if starts_fresh {
         // The fresh incarnation takes what the session held, and these.
         let mut messages = held.unhanded.clone();
         messages.extend(unfinished.iter().cloned());
         if !messages.is_empty() {
-            events.push(pack_message(&crate::PendingHanded {
+            events = events.and(crate::PendingHanded {
                 run: end.incarnation + 1,
                 engine: held.engine.clone(),
                 messages,
-            }));
+            });
         }
     }
-    Ok(FactEmit::of(events))
+    Ok(events)
 }
 
 /// The messages of `unfinished` not already owed a run, in order and without

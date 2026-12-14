@@ -230,12 +230,8 @@ fn stamped(rotation: &Rotation, recorded_at: Timestamp) -> Rotation {
 }
 
 /// A fact's answer: the event it records, or none when it changed nothing.
-pub(crate) fn record<E: angzarr_embedded::markup::DomainMessage>(
-    event: Option<E>,
-) -> Result<angzarr_embedded::markup::FactEmit<SessionAggregate>, angzarr_embedded::markup::Bug> {
-    Ok(angzarr_embedded::markup::FactEmit::of(event.map(|event| {
-        angzarr_embedded::markup::pack_message(&event)
-    })))
+pub(crate) fn record<E>(event: Option<E>) -> Result<Option<E>, Bug> {
+    Ok(event)
 }
 
 /// The workspace axis a mint records: the one asked for, `none` when the
@@ -579,23 +575,17 @@ pub fn fact_book(
     cover: angzarr_embedded::v1::Cover,
     fact: &impl angzarr_embedded::markup::DomainMessage,
     external_id: &str,
-) -> angzarr_embedded::v1::CommandBook {
-    use angzarr_embedded::v1::{command_page, CommandBook, CommandPage, Fact, FactOrigin};
-    CommandBook {
-        cover: Some(cover),
-        page: Some(CommandPage {
-            body: Some(command_page::Body::Fact(Fact {
-                payload: Some(
-                    angzarr_embedded::Any::from_msg(&fact.to_wire()).expect("a fact encodes"),
-                ),
-                origin: Some(FactOrigin {
-                    external_id: external_id.to_string(),
-                    description: String::new(),
-                }),
-            })),
-            ..CommandPage::default()
-        }),
-    }
+) -> angzarr_embedded::v1::ReferenceBook {
+    use angzarr_embedded::v1::FactOrigin;
+    use angzarr_embedded::ReferenceBookExt;
+    angzarr_embedded::v1::ReferenceBook::fact(
+        cover,
+        angzarr_embedded::Any::from_msg(&fact.to_wire()).expect("a fact encodes"),
+        FactOrigin {
+            external_id: external_id.to_string(),
+            description: String::new(),
+        },
+    )
 }
 
 /// The cover of `session`'s (its stable id's text) stream; [`IdInvalid`]
@@ -603,7 +593,7 @@ pub fn fact_book(
 pub(crate) fn session_cover(session: &str) -> Result<angzarr_embedded::v1::Cover, IdInvalid> {
     let id = parse_id(session)?;
     Ok(angzarr_embedded::v1::Cover {
-        domain: SESSION_DOMAIN.to_string(),
+        aggregate: SESSION_DOMAIN.to_string(),
         root: Some(angzarr_embedded::v1::Uuid::from_bytes(*id.as_bytes())),
         edition: None,
     })
@@ -614,7 +604,7 @@ pub(crate) fn session_cover(session: &str) -> Result<angzarr_embedded::v1::Cover
 pub fn watch_opened_book(
     session: &str,
     watcher: &str,
-) -> Result<angzarr_embedded::v1::CommandBook, IdInvalid> {
+) -> Result<angzarr_embedded::v1::ReferenceBook, IdInvalid> {
     let fact = RecordWatchOpened {
         watcher: watcher.to_string(),
     };
@@ -632,7 +622,7 @@ pub fn watch_closed_book(
     session: &str,
     watcher: &str,
     cause: &str,
-) -> Result<angzarr_embedded::v1::CommandBook, IdInvalid> {
+) -> Result<angzarr_embedded::v1::ReferenceBook, IdInvalid> {
     let fact = RecordWatchClosed {
         watcher: watcher.to_string(),
         cause: cause.to_string(),
@@ -652,9 +642,7 @@ pub fn watch_closed_book(
 pub fn bind_book(
     cover: angzarr_embedded::v1::Cover,
     bind: &BindEngineSession,
-) -> angzarr_embedded::v1::CommandBook {
-    use angzarr_embedded::markup::DomainMessage;
-    use angzarr_embedded::v1::{command_page, CommandBook, CommandPage, Fact, FactOrigin};
+) -> angzarr_embedded::v1::ReferenceBook {
     let session = cover
         .root
         .as_ref()
@@ -666,21 +654,7 @@ pub fn bind_book(
     } else {
         bind.native_id.clone()
     };
-    CommandBook {
-        cover: Some(cover),
-        page: Some(CommandPage {
-            body: Some(command_page::Body::Fact(Fact {
-                payload: Some(
-                    angzarr_embedded::Any::from_msg(&bind.to_wire()).expect("a bind encodes"),
-                ),
-                origin: Some(FactOrigin {
-                    external_id: format!("bind:{session}:{key}"),
-                    description: String::new(),
-                }),
-            })),
-            ..CommandPage::default()
-        }),
-    }
+    fact_book(cover, bind, &format!("bind:{session}:{key}"))
 }
 
 #[cfg(test)]

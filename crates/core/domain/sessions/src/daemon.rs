@@ -8,7 +8,8 @@
 //! what a session may.
 
 use angzarr_embedded::markup::DomainMessage;
-use angzarr_embedded::v1::{command_page, Command, CommandBook, CommandPage, Cover, Uuid};
+use angzarr_embedded::v1::{CommandBook, Cover, Uuid};
+use angzarr_embedded::CommandBookExt;
 use isolation_axes::{no_less_contained, Runtime, Workspace};
 
 use crate::wake::wakeable;
@@ -38,19 +39,11 @@ pub fn command_id(key: &str) -> Uuid {
 /// command id keyed `key` ([`command_id`]): any domain's command, so the
 /// policies key a run's command as they key a session's.
 pub fn keyed_book<M: DomainMessage>(cover: Cover, command: &M, key: &str) -> CommandBook {
-    CommandBook {
-        cover: Some(cover),
-        page: Some(CommandPage {
-            body: Some(command_page::Body::Command(Command {
-                payload: Some(
-                    angzarr_embedded::Any::from_msg(&command.to_wire()).expect("a command encodes"),
-                ),
-                handling: None,
-            })),
-            command_id: Some(command_id(key)),
-            ..CommandPage::default()
-        }),
-    }
+    CommandBook::command(
+        cover,
+        angzarr_embedded::Any::from_msg(&command.to_wire()).expect("a command encodes"),
+    )
+    .with_id(command_id(key))
 }
 
 /// A delivery's word, as a refusal and the surfaces name it.

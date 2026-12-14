@@ -3,15 +3,12 @@
 //! owner 2026-11-12, slice 2 B3/re-root): the session's own stream root, in
 //! the `session-names` domain, so a name is unique because a stream is.
 
-use angzarr_embedded::markup::{
-    Context, DomainMessage, Failed, PageContext, Refuses, Report, Snapshots,
-};
-use angzarr_embedded_macros::{aggregate, applies, handles_cmd};
+use angzarr_embedded::markup::{Context, DomainMessage, Failed, PageContext, Report};
 
 use crate::refusal::refuse;
 use crate::{
-    ClaimName, Claimed, NameClaimCommand, NameClaimEvent, NameClaimState, NamesTaken, NoClaim,
-    NotHolder, ReleaseName, Released, SessionRejection,
+    ClaimName, ClaimNameEmits, Claimed, NameClaimState, NamesTaken, NoClaim, NotHolder,
+    ReleaseName, ReleaseNameEmits, ReleaseNameRefuses, Released, SessionRejection,
 };
 
 /// The claim aggregate: one name, folded from its stream.
@@ -26,34 +23,9 @@ impl NameClaimAggregate {
         &self.claim
     }
 }
-/// Snapshots the folded state as its anchor, through the state's wire form:
-/// a state its anchor cannot hold (a required field not yet recorded) offers
-/// none, and the stream is replayed whole.
-impl Snapshots for NameClaimAggregate {
-    type Anchor = crate::domain::NameClaimState;
-
-    fn snapshot(&self) -> Option<Self::Anchor> {
-        <Self::Anchor as DomainMessage>::from_wire(self.claim.clone().into()).ok()
-    }
-
-    fn restore(&mut self, anchor: Self::Anchor) -> Result<(), Report> {
-        self.claim =
-            NameClaimState::try_from(anchor.to_wire()).map_err(|error| Report::of(&error))?;
-        Ok(())
-    }
-}
-
-// The domain is NAMES_DOMAIN, spelled as the markup takes it, a literal.
-#[aggregate(domain = "session-names", command = NameClaimCommand, event = NameClaimEvent)]
 impl NameClaimAggregate {
     /// Take the name for a session; `None` when its holder asks again.
-    #[handles_cmd(ClaimName, refuses(NamesTaken))]
-    fn claim(
-        &self,
-        cmd: ClaimName,
-        ctx: &Context,
-    ) -> Result<Option<Claimed>, Failed<Refuses<Self, ClaimName>>> {
-        let _ = ctx;
+    fn claimed_by(&self, cmd: ClaimName) -> Result<Option<Claimed>, Failed<NamesTaken>> {
         if self.claim.session == cmd.session {
             return Ok(None);
         }
@@ -61,7 +33,6 @@ impl NameClaimAggregate {
             return Err(refuse!(
                 SessionRejection,
                 SessionRejection::NamesTaken { harp: cmd.harp },
-                Refuses<Self, ClaimName>,
                 [NamesTaken{harp} => NamesTaken]
             ));
         }
@@ -73,18 +44,11 @@ impl NameClaimAggregate {
     }
 
     /// Give the name back.
-    #[handles_cmd(ReleaseName, refuses(NoClaim, NotHolder))]
-    fn release(
-        &self,
-        cmd: ReleaseName,
-        ctx: &Context,
-    ) -> Result<Released, Failed<Refuses<Self, ReleaseName>>> {
-        let _ = ctx;
+    fn released_by(&self, cmd: ReleaseName) -> Result<Released, Failed<ReleaseNameRefuses>> {
         if self.claim.session.is_empty() {
             return Err(refuse!(
                 SessionRejection,
                 SessionRejection::NoClaim,
-                Refuses<Self, ReleaseName>,
                 [NoClaim => NoClaim]
             ));
         }
@@ -94,28 +58,55 @@ impl NameClaimAggregate {
                 SessionRejection::NotHolder {
                     harp: self.claim.harp.clone(),
                 },
-                Refuses<Self, ReleaseName>,
                 [NotHolder{harp} => NotHolder]
             ));
         }
         Ok(Released {})
     }
+}
 
-    #[applies(Claimed)]
-    fn claimed(&mut self, event: Claimed, page: &PageContext) {
-        let _ = page;
-        self.claim = NameClaimState {
-            project_id: event.project_id,
-            harp: event.harp,
-            session: event.session,
+impl crate::domain::NameClaim for NameClaimAggregate {
+    fn claim_name(
+        &self,
+        cmd: &ClaimName,
+        _ctx: &Context,
+    ) -> Result<ClaimNameEmits<Self>, Failed<NamesTaken>> {
+        self.claimed_by(cmd.clone())
+            .map(|claimed| claimed.map_or_else(ClaimNameEmits::none, Into::into))
+    }
+
+    fn release_name(
+        &self,
+        cmd: &ReleaseName,
+        _ctx: &Context,
+    ) -> Result<ReleaseNameEmits<Self>, Failed<ReleaseNameRefuses>> {
+        self.released_by(cmd.clone()).map(Into::into)
+    }
+
+    fn apply_claimed(state: &mut Self, event: &Claimed, _page: &PageContext<'_>) {
+        state.claim = NameClaimState {
+            project_id: event.project_id.clone(),
+            harp: event.harp.clone(),
+            session: event.session.clone(),
             claimed: true,
         };
     }
 
-    #[applies(Released)]
-    fn released(&mut self, event: Released, page: &PageContext) {
-        let _ = (event, page);
-        self.claim.session.clear();
+    fn apply_released(state: &mut Self, _event: &Released, _page: &PageContext<'_>) {
+        state.claim.session.clear();
+    }
+
+    /// Snapshots the folded state as its anchor, through the state's wire form:
+    /// a state its anchor cannot hold (a required field not yet recorded) offers
+    /// none, and the stream is replayed whole.
+    fn snapshot(&self) -> Option<crate::domain::NameClaimState> {
+        <crate::domain::NameClaimState as DomainMessage>::from_wire(self.claim.clone().into()).ok()
+    }
+
+    fn restore(&mut self, anchor: crate::domain::NameClaimState) -> Result<(), Report> {
+        self.claim =
+            NameClaimState::try_from(anchor.to_wire()).map_err(|error| Report::of(&error))?;
+        Ok(())
     }
 }
 

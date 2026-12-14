@@ -122,6 +122,7 @@ trust-proto = { path = "crates/core/wire/trust-proto" }
 station = { path = "crates/core/domain/station" }
 trust = { path = "crates/core/domain/trust" }
 ctxloom-policies = { path = "crates/core/domain/ctxloom-policies" }
+store-carry = { path = "crates/core/domain/store-carry" }
 tree-viewers = { path = "crates/core/domain/tree-viewers" }
 tree-viewers-proto = { path = "crates/core/wire/tree-viewers-proto" }
 projects = { path = "crates/core/domain/projects" }

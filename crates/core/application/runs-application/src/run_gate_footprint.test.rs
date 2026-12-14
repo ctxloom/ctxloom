@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use angzarr_coordinator::{Arrival, BodyKind, Credential, Gate};
-use angzarr_embedded::v1::{command_page, Command, CommandBook, CommandPage, Cover, Uuid};
+use angzarr_embedded::v1::{CommandBook, CommandPage, Cover, Uuid};
 use angzarr_embedded::Payload;
 use library_tree::{tree_root, LibraryCommand, ReplaceFile, LIBRARY_DOMAIN};
 use run_ports::{Bearer, Token, TokenSource};
@@ -136,10 +136,7 @@ fn sent(command: &LibraryCommand, cover: Cover) -> CommandBook {
     CommandBook {
         cover: Some(cover),
         page: Some(CommandPage {
-            body: Some(command_page::Body::Command(Command {
-                payload: Some(command.to_any()),
-                handling: None,
-            })),
+            payload: Some(command.to_any()),
             ..CommandPage::default()
         }),
     }

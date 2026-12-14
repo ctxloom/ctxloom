@@ -15,8 +15,10 @@ use std::sync::Arc;
 
 use angzarr_coordinator::{Arrival, BodyKind, Credential, Gate};
 use angzarr_embedded::markup::DomainMessage;
-use angzarr_embedded::v1::{command_page, CommandBook, CommandPage, Cover, Fact, FactOrigin, Uuid};
-use angzarr_embedded::{Domain, Payload};
+use angzarr_embedded::v1::{
+    fact_page, CommandBook, CommandPage, Cover, FactOrigin, FactPage, ReferenceBook, Uuid,
+};
+use angzarr_embedded::Payload;
 use library_tree::{tree_root, LIBRARY_DOMAIN};
 use run_ports::{Bearer, Token, TokenSource};
 use runs::{Footprint, GrantAccess, GrantOp, TreeGrant};
@@ -145,22 +147,20 @@ fn admitted_listing(
     (gate, principal)
 }
 
-fn fact_on(tree: &str, fact: angzarr_embedded::Any, id: &str) -> CommandBook {
-    CommandBook {
+fn fact_on(tree: &str, fact: angzarr_embedded::Any, id: &str) -> ReferenceBook {
+    ReferenceBook {
         cover: Some(Cover {
             aggregate: LIBRARY_DOMAIN.to_string(),
             root: Some(tree_root(tree)),
             edition: None,
         }),
-        page: Some(CommandPage {
-            body: Some(command_page::Body::Fact(Fact {
-                payload: Some(fact),
-                origin: Some(FactOrigin {
-                    external_id: id.to_string(),
-                    description: String::new(),
-                }),
+        page: Some(FactPage {
+            payload: Some(fact),
+            provenance: Some(fact_page::Provenance::External(FactOrigin {
+                external_id: id.to_string(),
+                description: String::new(),
             })),
-            ..CommandPage::default()
+            ..FactPage::default()
         }),
     }
 }
@@ -178,9 +178,9 @@ fn step_failed() -> angzarr_embedded::Any {
 }
 
 /// What the listener lets through after the stamp.
-fn owned_after_stamp(book: CommandBook) -> bool {
+fn owned_after_stamp(book: ReferenceBook) -> bool {
     let (gate, runner) = admitted();
-    let stamped = gate.stamp(&runner, book);
+    let stamped = gate.stamp_fact(&runner, book);
     gate.owns(&runner, &stamped.cover.expect("addressed"))
 }
 
@@ -228,13 +228,13 @@ fn test_a_refused_library_fact_carries_its_code_and_says_ask() {
     let (gate, runner) = admitted();
     for (tree, fact) in [(ELSEWHERE, step_done()), (HOME, step_failed())] {
         let denied = gate
-            .denial(&runner, &fact_on(tree, fact, "k"))
+            .fact_denial(&runner, &fact_on(tree, fact, "k"))
             .expect("refused");
         assert_eq!(denied.code(), "runs-application-footprint-no-grant");
         assert_eq!(denied.class(), DenialClass::Ask);
     }
     assert!(gate
-        .denial(&runner, &fact_on(OWN, step_done(), "k"))
+        .fact_denial(&runner, &fact_on(OWN, step_done(), "k"))
         .is_none());
 }
 
@@ -244,11 +244,10 @@ fn test_the_run_list_of_library_commands_is_exactly_the_five() {
     let (_, runner) = admitted();
     let _ = runner;
     let list = crate::run_allowlist();
-    let mut permitted: Vec<String> =
-        <library_tree::LibraryAggregate as Domain>::Command::type_urls()
-            .into_iter()
-            .filter(|url| list.permits_body(BodyKind::Command, url).is_ok())
-            .collect();
+    let mut permitted: Vec<String> = library_tree::LibraryCommand::type_urls()
+        .into_iter()
+        .filter(|url| list.permits_body(BodyKind::Command, url).is_ok())
+        .collect();
     let mut wanted = vec![
         url::<library_tree::ReplaceFile>(),
         url::<library_tree::CreateDirectory>(),
@@ -274,10 +273,7 @@ fn library_command_book(
         }),
         page: Some(CommandPage {
             command_id: id,
-            body: Some(command_page::Body::Command(angzarr_embedded::v1::Command {
-                payload: Some(command.to_any()),
-                handling: None,
-            })),
+            payload: Some(command.to_any()),
             ..CommandPage::default()
         }),
     }
@@ -308,10 +304,8 @@ fn command_id_of(book: &CommandBook) -> String {
         .to_string()
 }
 
-fn decoded_fact<M: prost::Message + Default>(book: &CommandBook) -> M {
-    let Some(command_page::Body::Fact(fact)) =
-        book.page.as_ref().and_then(|page| page.body.as_ref())
-    else {
+fn decoded_fact<M: prost::Message + Default>(book: &ReferenceBook) -> M {
+    let Some(fact) = book.page.as_ref() else {
         panic!("a fact")
     };
     prost::Message::decode(fact.payload.as_ref().unwrap().value.as_ref()).unwrap()
@@ -360,7 +354,7 @@ fn test_a_step_fact_names_only_its_runs_own_intents() {
         library_command_book(OWN, replace_command("content/a.md"), Some(given())),
     ));
     let request_of = |gate: &RunGate, runner: &Runner, fact: angzarr_embedded::Any| {
-        let stamped = gate.stamp(runner, fact_on(OWN, fact, "k"));
+        let stamped = gate.stamp_fact(runner, fact_on(OWN, fact, "k"));
         decoded_fact::<<library_tree::RecordStepDone as DomainMessage>::Wire>(&stamped).request_id
     };
     assert_eq!(request_of(&a, &runner_a, step_done_for(GIVEN, &[])), intent);
@@ -379,7 +373,7 @@ fn test_a_step_done_observing_a_path_outside_the_grant_is_refused() {
     limited.trees[0].paths = vec!["docs/".to_string()];
     let (gate, runner) = admitted_as(1, limited);
     let denial = |path: &str| {
-        gate.denial(&runner, &fact_on(OWN, step_done_for(GIVEN, &[path]), "k"))
+        gate.fact_denial(&runner, &fact_on(OWN, step_done_for(GIVEN, &[path]), "k"))
             .map(|denied| denied.code().to_string())
     };
     assert_eq!(denial("docs/a.md"), None);
@@ -398,7 +392,7 @@ fn test_a_step_done_observing_a_path_outside_the_grant_is_refused() {
     ));
 }
 
-fn owned_after_stamp_as(gate: &RunGate, runner: &Runner, book: CommandBook) -> bool {
-    let stamped = gate.stamp(runner, book);
+fn owned_after_stamp_as(gate: &RunGate, runner: &Runner, book: ReferenceBook) -> bool {
+    let stamped = gate.stamp_fact(runner, book);
     gate.owns(runner, &stamped.cover.expect("addressed"))
 }

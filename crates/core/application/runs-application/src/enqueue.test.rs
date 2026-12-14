@@ -353,7 +353,7 @@ async fn the_enqueue_stamps_the_footprint_from_its_evidence() {
 async fn a_disabled_home_write_is_left_out_of_the_footprint() {
     let edge = Arc::new(KernelEdge::new());
     minted(&edge).await;
-    edge.handle(crate::fakes::fact_book(
+    edge.record(crate::fakes::fact_book(
         angzarr_embedded::v1::Cover {
             aggregate: user_settings::SETTINGS_DOMAIN.to_string(),
             root: Some(user_settings::settings_root()),
@@ -418,7 +418,7 @@ async fn disabled_home_writes_folds_the_settings_stream() {
         (true, "home-write:distill-target:true:1"),
         (false, "home-write:distill-target:false:2"),
     ] {
-        edge.handle(crate::fakes::fact_book(
+        edge.record(crate::fakes::fact_book(
             angzarr_embedded::v1::Cover {
                 aggregate: user_settings::SETTINGS_DOMAIN.to_string(),
                 root: Some(user_settings::settings_root()),

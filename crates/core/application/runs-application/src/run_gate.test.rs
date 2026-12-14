@@ -5,8 +5,8 @@
 use std::sync::Arc;
 
 use angzarr_coordinator::{Arrival, BodyKind, Credential, Gate};
-use angzarr_embedded::v1::{command_page, Command, CommandBook, CommandPage, Cover, Uuid};
-use angzarr_embedded::{Domain, Payload};
+use angzarr_embedded::v1::{CommandBook, CommandPage, Cover, Uuid};
+use angzarr_embedded::Payload;
 use run_ports::{Bearer, Token, TokenSource};
 use sessions::{
     ClearChild, CloseSession, DeliverMessages, Delivery, DisarmWake, IssueWake, LaunchChild,
@@ -162,10 +162,7 @@ fn book_of(command: impl Into<SessionCommand>, cover: Cover) -> CommandBook {
     CommandBook {
         cover: Some(cover),
         page: Some(CommandPage {
-            body: Some(command_page::Body::Command(Command {
-                payload: Some(command.to_any()),
-                handling: None,
-            })),
+            payload: Some(command.to_any()),
             ..CommandPage::default()
         }),
     }
@@ -180,9 +177,7 @@ fn session_cover(root: [u8; 16]) -> Cover {
 }
 
 fn stamped_command(book: &CommandBook) -> SessionCommand {
-    let Some(command_page::Body::Command(command)) =
-        book.page.as_ref().and_then(|page| page.body.clone())
-    else {
+    let Some(command) = book.page.clone() else {
         panic!("a command page")
     };
     SessionCommand::from_any(&command.payload.unwrap()).unwrap()
@@ -338,24 +333,21 @@ async fn a_bearer_of_run_a_cannot_write_run_bs_stream() {
 fn a_fact_for_another_sessions_stream_is_refused_and_an_own_one_is_left_alone() {
     let gate = gate();
     let me = futures_identity(&gate);
-    let fact = |cover: Cover| CommandBook {
+    let fact = |cover: Cover| angzarr_embedded::v1::ReferenceBook {
         cover: Some(cover),
-        page: Some(CommandPage {
-            body: Some(command_page::Body::Fact(angzarr_embedded::v1::Fact {
-                payload: Some(angzarr_embedded::Any {
-                    type_url: url::<runs::RecordRunnerStarted>(),
-                    value: Vec::new().into(),
-                }),
-                ..Default::default()
-            })),
-            ..CommandPage::default()
+        page: Some(angzarr_embedded::v1::FactPage {
+            payload: Some(angzarr_embedded::Any {
+                type_url: url::<runs::RecordRunnerStarted>(),
+                value: Vec::new().into(),
+            }),
+            ..Default::default()
         }),
     };
     for own in [who().run_cover(), who().session_cover()] {
         let sent = fact(own);
-        assert_eq!(gate.stamp(&me, sent.clone()), sent);
+        assert_eq!(gate.stamp_fact(&me, sent.clone()), sent);
     }
-    let foreign = gate.stamp(&me, fact(session_cover([9; 16])));
+    let foreign = gate.stamp_fact(&me, fact(session_cover([9; 16])));
     let cover = foreign.cover.expect("still addressed at its domain");
     assert_eq!(cover.aggregate, sessions::SESSION_DOMAIN);
     assert!(!gate.owns(&me, &cover), "the re-check refuses it");
@@ -364,7 +356,7 @@ fn a_fact_for_another_sessions_stream_is_refused_and_an_own_one_is_left_alone() 
         root: Some(Uuid::from_bytes([9; 16])),
         edition: None,
     });
-    assert_eq!(gate.stamp(&me, elsewhere.clone()), elsewhere);
+    assert_eq!(gate.stamp_fact(&me, elsewhere.clone()), elsewhere);
 }
 
 /// The allowlist is built from the run's record: a fact type the record lists is permitted, one it
@@ -566,7 +558,7 @@ fn a_run_may_send_the_coordinator_commands_of_the_table_and_no_other() {
     }
     // Every command of the session domain is either admitted or refused here:
     // a command added to the domain is refused until the table names it.
-    let all = <sessions::SessionAggregate as Domain>::Command::type_urls();
+    let all = sessions::SessionCommand::type_urls();
     for type_url in all {
         let allowed = list.permits_body(BodyKind::Command, &type_url).is_ok();
         assert_eq!(allowed, admitted.contains(&type_url), "{type_url}");
@@ -577,7 +569,7 @@ fn a_run_may_send_the_coordinator_commands_of_the_table_and_no_other() {
 #[test]
 fn a_run_may_send_no_fact() {
     let list = run_allowlist();
-    let facts = <sessions::SessionAggregate as Domain>::Fact::type_urls();
+    let facts = sessions::SessionFact::type_urls();
     assert!(!facts.is_empty());
     for type_url in facts {
         assert!(
@@ -801,13 +793,10 @@ fn a_book_that_is_not_a_session_command_is_unchanged() {
     let book = CommandBook {
         cover: Some(who().run_cover()),
         page: Some(CommandPage {
-            body: Some(command_page::Body::Command(Command {
-                payload: Some(angzarr_embedded::Any {
-                    type_url: "type.googleapis.com/not.a.Command".to_string(),
-                    value: vec![1, 2, 3],
-                }),
-                handling: None,
-            })),
+            payload: Some(angzarr_embedded::Any {
+                type_url: "type.googleapis.com/not.a.Command".to_string(),
+                value: vec![1, 2, 3].into(),
+            }),
             ..CommandPage::default()
         }),
     };

@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use angzarr_embedded::markup::DomainMessage;
-use angzarr_embedded::v1::{command_page, CommandBook, Uuid};
+use angzarr_embedded::v1::{ReferenceBook, Uuid};
 use daemon_proto::google::protobuf::Timestamp;
 use run_ports::{
     Batch, Bound, CommandSink, Delivery, FactSink, Fate, Held, HeldEntry, HeldFact, HeldFacts,
@@ -322,7 +322,7 @@ impl HookClock for Clock {
 /// (`Applied` once it runs out), spending `cost` of the clock each time,
 /// and runs `during` (once) inside its first delivery.
 struct Sink<'c> {
-    books: RefCell<Vec<CommandBook>>,
+    books: RefCell<Vec<ReferenceBook>>,
     clock: Option<&'c Clock>,
     cost: Duration,
     answers: RefCell<VecDeque<Delivery>>,
@@ -336,7 +336,7 @@ struct Sink<'c> {
     /// The outbox signal facts (`RecordOutboxDraining`, `RecordOutboxFlushed`)
     /// delivered, apart from `books`: they are no capture fact, so they take
     /// no scripted answer, no time and no place in `delivered`.
-    signals: RefCell<Vec<CommandBook>>,
+    signals: RefCell<Vec<ReferenceBook>>,
     /// What the signal facts are answered, `Applied` once it runs out.
     signal_answers: RefCell<VecDeque<Delivery>>,
     /// The keys of the held commands delivered, in order (each also in
@@ -394,12 +394,11 @@ impl<'c> Sink<'c> {
 }
 
 /// Whether `book` is one of the outbox signal's two facts.
-fn is_signal(book: &CommandBook) -> bool {
+fn is_signal(book: &ReferenceBook) -> bool {
     fn url<M: DomainMessage>() -> String {
         <M::Wire as prost::Name>::type_url()
     }
-    let Some(command_page::Body::Fact(fact)) = book.page.as_ref().and_then(|p| p.body.as_ref())
-    else {
+    let Some(fact) = book.page.as_ref() else {
         return false;
     };
     let Some(payload) = fact.payload.as_ref() else {
@@ -412,17 +411,16 @@ fn is_signal(book: &CommandBook) -> bool {
     .contains(&payload.type_url)
 }
 
-fn external_id(book: &CommandBook) -> String {
-    match book.page.as_ref().and_then(|p| p.body.as_ref()) {
-        Some(command_page::Body::Fact(fact)) => fact.origin.clone().unwrap().external_id,
-        _ => panic!("a fact book"),
-    }
+fn external_id(book: &ReferenceBook) -> String {
+    crate::fakes::origin_of(book.page.as_ref().expect("a fact book"))
+        .external_id
+        .clone()
 }
 
 impl FactSink for Sink<'_> {
     fn deliver(
         &self,
-        book: CommandBook,
+        book: ReferenceBook,
         offer: Option<&daemon_proto::Packages>,
         within: Duration,
     ) -> Delivery {
@@ -1569,7 +1567,7 @@ fn moment(seconds: i64) -> angzarr_embedded::Timestamp {
     angzarr_embedded::Timestamp { seconds, nanos: 0 }
 }
 
-fn draining_book(entries: u32, oldest: Option<i64>, first: &HookEvent) -> CommandBook {
+fn draining_book(entries: u32, oldest: Option<i64>, first: &HookEvent) -> ReferenceBook {
     Observation::OutboxDraining(sessions::RecordOutboxDraining {
         entries,
         oldest: oldest.map(moment),
@@ -1586,7 +1584,7 @@ struct Flushed {
     oldest_remaining: Option<i64>,
 }
 
-fn flushed_book(counts: Flushed, last: &HookEvent) -> CommandBook {
+fn flushed_book(counts: Flushed, last: &HookEvent) -> ReferenceBook {
     Observation::OutboxFlushed(sessions::RecordOutboxFlushed {
         delivered: counts.delivered,
         duplicate: counts.duplicate,
@@ -1598,7 +1596,7 @@ fn flushed_book(counts: Flushed, last: &HookEvent) -> CommandBook {
     .book(&session(), &run())
 }
 
-fn key_of(book: &CommandBook) -> String {
+fn key_of(book: &ReferenceBook) -> String {
     external_id(book)
 }
 

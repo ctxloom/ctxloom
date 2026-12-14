@@ -50,7 +50,7 @@ fn an_error_displays_its_code_and_the_samples_are_not_empty() {
 mod domains {
     use std::sync::Arc;
 
-    use angzarr_embedded::v1::{command_page, Command, CommandBook, CommandPage, Cover, Uuid};
+    use angzarr_embedded::v1::{CommandBook, CommandPage, Cover, Uuid};
     use angzarr_embedded::Payload;
     use run_ports::{Arrival, Edge};
 
@@ -65,10 +65,7 @@ mod domains {
                 edition: None,
             }),
             page: Some(CommandPage {
-                body: Some(command_page::Body::Command(Command {
-                    payload: Some(command.to_any()),
-                    handling: None,
-                })),
+                payload: Some(command.to_any()),
                 ..CommandPage::default()
             }),
         }

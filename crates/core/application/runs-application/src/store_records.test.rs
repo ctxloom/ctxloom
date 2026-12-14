@@ -125,7 +125,7 @@ async fn bootstrapped() -> Arc<KernelEdge> {
 
 async fn bootstrapped_faced(face: Option<runs::Face>) -> Arc<KernelEdge> {
     let edge = launched_faced(face).await;
-    edge.handle(credential_book(
+    edge.record(credential_book(
         &runs::run_root(SESSION, 1),
         runs::CredentialKind::Bootstrap,
         digest(7).as_bytes(),
@@ -172,7 +172,7 @@ async fn granted(grant: sessions::Grant) -> Arc<KernelEdge> {
         grant: Some(grant),
         ..Default::default()
     };
-    edge.handle(sessions::agent_launch_book(SESSION, launch).unwrap())
+    edge.record(sessions::agent_launch_book(SESSION, launch).unwrap())
         .await
         .unwrap();
     edge
@@ -224,7 +224,7 @@ async fn no_record_for_a_run_with_no_runner_to_admit() {
     assert_eq!(unbooted.record(&run_text()).await, None, "no bootstrap");
 
     let edge = bootstrapped().await;
-    edge.handle(crate::fakes::fact_book(
+    edge.record(crate::fakes::fact_book(
         run_cover(),
         runs::RecordRunExited {
             code: 0,
@@ -333,7 +333,7 @@ async fn a_runs_record_carries_the_footprint_its_enqueue_recorded() {
         ..Default::default()
     };
     let edge = launched_with(None, Some(granted)).await;
-    edge.handle(credential_book(
+    edge.record(credential_book(
         &runs::run_root(SESSION, 1),
         runs::CredentialKind::Bootstrap,
         digest(7).as_bytes(),
@@ -392,7 +392,7 @@ async fn bootstrapped_for(
     distill: Option<runs::DistillPurpose>,
 ) -> Arc<KernelEdge> {
     let edge = launched_for(None, grant, distill).await;
-    edge.handle(credential_book(
+    edge.record(credential_book(
         &runs::run_root(SESSION, 1),
         runs::CredentialKind::Bootstrap,
         digest(7).as_bytes(),

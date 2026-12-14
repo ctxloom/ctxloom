@@ -87,6 +87,7 @@ message RecordSealKeySeen {
 
 message SealKeySeen {
   option (io.angzarr.v1.event) = {component: "ctxloom.projects.v1.ProjectState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
 
   string key_id = 1;
   string fingerprint = 2;
@@ -110,12 +111,14 @@ message RecordProjectIdMoved {
 
 message ProjectIdMoved {
   option (io.angzarr.v1.event) = {component: "ctxloom.projects.v1.ProjectState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
 
   string harp = 1;
 }
 
 message ProjectNamed {
   option (io.angzarr.v1.event) = {component: "ctxloom.projects.v1.ProjectState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
 
   string project_id = 1;
   string harp = 2;
@@ -152,6 +155,7 @@ message RegisterProject {
 
 message ProjectRegistered {
   option (io.angzarr.v1.event) = {component: "ctxloom.projects.v1.ProjectState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
 
   string project_id = 1;
   string root = 2;
@@ -164,6 +168,7 @@ message ProjectRegistered {
 // registered.
 message ProjectIdentityAdopted {
   option (io.angzarr.v1.event) = {component: "ctxloom.projects.v1.ProjectState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
 
   string project_id = 1;
   string git_common_dir = 2;

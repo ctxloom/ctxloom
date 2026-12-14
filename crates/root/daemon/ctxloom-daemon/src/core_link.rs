@@ -255,7 +255,7 @@ impl Projectors {
         if let Some(board) = self.board {
             register_projector(
                 registry,
-                &daemon_board::SOURCES,
+                daemon_board::descriptor(),
                 board,
                 "the board registers",
             );
@@ -263,7 +263,7 @@ impl Projectors {
         if let Some(pending) = self.pending {
             register_projector(
                 registry,
-                &pending_messages::SOURCES,
+                pending_messages::descriptor(),
                 pending,
                 "the pending messages register",
             );
@@ -271,7 +271,7 @@ impl Projectors {
         if let Some(index) = self.index {
             register_projector(
                 registry,
-                &session_index::SOURCES,
+                session_index::descriptor(),
                 index,
                 "the session index registers",
             );
@@ -279,7 +279,7 @@ impl Projectors {
         if let Some(trusts) = self.trusts {
             register_projector(
                 registry,
-                &trust_index::SOURCES,
+                trust_index::descriptor(),
                 trusts,
                 "the trust index registers",
             );
@@ -287,7 +287,7 @@ impl Projectors {
         if let Some(stations) = self.stations {
             register_projector(
                 registry,
-                &station_index::SOURCES,
+                station_index::descriptor(),
                 stations,
                 "the station index registers",
             );
@@ -295,7 +295,7 @@ impl Projectors {
         if let Some(approvals) = self.approvals {
             register_projector(
                 registry,
-                &pending_approvals::SOURCES,
+                pending_approvals::descriptor(),
                 approvals,
                 "the pending approvals register",
             );
@@ -303,7 +303,7 @@ impl Projectors {
         if let Some(timelines) = self.timelines {
             register_projector(
                 registry,
-                &session_timeline::SOURCES,
+                session_timeline::descriptor(),
                 timelines,
                 "the session timelines register",
             );
@@ -311,7 +311,7 @@ impl Projectors {
         if let Some(due) = self.due {
             register_projector(
                 registry,
-                &[scheduler::SCHEDULER_DOMAIN],
+                held_projection::declared(scheduler_due::NAME),
                 due,
                 "the due alarms register",
             );
@@ -319,7 +319,7 @@ impl Projectors {
         if let Some(launches) = self.launches {
             register_projector(
                 registry,
-                &pending_launches::SOURCES,
+                pending_launches::descriptor(),
                 launches,
                 "the pending launches register",
             );
@@ -327,7 +327,7 @@ impl Projectors {
         if let Some(run_feed) = self.run_feed {
             register_projector(
                 registry,
-                &run_feed::SOURCES,
+                run_feed::descriptor(),
                 run_feed,
                 "the run feed registers",
             );
@@ -335,7 +335,7 @@ impl Projectors {
         if let Some(checkouts) = self.checkouts {
             register_projector(
                 registry,
-                &library_checkout::SOURCES,
+                library_checkout::descriptor(),
                 checkouts,
                 "the library checkouts register",
             );
@@ -343,17 +343,15 @@ impl Projectors {
     }
 }
 
-/// `handler` registered on `registry` for `sources`. The registrations are fixed, so a failure
-/// is a bug found by the first start.
-///
-/// interim: projector descriptor built in Rust until the R9 projector declaration is settled
+/// `handler` registered on `registry` against its generated `descriptor`
+/// (`proto/ctxloom/readmodels`). The registrations are fixed, so a failure is a bug found by the
+/// first start.
 fn register_projector(
     registry: &mut Registry,
-    sources: &[&str],
+    descriptor: angzarr_embedded::v1::ComponentDescriptor,
     handler: impl angzarr_embedded::ProjectorHandler + 'static,
     what: &str,
 ) {
-    let descriptor = held_projection::descriptor(handler.name(), sources);
     registry
         .described_projector(descriptor, handler)
         .unwrap_or_else(|failure| panic!("{what}: {failure:?}"));

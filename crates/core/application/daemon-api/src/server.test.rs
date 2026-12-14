@@ -95,25 +95,25 @@ impl World {
             .expect(once);
         let checkouts = library_checkout::LibraryCheckouts::default();
         registry
-            .described_projector(library_checkout::descriptor(&checkouts), checkouts.clone())
+            .described_projector(library_checkout::descriptor(), checkouts.clone())
             .expect(once);
         if let Some(index) = index {
             registry
-                .described_projector(session_index::descriptor(&index), index)
+                .described_projector(session_index::descriptor(), index)
                 .expect(once);
         }
         if let Some(pending) = pending {
             registry
-                .described_projector(pending_messages::descriptor(&pending), pending)
+                .described_projector(pending_messages::descriptor(), pending)
                 .expect(once);
         }
         let launches = pending_launches::PendingLaunches::default();
         registry
-            .described_projector(pending_launches::descriptor(&launches), launches.clone())
+            .described_projector(pending_launches::descriptor(), launches.clone())
             .expect(once);
         if let Some(board) = board {
             registry
-                .described_projector(daemon_board::descriptor(&board), board)
+                .described_projector(daemon_board::descriptor(), board)
                 .expect(once);
         }
         Arc::new(World {

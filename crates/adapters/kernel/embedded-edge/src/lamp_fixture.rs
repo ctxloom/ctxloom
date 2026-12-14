@@ -24,6 +24,11 @@ pub mod domain {
 
 include!(concat!(env!("OUT_DIR"), "/angzarr-adapters.rs"));
 
+/// The test projector's generated descriptor, by its name.
+pub mod descriptors {
+    include!(concat!(env!("OUT_DIR"), "/angzarr-descriptors.rs"));
+}
+
 pub mod default_lamp {
     pub use super::LampAggregate as DefaultLamp;
 }

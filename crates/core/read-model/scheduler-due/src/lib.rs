@@ -183,9 +183,12 @@ impl ReadsDue for DueModel {
     }
 }
 
+/// The due model's component name, as `proto/ctxloom/readmodels` declares it.
+pub const NAME: &str = "scheduler-due";
+
 impl ProjectorHandler for DueModel {
     fn name(&self) -> &str {
-        "scheduler-due"
+        NAME
     }
 
     async fn dispatch(&self, request: &ProjectRequest) -> Result<ProjectResponse, CodedError> {

@@ -436,6 +436,12 @@ impl ProjectorHandler for RunFeed {
     }
 }
 
+/// The read model's descriptor, generated from `proto/ctxloom/readmodels`: its name and the
+/// aggregates of the events that name it.
+pub fn descriptor() -> angzarr_embedded::v1::ComponentDescriptor {
+    held_projection::declared(<Feed as Model>::NAME)
+}
+
 /// The domains the run feed folds.
 pub const SOURCES: [&str; 1] = [RUN_DOMAIN];
 

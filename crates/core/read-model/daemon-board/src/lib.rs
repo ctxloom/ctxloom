@@ -881,11 +881,10 @@ fn confirmed_end(cause: &runs::EndCause) -> bool {
     )
 }
 
-/// What `boards` registers under: its name and the domains it folds.
-// interim: projector descriptor built in Rust until the R9 projector declaration is settled
-pub fn descriptor(boards: &Boards) -> angzarr_embedded::v1::ComponentDescriptor {
-    use angzarr_embedded::ProjectorHandler as _;
-    held_projection::descriptor(boards.name(), &SOURCES)
+/// The read model's descriptor, generated from `proto/ctxloom/readmodels`: its name and the
+/// aggregates of the events that name it.
+pub fn descriptor() -> angzarr_embedded::v1::ComponentDescriptor {
+    held_projection::declared(<Board as Model>::NAME)
 }
 
 /// The domains the board folds.

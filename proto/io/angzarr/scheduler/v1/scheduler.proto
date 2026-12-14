@@ -120,6 +120,7 @@ message RecordAlarmDue {
 
 message AlarmArmed {
   option (io.angzarr.v1.event) = {component: "io.angzarr.scheduler.v1.SchedulerState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SchedulerDue"};
 
   Stream target = 1;
   string alarm_id = 2;
@@ -128,6 +129,7 @@ message AlarmArmed {
 
 message AlarmCancelled {
   option (io.angzarr.v1.event) = {component: "io.angzarr.scheduler.v1.SchedulerState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SchedulerDue"};
 
   string alarm_id = 1;
 }
@@ -140,6 +142,7 @@ message AlarmFired {
   option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.SchedulerRunsLeaseDeliveryPolicy"};
   option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.SchedulerRunsAskDeliveryPolicy"};
   option (io.angzarr.v1.event) = {component: "io.angzarr.scheduler.fixture.policies.v1.SchedulerDummyDeliveryPolicy"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SchedulerDue"};
 
   Stream target = 1;
   string alarm_id = 2;

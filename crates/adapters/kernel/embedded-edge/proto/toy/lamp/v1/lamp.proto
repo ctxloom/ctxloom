@@ -27,6 +27,7 @@ message SwitchOff {
 
 message SwitchedOn {
   option (io.angzarr.v1.event) = {component: "toy.lamp.v1.LampState"};
+  option (io.angzarr.v1.event) = {component: "toy.lamp.v1.Broken"};
 }
 
 message SwitchedOff {

@@ -1087,10 +1087,7 @@ fn handle_sync_answers_the_session_as_its_resource_named_by_both_harps() {
     sessions::register_session(&mut registry, SessionAggregate::default).unwrap();
     projects::register_project(&mut registry, projects::ProjectAggregate::default).unwrap();
     registry
-        .described_projector(
-            held_projection::descriptor("session-index", &super::SOURCES),
-            index.clone(),
-        )
+        .described_projector(super::descriptor(), index.clone())
         .unwrap();
     let store = MemoryStore::new();
     let sampled = |n: u8| Sampled {

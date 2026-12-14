@@ -351,6 +351,12 @@ pub fn caught_up(model: PendingApprovals) -> CatchUp<PendingApprovals> {
     CatchUp::new(&SOURCES, model).expect("the pending approvals read the runs domain")
 }
 
+/// The read model's descriptor, generated from `proto/ctxloom/readmodels`: its name and the
+/// aggregates of the events that name it.
+pub fn descriptor() -> angzarr_embedded::v1::ComponentDescriptor {
+    held_projection::declared(<ApprovalIndex as Model>::NAME)
+}
+
 /// The domains the index folds.
 pub const SOURCES: [&str; 1] = [RUN_DOMAIN];
 

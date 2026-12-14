@@ -421,15 +421,11 @@ mod through_an_app {
         register_lamp(&mut registry, LampAggregate::default).unwrap();
         registry
             .described_projector(
-                angzarr_embedded::v1::ComponentDescriptor {
-                    name: "broken".to_string(),
-                    rules_version: "test".to_string(),
-                    kind: Some(angzarr_embedded::v1::component_descriptor::Kind::Projector(
-                        angzarr_embedded::v1::ProjectorDescriptor {
-                            input_aggregates: vec![DOMAIN.to_string()],
-                        },
-                    )),
-                },
+                angzarr_embedded::GeneratedDescriptors::descriptor(
+                    crate::lamp_fixture::descriptors::DESCRIPTORS,
+                    "broken",
+                )
+                .unwrap(),
                 Broken,
             )
             .unwrap();

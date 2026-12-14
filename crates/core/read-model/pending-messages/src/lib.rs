@@ -719,12 +719,10 @@ pub fn caught_up(model: PendingMessages) -> CatchUp<PendingMessages> {
     CatchUp::new(&SOURCES, model).expect("the pending messages read the session and run domains")
 }
 
-/// The domains the model folds.
-/// What `model` registers under: its name and the domains it folds.
-// interim: projector descriptor built in Rust until the R9 projector declaration is settled
-pub fn descriptor(model: &PendingMessages) -> angzarr_embedded::v1::ComponentDescriptor {
-    use angzarr_embedded::ProjectorHandler as _;
-    held_projection::descriptor(model.name(), &SOURCES)
+/// The read model's descriptor, generated from `proto/ctxloom/readmodels`: its name and the
+/// aggregates of the events that name it.
+pub fn descriptor() -> angzarr_embedded::v1::ComponentDescriptor {
+    held_projection::declared(<Pending as Model>::NAME)
 }
 
 pub const SOURCES: [&str; 2] = [SESSION_DOMAIN, RUN_DOMAIN];

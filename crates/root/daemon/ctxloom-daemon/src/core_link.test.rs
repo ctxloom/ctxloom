@@ -177,6 +177,68 @@ async fn an_unknown_domain_is_hidden_and_answered_like_a_missing_one() {
     assert_eq!(missing.answer(), unknown("nowhere"));
 }
 
+/// Each read model's descriptor, generated from `proto/ctxloom/readmodels`, derives the aggregates
+/// its catch-up reads (`SOURCES`): the events that name it and the sources it is caught up on
+/// are one set.
+#[test]
+fn each_read_models_declared_sources_are_those_its_catch_up_reads() {
+    use angzarr_embedded::v1::component_descriptor::Kind;
+    let sources_of = |descriptor: angzarr_embedded::v1::ComponentDescriptor| {
+        let Some(Kind::Projector(projector)) = descriptor.kind else {
+            panic!("a projector's descriptor: {descriptor:?}");
+        };
+        let mut sources = projector.input_aggregates;
+        sources.sort();
+        sources
+    };
+    let read = |sources: &[&str]| {
+        let mut sources: Vec<String> = sources.iter().map(|s| (*s).to_string()).collect();
+        sources.sort();
+        sources
+    };
+    assert_eq!(
+        sources_of(daemon_board::descriptor()),
+        read(&daemon_board::SOURCES)
+    );
+    assert_eq!(
+        sources_of(pending_messages::descriptor()),
+        read(&pending_messages::SOURCES)
+    );
+    assert_eq!(
+        sources_of(session_index::descriptor()),
+        read(&session_index::SOURCES)
+    );
+    assert_eq!(
+        sources_of(trust_index::descriptor()),
+        read(&trust_index::SOURCES)
+    );
+    assert_eq!(
+        sources_of(station_index::descriptor()),
+        read(&station_index::SOURCES)
+    );
+    assert_eq!(
+        sources_of(pending_approvals::descriptor()),
+        read(&pending_approvals::SOURCES)
+    );
+    assert_eq!(
+        sources_of(session_timeline::descriptor()),
+        read(&session_timeline::SOURCES)
+    );
+    assert_eq!(
+        sources_of(pending_launches::descriptor()),
+        read(&pending_launches::SOURCES)
+    );
+    assert_eq!(sources_of(run_feed::descriptor()), read(&run_feed::SOURCES));
+    assert_eq!(
+        sources_of(library_checkout::descriptor()),
+        read(&library_checkout::SOURCES)
+    );
+    assert_eq!(
+        sources_of(held_projection::declared(scheduler_due::NAME)),
+        read(&[scheduler::SCHEDULER_DOMAIN])
+    );
+}
+
 /// A fact that hits the race cap against a store that loses every race is answered a failure its
 /// sender holds and resends, and nothing is persisted: angzarr dead-letters no client's fact.
 #[tokio::test]

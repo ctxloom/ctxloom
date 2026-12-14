@@ -95,12 +95,12 @@ impl TestEdge {
         // them: what the runner under test reads.
         let launches = pending_launches::PendingLaunches::default();
         registry
-            .described_projector(pending_launches::descriptor(&launches), launches.clone())
+            .described_projector(pending_launches::descriptor(), launches.clone())
             .expect(once);
         // The station index, folded inline as the daemon's kernel folds it.
         let stations = station_index::StationIndexes::default();
         registry
-            .described_projector(station_index::descriptor(&stations), stations.clone())
+            .described_projector(station_index::descriptor(), stations.clone())
             .expect(once);
         TestEdge {
             registry,

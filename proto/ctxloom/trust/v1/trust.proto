@@ -101,6 +101,7 @@ message RevokeTrust {
 
 message TrustGranted {
   option (io.angzarr.v1.event) = {component: "ctxloom.trust.v1.TrustState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.TrustIndex"};
 
   string name = 1;
   string project_id = 2;
@@ -109,6 +110,7 @@ message TrustGranted {
 
 message TrustRevoked {
   option (io.angzarr.v1.event) = {component: "ctxloom.trust.v1.TrustState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.TrustIndex"};
 
   string name = 1;
   string project_id = 2;

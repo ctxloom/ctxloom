@@ -34,6 +34,12 @@ use sessions::{SessionEvent, DRAINED, REHOSTED, RESTARTED, SESSION_DOMAIN};
 /// The projector's name.
 pub const SESSION_TIMELINE: &str = "session-timeline";
 
+/// The read model's descriptor, generated from `proto/ctxloom/readmodels`: its name and the
+/// aggregates of the events that name it.
+pub fn descriptor() -> angzarr_embedded::v1::ComponentDescriptor {
+    held_projection::declared(<TimelineIndex as Model>::NAME)
+}
+
 /// The domains the timeline folds.
 pub const SOURCES: [&str; 2] = [SESSION_DOMAIN, RUN_DOMAIN];
 

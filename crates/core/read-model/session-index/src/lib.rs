@@ -1018,14 +1018,10 @@ impl SessionIndex {
     }
 }
 
-/// The domains the index folds: the sessions, the projects for their harps
-/// (S54) and the runs: their recorded loadout is the session's, and their
-/// streams hold the transcripts (ruling "Capture").
-/// What `model` registers under: its name and the domains it folds.
-// interim: projector descriptor built in Rust until the R9 projector declaration is settled
-pub fn descriptor(model: &SessionIndexes) -> angzarr_embedded::v1::ComponentDescriptor {
-    use angzarr_embedded::ProjectorHandler as _;
-    held_projection::descriptor(model.name(), &SOURCES)
+/// The read model's descriptor, generated from `proto/ctxloom/readmodels`: its name and the
+/// aggregates of the events that name it.
+pub fn descriptor() -> angzarr_embedded::v1::ComponentDescriptor {
+    held_projection::declared(<SessionIndex as Model>::NAME)
 }
 
 pub const SOURCES: [&str; 3] = [SESSION_DOMAIN, PROJECTS_DOMAIN, RUN_DOMAIN];

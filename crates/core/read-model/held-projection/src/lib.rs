@@ -75,21 +75,23 @@ pub trait Fill: Send + Sync {
     ) -> BoxFuture<'a, Result<Vec<EventPage>, StoreError>>;
 }
 
-/// The descriptor a hand-written read model registers under: its `name` and the aggregates
-/// whose events it projects (`sources`), what `Registry::projector_handler` took as arguments
-/// before the registry asked for a descriptor. A read model is hand-written, so its declaration
-/// is here and not generated from a proto (awaiting the ruling on declaring read models).
-pub fn descriptor(name: &str, sources: &[&str]) -> angzarr_embedded::v1::ComponentDescriptor {
-    use angzarr_embedded::v1::{
-        component_descriptor::Kind, ComponentDescriptor, ProjectorDescriptor,
-    };
-    ComponentDescriptor {
-        name: name.to_string(),
-        rules_version: env!("CARGO_PKG_VERSION").to_string(),
-        kind: Some(Kind::Projector(ProjectorDescriptor {
-            input_aggregates: sources.iter().map(|source| (*source).to_string()).collect(),
-        })),
-    }
+/// Each read model's generated descriptor, by its component name: what a hand-written projector
+/// registers against (angzarr R9, spec 14.146). The declaration is `proto/ctxloom/readmodels`.
+pub mod descriptors {
+    include!(concat!(env!("OUT_DIR"), "/angzarr-descriptors.rs"));
+}
+
+/// The generated descriptor of the read model named `name` (its `Model::NAME`), a projector
+/// declared in `proto/ctxloom/readmodels/v1/readmodels.proto`.
+///
+/// # Panics
+///
+/// For a name that file does not declare: a bug of the caller, found by the first start.
+pub fn declared(name: &str) -> angzarr_embedded::v1::ComponentDescriptor {
+    use angzarr_embedded::GeneratedDescriptors as _;
+    descriptors::DESCRIPTORS
+        .descriptor(name)
+        .unwrap_or_else(|failure| panic!("the read model {name} is declared: {failure:?}"))
 }
 
 /// The position a page was recorded at in its stream.

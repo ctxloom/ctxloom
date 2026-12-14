@@ -38,7 +38,7 @@ impl World {
         library_tree::register_library(&mut registry, library_tree::LibraryAggregate::default)
             .unwrap();
         registry
-            .described_projector(library_checkout::descriptor(checkouts), checkouts.clone())
+            .described_projector(library_checkout::descriptor(), checkouts.clone())
             .unwrap();
         Arc::new(World {
             registry,

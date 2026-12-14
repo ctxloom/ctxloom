@@ -181,15 +181,14 @@ pub fn caught_up(model: StationIndexes) -> CatchUp<StationIndexes> {
     CatchUp::new(&SOURCES, model).expect("the station index reads the station domain")
 }
 
+/// The read model's descriptor, generated from `proto/ctxloom/readmodels`: its name and the
+/// aggregates of the events that name it.
+pub fn descriptor() -> angzarr_embedded::v1::ComponentDescriptor {
+    held_projection::declared(<StationIndex as Model>::NAME)
+}
+
 /// The domains the index folds.
 pub const SOURCES: [&str; 1] = [STATION_DOMAIN];
-
-/// What `stations` registers under: its name and the domains it folds.
-// interim: projector descriptor built in Rust until the R9 projector declaration is settled
-pub fn descriptor(stations: &StationIndexes) -> angzarr_embedded::v1::ComponentDescriptor {
-    use angzarr_embedded::ProjectorHandler as _;
-    held_projection::descriptor(stations.name(), &SOURCES)
-}
 
 #[cfg(test)]
 #[path = "lib.test.rs"]

@@ -312,10 +312,11 @@ fn files(dir: &Path, found: &mut Vec<std::path::PathBuf>) {
 ///
 /// `NOT_FAMILIES` are the packages that are imported and never offered: their
 /// directories hold value types alone, with no service, so no peer negotiates
-/// them (`ctxloom.type`, owner ruling 2026-12-09).
+/// them (`ctxloom.type`, owner ruling 2026-12-09); likewise `ctxloom.options` (ctxloom's own
+/// proto options) and `ctxloom.policies` (the policy wiring's messages).
 #[test]
 fn test_the_accepted_families_are_the_proto_directories_with_their_newest_version() {
-    const NOT_FAMILIES: [&str; 1] = ["type"];
+    const NOT_FAMILIES: [&str; 3] = ["type", "options", "policies"];
     let proto = super::repo_root().join("proto/ctxloom");
     let mut on_disk = Vec::new();
     // `ctxloom/v1`, `ctxloom/v2`: the daemon API's own packages, version

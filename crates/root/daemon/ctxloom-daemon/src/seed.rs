@@ -219,11 +219,16 @@ pub(crate) async fn write_book<S: Store>(
 ) -> Result<(), TestError> {
     let kernel = Kernel::new(registry);
     match book {
-        Book::Command(book) => kernel
+        Book::Command(book) => match kernel
             .handle_any(store, book, sampled)
             .await
-            .map(drop)
-            .map_err(|failure| seed_error(format!("{failure:?}"))),
+            .map_err(|failure| seed_error(format!("{failure:?}")))?
+        {
+            angzarr_embedded::Answer::Accepted(_) => Ok(()),
+            angzarr_embedded::Answer::Refused(refusal) => {
+                Err(seed_error(format!("refused: {refusal:?}")))
+            }
+        },
         Book::Fact(book) => kernel
             .record_any(store, book, sampled)
             .await

@@ -636,7 +636,23 @@ async fn a_held_command_is_delivered_to_the_daemon_its_discovery_names() {
         OWN,
         "projects/amber-quiet-heron/sessions/brisk-copper-moth",
         "cmd:1",
-        &angzarr_embedded::v1::CommandBook::default(),
+        &angzarr_embedded::v1::CommandBook::command_of(
+            angzarr_embedded::v1::Cover {
+                aggregate: trust::TRUST_DOMAIN.to_string(),
+                root: Some(angzarr_embedded::v1::Uuid::from_bytes([9; 16])),
+                edition: None,
+            },
+            &trust::TrustCommand::from(trust::GrantTrust {
+                name: "p".to_string(),
+                project_id: "id".to_string(),
+                etag: "e".to_string(),
+                current_etag: "e".to_string(),
+                actor: trust::Actor {
+                    user: "u".to_string(),
+                },
+            }),
+        )
+        .with_id(angzarr_embedded::v1::Uuid::from_bytes([7; 16])),
         None,
     );
     let deliver = |discovery: run_ports::Discovery| {

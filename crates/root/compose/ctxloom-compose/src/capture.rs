@@ -122,6 +122,11 @@ fn delivery_of(served: Result<angzarr_embedded::Answered, Failure<Rejected>>) ->
         // A fact that lost its race at the retry cap is answered so, never dead-lettered: its
         // sender holds it.
         Err(Failure::Kernel(KernelError::RetryCapExhausted { .. })) => Delivery::Parked,
+        // A fact the kernel finds malformed (an aggregate it does not serve, no cover) is the
+        // sender's to fix, not a daemon that cannot be reached.
+        Err(Failure::Kernel(KernelError::Malformed(malformed))) => Delivery::Refused {
+            detail: format!("{malformed:?}"),
+        },
         Err(Failure::Rejected(rejected)) => Delivery::Refused {
             detail: format!("{rejected:?}"),
         },

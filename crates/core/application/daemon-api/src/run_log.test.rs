@@ -9,7 +9,7 @@ use super::derive;
 
 fn page(sequence: u64, event: impl Into<runs::RunEvent>) -> EventPage {
     EventPage {
-        sequence,
+        sequence: Some(angzarr_embedded::v1::Sequence::at(sequence)),
         body: Some(event_page::Body::Event(event.into().to_any())),
         ..Default::default()
     }
@@ -264,6 +264,13 @@ impl Edge for Counting {
         std::future::pending().await
     }
 
+    async fn record(
+        &self,
+        _: angzarr_embedded::v1::ReferenceBook,
+    ) -> Result<Answered, Failure<Rejected>> {
+        std::future::pending().await
+    }
+
     async fn events(&self, cover: &Cover, from: u64) -> Result<Vec<EventPage>, StoreError> {
         self.reads.fetch_add(1, Ordering::SeqCst);
         if self.failing.load(Ordering::SeqCst) {
@@ -275,7 +282,12 @@ impl Edge for Counting {
             .unwrap()
             .iter()
             .filter(|(c, _)| c == cover)
-            .flat_map(|(_, pages)| pages.iter().filter(|p| p.sequence >= from).cloned())
+            .flat_map(|(_, pages)| {
+                pages
+                    .iter()
+                    .filter(|p| p.sequence.as_ref().map_or(0, |at| at.sequence) >= from)
+                    .cloned()
+            })
             .collect();
         self.pages_read.fetch_add(pages.len(), Ordering::SeqCst);
         Ok(pages)

@@ -40,7 +40,7 @@ async fn family(f: &Fixture) {
         runtime: String::new(),
     };
     let cover = Cover {
-        domain: sessions::SESSION_DOMAIN.to_string(),
+        aggregate: sessions::SESSION_DOMAIN.to_string(),
         root: Some(SessionName::parse(CHILD_NAME).unwrap().root()),
         edition: None,
     };

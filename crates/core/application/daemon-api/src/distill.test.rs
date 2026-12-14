@@ -73,7 +73,7 @@ fn run_text(session: &str) -> String {
 
 fn run_cover(session: &str) -> angzarr_embedded::v1::Cover {
     angzarr_embedded::v1::Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(runs::run_root(session, 1)),
         edition: None,
     }
@@ -140,7 +140,7 @@ async fn answered_run(f: &crate::server::tests::Fixture, session: &str) {
         ..Default::default()
     };
     f.world
-        .handle(sessions::fact_book(cover, &completed, "turn:d:1:completed"))
+        .record(sessions::fact_book(cover, &completed, "turn:d:1:completed"))
         .await
         .unwrap();
 }
@@ -221,7 +221,7 @@ async fn reported(
         },
     };
     f.world
-        .handle(sessions::fact_book(
+        .record(sessions::fact_book(
             run_cover(session),
             &fact,
             &format!("exit:{session}"),
@@ -405,7 +405,7 @@ async fn a_distills_watch_parks_on_its_stream_until_the_outcome_is_recorded() {
 async fn distill_handed(f: &crate::server::tests::Fixture, request_id: &str) -> usize {
     use run_ports::Edge as _;
     let cover = angzarr_embedded::v1::Cover {
-        domain: distill_runs::DISTILL_RUN_DOMAIN.to_string(),
+        aggregate: distill_runs::DISTILL_RUN_DOMAIN.to_string(),
         root: Some(distill_runs::distill_run_root(request_id)),
         edition: None,
     };

@@ -732,7 +732,7 @@ async fn mint_elsewhere(f: &Fixture, project_harp: &str, project_id: &str, harp:
     use run_ports::Edge;
     let name = format!("projects/{project_harp}/sessions/{harp}");
     let cover = angzarr_embedded::v1::Cover {
-        domain: sessions::SESSION_DOMAIN.to_string(),
+        aggregate: sessions::SESSION_DOMAIN.to_string(),
         root: Some(sessions::SessionName::parse(&name).unwrap().root()),
         edition: None,
     };
@@ -1042,7 +1042,7 @@ async fn mint_owned(f: &Fixture, harp: &str, owner: &str) {
     use run_ports::Edge;
     let name = session_name(harp);
     let cover = angzarr_embedded::v1::Cover {
-        domain: sessions::SESSION_DOMAIN.to_string(),
+        aggregate: sessions::SESSION_DOMAIN.to_string(),
         root: Some(sessions::SessionName::parse(&name).unwrap().root()),
         edition: None,
     };
@@ -1208,7 +1208,7 @@ async fn prompt_again(f: &Fixture, harp: &str) {
         ..Default::default()
     };
     let book = sessions::fact_book(cover, &prompt, &format!("prompt-again:{harp}"));
-    f.world.handle(book).await.unwrap();
+    f.world.record(book).await.unwrap();
 }
 
 /// The next event, which must be the session `harp` changed: its session.

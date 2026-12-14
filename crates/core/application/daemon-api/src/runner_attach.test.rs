@@ -52,7 +52,7 @@ fn folded(events: Vec<RunEvent>) -> Feed {
         .into_iter()
         .enumerate()
         .map(|(at, event)| EventPage {
-            sequence: at as u64,
+            sequence: Some(angzarr_embedded::v1::Sequence::at(at as u64)),
             body: Some(event_page::Body::Event(event.to_any())),
             meta: None,
         })
@@ -60,11 +60,11 @@ fn folded(events: Vec<RunEvent>) -> Feed {
     let mut feed = Feed::new();
     feed.project(&EventBook {
         cover: Some(Cover {
-            domain: RUN_DOMAIN.to_string(),
+            aggregate: RUN_DOMAIN.to_string(),
             root: Some(run_root(SESSION, 1)),
             edition: None,
         }),
-        next_sequence: pages.len() as u64,
+        next_sequence: Some(angzarr_embedded::v1::Sequence::at(pages.len() as u64)),
         pages,
         snapshot: None,
         ..Default::default()
@@ -187,12 +187,12 @@ async fn test_the_run_feed_projection_serves_dues_and_wakes_on_a_fold() {
     });
     let pages = vec![
         EventPage {
-            sequence: 0,
+            sequence: Some(angzarr_embedded::v1::Sequence::at(0)),
             body: Some(event_page::Body::Event(enqueued(Face::Terminal).to_any())),
             meta: None,
         },
         EventPage {
-            sequence: 1,
+            sequence: Some(angzarr_embedded::v1::Sequence::at(1)),
             body: Some(event_page::Body::Event(queued(&["a"]).to_any())),
             meta: None,
         },
@@ -201,11 +201,11 @@ async fn test_the_run_feed_projection_serves_dues_and_wakes_on_a_fold() {
         .dispatch(&ProjectRequest {
             events: Some(EventBook {
                 cover: Some(Cover {
-                    domain: RUN_DOMAIN.to_string(),
+                    aggregate: RUN_DOMAIN.to_string(),
                     root: Some(run_root(SESSION, 1)),
                     edition: None,
                 }),
-                next_sequence: 2,
+                next_sequence: Some(angzarr_embedded::v1::Sequence::at(2)),
                 pages,
                 snapshot: None,
                 ..Default::default()

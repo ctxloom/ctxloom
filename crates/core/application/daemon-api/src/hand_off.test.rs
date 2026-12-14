@@ -359,7 +359,7 @@ async fn child_launches(f: &Fixture) -> Vec<sessions::AgentLaunch> {
     use run_ports::Edge as _;
     use sessions::SessionEvent;
     let cover = angzarr_embedded::v1::Cover {
-        domain: sessions::SESSION_DOMAIN.to_string(),
+        aggregate: sessions::SESSION_DOMAIN.to_string(),
         root: Some(angzarr_embedded::v1::Uuid::from_bytes(
             *uuid::Uuid::parse_str(CHILD).unwrap().as_bytes(),
         )),

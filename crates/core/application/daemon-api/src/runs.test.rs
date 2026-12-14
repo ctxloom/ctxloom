@@ -268,7 +268,7 @@ async fn a_run_of_the_record(f: &crate::server::tests::Fixture) -> String {
     f.mint("amber-quiet-heron").await;
     let session = sessions::SessionName::parse(SESSION).unwrap().uid();
     let cover = angzarr_embedded::v1::Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(runs::run_root(&session, 1)),
         edition: None,
     };
@@ -318,7 +318,7 @@ async fn a_run_of_the_record(f: &crate::server::tests::Fixture) -> String {
         ..Default::default()
     };
     f.world
-        .handle(sessions::fact_book(cover, &completed, "turn:r:1:completed"))
+        .record(sessions::fact_book(cover, &completed, "turn:r:1:completed"))
         .await
         .unwrap();
     f.catch_up().await;
@@ -332,7 +332,7 @@ async fn reported(f: &crate::server::tests::Fixture, name: &str, notices: usize)
     let run = name.rsplit('/').next().unwrap();
     let root = uuid::Uuid::parse_str(run).unwrap();
     let cover = angzarr_embedded::v1::Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(angzarr_embedded::v1::Uuid::from_bytes(*root.as_bytes())),
         edition: None,
     };
@@ -350,7 +350,7 @@ async fn reported(f: &crate::server::tests::Fixture, name: &str, notices: usize)
         },
     };
     f.world
-        .handle(sessions::fact_book(cover, &fact, "exit:r"))
+        .record(sessions::fact_book(cover, &fact, "exit:r"))
         .await
         .unwrap();
     f.catch_up().await;
@@ -464,7 +464,7 @@ async fn stopped(f: &crate::server::tests::Fixture, name: &str) {
     let run = name.rsplit('/').next().unwrap();
     let root = uuid::Uuid::parse_str(run).unwrap();
     let cover = angzarr_embedded::v1::Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(angzarr_embedded::v1::Uuid::from_bytes(*root.as_bytes())),
         edition: None,
     };

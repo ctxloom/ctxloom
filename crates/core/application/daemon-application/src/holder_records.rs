@@ -69,7 +69,7 @@ impl<E: Edge + 'static> StoreHolderRecords<E> {
 
     async fn site(&self, site: &str) -> Option<HolderRecord> {
         let cover = Cover {
-            domain: station::STATION_DOMAIN.to_string(),
+            aggregate: station::STATION_DOMAIN.to_string(),
             root: Some(station::station_root(site)),
             edition: None,
         };
@@ -88,7 +88,7 @@ impl<E: Edge + 'static> StoreHolderRecords<E> {
         }
         let pages = self.edge.events(&cover, held.next).await.ok()?;
         for page in &pages {
-            held.next = page.sequence + 1;
+            held.next = page.sequence.as_ref().map_or(0, |at| at.sequence) + 1;
             let Some(event_page::Body::Event(any)) = &page.body else {
                 continue;
             };

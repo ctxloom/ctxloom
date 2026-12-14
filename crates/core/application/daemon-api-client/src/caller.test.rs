@@ -594,11 +594,7 @@ impl DaemonApi for Fake {
         let kind = book
             .page
             .as_ref()
-            .and_then(|page| page.body.clone())
-            .and_then(|body| match body {
-                angzarr_embedded::v1::command_page::Body::Command(command) => command.payload,
-                _ => None,
-            })
+            .and_then(|page| page.payload.clone())
             .map(|payload| payload.type_url.rsplit('.').next().unwrap().to_string())
             .unwrap_or_default();
         let key = book
@@ -626,7 +622,7 @@ impl DaemonApi for Fake {
             true => vec![Projection {
                 projector: "session-index".to_string(),
                 projection: Some(
-                    prost_types::Any::from_msg(&v1::Session {
+                    angzarr_embedded::Any::from_msg(&v1::Session {
                         name: CHILD.to_string(),
                         uid: uuid::Uuid::from_slice(&target.value)
                             .unwrap()
@@ -764,12 +760,10 @@ impl World {
             .books
             .iter()
             .map(|book| {
-                let Some(angzarr_embedded::v1::command_page::Body::Command(command)) =
-                    book.page.as_ref().and_then(|page| page.body.clone())
-                else {
+                let Some(command) = book.page.clone() else {
                     panic!("a command page")
                 };
-                command.payload.unwrap()
+                command.payload.unwrap().into()
             })
             .collect()
     }
@@ -1161,7 +1155,7 @@ async fn a_restart_asks_the_session_keyed_by_the_incarnation_it_asks_of() {
     assert_eq!(asked.reason, wire::RestartReason::Operator as i32);
     assert_eq!(asked.note, "context is stale");
     let cover = world.seen.lock().unwrap().books[0].cover.clone().unwrap();
-    assert_eq!(cover.domain, sessions::SESSION_DOMAIN);
+    assert_eq!(cover.aggregate, sessions::SESSION_DOMAIN);
     assert_eq!(
         world.command_ids(),
         [sessions::command_id(&format!(
@@ -2354,11 +2348,9 @@ async fn a_retitle_with_no_daemon_is_held_and_answered_queued() {
     };
     let book = angzarr_embedded::v1::CommandBook::decode(bytes.as_slice()).unwrap();
     assert_eq!(book.cover.unwrap().root, Some(child.root()));
-    let Some(angzarr_embedded::v1::command_page::Body::Command(command)) =
-        book.page.and_then(|page| page.body)
-    else {
+    let Some(command) = book.page else {
         panic!("a command page")
     };
-    let asked = wire::RequestRetitle::decode(command.payload.unwrap().value.as_slice()).unwrap();
+    let asked = wire::RequestRetitle::decode(command.payload.unwrap().value.as_ref()).unwrap();
     assert_eq!(asked.id, "id-1");
 }

@@ -8,12 +8,10 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use angzarr_embedded::testing::{MemoryStore, Samples};
-use angzarr_embedded::v1::{
-    command_page, Command, CommandBook, CommandPage, Cover, EventBook, EventPage, Uuid,
-};
+use angzarr_embedded::v1::{CommandBook, Cover, EventBook, EventPage, ReferenceBook, Uuid};
 use angzarr_embedded::{
-    Answered, Failure, Handled, Kernel, OnRetryable, Payload, Registry, Rejected, Sampled,
-    StoreError, StreamRef,
+    Answer, Answered, CommandBookExt, Failure, Handled, Kernel, OnRetryable, Payload, Registry,
+    Rejected, Sampled, StoreError, StreamRef,
 };
 use run_ports::{
     check_rel, Edge, Engine, EngineError, Exit, HomeFile, LaunchFailure, Limits, PrepareRequest,
@@ -40,8 +38,6 @@ pub struct TestEdge {
     /// The order the run [`enqueued_by`] records is of, as the plan of that
     /// run decided it: its mint's engine, its loadout, its spec.
     pub recorded: Mutex<Option<Order>>,
-    launches: pending_launches::PendingLaunches,
-    stations: station_index::StationIndexes,
 }
 
 /// What the edge's store clock has been moved by and last read.
@@ -60,62 +56,41 @@ impl Default for TestEdge {
 impl TestEdge {
     pub fn new() -> TestEdge {
         let mut registry = Registry::new();
+        let once = "each aggregate registers once";
+        sessions::register_session(&mut registry, sessions::SessionAggregate::default).expect(once);
         registry
-            .aggregate_upcast::<sessions::SessionAggregate>(
-                sessions::SessionAggregate::default,
-                sessions::session_upcaster(),
-            )
-            .unwrap();
-        registry
-            .aggregate::<sessions::NameClaimAggregate>(sessions::NameClaimAggregate::default)
-            .unwrap();
-        registry
-            .aggregate::<runs::RunAggregate>(runs::RunAggregate::default)
-            .unwrap();
+            .upcast_with(sessions::SESSION_DOMAIN, sessions::session_upcaster())
+            .expect(once);
+        sessions::register_name_claim(&mut registry, sessions::NameClaimAggregate::default)
+            .expect(once);
+        runs::register_run(&mut registry, runs::RunAggregate::default).expect(once);
         // A project's harp, which a session's resource name is built on.
-        registry
-            .aggregate::<projects::ProjectAggregate>(projects::ProjectAggregate::default)
-            .unwrap();
+        projects::register_project(&mut registry, projects::ProjectAggregate::default).expect(once);
         // A project's trust (step 8 U1), which the daemon's trust index folds.
-        registry
-            .aggregate::<trust::TrustAggregate>(trust::TrustAggregate::default)
-            .unwrap();
+        trust::register_trust(&mut registry, trust::TrustAggregate::default).expect(once);
         // A site's station attachment, which the daemon's station index folds.
-        registry
-            .aggregate::<station::StationAggregate>(station::StationAggregate::default)
-            .unwrap();
+        station::register_station(&mut registry, station::StationAggregate::default).expect(once);
         // A library tree (step 10a U0), which the daemon's checkouts fold.
+        library_tree::register_library(&mut registry, library_tree::LibraryAggregate::default)
+            .expect(once);
         registry
-            .aggregate_upcast::<library_tree::LibraryAggregate>(
-                library_tree::LibraryAggregate::default,
+            .upcast_with(
+                library_tree::LIBRARY_DOMAIN,
                 library_tree::library_upcaster(),
             )
-            .unwrap();
+            .expect(once);
         // Who views a library tree: opened and closed by policies on the
         // runs' events, announced to by policies on the library's.
-        registry
-            .aggregate::<tree_viewers::TreeViewersAggregate>(
-                tree_viewers::TreeViewersAggregate::default,
-            )
-            .unwrap();
+        tree_viewers::register_tree_viewers(
+            &mut registry,
+            tree_viewers::TreeViewersAggregate::default,
+        )
+        .expect(once);
         // The cross-domain policies the daemon registers: a run's end told to
         // its session is one.
         ctxloom_policies::register(&mut registry);
-        // The pending launches, folded inline as the daemon's kernel folds
-        // them: what the runner under test reads.
-        let launches = pending_launches::PendingLaunches::default();
-        registry
-            .projector_handler(&pending_launches::SOURCES, launches.clone())
-            .unwrap();
-        // The station index, folded inline as the daemon's kernel folds it.
-        let stations = station_index::StationIndexes::default();
-        registry
-            .projector_handler(&station_index::SOURCES, stations.clone())
-            .unwrap();
         TestEdge {
             registry,
-            launches,
-            stations,
             store: MemoryStore::default(),
             samples: Mutex::new(Samples::starting_at(1_000)),
             clock: Mutex::new(StoreClock { skew: 0, at: 1_000 }),
@@ -148,14 +123,14 @@ impl TestEdge {
     // A test double shipped for tests only; its tests are the callers', not its own.
     #[cfg_attr(test, mutants::skip)]
     pub fn stations(&self) -> station_index::StationIndexes {
-        self.stations.clone()
+        todo!("read-model projector registration: awaiting the read-model port's projector descriptors")
     }
 
     /// The pending launches this edge's kernel folds inline.
     // A test double shipped for tests only; its tests are the callers', not its own.
     #[cfg_attr(test, mutants::skip)]
     pub fn launches(&self) -> pending_launches::PendingLaunches {
-        self.launches.clone()
+        todo!("read-model projector registration: awaiting the read-model port's projector descriptors")
     }
 
     // A test double shipped for tests only; its tests are the callers', not its own.
@@ -190,19 +165,36 @@ impl Edge for TestEdge {
         let cover = book.cover.clone();
         // Boxed: the kernel's future is large, and every caller that awaits
         // this method holds it in its own, so the test threads' 2 MiB.
-        let handled: Handled = Box::pin(kernel.handle_any(&self.store, book, &sampled)).await?;
-        let events = handled
-            .books()
-            .into_iter()
-            .find(|book| book.cover == cover)
-            .unwrap_or(EventBook {
-                cover,
-                ..EventBook::default()
-            });
-        Ok(Answered {
-            events: Some(events),
-            delivery: handled.delivery(),
-        })
+        let handled = match Box::pin(kernel.handle_any(&self.store, book, &sampled)).await {
+            Ok(Answer::Accepted(handled)) => handled,
+            Ok(Answer::Refused(rejected)) => return Err(Failure::Rejected(rejected)),
+            Err(failure) => return Err(widen(failure)),
+        };
+        Ok(answered(handled, cover))
+    }
+
+    // A test double shipped for tests only; its tests are the callers', not its own.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a test fake's own in-memory kernel, never the store"
+    )]
+    #[cfg_attr(test, mutants::skip)]
+    async fn record(&self, book: ReferenceBook) -> Result<Answered, Failure<Rejected>> {
+        let mut sampled: Sampled = self.samples.lock().unwrap().next_sample();
+        {
+            let mut clock = self.clock.lock().unwrap();
+            sampled.now.seconds += clock.skew;
+            clock.at = sampled.now.seconds;
+        }
+        let kernel = Kernel::new(&self.registry).on_retryable(OnRetryable {
+            max_retries: 0,
+            ..OnRetryable::default()
+        });
+        let cover = book.cover.clone();
+        let handled = Box::pin(kernel.record_any(&self.store, book, &sampled))
+            .await
+            .map_err(widen)?;
+        Ok(answered(handled, cover))
     }
 
     async fn events(&self, cover: &Cover, from: u64) -> Result<Vec<EventPage>, StoreError> {
@@ -220,6 +212,47 @@ impl Edge for TestEdge {
                 .await?
                 .next_sequence,
         )
+    }
+}
+
+/// A failure that cannot be a refusal, as one that may.
+fn widen(failure: Failure<std::convert::Infallible>) -> Failure<Rejected> {
+    match failure {
+        Failure::Rejected(never) => match never {},
+        Failure::Downstream {
+            path,
+            error,
+            dead_letters,
+        } => Failure::Downstream {
+            path,
+            error,
+            dead_letters,
+        },
+        Failure::Kernel(error) => Failure::Kernel(error),
+        Failure::Projection {
+            committed,
+            failures,
+            dead_letters,
+        } => Failure::Projection {
+            committed,
+            failures,
+            dead_letters,
+        },
+    }
+}
+
+fn answered(handled: Handled, cover: Option<Cover>) -> Answered {
+    let events = handled
+        .books()
+        .into_iter()
+        .find(|book| book.cover == cover)
+        .unwrap_or(EventBook {
+            cover,
+            ..EventBook::default()
+        });
+    Answered::Accepted {
+        events: Some(events),
+        delivery: handled.delivery(),
     }
 }
 
@@ -244,16 +277,7 @@ pub fn run_cover(session: &str) -> Cover {
 }
 
 fn command_book(cover: Cover, payload: angzarr_embedded::Any) -> CommandBook {
-    CommandBook {
-        cover: Some(cover),
-        page: Some(CommandPage {
-            body: Some(command_page::Body::Command(Command {
-                payload: Some(payload),
-                handling: None,
-            })),
-            ..CommandPage::default()
-        }),
-    }
+    CommandBook::command(cover, payload)
 }
 
 /// Mint `session` as `harp` and enqueue its first run, as a one-shot is.
@@ -300,7 +324,7 @@ async fn session_recorded(edge: &TestEdge, session: &str, harp: &str, order: Opt
                 transcript_path: String::new(),
                 engine_version: None,
             };
-            edge.handle(sessions::fact_book(
+            edge.record(sessions::fact_book(
                 session_cover(session),
                 &bind,
                 &format!("bind:{session}:{native}"),
@@ -376,7 +400,7 @@ pub async fn enqueued_by(edge: &TestEdge, session: &str, harp: &str, holder: &st
             agent: order.workspace.agent.clone(),
             ..Default::default()
         };
-        edge.handle(runs::loadout_book(session, 1, 0, loadout))
+        edge.record(runs::loadout_book(session, 1, 0, loadout))
             .await
             .unwrap();
     }
@@ -386,7 +410,7 @@ pub async fn enqueued_by(edge: &TestEdge, session: &str, harp: &str, holder: &st
         (true, false) => return,
     };
     let run = runs::run_root(session, 1);
-    edge.handle(runs_application::lease_taken_book(
+    edge.record(runs_application::lease_taken_book(
         &run,
         holder,
         run_ports::LEASE_SECONDS,

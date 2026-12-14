@@ -72,7 +72,10 @@ pub(crate) fn api_error(error: library_station::StationError) -> ApiError {
             value,
         } => ApiError::Refused(ApiRefusal {
             code: status,
-            refusal: angzarr_embedded::Any { type_url, value },
+            refusal: angzarr_embedded::Any {
+                type_url,
+                value: value.into(),
+            },
         }),
         StationError::Unimplemented { method } => ApiError::Unimplemented { method },
     }
@@ -113,7 +116,7 @@ pub(crate) fn station_error(error: ApiError) -> library_station::StationError {
         ApiError::Refused(ApiRefusal { code, refusal }) => StationError::Refusal {
             status: code,
             type_url: refusal.type_url,
-            value: refusal.value,
+            value: refusal.value.to_vec(),
         },
         ApiError::Failed { detail } => StationError::Failed { detail },
         ApiError::Diagnosed { code, args } => StationError::Diagnosed {

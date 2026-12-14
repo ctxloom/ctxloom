@@ -256,7 +256,7 @@ impl<D: Daemons> Caller<D> {
             ))
         })?;
         let cover = Cover {
-            domain: RUN_DOMAIN.to_string(),
+            aggregate: RUN_DOMAIN.to_string(),
             root: Some(angzarr_embedded::v1::Uuid::from_bytes(*run.as_bytes())),
             edition: None,
         };
@@ -266,7 +266,7 @@ impl<D: Daemons> Caller<D> {
         };
         let key = format!("ask-withdrawn:{}", approval.uid);
         let book = fact_book(cover, &fact, &key);
-        on_daemon!(self, |api| api.handle(book.clone()).await)
+        on_daemon!(self, |api| api.record(book.clone()).await)
     }
 }
 

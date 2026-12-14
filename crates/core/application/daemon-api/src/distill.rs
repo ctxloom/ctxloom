@@ -31,6 +31,7 @@
 //! between a run's end and its write leaves the run unwritten (the board no
 //! longer lists it), and a repeat of the same distill is a new run.
 
+use crate::answered::Accepted as _;
 use std::sync::Arc;
 
 use agent_feed_port::{Gate, Recorded};
@@ -247,7 +248,7 @@ impl<E: Edge + 'static> Api<E> {
         request_id: &str,
     ) -> Result<Option<Recorded>, ApiError> {
         let cover = angzarr_embedded::v1::Cover {
-            domain: distill_runs::DISTILL_RUN_DOMAIN.to_string(),
+            aggregate: distill_runs::DISTILL_RUN_DOMAIN.to_string(),
             root: Some(distill_runs::distill_run_root(request_id)),
             edition: None,
         };
@@ -255,14 +256,14 @@ impl<E: Edge + 'static> Api<E> {
         let answered = self
             .parts
             .edge
-            .handle(sessions::fact_book(
+            .record(sessions::fact_book(
                 cover,
                 &distill_runs::RecordDistillHanded {},
                 &key,
             ))
             .await
             .map_err(ApiError::failed)?;
-        Ok(Recorded::answered(Gate::OneShotHanded, answered.delivery))
+        Ok(Recorded::answered(Gate::OneShotHanded, answered.delivery()))
     }
 
     /// `DistillFragment`.
@@ -476,13 +477,13 @@ impl<E: Edge + 'static> Api<E> {
         };
         let root = uuid::Uuid::parse_str(run).map_err(ApiError::failed)?;
         let cover = angzarr_embedded::v1::Cover {
-            domain: runs::RUN_DOMAIN.to_string(),
+            aggregate: runs::RUN_DOMAIN.to_string(),
             root: Some(angzarr_embedded::v1::Uuid::from_bytes(*root.as_bytes())),
             edition: None,
         };
         self.parts
             .edge
-            .handle(sessions::fact_book(cover, &fact, &format!("distill:{run}")))
+            .record(sessions::fact_book(cover, &fact, &format!("distill:{run}")))
             .await
             .map(|_| ())
             .map_err(ApiError::failed)

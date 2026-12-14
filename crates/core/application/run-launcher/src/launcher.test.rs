@@ -1670,7 +1670,7 @@ async fn owed_unminted(edge: &TestEdge, session: &str) {
     ))
     .await
     .unwrap();
-    edge.handle(runs_application::lease_taken_book(
+    edge.record(runs_application::lease_taken_book(
         &runs::run_root(session, 1),
         crate::fakes::HOLDER,
         run_ports::LEASE_SECONDS,

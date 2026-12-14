@@ -108,7 +108,7 @@ pub(crate) async fn observed<E: Edge>(
     keyed: (&dyn Sealing, &str),
 ) -> Result<Option<u64>, RunError> {
     let cover = Cover {
-        domain: user_settings::SETTINGS_DOMAIN.to_string(),
+        aggregate: user_settings::SETTINGS_DOMAIN.to_string(),
         root: Some(user_settings::settings_root()),
         edition: None,
     };
@@ -123,7 +123,7 @@ pub(crate) async fn observed<E: Edge>(
     for file in files.iter().filter(|file| file.bytes.is_some()) {
         let fact = fact_of(file, keyed).map_err(|e| RunError::Sealing(Box::new(e)))?;
         let key = format!("settings:{}:{}:{head}", fact.kind as i32, fact.content_id);
-        edge.handle(sessions::fact_book(cover.clone(), &fact, &key))
+        edge.record(sessions::fact_book(cover.clone(), &fact, &key))
             .await
             .map_err(|e| {
                 RunError::Session(CoreError::Failed {
@@ -136,7 +136,9 @@ pub(crate) async fn observed<E: Edge>(
             reason: e.to_string(),
         })
     })?;
-    Ok(pages.last().map(|page| page.sequence))
+    Ok(pages
+        .last()
+        .map(|page| page.sequence.as_ref().map_or(0, |at| at.sequence)))
 }
 
 #[cfg(test)]

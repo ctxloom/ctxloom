@@ -549,11 +549,6 @@ impl Fact for ModelFact {
 pub enum Recorded {
     Applied,
     Duplicate,
-    /// Dead-lettered by the kernel (a handler bug, or the race cap, D13): the
-    /// sender is answered `ANGZARR_REASON_FACT_DEAD_LETTERED`, nothing is
-    /// persisted. The caller treats it as FINAL for that fact and never
-    /// retries it.
-    Parked,
 }
 
 /// Records facts on the caller's own streams.
@@ -566,11 +561,10 @@ impl<E: Edge> Facts<E> {
         Facts { edge }
     }
 
-    /// Record `fact` on a stream `who` owns. The answer is the kernel's: a
-    /// fact it dead-letters (a handler bug, a race lost to the cap, or a
-    /// rejection, which the kernel since 7873207 treats as its handler's bug)
-    /// is `Parked`, and the letter is the kernel's, kept in the store; this
-    /// crate files none.
+    /// Record `fact` on a stream `who` owns. The answer is the kernel's. A
+    /// fact it cannot record (a race lost to the cap, a handler bug) is the
+    /// call's failure, and the kernel keeps no letter for a client's fact: the
+    /// sender holds it and sends it again.
     pub async fn record<F: Fact>(&self, who: &Identity, fact: F) -> Result<Recorded, AppError> {
         self.unexposed(fact.book(who)).await
     }

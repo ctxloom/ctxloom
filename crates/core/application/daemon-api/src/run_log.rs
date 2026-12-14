@@ -40,7 +40,7 @@ impl<E: Edge + 'static> StreamRunLog<E> {
 fn cover_of(run: &str) -> Option<Cover> {
     let root = uuid::Uuid::parse_str(run).ok()?;
     Some(Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(angzarr_embedded::v1::Uuid::from_bytes(*root.as_bytes())),
         edition: None,
     })
@@ -283,7 +283,7 @@ impl Fold {
     pub(crate) fn feed(&mut self, pages: &[EventPage]) -> Vec<Logged> {
         let mut told = Vec::new();
         for page in pages {
-            self.next = page.sequence + 1;
+            self.next = page.sequence.as_ref().map_or(0, |at| at.sequence) + 1;
             if tombstone::is(page) {
                 *self = Fold {
                     next: self.next,
@@ -308,7 +308,7 @@ impl Fold {
         let Ok(event) = runs::RunEvent::from_any(any) else {
             return;
         };
-        let at = page.sequence;
+        let at = page.sequence.as_ref().map_or(0, |at| at.sequence);
         match event {
             runs::RunEvent::RunEnqueued(enqueued) => {
                 self.terminal = enqueued.mode == runs::RunMode::Interactive;

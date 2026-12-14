@@ -20,6 +20,7 @@
 //! which takes the record's answer as its token). An engine that
 //! cannot carry it at this hook records nothing: the session stays owed.
 
+use crate::answered::Accepted as _;
 use std::sync::Arc;
 
 use angzarr_embedded::v1::{Cover, Uuid};
@@ -482,7 +483,7 @@ impl<E: Edge + 'static> Api<E> {
             record.context_epoch,
             loadout,
         );
-        let _ = self.parts.edge.handle(book).await;
+        let _ = self.parts.edge.record(book).await;
     }
 
     /// `fact` recorded on `record`'s session, keyed by the content ids it
@@ -497,7 +498,7 @@ impl<E: Edge + 'static> Api<E> {
             detail: format!("the session id {} is not a UUID", record.id),
         })?;
         let cover = Cover {
-            domain: sessions::SESSION_DOMAIN.to_string(),
+            aggregate: sessions::SESSION_DOMAIN.to_string(),
             root: Some(Uuid::from_bytes(*root.as_bytes())),
             edition: None,
         };
@@ -509,12 +510,12 @@ impl<E: Edge + 'static> Api<E> {
         let answered = self
             .parts
             .edge
-            .handle(sessions::fact_book(cover, fact, &key))
+            .record(sessions::fact_book(cover, fact, &key))
             .await
             .map_err(ApiError::failed)?;
         Ok(agent_feed_port::Recorded::answered(
             agent_feed_port::Gate::ContextRedelivered,
-            answered.delivery,
+            answered.delivery(),
         ))
     }
 }

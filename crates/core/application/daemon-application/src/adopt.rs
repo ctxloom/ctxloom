@@ -177,7 +177,7 @@ impl<E: Edge + 'static> Daemon<E> {
     async fn speak_after_the_exit(&mut self, adopted: &Adopted) {
         let run = text(&adopted.run);
         let cover = angzarr_embedded::v1::Cover {
-            domain: runs::RUN_DOMAIN.to_string(),
+            aggregate: runs::RUN_DOMAIN.to_string(),
             root: Some(adopted.run.clone()),
             edition: None,
         };
@@ -185,7 +185,7 @@ impl<E: Edge + 'static> Daemon<E> {
             notices: Vec::new(),
         };
         let book = sessions::fact_book(cover, &fact, &format!("noticed:{run}"));
-        if let Err(error) = self.edge.handle(book).await {
+        if let Err(error) = self.edge.record(book).await {
             (self.say)(&format!(
                 "{}: its end not told to its watch: {error:?}",
                 adopted.session
@@ -197,7 +197,7 @@ impl<E: Edge + 'static> Daemon<E> {
     /// cannot be read.
     async fn run_read(&mut self, adopted: &Adopted) -> Option<Read> {
         let cover = angzarr_embedded::v1::Cover {
-            domain: runs::RUN_DOMAIN.to_string(),
+            aggregate: runs::RUN_DOMAIN.to_string(),
             root: Some(adopted.run.clone()),
             edition: None,
         };

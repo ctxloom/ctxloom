@@ -29,6 +29,7 @@
 //! REGISTERED root). A refused removal answers [`v1::RemovalRefusal`],
 //! which carries its plan, so the client says what was not done.
 
+use crate::answered::Accepted as _;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
@@ -179,7 +180,7 @@ impl<E: Edge + 'static> Removing<'_, E> {
         for incarnation in 1..=record.incarnation.max(1) {
             let run = runs::run_root(&record.id, incarnation);
             let cover = Cover {
-                domain: runs::RUN_DOMAIN.to_string(),
+                aggregate: runs::RUN_DOMAIN.to_string(),
                 root: Some(run.clone()),
                 edition: None,
             };
@@ -274,7 +275,7 @@ impl<E: Edge + 'static> Removing<'_, E> {
         let key = self.removal_key(&record.harp);
         let book = sessions::keyed_book(session_cover(&record.id), &command, &key);
         match self.api.parts.edge.handle(book).await {
-            Ok(answered) if answered.delivery == DeliveryOutcome::Duplicate => {
+            Ok(answered) if answered.delivery() == DeliveryOutcome::Duplicate => {
                 removal.applied = true;
                 return Ok(removal);
             }
@@ -484,7 +485,7 @@ fn removal_id(key: &str) -> String {
 /// The stream of the session whose id is `session`.
 fn session_cover(session: &str) -> Cover {
     Cover {
-        domain: SESSION_DOMAIN.to_string(),
+        aggregate: SESSION_DOMAIN.to_string(),
         root: Some(Uuid::from_bytes(
             uuid::Uuid::parse_str(session)
                 .unwrap_or_default()
@@ -648,23 +649,17 @@ fn fact_book<M: angzarr_embedded::markup::DomainMessage>(
     cover: Cover,
     fact: &M,
     key: &str,
-) -> angzarr_embedded::v1::CommandBook {
-    use angzarr_embedded::v1::{command_page, CommandBook, CommandPage, Fact, FactOrigin};
-    CommandBook {
-        cover: Some(cover),
-        page: Some(CommandPage {
-            body: Some(command_page::Body::Fact(Fact {
-                payload: Some(
-                    angzarr_embedded::Any::from_msg(&fact.to_wire()).expect("a fact encodes"),
-                ),
-                origin: Some(FactOrigin {
-                    external_id: key.to_string(),
-                    description: "a session removal's step".to_string(),
-                }),
-            })),
-            ..CommandPage::default()
-        }),
-    }
+) -> angzarr_embedded::v1::ReferenceBook {
+    use angzarr_embedded::v1::{FactOrigin, ReferenceBook};
+    use angzarr_embedded::ReferenceBookExt as _;
+    ReferenceBook::fact(
+        cover,
+        angzarr_embedded::Any::from_msg(&fact.to_wire()).expect("a fact encodes"),
+        FactOrigin {
+            external_id: key.to_string(),
+            description: "a session removal's step".to_string(),
+        },
+    )
 }
 
 fn app_failed(detail: &str) -> AppError {
@@ -890,7 +885,7 @@ impl<E: Edge + 'static> Api<E> {
         name: &SessionName,
     ) -> Result<v1::DeleteSessionResponse, ApiError> {
         let cover = |domain: &str| Cover {
-            domain: domain.to_string(),
+            aggregate: domain.to_string(),
             root: Some(name.root()),
             edition: None,
         };

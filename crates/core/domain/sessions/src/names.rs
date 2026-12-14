@@ -30,7 +30,7 @@ impl NameClaimAggregate {
 /// a state its anchor cannot hold (a required field not yet recorded) offers
 /// none, and the stream is replayed whole.
 impl Snapshots for NameClaimAggregate {
-    type Anchor = crate::generated::NameClaimState;
+    type Anchor = crate::domain::NameClaimState;
 
     fn snapshot(&self) -> Option<Self::Anchor> {
         <Self::Anchor as DomainMessage>::from_wire(self.claim.clone().into()).ok()

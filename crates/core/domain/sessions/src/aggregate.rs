@@ -107,7 +107,7 @@ fn fold(session: &mut SessionState, event: SessionEvent, page: &PageContext) {
 /// a state its anchor cannot hold (a required field not yet recorded) offers
 /// none, and the stream is replayed whole.
 impl Snapshots for SessionAggregate {
-    type Anchor = crate::generated::SessionState;
+    type Anchor = crate::domain::SessionState;
 
     fn snapshot(&self) -> Option<Self::Anchor> {
         <Self::Anchor as DomainMessage>::from_wire(self.session.clone().into()).ok()

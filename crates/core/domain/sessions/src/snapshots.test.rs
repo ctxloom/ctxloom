@@ -101,7 +101,7 @@ fn written_by_main(
     session: &Session,
     owner: Option<&str>,
     pending: &[&str],
-) -> crate::generated::SessionState {
+) -> crate::domain::SessionState {
     let mut anchor = session.aggregate().snapshot().expect("a minted session");
     anchor.owner = owner.map(|session| crate::shared::SessionRef {
         session: session.to_string(),
@@ -113,7 +113,7 @@ fn written_by_main(
     anchor
 }
 
-fn restored(anchor: crate::generated::SessionState) -> crate::SessionState {
+fn restored(anchor: crate::domain::SessionState) -> crate::SessionState {
     let mut aggregate = SessionAggregate::default();
     aggregate.restore(anchor).unwrap();
     aggregate.state().clone()
@@ -159,7 +159,7 @@ fn a_child_restored_from_a_main_snapshot_is_handed_nothing() {
 fn a_snapshot_this_build_wrote_is_restored_as_it_is() {
     let mut anchor = written_by_main(&Session::minted(), None, &["m1", "m2"]);
     anchor.sent_messages = vec!["m1".to_string(), "m2".to_string()];
-    anchor.unhanded = vec![crate::generated::UnhandedMessage {
+    anchor.unhanded = vec![crate::domain::UnhandedMessage {
         message_id: "m2".to_string(),
         delivery: crate::shared::Delivery::Steer,
         sender: None,

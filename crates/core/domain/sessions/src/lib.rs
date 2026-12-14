@@ -23,9 +23,24 @@
 // rest now that the engine's observations are the run's; boxing a generated
 // variant is not ours to do, as in the runs, approvals and library-tree layers.
 #[allow(dead_code, clippy::too_many_lines, clippy::large_enum_variant)]
-mod generated {
+mod domain {
     include!(concat!(env!("OUT_DIR"), "/ctxloom.sessions.v1.domain.rs"));
 }
+include!(concat!(env!("OUT_DIR"), "/refusals.rs"));
+include!(concat!(env!("OUT_DIR"), "/angzarr-adapters.rs"));
+/// Each component's generated descriptor: the proto is its only declaration.
+mod descriptors {
+    include!(concat!(env!("OUT_DIR"), "/angzarr-descriptors.rs"));
+}
+/// The generated registration reads each component's first implementation at
+/// `crate::default_<component>::Default<Component>`.
+mod default_session {
+    pub use crate::SessionAggregate as DefaultSession;
+}
+mod default_name_claim {
+    pub use crate::NameClaimAggregate as DefaultNameClaim;
+}
+include!(concat!(env!("OUT_DIR"), "/angzarr-register.rs"));
 // The shared value types (`proto/ctxloom/type/v1`): this crate's own
 // generated copy.
 #[allow(dead_code)]
@@ -55,19 +70,11 @@ mod wake;
 use angzarr_embedded::Timestamp;
 use scheduler::RecordAlarmReached;
 
-/// The session aggregate's commands, one variant per command type.
-pub type SessionCommand = SessionStateCommand;
-/// The session aggregate's events, one variant per event type.
-pub type SessionEvent = SessionStateEvent;
-/// The name-claim aggregate's commands, one variant per command type.
-pub type NameClaimCommand = NameClaimStateCommand;
-/// The name-claim aggregate's events, one variant per event type.
-pub type NameClaimEvent = NameClaimStateEvent;
 pub use aggregate::SessionAggregate;
 pub use context::{drawn_on, touched, CONFIG_CHANGED};
 pub use daemon::{clear_handed_key, command_id, delivery_word, keyed_book, title_run_key};
 pub use deliveries::{engine_deliveries, takes, told_by_the_daemon};
-pub use generated::*;
+pub use domain::*;
 pub use harp::{validate, validate_session_name, RESERVED_PREFIX, RESERVED_REASON};
 pub use ids::{parse_id, request_id, IdInvalid};
 pub use launch::{

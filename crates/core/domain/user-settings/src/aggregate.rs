@@ -1,14 +1,11 @@
 //! The user-settings aggregate on angzarr-embedded's markup: facts in, the
 //! change recorded.
 
-use angzarr_embedded::markup::{
-    pack_message, Bug, Context, FactEmit, PageContext, Report, Snapshots,
-};
-use angzarr_embedded_macros::{aggregate, applies, handles_fact};
+use angzarr_embedded::markup::{Context, PageContext, Report};
 
 use crate::{
-    HomeWriteNarrowed, RecordHomeWriteNarrowed, RecordSettingsObserved, SettingsEvent,
-    SettingsObserved, UserSettings,
+    Bug, HomeWriteNarrowed, RecordHomeWriteNarrowed, RecordHomeWriteNarrowedEmits,
+    RecordSettingsObserved, RecordSettingsObservedEmits, SettingsObserved, UserSettings,
 };
 
 #[derive(Clone, Debug, Default)]
@@ -23,30 +20,14 @@ impl SettingsAggregate {
     }
 }
 
-/// Snapshots the folded settings as their anchor, which holds every file as
-/// the stream last observed it (its sequence, path, presence, content id and
-/// bytes).
-impl Snapshots for SettingsAggregate {
-    type Anchor = crate::generated::UserSettingsState;
-
-    fn snapshot(&self) -> Option<Self::Anchor> {
-        Some(anchor_of(&self.settings))
-    }
-
-    fn restore(&mut self, anchor: Self::Anchor) -> Result<(), Report> {
-        self.settings = settings_of(anchor);
-        Ok(())
-    }
-}
-
 /// The settings as their anchor.
-pub(crate) fn anchor_of(settings: &UserSettings) -> crate::generated::UserSettingsState {
-    crate::generated::UserSettingsState {
+pub(crate) fn anchor_of(settings: &UserSettings) -> crate::domain::UserSettingsState {
+    crate::domain::UserSettingsState {
         content_ids: Default::default(),
         files: settings
             .files
             .iter()
-            .map(|(kind, file)| crate::generated::ObservedFileState {
+            .map(|(kind, file)| crate::domain::ObservedFileState {
                 kind: *kind,
                 sequence: file.sequence,
                 path: file.path.clone(),
@@ -60,7 +41,7 @@ pub(crate) fn anchor_of(settings: &UserSettings) -> crate::generated::UserSettin
 }
 
 /// The settings an anchor holds.
-pub(crate) fn settings_of(anchor: crate::generated::UserSettingsState) -> UserSettings {
+pub(crate) fn settings_of(anchor: crate::domain::UserSettingsState) -> UserSettings {
     UserSettings {
         files: anchor
             .files
@@ -82,15 +63,19 @@ pub(crate) fn settings_of(anchor: crate::generated::UserSettingsState) -> UserSe
     }
 }
 
-#[aggregate(domain = "user-settings", command = crate::UserSettingsStateCommand, event = SettingsEvent)]
-impl SettingsAggregate {
+/// The user-settings interface the proto declares: the trait is the domain layer's, named like
+/// the component, which the plain `UserSettings` of the folded settings shadows at the root.
+impl crate::domain::UserSettings for SettingsAggregate {
     /// A scan of one settings file: recorded when it says something the
     /// stream does not hold (new content, the file gone or back), else
     /// nothing, so a re-read of an unchanged file adds no event.
-    #[handles_fact(RecordSettingsObserved)]
-    fn observed(&self, fact: RecordSettingsObserved, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
-        let _ = ctx;
-        let event = self
+    fn record_settings_observed(
+        &self,
+        fact: &RecordSettingsObserved,
+        _ctx: &Context,
+    ) -> Result<RecordSettingsObservedEmits, Bug> {
+        let fact = fact.clone();
+        Ok(self
             .settings
             .differs(fact.kind, fact.present, &fact.content_id)
             .then_some(SettingsObserved {
@@ -100,38 +85,50 @@ impl SettingsAggregate {
                 content_id: fact.content_id,
                 content: fact.content,
                 sealed: fact.sealed,
-            });
-        Ok(FactEmit::of(event.map(|event| pack_message(&event))))
+            })
+            .map_or_else(RecordSettingsObservedEmits::none, Into::into))
     }
 
     /// The user narrows or restores a predefined home write entry: recorded
     /// only when it changes what the stream holds.
-    #[handles_fact(RecordHomeWriteNarrowed)]
-    fn narrowed(
+    fn record_home_write_narrowed(
         &self,
-        fact: RecordHomeWriteNarrowed,
-        ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
-        let _ = ctx;
-        let event =
-            self.settings
-                .narrows(&fact.entry, fact.disabled)
-                .then_some(HomeWriteNarrowed {
-                    entry: fact.entry,
-                    disabled: fact.disabled,
-                });
-        Ok(FactEmit::of(event.map(|event| pack_message(&event))))
+        fact: &RecordHomeWriteNarrowed,
+        _ctx: &Context,
+    ) -> Result<RecordHomeWriteNarrowedEmits, Bug> {
+        let fact = fact.clone();
+        Ok(self
+            .settings
+            .narrows(&fact.entry, fact.disabled)
+            .then_some(HomeWriteNarrowed {
+                entry: fact.entry,
+                disabled: fact.disabled,
+            })
+            .map_or_else(RecordHomeWriteNarrowedEmits::none, Into::into))
     }
 
-    #[applies(HomeWriteNarrowed)]
-    fn home_write_narrowed(&mut self, event: HomeWriteNarrowed, page: &PageContext) {
-        let _ = page;
-        self.settings.narrow(&event.entry, event.disabled);
+    fn apply_home_write_narrowed(
+        state: &mut Self,
+        event: &HomeWriteNarrowed,
+        _page: &PageContext<'_>,
+    ) {
+        state.settings.narrow(&event.entry, event.disabled);
     }
 
-    #[applies(SettingsObserved)]
-    fn settings_observed(&mut self, event: SettingsObserved, page: &PageContext) {
-        self.settings.apply(event, page.sequence);
+    fn apply_settings_observed(state: &mut Self, event: &SettingsObserved, page: &PageContext<'_>) {
+        state.settings.apply(event.clone(), page.sequence);
+    }
+
+    /// Snapshots the folded settings as their anchor, which holds every file as
+    /// the stream last observed it (its sequence, path, presence, content id and
+    /// bytes).
+    fn snapshot(&self) -> Option<crate::domain::UserSettingsState> {
+        Some(anchor_of(&self.settings))
+    }
+
+    fn restore(&mut self, anchor: crate::domain::UserSettingsState) -> Result<(), Report> {
+        self.settings = settings_of(anchor);
+        Ok(())
     }
 }
 

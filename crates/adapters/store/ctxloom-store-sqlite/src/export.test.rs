@@ -110,7 +110,7 @@ async fn test_a_pending_outbox_is_refused_and_nothing_is_left() {
         origin: "policy".to_string(),
         message: Any {
             type_url: "type.googleapis.com/ctxloom.trust.v1.GrantTrust".to_string(),
-            value: Vec::new().into(),
+            value: Vec::new(),
         },
         edition: None,
     };

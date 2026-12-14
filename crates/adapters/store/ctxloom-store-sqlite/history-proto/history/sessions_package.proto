@@ -5,7 +5,8 @@ syntax = "proto3";
 // URLs a store keeps verbatim (`/ctxloom.sessions.v1.ProjectNamed`); the messages live now in
 // `ctxloom.projects.v1`, with these very fields. The store export expands each stored `Any`
 // through the descriptors, so it needs the old names to read such a store; nothing else
-// compiles this file, and no code decides with it. A later build carries these pages to the
+// compiles this file (the store adapter's build.rs; it is outside the API's buf module), and no
+// code decides with it. A later build carries these pages to the
 // current names (the store carry's rewrite), and this file is the list of what the export reads
 // under a name of the past: a type no proto names is refused, by name, never dropped.
 package ctxloom.sessions.v1;

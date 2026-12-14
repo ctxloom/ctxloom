@@ -110,5 +110,9 @@ fn test_no_store_is_refused_and_nothing_is_made() {
     let env = Env::new();
     let ran = env.run(&["store", "export"]);
     assert_ne!(ran.code, 0, "{}", ran.said());
-    assert!(!env.home().join(".ctxloom").exists(), "{}", ran.said());
+    assert!(
+        !files::exists(env.home().join(".ctxloom")),
+        "{}",
+        ran.said()
+    );
 }

@@ -11,7 +11,7 @@
 
 use std::sync::Arc;
 
-use angzarr_coordinator::angzarr_coordinator_base::{Answer, Answered, Coded, Refusal as _};
+use angzarr_coordinator::angzarr_coordinator_base::{Answer, Answered, Coded};
 use angzarr_coordinator::angzarr_ports::BoxFuture;
 use angzarr_coordinator::angzarr_proto::v1::{
     command_page, fact_page, ClientProvenance, CommandBook, CommandPage, Cover, DeliveryOutcome,

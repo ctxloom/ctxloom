@@ -38,7 +38,7 @@ use std::sync::{Arc, Mutex};
 use std::task::Poll;
 use std::time::{Duration, Instant};
 
-use angzarr_embedded::v1::{CommandBook, Uuid};
+use angzarr_embedded::v1::{ReferenceBook, Uuid};
 use client_args::Flags;
 use daemon_ports::{Called, DaemonApi, Daemons, RunEvents};
 use daemon_proto::v1;
@@ -402,7 +402,7 @@ impl Reports for DaemonReports {
 
 /// One renewal's attempt: the daemon serving, found (or started) within the
 /// report's bound, told it once; none found, or none answering, it is dropped.
-fn renewed(env: &Arc<process_env::EnvSnapshot>, book: CommandBook) -> Reported {
+fn renewed(env: &Arc<process_env::EnvSnapshot>, book: ReferenceBook) -> Reported {
     let clock = crate::capture::Deadline(Instant::now() + REPORT_BOUND);
     let Some(found) = crate::daemon::hook_daemon(env, crate::capture::spawn_wait(&clock)) else {
         return Reported::Lost {
@@ -426,7 +426,7 @@ struct ReportAt<'a, H: run_ports::HeldFacts> {
 }
 
 impl<H: run_ports::HeldFacts> ReportAt<'_, H> {
-    fn deliver(&self, book: CommandBook, incarnation: u32) -> Reported {
+    fn deliver(&self, book: ReferenceBook, incarnation: u32) -> Reported {
         let clock = crate::capture::Deadline(Instant::now() + REPORT_BOUND);
         let found = crate::daemon::hook_daemon(self.env, crate::capture::spawn_wait(&clock));
         let item = runs_application::RunReport {
@@ -527,13 +527,11 @@ fn not_held_why(not: &runs_application::NotHeld) -> String {
 }
 
 /// The external id a fact's book carries.
-fn external_id_of(book: &CommandBook) -> String {
-    match book.page.as_ref().and_then(|page| page.body.as_ref()) {
-        Some(angzarr_embedded::v1::command_page::Body::Fact(fact)) => fact
-            .origin
-            .as_ref()
-            .map(|origin| origin.external_id.clone())
-            .unwrap_or_default(),
+fn external_id_of(book: &ReferenceBook) -> String {
+    match book.page.as_ref().and_then(|page| page.provenance.as_ref()) {
+        Some(angzarr_embedded::v1::fact_page::Provenance::External(origin)) => {
+            origin.external_id.clone()
+        }
         _ => String::new(),
     }
 }
@@ -555,7 +553,7 @@ fn wait_at_the_gate(wiring: &Wiring) {
 /// The fact a report is, on the run's stream, keyed by its run as the
 /// launcher keys its own (`started:<run>`, `exit:<run>`,
 /// `launch-failed:<run>`): a report the daemon also records is one fact.
-fn report_book(launch: &Launch, report: &Report) -> Result<CommandBook, sessions::IdInvalid> {
+fn report_book(launch: &Launch, report: &Report) -> Result<ReferenceBook, sessions::IdInvalid> {
     let id = |text: &str| {
         let id = sessions::parse_id(text)?;
         Ok::<_, sessions::IdInvalid>(Uuid::from_bytes(*id.as_bytes()))

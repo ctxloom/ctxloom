@@ -33,15 +33,14 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use angzarr_embedded::v1::{DeliveryOutcome, Uuid};
-use angzarr_embedded::{Failure, KernelError};
+use angzarr_embedded::{Failure, KernelError, Rejected};
 use coded_diagnostic::Diagnostic;
 use daemon_proto::Packages;
 use hook_relay::HookAnswer;
 use hook_relay::{NotRecorded, Recording, Unrecorded};
 use hook_sink_grpc::GrpcSink;
 use run_ports::{
-    Arrival, Bearer, Bound, CertError, CommandSink, Delivery, Edge, FactSink, HeldCommand,
-    HeldFacts, Unserved,
+    Bearer, Bound, CertError, CommandSink, Delivery, Edge, FactSink, HeldCommand, HeldFacts,
 };
 use runs_application::{
     delivery_budget, Capture, HoldReport, Holding, HookClock, Kept, NotHeld, Outcome, Serving, Why,
@@ -62,7 +61,7 @@ impl<E: Edge + 'static> EdgeSink<E> {
 impl<E: Edge + 'static> FactSink for EdgeSink<E> {
     fn deliver(
         &self,
-        book: angzarr_embedded::v1::CommandBook,
+        book: angzarr_embedded::v1::ReferenceBook,
         _: Option<&daemon_proto::Packages>,
         within: Duration,
     ) -> Delivery {
@@ -79,7 +78,7 @@ impl<E: Edge + 'static> FactSink for EdgeSink<E> {
                         detail: e.to_string(),
                     })?;
                 runtime.block_on(async {
-                    tokio::time::timeout(within, edge.serve(book, Arrival::Loopback))
+                    tokio::time::timeout(within, edge.record(book))
                         .await
                         .map_err(|_| Delivery::TimedOut)
                 })
@@ -111,25 +110,22 @@ impl<E: Edge + 'static> CommandSink for EdgeSink<E> {
 }
 
 /// What the edge's answer to a fact means to its sender.
-fn delivery_of(served: Result<angzarr_embedded::Answered, Unserved>) -> Delivery {
+fn delivery_of(served: Result<angzarr_embedded::Answered, Failure<Rejected>>) -> Delivery {
     match served {
-        Ok(answered) => match answered.delivery {
+        Ok(answered) => match run_ports::delivery_of(&answered) {
             DeliveryOutcome::Applied => Delivery::Applied,
             DeliveryOutcome::Duplicate => Delivery::Duplicate,
             DeliveryOutcome::Unspecified => Delivery::Refused {
                 detail: "the kernel gave no delivery outcome".to_string(),
             },
         },
-        Err(Unserved::Hidden { domain }) => Delivery::Refused {
-            detail: format!("the domain {domain} is not served"),
-        },
-        Err(Unserved::Failed(Failure::Kernel(KernelError::FactDeadLettered { .. }))) => {
-            Delivery::Parked
-        }
-        Err(Unserved::Failed(Failure::Rejected(rejected))) => Delivery::Refused {
+        // A fact that lost its race at the retry cap is answered so, never dead-lettered: its
+        // sender holds it.
+        Err(Failure::Kernel(KernelError::RetryCapExhausted { .. })) => Delivery::Parked,
+        Err(Failure::Rejected(rejected)) => Delivery::Refused {
             detail: format!("{rejected:?}"),
         },
-        Err(Unserved::Failed(other)) => Delivery::Unavailable {
+        Err(other) => Delivery::Unavailable {
             detail: format!("{other:?}"),
         },
     }
@@ -141,7 +137,7 @@ pub struct Unreachable;
 impl FactSink for Unreachable {
     fn deliver(
         &self,
-        _: angzarr_embedded::v1::CommandBook,
+        _: angzarr_embedded::v1::ReferenceBook,
         _: Option<&daemon_proto::Packages>,
         _: Duration,
     ) -> Delivery {
@@ -224,7 +220,7 @@ pub fn daemon_sink(discovery: run_ports::Discovery, offer: Packages) -> DaemonSi
 impl FactSink for DaemonSink {
     fn deliver(
         &self,
-        book: angzarr_embedded::v1::CommandBook,
+        book: angzarr_embedded::v1::ReferenceBook,
         offer: Option<&daemon_proto::Packages>,
         within: Duration,
     ) -> Delivery {
@@ -255,7 +251,7 @@ fn refusal_text(error: &CertError) -> String {
 impl FactSink for HookSink {
     fn deliver(
         &self,
-        book: angzarr_embedded::v1::CommandBook,
+        book: angzarr_embedded::v1::ReferenceBook,
         offer: Option<&daemon_proto::Packages>,
         within: Duration,
     ) -> Delivery {

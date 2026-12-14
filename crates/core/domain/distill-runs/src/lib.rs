@@ -5,15 +5,22 @@
 //! and a resend is a DUPLICATE, which launches nothing.
 
 #[allow(dead_code)]
-mod generated {
+mod domain {
     include!(concat!(env!("OUT_DIR"), "/ctxloom.runs.v1.domain.rs"));
 }
+include!(concat!(env!("OUT_DIR"), "/angzarr-adapters.rs"));
+/// The generated registration reads each component's first implementation at
+/// `crate::default_<component>::Default<Component>`.
+mod default_distill_run {
+    pub use crate::DistillRunAggregate as DefaultDistillRun;
+}
+include!(concat!(env!("OUT_DIR"), "/angzarr-register.rs"));
 mod aggregate;
 mod name;
 
 /// The aggregate's events, one variant per event type.
-pub type DistillEvent = DistillRunStateEvent;
+pub type DistillEvent = DistillRunEvent;
 
 pub use aggregate::DistillRunAggregate;
-pub use generated::*;
+pub use domain::*;
 pub use name::{distill_run_key, distill_run_root, DISTILL_RUN_DOMAIN};

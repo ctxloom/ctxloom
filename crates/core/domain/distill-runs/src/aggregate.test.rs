@@ -2,46 +2,53 @@
 //! recorded once, and a resend of it nothing.
 
 use angzarr_embedded::markup::DomainMessage;
-use angzarr_embedded::testing::{Harness, Samples};
-use angzarr_embedded::v1::{command_page, CommandBook, CommandPage, Cover, Fact, FactOrigin};
-use angzarr_embedded::{Any, Registry};
+use angzarr_embedded::testing::{block_on_ready, Harness, Samples};
+use angzarr_embedded::v1::{Cover, FactOrigin, ReferenceBook};
+use angzarr_embedded::{Any, Handled, Kernel, OnRetryable, Payload, ReferenceBookExt, Registry};
 
 use crate::{
     distill_run_key, distill_run_root, DistillEvent, DistillRunAggregate, RecordDistillHanded,
     DISTILL_RUN_DOMAIN,
 };
 
-fn harness(request_id: &str) -> Harness<DistillRunAggregate> {
+/// The distill-run aggregate as the kernel runs it: its generated adapter.
+type Adapter = crate::adapters::DistillRun<DistillRunAggregate>;
+
+fn harness(request_id: &str) -> Harness<Adapter> {
     let mut registry = Registry::new();
-    registry
-        .aggregate::<DistillRunAggregate>(DistillRunAggregate::default)
-        .unwrap();
+    crate::register_distill_run(&mut registry, DistillRunAggregate::default).unwrap();
     let cover = Cover {
-        domain: DISTILL_RUN_DOMAIN.to_string(),
+        aggregate: DISTILL_RUN_DOMAIN.to_string(),
         root: Some(distill_run_root(request_id)),
         edition: None,
     };
     Harness::new(registry, cover).with_samples(Samples::starting_at(100))
 }
 
-fn book(request_id: &str, key: &str) -> CommandBook {
-    CommandBook {
-        cover: Some(Cover {
-            domain: DISTILL_RUN_DOMAIN.to_string(),
+fn book(request_id: &str, key: &str) -> ReferenceBook {
+    ReferenceBook::fact(
+        Cover {
+            aggregate: DISTILL_RUN_DOMAIN.to_string(),
             root: Some(distill_run_root(request_id)),
             edition: None,
-        }),
-        page: Some(CommandPage {
-            body: Some(command_page::Body::Fact(Fact {
-                payload: Some(Any::from_msg(&RecordDistillHanded {}.to_wire()).unwrap()),
-                origin: Some(FactOrigin {
-                    external_id: key.to_string(),
-                    description: String::new(),
-                }),
-            })),
-            ..CommandPage::default()
-        }),
-    }
+        },
+        Any::from_msg(&RecordDistillHanded {}.to_wire()).unwrap(),
+        FactOrigin {
+            external_id: key.to_string(),
+            description: String::new(),
+        },
+    )
+}
+
+/// `book` recorded through the kernel at `at`'s next sample.
+fn record(harness: &Harness<Adapter>, at: &mut Samples, book: ReferenceBook) -> Handled {
+    let sampled = at.next_sample();
+    let kernel = Kernel::new(harness.registry()).on_retryable(OnRetryable {
+        max_retries: 0,
+        ..OnRetryable::default()
+    });
+    block_on_ready(kernel.record::<Adapter, _>(harness.store(), book, &sampled))
+        .expect("a fact is never refused")
 }
 
 /// The idempotency key and root derive from the request id, so distinct requests never
@@ -56,15 +63,29 @@ fn the_key_names_the_request() {
 /// same key is a DUPLICATE.
 #[test]
 fn a_distill_handed_is_recorded_once_per_request() {
-    let mut harness = harness("r-1");
+    let harness = harness("r-1");
+    let mut at = Samples::starting_at(100);
     let key = distill_run_key("r-1");
-    let events = harness.when_book(book("r-1", &key)).events();
+    assert!(matches!(
+        record(&harness, &mut at, book("r-1", &key)),
+        Handled::Applied(_)
+    ));
+    let events: Vec<DistillEvent> = harness
+        .pages()
+        .iter()
+        .map(|page| match &page.body {
+            Some(angzarr_embedded::v1::event_page::Body::Event(event)) => {
+                DistillEvent::from_any(event).unwrap()
+            }
+            other => panic!("not a domain event: {other:?}"),
+        })
+        .collect();
     assert!(
         matches!(events.as_slice(), [DistillEvent::DistillHanded(_)]),
         "{events:?}"
     );
     assert!(harness.state().handed());
-    let again = harness.when_book(book("r-1", &key)).handled().unwrap();
+    let again = record(&harness, &mut at, book("r-1", &key));
     assert!(
         matches!(again, angzarr_embedded::Handled::Duplicate(..)),
         "a resend is a DUPLICATE"
@@ -75,15 +96,14 @@ fn a_distill_handed_is_recorded_once_per_request() {
 /// fresh aggregate snapshots as not handed.
 #[test]
 fn a_distill_restored_from_its_snapshot_is_handed_as_the_fold_made_it() {
-    use angzarr_embedded::markup::Snapshots;
-    let mut harness = harness("r-1");
-    harness
-        .when_book(book("r-1", &distill_run_key("r-1")))
-        .events();
+    use crate::domain::DistillRun as _;
+    let harness = harness("r-1");
+    let mut at = Samples::starting_at(100);
+    record(&harness, &mut at, book("r-1", &distill_run_key("r-1")));
     let folded = harness.state();
     assert!(folded.handed());
     let mut restored = DistillRunAggregate::default();
-    restored.restore(folded.snapshot().unwrap()).unwrap();
+    restored.restore(folded.0.snapshot().unwrap()).unwrap();
     assert!(restored.handed());
     assert!(!DistillRunAggregate::default().snapshot().unwrap().handed);
 }

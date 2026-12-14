@@ -93,33 +93,28 @@ impl World {
                 library_tree::library_upcaster(),
             )
             .expect(once);
-        // interim: projector descriptor built in Rust until the R9 projector declaration is settled
-        fn described<H: angzarr_embedded::ProjectorHandler + 'static>(
-            registry: &mut Registry,
-            handler: H,
-            sources: &[&str],
-        ) {
-            let descriptor = held_projection::descriptor(handler.name(), sources);
-            registry
-                .described_projector(descriptor, handler)
-                .expect("each projector registers once");
-        }
         let checkouts = library_checkout::LibraryCheckouts::default();
         registry
             .described_projector(library_checkout::descriptor(&checkouts), checkouts.clone())
             .expect(once);
         if let Some(index) = index {
-            described(&mut registry, index, &session_index::SOURCES);
+            registry
+                .described_projector(session_index::descriptor(&index), index)
+                .expect(once);
         }
         if let Some(pending) = pending {
-            described(&mut registry, pending, &pending_messages::SOURCES);
+            registry
+                .described_projector(pending_messages::descriptor(&pending), pending)
+                .expect(once);
         }
         let launches = pending_launches::PendingLaunches::default();
         registry
             .described_projector(pending_launches::descriptor(&launches), launches.clone())
             .expect(once);
         if let Some(board) = board {
-            described(&mut registry, board, &daemon_board::SOURCES);
+            registry
+                .described_projector(daemon_board::descriptor(&board), board)
+                .expect(once);
         }
         Arc::new(World {
             registry,

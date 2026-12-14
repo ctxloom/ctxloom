@@ -7,3 +7,4 @@ ctxloom-store-sqlite-export-held = the store at { $path } is open to another pro
 ctxloom-store-sqlite-export-target-exists = { $path } is there already; the export is never written over a file
 ctxloom-store-sqlite-export-copy-failed = could not copy the store to { $path } to export it from: { $ext_err_txt }
 ctxloom-store-sqlite-export-write-failed = could not write the export to { $path }: { $ext_err_txt }
+ctxloom-store-sqlite-export-previous-generation = the store at { $path } was written by the previous generation of ctxloom (migration level { $level }), which this build cannot open: export it with the previous ctxloom build (`ctxloom store export`), then start this one

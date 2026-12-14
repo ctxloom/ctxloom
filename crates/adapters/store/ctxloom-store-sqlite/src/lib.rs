@@ -32,6 +32,7 @@
 
 mod error;
 mod export;
+mod generation;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -49,6 +50,7 @@ pub use angzarr_store_transfer::EN_US as TRANSFER_EN_US;
 pub use error::diagnostic_samples;
 pub use error::{ExportError, StoreOpenError, EN_US};
 pub use export::{Exported, EXPORT_FILE_NAME};
+pub use generation::{judge, Generation};
 pub use sqlite_store_opener::OpenError;
 pub use sqlite_store_opener::EN_US as OPENER_EN_US;
 

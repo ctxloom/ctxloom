@@ -38,6 +38,11 @@ pub enum ExportError {
     Copy { path: String, detail: String },
     /// The copy could not be opened, or migrated to the build's ledger.
     Open(OpenError),
+    /// The copy could not be judged (the read-only probes failed).
+    Probe(StoreError),
+    /// An earlier generation of ctxloom wrote the store, which this build cannot open: it is
+    /// exported by the build that wrote it, with `ctxloom store export`, and this one carries it.
+    PreviousGeneration { path: String, level: u64 },
     /// The transfer refused the rows, or could not write them.
     Transfer(angzarr_store_transfer::ExportError),
     /// The export could not be written, or put where it is named.
@@ -60,6 +65,8 @@ impl Diagnostic for ExportError {
             ExportError::TargetExists { .. } => code!("export-target-exists"),
             ExportError::Copy { .. } => code!("export-copy-failed"),
             ExportError::Open(error) => error.code(),
+            ExportError::Probe(error) => Diagnostic::code(error),
+            ExportError::PreviousGeneration { .. } => code!("export-previous-generation"),
             ExportError::Transfer(error) => error.code(),
             ExportError::Write { .. } => code!("export-write-failed"),
         }
@@ -79,6 +86,10 @@ impl Diagnostic for ExportError {
                 ("ext_err_txt", detail.as_str().into()),
             ],
             ExportError::Open(error) => error.args(),
+            ExportError::Probe(error) => Diagnostic::args(error),
+            ExportError::PreviousGeneration { path, level } => {
+                vec![("path", path.as_str().into()), ("level", Arg::Uint(*level))]
+            }
             ExportError::Transfer(error) => error.args(),
         }
     }
@@ -164,7 +175,11 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         path: path.clone(),
         detail: detail.clone(),
     }));
-    all.push(Box::new(ExportError::Write { path, detail }));
+    all.push(Box::new(ExportError::Write {
+        path: path.clone(),
+        detail,
+    }));
+    all.push(Box::new(ExportError::PreviousGeneration { path, level: 7 }));
     all.extend(angzarr_store_transfer::diagnostic_samples());
     all
 }

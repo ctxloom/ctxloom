@@ -22,7 +22,9 @@ use std::path::{Path, PathBuf};
 use file_system::Open;
 use os::Mode;
 
-use crate::{ExportError, Stores, FILE_NAME};
+use angzarr_embedded::angzarr_store_sqlite::SqliteStore;
+
+use crate::{judge, ExportError, Generation, Stores, FILE_NAME};
 
 /// What the export is called when no target is named, beside the store (`<home>/ctxloom.db`):
 /// `<home>/ctxloom.db.export.jsonl`. A build of a later generation finds an old store's export
@@ -88,21 +90,28 @@ impl Stores {
     ) -> Result<Exported, ExportError> {
         let copy = scratch.join(FILE_NAME);
         self.copy_of_store(source, &copy)?;
-        let store = self
-            .opener
-            .open_for_write(&copy)
-            .await
-            .map_err(ExportError::Open)?;
+        let judged = self
+            .fs
+            .real_path(&copy)
+            .map_err(|error| copy_failed(&copy, &error))?;
+        if let Generation::Previous { level } = judge(&judged).await.map_err(ExportError::Probe)? {
+            return Err(ExportError::PreviousGeneration {
+                path: source.display().to_string(),
+                level,
+            });
+        }
+        let store = SqliteStore::over(
+            self.opener
+                .open_for_write(&copy)
+                .await
+                .map_err(ExportError::Open)?,
+        );
         let pool = angzarr_store_transfer::descriptor_pool(&[DESCRIPTORS])
             .map_err(ExportError::Transfer)?;
         let mut bytes = Vec::new();
         let exported = angzarr_store_transfer::export(&store, &pool, &mut bytes).await;
-        let closed = store.close().await;
+        store.close().await;
         let end = exported.map_err(ExportError::Transfer)?;
-        closed.map_err(|error| ExportError::Write {
-            path: copy.display().to_string(),
-            detail: error.to_string(),
-        })?;
         self.put(scratch, target, &bytes)?;
         Ok(Exported {
             path: target.to_path_buf(),

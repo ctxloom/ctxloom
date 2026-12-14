@@ -240,7 +240,8 @@ impl Run {
         if emptied {
             self.owed.remove(&turn);
             self.held.remove(&turn);
-            self.attempts.remove(&turn);
+            // The count of refusals is kept: it only goes up, so the next refusal is recorded and
+            // told under a key of its own.
         }
     }
 

@@ -63,7 +63,10 @@ fn test_the_notice_says_why_and_what_to_do_in_the_catalog() {
         .unwrap();
     assert!(fix.contains("claude setup-token"));
     assert!(fix.contains("export CLAUDE_CODE_OAUTH_TOKEN"));
-    assert!(!catalog.contains("{ $"), "the notice has no args");
+    assert!(
+        !message.contains("{ $") && !fix.contains("{ $"),
+        "the notice has no args"
+    );
 }
 
 /// A notice displays as its code alone, as every diagnostic does, since the catalog renders the words.

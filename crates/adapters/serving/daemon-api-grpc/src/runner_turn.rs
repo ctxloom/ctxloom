@@ -122,8 +122,12 @@ pub(super) async fn fed_from_feed(
             let Some(request) = fed_record(&run, sequence, &ids, attempts) else {
                 break;
             };
-            if writes.record(&credential, None, request).await.is_err() {
-                break;
+            // Rule 6: a DUPLICATE answer does nothing. Only a record this call applied is
+            // handed over; one recorded before (answered Duplicate) was handed then, and handing
+            // it again would put it to the engine with no record that folds to stop it.
+            match writes.record(&credential, None, request).await {
+                Ok(answered) if applied(&answered) => {}
+                _ => break,
             }
             if sender.send(wrapped(feed)).await.is_err() {
                 break;
@@ -164,6 +168,13 @@ pub(super) async fn fed_from_feed(
         drop(sender);
     });
     receiver
+}
+
+/// Whether the write `answered` was applied now, not answered as a duplicate of an earlier one.
+fn applied(answered: &daemon_proto::runner::RecordResponse) -> bool {
+    answered.accepted.as_ref().is_some_and(|accepted| {
+        accepted.delivery == i32::from(daemon_proto::runner::WriteDelivery::Applied)
+    })
 }
 
 /// The turn `turn` of `run` as the feed owes it: its session, messages,

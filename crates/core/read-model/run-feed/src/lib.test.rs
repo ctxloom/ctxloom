@@ -655,3 +655,21 @@ fn test_a_refused_message_fed_again_is_owed_no_more() {
         feed.owed(&root(), 0)
     );
 }
+
+/// The count of refusals only goes up: a message refused, fed again and refused again has been refused
+/// twice, so each refusal and each re-feed is recorded under a key of its own, and a feed that
+/// recorded the second under the first's key would be answered DUPLICATE and never folded.
+#[test]
+fn test_the_refusal_count_survives_a_re_feed() {
+    let feed = fold(vec![
+        enqueued(None),
+        queued(&["a"]),
+        fed(1, &["a"]),
+        refused(1, &["a"]),
+        fed(1, &["a"]),
+        refused(1, &["a"]),
+    ]);
+    let owed = feed.owed(&root(), 0);
+    assert_eq!(owed.len(), 1, "{owed:?}");
+    assert_eq!(owed[0].attempts, 2);
+}

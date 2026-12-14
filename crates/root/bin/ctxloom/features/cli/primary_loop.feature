@@ -24,6 +24,7 @@ Feature: the primary's loop — it launches a child, messages it, hears back, is
   Rule: A primary launches a child, messages it, and hears back, each once
 
     Scenario: The primary's launch, its message and the child's two turn ends each reach their engine once
+      # new: the primary's whole loop on a terminal run client, each message counted.
       Given Alice's session "amber-quiet-heron" is idle in her terminal, the ctxloom MCP server its engine started watching it
       When the engine of "amber-quiet-heron" calls "child_launch" for "brisk-copper-moth" with agent "librarian" and task "say what guidance you were given"
       Then her engine's socket was posted 1 wakes in all, the last holding "child brisk-copper-moth finished its turn"
@@ -34,6 +35,7 @@ Feature: the primary's loop — it launches a child, messages it, hears back, is
   Rule: A daemon killed mid-loop is replaced, and nothing told before it is told again
 
     Scenario: The next daemon tells the primary what comes after, and the child its message once
+      # new: a daemon killed mid-loop, nothing told before it told again.
       Given Alice's session "amber-quiet-heron" is idle in her terminal, the ctxloom MCP server its engine started watching it
       When the engine of "amber-quiet-heron" calls "child_launch" for "brisk-copper-moth" with agent "librarian" and task "say what guidance you were given"
       Then her engine's socket was posted 1 wakes in all, the last holding "child brisk-copper-moth finished its turn"
@@ -47,6 +49,7 @@ Feature: the primary's loop — it launches a child, messages it, hears back, is
   Rule: A message waiting for an ended primary is told to its resumed terminal once
 
     Scenario: A wake sent while her session was ended is posted when she resumes it, and not again
+      # new: a wake waiting for an ended primary reaches its resumed terminal once.
       Given Alice's session "amber-quiet-heron" has ended, and was sent the wake "while you were out"
       When Alice resumes "amber-quiet-heron" on her terminal, the ctxloom MCP server its engine started watching it
       And "amber-quiet-heron" is sent the wake "and one after"
@@ -55,6 +58,7 @@ Feature: the primary's loop — it launches a child, messages it, hears back, is
   Rule: A post the engine refused is told again once a turn ends
 
     Scenario: A refused wake is posted to the engine when its turn ends, and once
+      # new: a post the engine refused is told again at the turn boundary.
       Given Alice's session "amber-quiet-heron" is idle in her terminal, whose engine's socket refuses every post
       When "amber-quiet-heron" is sent the wake "while you were busy"
       Then her engine refused the wake once, and "amber-quiet-heron" holds it
@@ -64,6 +68,7 @@ Feature: the primary's loop — it launches a child, messages it, hears back, is
       Then her engine's socket was posted 1 wakes in all, the last holding "while you were busy"
 
     Scenario: A refused wake is posted once when the daemon is replaced before the turn ends
+      # new: a refused post survives a daemon's replacement.
       Given Alice's session "amber-quiet-heron" is idle in her terminal, whose engine's socket refuses every post
       When "amber-quiet-heron" is sent the wake "while you were busy"
       Then her engine refused the wake once, and "amber-quiet-heron" holds it
@@ -73,3 +78,22 @@ Feature: the primary's loop — it launches a child, messages it, hears back, is
       When her engine's socket takes posts again
       And her engine ends its turn, as its Stop hook tells "amber-quiet-heron"
       Then her engine's socket was posted 1 wakes in all, the last holding "while you were busy"
+
+    Scenario: A wake refused twice is posted once, however many daemons attach after
+      # new: a post refused twice is told once, across re-attaches.
+      Given Alice's session "amber-quiet-heron" is idle in her terminal, whose engine's socket refuses every post
+      When "amber-quiet-heron" is sent the wake "while you were busy"
+      Then her engine refused the wake once, and "amber-quiet-heron" holds it
+      When her engine ends its turn on the prompt "turn-1", as its Stop hook tells "amber-quiet-heron"
+      Then her engine refused the wake 2 times, and "amber-quiet-heron" holds it
+      When the daemon is killed outright
+      And a ctxloom daemon starts serving for this home
+      Then "amber-quiet-heron" is watched again by the next daemon, and its run was not ended lost
+      When her engine's socket takes posts again
+      And her engine ends its turn on the prompt "turn-2", as its Stop hook tells "amber-quiet-heron"
+      Then her engine's socket was posted 1 wakes in all, the last holding "while you were busy"
+      When the daemon is killed outright
+      And a ctxloom daemon starts serving for this home
+      Then "amber-quiet-heron" is watched again by the next daemon, and its run was not ended lost
+      When "amber-quiet-heron" is sent the wake "and one after"
+      Then her engine's socket was posted "while you were busy" once, and "and one after" once after it

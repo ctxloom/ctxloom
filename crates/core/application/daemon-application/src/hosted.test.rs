@@ -1238,9 +1238,10 @@ struct Permitted;
 const DOCUMENT: &str = r#"{"defaultMode":"plan","allow":["Bash(ls)"]}"#;
 
 /// What an owned child's grant denies by default.
-const OWNED_DENIED: [run_ports::NativeTool; 2] = [
+const OWNED_DENIED: [run_ports::NativeTool; 3] = [
     run_ports::NativeTool::NativeMessaging,
     run_ports::NativeTool::Subagents,
+    run_ports::NativeTool::AskUser,
 ];
 
 /// What [`Scripted`] gives a hosted child of the agent's `document`.

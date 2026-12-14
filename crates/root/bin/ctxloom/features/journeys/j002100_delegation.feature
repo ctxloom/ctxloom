@@ -19,7 +19,7 @@ Feature: Orchestrator delegates isolated work
   agent of her project's config, with a profile of its own, an MCP server of
   its own and claude permissions of its own (the agent's
   `engines.claude-code.permissions`, which ctxloom passes to claude as they
-  are written, plus a `deny` of claude's own SendMessage and Agent tools: a
+  are written, plus a `deny` of claude's own SendMessage, Agent and AskUserQuestion tools (a headless child has no one to answer a question: it sends it to its parent): a
   child delegates and reports through ctxloom's children and `message_send`,
   never through claude's own). She trusts the arrangement only if each child gets what she
   gave it and nothing more: the fixer must not reach the reviewer's tools,
@@ -81,8 +81,8 @@ Feature: Orchestrator delegates isolated work
     And "quiet-silver-fern" is listed as a child of "amber-quiet-heron", run by her daemon
     And "brisk-copper-moth"'s session home registers the MCP servers "ctxloom" and "review-tools", and neither "fix-tools" nor "lead-tools"
     And "quiet-silver-fern"'s session home registers the MCP servers "ctxloom" and "fix-tools", and neither "review-tools" nor "lead-tools"
-    And "brisk-copper-moth"'s claude was given the permissions {"defaultMode":"plan","deny":["SendMessage","Agent"]}
-    And "quiet-silver-fern"'s claude was given the permissions {"defaultMode":"acceptEdits","allow":["Bash(cargo test)"],"deny":["SendMessage","Agent"]}
+    And "brisk-copper-moth"'s claude was given the permissions {"defaultMode":"plan","deny":["SendMessage","Agent","AskUserQuestion"]}
+    And "quiet-silver-fern"'s claude was given the permissions {"defaultMode":"acceptEdits","allow":["Bash(cargo test)"],"deny":["SendMessage","Agent","AskUserQuestion"]}
     When Alice looks at her session:
       """
       ctxloom session show amber-quiet-heron --format json

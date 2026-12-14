@@ -226,6 +226,8 @@ pub enum NativeTool {
     Subagents,
     /// The engine's own messaging between agents.
     NativeMessaging,
+    /// The engine's own question to the human.
+    AskUser,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

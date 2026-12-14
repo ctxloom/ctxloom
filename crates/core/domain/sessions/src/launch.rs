@@ -7,12 +7,18 @@ use crate::{AgentLaunch, Grant, NativeTool};
 pub const DEFAULT_DELEGATION_LIMIT: u32 = 16;
 
 /// What a child an owner launched is granted by default: the default
-/// delegation limit, and its engine's own subagents and messaging denied (a
-/// child delegates through ctxloom, which records it).
+/// delegation limit, and its engine's own subagents, messaging and questions
+/// to the human denied (a child delegates through ctxloom, which records it,
+/// and asks by sending its question to its owner). A primary the human drives
+/// has no such grant.
 pub fn owned_child_grant() -> Grant {
     Grant {
         delegation_limit: DEFAULT_DELEGATION_LIMIT,
-        native_denied: vec![NativeTool::NativeMessaging, NativeTool::Subagents],
+        native_denied: vec![
+            NativeTool::NativeMessaging,
+            NativeTool::Subagents,
+            NativeTool::AskUser,
+        ],
     }
 }
 

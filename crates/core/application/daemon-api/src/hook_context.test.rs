@@ -117,7 +117,7 @@ fn name() -> String {
 /// A watch of the session opened: it can be woken.
 async fn watch(f: &Fixture) {
     f.world
-        .handle(
+        .record(
             sessions::watch_opened_book(
                 &sessions::SessionName::parse(&name()).unwrap().uid(),
                 "mcp:1",
@@ -132,7 +132,7 @@ async fn watch(f: &Fixture) {
 async fn send(f: &Fixture, id: &str, text: &str) {
     let root = sessions::SessionName::parse(&name()).unwrap().root();
     let cover = Cover {
-        domain: sessions::SESSION_DOMAIN.to_string(),
+        aggregate: sessions::SESSION_DOMAIN.to_string(),
         root: Some(root),
         edition: None,
     };
@@ -201,7 +201,7 @@ async fn fact_on_primary<F: angzarr_embedded::markup::DomainMessage>(
         .to_string();
     let cover = f.first_run(&harp).await;
     f.world
-        .handle(sessions::fact_book(cover, fact, key))
+        .record(sessions::fact_book(cover, fact, key))
         .await
         .unwrap();
 }
@@ -288,7 +288,7 @@ async fn test_a_call_hands_only_the_messages_its_own_record_delivered() {
     f.catch_up_pending().await;
     // Another delivery took m1; the pending projection has not folded it.
     let cover = Cover {
-        domain: sessions::SESSION_DOMAIN.to_string(),
+        aggregate: sessions::SESSION_DOMAIN.to_string(),
         root: Some(sessions::SessionName::parse(&name()).unwrap().root()),
         edition: None,
     };
@@ -459,7 +459,7 @@ async fn test_a_tool_calls_hook_offers_no_message_and_leaves_it_pending() {
 /// issues one, keyed `key`.
 async fn issue_wake(f: &Fixture, nonce: &str, key: &str) -> Result<(), String> {
     let cover = Cover {
-        domain: sessions::SESSION_DOMAIN.to_string(),
+        aggregate: sessions::SESSION_DOMAIN.to_string(),
         root: Some(sessions::SessionName::parse(&name()).unwrap().root()),
         edition: None,
     };
@@ -603,7 +603,7 @@ async fn record(f: &Fixture, page: impl FnOnce(u64) -> angzarr_embedded::v1::Eve
     use angzarr_embedded::{EventStore, StreamRef, Write};
     let root = sessions::SessionName::parse(&name()).unwrap().root();
     let cover = Cover {
-        domain: sessions::SESSION_DOMAIN.to_string(),
+        aggregate: sessions::SESSION_DOMAIN.to_string(),
         root: Some(root),
         edition: None,
     };
@@ -617,7 +617,7 @@ async fn record(f: &Fixture, page: impl FnOnce(u64) -> angzarr_embedded::v1::Eve
         .next_sequence;
     f.world
         .store
-        .write(Write::append(stream.domain, stream, head, &[page(head)]))
+        .write(Write::append(stream.aggregate, stream, head, &[page(head)]))
         .await
         .unwrap();
 }
@@ -655,7 +655,7 @@ async fn test_a_projector_reads_an_old_inform_as_a_marked_wake_the_hook_offers()
 async fn flushed(f: &Fixture, remaining: u32) {
     let root = sessions::SessionName::parse(&name()).unwrap().root();
     let cover = Cover {
-        domain: sessions::SESSION_DOMAIN.to_string(),
+        aggregate: sessions::SESSION_DOMAIN.to_string(),
         root: Some(root),
         edition: None,
     };
@@ -668,7 +668,7 @@ async fn flushed(f: &Fixture, remaining: u32) {
         last_key: "k9".to_string(),
     };
     f.world
-        .handle(sessions::fact_book(cover, &fact, "outbox-flushed:r:k9"))
+        .record(sessions::fact_book(cover, &fact, "outbox-flushed:r:k9"))
         .await
         .unwrap();
     f.catch_up().await;

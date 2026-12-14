@@ -103,7 +103,7 @@ impl Rig {
     async fn an_ended_wakeable_primary(&self) {
         mint(&self.edge, OPENER, "opener", "claude-code", None).await;
         self.edge
-            .handle(sessions::bind_book(
+            .record(sessions::bind_book(
                 session_cover(OPENER),
                 &sessions::BindEngineSession {
                     native_id: "native-1".to_string(),
@@ -114,7 +114,7 @@ impl Rig {
             .await
             .unwrap();
         self.edge
-            .handle(sessions::watch_opened_book(OPENER, WATCHER).unwrap())
+            .record(sessions::watch_opened_book(OPENER, WATCHER).unwrap())
             .await
             .unwrap();
         runs_application::Facts::new(Arc::clone(&self.edge))
@@ -152,7 +152,7 @@ impl Rig {
 
 fn run_cover() -> angzarr_embedded::v1::Cover {
     angzarr_embedded::v1::Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(runs::run_root(OPENER, 1)),
         edition: None,
     }
@@ -330,7 +330,7 @@ async fn test_a_run_that_gets_its_lease_before_the_bound_is_forgotten() {
     rig.round().await;
     assert!(rig.run_ends().await.is_empty(), "leased, so not unvisited");
     rig.edge
-        .handle(runs_application::lease_book(
+        .record(runs_application::lease_book(
             &runs::run_root(OPENER, 1),
             &runs::RecordLeaseReleased {
                 holder: FRONTEND.to_string(),

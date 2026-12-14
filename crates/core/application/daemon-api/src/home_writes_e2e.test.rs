@@ -6,9 +6,7 @@
 use std::sync::Arc;
 
 use angzarr_coordinator::{Arrival, Credential, Gate};
-use angzarr_embedded::v1::{
-    command_page, event_page, Command, CommandBook, CommandPage, Cover, Uuid,
-};
+use angzarr_embedded::v1::{event_page, CommandBook, CommandPage, Cover, Uuid};
 use angzarr_embedded::Payload;
 use daemon_proto::v1;
 use library_tree::{tree_root, LibraryCommand, ReplaceFile, LIBRARY_DOMAIN};
@@ -70,7 +68,7 @@ async fn footprint_enqueued(api: &Api<World>) -> runs::Footprint {
         runtime: String::new(),
     };
     let cover = Cover {
-        domain: sessions::SESSION_DOMAIN.to_string(),
+        aggregate: sessions::SESSION_DOMAIN.to_string(),
         root: Some(session_root()),
         edition: None,
     };
@@ -103,7 +101,7 @@ async fn footprint_enqueued(api: &Api<World>) -> runs::Footprint {
         .await
         .unwrap();
     let cover = Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(enqueued.run),
         edition: None,
     };
@@ -167,17 +165,14 @@ async fn replace_is_owned(footprint: runs::Footprint) -> bool {
     }
     .into();
     let cover = Cover {
-        domain: LIBRARY_DOMAIN.to_string(),
+        aggregate: LIBRARY_DOMAIN.to_string(),
         root: Some(tree_root(HOME)),
         edition: None,
     };
     let book = CommandBook {
         cover: Some(cover),
         page: Some(CommandPage {
-            body: Some(command_page::Body::Command(Command {
-                payload: Some(command.to_any()),
-                handling: None,
-            })),
+            payload: Some(command.to_any()),
             ..CommandPage::default()
         }),
     };

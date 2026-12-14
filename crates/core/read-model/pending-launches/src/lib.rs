@@ -458,6 +458,13 @@ impl ProjectorHandler for PendingLaunches {
     }
 }
 
+/// What `launches` registers under: its name and the domains it folds.
+// interim: projector descriptor built in Rust until the R9 projector declaration is settled
+pub fn descriptor(launches: &PendingLaunches) -> angzarr_embedded::v1::ComponentDescriptor {
+    use angzarr_embedded::ProjectorHandler as _;
+    held_projection::descriptor(launches.name(), &SOURCES)
+}
+
 /// The domains the pending launches fold.
 pub const SOURCES: [&str; 2] = [SESSION_DOMAIN, RUN_DOMAIN];
 

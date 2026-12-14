@@ -22,7 +22,7 @@ const CHILD_NAME: &str = "projects/calm-quiet-heron/sessions/brisk-copper-moth";
 #[derive(Default)]
 struct Seen {
     asked: Vec<String>,
-    books: Vec<CommandBook>,
+    books: Vec<angzarr_embedded::v1::ReferenceBook>,
     listed: Vec<v1::Approval>,
     got: Vec<v1::Approval>,
     refuse: Option<prost_types::Any>,
@@ -111,8 +111,9 @@ impl DaemonApi for Fake {
             .push(format!("wait {} {}", r.name, until.seconds));
         Ok(v1::Approval::default())
     }
-    async fn handle(&self, book: CommandBook) -> Result<bool, Called> {
+    async fn record(&self, book: angzarr_embedded::v1::ReferenceBook) -> Result<bool, Called> {
         let mut seen = self.0.lock().unwrap();
+        // The fake daemon names every write it takes "handle", a fact's as a command's.
         seen.asked.push("handle".to_string());
         seen.books.push(book);
         Ok(true)
@@ -440,14 +441,14 @@ async fn a_sessions_ask_wait_and_withdrawal_reach_the_daemon_as_its_own() {
         ]
     );
     let page = seen.books[0].page.as_ref().unwrap();
-    match page.body.as_ref() {
-        Some(angzarr_embedded::v1::command_page::Body::Fact(fact)) => {
+    match page.provenance.as_ref() {
+        Some(angzarr_embedded::v1::fact_page::Provenance::External(origin)) => {
             assert_eq!(
-                fact.origin.as_ref().unwrap().external_id,
+                origin.external_id,
                 "ask-withdrawn:0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b:toolu_1"
             );
             let withdrawn = runs_proto::v1::RecordRunAskWithdrawn::decode(
-                fact.payload.as_ref().unwrap().value.as_slice(),
+                page.payload.as_ref().unwrap().value.as_ref(),
             )
             .unwrap();
             assert_eq!(withdrawn.reason, "AbortError");

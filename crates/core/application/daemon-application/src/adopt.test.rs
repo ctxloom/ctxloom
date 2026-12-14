@@ -195,7 +195,7 @@ impl Rig {
 
     fn run(&self) -> Cover {
         Cover {
-            domain: runs::RUN_DOMAIN.to_string(),
+            aggregate: runs::RUN_DOMAIN.to_string(),
             root: Some(runs::run_root(TUI, 1)),
             edition: None,
         }

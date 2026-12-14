@@ -326,7 +326,7 @@ async fn a_run_of(world: &World, session: &str, root: uuid::Uuid) {
         location: None,
     });
     let page = angzarr_embedded::v1::EventPage {
-        sequence: 0,
+        sequence: Some(angzarr_embedded::v1::Sequence::at(0)),
         body: Some(angzarr_embedded::v1::event_page::Body::Event(
             enqueued.to_any(),
         )),
@@ -335,7 +335,7 @@ async fn a_run_of(world: &World, session: &str, root: uuid::Uuid) {
     let stream = StreamRef::main(runs::RUN_DOMAIN, root);
     EventStore::write(
         &world.store,
-        Write::append(stream.domain, stream, 0, std::slice::from_ref(&page)),
+        Write::append(stream.aggregate, stream, 0, std::slice::from_ref(&page)),
     )
     .await
     .unwrap();
@@ -658,7 +658,7 @@ async fn a_live_run(f: &Fixture) {
         .unwrap();
     let run = runs::run_root(&session, 1);
     f.world
-        .handle(runs_application::lease_taken_book(&run, "frontend:42", 60))
+        .record(runs_application::lease_taken_book(&run, "frontend:42", 60))
         .await
         .unwrap();
     let who = runs_application::Identity {
@@ -742,7 +742,7 @@ async fn a_kept_or_retained_session_is_refused() {
     let f = finished(HARP, transcript_and_notes(HARP)).await;
     let (session, _) = roots(NAME);
     let cover = Cover {
-        domain: sessions::SESSION_DOMAIN.to_string(),
+        aggregate: sessions::SESSION_DOMAIN.to_string(),
         root: Some(Uuid::from_bytes(session.into_bytes())),
         edition: None,
     };
@@ -998,7 +998,7 @@ fn uid_of(harp: &str) -> String {
 
 fn cover_of(harp: &str) -> Cover {
     Cover {
-        domain: sessions::SESSION_DOMAIN.to_string(),
+        aggregate: sessions::SESSION_DOMAIN.to_string(),
         root: Some(sessions::SessionName::parse(&name_of(harp)).unwrap().root()),
         edition: None,
     }
@@ -1171,7 +1171,7 @@ fn delete_as(name: &str, request_id: &str) -> v1::DeleteSessionRequest {
 async fn claimed(f: &Fixture, harp: &str) {
     let name = sessions::SessionName::parse(&name_of(harp)).unwrap();
     let cover = Cover {
-        domain: sessions::NAMES_DOMAIN.to_string(),
+        aggregate: sessions::NAMES_DOMAIN.to_string(),
         root: Some(name.root()),
         edition: None,
     };
@@ -1213,7 +1213,7 @@ async fn a_destroy_retried_with_its_request_id_answers_its_first_result() {
 /// The events of the session `session`'s stream, by type.
 async fn session_events(f: &Fixture, session: uuid::Uuid) -> Vec<String> {
     let cover = Cover {
-        domain: sessions::SESSION_DOMAIN.to_string(),
+        aggregate: sessions::SESSION_DOMAIN.to_string(),
         root: Some(angzarr_embedded::v1::Uuid::from_bytes(session.into_bytes())),
         edition: None,
     };

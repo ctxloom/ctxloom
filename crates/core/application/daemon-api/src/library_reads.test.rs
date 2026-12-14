@@ -295,7 +295,7 @@ async fn assemble_context_observes_the_projects_library_first() {
     )
     .unwrap();
     let cover = angzarr_embedded::v1::Cover {
-        domain: library_tree::LIBRARY_DOMAIN.to_string(),
+        aggregate: library_tree::LIBRARY_DOMAIN.to_string(),
         root: Some(tree.root()),
         edition: None,
     };
@@ -575,7 +575,7 @@ async fn reading_trusts(trusted: bool) -> crate::Api<crate::server::tests::World
             },
         };
         let cover = angzarr_embedded::v1::Cover {
-            domain: trust::TRUST_DOMAIN.to_string(),
+            aggregate: trust::TRUST_DOMAIN.to_string(),
             root: Some(trust::trust_root(&name)),
             edition: None,
         };

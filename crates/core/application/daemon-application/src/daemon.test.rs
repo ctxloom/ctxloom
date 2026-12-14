@@ -180,7 +180,7 @@ fn daemon_saying(
 /// `holder` takes the lease of `session`'s first run, as its enqueue's
 /// owner does.
 pub(crate) async fn take_lease(edge: &TestEdge, session: &str, holder: &str) {
-    edge.handle(runs_application::lease_taken_book(
+    edge.record(runs_application::lease_taken_book(
         &runs::run_root(session, 1),
         holder,
         LEASE_SECONDS,
@@ -194,7 +194,7 @@ pub(crate) async fn take_lease(edge: &TestEdge, session: &str, holder: &str) {
 pub(crate) async fn lapse(edge: &TestEdge, session: &str) {
     let root = runs::run_root(session, 1);
     let cover = Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(root.clone()),
         edition: None,
     };
@@ -210,7 +210,7 @@ pub(crate) async fn lapse(edge: &TestEdge, session: &str) {
     // The lease's time passes on the store's clock too: a lapse is only
     // recorded once the record's clock says the holder is overdue.
     edge.advance(LEASE_SECONDS);
-    edge.handle(runs_application::lease_lapsed_book(
+    edge.record(runs_application::lease_lapsed_book(
         &root,
         &holder.expect("the run holds a lease"),
         None,
@@ -600,7 +600,7 @@ async fn the_start_sweeps_a_killed_daemons_child_and_ends_it_once() {
         }]
     );
     let run = Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(runs::run_root(CHILD, 1)),
         edition: None,
     };
@@ -676,7 +676,7 @@ async fn a_run_in(edge: &Arc<TestEdge>, started: bool, mode: runs::RunMode) {
 /// `CHILD`'s first run's stream.
 fn run_cover() -> Cover {
     Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(runs::run_root(CHILD, 1)),
         edition: None,
     }
@@ -719,7 +719,11 @@ async fn folded_by_the_kernel(
     let pages = edge.events(&cover, 0).await.unwrap();
     let request = ProjectRequest {
         events: Some(EventBook {
-            next_sequence: pages.last().map_or(0, |page| page.sequence + 1),
+            next_sequence: Some(angzarr_embedded::v1::Sequence::at(
+                pages.last().map_or(0, |page| {
+                    page.sequence.as_ref().map_or(0, |at| at.sequence) + 1
+                }),
+            )),
             cover: Some(cover),
             pages,
             snapshot: None,
@@ -1263,7 +1267,7 @@ async fn launched_with_a_task(edge: &Arc<TestEdge>, child: &str, harp: &str) {
 /// `child` records its own launch (a first task, its engine), then `OWNER`
 /// admits it.
 async fn admitted_with_a_task(edge: &Arc<TestEdge>, child: &str, harp: &str, engine: &str) {
-    edge.handle(
+    edge.record(
         sessions::agent_launch_book(
             child,
             sessions::AgentLaunch {
@@ -1377,7 +1381,7 @@ async fn a_refused_step_is_retried_once_the_store_changed() {
     daemon.tick(&edge.store, edge.catalog(), false).await;
     assert_eq!(refusals(&said), 1);
     // A new event on a session the board folds: a watch of it opened.
-    edge.handle(sessions::watch_opened_book(CHILD, "mcp:1").unwrap())
+    edge.record(sessions::watch_opened_book(CHILD, "mcp:1").unwrap())
         .await
         .unwrap();
     assert!(daemon.tick(&edge.store, edge.catalog(), false).await);
@@ -1395,7 +1399,7 @@ fn child_run() -> String {
 async fn stops_asked(edge: &Arc<TestEdge>) -> Vec<String> {
     use angzarr_embedded::Payload as _;
     let run = Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(runs::run_root(CHILD, 1)),
         edition: None,
     };
@@ -1470,7 +1474,7 @@ async fn trusted(edge: &TestEdge, name: &str) {
         },
     };
     let cover = angzarr_embedded::v1::Cover {
-        domain: trust::TRUST_DOMAIN.to_string(),
+        aggregate: trust::TRUST_DOMAIN.to_string(),
         root: Some(trust::trust_root(name)),
         edition: None,
     };
@@ -1498,12 +1502,9 @@ async fn observed(edge: &TestEdge) -> library_tree::TreeName {
         dirty_after: Vec::new(),
         baseline: true,
     };
-    edge.serve(
-        library_tree::observation_book(&tree, &fact),
-        run_ports::Arrival::Loopback,
-    )
-    .await
-    .unwrap();
+    edge.record(library_tree::observation_book(&tree, &fact))
+        .await
+        .unwrap();
     tree
 }
 
@@ -1569,40 +1570,34 @@ async fn a_fresh_daemon_catches_every_read_model_up_before_its_first_round() {
     trusted(&edge, "projects/calm-quiet-heron/trust").await;
     // Its first run (the transcript is the run's), enqueued and never started.
     enqueue_first_run(&edge, CHILD).await;
-    let prompt = CommandBook {
+    let prompt = angzarr_embedded::v1::ReferenceBook {
         cover: Some(Cover {
-            domain: runs::RUN_DOMAIN.to_string(),
+            aggregate: runs::RUN_DOMAIN.to_string(),
             root: Some(runs::run_root(CHILD, 1)),
             edition: None,
         }),
-        page: Some(angzarr_embedded::v1::CommandPage {
-            body: Some(angzarr_embedded::v1::command_page::Body::Fact(
-                angzarr_embedded::v1::Fact {
-                    payload: Some(
-                        angzarr_embedded::Any::from_msg(
-                            &angzarr_embedded::markup::DomainMessage::to_wire(
-                                &runs::RecordPromptSubmitted {
-                                    prompt_id: "p1".to_string(),
-                                    prompt: "left by the previous daemon".to_string(),
-                                    ..Default::default()
-                                },
-                            ),
-                        )
-                        .unwrap(),
-                    ),
-                    origin: Some(angzarr_embedded::v1::FactOrigin {
-                        external_id: format!("hook:prompt:{CHILD}:p1"),
-                        description: String::new(),
-                    }),
+        page: Some(angzarr_embedded::v1::FactPage {
+            payload: Some(
+                angzarr_embedded::Any::from_msg(&angzarr_embedded::markup::DomainMessage::to_wire(
+                    &runs::RecordPromptSubmitted {
+                        prompt_id: "p1".to_string(),
+                        prompt: "left by the previous daemon".to_string(),
+                        ..Default::default()
+                    },
+                ))
+                .unwrap(),
+            ),
+            provenance: Some(angzarr_embedded::v1::fact_page::Provenance::External(
+                angzarr_embedded::v1::FactOrigin {
+                    external_id: format!("hook:prompt:{CHILD}:p1"),
+                    description: String::new(),
                 },
             )),
-            ..angzarr_embedded::v1::CommandPage::default()
+            ..angzarr_embedded::v1::FactPage::default()
         }),
     };
-    edge.serve(prompt, run_ports::Arrival::Loopback)
-        .await
-        .unwrap();
-    edge.handle(sessions::watch_opened_book(CHILD, "mcp:1").unwrap())
+    edge.record(prompt).await.unwrap();
+    edge.record(sessions::watch_opened_book(CHILD, "mcp:1").unwrap())
         .await
         .unwrap();
     command(

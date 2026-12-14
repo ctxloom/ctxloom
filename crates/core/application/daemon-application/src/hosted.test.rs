@@ -757,7 +757,7 @@ impl World {
             harp: "calm-quiet-heron".to_string(),
         });
         let cover = Cover {
-            domain: projects::PROJECTS_DOMAIN.to_string(),
+            aggregate: projects::PROJECTS_DOMAIN.to_string(),
             root: Some(sessions::project_id_root("calm-otter")),
             edition: None,
         };
@@ -776,7 +776,7 @@ impl World {
     /// stream, before its owner admits it.
     async fn record_launch(&self, child: &str, launch: sessions::AgentLaunch) {
         let book = sessions::agent_launch_book(child, launch).unwrap();
-        self.edge.handle(book).await.unwrap();
+        self.edge.record(book).await.unwrap();
     }
 
     /// What the daemon's launch does: the hand-off records the child's
@@ -841,7 +841,7 @@ impl World {
         .await;
         // A primary is told of its children only while someone watches it.
         self.edge
-            .handle(sessions::watch_opened_book(session, "test-watcher").unwrap())
+            .record(sessions::watch_opened_book(session, "test-watcher").unwrap())
             .await
             .unwrap();
     }
@@ -882,7 +882,7 @@ impl World {
     /// The events of the run of the child's `incarnation`.
     async fn events_of_run(&self, incarnation: u32) -> Vec<RunEvent> {
         let cover = Cover {
-            domain: runs::RUN_DOMAIN.to_string(),
+            aggregate: runs::RUN_DOMAIN.to_string(),
             root: Some(runs::run_root(CHILD, incarnation)),
             edition: None,
         };
@@ -1832,7 +1832,7 @@ async fn a_hosted_childs_run_asked_to_stop_is_ended_and_the_child_stays_open() {
         .edge
         .handle(CommandBook::command_of(
             Cover {
-                domain: runs::RUN_DOMAIN.to_string(),
+                aggregate: runs::RUN_DOMAIN.to_string(),
                 root: Some(runs::run_root(CHILD, 1)),
                 edition: None,
             },
@@ -2072,7 +2072,7 @@ async fn a_hosted_child_is_planned_with_its_projects_trust() {
                 },
             };
             let cover = Cover {
-                domain: trust::TRUST_DOMAIN.to_string(),
+                aggregate: trust::TRUST_DOMAIN.to_string(),
                 root: Some(trust::trust_root(name)),
                 edition: None,
             };
@@ -2436,7 +2436,7 @@ async fn a_clear_already_handed_gives_no_token_and_reaches_no_engine() {
         &fact,
         &sessions::clear_handed_key(CHILD, "c1"),
     );
-    world.edge.handle(book).await.unwrap();
+    world.edge.record(book).await.unwrap();
     ask_clear(&world, "c1").await;
     for _ in 0..3 {
         world.tick().await;
@@ -2493,7 +2493,7 @@ pub(crate) async fn past_the_rehost_budget(owner_watched: bool) {
     if owner_watched {
         world
             .edge
-            .handle(sessions::watch_opened_book(OWNER, "test-watcher-after-start").unwrap())
+            .record(sessions::watch_opened_book(OWNER, "test-watcher-after-start").unwrap())
             .await
             .unwrap();
     }
@@ -2983,7 +2983,7 @@ async fn one_shot_stops(world: &World) -> Vec<String> {
     use angzarr_embedded::Payload as _;
     use run_ports::Edge as _;
     let run = angzarr_embedded::v1::Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(runs::run_root(ONE_SHOT_SESSION, 1)),
         edition: None,
     };
@@ -3090,7 +3090,7 @@ async fn observed(world: &World, tree: &library_tree::TreeName) {
     };
     world
         .edge
-        .handle(library_tree::observation_book(tree, &fact))
+        .record(library_tree::observation_book(tree, &fact))
         .await
         .unwrap();
 }
@@ -3465,7 +3465,7 @@ async fn a_restart_owed_to_an_engine_this_daemon_does_not_host_ends_no_other() {
     world.mint(PRIMARY, "prim", None).await;
     world
         .edge
-        .handle(sessions::bind_book(
+        .record(sessions::bind_book(
             session_cover(PRIMARY),
             &sessions::BindEngineSession {
                 native_id: "p1".to_string(),
@@ -3632,7 +3632,7 @@ impl crate::Distilling for Distilled {
         Box::pin(async move {
             let root = uuid::Uuid::parse_str(&due.run).map_err(|e| e.to_string())?;
             let cover = Cover {
-                domain: runs::RUN_DOMAIN.to_string(),
+                aggregate: runs::RUN_DOMAIN.to_string(),
                 root: Some(angzarr_embedded::v1::Uuid::from_bytes(*root.as_bytes())),
                 edition: None,
             };
@@ -3643,7 +3643,7 @@ impl crate::Distilling for Distilled {
                 notices: Vec::new(),
             };
             self.edge
-                .handle(sessions::fact_book(cover, &fact, &key))
+                .record(sessions::fact_book(cover, &fact, &key))
                 .await
                 .map(|_| ())
                 .map_err(|e| format!("{e:?}"))
@@ -3657,7 +3657,7 @@ const DISTILLER: &str = "5f0c7a52-4444-5444-8444-000000000004";
 /// (when `answer` is given) completed with that answer.
 async fn distill_run(world: &World, answer: Option<&str>) -> Cover {
     let cover = Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(runs::run_root(DISTILLER, 1)),
         edition: None,
     };
@@ -3717,7 +3717,7 @@ async fn distill_run(world: &World, answer: Option<&str>) -> Cover {
         };
         world
             .edge
-            .handle(sessions::fact_book(
+            .record(sessions::fact_book(
                 cover.clone(),
                 &completed,
                 "turn:d:1:completed",
@@ -3994,9 +3994,9 @@ async fn prompt_the_person(world: &World, prompt: &str) {
         .await;
     world
         .edge
-        .handle(sessions::fact_book(
+        .record(sessions::fact_book(
             Cover {
-                domain: runs::RUN_DOMAIN.to_string(),
+                aggregate: runs::RUN_DOMAIN.to_string(),
                 root: Some(runs::run_root(PERSON, 1)),
                 edition: None,
             },
@@ -4107,7 +4107,7 @@ async fn a_titler_attempt_already_handed_launches_nothing() {
     prompt_the_person(&t.world, "fix the build").await;
     t.world
         .edge
-        .handle(sessions::fact_book(
+        .record(sessions::fact_book(
             session_cover(PERSON),
             &sessions::RecordOneShotHanded {
                 retitle: String::new(),
@@ -4128,7 +4128,7 @@ async fn a_titler_attempt_already_handed_launches_nothing() {
 /// engine answered and before the answer was.
 async fn lost_titler_run(world: &World, attempt: u32) {
     let cover = Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(runs::run_root(TITLER, 1)),
         edition: None,
     };
@@ -4181,7 +4181,7 @@ async fn lost_titler_run(world: &World, attempt: u32) {
     }
     world
         .edge
-        .handle(sessions::fact_book(
+        .record(sessions::fact_book(
             cover,
             &runs::RecordRunnerLost::default(),
             "runner-lost:t",
@@ -4199,7 +4199,7 @@ async fn a_titler_lost_between_its_answer_and_its_record_is_not_launched_again()
     prompt_the_person(&t.world, "fix the build").await;
     t.world
         .edge
-        .handle(sessions::fact_book(
+        .record(sessions::fact_book(
             session_cover(PERSON),
             &sessions::RecordOneShotHanded {
                 retitle: String::new(),
@@ -4232,7 +4232,7 @@ async fn a_titler_handed_and_never_enqueued_is_a_failed_attempt_at_the_next_star
     prompt_the_person(&t.world, "fix the build").await;
     t.world
         .edge
-        .handle(sessions::fact_book(
+        .record(sessions::fact_book(
             session_cover(PERSON),
             &sessions::RecordOneShotHanded {
                 retitle: String::new(),
@@ -4339,7 +4339,7 @@ async fn a_needs_change_failure_is_tried_again_only_when_its_inputs_change() {
 /// and completed with `answer`.
 async fn titler_run(world: &World, answer: &str) -> Cover {
     let cover = Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(runs::run_root(TITLER, 1)),
         edition: None,
     };
@@ -4397,7 +4397,7 @@ async fn titler_run(world: &World, answer: &str) -> Cover {
     };
     world
         .edge
-        .handle(sessions::fact_book(
+        .record(sessions::fact_book(
             cover.clone(),
             &completed,
             "turn:t:1:completed",

@@ -7,9 +7,9 @@
 use angzarr_embedded::markup::{Context, Failed, PageContext, Report, Unrefusable};
 
 use crate::{
-    apply, instant, stream_for, stream_text, AlarmArmed, AlarmCancelled, AlarmFired, AlarmIdEmpty,
-    ArmAlarm, ArmAlarmEmits, ArmAlarmRefuses, Bug, CancelAlarm, CancelAlarmEmits, RecordAlarmDue,
-    RecordAlarmDueEmits, Scheduler, SchedulerRejection, SchedulerState, TargetMismatch,
+    apply, instant, stream_for, stream_text, AlarmArmed, AlarmCancelled, AlarmFired, ArmAlarm,
+    ArmAlarmEmits, ArmAlarmRefuses, Bug, CancelAlarm, CancelAlarmEmits, RecordAlarmDue,
+    RecordAlarmDueEmits, Scheduler, SchedulerRejection, SchedulerState,
 };
 
 /// The scheduler aggregate: one stream's alarms, folded.
@@ -114,10 +114,7 @@ impl Scheduler for SchedulerAggregate {
         match self.armed(ctx, cmd.clone()) {
             Ok(Some(armed)) => Ok(armed.into()),
             Ok(None) => Ok(ArmAlarmEmits::none()),
-            Err(SchedulerRejection::AlarmIdEmpty) => Err(Failed::rejected(AlarmIdEmpty {})),
-            Err(SchedulerRejection::TargetMismatch { stream, target }) => {
-                Err(Failed::rejected(TargetMismatch { stream, target }))
-            }
+            Err(rejection) => Err(crate::refusal::refused(rejection)),
         }
     }
 

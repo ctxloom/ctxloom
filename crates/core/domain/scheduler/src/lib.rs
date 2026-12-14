@@ -19,6 +19,7 @@ mod domain {
         "/io.angzarr.scheduler.v1.domain.rs"
     ));
 }
+include!(concat!(env!("OUT_DIR"), "/refusals.rs"));
 include!(concat!(env!("OUT_DIR"), "/angzarr-adapters.rs"));
 /// Each component's generated descriptor: the proto is its only declaration.
 mod descriptors {

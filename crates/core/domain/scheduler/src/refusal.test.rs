@@ -1,9 +1,9 @@
 //! A rejection and its typed refusal, both ways.
 
-use angzarr_embedded::markup::TypedRefusal;
+use angzarr_embedded::markup::{Failed, TypedRefusal};
 
 use super::*;
-use crate::{CancelAlarm, SchedulerRejection};
+use crate::{CancelAlarm, Refusal, SchedulerRejection};
 
 fn table() -> Vec<(TypedRefusal, SchedulerRejection)> {
     vec![
@@ -40,4 +40,33 @@ fn a_message_that_is_no_refusal_of_ours_is_none_of_ours() {
         alarm_id: "a".to_string(),
     });
     assert_eq!(SchedulerRejection::try_from(&other), Err(NotOurs));
+}
+
+fn arm_refuses(rejection: SchedulerRejection) -> Failed<crate::ArmAlarmRefuses> {
+    refused(rejection)
+}
+
+/// A handler refusing with a rejection sends that rejection's message under the status
+/// its message type declares.
+#[test]
+fn a_handler_refuses_with_the_message_of_the_rejection_under_its_declared_status() {
+    for (message, rejection) in table() {
+        let declared = match rejection {
+            SchedulerRejection::AlarmIdEmpty => <AlarmIdEmpty as Refusal>::REFUSAL_STATUS,
+            SchedulerRejection::TargetMismatch { .. } => {
+                <TargetMismatch as Refusal>::REFUSAL_STATUS
+            }
+        };
+        let Failed::Rejected(choice) = arm_refuses(rejection) else {
+            panic!("a refusal");
+        };
+        let status = match &choice {
+            crate::ArmAlarmRefuses::AlarmIdEmpty(_) => <AlarmIdEmpty as Refusal>::REFUSAL_STATUS,
+            crate::ArmAlarmRefuses::TargetMismatch(_) => {
+                <TargetMismatch as Refusal>::REFUSAL_STATUS
+            }
+        };
+        assert_eq!(TypedRefusal::from(choice), message);
+        assert_eq!(status, declared);
+    }
 }

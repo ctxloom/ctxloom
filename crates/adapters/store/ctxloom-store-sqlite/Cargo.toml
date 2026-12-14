@@ -12,6 +12,8 @@ coded-diagnostic.workspace = true
 # The store: angzarr-store-sqlite, through angzarr-embedded's re-export (its
 # `sqlite` feature), at the rev the kernel is built with.
 angzarr-embedded = { workspace = true, features = ["sqlite"] }
+# The export: every row of the store as JSONL (its descriptor pool is the build's own).
+angzarr-store-transfer.workspace = true
 file-system.workspace = true
 project-dir.workspace = true
 # The modes set through the seam: ctxloom's home directory's, and the project
@@ -24,6 +26,9 @@ session-ports.workspace = true
 # The opening itself: the directory, the path on disk, the refusal of a store
 # from before the embedded store. This crate is the file name and the port.
 sqlite-store-opener.workspace = true
+
+[build-dependencies]
+angzarr-build.workspace = true
 
 [dev-dependencies]
 sqlite-store-opener = { workspace = true, features = ["test-support"] }

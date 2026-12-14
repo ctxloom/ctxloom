@@ -31,6 +31,7 @@
 )]
 
 mod error;
+mod export;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -42,9 +43,12 @@ use ports::Project;
 use session_ports::ProjectStores;
 use sqlite_store_opener::Opener;
 
+/// The transfer's own catalog, whose errors an export reports under their codes.
+pub use angzarr_store_transfer::EN_US as TRANSFER_EN_US;
 #[cfg(any(test, feature = "test-support"))]
 pub use error::diagnostic_samples;
-pub use error::{StoreOpenError, EN_US};
+pub use error::{ExportError, StoreOpenError, EN_US};
+pub use export::{Exported, EXPORT_FILE_NAME};
 pub use sqlite_store_opener::OpenError;
 pub use sqlite_store_opener::EN_US as OPENER_EN_US;
 
@@ -140,10 +144,26 @@ impl Stores {
     /// The processes with the database file open, and how many descriptors
     /// each holds on it (one per connection).
     fn open_connections(&self) -> String {
-        let db = self.path();
-        let Ok(processes) = self.fs.read_dir(std::path::Path::new("/proc")) else {
+        let Some(holders) = self.holders_known() else {
             return "the connections open to the file are not known on this platform".to_string();
         };
+        if holders.is_empty() {
+            "no process has the file open".to_string()
+        } else {
+            format!("open to the file: {}", holders.join(", "))
+        }
+    }
+
+    /// The processes with the database open, as `pid N holds M`: none where no process does,
+    /// or where the platform does not say (then the export proceeds on its copy alone).
+    pub(crate) fn holders(&self) -> Vec<String> {
+        self.holders_known().unwrap_or_default()
+    }
+
+    /// As [`Stores::holders`], `None` where the platform does not say.
+    fn holders_known(&self) -> Option<Vec<String>> {
+        let db = self.path();
+        let processes = self.fs.read_dir(std::path::Path::new("/proc")).ok()?;
         let mut holders = Vec::new();
         for process in processes {
             let Some(pid) = process
@@ -169,11 +189,7 @@ impl Stores {
                 holders.push(format!("pid {pid} holds {held}"));
             }
         }
-        if holders.is_empty() {
-            "no process has the file open".to_string()
-        } else {
-            format!("open to the file: {}", holders.join(", "))
-        }
+        Some(holders)
     }
 
     /// The project's id checked as one plain name, so it names no path

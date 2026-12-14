@@ -73,7 +73,7 @@ async fn attached(edge: &Arc<TestEdge>) {
 
 /// The station's departure recorded, as its clean exit or the daemon's dropped connection does.
 async fn released(edge: &Arc<TestEdge>) {
-    edge.handle(crate::station_attach::fact_book(
+    edge.record(crate::station_attach::fact_book(
         SITE,
         station::ReportRelease {
             site: SITE.to_string(),
@@ -228,6 +228,18 @@ impl run_ports::Edge for Counting {
         self.inner.handle(book)
     }
 
+    fn record(
+        &self,
+        book: angzarr_embedded::v1::ReferenceBook,
+    ) -> impl std::future::Future<
+        Output = Result<
+            angzarr_embedded::Answered,
+            angzarr_embedded::Failure<angzarr_embedded::Rejected>,
+        >,
+    > + Send {
+        self.inner.record(book)
+    }
+
     fn events(
         &self,
         cover: &angzarr_embedded::v1::Cover,
@@ -235,7 +247,7 @@ impl run_ports::Edge for Counting {
     ) -> impl std::future::Future<
         Output = Result<Vec<angzarr_embedded::v1::EventPage>, angzarr_embedded::StoreError>,
     > + Send {
-        if cover.domain == station::STATION_DOMAIN {
+        if cover.aggregate == station::STATION_DOMAIN {
             self.from.lock().unwrap().push(from);
         }
         self.inner.events(cover, from)
@@ -282,7 +294,7 @@ async fn a_run_in_the_store_is_fronted_by_no_station() {
     let (edge, records) = world();
     enqueued(&edge, SESSION, HARP).await;
     let root = runs::run_root(SESSION, 1);
-    edge.handle(runs_application::credential_book(
+    edge.record(runs_application::credential_book(
         &root,
         runs::CredentialKind::Bootstrap,
         Token::from_bytes([7; 32]).digest().as_bytes(),
@@ -329,6 +341,18 @@ impl run_ports::Edge for Recreated {
         self.inner.handle(book)
     }
 
+    fn record(
+        &self,
+        book: angzarr_embedded::v1::ReferenceBook,
+    ) -> impl std::future::Future<
+        Output = Result<
+            angzarr_embedded::Answered,
+            angzarr_embedded::Failure<angzarr_embedded::Rejected>,
+        >,
+    > + Send {
+        self.inner.record(book)
+    }
+
     fn events(
         &self,
         cover: &angzarr_embedded::v1::Cover,
@@ -336,7 +360,7 @@ impl run_ports::Edge for Recreated {
     ) -> impl std::future::Future<
         Output = Result<Vec<angzarr_embedded::v1::EventPage>, angzarr_embedded::StoreError>,
     > + Send {
-        if cover.domain == station::STATION_DOMAIN {
+        if cover.aggregate == station::STATION_DOMAIN {
             self.from.lock().unwrap().push(from);
         }
         self.inner.events(cover, from)

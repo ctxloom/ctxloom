@@ -95,7 +95,7 @@ impl Harness<'_> {
         reason = "the daemon's own composition: `test open-store` opens the store as the daemon's start does"
     )]
     fn open_store(&self, project: &str) -> Result<std::path::PathBuf, TestError> {
-        let stores = ctxloom_store_sqlite::Stores::new(self.fs(), self.home().to_path_buf());
+        let stores = crate::carry::stores(self.fs(), self.home());
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()

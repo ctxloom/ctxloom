@@ -30,7 +30,10 @@
     reason = "the store adapter is the opener: its callers are the guarded sites (one writer)"
 )]
 
+mod carry;
 mod error;
+mod export;
+mod generation;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -42,9 +45,14 @@ use ports::Project;
 use session_ports::ProjectStores;
 use sqlite_store_opener::Opener;
 
+/// The transfer's own catalog, whose errors an export reports under their codes.
+pub use angzarr_store_transfer::EN_US as TRANSFER_EN_US;
+pub use carry::{Carried, Rewrite, RewriteRefused, Stamp};
 #[cfg(any(test, feature = "test-support"))]
 pub use error::diagnostic_samples;
-pub use error::{StoreOpenError, EN_US};
+pub use error::{CarryError, ExportError, StoreOpenError, EN_US};
+pub use export::{Exported, EXPORT_FILE_NAME};
+pub use generation::{judge, Generation};
 pub use sqlite_store_opener::OpenError;
 pub use sqlite_store_opener::EN_US as OPENER_EN_US;
 
@@ -58,6 +66,10 @@ pub struct Stores {
     home: PathBuf,
     /// The id a project's directory is named by (`session_ports::ProjectDirs`).
     dirs: Arc<dyn session_ports::ProjectDirs>,
+    /// How an old store is carried when it is opened; none, and an old store is refused.
+    carry: Option<Rewrite>,
+    /// How a kept store is stamped; none, the time.
+    stamp: Option<Stamp>,
 }
 
 impl Stores {
@@ -68,6 +80,8 @@ impl Stores {
             fs,
             home: home.into(),
             dirs: Arc::new(session_ports::SameDirs),
+            carry: None,
+            stamp: None,
         }
     }
 
@@ -140,10 +154,26 @@ impl Stores {
     /// The processes with the database file open, and how many descriptors
     /// each holds on it (one per connection).
     fn open_connections(&self) -> String {
-        let db = self.path();
-        let Ok(processes) = self.fs.read_dir(std::path::Path::new("/proc")) else {
+        let Some(holders) = self.holders_known() else {
             return "the connections open to the file are not known on this platform".to_string();
         };
+        if holders.is_empty() {
+            "no process has the file open".to_string()
+        } else {
+            format!("open to the file: {}", holders.join(", "))
+        }
+    }
+
+    /// The processes with the database open, as `pid N holds M`: none where no process does,
+    /// or where the platform does not say (then the export proceeds on its copy alone).
+    pub(crate) fn holders(&self) -> Vec<String> {
+        self.holders_known().unwrap_or_default()
+    }
+
+    /// As [`Stores::holders`], `None` where the platform does not say.
+    fn holders_known(&self) -> Option<Vec<String>> {
+        let db = self.path();
+        let processes = self.fs.read_dir(std::path::Path::new("/proc")).ok()?;
         let mut holders = Vec::new();
         for process in processes {
             let Some(pid) = process
@@ -169,10 +199,22 @@ impl Stores {
                 holders.push(format!("pid {pid} holds {held}"));
             }
         }
-        if holders.is_empty() {
-            "no process has the file open".to_string()
-        } else {
-            format!("open to the file: {}", holders.join(", "))
+        Some(holders)
+    }
+
+    /// A store of the previous generation, before anything opens it: carried when a carry is
+    /// configured, else refused, untouched ([`StoreOpenError::PreviousGeneration`]). A current
+    /// store, or none, costs a read of its header and nothing more.
+    async fn ensure_current(&self) -> Result<(), StoreOpenError> {
+        match &self.carry {
+            Some(_) => self.carry().await.map(drop).map_err(StoreOpenError::Carry),
+            None => match self.previous_level().await.map_err(StoreOpenError::Carry)? {
+                Some(level) => Err(StoreOpenError::PreviousGeneration {
+                    path: self.path().display().to_string(),
+                    level,
+                }),
+                None => Ok(()),
+            },
         }
     }
 
@@ -196,6 +238,9 @@ impl Stores {
     /// The store, read-only: `None` where there is no database, and nothing
     /// is made. A store from before the embedded store is refused.
     pub async fn open_existing(&self) -> Result<Option<SqliteStore>, StoreError> {
+        self.ensure_current()
+            .await
+            .map_err(StoreOpenError::into_store_error)?;
         self.opener
             .open_existing(&self.path())
             .await
@@ -230,6 +275,7 @@ impl Stores {
     /// The store, opened to write: the app dir and file made and migrated if
     /// need be. A store from before the embedded store is refused.
     pub async fn open(&self) -> Result<SqliteStore, StoreOpenError> {
+        self.ensure_current().await?;
         self.opener
             .open_for_write(&self.path())
             .await

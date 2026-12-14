@@ -684,6 +684,9 @@ mod session_start;
 #[path = "store_close.test.rs"]
 mod store_close;
 
+#[path = "store_export.test.rs"]
+mod store_export;
+
 #[path = "store_migration.test.rs"]
 mod store_migration;
 

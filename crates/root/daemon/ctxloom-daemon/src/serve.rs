@@ -331,7 +331,7 @@ async fn opened_for_this_build(
     (files, stamp): (&DaemonFiles, &str),
     say: &Say,
 ) -> Result<SqliteStore, String> {
-    let store = Stores::new(Arc::clone(fs), home.to_path_buf())
+    let store = crate::carry::stores(Arc::clone(fs), home)
         .open()
         .await
         .map_err(|e| coded_diagnostic::Diagnostic::code(&e).to_string())?;
@@ -368,7 +368,7 @@ async fn store_closed(
 ) {
     match closed {
         Ok(()) => {
-            let stores = Stores::new(Arc::clone(fs), home.to_path_buf());
+            let stores = crate::carry::stores(Arc::clone(fs), home);
             if !stores.at_rest(STORE_REST) {
                 said(say, "the store's write-ahead log was left behind");
                 said(

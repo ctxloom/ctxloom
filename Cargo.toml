@@ -53,6 +53,9 @@ ply-macros = { git = "https://github.com/benjaminabbitt/rust-support", rev = "3d
 # angzarr-yaml, the one reader for every config and Go-written file (owner
 # ruling, 2026-10-31): versioned documents migrated on read, strict decode.
 angzarr-yaml = { git = "https://github.com/angzarr-io/angzarr", rev = "8cbe9516ea3df934d05857163b26bebc64cf1a5f" }
+# The store carry's export half (`ctxloom store export`) and its import: angzarr-store-transfer at
+# the rev the kernel is built with, so a build of the next generation can import what this one writes.
+angzarr-store-transfer = { git = "https://github.com/angzarr-io/angzarr", rev = "8cbe9516ea3df934d05857163b26bebc64cf1a5f" }
 # The distributed transport's generated gRPC client (and, for a test's fake
 # server, its service trait): the hook process's way to the run's listener.
 angzarr-proto-transport-distributed = { git = "https://github.com/angzarr-io/angzarr", rev = "8cbe9516ea3df934d05857163b26bebc64cf1a5f" }
@@ -122,6 +125,7 @@ trust-proto = { path = "crates/core/wire/trust-proto" }
 station = { path = "crates/core/domain/station" }
 trust = { path = "crates/core/domain/trust" }
 ctxloom-policies = { path = "crates/core/domain/ctxloom-policies" }
+store-carry = { path = "crates/core/application/store-carry" }
 tree-viewers = { path = "crates/core/domain/tree-viewers" }
 tree-viewers-proto = { path = "crates/core/wire/tree-viewers-proto" }
 projects = { path = "crates/core/domain/projects" }

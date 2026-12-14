@@ -53,6 +53,9 @@ ply-macros = { git = "https://github.com/benjaminabbitt/rust-support", rev = "3d
 # angzarr-yaml, the one reader for every config and Go-written file (owner
 # ruling, 2026-10-31): versioned documents migrated on read, strict decode.
 angzarr-yaml = { git = "https://github.com/angzarr-io/angzarr", rev = "1d1b74a67ecf640fd99c1113a16fd31b3578ee2f" }
+# The store carry's export half (`ctxloom store export`) and its import: angzarr-store-transfer at
+# the rev the kernel is built with, so a build of the next generation can import what this one writes.
+angzarr-store-transfer = { git = "https://github.com/angzarr-io/angzarr", rev = "1d1b74a67ecf640fd99c1113a16fd31b3578ee2f" }
 # The distributed transport's generated gRPC client (and, for a test's fake
 # server, its service trait): the hook process's way to the run's listener.
 angzarr-proto-transport-distributed = { git = "https://github.com/angzarr-io/angzarr", rev = "1d1b74a67ecf640fd99c1113a16fd31b3578ee2f" }

@@ -5,7 +5,7 @@
 //! (`stamp`, which the build script composes). It
 //! holds no logic of its own.
 
-use std::io::{self, IsTerminal};
+use std::io::{self, IsTerminal, Write as _};
 use std::process::ExitCode;
 use std::sync::Arc;
 
@@ -125,6 +125,28 @@ fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
     all
 }
 
+/// `ctxloom store export [<out.jsonl>]`: what was written, said once on stdout; or why not, in
+/// words on the error stream, with the exit code of a failed command.
+fn store_export(args: &[std::ffi::OsString], env: &EnvSnapshot, catalog: &Catalog) -> ExitCode {
+    let target = args.get(3).map(std::path::PathBuf::from);
+    match ctxloom_daemon::export_store(env, target.as_deref()) {
+        Ok(exported) => {
+            let _ = writeln!(
+                io::stdout(),
+                "exported {} records to {}",
+                exported.records,
+                exported.path.display()
+            );
+            ExitCode::SUCCESS
+        }
+        Err(refused) => {
+            let speaker = ctxloom_presentation::Speaker::new(Format::Text, catalog);
+            speaker.failed(&Failure::new(refused, Exit::FAILED), &mut io::stderr());
+            ExitCode::from(Exit::FAILED.code(false))
+        }
+    }
+}
+
 fn main() -> ExitCode {
     let catalog = match catalog() {
         Ok(catalog) => catalog,
@@ -163,6 +185,18 @@ fn main() -> ExitCode {
             args[1..].to_vec(),
             &env,
         ));
+    }
+    // The store export: hidden too, never in the help and never starting a daemon. The export
+    // of the store to JSONL, for a later generation's build to import.
+    if args
+        .get(1)
+        .is_some_and(|verb| verb == ctxloom_daemon::STORE_VERB)
+        && args
+            .get(2)
+            .is_some_and(|word| word == ctxloom_daemon::EXPORT_WORD)
+        && args.len() <= 4
+    {
+        return store_export(&args, &env, &catalog);
     }
     let context = Context {
         version: version.to_string(),

@@ -101,7 +101,7 @@ fn stores(fs: &Arc<Rooted>, rewrite: Rewrite) -> Stores {
 fn planted(fs: &Rooted, export: bool) {
     fs.create_dir_all(&home(), os::Mode::from_bits(0o700))
         .unwrap();
-    let mut put = |name: &str, bytes: &[u8]| {
+    let put = |name: &str, bytes: &[u8]| {
         fs.write_atomic(
             &home().join(name),
             bytes,

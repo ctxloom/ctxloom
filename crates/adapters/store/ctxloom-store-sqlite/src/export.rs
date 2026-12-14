@@ -111,7 +111,9 @@ impl Stores {
             .map_err(ExportError::Transfer)?;
         let mut bytes = Vec::new();
         let exported = angzarr_store_transfer::export(&store, &pool, &mut bytes).await;
-        store.close().await;
+        // The copy is the export's own and is removed after: a close that fails changes no byte
+        // already exported, so the failure is not the export's.
+        drop(store.close().await);
         let end = exported.map_err(ExportError::Transfer)?;
         self.put(scratch, target, &bytes)?;
         Ok(Exported {

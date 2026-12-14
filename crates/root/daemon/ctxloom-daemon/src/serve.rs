@@ -28,7 +28,6 @@ use super::places::ProjectScratches;
 use angzarr_embedded::angzarr_ports::CommitNotify;
 use angzarr_embedded::angzarr_store_sqlite::SqliteStore;
 use credentials::OsTokenSource;
-use ctxloom_store_sqlite::Stores;
 use daemon_application::{
     ChildHomes, ChildPlans, Daemon, Ears, Folds, OneShots, Place as Told, Ports,
 };
@@ -354,7 +353,7 @@ async fn opened_for_this_build(
 
 /// How long the daemon waits, once its store is closed, for the last
 /// connection to the file to close and take the log away
-/// ([`Stores::at_rest`]); it ends the moment the log is gone.
+/// ([`ctxloom_store_sqlite::Stores::at_rest`]); it ends the moment the log is gone.
 const STORE_REST: Duration = Duration::from_secs(5);
 
 /// What the close of the store came to, said; and once it closed, the

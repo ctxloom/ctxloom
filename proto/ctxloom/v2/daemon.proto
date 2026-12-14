@@ -145,7 +145,6 @@ import "google/api/field_behavior.proto";
 import "google/api/resource.proto";
 import "google/protobuf/timestamp.proto";
 import "ctxloom/options/v1/options.proto";
-import "io/angzarr/v1/options.proto";
 import "ctxloom/v2/launch.proto";
 import "ctxloom/v2/library.proto";
 import "ctxloom/v2/needs.proto";

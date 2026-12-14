@@ -127,7 +127,6 @@ import "google/protobuf/field_mask.proto";
 import "google/protobuf/struct.proto";
 import "ctxloom/v2/needs.proto";
 import "ctxloom/options/v1/options.proto";
-import "io/angzarr/v1/options.proto";
 
 // (-- region shared --)
 

@@ -143,6 +143,8 @@ pub fn watch_run(
             .watch_run(v1::WatchRunRequest {
                 name,
                 from_position: from.unwrap_or_default(),
+                // A watcher that holds no lease keeps none alive.
+                holder: String::new(),
             })
             .await
             .map_err(|call| called(call.into()))?;

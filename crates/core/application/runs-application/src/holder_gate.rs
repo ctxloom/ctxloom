@@ -478,6 +478,19 @@ impl HolderGate {
     }
 }
 
+impl HolderGate {
+    /// [`HolderGate::refusal`] for a fact: a run's runner may record a library fact only on a
+    /// tree it holds a write grant on; a station's fact is no library command, so none.
+    pub fn fact_refusal(&self, holder: &Holder, book: &ReferenceBook) -> Option<Denied> {
+        match holder {
+            Holder::Run(runner) | Holder::Acting { runner, .. } => {
+                self.runs.fact_denial(runner, book)
+            }
+            Holder::Site(_) => None,
+        }
+    }
+}
+
 /// The digest of the attach key `record` holds.
 fn attach_of(record: &HolderRecord) -> Option<Vec<u8>> {
     record.attach.as_ref().map(|key| key.as_bytes().to_vec())

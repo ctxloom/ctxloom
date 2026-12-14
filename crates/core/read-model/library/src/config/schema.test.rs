@@ -753,6 +753,45 @@ fn test_the_broker_switch_is_on_or_off_said_by_the_home_config_alone() {
     assert_eq!(layer, parse("{}"));
 }
 
+/// `daemon.scope` is `on` or `off`; `daemon.engine_memory_max` and `daemon.engine_swap_max` are a systemd size (digits and at most one of K M G T P E) or `none`; all three are the home config's alone, since a checked-out repository must not lift its own cap.
+#[test]
+fn test_the_scope_and_engine_cap_keys_are_words_said_by_the_home_config_alone() {
+    for good in ["on", "off"] {
+        assert!(
+            validate(&parse(&format!("daemon:\n  scope: {good}\n"))).is_empty(),
+            "{good}"
+        );
+    }
+    for bad in ["maybe", "true", "1"] {
+        assert!(
+            !validate(&parse(&format!("daemon:\n  scope: {bad}\n"))).is_empty(),
+            "{bad}"
+        );
+    }
+    for key in ["engine_memory_max", "engine_swap_max"] {
+        for good in ["8G", "512M", "16", "none", "2T"] {
+            let doc = parse(&format!("daemon:\n  {key}: {good}\n"));
+            assert!(validate(&doc).is_empty(), "{key} {good}");
+        }
+        for bad in ["lots", "8GB", "1.5G", "-1", "G", "off"] {
+            let doc = parse(&format!("daemon:\n  {key}: {bad}\n"));
+            assert_eq!(validate(&doc).len(), 1, "{key} {bad}");
+        }
+    }
+    let mut layer = parse(
+        "daemon:\n  scope: off\n  engine_memory_max: 12G\n  engine_swap_max: none\nworkspace: none\n",
+    );
+    assert_eq!(
+        take_home_only(&mut layer),
+        [
+            "daemon.scope",
+            "daemon.engine_memory_max",
+            "daemon.engine_swap_max"
+        ]
+    );
+    assert_eq!(layer, parse("workspace: none\n"));
+}
+
 /// The daemon drain timeout is a span or `now`, and is the home config's alone.
 #[test]
 fn test_the_drain_timeout_is_a_span_said_by_the_home_config_alone() {
@@ -914,16 +953,19 @@ fn test_a_map_with_a_bad_shape_names_the_dotted_path() {
     );
 }
 
-/// The home-only table names its four keys, each with a reason and advice, and
+/// The home-only table names its seven keys, each with a reason and advice, and
 /// `isolation.base` is not among them.
 #[test]
-fn test_the_home_only_table_names_four_keys_each_with_reason_and_advice() {
+fn test_the_home_only_table_names_seven_keys_each_with_reason_and_advice() {
     let pairs: Vec<(&str, &str)> = HOME_ONLY.iter().map(|e| (e.section, e.key)).collect();
     assert_eq!(
         pairs,
         [
             ("daemon", "drain_timeout"),
             ("daemon", "broker"),
+            ("daemon", "scope"),
+            ("daemon", "engine_memory_max"),
+            ("daemon", "engine_swap_max"),
             ("isolation", "projects"),
             ("isolation", "wsl_distro"),
         ]

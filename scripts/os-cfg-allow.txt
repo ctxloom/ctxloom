@@ -6,3 +6,4 @@
 # rest of the workspace depends on.
 crates/adapters/driven/thread-cpu | a thread's CPU clock is read differently on Linux, macOS and Windows; this crate is the only one that reads it, one module per host
 crates/adapters/driven/ctxloom-sealing | the sealing adapter's tests need a FIFO (mkfifo) and a device (/dev/zero), which exist only on unix; the os crate holds no such fixture
+crates/adapters/driven/scope-systemd | systemd exists only on Linux: its PATH is split by the platform's rules (split_paths) and it reads the user's runtime directory; this crate is the only one that knows systemd-run

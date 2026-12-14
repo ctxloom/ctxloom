@@ -117,7 +117,10 @@ impl Driven<HostLauncher> {
         sealing: Arc<dyn run_ports::Sealing>,
     ) -> Driven<HostLauncher> {
         Driven {
-            runner: HostLauncher::stopped_by(stop).searching(wiring.fs()),
+            runner: crate::engine_scope::placed_by_home(
+                HostLauncher::stopped_by(stop).searching(wiring.fs()),
+                wiring,
+            ),
             locks: Box::new(liveness::LockFiles::new(
                 wiring.fs(),
                 wiring.home(),

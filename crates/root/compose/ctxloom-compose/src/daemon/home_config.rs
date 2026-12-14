@@ -26,6 +26,31 @@ pub fn home_config(
     )
 }
 
+/// The scope settings of the home at `home`: its config's words
+/// (`daemon.scope`, `daemon.engine_memory_max`, `daemon.engine_swap_max`)
+/// under the environment's (`CTXLOOM_DAEMON_SCOPE`, `CTXLOOM_ENGINE_MEMORY_MAX`,
+/// `CTXLOOM_ENGINE_SWAP_MAX`). A config that does not read says nothing (its
+/// own failure is told where the config is used); a word that is no setting
+/// is answered beside the defaults it falls back to.
+pub fn scope_settings(
+    fs: &Arc<dyn Fs>,
+    home: &Path,
+    env: &process_env::EnvSnapshot,
+) -> (
+    scope_systemd::settings::Settings,
+    Option<scope_systemd::settings::BadSetting>,
+) {
+    let words = home_config(fs, home)
+        .map(|config| config.scope_words())
+        .unwrap_or_default();
+    let says = scope_systemd::settings::ConfigSays {
+        scope: &words[0],
+        memory_max: &words[1],
+        swap_max: &words[2],
+    };
+    scope_systemd::settings::Settings::resolve_or_default(&says, env)
+}
+
 /// The refusal of a daemon whose home config at `home` does not read, for
 /// `cause`: the failure the supervisor and `daemon serve` end with.
 pub fn config_unreadable(home: &Path, cause: coded_diagnostic::Report) -> crate::LibError {

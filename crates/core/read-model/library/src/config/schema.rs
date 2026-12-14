@@ -86,6 +86,8 @@ enum Pat {
     /// A span of rust-support's grammar, or `now` ([`super::span`]).
     Span,
     ListWindow,
+    /// A systemd size (digits, at most one of `KMGTPE`), or `none`.
+    Size,
     PrefixKey,
     /// A directory on the host, in the host's own form: absolute, or the
     /// user's home (`~`, `~/...`).
@@ -102,6 +104,7 @@ impl Pat {
             Pat::Age => "^[0-9]+(d|w|h|m|s)$",
             Pat::Span => "now, or a span such as 5m, 1h30m or 1.5h",
             Pat::ListWindow => "^(all|0|[0-9]+(d|w|h|m|s))$",
+            Pat::Size => "a size such as 8G or 512M, or none",
             Pat::PrefixKey => "^ctrl[-+].$",
             Pat::HostPath => "an absolute path, or ~ or ~/...",
             Pat::ContainerPath => "an absolute path (starting with /)",
@@ -114,6 +117,7 @@ impl Pat {
             Pat::Age => age(s),
             Pat::Span => duration_text::parse(s).is_ok(),
             Pat::ListWindow => s == "all" || s == "0" || age(s),
+            Pat::Size => s == "none" || size(s),
             Pat::HostPath => host_path(s),
             Pat::ContainerPath => s.starts_with('/'),
             Pat::PrefixKey => {
@@ -141,6 +145,12 @@ fn host_path(s: &str) -> bool {
 }
 
 /// `[0-9]+(d|w|h|m|s)`.
+/// Whether `s` is a systemd size: digits, then at most one of `KMGTPE`.
+fn size(s: &str) -> bool {
+    let digits = s.trim_end_matches(|c: char| "KMGTPE".contains(c));
+    s.len() - digits.len() <= 1 && !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit())
+}
+
 fn age(s: &str) -> bool {
     let digits = s.chars().take_while(char::is_ascii_digit).count();
     digits > 0 && matches!(&s[digits..], "d" | "w" | "h" | "m" | "s")
@@ -386,6 +396,9 @@ fn root() -> Node {
                 object(vec![
                     ("drain_timeout", pattern(Pat::Span)),
                     ("broker", choice(&["on", "off"])),
+                    ("scope", choice(&["on", "off"])),
+                    ("engine_memory_max", pattern(Pat::Size)),
+                    ("engine_swap_max", pattern(Pat::Size)),
                 ]),
             ),
             ("workspace", choice(&isolation_axes::Workspace::WORDS)),
@@ -657,7 +670,9 @@ impl HomeOnly {
 
 /// The keys only the home config may say: `daemon.drain_timeout` (owner, 2026-11-15) and
 /// `daemon.broker` (owner, 2026-12-10), the user's one daemon's, which no
-/// project owns; `isolation.projects` and
+/// project owns, and `daemon.scope`, `daemon.engine_memory_max` and
+/// `daemon.engine_swap_max` (the daemon's own scope and the cap of each
+/// engine's); `isolation.projects` and
 /// `isolation.wsl_distro` (design r11 4.6): what a container may see beyond
 /// its project, and a machine fact, neither of which a repository may choose.
 pub const HOME_ONLY: &[HomeOnly] = &[
@@ -672,6 +687,24 @@ pub const HOME_ONLY: &[HomeOnly] = &[
         key: "broker",
         reason: "the user's one daemon belongs to no project",
         advice: "`on` or `off` (the default): whether the supervisor runs a pinned nats-server beside the daemon server; it needs the nats-server that `just install` places beside ctxloom",
+    },
+    HomeOnly {
+        section: "daemon",
+        key: "scope",
+        reason: "the user's one daemon belongs to no project",
+        advice: "`on` (the default) or `off`: whether the daemon is started in a systemd user scope of its own, so that a memory kill in the terminal that started it stops the terminal's scope without taking the daemon with it; it is on only where a systemd user manager answers, and `CTXLOOM_DAEMON_SCOPE` overrides it",
+    },
+    HomeOnly {
+        section: "daemon",
+        key: "engine_memory_max",
+        reason: "a checked-out repository must not lift the memory cap of the agents it runs",
+        advice: "a size such as `8G` (the default) or `none`: the memory each engine process may hold, in a systemd user scope of its own, where a systemd user manager answers; one that outgrows it is killed alone; `CTXLOOM_ENGINE_MEMORY_MAX` overrides it",
+    },
+    HomeOnly {
+        section: "daemon",
+        key: "engine_swap_max",
+        reason: "a checked-out repository must not lift the swap cap of the agents it runs",
+        advice: "a size such as `1G` (the default) or `none`: the swap each engine process may hold, alongside `engine_memory_max`; `CTXLOOM_ENGINE_SWAP_MAX` overrides it",
     },
     HomeOnly {
         section: "isolation",

@@ -41,6 +41,7 @@
 //! requests the [`Stop`].
 
 use std::cell::Cell;
+use std::collections::BTreeMap;
 use std::sync::mpsc;
 use std::sync::Arc;
 use std::thread::JoinHandle;
@@ -62,7 +63,29 @@ pub struct HostLauncher {
     /// The filesystem a command's program is looked for on; none, the
     /// program is spawned as named ([`RunnerLauncher::find_program`]).
     fs: Option<Arc<dyn Fs>>,
+    /// Where each command is placed before it is run; none, commands run as
+    /// they are.
+    place: Option<Placing>,
 }
+
+/// A [`Place`], shown as what it is.
+#[derive(Clone)]
+struct Placing(Place);
+
+impl std::fmt::Debug for Placing {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Placing")
+    }
+}
+
+/// How a command is placed before it is run: the program and arguments it
+/// is to be run as, given the program, its arguments and its WHOLE
+/// environment (which it may add to). A caller that puts commands in a
+/// cgroup of their own (`scope-systemd`) supplies it; this crate knows
+/// nothing of how.
+pub type Place = Arc<
+    dyn Fn(&str, &[String], &mut BTreeMap<String, String>) -> (String, Vec<String>) + Send + Sync,
+>;
 
 impl HostLauncher {
     /// A launcher whose turns and terminal sessions end when `stop` is
@@ -70,7 +93,11 @@ impl HostLauncher {
     /// terminal session's direct child asked to stop, then killed after the
     /// grace.
     pub fn stopped_by(stop: Stop) -> HostLauncher {
-        HostLauncher { stop, fs: None }
+        HostLauncher {
+            stop,
+            fs: None,
+            place: None,
+        }
     }
 
     /// The same, finding each command's program on its own `PATH` through
@@ -79,6 +106,38 @@ impl HostLauncher {
     pub fn searching(mut self, fs: Arc<dyn Fs>) -> HostLauncher {
         self.fs = Some(fs);
         self
+    }
+
+    /// The same, each command placed by `place` before it is run (a
+    /// memory-capped cgroup of its own, say).
+    pub fn placed(mut self, place: Place) -> HostLauncher {
+        self.place = Some(Placing(place));
+        self
+    }
+
+    /// Whether the program of `command`, when it is named by a path, is
+    /// there: a placement would turn the spawn's NotFound into the placer's
+    /// own exit status, so a program that is not there is run as it is and
+    /// fails as it always did. A bare name is found beforehand
+    /// ([`RunnerLauncher::find_program`]).
+    fn is_there(&self, command: &TurnCommand) -> bool {
+        let named_by_path = command.program.contains(['/', '\\']);
+        match (&self.fs, named_by_path) {
+            (Some(fs), true) => fs
+                .exists(std::path::Path::new(&command.program))
+                .unwrap_or(true),
+            _ => true,
+        }
+    }
+
+    /// `command` as a run spec, placed when this launcher places.
+    fn spec(&self, command: &TurnCommand) -> Spec {
+        let Some(Placing(place)) = self.place.as_ref().filter(|_| self.is_there(command)) else {
+            return spec_of(command, &command.program, &command.args, &command.env);
+        };
+        let mut env = command.env.clone();
+        let (program, args) = place(&command.program, &command.args, &mut env);
+        spec_of(command, &program, &args, &env)
     }
 }
 
@@ -142,10 +201,13 @@ fn failure(error: &RunError) -> LaunchFailure {
     }
 }
 
-fn spec(command: &TurnCommand) -> Spec {
-    let mut spec = Spec::new(&command.program)
-        .args(&command.args)
-        .envs(&command.env);
+fn spec_of(
+    command: &TurnCommand,
+    program: &str,
+    args: &[String],
+    env: &BTreeMap<String, String>,
+) -> Spec {
+    let mut spec = Spec::new(program).args(args).envs(env);
     if !command.stdin.is_empty() {
         spec = spec.stdin(command.stdin.clone());
     }
@@ -214,7 +276,7 @@ impl RunnerLauncher for HostLauncher {
         command: &TurnCommand,
         limits: &Limits,
     ) -> Result<Box<dyn Running>, LaunchFailure> {
-        let spec = spec(command);
+        let spec = self.spec(command);
         let within = Within::new(limits.deadline)
             .drain_grace(limits.drain_grace)
             .max_bytes(limits.max_bytes);
@@ -238,7 +300,8 @@ impl RunnerLauncher for HostLauncher {
     }
 
     fn launch_piped(&self, command: &TurnCommand) -> Result<PipedProcess, LaunchFailure> {
-        let (piped, pipes) = run_piped(&spec(command), |_| {}).map_err(|error| failure(&error))?;
+        let (piped, pipes) =
+            run_piped(&self.spec(command), |_| {}).map_err(|error| failure(&error))?;
         Ok(PipedProcess {
             stdin: Box::new(pipes.stdin),
             stdout: Box::new(pipes.stdout),
@@ -255,7 +318,7 @@ impl RunnerLauncher for HostLauncher {
     }
 
     fn launch_terminal(&self, command: &TurnCommand) -> Result<Box<dyn Running>, LaunchFailure> {
-        let spec = spec(command);
+        let spec = self.spec(command);
         let stop = self.stop.clone();
         spawn_on_thread(move |started| {
             run_terminal(&spec, &stop, started).map(|outcome| TurnOutput {

@@ -14,7 +14,7 @@ pub mod broker_files;
 pub mod broker_pin;
 pub mod drain;
 mod home_config;
-pub use home_config::{config_unreadable, home_config};
+pub use home_config::{config_unreadable, home_config, scope_settings};
 pub mod files;
 pub mod flush;
 pub mod giveup;
@@ -1778,11 +1778,24 @@ fn spawn_daemon(
     files: &DaemonFiles,
 ) -> Option<os::process::Detached> {
     let exe = own_executable()?;
-    let mut command = os::process::Detach::new(exe);
-    command.args(["daemon", "supervise"]);
+    let mut args: Vec<String> = ["daemon", "supervise"].map(String::from).into();
     if let Some(idle) = env.utf8(IDLE_VARIABLE) {
-        command.args(["--idle-seconds", idle]);
+        args.extend(["--idle-seconds".to_string(), idle.to_string()]);
     }
+    // A scope of its own, never its launcher's (a terminal's, an editor's),
+    // unless `daemon.scope: off`: when something in the launcher's scope runs
+    // away with memory, systemd stops that whole scope, and the daemon and
+    // every session with it. scope-systemd knows how; the settings
+    // (`daemon.*` of the home config, the `CTXLOOM_*` variables over them)
+    // also reach the daemon in its environment, which sizes its engines'.
+    let (settings, bad) = home_config::scope_settings(&wiring.fs(), wiring.home(), env);
+    let placed = scope_systemd::scope::place_daemon(
+        (wiring.fs().as_ref(), env),
+        &settings,
+        (&exe.display().to_string(), &args),
+    );
+    let mut command = os::process::Detach::new(PathBuf::from(&placed.program));
+    command.args(&placed.args);
     // The daemon's own environment is what it needs to run, nothing more: a
     // child's is its launcher's (S6, D-N45), so no spawner's credential
     // lives in the daemon.
@@ -1790,6 +1803,19 @@ fn spawn_daemon(
         .non_empty(run_ports::DATA_DIR_VARIABLE)
         .map(PathBuf::from);
     let mut kept = daemon_env(env.flavor(), env.vars(), ctxloom_home.as_deref());
+    // `systemd-run` reaches the user's manager through the runtime directory.
+    if let Some(dir) = &placed.runtime_dir {
+        kept.push((
+            scope_systemd::scope::RUNTIME_DIR_VARIABLE.into(),
+            dir.as_os_str().to_os_string(),
+        ));
+    }
+    kept.extend(
+        settings
+            .env_pairs()
+            .into_iter()
+            .map(|(name, value)| (name.into(), value.into())),
+    );
     // A test's place for the single-instance lock, and its account's home,
     // are the daemon's too.
     if let Some(dir) = instance_override(env) {
@@ -1842,7 +1868,16 @@ fn spawn_daemon(
     if let Some(dir) = log.parent() {
         let _ = wiring.fs().create_dir_all(dir, Mode::from_bits(0o700));
     }
-    if let Ok(file) = wiring.fs().open(&log, Open::Append(Mode::from_bits(0o600))) {
+    if let Ok(mut file) = wiring.fs().open(&log, Open::Append(Mode::from_bits(0o600))) {
+        // Said once per spawn, where the daemon says what it does: the
+        // spawner is a hook or a command whose stderr is not its own.
+        use std::io::Write as _;
+        if let Some(uncapped) = &placed.uncapped {
+            let _ = writeln!(file, "{}", scope_systemd::scope::said(uncapped));
+        }
+        if let Some(bad) = &bad {
+            let _ = writeln!(file, "{}", scope_systemd::scope::said(bad));
+        }
         command.stderr(os::process::Stream::File(file));
     }
     // DETACHED (T3, M8): a session of its own on unix (setsid), no console

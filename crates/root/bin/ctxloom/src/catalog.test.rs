@@ -261,6 +261,7 @@ fn test_the_binary_reports_the_diagnostics_of_every_crate_composed_in() {
         "run-launcher",
         "scheduler",
         "scheduler-loop",
+        "scope-systemd",
         "session-cli",
         "session-files",
         "sessions",

@@ -511,7 +511,7 @@ async fn record_title_failure(
     done: &Done<Answer>,
 ) {
     if let Some(failed) = title_failure(request, done) {
-        let _ = edge.handle(failed.book()).await;
+        let _ = edge.record(failed.book()).await;
     }
 }
 

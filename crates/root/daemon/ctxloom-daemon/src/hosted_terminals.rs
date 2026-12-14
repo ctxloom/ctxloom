@@ -310,7 +310,7 @@ impl<E: Edge + 'static> PreparedLaunches for StoreLaunches<E> {
         let edge = Arc::clone(&self.edge);
         let (tell, heard) = std::sync::mpsc::channel();
         self.runtime.spawn(async move {
-            let _ = tell.send(edge.handle(book).await.map(|_| ()).map_err(unrecorded));
+            let _ = tell.send(edge.record(book).await.map(|_| ()).map_err(unrecorded));
         });
         heard
             .recv()
@@ -365,7 +365,9 @@ struct Followed {
 
 /// The position after the last of `pages`, or `from` when there are none.
 fn after(pages: &[angzarr_embedded::v1::EventPage], from: u64) -> u64 {
-    pages.last().map_or(from, |page| page.sequence + 1)
+    pages
+        .last()
+        .map_or(from, |page| page.sequence.map_or(0, |at| at.sequence) + 1)
 }
 
 /// The pages `cover`'s stream gained from `from` on. A head that has not moved
@@ -388,7 +390,7 @@ async fn gained<E: Edge>(
 fn cover(domain: &str, id: &str) -> Result<Cover, sessions::IdInvalid> {
     let root = sessions::parse_id(id)?;
     Ok(Cover {
-        domain: domain.to_string(),
+        aggregate: domain.to_string(),
         root: Some(Uuid::from_bytes(*root.as_bytes())),
         edition: None,
     })

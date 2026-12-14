@@ -110,8 +110,7 @@ pub const ALARM_CONSUMERS: &[AlarmConsumer] = &[ask_expiry, runs_lease, sessions
 
 /// A run's ask expiry: an ask arms `run-ask-expiry:<run>:<request id>` for its
 /// time, its answer or withdrawal cancels it, and the alarm reached is
-/// delivered to the run (`runs::DeliverToRuns`, registered with its lease's
-/// delivery), whose aggregate expires the ask if it still waits.
+/// delivered to the run (its delivery policy, registered with the ask expiry), whose aggregate expires the ask if it still waits.
 fn ask_expiry(registry: &mut Registry) {
     ctxloom_policies::register_ask_expiry(registry);
 }
@@ -120,20 +119,14 @@ fn ask_expiry(registry: &mut Registry) {
 /// lapsed run), but the alarms an earlier store armed are still delivered to
 /// the run, which settles them.
 fn runs_lease(registry: &mut Registry) {
-    registry
-        .policy(runs::DeliverToRuns)
-        .expect("the runs' lease delivery registers");
+    ctxloom_policies::register_runs_lease(registry);
 }
 
 /// A titler's backoff: a retryable failure arms `title-retry:<session>:<attempt>`
 /// at its recording plus the backoff, and the alarm reached is delivered to the
 /// session, which records the retry due if the failure is still the one held.
 fn sessions_title_retry(registry: &mut Registry) {
-    registry
-        .policy(sessions::ArmsTitleRetry)
-        .expect("the sessions' title-retry arming registers")
-        .policy(sessions::DeliverToSessions)
-        .expect("the sessions' title-retry delivery registers");
+    ctxloom_policies::register_title_retry(registry);
 }
 
 /// The core's one store, as the application resolves it: every call's key
@@ -260,61 +253,110 @@ impl Projectors {
         // The registrations are fixed here, so a failure is a bug of this
         // function, found by the first start.
         if let Some(board) = self.board {
-            registry
-                .projector_handler(&daemon_board::SOURCES, board)
-                .expect("the board registers");
+            register_projector(
+                registry,
+                &daemon_board::SOURCES,
+                board,
+                "the board registers",
+            );
         }
         if let Some(pending) = self.pending {
-            registry
-                .projector_handler(&pending_messages::SOURCES, pending)
-                .expect("the pending messages register");
+            register_projector(
+                registry,
+                &pending_messages::SOURCES,
+                pending,
+                "the pending messages register",
+            );
         }
         if let Some(index) = self.index {
-            registry
-                .projector_handler(&session_index::SOURCES, index)
-                .expect("the session index registers");
+            register_projector(
+                registry,
+                &session_index::SOURCES,
+                index,
+                "the session index registers",
+            );
         }
         if let Some(trusts) = self.trusts {
-            registry
-                .projector_handler(&trust_index::SOURCES, trusts)
-                .expect("the trust index registers");
+            register_projector(
+                registry,
+                &trust_index::SOURCES,
+                trusts,
+                "the trust index registers",
+            );
         }
         if let Some(stations) = self.stations {
-            registry
-                .projector_handler(&station_index::SOURCES, stations)
-                .expect("the station index registers");
+            register_projector(
+                registry,
+                &station_index::SOURCES,
+                stations,
+                "the station index registers",
+            );
         }
         if let Some(approvals) = self.approvals {
-            registry
-                .projector_handler(&pending_approvals::SOURCES, approvals)
-                .expect("the pending approvals register");
+            register_projector(
+                registry,
+                &pending_approvals::SOURCES,
+                approvals,
+                "the pending approvals register",
+            );
         }
         if let Some(timelines) = self.timelines {
-            registry
-                .projector_handler(&session_timeline::SOURCES, timelines)
-                .expect("the session timelines register");
+            register_projector(
+                registry,
+                &session_timeline::SOURCES,
+                timelines,
+                "the session timelines register",
+            );
         }
         if let Some(due) = self.due {
-            registry
-                .projector_handler(&[scheduler::SCHEDULER_DOMAIN], due)
-                .expect("the due alarms register");
+            register_projector(
+                registry,
+                &[scheduler::SCHEDULER_DOMAIN],
+                due,
+                "the due alarms register",
+            );
         }
         if let Some(launches) = self.launches {
-            registry
-                .projector_handler(&pending_launches::SOURCES, launches)
-                .expect("the pending launches register");
+            register_projector(
+                registry,
+                &pending_launches::SOURCES,
+                launches,
+                "the pending launches register",
+            );
         }
         if let Some(run_feed) = self.run_feed {
-            registry
-                .projector_handler(&run_feed::SOURCES, run_feed)
-                .expect("the run feed registers");
+            register_projector(
+                registry,
+                &run_feed::SOURCES,
+                run_feed,
+                "the run feed registers",
+            );
         }
         if let Some(checkouts) = self.checkouts {
-            registry
-                .projector_handler(&library_checkout::SOURCES, checkouts)
-                .expect("the library checkouts register");
+            register_projector(
+                registry,
+                &library_checkout::SOURCES,
+                checkouts,
+                "the library checkouts register",
+            );
         }
     }
+}
+
+/// `handler` registered on `registry` for `sources`. The registrations are fixed, so a failure
+/// is a bug found by the first start.
+///
+/// interim: projector descriptor built in Rust until the R9 projector declaration is settled
+fn register_projector(
+    registry: &mut Registry,
+    sources: &[&str],
+    handler: impl angzarr_embedded::ProjectorHandler + 'static,
+    what: &str,
+) {
+    let descriptor = held_projection::descriptor(handler.name(), sources);
+    registry
+        .described_projector(descriptor, handler)
+        .unwrap_or_else(|failure| panic!("{what}: {failure:?}"));
 }
 
 /// The code of the cause a gap's upcast failure is reported under.
@@ -354,16 +396,20 @@ impl<S: Store + Send + Sync> held_projection::Fill for StoreFill<S> {
         Box::pin(async move {
             let stream = angzarr_embedded::StreamRef::try_from(cover)?;
             let pages = self.store.read(stream, from, Some(to)).await?.pages;
-            if cover.domain != self.sessions.domain() {
+            if cover.aggregate != self.sessions.aggregate() {
                 return Ok(pages);
             }
             pages
-                .iter()
-                .map(|page| {
-                    self.sessions.upcast_page(page).map_err(|error| {
+                .into_iter()
+                .map(|mut page| {
+                    let Some(angzarr_embedded::v1::event_page::Body::Event(event)) = &page.body
+                    else {
+                        return Ok(page);
+                    };
+                    let upcast = self.sessions.upcast_event(event).map_err(|error| {
                         StoreError::unreadable(
                             cover.clone(),
-                            page.sequence,
+                            page.sequence.map_or(0, |at| at.sequence),
                             angzarr_embedded::angzarr_ports::Cause::new(
                                 FILL_UPCAST_FAILED,
                                 [(
@@ -372,7 +418,9 @@ impl<S: Store + Send + Sync> held_projection::Fill for StoreFill<S> {
                                 )],
                             ),
                         )
-                    })
+                    })?;
+                    page.body = Some(angzarr_embedded::v1::event_page::Body::Event(upcast));
+                    Ok(page)
                 })
                 .collect()
         })
@@ -497,71 +545,65 @@ where
         // upcaster on all of them). The rules are `sessions::session_upcaster`'s;
         // this registration is where the next one belongs, never a decode
         // tolerance in a reader.
-        registry
-            .aggregate_upcast::<SessionAggregate>(SessionAggregate::default, session_upcaster())
+        sessions::register_session(&mut registry, SessionAggregate::default)
             .expect("the sessions aggregate registers");
         registry
-            .aggregate::<NameClaimAggregate>(NameClaimAggregate::default)
+            .upcast_with(sessions::SESSION_DOMAIN, session_upcaster())
+            .expect("the sessions upcaster registers");
+        sessions::register_name_claim(&mut registry, NameClaimAggregate::default)
             .expect("the session names aggregate registers");
-        registry
-            .aggregate::<RunAggregate>(RunAggregate::default)
+        runs::register_run(&mut registry, RunAggregate::default)
             .expect("the runs aggregate registers");
         // A project's harp (S54): the project and its harp's claim.
-        registry
-            .aggregate::<ProjectAggregate>(ProjectAggregate::default)
+        projects::register_project(&mut registry, ProjectAggregate::default)
             .expect("the projects aggregate registers");
-        registry
-            .aggregate::<ProjectNameAggregate>(ProjectNameAggregate::default)
+        projects::register_project_name(&mut registry, ProjectNameAggregate::default)
             .expect("the project-names aggregate registers");
         // A project's trust (step 8 U1): the user's, on loopback alone.
-        registry
-            .aggregate::<TrustAggregate>(TrustAggregate::default)
+        trust::register_trust(&mut registry, TrustAggregate::default)
             .expect("the trust aggregate registers");
         // A site's station attachment (S8b): epoch-fenced, lapsing like a run's
         // lease; written by the daemon's own edge, so it is exposed to nobody
         // until the gate admits a station (S7).
-        registry
-            .aggregate::<StationAggregate>(StationAggregate::default)
+        station::register_station(&mut registry, StationAggregate::default)
             .expect("the station aggregate registers");
         // A library tree (step 10a U0): what the daemon observed of it, and
         // what it intends to change there; the daemon's and the user's, on
         // loopback alone.
-        registry
-            .aggregate_upcast::<LibraryAggregate>(LibraryAggregate::default, library_upcaster())
+        library_tree::register_library(&mut registry, LibraryAggregate::default)
             .expect("the library aggregate registers");
+        registry
+            .upcast_with(library_tree::LIBRARY_DOMAIN, library_upcaster())
+            .expect("the library upcaster registers");
         // The user's own engine settings (P3): one stream, written by the
         // daemon's own edge alone, so it is exposed to nobody.
-        registry
-            .aggregate::<user_settings::SettingsAggregate>(
-                user_settings::SettingsAggregate::default,
-            )
-            .expect("the user-settings aggregate registers");
+        user_settings::register_user_settings(
+            &mut registry,
+            user_settings::SettingsAggregate::default,
+        )
+        .expect("the user-settings aggregate registers");
         // The distillers' launches handed (rule 6, D28): one stream per
         // request id, written by the daemon's own edge alone, so it is
         // exposed to nobody.
-        registry
-            .aggregate::<distill_runs::DistillRunAggregate>(
-                distill_runs::DistillRunAggregate::default,
-            )
-            .expect("the distill-run aggregate registers");
+        distill_runs::register_distill_run(
+            &mut registry,
+            distill_runs::DistillRunAggregate::default,
+        )
+        .expect("the distill-run aggregate registers");
         // Who views a library tree: written by the policies on the runs' and
         // the library's events alone, so it is exposed to nobody.
-        registry
-            .aggregate::<tree_viewers::TreeViewersAggregate>(
-                tree_viewers::TreeViewersAggregate::default,
-            )
-            .expect("the tree-viewers aggregate registers");
+        tree_viewers::register_tree_viewers(
+            &mut registry,
+            tree_viewers::TreeViewersAggregate::default,
+        )
+        .expect("the tree-viewers aggregate registers");
         // The permission asks are held by their run; what is the core's own
         // here is the claim of an ask's name (step 8 U4, Q7).
-        registry
-            .aggregate::<approvals::ApprovalNameAggregate>(
-                approvals::ApprovalNameAggregate::default,
-            )
+        approvals::register_approval_name(&mut registry, approvals::ApprovalNameAggregate::default)
             .expect("the approval names aggregate registers");
         // The scheduler (step 8 U5a): its streams are written by policies
         // and the daemon's clock loop alone, so it is exposed to nobody.
-        registry
-            .aggregate::<SchedulerAggregate>(SchedulerAggregate::default)
+        scheduler::register_scheduler(&mut registry, SchedulerAggregate::default)
             .expect("the scheduler aggregate registers");
         // The cross-domain policies, registered in one place.
         ctxloom_policies::register(&mut registry);
@@ -589,8 +631,10 @@ where
         let app = App::builder(stores, registry)
             .exposed(exposed.clone())
             .on_retryable(retries)
+            .spawn_on(Arc::new(angzarr_embedded_host::TokioSpawn::current()))
             .start()
-            .await;
+            .await
+            .expect("the application starts");
         let app = Arc::new(app);
         InProcessCore {
             edge: Arc::new(EmbeddedEdge::new(Arc::clone(&app), sample).exposed(exposed)),

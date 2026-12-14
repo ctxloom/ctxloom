@@ -22,6 +22,68 @@ pub enum StoreOpenError {
     ProjectDirUnmade { path: String, detail: String },
 }
 
+/// Why the store could not be exported (`ctxloom store export`): it is held, there is none,
+/// the target is taken, or the copy it is exported from could not be made, opened or written.
+/// What the transfer refuses (a pending outbox, a payload no descriptor names) is the
+/// transfer's own, under its code.
+#[derive(Debug)]
+pub enum ExportError {
+    /// There is no store at `path`: nothing to export.
+    NoStore { path: String },
+    /// A process has the store open (the daemon's, the one writer): it is exported only at rest.
+    Held { path: String, holders: String },
+    /// The file the export would be written to is there already; it is never written over.
+    TargetExists { path: String },
+    /// The copy the export reads (the source itself is never opened) could not be made.
+    Copy { path: String, detail: String },
+    /// The copy could not be opened, or migrated to the build's ledger.
+    Open(OpenError),
+    /// The transfer refused the rows, or could not write them.
+    Transfer(angzarr_store_transfer::ExportError),
+    /// The export could not be written, or put where it is named.
+    Write { path: String, detail: String },
+}
+
+impl fmt::Display for ExportError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        coded_diagnostic::display(self, f)
+    }
+}
+
+impl std::error::Error for ExportError {}
+
+impl Diagnostic for ExportError {
+    fn code(&self) -> &str {
+        match self {
+            ExportError::NoStore { .. } => code!("export-no-store"),
+            ExportError::Held { .. } => code!("export-held"),
+            ExportError::TargetExists { .. } => code!("export-target-exists"),
+            ExportError::Copy { .. } => code!("export-copy-failed"),
+            ExportError::Open(error) => error.code(),
+            ExportError::Transfer(error) => error.code(),
+            ExportError::Write { .. } => code!("export-write-failed"),
+        }
+    }
+
+    fn args(&self) -> Vec<(&str, Arg)> {
+        match self {
+            ExportError::NoStore { path } | ExportError::TargetExists { path } => {
+                vec![("path", path.as_str().into())]
+            }
+            ExportError::Held { path, holders } => vec![
+                ("path", path.as_str().into()),
+                ("holders", holders.as_str().into()),
+            ],
+            ExportError::Copy { path, detail } | ExportError::Write { path, detail } => vec![
+                ("path", path.as_str().into()),
+                ("ext_err_txt", detail.as_str().into()),
+            ],
+            ExportError::Open(error) => error.args(),
+            ExportError::Transfer(error) => error.args(),
+        }
+    }
+}
+
 /// This crate's en-US messages.
 pub const EN_US: (&str, &str) = (
     env!("CARGO_PKG_NAME"),
@@ -90,5 +152,19 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         path: "/home/u/.ctxloom/projects/p".to_string(),
         detail: "permission denied".to_string(),
     }));
+    let path = "/home/u/.ctxloom/ctxloom.db".to_string();
+    let detail = "permission denied".to_string();
+    all.push(Box::new(ExportError::NoStore { path: path.clone() }));
+    all.push(Box::new(ExportError::Held {
+        path: path.clone(),
+        holders: "pid 7 holds 3".to_string(),
+    }));
+    all.push(Box::new(ExportError::TargetExists { path: path.clone() }));
+    all.push(Box::new(ExportError::Copy {
+        path: path.clone(),
+        detail: detail.clone(),
+    }));
+    all.push(Box::new(ExportError::Write { path, detail }));
+    all.extend(angzarr_store_transfer::diagnostic_samples());
     all
 }

@@ -11,6 +11,11 @@ pub mod lamp {
     pub mod wire {
         include!(concat!(env!("OUT_DIR"), "/toy.lamp.v1.rs"));
     }
+
+    /// The earlier shapes, frozen: what an upcaster lifts to `wire`.
+    pub mod frozen {
+        include!(concat!(env!("OUT_DIR"), "/toy.lamp.v0.rs"));
+    }
 }
 
 pub mod domain {

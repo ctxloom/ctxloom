@@ -211,11 +211,27 @@ mod through_an_app {
 
     /// An edge over a lamp whose switched-on events were recorded as another
     /// type, and whose upcaster says what they are now.
+    async fn upcasting_edge(
+        rule: fn(
+            &angzarr_embedded::Any,
+        ) -> Result<angzarr_embedded::Any, angzarr_embedded::UpcastError>,
+    ) -> EmbeddedEdge<OneStore<MemoryStore>> {
+        upcasting_edge_over(
+            MemoryStore::default(),
+            ("toy.lamp.v1.SwitchedOn", &["toy.lamp.v1.Lit"]),
+            rule,
+        )
+        .await
+    }
+
+    /// [`upcasting_edge`] over `store`, its rule lifting the type `(source, answers)` names.
     #[allow(
         clippy::disallowed_methods,
         reason = "a test kernel or store of its own"
     )]
-    async fn upcasting_edge(
+    async fn upcasting_edge_over(
+        store: MemoryStore,
+        (source, answers): (&str, &[&str]),
         rule: fn(
             &angzarr_embedded::Any,
         ) -> Result<angzarr_embedded::Any, angzarr_embedded::UpcastError>,
@@ -225,14 +241,11 @@ mod through_an_app {
         registry
             .upcast_with(
                 DOMAIN,
-                angzarr_embedded::Upcaster::new("lamp-upcaster", DOMAIN).on_event(
-                    "toy.lamp.v1.SwitchedOn",
-                    &["toy.lamp.v1.Lit"],
-                    rule,
-                ),
+                angzarr_embedded::Upcaster::new("lamp-upcaster", DOMAIN)
+                    .on_event(source, answers, rule),
             )
             .unwrap();
-        let app = App::builder(OneStore::new(MemoryStore::default()), registry)
+        let app = App::builder(OneStore::new(store), registry)
             .exposed([(DOMAIN.to_string(), Expose::Loopback)].into())
             .spawn_on(Arc::new(angzarr_embedded_host::TokioSpawn::current()))
             .start()
@@ -315,16 +328,25 @@ mod through_an_app {
     }
 
     /// A read from a sequence upcasts only the pages it reads; pages before the start never
-    /// reach the upcaster.
+    /// reach the upcaster. The stream was recorded in the lamp's frozen earlier shape, which the
+    /// rule lifts to the current one.
     #[tokio::test]
     async fn events_from_a_sequence_upcast_only_the_pages_read() {
         static UPCAST: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let edge = upcasting_edge(|old| {
-            UPCAST.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            Ok(old.clone())
-        })
+        let store = MemoryStore::default();
+        let edge = upcasting_edge_over(
+            store.clone(),
+            ("toy.lamp.v0.SwitchedOn", &["toy.lamp.v1.SwitchedOn"]),
+            |old| {
+                UPCAST.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                Ok(angzarr_embedded::Any {
+                    type_url: "type.googleapis.com/toy.lamp.v1.SwitchedOn".to_string(),
+                    value: old.value.clone(),
+                })
+            },
+        )
         .await;
-        edge.handle(on()).await.unwrap();
+        record_earlier_shape(&store).await;
         edge.handle(off()).await.unwrap();
         // Deciding `off` replayed the stream through the rule already.
         UPCAST.store(0, std::sync::atomic::Ordering::SeqCst);
@@ -338,6 +360,28 @@ mod through_an_app {
         assert_eq!(UPCAST.load(std::sync::atomic::Ordering::SeqCst), 0);
         edge.events(&cover(), 0).await.unwrap();
         assert_eq!(UPCAST.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    /// The lamp's first event, recorded as an earlier build recorded it: its frozen shape.
+    async fn record_earlier_shape(store: &MemoryStore) {
+        use angzarr_embedded::v1::{event_meta::Causation, event_page, EventMeta, Sequence};
+        use angzarr_embedded::{EventStore, StreamRef, Write};
+        let page = EventPage {
+            sequence: Some(Sequence::at(0)),
+            body: Some(event_page::Body::Event(pack(
+                &crate::lamp::frozen::SwitchedOn {},
+            ))),
+            meta: Some(EventMeta {
+                causation: Some(Causation::Fact(angzarr_embedded::v1::FactCause::default())),
+                ..EventMeta::default()
+            }),
+        };
+        let cover = cover();
+        let stream = StreamRef::try_from(&cover).unwrap();
+        store
+            .write(Write::append(DOMAIN, stream, 0, &[page]))
+            .await
+            .unwrap();
     }
 
     /// A projector of the lamp's events that always fails, as a gap fill that

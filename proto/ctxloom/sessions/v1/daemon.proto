@@ -16,6 +16,7 @@ syntax = "proto3";
 package ctxloom.sessions.v1;
 
 import "ctxloom/type/v1/type.proto";
+import "ctxloom/options/v1/options.proto";
 import "io/angzarr/v1/options.proto";
 
 // One child the owner holds: the child session, and the directory it works
@@ -804,7 +805,7 @@ message RecordRunTurnEnded {
 // A command whose requester is not the target's owner (S-f, D25): the tree
 // does not hold that link. A tree rule, not a permission.
 message NotOwner {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   // The requester's stable id.
   string requester = 1;
@@ -812,14 +813,14 @@ message NotOwner {
 
 // A message, a clear or a wake to a session that is closed (K1).
 message SessionIsClosed {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   string harp = 1;
 }
 
 // A child launched by an owner that is closed.
 message OwnerIsClosed {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   string harp = 1;
 }
@@ -827,14 +828,14 @@ message OwnerIsClosed {
 // A child launched by an owner with no incarnation running: nothing would
 // orchestrate it.
 message NoOpenIncarnation {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   string harp = 1;
 }
 
 // A child past the owner's delegation limit.
 message DelegationLimit {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   uint64 limit = 1;
   uint64 open = 2;
@@ -842,7 +843,7 @@ message DelegationLimit {
 
 // A child in another repository that has not passed the trust check (D26).
 message UntrustedTarget {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   string root = 1;
 }
@@ -851,7 +852,7 @@ message UntrustedTarget {
 // nothing registers, a plan that failed), so the command carries an empty
 // `field` of the target (`child_project_id`, `child_root`, `child_session`).
 message ChildTargetMissing {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   string field = 1;
 }
@@ -862,7 +863,7 @@ message ChildTargetMissing {
 // `output_dir`, and a child is never minted with none, nor left to a
 // config read at its mint.
 message ChildOutputUnplaced {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   string harp = 1;
 }
@@ -870,7 +871,7 @@ message ChildOutputUnplaced {
 // An isolation axis a command names empty or as no word of its vocabulary:
 // `axis` is `runtime` or `workspace`, `value` the word given.
 message IsolationAxisInvalid {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   string axis = 1;
   string value = 2;
@@ -879,7 +880,7 @@ message IsolationAxisInvalid {
 // A child launched on a runtime less contained than its owner's: `owner` and
 // `child` are the two runtime words.
 message LessContainedChild {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   string owner = 1;
   string child = 2;
@@ -889,7 +890,7 @@ message LessContainedChild {
 // word (`wake`, `steer`, `urgent` or `interrupt`), `engine` the recipient's
 // engine, `takes` the words it does take, comma-separated.
 message DeliveryUnsupported {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   string delivery = 1;
   string engine = 2;
@@ -899,7 +900,7 @@ message DeliveryUnsupported {
 // A message to a session nobody can wake: no ctxloom MCP server watches it
 // (as with `--no-context`), so no delivery reaches it.
 message SessionNotWakeable {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   // The session's harp.
   string harp = 1;
@@ -907,7 +908,7 @@ message SessionNotWakeable {
 
 // A wake while another is outstanding (the terminal wake: one at a time).
 message WakeOutstanding {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   // The outstanding wake's nonce.
   string nonce = 1;

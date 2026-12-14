@@ -13,6 +13,7 @@ package ctxloom.runs.v1;
 import "google/protobuf/timestamp.proto";
 import "ctxloom/type/v1/type.proto";
 import "ctxloom/approvals/v1/approvals.proto";
+import "ctxloom/options/v1/options.proto";
 import "io/angzarr/v1/options.proto";
 
 // The run, folded from its events. The Rust state is the domain crate's; this
@@ -1695,24 +1696,24 @@ message RunAskWithdrawn {
 
 // An enqueue on a stream that already holds a run.
 message AlreadyEnqueued {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_ALREADY_EXISTS;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_ALREADY_EXISTS;
 }
 
 // A command to a stream holding no run.
 message NoRun {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
 }
 
 // An enqueue on a stream whose stop was already requested: the stop and the
 // queued turns may reach the stream before its enqueue, and the stop wins.
 message StoppedBeforeEnqueue {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 }
 
 // An enqueue for an incarnation the session does not have open: its caller
 // read another (the run's was ended, or is not owed yet).
 message NotTheOpenIncarnation {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   uint32 incarnation = 1;
   uint32 open = 2;
@@ -1720,19 +1721,19 @@ message NotTheOpenIncarnation {
 
 // A turn queued while one is in flight.
 message TurnInFlight {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   uint64 turn = 1;
 }
 
 // A command to a run that has ended (the end fence).
 message RunIsEnded {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 }
 
 // An enqueue on a stream whose root is not the run's derived root.
 message NotItsStream {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
 }
 
 // A child agent's run asked for with none of the environment credentials its
@@ -1741,7 +1742,7 @@ message NotItsStream {
 // `decide` refuses it from the command's credential evidence (ruling 73e),
 // before any session is made or any engine started.
 message NoCredential {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   // The engine that would have been run.
   string engine = 1;
@@ -1756,7 +1757,7 @@ message NoCredential {
 // `decide` from the credential evidence, before a session is made or an
 // engine started.
 message FileOnlyCredential {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   // The engine that would have been run.
   string engine = 1;
@@ -1771,7 +1772,7 @@ message FileOnlyCredential {
 // `untrusted_settings`, the LAST of its checks (owner Q9), before any name is
 // claimed or session minted.
 message UntrustedProjectSettings {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   // The dotted paths, comma separated, sorted.
   string paths = 1;
@@ -1779,12 +1780,12 @@ message UntrustedProjectSettings {
 
 // A one-shot with no prompt from any door: it would ask nothing (ruling 73c).
 message NoPrompt {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
 }
 
 // A run on an engine this build cannot drive (ruling 73c).
 message UnknownEngine {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
 
   // The engine asked for.
   string name = 1;
@@ -1802,7 +1803,7 @@ message UnknownEngine {
 // ruling 2026-11-21) holds them where the refusing side had them to give (a
 // child's launch), empty where the library says them beside the refusal.
 message LaunchRefusals {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   repeated NoPrompt no_prompt = 1;
   repeated UnknownEngine unknown_engine = 2;
@@ -1819,14 +1820,14 @@ message LaunchRefusals {
 
 // No ask of that request id is held by the run.
 message AskUnknown {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
 
   string request_id = 1;
 }
 
 // The ask was answered, expired or withdrawn already.
 message AskIsSettled {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   string request_id = 1;
   // `answered (<option>)`, `expired` or `withdrawn`.
@@ -1835,7 +1836,7 @@ message AskIsSettled {
 
 // The answer names an option the ask does not offer.
 message AskOptionNotOffered {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
 
   string request_id = 1;
   string option = 2;
@@ -1846,7 +1847,7 @@ message AskOptionNotOffered {
 // A message given with the answer to an ask whose engine cannot carry one
 // (ACP: an answer is its selected option alone).
 message AskMessageNotRelayed {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
 
   string request_id = 1;
   string engine = 2;
@@ -1855,7 +1856,7 @@ message AskMessageNotRelayed {
 // A home-tree write asked for by a runner in a container: its mounts were
 // fixed at its launch, so the grant needs a new run (D-container-grant).
 message NeedsRelaunch {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   string tree = 1;
 }
@@ -1863,7 +1864,7 @@ message NeedsRelaunch {
 // A `RequestGrant` that asks for nothing a gate could judge: no tree, no
 // path, an access that is none, or a write with no operation.
 message GrantMalformed {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
 
   string why = 1;
 }

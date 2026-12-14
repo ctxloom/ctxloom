@@ -7,8 +7,8 @@
 //! 5):
 //!
 //! - each refusal message's declared status, read from its
-//!   `(io.angzarr.v1.refusal_status)` option (the extension's number is its
-//!   `google.rpc.Code` number), as the generated `Refusal::REFUSAL_STATUS`
+//!   `(ctxloom.options.v1.refusal_status)` option (the enum value's number is
+//!   its `google.rpc.Code` number), as the generated `Refusal::REFUSAL_STATUS`
 //!   of `refusals.rs`: the one way Rust names it, as a domain's generated
 //!   layer does;
 //! - the `Ctxloom` service's tonic stubs (`server` and `client` features,
@@ -49,8 +49,9 @@ const RUNNER: &str = "ctxloom.runner.v1";
 /// here too, in the same compile.
 const TYPES: &str = "ctxloom.type.v1";
 
-/// angzarr's `refusal_status` extension of `MessageOptions`.
-const STATUS_EXTENSION: u64 = 50104;
+/// ctxloom's `refusal_status` extension of `MessageOptions`
+/// (`proto/ctxloom/options/v1/options.proto`, numbers 60100-60199 are ctxloom's).
+const STATUS_EXTENSION: u64 = 60104;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Every proto of the tree, not only the ones named below: a message a

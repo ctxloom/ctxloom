@@ -1,0 +1,34 @@
+syntax = "proto3";
+
+// Options ctxloom owns. angzarr's spec puts a refusal's transport code on the
+// consumer's side (decision 14.124, diagnostics.md §2) and provides no
+// annotation for it, so ctxloom declares its own here.
+//
+// Extension numbers 60100-60199 are ctxloom's: protobuf leaves 50000-99999 to
+// each organisation's internal use, and angzarr's own options sit in
+// 50100-50199, so the two never meet. `refusal_status` keeps the number the
+// old angzarr option had, plus ten thousand.
+package ctxloom.options.v1;
+
+import "google/protobuf/descriptor.proto";
+
+// The status a typed refusal is refused with: one of the six business-fatal
+// gRPC statuses, or ABORTED ("re-read and re-decide"), declared on each
+// refusal message and never defaulted. Each value's number is its
+// google.rpc.Code number.
+enum RefusalStatus {
+  // proto3's zero: no status. Never a refusal's declaration.
+  REFUSAL_STATUS_UNSPECIFIED = 0;
+  REFUSAL_STATUS_INVALID_ARGUMENT = 3;
+  REFUSAL_STATUS_NOT_FOUND = 5;
+  REFUSAL_STATUS_ALREADY_EXISTS = 6;
+  REFUSAL_STATUS_PERMISSION_DENIED = 7;
+  REFUSAL_STATUS_FAILED_PRECONDITION = 9;
+  REFUSAL_STATUS_ABORTED = 10;
+  REFUSAL_STATUS_OUT_OF_RANGE = 11;
+}
+
+extend google.protobuf.MessageOptions {
+  // On a typed refusal message: the status it is refused with.
+  RefusalStatus refusal_status = 60104;
+}

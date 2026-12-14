@@ -35,6 +35,7 @@ syntax = "proto3";
 // Through angzarr's coordinator: `HandleSync`, projector `trust-index`.
 package ctxloom.trust.v1;
 
+import "ctxloom/options/v1/options.proto";
 import "io/angzarr/v1/options.proto";
 
 // Who acted.
@@ -120,7 +121,7 @@ message TrustRevoked {
 
 // What the preview showed has changed: preview it again (`trust-plan-stale`).
 message PlanStale {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   string seen = 1;
   string now = 2;

@@ -27,6 +27,7 @@ syntax = "proto3";
 // and a runner's attach is its run's own.
 package ctxloom.station.v1;
 
+import "ctxloom/options/v1/options.proto";
 import "io/angzarr/v1/options.proto";
 
 // What the site is. Evidence on the attach, carried to the `station-index`;
@@ -214,12 +215,12 @@ message StationRetired {
 
 // The proof is not the digest of an unspent bootstrap.
 message BootstrapInvalid {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 }
 
 // The site is retired: nothing attaches to it again.
 message SiteRetired {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   string site = 1;
 }

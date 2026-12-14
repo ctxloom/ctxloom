@@ -126,6 +126,7 @@ import "google/api/resource.proto";
 import "google/protobuf/field_mask.proto";
 import "google/protobuf/struct.proto";
 import "ctxloom/v2/needs.proto";
+import "ctxloom/options/v1/options.proto";
 import "io/angzarr/v1/options.proto";
 
 // (-- region shared --)
@@ -4791,7 +4792,7 @@ message Cause {
 
 // `library-application-config-unparsable`: A config layer that is not YAML.
 message LibraryConfigUnparsable {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
   // `path`, as the diagnostic says it.
   string path = 1;
   // `cause`, as the diagnostic says it.
@@ -4800,7 +4801,7 @@ message LibraryConfigUnparsable {
 
 // `library-application-config-newer`: A config layer written by a newer format than this build reads.
 message LibraryConfigNewer {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
   // `path`, as the diagnostic says it.
   string path = 1;
   // `found`, as the diagnostic says it.
@@ -4811,7 +4812,7 @@ message LibraryConfigNewer {
 
 // `library-application-config-older`: A config layer older than the oldest this build migrates.
 message LibraryConfigOlder {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
   // `path`, as the diagnostic says it.
   string path = 1;
   // `found`, as the diagnostic says it.
@@ -4822,28 +4823,28 @@ message LibraryConfigOlder {
 
 // `library-application-config-version-unreadable`: A config layer whose `schema_version` is not an integer.
 message LibraryConfigVersionUnreadable {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
   // `path`, as the diagnostic says it.
   string path = 1;
 }
 
 // `library-application-config-unknown-key`: A config with a key the schema does not know: each violation.
 message LibraryConfigUnknownKey {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
   // `violations`, as the diagnostic says it.
   string violations = 1;
 }
 
 // `library-application-config-breaks-schema`: A config that breaks the schema otherwise: each violation.
 message LibraryConfigBreaksSchema {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
   // `violations`, as the diagnostic says it.
   string violations = 1;
 }
 
 // `library-application-infrastructure-agent-unknown`: An `infrastructure` function naming an agent the config does not declare.
 message LibraryInfrastructureAgentUnknown {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
   // `function`, as the diagnostic says it.
   string function = 1;
   // `agent`, as the diagnostic says it.
@@ -4852,14 +4853,14 @@ message LibraryInfrastructureAgentUnknown {
 
 // `library-application-infrastructure-off`: A function that runs the agent `infrastructure` names for it, asked where the config names none: the function is OFF.
 message LibraryInfrastructureOff {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
   // `function`, as the diagnostic says it.
   string function = 1;
 }
 
 // `library-application-unknown-section`: `config show <section>` of a section there is not.
 message LibraryUnknownSection {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
   // `section`, as the diagnostic says it.
   string section = 1;
   // `available`, as the diagnostic says it.
@@ -4868,7 +4869,7 @@ message LibraryUnknownSection {
 
 // `library-application-bundle-unreadable`: A bundle that is there and cannot be read.
 message LibraryBundleUnreadable {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
   // `ask`, as the diagnostic says it.
   string ask = 1;
   // `cause`, as the diagnostic says it.
@@ -4877,19 +4878,19 @@ message LibraryBundleUnreadable {
 
 // `library-application-no-bundles-dir`: A project with no bundles directory.
 message LibraryNoBundlesDir {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 }
 
 // `library-application-view-path`: A `bundle show` path that is not `<kind>/<name>`.
 message LibraryViewPath {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
   // `cause`, as the diagnostic says it.
   Cause cause = 1;
 }
 
 // `library-application-view-missing`: An item a `bundle show` path names that the bundle lacks.
 message LibraryViewMissing {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
   // `kind`, as the diagnostic says it.
   string kind = 1;
   // `name`, as the diagnostic says it.
@@ -4898,7 +4899,7 @@ message LibraryViewMissing {
 
 // `library-application-not-viewable`: A kind a bundle cannot show.
 message LibraryNotViewable {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
   // `dir`, as the diagnostic says it.
   string dir = 1;
   // `path`, as the diagnostic says it.
@@ -4907,7 +4908,7 @@ message LibraryNotViewable {
 
 // `library-application-item-missing`: An item not in its bundle: what is.
 message LibraryItemMissing {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
   // `kind`, as the diagnostic says it.
   string kind = 1;
   // `name`, as the diagnostic says it.
@@ -4918,7 +4919,7 @@ message LibraryItemMissing {
 
 // `library-application-operational-prompt-missing`: An operational prompt the project's own bundle of the built-in one's name lacks (ruling 128).
 message LibraryOperationalPromptMissing {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
   // `bundle`, as the diagnostic says it.
   string bundle = 1;
   // `prompt`, as the diagnostic says it.
@@ -4929,7 +4930,7 @@ message LibraryOperationalPromptMissing {
 
 // `library-application-bad-reference`: A reference that is not `bundle#<kind>/name`.
 message LibraryBadReference {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
   // `expected`, as the diagnostic says it.
   string expected = 1;
   // `got`, as the diagnostic says it.
@@ -4938,7 +4939,7 @@ message LibraryBadReference {
 
 // `library-application-wrong-kind`: A reference of the wrong kind for the command.
 message LibraryWrongKind {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
   // `ask`, as the diagnostic says it.
   string ask = 1;
   // `got`, as the diagnostic says it.
@@ -4951,7 +4952,7 @@ message LibraryWrongKind {
 
 // `library-application-unsupported-format`: An explicit `--format` the command does not honour.
 message LibraryUnsupportedFormat {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
   // `command`, as the diagnostic says it.
   string command = 1;
   // `format`, as the diagnostic says it.
@@ -4960,7 +4961,7 @@ message LibraryUnsupportedFormat {
 
 // `library-application-skill-not-found`: A skill a bundle does not ship.
 message LibrarySkillNotFound {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
   // `name`, as the diagnostic says it.
   string name = 1;
   // `bundle`, as the diagnostic says it.
@@ -4969,14 +4970,14 @@ message LibrarySkillNotFound {
 
 // `library-application-skill-name-not-found`: A skill no bundle ships.
 message LibrarySkillNameNotFound {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
   // `name`, as the diagnostic says it.
   string name = 1;
 }
 
 // `library-application-no-bundle-named`: A `--bundle` that names no bundle.
 message LibraryNoBundleNamed {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
   // `name`, as the diagnostic says it.
   string name = 1;
   // `known`, as the diagnostic says it.
@@ -4985,31 +4986,31 @@ message LibraryNoBundleNamed {
 
 // `library-application-search-nothing`: A search with neither a query nor a tag.
 message LibrarySearchNothing {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
 }
 
 // `library-application-search-type`: A search `--kind` nobody recognizes.
 message LibrarySearchType {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
   // `value`, as the diagnostic says it.
   string value = 1;
 }
 
 // `library-application-search-remote`: `search --remote`, until the remotes arrive.
 message LibrarySearchRemote {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 }
 
 // `library-application-agent-not-found`: An agent nobody defined.
 message LibraryAgentNotFound {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
   // `name`, as the diagnostic says it.
   string name = 1;
 }
 
 // `library-application-launch-no-agent`: A launch naming an agent nobody defined.
 message LibraryLaunchNoAgent {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
   // `name`, as the diagnostic says it.
   string name = 1;
   // `known`: the agents the project defines, comma separated, or `none`.
@@ -5018,29 +5019,29 @@ message LibraryLaunchNoAgent {
 
 // `library-application-launch-no-project`: A launch with no project, so no default agent to bind.
 message LibraryLaunchNoProject {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 }
 
 // `library-application-launch-no-default`: A launch with agents but no default among them.
 message LibraryLaunchNoDefault {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 }
 
 // `library-application-launch-no-agents`: A launch with no agent configured at all.
 message LibraryLaunchNoAgents {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 }
 
 // `library-application-mcp-not-found`: An MCP server nobody ships.
 message LibraryMcpNotFound {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
   // `name`, as the diagnostic says it.
   string name = 1;
 }
 
 // `library-application-unknown-engine`: An engine ctxloom does not drive.
 message LibraryUnknownEngine {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
   // `engine`, as the diagnostic says it.
   string engine = 1;
   // `known`, as the diagnostic says it.
@@ -5049,7 +5050,7 @@ message LibraryUnknownEngine {
 
 // `library-application-engine-auth`: An engine's `auth` the schema refuses.
 message LibraryEngineAuth {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
   // `engine`, as the diagnostic says it.
   string engine = 1;
   // `why`, as the diagnostic says it.
@@ -5058,7 +5059,7 @@ message LibraryEngineAuth {
 
 // `library-application-compose`: A profile that cannot be composed.
 message LibraryCompose {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
   // `profile`, as the diagnostic says it.
   string profile = 1;
   // `cause`, as the diagnostic says it.
@@ -5067,42 +5068,42 @@ message LibraryCompose {
 
 // `library-application-no-fragments`: A selection that loaded no fragment.
 message LibraryNoFragments {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
   // `detail`, as the diagnostic says it.
   string detail = 1;
 }
 
 // `library-application-agent-exclusive`: `--agent` with a flag it excludes.
 message LibraryAgentExclusive {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
   // `other`, as the diagnostic says it.
   string other = 1;
 }
 
 // `library-application-no-context-exclusive`: `--no-context` beside a flag that selects context (OD-38).
 message LibraryNoContextExclusive {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
   // `other`, as the diagnostic says it.
   string other = 1;
 }
 
 // `library-application-saved-command`: A saved command that cannot be loaded.
 message LibrarySavedCommand {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
   // `name`, as the diagnostic says it.
   string name = 1;
 }
 
 // `library-application-workspace`: A `--workspace` that is neither none nor worktree.
 message LibraryWorkspace {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
   // `value`, as the diagnostic says it.
   string value = 1;
 }
 
 // `library-application-run-needs-dry-run`: A run that is not a dry run.
 message LibraryRunNeedsDryRun {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
 }
 
 // `library-application-distill-source-moved` (step 10b, additive): the
@@ -5110,7 +5111,7 @@ message LibraryRunNeedsDryRun {
 // answer is stale and nothing was written. ABORTED, as a stale etag's
 // `PlanStale` is (AIP-154): distill it again.
 message LibraryDistillSourceMoved {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_ABORTED;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_ABORTED;
   // The item, as its reference (`<bundle>#<dir>/<name>`).
   string reference = 1;
 }
@@ -5121,14 +5122,14 @@ message LibraryDistillSourceMoved {
 
 // `library-catalog-bundle-not-found`: No such bundle.
 message LibraryCatalogBundleNotFound {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
   // `ask`, as the diagnostic says it.
   string ask = 1;
 }
 
 // `library-catalog-ambiguous`: A name that more than one bundle answers to.
 message LibraryCatalogAmbiguous {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
   // `ask`, as the diagnostic says it.
   string ask = 1;
   // `candidates`, as the diagnostic says it.
@@ -5137,7 +5138,7 @@ message LibraryCatalogAmbiguous {
 
 // `library-catalog-fragment-not-found`: No such fragment in the bundle.
 message LibraryCatalogFragmentNotFound {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
   // `item`, as the diagnostic says it.
   string item = 1;
   // `bundle`, as the diagnostic says it.
@@ -5146,14 +5147,14 @@ message LibraryCatalogFragmentNotFound {
 
 // `library-catalog-fragment-name-not-found`: No fragment of that name in any bundle.
 message LibraryCatalogFragmentNameNotFound {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
   // `name`, as the diagnostic says it.
   string name = 1;
 }
 
 // `library-catalog-command-not-found`: No such command in the bundle.
 message LibraryCatalogCommandNotFound {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
   // `item`, as the diagnostic says it.
   string item = 1;
   // `bundle`, as the diagnostic says it.
@@ -5162,14 +5163,14 @@ message LibraryCatalogCommandNotFound {
 
 // `library-catalog-command-name-not-found`: No command of that name in any bundle.
 message LibraryCatalogCommandNameNotFound {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
   // `name`, as the diagnostic says it.
   string name = 1;
 }
 
 // `library-catalog-bad-item-ref`: A selector that asks for the wrong kind of item.
 message LibraryCatalogBadItemRef {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
   // `ask`, as the diagnostic says it.
   string ask = 1;
   // `kind`, as the diagnostic says it.
@@ -5180,7 +5181,7 @@ message LibraryCatalogBadItemRef {
 
 // `library-catalog-item-syntax`: A `#` selector that does not parse.
 message LibraryCatalogItemSyntax {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
   // `ask`, as the diagnostic says it.
   string ask = 1;
   // `cause`, as the diagnostic says it.
@@ -5189,21 +5190,21 @@ message LibraryCatalogItemSyntax {
 
 // `library-catalog-item-not-bundle`: A reference that selects an item, asked for as a bundle.
 message LibraryCatalogItemNotBundle {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
   // `ask`, as the diagnostic says it.
   string ask = 1;
 }
 
 // `library-profile-syntax`: A profile that is not YAML the reader takes.
 message LibraryProfileSyntax {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
   // `cause`, as the diagnostic says it.
   Cause cause = 1;
 }
 
 // `library-profile-unknown-key`: A key a profile may not declare.
 message LibraryProfileUnknownKey {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
   // `key`, as the diagnostic says it.
   string key = 1;
   // `line`, as the diagnostic says it.
@@ -5218,7 +5219,7 @@ message LibraryProfileUnknownKey {
 
 // `library-profile-bad-value`: A profile key holding the wrong shape of value.
 message LibraryProfileBadValue {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
   // `key`, as the diagnostic says it.
   string key = 1;
   // `detail`, as the diagnostic says it.
@@ -5227,14 +5228,14 @@ message LibraryProfileBadValue {
 
 // `library-profile-empty-fragment`: A profile's `fragments` entry that names no fragment.
 message LibraryProfileEmptyFragment {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
   // `line`, as the diagnostic says it.
   uint64 line = 1;
 }
 
 // `library-profile-cross-repo`: A remote profile naming content outside its own repository.
 message LibraryProfileCrossRepo {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
   // `profile`, as the diagnostic says it.
   string profile = 1;
   // `reference`, as the diagnostic says it.
@@ -5243,35 +5244,35 @@ message LibraryProfileCrossRepo {
 
 // `library-profile-bad-name`: A profile name that cannot be one.
 message LibraryProfileBadName {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
   // `name`, as the diagnostic says it.
   string name = 1;
 }
 
 // `library-profile-not-found`: No such profile.
 message LibraryProfileNotFound {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
   // `name`, as the diagnostic says it.
   string name = 1;
 }
 
 // `library-profile-circular`: A profile that is its own ancestor.
 message LibraryProfileCircular {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
   // `name`, as the diagnostic says it.
   string name = 1;
 }
 
 // `library-profile-depth-exceeded`: A chain of parents deeper than the limit.
 message LibraryProfileDepthExceeded {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
   // `max`, as the diagnostic says it.
   uint64 max = 1;
 }
 
 // `library-profile-parent`: A parent that could not be resolved, and why.
 message LibraryProfileParent {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
   // `parent`, as the diagnostic says it.
   string parent = 1;
   // `cause`, as the diagnostic says it.
@@ -5280,7 +5281,7 @@ message LibraryProfileParent {
 
 // `library-profile-unreadable`: A profile that is there and cannot be read.
 message LibraryProfileUnreadable {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
   // `name`, as the diagnostic says it.
   string name = 1;
   // `ext_err_txt`, as the diagnostic says it.
@@ -5289,12 +5290,12 @@ message LibraryProfileUnreadable {
 
 // `library-config-not-a-mapping`: A config layer that is not a mapping.
 message LibraryConfigNotAMapping {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 }
 
 // `library-config-unwritable`: A config that cannot be written.
 message LibraryConfigUnwritable {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
   // `detail`, as the diagnostic says it.
   string detail = 1;
 }
@@ -5305,7 +5306,7 @@ message LibraryConfigUnwritable {
 
 // `deps-unreadable`: A registry or lockfile that is not the document its kind is.
 message DepsUnreadable {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
   // `path`, as the diagnostic says it.
   string path = 1;
   // `cause`, as the diagnostic says it.
@@ -5314,7 +5315,7 @@ message DepsUnreadable {
 
 // `deps-too-new`: A registry or lockfile written by a newer format than this build reads.
 message DepsTooNew {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
   // `path`, as the diagnostic says it.
   string path = 1;
   // `kind`, as the diagnostic says it.
@@ -5327,7 +5328,7 @@ message DepsTooNew {
 
 // `deps-too-old`: A registry or lockfile older than the oldest format this build migrates.
 message DepsTooOld {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
   // `path`, as the diagnostic says it.
   string path = 1;
   // `kind`, as the diagnostic says it.
@@ -5340,7 +5341,7 @@ message DepsTooOld {
 
 // `deps-bad-shape`: A part of a registry or lockfile that is not the shape it should be.
 message DepsBadShape {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
   // `path`, as the diagnostic says it.
   string path = 1;
   // `key`, as the diagnostic says it.
@@ -5351,7 +5352,7 @@ message DepsBadShape {
 
 // `deps-forge-type`: A configured forge whose `type` is neither of the adapters.
 message DepsForgeType {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
   // `forge`, as the diagnostic says it.
   string forge = 1;
   // `found`, as the diagnostic says it.
@@ -5360,14 +5361,14 @@ message DepsForgeType {
 
 // `deps-unknown-forge`: A forge label that names no configured or built-in forge.
 message DepsUnknownForge {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
   // `label`, as the diagnostic says it.
   string label = 1;
 }
 
 // `deps-no-repository`: A remote's address that names no repository.
 message DepsNoRepository {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
   // `url`, as the diagnostic says it.
   string url = 1;
   // `detail`, as the diagnostic says it.
@@ -5376,14 +5377,14 @@ message DepsNoRepository {
 
 // `deps-lock-empty`: A lockfile present with no document in it.
 message DepsLockEmpty {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
   // `path`, as the diagnostic says it.
   string path = 1;
 }
 
 // `deps-lock-key`: A lock entry not keyed by its own bundle identity.
 message DepsLockKey {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
   // `path`, as the diagnostic says it.
   string path = 1;
   // `key`, as the diagnostic says it.
@@ -5392,7 +5393,7 @@ message DepsLockKey {
 
 // `deps-lock-unreadable`: A lockfile that cannot be read.
 message DepsLockUnreadable {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
   // `path`, as the diagnostic says it.
   string path = 1;
   // `detail`, as the diagnostic says it.
@@ -5402,7 +5403,7 @@ message DepsLockUnreadable {
 // declines with (a write's, typed with 10b's writes), as that crate's own
 // diagnostic.
 message LibraryDeclined {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
   // The diagnostic that declined.
   Cause cause = 1;
 }
@@ -5411,7 +5412,7 @@ message LibraryDeclined {
 // U10): the request or the state forbids it, as that use case's own
 // diagnostic (exit 48).
 message SetupDeclined {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
   // The diagnostic that declined.
   Cause cause = 1;
 }
@@ -5419,7 +5420,7 @@ message SetupDeclined {
 // A setup use case refused over the plan's fatal findings (a strict
 // `materialize`), as its own diagnostic (exit 49).
 message SetupFatalFindings {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
   // The diagnostic that refused.
   Cause cause = 1;
 }

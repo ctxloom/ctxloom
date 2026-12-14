@@ -63,6 +63,7 @@ syntax = "proto3";
 package ctxloom.library.v1;
 
 import "google/protobuf/timestamp.proto";
+import "ctxloom/options/v1/options.proto";
 import "io/angzarr/v1/options.proto";
 
 // Which kind of tree.
@@ -658,7 +659,7 @@ message TreeInstalled {
 // ABORTED (OQ-10, owner 2026-11-13; AIP-154), angzarr core's since
 // b1445adf.
 message PlanStale {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_ABORTED;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_ABORTED;
   string path = 1;
   // Were the sequence token sent and the path's now.
   reserved 2, 3;
@@ -672,34 +673,34 @@ message PlanStale {
 
 // `library-tree-resource-exists`.
 message ResourceExists {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_ALREADY_EXISTS;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_ALREADY_EXISTS;
   string path = 1;
 }
 
 // `library-tree-no-such-resource`.
 message NoSuchResource {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
   string path = 1;
 }
 
 // `library-tree-no-such-slot`: the slot is not in the state (purged
 // already).
 message NoSuchSlot {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
   string request_id = 1;
 }
 
 // `library-tree-slot-not-due`: fewer than 7 days (a bug in the caller;
 // nothing is purged early).
 message SlotNotDue {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
   string request_id = 1;
   uint32 age_days = 2;
 }
 
 // `library-tree-builtin-read-only` (ruling 127's text, moved).
 message BuiltinReadOnly {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
   string bundle = 1;
 }
 
@@ -707,7 +708,7 @@ message BuiltinReadOnly {
 // file. Replaces daemon.proto's `OneChangePerCall` now 10b serves the
 // writes.
 message OneChangePerCall {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
   // Each file it would change, relative to its bundle (else to the tree).
   repeated string paths = 1;
 }
@@ -715,7 +716,7 @@ message OneChangePerCall {
 // A planning failure, as the diagnostic the plan raised (L14). The person
 // is told that diagnostic's own message, from its own catalog.
 message PlanRejected {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
   string code = 1;
   map<string, string> args = 2;
 }

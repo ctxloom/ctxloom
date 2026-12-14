@@ -9,6 +9,7 @@ syntax = "proto3";
 
 package ctxloom.sessions.v1;
 
+import "ctxloom/options/v1/options.proto";
 import "io/angzarr/v1/options.proto";
 
 // A session's removal intended and not yet done (O2): its steps, in order,
@@ -99,7 +100,7 @@ message RemovalStepDone {
 // or no lock), without `even_if_live`. Maps back to
 // `sessions-application-refused-not-dead`'s words.
 message SessionLive {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   string harp = 1;
   string reason = 2;
@@ -107,7 +108,7 @@ message SessionLive {
 
 // A removal of a session marked keep (`sessions-application-refused-kept`).
 message SessionKept {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   string harp = 1;
 }
@@ -115,7 +116,7 @@ message SessionKept {
 // A removal within the transcript retention
 // (`sessions-application-refused-retained`).
 message WithinRetention {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   string harp = 1;
   string detail = 2;
@@ -124,7 +125,7 @@ message WithinRetention {
 // A removal a spared or skipped worktree keeps the session from
 // (`isolation-application-keeps-session`): removed whole or not at all.
 message KeepsSession {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   string harp = 1;
   uint64 spared = 2;
@@ -136,7 +137,7 @@ message KeepsSession {
 // refused before anything is touched, naming the lock; end the session
 // first (`sessions-session-lock-held`).
 message SessionLockHeld {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   string harp = 1;
   // The lock's path, as the daemon found it held.

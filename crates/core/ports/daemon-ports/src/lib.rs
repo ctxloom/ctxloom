@@ -21,7 +21,7 @@
 use std::fmt;
 use std::future::Future;
 
-pub use angzarr_embedded::v1::{CommandBook, Projection};
+pub use angzarr_embedded::v1::{CommandBook, Projection, ReferenceBook};
 use coded_diagnostic::{code, Arg, Diagnostic, Report};
 use daemon_proto::v1;
 
@@ -366,6 +366,19 @@ pub trait DaemonApi: Send + Sync {
         }
     }
 
+    /// The coordinator's `Record`: `book`, a fact of a domain, recorded
+    /// under the id its origin names (a fact is never refused); whether
+    /// this delivery recorded it. The default is a daemon that serves no
+    /// writes.
+    fn record(&self, book: ReferenceBook) -> impl Future<Output = Result<bool, Called>> + Send {
+        let _ = book;
+        async {
+            Err(Called::Unimplemented {
+                method: RECORD.to_string(),
+            })
+        }
+    }
+
     /// `CreateHandOff`: a child's launch environment handed to the daemon
     /// before its `LaunchChild` (T6, S10), its owner checked and its
     /// credential judged first, so a refused one writes nothing (slice 4).
@@ -599,6 +612,10 @@ pub type NextTopEvent<'a> =
 /// The coordinator's `Handle`, as a status names it.
 pub const HANDLE: &str =
     "/io.angzarr.transport.distributed.v1.CommandHandlerCoordinatorService/Handle";
+
+/// The coordinator's `Record`, as a status names it.
+pub const RECORD: &str =
+    "/io.angzarr.transport.distributed.v1.CommandHandlerCoordinatorService/Record";
 
 /// The coordinator's `HandleSync`, as a status names it.
 pub const HANDLE_SYNC: &str =

@@ -14,7 +14,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use angzarr_embedded::v1::{CommandBook, DeliveryOutcome};
+use angzarr_embedded::v1::{CommandBook, DeliveryOutcome, ReferenceBook};
 use angzarr_proto_transport_distributed::v1::command_handler_coordinator_service_client::CommandHandlerCoordinatorServiceClient;
 use angzarr_proto_transport_distributed::v1::HandleSyncRequest;
 use daemon_ports::{Called, DaemonApi, LibraryChanges, RunEvents, SessionSignals, Synced};
@@ -947,6 +947,12 @@ impl DaemonApi for DaemonClient {
                 detail: "the listener gave no answer".to_string(),
             }),
         }
+    }
+
+    async fn record(&self, book: ReferenceBook) -> Result<bool, Called> {
+        let accepted: angzarr_proto_transport_distributed::v1::Accepted =
+            call!(self, coordinator, record, "Record", book, self.within)?;
+        Ok(accepted.delivery != DeliveryOutcome::Duplicate as i32)
     }
 
     async fn create_hand_off(

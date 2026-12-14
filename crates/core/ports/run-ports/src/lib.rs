@@ -58,7 +58,7 @@ pub use discovery::{
     DaemonExtra, Discovery, DiscoveryError, DAEMON_CERT_LIFETIME_SECONDS, DAEMON_DIR,
     DAEMON_LOCK_FILE, DISCOVERY_FILE, DISCOVERY_FORMAT,
 };
-pub use edge::{Arrival, Book, Edge, Input, SyncAnswered, Unserved};
+pub use edge::{delivery_of, Arrival, Book, Edge, Input, SyncAnswered, Unserved};
 pub use engine::{
     copy_in, Advice, Credentials, Engine, EngineError, FailureClass, HomeFile, LaunchSurfaces,
     LeftOut, Planned, PrepareRequest, Prepared, TurnOutcome, TurnRequest, UserSettings,

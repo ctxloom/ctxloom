@@ -50,12 +50,12 @@ impl<C: StdAny + Message + Default> Versions<C> {
                 error: Report::of(&error),
             })?;
         let current = tidemark_prost::encode(&migrated.object);
-        if current == stored.value {
+        if current == stored.value.as_ref() {
             return Ok(stored.clone());
         }
         Ok(Any {
             type_url: stored.type_url.clone(),
-            value: current,
+            value: current.into(),
         })
     }
 }
@@ -65,8 +65,11 @@ impl<C: StdAny + Message + Default> Versions<C> {
 /// library stream sees an old shape.
 pub fn library_upcaster() -> Upcaster {
     let observed = tree_observed();
-    Upcaster::new("library-upcaster", LIBRARY_DOMAIN)
-        .on_event(TREE_OBSERVED, move |stored| observed.recast(stored))
+    Upcaster::new("library-upcaster", LIBRARY_DOMAIN).on_event(
+        TREE_OBSERVED,
+        &[TREE_OBSERVED],
+        move |stored| observed.recast(stored),
+    )
 }
 
 /// A file's bytes as `TreeObserved` version 0 recorded them (D-ids-only
@@ -193,22 +196,22 @@ pub fn recorded_with_bytes(
     let command =
         Uuid::from_bytes([u8::try_from(sequence).unwrap_or(u8::MAX).saturating_add(1); 16]);
     EventPage {
-        sequence,
+        sequence: Some(angzarr_embedded::v1::Sequence::at(sequence)),
         body: Some(event_page::Body::Event(Any {
             type_url: <wire::TreeObserved as prost::Name>::type_url(),
-            value: stored.encode_to_vec(),
+            value: stored.encode_to_vec().into(),
         })),
         meta: Some(EventMeta {
             causation: Some(Causation::Command(CommandCause {
                 command_id: Some(command.clone()),
+                ..CommandCause::default()
             })),
             correlation_id: Some(command),
             recorded_at: Some(angzarr_embedded::Timestamp {
                 seconds: 100 + i64::try_from(sequence).unwrap_or(0),
                 nanos: 0,
             }),
-            rules_version: <crate::LibraryAggregate as angzarr_embedded::Domain>::RULES_VERSION
-                .to_string(),
+            rules_version: env!("CARGO_PKG_VERSION").to_string(),
         }),
     }
 }

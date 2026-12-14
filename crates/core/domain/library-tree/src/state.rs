@@ -78,18 +78,20 @@ pub struct Library {
 /// producing command's id as UUID text; empty when the page says neither.
 pub fn cause_of(meta: Option<&EventMeta>) -> String {
     match meta.and_then(|meta| meta.causation.as_ref()) {
-        Some(Causation::Fact(fact)) => fact
-            .origin
-            .as_ref()
-            .map(|origin| origin.external_id.clone())
-            .unwrap_or_default(),
+        Some(Causation::Fact(fact)) => match fact.provenance.as_ref() {
+            Some(angzarr_embedded::v1::fact_cause::Provenance::External(origin)) => {
+                origin.external_id.clone()
+            }
+            _ => String::new(),
+        },
         Some(Causation::Command(command)) => command
             .command_id
             .as_ref()
             .and_then(|id| uuid::Uuid::from_slice(&id.value).ok())
             .map(|id| id.to_string())
             .unwrap_or_default(),
-        None => String::new(),
+        // A process manager's answer: this domain has none, so no event is its cause.
+        Some(Causation::Event(_)) | None => String::new(),
     }
 }
 
@@ -353,12 +355,12 @@ impl Library {
     /// The state as its anchor (`ctxloom.library.v1.LibraryState`, the
     /// domain's own type): every field of it, so [`Library::from_anchor`]
     /// is its inverse.
-    pub fn anchor(&self) -> crate::generated::LibraryState {
-        let resource = |resource: &Resource| crate::generated::Resource {
+    pub fn anchor(&self) -> crate::domain::LibraryState {
+        let resource = |resource: &Resource| crate::domain::Resource {
             sequence: resource.sequence,
             oid: resource.oid.clone(),
         };
-        crate::generated::LibraryState {
+        crate::domain::LibraryState {
             name: self.name.clone(),
             kind: self.kind,
             head: self.head.clone(),
@@ -372,7 +374,7 @@ impl Library {
                 .map(|(id, slot)| {
                     (
                         id.clone(),
-                        crate::generated::Trashed {
+                        crate::domain::Trashed {
                             request_id: id.clone(),
                             paths: slot.paths.clone(),
                             trashed_at: angzarr_embedded::Timestamp {
@@ -400,8 +402,8 @@ impl Library {
     }
 
     /// The state an anchor holds.
-    pub fn from_anchor(anchor: crate::generated::LibraryState) -> Library {
-        let resource = |resource: crate::generated::Resource| Resource {
+    pub fn from_anchor(anchor: crate::domain::LibraryState) -> Library {
+        let resource = |resource: crate::domain::Resource| Resource {
             sequence: resource.sequence,
             oid: resource.oid,
         };

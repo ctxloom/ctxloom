@@ -6,6 +6,7 @@
 //! field it no longer names); the PAYLOAD tests at the end are the rule's
 //! own, since an outbox, a stream or a dump reads bytes, not events.
 
+use angzarr_embedded::testing::block_on_ready;
 use angzarr_embedded::v1::{Cover, Uuid};
 use angzarr_embedded::{Registry, Stream};
 
@@ -16,9 +17,12 @@ const TREE: &str = "projects/p/checkouts/c/library";
 const PATH: &str = "content/bundles/v2/demo/mcp/docs.yaml";
 const SECRET: &str = "SECRET-HEADER-VALUE";
 
+/// The library aggregate as the kernel runs it: its generated adapter.
+type Adapter = crate::adapters::Library<LibraryAggregate>;
+
 fn cover() -> Cover {
     Cover {
-        domain: LIBRARY_DOMAIN.to_string(),
+        aggregate: LIBRARY_DOMAIN.to_string(),
         root: Some(Uuid::from_bytes([9; 16])),
         edition: None,
     }
@@ -27,8 +31,9 @@ fn cover() -> Cover {
 /// The registry of the domain as the daemon registers it.
 fn registry() -> Registry {
     let mut registry = Registry::new();
+    crate::register_library(&mut registry, LibraryAggregate::default).unwrap();
     registry
-        .aggregate_upcast::<LibraryAggregate>(LibraryAggregate::default, library_upcaster())
+        .upcast_with(LIBRARY_DOMAIN, library_upcaster())
         .unwrap();
     registry
 }
@@ -43,7 +48,7 @@ fn an_old_observation_that_carried_bytes_replays_as_the_ids_it_recorded() {
         "id-1",
         SECRET.as_bytes(),
     )];
-    let stream = Stream::<LibraryAggregate>::replay(cover(), &pages, &registry()).unwrap();
+    let stream = block_on_ready(Stream::<Adapter>::replay(cover(), &pages, &registry())).unwrap();
     let [envelope] = stream.events() else {
         panic!("one event: {:?}", stream.events().len())
     };
@@ -71,8 +76,9 @@ fn an_old_stream_folds_to_the_state_of_one_recorded_without_bytes() {
         SECRET.as_bytes(),
     )];
     let plain = [recorded_with_bytes(0, TREE, PATH, "id-1", b"")];
-    let from_old = Stream::<LibraryAggregate>::replay(cover(), &old, &registry()).unwrap();
-    let from_plain = Stream::<LibraryAggregate>::replay(cover(), &plain, &registry()).unwrap();
+    let from_old = block_on_ready(Stream::<Adapter>::replay(cover(), &old, &registry())).unwrap();
+    let from_plain =
+        block_on_ready(Stream::<Adapter>::replay(cover(), &plain, &registry())).unwrap();
     assert_eq!(from_old.state().state(), from_plain.state().state());
     assert_eq!(
         from_old.state().state().dirty.get(PATH).map(String::as_str),
@@ -91,7 +97,7 @@ fn the_secret_is_nowhere_in_what_a_reader_is_given() {
         "id-1",
         SECRET.as_bytes(),
     )];
-    let stream = Stream::<LibraryAggregate>::replay(cover(), &pages, &registry()).unwrap();
+    let stream = block_on_ready(Stream::<Adapter>::replay(cover(), &pages, &registry())).unwrap();
     assert!(
         !format!("{:?}", stream.events()).contains(SECRET),
         "the replayed event holds no bytes"

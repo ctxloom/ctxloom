@@ -6,9 +6,11 @@
 use std::collections::BTreeMap;
 
 use angzarr_embedded::markup::{DomainMessage, TypedRefusal};
-use angzarr_embedded::testing::{Harness, Samples};
-use angzarr_embedded::v1::{command_page, CommandBook, CommandPage, Cover, Fact, FactOrigin};
-use angzarr_embedded::{Any, Failure, Handled, Registry};
+use angzarr_embedded::testing::{block_on_ready, Harness, Samples};
+use angzarr_embedded::v1::{Cover, FactOrigin, ReferenceBook};
+use angzarr_embedded::{
+    Answer, Any, Handled, Kernel, OnRetryable, Payload, ReferenceBookExt, Registry,
+};
 
 use crate::{
     observation_key, tree_root, Change, ChangeStatus, CreateDirectory, DirtyPath, Evidence,
@@ -26,24 +28,29 @@ const BUNDLE: &str = "content/bundles/v2/demo";
 
 fn cover() -> Cover {
     Cover {
-        domain: LIBRARY_DOMAIN.to_string(),
+        aggregate: LIBRARY_DOMAIN.to_string(),
         root: Some(tree_root(TREE)),
         edition: None,
     }
 }
 
+/// The library aggregate as the kernel runs it: its generated adapter.
+type Adapter = crate::adapters::Library<LibraryAggregate>;
+
 struct Tree {
-    harness: Harness<LibraryAggregate>,
+    harness: Harness<Adapter>,
+    /// The one clock the stream's commands and facts are sampled from, in order: the
+    /// harness is handed it before each of its steps.
+    clock: Samples,
 }
 
 impl Tree {
     fn new() -> Tree {
         let mut registry = Registry::new();
-        registry
-            .aggregate::<LibraryAggregate>(LibraryAggregate::default)
-            .unwrap();
+        crate::register_library(&mut registry, LibraryAggregate::default).unwrap();
         Tree {
             harness: Harness::new(registry, cover()).with_samples(Samples::starting_at(100)),
+            clock: Samples::starting_at(100),
         }
     }
 
@@ -68,32 +75,67 @@ impl Tree {
         self.fact(fact, &key)
     }
 
+    /// One step of the harness on the shared clock: it samples the clock's next instant,
+    /// as a fact recorded between two commands does.
+    fn step<R>(&mut self, step: impl FnOnce(&mut Harness<Adapter>) -> R) -> R {
+        let idle = Harness::new(Registry::new(), cover());
+        let harness = std::mem::replace(&mut self.harness, idle);
+        self.harness = harness.with_samples(self.clock.clone());
+        let done = step(&mut self.harness);
+        self.clock.next_sample();
+        done
+    }
+
+    /// The events of the pages stored after the first `before`.
+    fn events_since(&self, before: usize) -> Vec<LibraryEvent> {
+        self.harness.pages()[before..]
+            .iter()
+            .map(|page| match &page.body {
+                Some(angzarr_embedded::v1::event_page::Body::Event(event)) => {
+                    LibraryEvent::from_any(event).expect("an event of ours")
+                }
+                other => panic!("not a domain event: {other:?}"),
+            })
+            .collect()
+    }
+
+    /// `book` recorded through the kernel at the next sample of the shared clock.
+    fn record(&mut self, book: ReferenceBook) -> Handled {
+        let sampled = self.clock.next_sample();
+        let kernel = Kernel::new(self.harness.registry()).on_retryable(OnRetryable {
+            max_retries: 0,
+            ..OnRetryable::default()
+        });
+        block_on_ready(kernel.record::<Adapter, _>(self.harness.store(), book, &sampled))
+            .expect("a fact is never refused")
+    }
+
     fn fact(&mut self, fact: impl DomainMessage, external_id: &str) -> Vec<LibraryEvent> {
-        self.harness
-            .when_book(fact_book(fact, external_id))
-            .events()
+        let before = self.harness.pages().len();
+        match self.record(fact_book(fact, external_id)) {
+            Handled::Applied(_) => self.events_since(before),
+            _ => panic!("events, not an applied fact"),
+        }
     }
 
     fn handled(&mut self, fact: impl DomainMessage, external_id: &str) -> Handled {
-        self.harness
-            .when_book(fact_book(fact, external_id))
-            .handled()
-            .expect("handled")
+        self.record(fact_book(fact, external_id))
     }
 
     fn command(
         &mut self,
         command: impl Into<LibraryCommand>,
     ) -> Result<Vec<LibraryEvent>, LibraryTreeRejection> {
-        match self.harness.when(command).result() {
-            Ok(events) => Ok(events),
-            Err(Failure::Rejected(rejected)) => {
+        let before = self.harness.pages().len();
+        match self.step(|harness| harness.when(command).handled()) {
+            Ok(Answer::Accepted(Handled::Applied(_))) => Ok(self.events_since(before)),
+            Ok(Answer::Refused(rejected)) => {
                 let typed = rejected
                     .rejection::<TypedRefusal>()
                     .expect("a typed refusal");
                 Err(LibraryTreeRejection::try_from(typed).expect("a library refusal"))
             }
-            Err(other) => panic!("not a rejection: {other:?}"),
+            other => panic!("not a rejection: {other:?}"),
         }
     }
 
@@ -102,21 +144,16 @@ impl Tree {
     }
 }
 
-fn fact_book(fact: impl DomainMessage, external_id: &str) -> CommandBook {
+fn fact_book(fact: impl DomainMessage, external_id: &str) -> ReferenceBook {
     let any = Any::from_msg(&fact.to_wire()).unwrap();
-    CommandBook {
-        cover: Some(cover()),
-        page: Some(CommandPage {
-            body: Some(command_page::Body::Fact(Fact {
-                payload: Some(any),
-                origin: Some(FactOrigin {
-                    external_id: external_id.to_string(),
-                    description: String::new(),
-                }),
-            })),
-            ..CommandPage::default()
-        }),
-    }
+    ReferenceBook::fact(
+        cover(),
+        any,
+        FactOrigin {
+            external_id: external_id.to_string(),
+            description: String::new(),
+        },
+    )
 }
 
 fn dirty(entries: &[(&str, &str)]) -> Vec<DirtyPath> {
@@ -1881,7 +1918,7 @@ fn a_tree_with_every_field_set_is_the_tree_its_anchor_restores() {
 /// Restoring a snapshot of a folded tree yields the tree the fold made.
 #[test]
 fn a_tree_restored_from_its_snapshot_is_the_tree_the_fold_made() {
-    use angzarr_embedded::markup::Snapshots;
+    use crate::domain::Library as _;
     let mut tree = Tree::baselined();
     tree.observe(edit(FILE, "f1"));
     let folded = tree.harness.state();

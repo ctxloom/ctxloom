@@ -85,7 +85,7 @@ fn a_to_b_to_a_to_b_never_repeats_a_key_because_each_chains_on_the_last() {
 #[test]
 fn an_observations_book_is_a_fact_on_the_trees_stream_keyed_by_what_it_saw() {
     use angzarr_embedded::markup::DomainMessage as _;
-    use angzarr_embedded::v1::command_page;
+    use angzarr_embedded::v1::fact_page::Provenance;
     let project = sessions::ProjectName::parse("projects/amber-quiet-heron").unwrap();
     let tree = TreeName::checkout(project, "brisk-copper-moth").unwrap();
     let fact = RecordTreeObserved {
@@ -101,12 +101,12 @@ fn an_observations_book_is_a_fact_on_the_trees_stream_keyed_by_what_it_saw() {
     };
     let book = observation_book(&tree, &fact);
     let cover = book.cover.unwrap();
-    assert_eq!(cover.domain, crate::LIBRARY_DOMAIN);
+    assert_eq!(cover.aggregate, crate::LIBRARY_DOMAIN);
     assert_eq!(cover.root, Some(tree.root()));
-    let Some(command_page::Body::Fact(sent)) = book.page.unwrap().body else {
+    let sent = book.page.unwrap();
+    let Some(Provenance::External(origin)) = sent.provenance else {
         panic!("a fact")
     };
-    let origin = sent.origin.unwrap();
     assert_eq!(
         origin.external_id,
         observation_key(TREE, "c-0", "h-1", &[dirty("a", "1")])
@@ -114,7 +114,7 @@ fn an_observations_book_is_a_fact_on_the_trees_stream_keyed_by_what_it_saw() {
     assert!(!origin.description.is_empty());
     let payload = sent.payload.unwrap();
     let back = <library_domain_proto::v1::RecordTreeObserved as prost::Message>::decode(
-        payload.value.as_slice(),
+        payload.value.as_ref(),
     )
     .unwrap();
     assert_eq!(back, fact.to_wire());

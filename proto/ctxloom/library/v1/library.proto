@@ -175,7 +175,7 @@ message Resource {
 message RecordTreeObserved {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.library.v1.LibraryState"
-    emits: ["ctxloom.library.v1.TreeObserved"]
+    emits: ["ctxloom.library.v1.TreeObserved", "ctxloom.library.v1.StepApplied", "ctxloom.library.v1.IntentSuperseded"]
   };
 
   string name = 1;
@@ -213,7 +213,7 @@ message RecordTreeObserved {
 message RecordTreeListed {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.library.v1.LibraryState"
-    emits: ["ctxloom.library.v1.TreeObserved"]
+    emits: ["ctxloom.library.v1.TreeObserved", "ctxloom.library.v1.StepApplied", "ctxloom.library.v1.IntentSuperseded"]
   };
 
   string name = 1;

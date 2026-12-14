@@ -7,7 +7,8 @@
 //! second is a DUPLICATE. No sequence enters it: a fact carries none.
 
 use angzarr_embedded::markup::DomainMessage;
-use angzarr_embedded::v1::{command_page, CommandBook, CommandPage, Cover, Fact, FactOrigin};
+use angzarr_embedded::v1::{Cover, FactOrigin, ReferenceBook};
+use angzarr_embedded::ReferenceBookExt;
 use sha2::{Digest, Sha256};
 
 use crate::{DirtyPath, RecordTreeObserved, TreeName, LIBRARY_DOMAIN};
@@ -89,60 +90,44 @@ pub fn listing_key(tree: &str, last_cause: &str, files: &[DirtyPath]) -> String 
 
 /// The book that records `fact`, every file a scan of `tree` found: a
 /// Fact on the tree's stream keyed by [`listing_key`].
-pub fn listing_book(tree: &TreeName, fact: &crate::RecordTreeListed) -> CommandBook {
+pub fn listing_book(tree: &TreeName, fact: &crate::RecordTreeListed) -> ReferenceBook {
     let external_id = listing_key(&tree.to_string(), &fact.base_cause, &fact.files);
-    CommandBook {
-        cover: Some(Cover {
-            domain: LIBRARY_DOMAIN.to_string(),
+    ReferenceBook::fact(
+        Cover {
+            aggregate: LIBRARY_DOMAIN.to_string(),
             root: Some(tree.root()),
             edition: None,
-        }),
-        page: Some(CommandPage {
-            body: Some(command_page::Body::Fact(Fact {
-                payload: Some(
-                    angzarr_embedded::Any::from_msg(&fact.clone().to_wire())
-                        .expect("a listing encodes"),
-                ),
-                origin: Some(FactOrigin {
-                    external_id,
-                    description: "a scan of the library tree".to_string(),
-                }),
-            })),
-            ..CommandPage::default()
-        }),
-    }
+        },
+        angzarr_embedded::Any::from_msg(&fact.clone().to_wire()).expect("a listing encodes"),
+        FactOrigin {
+            external_id,
+            description: "a scan of the library tree".to_string(),
+        },
+    )
 }
 
 /// The book that records `fact`, an observation of `tree`: a Fact on the
 /// tree's stream, its origin keyed by [`observation_key`] over the cause
 /// the observer read (`base_cause`), the head and the dirty set it saw.
-pub fn observation_book(tree: &TreeName, fact: &RecordTreeObserved) -> CommandBook {
+pub fn observation_book(tree: &TreeName, fact: &RecordTreeObserved) -> ReferenceBook {
     let external_id = observation_key(
         &tree.to_string(),
         &fact.base_cause,
         &fact.head_after,
         &fact.dirty_after,
     );
-    CommandBook {
-        cover: Some(Cover {
-            domain: LIBRARY_DOMAIN.to_string(),
+    ReferenceBook::fact(
+        Cover {
+            aggregate: LIBRARY_DOMAIN.to_string(),
             root: Some(tree.root()),
             edition: None,
-        }),
-        page: Some(CommandPage {
-            body: Some(command_page::Body::Fact(Fact {
-                payload: Some(
-                    angzarr_embedded::Any::from_msg(&fact.clone().to_wire())
-                        .expect("an observation encodes"),
-                ),
-                origin: Some(FactOrigin {
-                    external_id,
-                    description: "a read of the library tree".to_string(),
-                }),
-            })),
-            ..CommandPage::default()
-        }),
-    }
+        },
+        angzarr_embedded::Any::from_msg(&fact.clone().to_wire()).expect("an observation encodes"),
+        FactOrigin {
+            external_id,
+            description: "a read of the library tree".to_string(),
+        },
+    )
 }
 
 #[cfg(test)]

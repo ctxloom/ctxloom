@@ -406,9 +406,9 @@ mod through_an_app {
 
         async fn dispatch(
             &self,
-            _request: &angzarr_embedded::angzarr_router::hpb::ProjectRequest,
+            _request: &angzarr_embedded::angzarr_router::cpb::ProjectRequest,
         ) -> Result<
-            angzarr_embedded::angzarr_router::hpb::ProjectResponse,
+            angzarr_embedded::angzarr_router::cpb::ProjectResponse,
             angzarr_embedded::angzarr_router::error::CodedError,
         > {
             Err(angzarr_embedded::angzarr_router::error::CodedError::bug(

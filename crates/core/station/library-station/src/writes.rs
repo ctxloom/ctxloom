@@ -821,7 +821,7 @@ pub fn left_by(
 /// The cover of `tree`'s stream.
 fn cover_of(tree: &library_tree::TreeName) -> angzarr_embedded::v1::Cover {
     angzarr_embedded::v1::Cover {
-        domain: library_tree::LIBRARY_DOMAIN.to_string(),
+        aggregate: library_tree::LIBRARY_DOMAIN.to_string(),
         root: Some(tree.root()),
         edition: None,
     }

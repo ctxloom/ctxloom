@@ -51,7 +51,6 @@ const TYPES: &str = "ctxloom.type.v1";
 
 #[path = "refusal_status_build.rs"]
 mod refusal_status;
-use refusal_status::{Field, Wire};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Every proto of the tree, not only the ones named below: a message a

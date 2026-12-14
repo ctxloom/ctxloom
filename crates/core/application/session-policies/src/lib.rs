@@ -98,7 +98,7 @@ impl<F: DomainMessage> KeyedFact<F> {
 pub fn session_cover(session: &str) -> Option<Cover> {
     let id = uuid::Uuid::parse_str(session).ok()?;
     Some(Cover {
-        domain: SESSION_DOMAIN.to_string(),
+        aggregate: SESSION_DOMAIN.to_string(),
         root: Some(Uuid::from_bytes(*id.as_bytes())),
         edition: None,
     })
@@ -107,7 +107,7 @@ pub fn session_cover(session: &str) -> Option<Cover> {
 /// The stream of `session`'s run for `incarnation`.
 pub fn run_cover(session: &str, incarnation: u32) -> Cover {
     Cover {
-        domain: RUN_DOMAIN.to_string(),
+        aggregate: RUN_DOMAIN.to_string(),
         root: Some(runs::run_root(session, incarnation)),
         edition: None,
     }

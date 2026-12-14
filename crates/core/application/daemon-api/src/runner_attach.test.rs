@@ -172,7 +172,7 @@ fn test_a_driven_runs_dues_are_gated_in_order_and_leave_the_stop() {
 /// The projection itself is a `RunOwed`: what its inline fold recorded is what the service reads, and a fold wakes a waiter on `changed`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn test_the_run_feed_projection_serves_dues_and_wakes_on_a_fold() {
-    use angzarr_embedded::angzarr_router::hpb::ProjectRequest;
+    use angzarr_embedded::angzarr_router::cpb::ProjectRequest;
     use angzarr_embedded::ProjectorHandler as _;
     use run_feed::RunFeed;
 

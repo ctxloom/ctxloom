@@ -638,9 +638,9 @@ impl ProjectorHandler for Shared {
 
     async fn dispatch(
         &self,
-        request: &angzarr_embedded::angzarr_router::hpb::ProjectRequest,
+        request: &angzarr_embedded::angzarr_router::cpb::ProjectRequest,
     ) -> Result<
-        angzarr_embedded::angzarr_router::hpb::ProjectResponse,
+        angzarr_embedded::angzarr_router::cpb::ProjectResponse,
         angzarr_embedded::angzarr_router::error::CodedError,
     > {
         self.0.dispatch(request).await
@@ -681,7 +681,7 @@ fn a_loop_sharing_a_model_reads_what_another_driver_folded_into_it() {
         ..Default::default()
     };
     ready(
-        model.dispatch(&angzarr_embedded::angzarr_router::hpb::ProjectRequest {
+        model.dispatch(&angzarr_embedded::angzarr_router::cpb::ProjectRequest {
             events: Some(book),
         }),
     )

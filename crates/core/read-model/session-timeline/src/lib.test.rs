@@ -776,7 +776,7 @@ fn test_a_lifecycle_that_is_not_an_exit_leaves_the_turn_in_flight() {
 #[test]
 fn test_the_port_folds_what_it_is_handed_and_reports_its_position() {
     use crate::SessionTimelines;
-    use angzarr_embedded::angzarr_router::hpb::ProjectRequest;
+    use angzarr_embedded::angzarr_router::cpb::ProjectRequest;
     use angzarr_embedded::testing::block_on_ready;
     use angzarr_embedded::ProjectorHandler;
     use held_projection::Behindness;
@@ -816,7 +816,7 @@ impl held_projection::Fill for Down {
 #[test]
 fn test_a_timeline_whose_gap_cannot_be_filled_says_it_is_behind() {
     use crate::SessionTimelines;
-    use angzarr_embedded::angzarr_router::hpb::ProjectRequest;
+    use angzarr_embedded::angzarr_router::cpb::ProjectRequest;
     use angzarr_embedded::testing::block_on_ready;
     use angzarr_embedded::ProjectorHandler;
     use held_projection::Behindness;

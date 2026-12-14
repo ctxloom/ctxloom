@@ -621,7 +621,7 @@ impl Synced {
             .iter()
             .find(|projection| projection.projector == projector)
             .and_then(|projection| projection.projection.as_ref())
-            .and_then(|any| any.to_msg().ok())
+            .and_then(|any| <T as prost::Message>::decode(any.value.as_ref()).ok())
     }
 }
 

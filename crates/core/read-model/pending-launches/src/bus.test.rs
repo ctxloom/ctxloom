@@ -42,8 +42,8 @@ use angzarr_embedded::angzarr_bus::{
     drain_to_heads, stop, Bus as _, Credit, Following, Scope, Subscription,
 };
 use angzarr_embedded::angzarr_ports::Changes;
+use angzarr_embedded::angzarr_router::cpb::{ProjectRequest, ProjectResponse};
 use angzarr_embedded::angzarr_router::error::CodedError;
-use angzarr_embedded::angzarr_router::hpb::{ProjectRequest, ProjectResponse};
 use angzarr_embedded::angzarr_router::router::{DynProjectorHandler, ProjectorHandler};
 use angzarr_embedded::angzarr_store_sqlite::SqliteStore;
 use angzarr_embedded::testing::MemoryStore;

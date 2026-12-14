@@ -5,7 +5,7 @@
 use angzarr_embedded::angzarr_proto::v1::{
     event_meta::Causation, EventMeta, FactCause, FactOrigin,
 };
-use angzarr_embedded::angzarr_router::hpb::ProjectRequest;
+use angzarr_embedded::angzarr_router::cpb::ProjectRequest;
 use angzarr_embedded::testing::block_on_ready as ready;
 use angzarr_embedded::v1::{event_page, Cover, EventBook, EventPage};
 use angzarr_embedded::{Payload, ProjectorHandler};

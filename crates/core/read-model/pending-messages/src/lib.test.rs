@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use angzarr_embedded::angzarr_router::hpb::ProjectRequest;
+use angzarr_embedded::angzarr_router::cpb::ProjectRequest;
 use angzarr_embedded::testing::block_on_ready as ready;
 use angzarr_embedded::v1::{event_page, Cover, EventBook, EventPage, Uuid};
 use angzarr_embedded::{Any, Payload, ProjectorHandler};
@@ -425,7 +425,7 @@ impl held_projection::Fill for Recording {
 /// A model given a fill asks it for the pages before a session book that starts past where the model is.
 #[test]
 fn a_filled_model_reads_a_gap_through_its_fill() {
-    use angzarr_embedded::angzarr_router::hpb::ProjectRequest;
+    use angzarr_embedded::angzarr_router::cpb::ProjectRequest;
     use angzarr_embedded::ProjectorHandler;
     let fill = std::sync::Arc::new(Recording::default());
     let model = crate::PendingMessages::filled(fill.clone());

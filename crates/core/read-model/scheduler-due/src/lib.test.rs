@@ -4,7 +4,7 @@
 //! catches up from the store, as another process's does.
 
 use angzarr_embedded::angzarr_ports::memory::MemoryStore;
-use angzarr_embedded::angzarr_router::hpb::ProjectRequest;
+use angzarr_embedded::angzarr_router::cpb::ProjectRequest;
 use angzarr_embedded::markup::DomainMessage;
 use angzarr_embedded::testing::block_on_ready as ready;
 use angzarr_embedded::v1::{

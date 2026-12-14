@@ -1,7 +1,7 @@
 //! The daemon's board (D18, S-d): sessions and runs folded as their
 //! aggregates fold them, in whatever order a catch-up hands their streams.
 
-use angzarr_embedded::angzarr_router::hpb::ProjectRequest;
+use angzarr_embedded::angzarr_router::cpb::ProjectRequest;
 use angzarr_embedded::testing::block_on_ready as ready;
 use angzarr_embedded::v1::{event_page, Cover, EventBook, EventPage, Uuid};
 use angzarr_embedded::Timestamp;
@@ -538,7 +538,7 @@ impl held_projection::Fill for Recording {
 /// past where the model is asks for the pages before it (S32).
 #[test]
 fn a_filled_model_reads_a_gap_through_its_fill() {
-    use angzarr_embedded::angzarr_router::hpb::ProjectRequest;
+    use angzarr_embedded::angzarr_router::cpb::ProjectRequest;
     use angzarr_embedded::ProjectorHandler;
     let fill = std::sync::Arc::new(Recording::default());
     let model = crate::Boards::filled(fill.clone());
@@ -871,7 +871,7 @@ fn the_live_runs_of_a_mode_are_those_enqueued_and_not_ended() {
     };
     let hand = |root: Uuid, events: Vec<Any>| {
         angzarr_embedded::testing::block_on_ready(board.dispatch(
-            &angzarr_embedded::angzarr_router::hpb::ProjectRequest {
+            &angzarr_embedded::angzarr_router::cpb::ProjectRequest {
                 events: Some(book(RUN_DOMAIN, root, 0, events)),
             },
         ))

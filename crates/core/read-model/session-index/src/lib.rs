@@ -38,8 +38,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use angzarr_embedded::angzarr_ports::tombstone;
+use angzarr_embedded::angzarr_router::cpb::{ProjectRequest, ProjectResponse};
 use angzarr_embedded::angzarr_router::error::CodedError;
-use angzarr_embedded::angzarr_router::hpb::{ProjectRequest, ProjectResponse};
 use angzarr_embedded::v1::{event_page, Cover, EventBook};
 use angzarr_embedded::{
     Any, CatchUp, Domain, PageContext, Payload, PayloadError, ProjectorHandler, Timestamp,
@@ -538,13 +538,17 @@ impl SessionIndex {
     /// sessions domain cannot read folds nothing and is the fold's error.
     pub fn project(&mut self, book: &EventBook) -> Result<(), PayloadError> {
         let root = root(book.cover.as_ref());
-        if book.cover.as_ref().is_some_and(|c| c.domain == RUN_DOMAIN) {
+        if book
+            .cover
+            .as_ref()
+            .is_some_and(|c| c.aggregate == RUN_DOMAIN)
+        {
             return self.project_run(book);
         }
         if book
             .cover
             .as_ref()
-            .is_some_and(|c| c.domain == PROJECTS_DOMAIN)
+            .is_some_and(|c| c.aggregate == PROJECTS_DOMAIN)
         {
             let harps = |index: &SessionIndex| -> Vec<(String, String)> {
                 index
@@ -587,7 +591,7 @@ impl SessionIndex {
             };
             let at = PageContext {
                 cover: book.cover.as_ref(),
-                sequence: page.sequence,
+                sequence: page.sequence.unwrap_or_default(),
                 meta: page.meta.as_ref(),
             };
             let event = SessionEvent::from_any(event)?;
@@ -783,7 +787,12 @@ impl SessionIndex {
                         .as_ref()
                         .and_then(|meta| meta.recorded_at)
                         .unwrap_or_default();
-                    self.transcribe((&session, &run), page.sequence, recorded, &event);
+                    self.transcribe(
+                        (&session, &run),
+                        page.sequence.map_or(0, |at| at.sequence),
+                        recorded,
+                        &event,
+                    );
                     touched.push(session);
                 }
             }
@@ -1121,7 +1130,7 @@ impl Model for SessionIndex {
 
     /// A session stream's session, as its resource message.
     fn view(&self, cover: &Cover) -> Option<Any> {
-        if cover.domain != SESSION_DOMAIN {
+        if cover.aggregate != SESSION_DOMAIN {
             return None;
         }
         let record = self.find_by_id(&uuid_text(&root(Some(cover))))?;

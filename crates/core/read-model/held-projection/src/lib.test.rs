@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use angzarr_embedded::angzarr_ports::{tombstone, BoxFuture};
 use angzarr_embedded::angzarr_proto::v1::event_meta::Causation;
 use angzarr_embedded::angzarr_proto::v1::{EventMeta, FactCause};
-use angzarr_embedded::angzarr_router::hpb::ProjectRequest;
+use angzarr_embedded::angzarr_router::cpb::ProjectRequest;
 use angzarr_embedded::testing::block_on_ready;
 use angzarr_embedded::v1::{event_page, Cover, EventBook, EventPage, Uuid};
 use angzarr_embedded::{Any, PayloadError, ProjectorHandler, StoreError, Timestamp};

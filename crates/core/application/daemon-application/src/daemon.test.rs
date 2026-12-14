@@ -713,7 +713,7 @@ async fn folded_by_the_kernel(
     edge: &TestEdge,
     cover: Cover,
 ) {
-    use angzarr_embedded::angzarr_router::hpb::ProjectRequest;
+    use angzarr_embedded::angzarr_router::cpb::ProjectRequest;
     use angzarr_embedded::v1::EventBook;
     use angzarr_embedded::ProjectorHandler as _;
     let pages = edge.events(&cover, 0).await.unwrap();

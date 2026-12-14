@@ -21,8 +21,8 @@
 use std::collections::BTreeMap;
 
 use angzarr_embedded::angzarr_ports::tombstone;
+use angzarr_embedded::angzarr_router::cpb::{ProjectRequest, ProjectResponse};
 use angzarr_embedded::angzarr_router::error::CodedError;
-use angzarr_embedded::angzarr_router::hpb::{ProjectRequest, ProjectResponse};
 use angzarr_embedded::v1::{event_page, Cover, EventBook, Uuid};
 use angzarr_embedded::{Any, CatchUp, Payload, PayloadError, ProjectorHandler};
 use held_projection::{Held, Lock, Model};
@@ -150,7 +150,7 @@ impl Feed {
     /// held of the run leaves, and what follows starts afresh.
     pub fn project(&mut self, book: &EventBook) -> Result<(), PayloadError> {
         let cover = book.cover.clone().unwrap_or_default();
-        if cover.domain != RUN_DOMAIN {
+        if cover.aggregate != RUN_DOMAIN {
             return Ok(());
         }
         let root = cover
@@ -168,7 +168,7 @@ impl Feed {
                 self.runs
                     .entry(root.clone())
                     .or_default()
-                    .fold(page.sequence, event);
+                    .fold(page.sequence.map_or(0, |at| at.sequence), event);
             }
         }
         Ok(())

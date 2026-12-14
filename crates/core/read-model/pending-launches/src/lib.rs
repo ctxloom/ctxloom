@@ -29,8 +29,8 @@ use held_projection::{Held, Lock, Model};
 use std::collections::BTreeMap;
 
 use angzarr_embedded::angzarr_ports::tombstone;
+use angzarr_embedded::angzarr_router::cpb::{ProjectRequest, ProjectResponse};
 use angzarr_embedded::angzarr_router::error::CodedError;
-use angzarr_embedded::angzarr_router::hpb::{ProjectRequest, ProjectResponse};
 use angzarr_embedded::v1::{event_page, EventBook, Uuid};
 use angzarr_embedded::{CatchUp, Payload, PayloadError, ProjectorHandler};
 use runs::{RunEvent, RunMode, RUN_DOMAIN};
@@ -178,7 +178,7 @@ impl Pending {
     /// the stream: what the model held of it leaves, and what follows starts
     /// afresh.
     pub fn project(&mut self, book: &EventBook) -> Result<(), PayloadError> {
-        let domain = book.cover.as_ref().map_or("", |c| c.domain.as_str());
+        let domain = book.cover.as_ref().map_or("", |c| c.aggregate.as_str());
         let root = root_of(book);
         for step in steps(book) {
             match (domain, step) {

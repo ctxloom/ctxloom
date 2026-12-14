@@ -1188,7 +1188,7 @@ fn project_book(harp: Option<&str>, next_sequence: u64) -> angzarr_embedded::v1:
 }
 
 fn hand(index: &SessionIndexes, book: angzarr_embedded::v1::EventBook) {
-    use angzarr_embedded::angzarr_router::hpb::ProjectRequest;
+    use angzarr_embedded::angzarr_router::cpb::ProjectRequest;
     use angzarr_embedded::ProjectorHandler;
     ready(index.dispatch(&ProjectRequest { events: Some(book) })).unwrap();
 }
@@ -1383,7 +1383,7 @@ impl held_projection::Fill for Recording {
 /// A model made with a fill reads a gap through it: a session book that starts past where the model is asks for the pages before it.
 #[test]
 fn a_filled_model_reads_a_gap_through_its_fill() {
-    use angzarr_embedded::angzarr_router::hpb::ProjectRequest;
+    use angzarr_embedded::angzarr_router::cpb::ProjectRequest;
     use angzarr_embedded::ProjectorHandler;
     let fill = std::sync::Arc::new(Recording::default());
     let model = crate::SessionIndexes::filled(fill.clone());

@@ -252,7 +252,7 @@ async fn the_rounds_a_daemon_reports_are_the_last_one_finished() {
 /// live (enqueued, not ended), never a copy of an earlier round.
 #[test]
 fn what_the_daemon_hosts_is_the_children_of_the_round_and_the_live_one_shots_of_the_record() {
-    use angzarr_embedded::angzarr_router::hpb::ProjectRequest;
+    use angzarr_embedded::angzarr_router::cpb::ProjectRequest;
     use angzarr_embedded::v1::{event_page, Cover, EventBook, EventPage, Uuid};
     use angzarr_embedded::{Payload as _, ProjectorHandler as _};
     use daemon_api::Hosting;
@@ -1837,7 +1837,7 @@ fn a_pump_still_recording_an_exit_is_waited_for_before_the_store_closes() {
 /// off the board by the stream's root, and none for a session with no grant or none at all (R9).
 #[test]
 fn the_board_limits_are_the_grants_the_launches_recorded() {
-    use angzarr_embedded::angzarr_router::hpb::ProjectRequest;
+    use angzarr_embedded::angzarr_router::cpb::ProjectRequest;
     use angzarr_embedded::testing::block_on_ready as ready;
     use angzarr_embedded::v1::{event_page, Cover, EventBook, EventPage, Uuid};
     use angzarr_embedded::{Payload as _, ProjectorHandler as _};
@@ -1919,7 +1919,7 @@ fn the_board_limits_are_the_grants_the_launches_recorded() {
 /// worker (R9).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_board_limits_are_read_from_inside_a_task_on_the_blocking_side() {
-    use angzarr_embedded::angzarr_router::hpb::ProjectRequest;
+    use angzarr_embedded::angzarr_router::cpb::ProjectRequest;
     use angzarr_embedded::v1::{event_page, Cover, EventBook, EventPage, Uuid};
     use angzarr_embedded::{Payload as _, ProjectorHandler as _};
     use runs_application::DelegationLimits as _;

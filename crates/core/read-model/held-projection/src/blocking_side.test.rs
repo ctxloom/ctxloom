@@ -132,7 +132,7 @@ fn test_marks_nest() {
 /// The kernel hands a commit to the projector from whatever task made it, so the fold takes its own lock on the blocking side whichever thread dispatch was called on.
 #[test]
 fn test_a_fold_dispatched_from_a_task_takes_its_lock_on_the_blocking_side() {
-    use angzarr_embedded::angzarr_router::hpb::ProjectRequest;
+    use angzarr_embedded::angzarr_router::cpb::ProjectRequest;
     use angzarr_embedded::v1::Uuid;
     use angzarr_embedded::ProjectorHandler;
 

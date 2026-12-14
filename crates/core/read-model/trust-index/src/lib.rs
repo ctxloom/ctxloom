@@ -14,8 +14,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use angzarr_embedded::angzarr_ports::tombstone;
+use angzarr_embedded::angzarr_router::cpb::{ProjectRequest, ProjectResponse};
 use angzarr_embedded::angzarr_router::error::CodedError;
-use angzarr_embedded::angzarr_router::hpb::{ProjectRequest, ProjectResponse};
 use angzarr_embedded::v1::{event_page, Cover, EventBook};
 use angzarr_embedded::{Any, CatchUp, Payload, PayloadError, ProjectorHandler, Timestamp};
 use held_projection::{Fill, Held, Lock, Model};
@@ -71,7 +71,7 @@ impl TrustIndex {
     /// tombstone (a purge's `StreamClosed`) closes the stream: it leaves the
     /// index. Another domain's book is none of its.
     pub fn project(&mut self, book: &EventBook) -> Result<(), PayloadError> {
-        if book.cover.as_ref().map(|c| c.domain.as_str()) != Some(TRUST_DOMAIN) {
+        if book.cover.as_ref().map(|c| c.aggregate.as_str()) != Some(TRUST_DOMAIN) {
             return Ok(());
         }
         let root = root_of(book.cover.as_ref());

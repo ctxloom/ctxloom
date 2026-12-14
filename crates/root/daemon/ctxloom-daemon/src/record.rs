@@ -34,7 +34,8 @@ fn root_text(cover: &Cover) -> String {
 
 /// An event of a frozen shape the carry wrote (`ctxloom.sessions.v0.*`) as the current type of the
 /// same bytes, so the record shows what the store holds: the payload and its fields as held, with
-/// no upcaster's defaults.
+/// no upcaster's defaults. The record shows payloads as held, so a v0 payload is decoded by its
+/// same-bytes current type and not upcast.
 fn as_current(any: &angzarr_embedded::Any) -> angzarr_embedded::Any {
     let name = any
         .type_url

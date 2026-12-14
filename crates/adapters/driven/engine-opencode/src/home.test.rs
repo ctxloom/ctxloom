@@ -700,6 +700,114 @@ fn test_the_plugin_for_another_program_spawns_that_program() {
     assert_eq!(args, "hook opencode execute chat.message");
 }
 
+/// Run under node, the plugin writes into the rendezvous a terminal launch names the URL its TUI's
+/// server really serves on (from opencode's own plugin input), with no session until the TUI has
+/// one; then the session of the TUI's own first prompt, and a sub-agent's session never replaces it.
+/// A launch that names no rendezvous makes none.
+#[test]
+fn test_the_plugin_tells_the_rendezvous_its_url_and_its_session() {
+    if !runs_scripts() {
+        return;
+    }
+    let dir = Rooted::temp().unwrap();
+    let plugin = put(&dir, "/home/plugins/ctxloom.js", &plugin("ctxloom"));
+    let load = put(
+        &dir,
+        "/load.mjs",
+        r#"import { pathToFileURL } from "node:url"
+import { readFileSync, existsSync } from "node:fs"
+const m = await import(pathToFileURL(process.argv[2]).href)
+const file = process.env.CTXLOOM_OPENCODE_RENDEZVOUS
+const told = () => (file && existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : null)
+const hooks = await m.CtxloomPlugin({ serverUrl: new URL("http://127.0.0.1:41234/") })
+const steps = [told()]
+await hooks["chat.message"]({ sessionID: "ses_mine" }, { message: { id: "msg_1" }, parts: [{ type: "text", text: "hello" }] })
+steps.push(told())
+await hooks.event({ event: { type: "session.created", properties: { info: { id: "ses_sub", parentID: "ses_mine" } } } })
+await hooks["chat.message"]({ sessionID: "ses_sub" }, { message: { id: "msg_2" }, parts: [{ type: "text", text: "sub" }] })
+steps.push(told())
+await hooks.event({ event: { type: "session.created", properties: { info: { id: "ses_next" } } } })
+steps.push(told())
+console.log(JSON.stringify(steps))
+"#,
+    );
+    dir.create_dir_all(&os::fixture("/out"), Mode::DIR).unwrap();
+    let out_dir = dir.real_path(&os::fixture("/out")).unwrap();
+    let ready = out_dir.join("r.ready");
+    let run = |named: bool| {
+        let mut command = Command::new("node");
+        command
+            .args([&load, &plugin])
+            .env_remove("OPENCODE_CONFIG_DIR");
+        if named {
+            command.env("CTXLOOM_OPENCODE_RENDEZVOUS", &ready);
+        } else {
+            command.env_remove("CTXLOOM_OPENCODE_RENDEZVOUS");
+        }
+        let out = command.output().expect("node runs (is it on PATH?)");
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    };
+    assert_eq!(
+        run(true),
+        r#"[{"url":"http://127.0.0.1:41234","session":null},{"url":"http://127.0.0.1:41234","session":"ses_mine"},{"url":"http://127.0.0.1:41234","session":"ses_mine"},{"url":"http://127.0.0.1:41234","session":"ses_next"}]"#
+    );
+    dir.remove_file(&os::fixture("/out/r.ready")).unwrap();
+    assert_eq!(run(false), "[null,null,null,null]");
+    assert!(
+        !dir.exists(&os::fixture("/out/r.ready")).unwrap(),
+        "none named, none made"
+    );
+}
+
+/// The TUI's own server password is not in the environment of the `ctxloom hook` the plugin runs.
+#[test]
+fn test_the_plugin_does_not_hand_the_servers_password_to_its_hooks() {
+    if !runs_scripts() {
+        return;
+    }
+    let dir = Rooted::temp().unwrap();
+    let plugin = put(&dir, "/home/plugins/ctxloom.js", PLUGIN);
+    let steps = put(&dir, "/steps.json", &steps());
+    let driver = put(&dir, "/driver.mjs", DRIVER);
+    dir.create_dir_all(&os::fixture("/bin"), Mode::DIR).unwrap();
+    let fake = fixture_program::install_program(
+        &dir,
+        &os::fixture("/bin/ctxloom"),
+        "#!/bin/sh\nd=\"$(dirname \"$0\")/../got\"\nmkdir -p \"$d\"\ncat > /dev/null\necho \"[${OPENCODE_SERVER_PASSWORD:-}]\" >> \"$d/pw\"\n",
+    )
+    .unwrap();
+    dir.create_dir_all(&os::fixture("/got"), Mode::DIR).unwrap();
+    let got = dir.real_path(&os::fixture("/got")).unwrap();
+    let out = Command::new("sh")
+        .arg("-c")
+        .arg(r#"PATH="$FAKE_BIN:$PATH" exec node "$@""#)
+        .arg("sh")
+        .args([&driver, &plugin, &steps, &got])
+        .env("FAKE_BIN", fake.parent().unwrap())
+        .env("OPENCODE_SERVER_PASSWORD", "the-servers-secret")
+        .env_remove("OPENCODE_CONFIG_DIR")
+        .output()
+        .expect("sh runs");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let seen = dir
+        .read_to_string(&os::fixture("/got/pw"))
+        .expect("hooks ran");
+    assert!(!seen.trim().is_empty(), "hooks ran");
+    assert!(
+        seen.lines().all(|l| l == "[]"),
+        "no hook saw the password: {seen}"
+    );
+}
+
 /// On Windows an `XDG_STATE_HOME` with a drive letter counts as absolute and moves the model file, while a rooted path without a drive does not.
 #[test]
 fn test_on_windows_a_state_home_with_a_drive_is_where_it_is() {

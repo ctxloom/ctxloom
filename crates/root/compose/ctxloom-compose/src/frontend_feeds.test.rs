@@ -68,18 +68,131 @@ fn test_a_claude_terminal_has_a_client_and_a_post_to_a_dead_socket_is_refused() 
             .map(String::as_str),
         Some("1")
     );
-    assert!(feeding.poster.post(&fed(1, "hi")).is_err());
+    assert!(block_on(feeding.poster.post(&fed(1, "hi"))).is_err());
 }
 
-/// An engine with no feed has no run client, and its launch is left as it was.
+/// An engine no feed claims has no run client, and its launch is left as it was.
 #[test]
 fn test_an_engine_with_no_feed_has_no_run_client() {
     let world = fixtures::World::new("nofeed");
     let wiring = world.wiring();
-    let mut launch = terminal_launch(engine_opencode::NAME);
+    let mut launch = terminal_launch("mock");
     assert!(Feeding::of(&wiring, &answer("secret"), &mut launch).is_none());
     assert!(launch.args.is_empty());
     assert!(!launch.env.contains_key(run_ports::RUN_CLIENT_VARIABLE));
+}
+
+/// Runs `future` to its end on a runtime of its own, as the client's task does (a post goes to a
+/// blocking thread of it).
+fn block_on<T>(future: impl std::future::Future<Output = T>) -> T {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime")
+        .block_on(future)
+}
+
+/// An opencode terminal run gets a client: its launch asks for port 0 and names the password only
+/// in its environment and the rendezvous its plugin writes, the run client is marked, and the feed
+/// posts the fed message to the server that rendezvous names, as the prompt of the session it
+/// names, with that password.
+#[test]
+fn test_an_opencode_terminal_has_a_client_that_posts_where_its_plugin_says_with_its_password() {
+    use std::io::{Read, Write};
+    let world = fixtures::World::new("opencode-feed");
+    let wiring = world.wiring();
+    let mut launch = terminal_launch(engine_opencode::NAME);
+    let feeding = Feeding::of(&wiring, &answer("secret"), &mut launch).unwrap();
+    let at = launch
+        .args
+        .iter()
+        .position(|a| a == "--port")
+        .expect("a port");
+    assert_eq!(launch.args[at + 1], "0");
+    let password = launch.env["OPENCODE_SERVER_PASSWORD"].clone();
+    assert!(!launch.args.iter().any(|a| a.contains(&password)));
+    assert_eq!(
+        launch
+            .env
+            .get(run_ports::RUN_CLIENT_VARIABLE)
+            .map(String::as_str),
+        Some("1")
+    );
+    let rendezvous = launch.env[engine_opencode::RENDEZVOUS_VARIABLE].clone();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+    let port = listener.local_addr().unwrap().port();
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut buf = [0u8; 8192];
+        let n = stream.read(&mut buf).unwrap();
+        let _ = write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\ntrue"
+        );
+        String::from_utf8_lossy(&buf[..n]).to_string()
+    });
+    wiring
+        .fs()
+        .write_atomic(
+            std::path::Path::new(&rendezvous),
+            format!(r#"{{"url":"http://127.0.0.1:{port}","session":"ses_mine"}}"#).as_bytes(),
+            file_system::Perms::Exact(os::Mode::from_bits(0o600)),
+        )
+        .unwrap();
+    block_on(feeding.poster.post(&fed(1, "hi"))).expect("posted");
+    let request = server.join().unwrap();
+    assert!(
+        request.starts_with("POST /session/ses_mine/prompt_async"),
+        "{request}"
+    );
+    assert!(request.contains("\"text\":\"hi\""), "{request}");
+    use base64::Engine as _;
+    let basic = base64::engine::general_purpose::STANDARD.encode(format!("opencode:{password}"));
+    assert!(
+        request.to_ascii_lowercase().contains(&format!(
+            "authorization: basic {}",
+            basic.to_ascii_lowercase()
+        )),
+        "{request}"
+    );
+    assert!(feeding.unconfirmed().is_empty());
+}
+
+/// A post whose end the engine cannot confirm is counted as made and said as a notice of the run's
+/// end, once.
+#[test]
+fn test_an_unconfirmed_post_is_said_once_as_a_notice() {
+    use std::io::Read;
+    let world = fixtures::World::new("opencode-unconfirmed");
+    let wiring = world.wiring();
+    let mut launch = terminal_launch(engine_opencode::NAME);
+    let feeding = Feeding::of(&wiring, &answer("secret"), &mut launch).unwrap();
+    let rendezvous = launch.env[engine_opencode::RENDEZVOUS_VARIABLE].clone();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+    let port = listener.local_addr().unwrap().port();
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut buf = [0u8; 8192];
+        let _ = stream.read(&mut buf);
+        // The connection ends with no answer.
+    });
+    wiring
+        .fs()
+        .write_atomic(
+            std::path::Path::new(&rendezvous),
+            format!(r#"{{"url":"http://127.0.0.1:{port}","session":"ses_mine"}}"#).as_bytes(),
+            file_system::Perms::Exact(os::Mode::from_bits(0o600)),
+        )
+        .unwrap();
+    block_on(feeding.poster.post(&fed(1, "hi"))).expect("counted as made, not refused");
+    server.join().unwrap();
+    let said = feeding.unconfirmed();
+    assert_eq!(said.len(), 1);
+    assert!(matches!(
+        said[0],
+        library_application::Notice::FeedUnconfirmed { .. }
+    ));
+    assert!(feeding.unconfirmed().is_empty(), "said once");
 }
 
 /// A run the daemon gave no credential has no client, even on claude.

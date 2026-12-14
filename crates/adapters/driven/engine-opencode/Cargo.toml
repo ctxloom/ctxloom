@@ -11,12 +11,20 @@ publish.workspace = true
 agent-feed-port.workspace = true
 agent-client-protocol.workspace = true
 coded-diagnostic.workspace = true
+# The rendezvous the plugin writes is read through the filesystem seam.
+file-system.workspace = true
 futures.workspace = true
 # The child's listener password (D24).
 getrandom.workspace = true
 run-ports.workspace = true
 # The ACP methods of opencode's own (`session/set_model`) and ctxloom's.
 serde.workspace = true
+# The fed message is posted to the TUI's HTTP API (R-terminal-client, option a).
+reqwest.workspace = true
+# reqwest here has no TLS provider of its own; the TUI is plain HTTP on loopback, so it is given
+# a client config with no roots (ring, the one provider).
+rustls.workspace = true
+serde_json.workspace = true
 surface-ports.workspace = true
 
 [dev-dependencies]
@@ -26,8 +34,7 @@ file-system = { workspace = true, features = ["test-support"] }
 mutants.workspace = true
 os = { workspace = true, features = ["test-support"] }
 run-ports = { workspace = true, features = ["test-support"] }
-# The spike's lines, read into the ACP schema's types.
-serde_json.workspace = true
+base64.workspace = true
 
 [features]
 # `diagnostic_samples`, for the binary's catalog test.

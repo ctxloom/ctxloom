@@ -22,7 +22,7 @@
 // exits 2 blocks it), the others in the delivery queue.
 
 import { spawn } from "node:child_process"
-import { closeSync, openSync, readFileSync } from "node:fs"
+import { closeSync, openSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
 const COMMAND = "ctxloom"
@@ -44,13 +44,16 @@ const state = (globalThis.__ctxloomOpencode ??= {
   prompts: new Map(), // session -> its last prompt (user message)
   triggers: new Map(), // compaction message -> "auto" | "manual"
   summaries: new Map(), // compaction summary message -> its text parts
+  rendezvous: { url: null, session: null }, // what the run client is told of this TUI
 })
 
 // The hook's environment: the engine's, without the HOME opencode runs under
 // (the session's own), so ctxloom finds its home through CTXLOOM_DATA_DIR.
+// The TUI's own server password never goes on to the processes it starts.
 function hookEnv() {
   const env = { ...process.env }
   delete env.HOME
+  delete env.OPENCODE_SERVER_PASSWORD
   return env
 }
 
@@ -122,6 +125,7 @@ function onEvent(event) {
     case "session.updated": {
       const info = p.info || {}
       if (info.id && info.parentID) state.children.add(info.id)
+      if (event.type === "session.created" && info.id && !info.parentID) noteSession(info.id)
       if (event.type === "session.created" && info.id && !info.parentID && !state.sent.has("start:" + info.id)) {
         state.sent.add("start:" + info.id)
         queueAuthored("session.start", { session: info.id })
@@ -251,6 +255,7 @@ function onPrompt(input, output) {
   const parts = (output && output.parts) || []
   const session = (input && input.sessionID) || message.sessionID
   if (!session || !message.id || state.children.has(session)) return
+  noteSession(session)
   if (!parts.some((part) => shown(part) && (part.text || "").trim())) return
   state.prompts.set(session, message.id)
   if (!state.sent.has("prompt:" + message.id)) queueAuthored("turn.start", { session, message })
@@ -279,7 +284,37 @@ async function drain() {
   } while (queue !== state.queue)
 }
 
-export const CtxloomPlugin = async () => ({
+// The terminal's run client waits for this file and reads from it where to
+// post and which session: a launch that names one (CTXLOOM_OPENCODE_RENDEZVOUS)
+// is a TUI the client feeds. The plugin runs inside the TUI, so it alone knows
+// the URL its server really listens on (the launch asks for port 0) and the
+// session the TUI is showing; it writes both, whole and atomically, and again
+// whenever the session changes.
+function publish() {
+  const file = process.env.CTXLOOM_OPENCODE_RENDEZVOUS
+  if (!file || !state.rendezvous.url) return
+  try {
+    const temp = file + ".tmp"
+    writeFileSync(temp, JSON.stringify(state.rendezvous))
+    renameSync(temp, file)
+  } catch {}
+}
+
+function announce(input) {
+  const url = input && input.serverUrl ? String(input.serverUrl).replace(/\/+$/, "") : null
+  if (!url) return
+  state.rendezvous.url = url
+  publish()
+}
+
+// The session the TUI is showing: its newest top-level one.
+function noteSession(id) {
+  if (!id || state.children.has(id) || state.rendezvous.session === id) return
+  state.rendezvous.session = id
+  publish()
+}
+
+export const CtxloomPlugin = async (input) => (announce(input), {
   event: async ({ event }) => {
     try {
       onEvent(event)

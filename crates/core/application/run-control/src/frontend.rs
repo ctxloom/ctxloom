@@ -328,8 +328,12 @@ pub trait RunLink: Send {
 }
 
 /// The engine's way in: a turn started in the idle TUI, carrying the wake.
+///
+/// The post is a future, so a post that takes its time (an engine whose TUI
+/// is reached over HTTP) never parks the task that also renews the run's
+/// lease and watches its stop.
 pub trait WakePoster: Send + Sync {
-    fn post(&self, fed: &Fed) -> Result<(), String>;
+    fn post<'a>(&'a self, fed: &'a Fed) -> BoxFuture<'a, Result<(), String>>;
 }
 
 /// The last run-stream sequence the client handled, kept on disk beside the
@@ -369,7 +373,7 @@ pub async fn follow_feeds(
             Taken::Already
         } else {
             hold.advance(fed.sequence.max(hold.after()));
-            match poster.post(&fed) {
+            match poster.post(&fed).await {
                 Ok(()) => Taken::Posted,
                 Err(why) => {
                     refused.insert(fed.sequence);

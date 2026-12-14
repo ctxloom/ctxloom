@@ -62,6 +62,21 @@ Feature: Cross-engine transcript capture — every engine's conversation becomes
     And every hook the plugin ran left nothing unrecorded
     And the session's transcript holds her prompt, the tool call with its status, the assistant's words and the turn's end, each once
 
+  # R-terminal-client: an opencode terminal is fed by the run's client, which
+  # posts each fed message to the TUI's own HTTP server. The launch gives the
+  # TUI port 0 and a password that only its environment holds (never its
+  # arguments), and the plugin, inside the TUI, writes into the rendezvous the
+  # client waits for the URL its server really serves on and its session.
+  Scenario: An interactive opencode session is launched where the run client can feed it
+    # new: R-terminal-client (D1 option a), with a stub opencode on PATH running the real plugin.
+    Given Alice has a project that has never used ctxloom
+    And Alice has set ctxloom up in her project
+    When Alice runs her assistant on opencode interactively, and its plugin forwards the session's events:
+      """
+      ctxloom run --engine opencode
+      """
+    Then opencode was launched on port 0 under a password only its environment held, and its plugin told the rendezvous the run client waits for where it serves
+
   # The interactive engine reports what happens through the hooks its session
   # home registers; the stub engine fires them as separate processes, with the
   # environment a real engine gives its hooks, and each one twice.

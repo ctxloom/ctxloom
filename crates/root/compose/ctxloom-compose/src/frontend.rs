@@ -274,6 +274,8 @@ async fn terminal(
         crate::frontend_feeds::follow_run(&reach, wiring, feeding.as_ref(), (stop, stopped), &over),
     );
     let (mut done, _) = both(session, watched).await;
+    // What the engine's feed sent and could not confirm: said as the run ends.
+    notices.extend(crate::frontend_feeds::unconfirmed(feeding.as_ref()));
     // H3: once the exit is reported, what the session's hooks held is
     // delivered too; what it set aside is said as the command ends.
     let flushed = crate::daemon::flush::flush_holds(wiring, stamp);

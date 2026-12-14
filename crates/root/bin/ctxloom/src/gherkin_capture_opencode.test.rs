@@ -67,6 +67,7 @@ for v in CTXLOOM_RUN CTXLOOM_INCARNATION CTXLOOM_DATA_DIR CTXLOOM_SESSION OPENCO
   eval "[ -n \"\${$v:-}\" ]" || echo "$v" >> "$here/opencode-missing"
 done
 env | grep -E '^(CTXLOOM_|OPENCODE_|XDG_|HOME=)' > "$here/opencode-env"
+printf '%s\n' "$@" > "$here/opencode-args"
 node "$here/driver.mjs" "$OPENCODE_CONFIG_DIR/plugins/ctxloom.js" "$here/steps.json" > "$here/driver-out" 2>&1
 echo "$?" > "$here/driver-code"
 "#;
@@ -77,7 +78,7 @@ const DRIVER: &str = r#"import { readFileSync } from "node:fs"
 import { pathToFileURL } from "node:url"
 const [plugin, steps] = process.argv.slice(2)
 const { CtxloomPlugin } = await import(pathToFileURL(plugin).href)
-const hooks = await CtxloomPlugin({})
+const hooks = await CtxloomPlugin({ serverUrl: new URL("http://127.0.0.1:47123/") })
 for (const step of JSON.parse(readFileSync(steps, "utf8"))) {
   if (step.prompt) await hooks["chat.message"](step.prompt.input, step.prompt.output)
   else await hooks.event({ event: step.event })
@@ -494,4 +495,44 @@ fn opencode_checkout_lacks(w: &mut World, name: String) {
         w.ran().said()
     );
     assert!(files::read(cwd.join(&name)).is_err(), "{}", cwd.display());
+}
+
+#[cucumber::then(
+    "opencode was launched on port 0 under a password only its environment held, and its plugin told the rendezvous the run client waits for where it serves"
+)]
+fn opencode_served_and_fed(w: &mut World) {
+    w.ran().succeeds();
+    let dir = w.opencode_dir();
+    let args = files::read(dir.join("opencode-args")).expect("opencode ran");
+    let args: Vec<&str> = args.lines().collect();
+    let at = args
+        .iter()
+        .position(|a| *a == "--port")
+        .expect("a --port flag");
+    assert_eq!(args[at + 1], "0", "no port was picked for it: {args:?}");
+    let host = args
+        .iter()
+        .position(|a| *a == "--hostname")
+        .expect("a --hostname flag");
+    assert_eq!(args[host + 1], "127.0.0.1");
+    let env = files::read(dir.join("opencode-env")).expect("opencode ran");
+    let var = |name: &str| {
+        env.lines()
+            .find_map(|l| l.strip_prefix(&format!("{name}=")))
+            .map(str::to_string)
+    };
+    let password = var("OPENCODE_SERVER_PASSWORD").expect("a password in its environment");
+    assert_eq!(password.len(), 64, "256 random bits as hex");
+    assert!(
+        !args.iter().any(|a| a.contains(&password)),
+        "the password was in argv"
+    );
+    let rendezvous = var("CTXLOOM_OPENCODE_RENDEZVOUS").expect("a rendezvous named");
+    let told =
+        files::read(&rendezvous).unwrap_or_else(|e| panic!("the plugin made {rendezvous}: {e}"));
+    let told: Value = serde_json::from_str(&told).expect("the plugin wrote json");
+    assert_eq!(
+        told["url"], "http://127.0.0.1:47123",
+        "the URL its server serves on"
+    );
 }

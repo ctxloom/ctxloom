@@ -635,21 +635,61 @@ struct FakePoster {
 }
 
 impl WakePoster for FakePoster {
-    fn post(&self, fed: &Fed) -> Result<(), String> {
-        if let Some(hold) = &self.watching {
-            self.seen.lock().unwrap().push(hold.after());
-        }
-        let mut once = self.refuse_once.lock().unwrap();
-        if let Some(at) = once.iter().position(|id| *id == fed.message_id) {
-            once.remove(at);
-            return Err("socket gone".to_string());
-        }
-        if self.refuse {
-            return Err("socket gone".to_string());
-        }
-        self.posted.lock().unwrap().push(fed.message_id.clone());
-        Ok(())
+    fn post<'a>(&'a self, fed: &'a Fed) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(async move {
+            if let Some(hold) = &self.watching {
+                self.seen.lock().unwrap().push(hold.after());
+            }
+            let mut once = self.refuse_once.lock().unwrap();
+            if let Some(at) = once.iter().position(|id| *id == fed.message_id) {
+                once.remove(at);
+                return Err("socket gone".to_string());
+            }
+            if self.refuse {
+                return Err("socket gone".to_string());
+            }
+            self.posted.lock().unwrap().push(fed.message_id.clone());
+            Ok(())
+        })
     }
+}
+
+/// A poster whose post waits to be told it may finish.
+struct SlowPoster(tokio::sync::Notify);
+
+impl WakePoster for SlowPoster {
+    fn post<'a>(&'a self, _: &'a Fed) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(async move {
+            self.0.notified().await;
+            Ok(())
+        })
+    }
+}
+
+/// A post that is waiting does not park the task: what runs beside it (a lease's renewal) goes on
+/// while it waits, on one thread.
+#[tokio::test(flavor = "current_thread")]
+async fn test_a_slow_post_does_not_hold_what_runs_beside_it() {
+    let (mut link, _answered) = link(vec![Inbound::Feed(fed(5, "m-1"))]);
+    let (poster, hold) = (
+        SlowPoster(tokio::sync::Notify::new()),
+        FakeHold(Mutex::new(0)),
+    );
+    let ticks = std::sync::atomic::AtomicU32::new(0);
+    let renewing = async {
+        for _ in 0..3 {
+            tokio::task::yield_now().await;
+            ticks.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+        poster.0.notify_one();
+    };
+    let (end, ()) = tokio::join!(follow_feeds(&mut link, &poster, &hold), renewing);
+    assert_eq!(end, FeedsEnd::LinkLost);
+    assert_eq!(
+        ticks.load(std::sync::atomic::Ordering::SeqCst),
+        3,
+        "the renewal ran during the post"
+    );
 }
 
 /// A hold of the last sequence handled, in memory.

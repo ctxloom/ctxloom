@@ -56,9 +56,33 @@ pub const EN_US: (&str, &str) = (
 /// One value of every notice, for the catalog test.
 #[cfg(any(test, feature = "test-support"))]
 pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
-    vec![Box::new(OpencodeNotice::NoModel {
-        agent: "dev".to_string(),
-    })]
+    vec![
+        Box::new(OpencodeNotice::NoModel {
+            agent: "dev".to_string(),
+        }),
+        Box::new(crate::FeedFailure::NotReady {
+            path: "/tmp/ctxloom-run.json".to_string(),
+        }),
+        Box::new(crate::FeedFailure::Foreign {
+            url: "http://203.0.113.9:4096".to_string(),
+        }),
+        Box::new(crate::FeedFailure::Unconfirmed {
+            url: "http://127.0.0.1:4096/session/ses_x/prompt_async".to_string(),
+            detail: "connection reset".to_string(),
+        }),
+        Box::new(crate::FeedFailure::Unreachable {
+            url: "http://127.0.0.1:4096".to_string(),
+            detail: "connection refused".to_string(),
+        }),
+        Box::new(crate::FeedFailure::Refused {
+            url: "http://127.0.0.1:4096/session".to_string(),
+            status: 401,
+        }),
+        Box::new(crate::FeedFailure::Unreadable {
+            url: "http://127.0.0.1:4096/session".to_string(),
+            detail: "expected value".to_string(),
+        }),
+    ]
 }
 
 #[cfg(test)]

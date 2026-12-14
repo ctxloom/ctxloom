@@ -655,6 +655,10 @@ pub enum Notice {
     SignalsDeafSession { cause: String },
     /// A session whose engine was stopped by `ctxloom daemon stop`.
     StoppedByDaemon,
+    /// A message sent to a terminal session whose delivery its engine cannot
+    /// confirm (the request left and its end is not known): counted as sent,
+    /// never sent again (at most once). `detail` is the engine's own notice.
+    FeedUnconfirmed { detail: String },
     /// A publisher-authored body shown with control characters escaped.
     BodyEscaped { reference: String, count: u64 },
     /// A publisher-authored body shown with runs of blank lines collapsed.
@@ -775,6 +779,7 @@ impl Diagnostic for Notice {
             Notice::SignalsDeaf { .. } => code!("notice-signals-deaf"),
             Notice::SignalsDeafSession { .. } => code!("notice-signals-deaf-session"),
             Notice::StoppedByDaemon => code!("notice-stopped-by-daemon"),
+            Notice::FeedUnconfirmed { .. } => code!("notice-feed-unconfirmed"),
             Notice::AgentNotDefinedYet { .. } => code!("notice-agent-not-defined-yet"),
             Notice::BodyEscaped { .. } => code!("notice-body-escaped"),
             Notice::BodyCollapsed { .. } => code!("notice-body-collapsed"),
@@ -945,6 +950,7 @@ impl Diagnostic for Notice {
             ],
             Notice::EnvNotPassed { variable } => vec![("variable", variable.as_str().into())],
             Notice::UntrustedDotenv | Notice::StoppedByDaemon => Vec::new(),
+            Notice::FeedUnconfirmed { detail } => vec![("detail", detail.as_str().into())],
             Notice::SkillWithheld { name, why } => {
                 vec![("name", name.as_str().into()), ("why", why.as_str().into())]
             }
@@ -1329,6 +1335,11 @@ fn notice_samples() -> Vec<Box<dyn Diagnostic>> {
             cause: s("no signals here"),
         }),
         Box::new(Notice::StoppedByDaemon),
+        Box::new(Notice::FeedUnconfirmed {
+            detail:
+                "engine-opencode-feed-unconfirmed url=http://127.0.0.1:4096 detail=connection reset"
+                    .to_string(),
+        }),
         Box::new(Notice::AgentNotDefinedYet { agent: s("dev") }),
         Box::new(Notice::BodyEscaped {
             reference: s("demo#fragments/a"),

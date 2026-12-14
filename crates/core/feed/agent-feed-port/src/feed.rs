@@ -202,6 +202,14 @@ pub trait AgentFeed: Send + Sync {
         Err("this feed posts no wake".to_string())
     }
 
+    /// What the feed sent whose delivery it cannot confirm, each once, taken
+    /// as it is asked: a request that may have reached the engine and then
+    /// failed. Rule 6 (at most once) makes such a post counted as made, never
+    /// sent again, so what it cannot vouch for is said instead.
+    fn unconfirmed(&self) -> Vec<Box<dyn Diagnostic>> {
+        Vec::new()
+    }
+
     /// Whether the engine can carry a context at its native hook `hook`. A
     /// question, not a feed: it takes no token, so a session that cannot be
     /// handed it here stays owed with nothing recorded.

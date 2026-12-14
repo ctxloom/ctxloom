@@ -924,12 +924,18 @@ impl Daemons for Reach<'_> {
     }
 }
 
-/// The caller's whole environment, as a call to the daemon carries it (S7).
+/// What a call to the daemon never carries of its caller's environment: a terminal's own server
+/// password (opencode's TUI), which only its run client has a use for. The daemon logs and
+/// records much of what it is sent.
+const NEVER_SENT: [&str; 1] = ["OPENCODE_SERVER_PASSWORD"];
+
+/// The caller's whole environment, as a call to the daemon carries it (S7), less [`NEVER_SENT`].
 pub fn env_vars(env: &EnvSnapshot) -> daemon_proto::v1::EnvVars {
     daemon_proto::v1::EnvVars {
         vars: env
             .vars_utf8()
             .into_iter()
+            .filter(|(name, _)| !NEVER_SENT.contains(&name.as_str()))
             .map(|(name, value)| daemon_proto::v1::EnvVar { name, value })
             .collect(),
     }

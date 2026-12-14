@@ -25,8 +25,11 @@ use crate::Wiring;
 
 /// The engines whose terminal can be fed; an engine not among them, or that
 /// answers none, has no run client.
-fn engines() -> [&'static dyn TerminalWake; 2] {
-    [&engine_claude::TerminalWake, &engine_opencode::TerminalWake]
+fn engines(wiring: &Wiring) -> [Box<dyn TerminalWake>; 2] {
+    [
+        Box::new(engine_claude::TerminalWake),
+        Box::new(engine_opencode::TerminalWake::new(wiring.fs())),
+    ]
 }
 
 /// How often the TUI's rendezvous is looked for, until it is bound.
@@ -48,7 +51,9 @@ impl Feeding {
     /// engine takes a fed message, and that a run client feeds it (so its MCP
     /// server posts no wake of its own). None for an engine with no feed.
     pub(crate) fn of(wiring: &Wiring, answer: &v1::Run, launch: &mut Launch) -> Option<Feeding> {
-        Feeding::among(&engines(), wiring, answer, launch)
+        let held = engines(wiring);
+        let held: Vec<&dyn TerminalWake> = held.iter().map(AsRef::as_ref).collect();
+        Feeding::among(&held, wiring, answer, launch)
     }
 
     /// `of`, over the engines given.
@@ -125,6 +130,25 @@ pub(crate) struct SocketWake {
     run: String,
 }
 
+impl Feeding {
+    /// What the engine sent and could not confirm, each said once: the notices of the run's end.
+    pub(crate) fn unconfirmed(&self) -> Vec<library_application::Notice> {
+        self.poster
+            .feed
+            .unconfirmed()
+            .iter()
+            .map(|said| library_application::Notice::FeedUnconfirmed {
+                detail: said.to_string(),
+            })
+            .collect()
+    }
+}
+
+/// The notices of a run's end for what its feed could not confirm, none for a run with no feed.
+pub(crate) fn unconfirmed(feeding: Option<&Feeding>) -> Vec<library_application::Notice> {
+    feeding.map(Feeding::unconfirmed).unwrap_or_default()
+}
+
 impl SocketWake {
     /// A poster on `feed`, for the run `run`.
     pub(crate) fn new(feed: Arc<dyn agent_feed_port::AgentFeed>, run: &str) -> SocketWake {
@@ -136,12 +160,19 @@ impl SocketWake {
 }
 
 impl WakePoster for SocketWake {
-    fn post(&self, fed: &Fed) -> Result<(), String> {
+    /// On a blocking thread of the runtime's, so a post that takes its time (an HTTP request to a
+    /// TUI) never parks the task that also renews the run's lease.
+    fn post<'a>(&'a self, fed: &'a Fed) -> run_ports::BoxFuture<'a, Result<(), String>> {
         let cause = agent_feed_port::Cause {
             stream: format!("runs/{}", self.run),
             sequence: fed.sequence,
         };
-        post_cited(self.feed.as_ref(), &cause, &fed.text)
+        let (feed, text) = (Arc::clone(&self.feed), fed.text.clone());
+        Box::pin(async move {
+            tokio::task::spawn_blocking(move || post_cited(feed.as_ref(), &cause, &text))
+                .await
+                .unwrap_or_else(|e| Err(format!("the post did not finish: {e}")))
+        })
     }
 }
 

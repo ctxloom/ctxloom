@@ -264,6 +264,22 @@ fn another_turn(w: &mut World, prompt: String) {
     );
 }
 
+/// A wake sent the session the last one-shot made, as `session send` sends it.
+#[given(expr = "the session was sent the wake {string}")]
+fn session_sent_the_wake(w: &mut World, text: String) {
+    let harp = w.json()["harp"]
+        .as_str()
+        .unwrap_or_else(|| panic!("the last reply names its session: {}", w.ran().said()))
+        .to_string();
+    w.adopt.harp = Some(harp.clone());
+    w.before_run();
+    w.common.run_lines(
+        &format!("ctxloom session send --session {harp} wake \"{text}\""),
+        "",
+    );
+    w.ran().succeeds();
+}
+
 /// Alice closes the session the last one-shot
 /// made (its reply names it), as `session close` does.
 #[given("Alice has closed that session")]

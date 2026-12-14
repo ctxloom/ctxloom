@@ -475,6 +475,45 @@ fn test_a_refused_turn_stays_owed_at_its_original_position_held_until_a_turn_end
     assert_eq!(turn_ids(&owed)[0], vec!["a".to_string(), "b".to_string()]);
 }
 
+/// A terminal run records its turns only as capture events (claude's Stop hook): the capture
+/// `TurnEnded`, and `TurnFailed` for a failed turn, release the hold of a refused post as a
+/// recorded turn end does.
+#[test]
+fn test_a_terminals_captured_turn_end_releases_the_hold_of_a_refused_post() {
+    let ended = RunEvent::TurnEnded(runs::TurnEnded {
+        prompt_id: "p1".to_string(),
+        extra: Default::default(),
+    });
+    let failed = RunEvent::TurnFailed(runs::TurnFailed {
+        prompt_id: "p1".to_string(),
+        error: "rate_limit".to_string(),
+        ..Default::default()
+    });
+    for end in [ended, failed] {
+        let held = fold(vec![
+            enqueued(Some(Face::Terminal)),
+            queued(&["m1"]),
+            refused(1, &["m1"]),
+        ]);
+        assert_eq!(
+            held.owed(&root(), 0)
+                .iter()
+                .map(|o| o.held)
+                .collect::<Vec<_>>(),
+            [true]
+        );
+        let released = fold(vec![
+            enqueued(Some(Face::Terminal)),
+            queued(&["m1"]),
+            refused(1, &["m1"]),
+            end,
+        ]);
+        let owed = released.owed(&root(), 0);
+        assert_eq!(sequences(&owed), vec![1], "{owed:?}");
+        assert_eq!(owed.iter().map(|o| o.held).collect::<Vec<_>>(), [false]);
+    }
+}
+
 /// A message the engine exited holding is owed at once, not held: the engine that held it is gone,
 /// so the restarted engine, idle, is offered it without a turn having to end first.
 #[test]

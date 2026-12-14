@@ -117,9 +117,11 @@ pub(crate) fn closed(
 /// a message; otherwise refused on a closed session, a steer from
 /// a steer, urgent or interrupt from a session that is not the owner, to a
 /// primary nobody watches, and with a delivery the session's engine cannot
-/// honour (S-c); any delivery to a session
+/// honour (S-c); any delivery to a child
 /// with no incarnation open also owes the next (M2), because each starts a
-/// turn when the session is idle.
+/// turn when the session is idle. A primary owes nothing: no policy starts a
+/// run for an owner-less session, so the message waits unhanded for the
+/// human's next resume, which hands it.
 pub(crate) fn message_sent(
     held: &SessionState,
     send: &SendMessage,
@@ -168,8 +170,8 @@ pub(crate) fn message_sent(
                 .join(", "),
         });
     }
-    let owed =
-        (held.open_incarnation.is_none() && held.removal.is_none()).then(|| IncarnationOwed {
+    let owed = (held.owner.is_some() && held.open_incarnation.is_none() && held.removal.is_none())
+        .then(|| IncarnationOwed {
             incarnation: held.incarnation + 1,
             reason: "wake".to_string(),
             runtime: held.runtime.clone(),

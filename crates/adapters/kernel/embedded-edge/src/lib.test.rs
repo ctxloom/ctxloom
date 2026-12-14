@@ -209,22 +209,12 @@ mod through_an_app {
         assert_eq!(edge.events(&cover(), 0).await.unwrap().len(), 1);
     }
 
-    /// An edge over a lamp whose switched-on events were recorded as another
-    /// type, and whose upcaster says what they are now.
-    async fn upcasting_edge(
-        rule: fn(
-            &angzarr_embedded::Any,
-        ) -> Result<angzarr_embedded::Any, angzarr_embedded::UpcastError>,
-    ) -> EmbeddedEdge<OneStore<MemoryStore>> {
-        upcasting_edge_over(
-            MemoryStore::default(),
-            ("toy.lamp.v1.SwitchedOn", &["toy.lamp.v1.Lit"]),
-            rule,
-        )
-        .await
-    }
+    /// The rule every upcasting test lifts the frozen `SwitchedOn` by (decision 14.155: a rule
+    /// takes a type that is no longer current, and its chain ends in one that is).
+    const V0_TO_V1: (&str, &[&str]) = ("toy.lamp.v0.SwitchedOn", &["toy.lamp.v1.SwitchedOn"]);
 
-    /// [`upcasting_edge`] over `store`, its rule lifting the type `(source, answers)` names.
+    /// An edge over `store`, a lamp whose switched-on events were recorded as another type, its
+    /// upcaster's rule lifting the type `(source, answers)` names.
     #[allow(
         clippy::disallowed_methods,
         reason = "a test kernel or store of its own"
@@ -268,28 +258,33 @@ mod through_an_app {
     /// because the store holds the shape it was recorded in.
     #[tokio::test]
     async fn events_are_read_through_the_domains_upcaster() {
-        let edge = upcasting_edge(|old| {
+        let store = MemoryStore::default();
+        let edge = upcasting_edge_over(store.clone(), V0_TO_V1, |old| {
             Ok(angzarr_embedded::Any {
-                type_url: "/toy.lamp.v1.Lit".to_string(),
+                type_url: "type.googleapis.com/toy.lamp.v1.SwitchedOn".to_string(),
                 value: old.value.clone(),
             })
         })
         .await;
-        edge.handle(on()).await.unwrap();
+        record_earlier_shape(&store).await;
         let read = edge.events(&cover(), 0).await.unwrap();
         let types: Vec<_> = read
             .iter()
             .filter_map(|page| angzarr_embedded::angzarr_router::page_event(page))
             .map(|event| event.type_url.as_str())
             .collect();
-        assert_eq!(types, ["/toy.lamp.v1.Lit"]);
+        assert_eq!(types, ["type.googleapis.com/toy.lamp.v1.SwitchedOn"]);
     }
 
     /// A stream whose upcast rule fails is unreadable, never handed over as stored.
     #[tokio::test]
     async fn a_stream_whose_rule_fails_is_unreadable() {
-        let edge = upcasting_edge(|_| Err(angzarr_embedded::UpcastError::AnswerKeys)).await;
-        edge.handle(on()).await.unwrap();
+        let store = MemoryStore::default();
+        let edge = upcasting_edge_over(store.clone(), V0_TO_V1, |_| {
+            Err(angzarr_embedded::UpcastError::AnswerKeys)
+        })
+        .await;
+        record_earlier_shape(&store).await;
         assert!(matches!(
             edge.events(&cover(), 0).await,
             Err(angzarr_embedded::StoreError::Unreadable { .. })
@@ -334,17 +329,13 @@ mod through_an_app {
     async fn events_from_a_sequence_upcast_only_the_pages_read() {
         static UPCAST: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let store = MemoryStore::default();
-        let edge = upcasting_edge_over(
-            store.clone(),
-            ("toy.lamp.v0.SwitchedOn", &["toy.lamp.v1.SwitchedOn"]),
-            |old| {
-                UPCAST.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                Ok(angzarr_embedded::Any {
-                    type_url: "type.googleapis.com/toy.lamp.v1.SwitchedOn".to_string(),
-                    value: old.value.clone(),
-                })
-            },
-        )
+        let edge = upcasting_edge_over(store.clone(), V0_TO_V1, |old| {
+            UPCAST.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(angzarr_embedded::Any {
+                type_url: "type.googleapis.com/toy.lamp.v1.SwitchedOn".to_string(),
+                value: old.value.clone(),
+            })
+        })
         .await;
         record_earlier_shape(&store).await;
         edge.handle(off()).await.unwrap();

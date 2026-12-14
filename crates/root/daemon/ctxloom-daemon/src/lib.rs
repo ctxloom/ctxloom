@@ -4,6 +4,10 @@
 //! line ([`entry`]), whose wiring (`ctxloom-wiring`) is a client of it and
 //! opens no store.
 
+// The lib test build overflows rustc's default query depth ("queries overflow the depth
+// limit") on angzarr 8cbe951: the daemon's deeply nested async code needs the room.
+#![recursion_limit = "256"]
+
 mod board_liveness;
 mod broker_link;
 pub mod containers;

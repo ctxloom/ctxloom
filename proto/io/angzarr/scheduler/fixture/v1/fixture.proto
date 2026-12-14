@@ -13,7 +13,7 @@ import "io/angzarr/v1/options.proto";
 message DummyState {
   option (io.angzarr.v1.component) = {
     component_name: "dummy"
-    aggregate: {domain: "dummy"}
+    aggregate: {aggregate: "dummy"}
   };
 
   // Absent until one was set.

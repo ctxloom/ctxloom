@@ -12,7 +12,7 @@ import "io/angzarr/v1/options.proto";
 message NameClaimState {
   option (io.angzarr.v1.component) = {
     component_name: "name-claim"
-    aggregate: {domain: "session-names"}
+    aggregate: {aggregate: "session-names"}
   };
 
   string project_id = 1;

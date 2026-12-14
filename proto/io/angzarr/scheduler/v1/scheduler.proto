@@ -23,7 +23,7 @@ import "io/angzarr/v1/options.proto";
 message SchedulerState {
   option (io.angzarr.v1.component) = {
     component_name: "scheduler"
-    aggregate: {domain: "scheduler"}
+    aggregate: {aggregate: "scheduler"}
   };
 
   // Optional so a stream no alarm was armed on (a fact for an alarm never

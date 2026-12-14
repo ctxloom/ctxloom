@@ -113,7 +113,7 @@ message DirtyPath {
 message LibraryState {
   option (io.angzarr.v1.component) = {
     component_name: "library"
-    aggregate: {domain: "library"}
+    aggregate: {aggregate: "library"}
   };
 
   // `projects/{p}/checkouts/{c}/library` or `users/me/library`.

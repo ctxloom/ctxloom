@@ -23,7 +23,7 @@ import "io/angzarr/v1/options.proto";
 message ProjectState {
   option (io.angzarr.v1.component) = {
     component_name: "project"
-    aggregate: {domain: "projects"}
+    aggregate: {aggregate: "projects"}
   };
 
   string project_id = 1;
@@ -172,7 +172,7 @@ message ProjectIdentityAdopted {
 message ProjectNameState {
   option (io.angzarr.v1.component) = {
     component_name: "project-name"
-    aggregate: {domain: "project-names"}
+    aggregate: {aggregate: "project-names"}
   };
 
   string harp = 1;

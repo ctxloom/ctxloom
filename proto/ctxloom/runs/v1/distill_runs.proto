@@ -16,7 +16,7 @@ import "io/angzarr/v1/options.proto";
 message DistillRunState {
   option (io.angzarr.v1.component) = {
     component_name: "distill-run"
-    aggregate: {domain: "distill-run"}
+    aggregate: {aggregate: "distill-run"}
   };
 
   // Whether the launch was handed.

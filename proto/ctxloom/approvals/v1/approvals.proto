@@ -71,7 +71,7 @@ enum ApprovalStatus {
 message ApprovalNameState {
   option (io.angzarr.v1.component) = {
     component_name: "approval-name"
-    aggregate: {domain: "approval-names"}
+    aggregate: {aggregate: "approval-names"}
   };
 
   string project_id = 1;

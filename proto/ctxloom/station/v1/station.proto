@@ -51,7 +51,7 @@ enum StationCredentialKind {
 message StationState {
   option (io.angzarr.v1.component) = {
     component_name: "station"
-    aggregate: {domain: "station"}
+    aggregate: {aggregate: "station"}
   };
 
   // The site's id, as the first command named it.

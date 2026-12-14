@@ -20,7 +20,7 @@ import "io/angzarr/v1/options.proto";
 message RunState {
   option (io.angzarr.v1.component) = {
     component_name: "run"
-    aggregate: {domain: "runs"}
+    aggregate: {aggregate: "runs"}
   };
 
   string session = 1;

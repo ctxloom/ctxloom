@@ -114,8 +114,10 @@ impl Snapshots for SessionAggregate {
     }
 
     fn restore(&mut self, anchor: Self::Anchor) -> Result<(), Report> {
-        self.session =
+        let mut session =
             SessionState::try_from(anchor.to_wire()).map_err(|error| Report::of(&error))?;
+        crate::upcast::snapshot(&mut session);
+        self.session = session;
         Ok(())
     }
 }

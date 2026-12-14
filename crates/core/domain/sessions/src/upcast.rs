@@ -293,6 +293,37 @@ fn session_minted() -> Versions<sessions_proto::v1::SessionMinted> {
     }
 }
 
+/// A snapshot written by the build that kept the session's undelivered
+/// messages in `pending_messages` alone, as the current one reads it: the ids
+/// it holds that `sent_messages` (which that build never wrote) does not are
+/// the build's own. A snapshot is a stored shape with no stamp, so it is told
+/// by its contents.
+///
+/// - A primary (no owner) was handed its messages only by its hook, which
+///   recorded each delivery: what is still pending was never delivered, so it
+///   is seeded into `unhanded` as a wake from the user, in the order sent, for
+///   the next run to be handed once.
+/// - A child's messages were consumed on its run's stream, which the session
+///   cannot see: feeding them again would break at-most-once, so nothing is
+///   seeded.
+///
+/// Either way the ids join `sent_messages`, so a message sent again records
+/// nothing. Business logic reads only the current fields.
+pub(crate) fn snapshot(state: &mut crate::SessionState) {
+    let stored: Vec<String> = state
+        .pending_messages
+        .iter()
+        .filter(|id| !state.sent_messages.contains(id))
+        .cloned()
+        .collect();
+    for id in stored {
+        if state.owner.is_none() {
+            crate::wake::unhand(state, &id, crate::Delivery::Wake, None);
+        }
+        state.sent_messages.push(id);
+    }
+}
+
 /// The page the pre-upgrade daemon recorded for a message sent as an inform
 /// at `sequence`: the wire event with the retired delivery, as the old
 /// schema wrote it. A fixture for the tests of what reads a stored stream.

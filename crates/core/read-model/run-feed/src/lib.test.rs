@@ -18,22 +18,24 @@ fn root() -> Uuid {
 
 fn page(sequence: u64, event: RunEvent) -> EventPage {
     EventPage {
-        sequence,
+        sequence: Some(angzarr_embedded::v1::Sequence::at(sequence)),
         body: Some(event_page::Body::Event(event.to_any())),
         meta: None,
     }
 }
 
 fn book(root: Uuid, pages: Vec<EventPage>) -> EventBook {
-    let next = pages.last().map_or(0, |p| p.sequence + 1);
+    let next = pages
+        .last()
+        .map_or(0, |p| p.sequence.map_or(0, |at| at.sequence) + 1);
     EventBook {
         cover: Some(Cover {
-            domain: RUN_DOMAIN.to_string(),
+            aggregate: RUN_DOMAIN.to_string(),
             root: Some(root),
             edition: None,
         }),
         pages,
-        next_sequence: next,
+        next_sequence: Some(angzarr_embedded::v1::Sequence::at(next)),
         snapshot: None,
         ..Default::default()
     }
@@ -283,7 +285,7 @@ fn history_folds_the_same_however_it_is_handed_over() {
 fn a_tombstone_closes_the_run() {
     let mut feed = fold(vec![enqueued(None), queued(&["a"])]);
     let mut closed = book(root(), vec![tombstone::page(2), page(3, queued(&["b"]))]);
-    closed.next_sequence = 4;
+    closed.next_sequence = Some(angzarr_embedded::v1::Sequence::at(4));
     feed.project(&closed).unwrap();
     assert_eq!(sequences(&feed.owed(&root(), 0)), vec![3]);
 }
@@ -302,10 +304,10 @@ fn the_model_is_a_projector_that_folds_the_run_domain() {
     .unwrap();
     assert_eq!(sequences(&model.feed().owed(&root(), 0)), vec![1]);
     let stranger = EventPage {
-        sequence: 0,
+        sequence: Some(angzarr_embedded::v1::Sequence::at(0)),
         body: Some(event_page::Body::Event(Any {
             type_url: "/toy.v1.Stranger".to_string(),
-            value: vec![],
+            value: vec![].into(),
         })),
         meta: None,
     };

@@ -26,11 +26,11 @@ fn the_cores_arrival_is_the_hosts() {
 #[test]
 fn a_hidden_domain_is_hidden_and_answered_as_unknown() {
     let hidden = angzarr_embedded_host::Unserved::Hidden {
-        answer: Failure::Kernel(KernelError::Malformed(Malformed::UnknownDomain {
-            domain: "runs".to_string(),
+        answer: Failure::Kernel(KernelError::Malformed(Malformed::UnknownAggregate {
+            aggregate: "runs".to_string(),
         })),
         hidden: angzarr_embedded_host::NotExposed {
-            domain: "runs".to_string(),
+            aggregate: "runs".to_string(),
             arrival: angzarr_embedded_host::Arrival::Ip,
             expose: angzarr_embedded_host::config::Expose::None,
         },
@@ -44,8 +44,8 @@ fn a_hidden_domain_is_hidden_and_answered_as_unknown() {
     );
     assert_eq!(
         converted.answer(),
-        Failure::Kernel(KernelError::Malformed(Malformed::UnknownDomain {
-            domain: "runs".to_string()
+        Failure::Kernel(KernelError::Malformed(Malformed::UnknownAggregate {
+            aggregate: "runs".to_string()
         }))
     );
 }
@@ -53,9 +53,12 @@ fn a_hidden_domain_is_hidden_and_answered_as_unknown() {
 /// A kernel failure the host did not hide reaches the core unchanged.
 #[test]
 fn a_kernel_failure_is_passed_as_it_is() {
-    let failure = Failure::Kernel(KernelError::ChainTooDeep { limit: 8 });
+    let failure = Failure::Kernel(KernelError::Malformed(Malformed::NoCover));
     let converted = unserved(angzarr_embedded_host::Unserved::Failed(failure.clone()));
-    assert_eq!(converted, run_ports::Unserved::Failed(failure));
+    assert_eq!(
+        converted,
+        run_ports::Unserved::Failed(crate::widen(failure))
+    );
 }
 
 /// A projector's failure after its commit is named with its cause, whether a chain's projection
@@ -78,7 +81,7 @@ fn a_projectors_failure_is_named_with_its_cause() {
         cause: cause.clone(),
     });
     assert_eq!(projector_failures(&simple), [("index".to_string(), cause)]);
-    let other: Failure<Rejected> = Failure::Kernel(KernelError::ChainTooDeep { limit: 8 });
+    let other: Failure<Rejected> = Failure::Kernel(KernelError::Malformed(Malformed::NoCover));
     assert!(projector_failures(&other).is_empty());
 }
 
@@ -90,102 +93,30 @@ mod through_an_app {
     use std::sync::atomic::{AtomicU8, Ordering};
     use std::sync::Arc;
 
-    use angzarr_embedded::markup::{Context, DomainMessage, Failed, Snapshots, Unrefusable};
     use angzarr_embedded::testing::MemoryStore;
     use angzarr_embedded::v1::{CommandBook, Cover, EventPage, Uuid};
-    use angzarr_embedded::{pack, CommandBookExt, Registry, Sampled, Timestamp, WireError};
+    use angzarr_embedded::{pack, CommandBookExt, Registry, Sampled, Timestamp};
     use angzarr_embedded_host::config::Expose;
     use angzarr_embedded_host::stores::OneStore;
     use angzarr_embedded_host::App;
-    use angzarr_embedded_macros::{aggregate, applies, handles_cmd};
     use run_ports::{Arrival, Edge, Unserved};
 
+    use crate::lamp::wire::{SwitchOff, SwitchOn};
+    use crate::lamp_fixture::{register_lamp, LampAggregate};
     use crate::EmbeddedEdge;
-
-    mod wire {
-        macro_rules! message {
-            ($name:ident) => {
-                #[derive(Clone, PartialEq, ::prost::Message)]
-                pub struct $name {}
-
-                impl ::prost::Name for $name {
-                    const NAME: &'static str = stringify!($name);
-                    const PACKAGE: &'static str = "toy.lamp.v1";
-                }
-            };
-        }
-        message!(SwitchOn);
-        message!(SwitchOff);
-        message!(SwitchedOn);
-        message!(SwitchedOff);
-        message!(LampState);
-    }
-
-    macro_rules! domain_type {
-        ($name:ident) => {
-            #[derive(Clone, PartialEq, Debug)]
-            pub struct $name;
-
-            impl DomainMessage for $name {
-                type Wire = wire::$name;
-
-                fn to_wire(&self) -> wire::$name {
-                    wire::$name {}
-                }
-
-                fn from_wire(_: wire::$name) -> Result<Self, WireError> {
-                    Ok($name)
-                }
-            }
-        };
-    }
-    domain_type!(SwitchOn);
-    domain_type!(SwitchOff);
-    domain_type!(SwitchedOn);
-    domain_type!(SwitchedOff);
-    domain_type!(LampState);
 
     const DOMAIN: &str = "lamp";
 
-    /// A lamp: switching on a lit lamp records nothing.
-    #[derive(Clone, Default, PartialEq, Debug)]
-    pub struct Lamp {
-        on: bool,
-    }
-
-    /// Names the anchor, and takes no snapshots.
-    impl Snapshots for Lamp {
-        type Anchor = LampState;
-    }
-
-    #[aggregate(domain = "lamp")]
-    impl Lamp {
-        #[handles_cmd(SwitchOn)]
-        fn switch_on(
-            &self,
-            _cmd: SwitchOn,
-            _ctx: &Context,
-        ) -> Result<Option<SwitchedOn>, Failed<Unrefusable>> {
-            Ok((!self.on).then_some(SwitchedOn))
-        }
-
-        #[handles_cmd(SwitchOff)]
-        fn switch_off(
-            &self,
-            _cmd: SwitchOff,
-            _ctx: &Context,
-        ) -> Result<Option<SwitchedOff>, Failed<Unrefusable>> {
-            Ok(self.on.then_some(SwitchedOff))
-        }
-
-        #[applies(SwitchedOn)]
-        fn switched_on(&mut self, _event: SwitchedOn) {
-            self.on = true;
-        }
-
-        #[applies(SwitchedOff)]
-        fn switched_off(&mut self, _event: SwitchedOff) {
-            self.on = false;
+    /// The events and delivery of an accepted answer.
+    fn accepted(
+        answered: angzarr_embedded::Answered,
+    ) -> (
+        Option<angzarr_embedded::v1::EventBook>,
+        angzarr_embedded::v1::DeliveryOutcome,
+    ) {
+        match answered {
+            angzarr_embedded::Answered::Accepted { events, delivery } => (events, delivery),
+            refused @ angzarr_embedded::Answered::Refused(_) => panic!("refused: {refused:?}"),
         }
     }
 
@@ -197,16 +128,16 @@ mod through_an_app {
         }
     }
 
-    fn book(command: &impl DomainMessage) -> CommandBook {
-        CommandBook::command(cover(), pack(&command.to_wire()))
+    fn book(command: &impl prost::Name) -> CommandBook {
+        CommandBook::command(cover(), pack(command))
     }
 
     fn on() -> CommandBook {
-        book(&SwitchOn)
+        book(&SwitchOn {})
     }
 
     fn off() -> CommandBook {
-        book(&SwitchOff)
+        book(&SwitchOff {})
     }
 
     /// An edge over an application with the lamp exposed to loopback only.
@@ -216,11 +147,13 @@ mod through_an_app {
     )]
     async fn edge() -> EmbeddedEdge<OneStore<MemoryStore>> {
         let mut registry = Registry::new();
-        registry.aggregate::<Lamp>(Lamp::default).unwrap();
+        register_lamp(&mut registry, LampAggregate::default).unwrap();
         let app = App::builder(OneStore::new(MemoryStore::default()), registry)
             .exposed([(DOMAIN.to_string(), Expose::Loopback)].into())
+            .spawn_on(Arc::new(angzarr_embedded_host::TokioSpawn::current()))
             .start()
-            .await;
+            .await
+            .unwrap();
         let n = AtomicU8::new(0);
         EmbeddedEdge::new(Arc::new(app), move || {
             let n = n.fetch_add(1, Ordering::SeqCst) + 1;
@@ -239,14 +172,11 @@ mod through_an_app {
     #[tokio::test]
     async fn handle_answers_the_addressed_streams_events() {
         let edge = edge().await;
-        let answered = edge.handle(on()).await.unwrap();
-        let book = answered.events.expect("events");
+        let (events, delivery) = accepted(edge.handle(on()).await.unwrap());
+        let book = events.expect("events");
         assert_eq!(book.cover, Some(cover()));
         assert_eq!(book.pages.len(), 1);
-        assert_eq!(
-            answered.delivery,
-            angzarr_embedded::v1::DeliveryOutcome::Applied
-        );
+        assert_eq!(delivery, angzarr_embedded::v1::DeliveryOutcome::Applied);
     }
 
     /// A command that records nothing is still answered for the stream it addressed, with no
@@ -255,8 +185,8 @@ mod through_an_app {
     async fn a_command_that_records_nothing_is_answered_with_its_stream_and_no_events() {
         let edge = edge().await;
         edge.handle(on()).await.unwrap();
-        let answered = edge.handle(on()).await.unwrap();
-        let book = answered.events.expect("events");
+        let (events, delivery) = accepted(edge.handle(on()).await.unwrap());
+        let book = events.expect("events");
         assert_eq!(book.cover, Some(cover()));
         assert!(book.pages.is_empty());
     }
@@ -274,8 +204,8 @@ mod through_an_app {
             }
         );
         assert!(edge.events(&cover(), 0).await.unwrap().is_empty());
-        let answered = edge.serve(on(), Arrival::Loopback).await.unwrap();
-        assert_eq!(answered.events.expect("events").pages.len(), 1);
+        let (events, _) = accepted(edge.serve(on(), Arrival::Loopback).await.unwrap());
+        assert_eq!(events.expect("events").pages.len(), 1);
         assert_eq!(edge.events(&cover(), 0).await.unwrap().len(), 1);
     }
 
@@ -291,17 +221,23 @@ mod through_an_app {
         ) -> Result<angzarr_embedded::Any, angzarr_embedded::UpcastError>,
     ) -> EmbeddedEdge<OneStore<MemoryStore>> {
         let mut registry = Registry::new();
+        register_lamp(&mut registry, LampAggregate::default).unwrap();
         registry
-            .aggregate_upcast::<Lamp>(
-                Lamp::default,
-                angzarr_embedded::Upcaster::new("lamp-upcaster", DOMAIN)
-                    .on_event("toy.lamp.v1.SwitchedOn", rule),
+            .upcast_with(
+                DOMAIN,
+                angzarr_embedded::Upcaster::new("lamp-upcaster", DOMAIN).on_event(
+                    "toy.lamp.v1.SwitchedOn",
+                    &["toy.lamp.v1.Lit"],
+                    rule,
+                ),
             )
             .unwrap();
         let app = App::builder(OneStore::new(MemoryStore::default()), registry)
             .exposed([(DOMAIN.to_string(), Expose::Loopback)].into())
+            .spawn_on(Arc::new(angzarr_embedded_host::TokioSpawn::current()))
             .start()
-            .await;
+            .await
+            .unwrap();
         let n = AtomicU8::new(0);
         EmbeddedEdge::new(Arc::new(app), move || {
             let n = n.fetch_add(1, Ordering::SeqCst) + 1;
@@ -355,8 +291,12 @@ mod through_an_app {
         assert!(edge.events(&cover(), 0).await.unwrap().is_empty());
         edge.handle(on()).await.unwrap();
         edge.handle(off()).await.unwrap();
-        let sequences =
-            |pages: Vec<EventPage>| pages.into_iter().map(|p| p.sequence).collect::<Vec<_>>();
+        let sequences = |pages: Vec<EventPage>| {
+            pages
+                .into_iter()
+                .map(|p| p.sequence.map_or(0, |at| at.sequence))
+                .collect::<Vec<_>>()
+        };
         assert_eq!(sequences(edge.events(&cover(), 0).await.unwrap()), [0, 1]);
         assert_eq!(sequences(edge.events(&cover(), 1).await.unwrap()), [1]);
         assert!(edge.events(&cover(), 2).await.unwrap().is_empty());
@@ -389,7 +329,12 @@ mod through_an_app {
         // Deciding `off` replayed the stream through the rule already.
         UPCAST.store(0, std::sync::atomic::Ordering::SeqCst);
         let tail = edge.events(&cover(), 1).await.unwrap();
-        assert_eq!(tail.iter().map(|p| p.sequence).collect::<Vec<_>>(), [1]);
+        assert_eq!(
+            tail.iter()
+                .map(|p| p.sequence.map_or(0, |at| at.sequence))
+                .collect::<Vec<_>>(),
+            [1]
+        );
         assert_eq!(UPCAST.load(std::sync::atomic::Ordering::SeqCst), 0);
         edge.events(&cover(), 0).await.unwrap();
         assert_eq!(UPCAST.load(std::sync::atomic::Ordering::SeqCst), 1);
@@ -429,12 +374,27 @@ mod through_an_app {
         Arc<std::sync::Mutex<Vec<String>>>,
     ) {
         let mut registry = Registry::new();
-        registry.aggregate::<Lamp>(Lamp::default).unwrap();
-        registry.projector_handler(&[DOMAIN], Broken).unwrap();
+        register_lamp(&mut registry, LampAggregate::default).unwrap();
+        registry
+            .described_projector(
+                angzarr_embedded::v1::ComponentDescriptor {
+                    name: "broken".to_string(),
+                    rules_version: "test".to_string(),
+                    kind: Some(angzarr_embedded::v1::component_descriptor::Kind::Projector(
+                        angzarr_embedded::v1::ProjectorDescriptor {
+                            input_aggregates: vec![DOMAIN.to_string()],
+                        },
+                    )),
+                },
+                Broken,
+            )
+            .unwrap();
         let app = App::builder(OneStore::new(MemoryStore::default()), registry)
             .exposed([(DOMAIN.to_string(), Expose::Loopback)].into())
+            .spawn_on(Arc::new(angzarr_embedded_host::TokioSpawn::current()))
             .start()
-            .await;
+            .await
+            .unwrap();
         let n = AtomicU8::new(0);
         let edge = EmbeddedEdge::new(Arc::new(app), move || {
             let n = n.fetch_add(1, Ordering::SeqCst) + 1;
@@ -460,14 +420,11 @@ mod through_an_app {
     #[tokio::test]
     async fn handle_answers_success_when_only_a_projection_failed() {
         let (edge, said) = broken_edge().await;
-        let answered = edge.handle(on()).await.expect("the commit stands");
-        let book = answered.events.expect("events");
+        let (events, delivery) = accepted(edge.handle(on()).await.expect("the commit stands"));
+        let book = events.expect("events");
         assert_eq!(book.cover, Some(cover()));
         assert_eq!(book.pages.len(), 1);
-        assert_eq!(
-            answered.delivery,
-            angzarr_embedded::v1::DeliveryOutcome::Applied
-        );
+        assert_eq!(delivery, angzarr_embedded::v1::DeliveryOutcome::Applied);
         assert_eq!(*said.lock().unwrap(), ["broken"]);
         assert_eq!(edge.events(&cover(), 0).await.unwrap().len(), 1);
     }
@@ -481,7 +438,7 @@ mod through_an_app {
             .serve(on(), Arrival::Loopback)
             .await
             .expect("the commit stands");
-        assert_eq!(answered.events.expect("events").pages.len(), 1);
+        assert_eq!(accepted(answered).0.expect("events").pages.len(), 1);
         assert_eq!(*said.lock().unwrap(), ["broken"]);
     }
 
@@ -495,11 +452,9 @@ mod through_an_app {
             .await
             .expect("the commit stands");
         assert!(synced.projections.is_empty());
-        assert_eq!(
-            synced.answered.delivery,
-            angzarr_embedded::v1::DeliveryOutcome::Applied
-        );
-        assert_eq!(synced.answered.events.expect("events").cover, Some(cover()));
+        let (events, delivery) = accepted(synced.answered);
+        assert_eq!(delivery, angzarr_embedded::v1::DeliveryOutcome::Applied);
+        assert_eq!(events.expect("events").cover, Some(cover()));
         assert_eq!(*said.lock().unwrap(), ["broken"]);
         assert_eq!(edge.events(&cover(), 0).await.unwrap().len(), 1);
     }
@@ -510,10 +465,12 @@ mod through_an_app {
     fn telling(edge: &EmbeddedEdge<OneStore<MemoryStore>>) -> Told {
         let told: Told = Arc::default();
         let tell = Arc::clone(&told);
-        assert!(edge.telling(Box::new(move |book: &CommandBook, arrival| {
-            assert_eq!(book.cover, Some(cover()));
-            tell.lock().unwrap().push(arrival);
-        })));
+        assert!(
+            edge.telling(Box::new(move |input: run_ports::Input<'_>, arrival| {
+                assert_eq!(input.cover(), Some(&cover()));
+                tell.lock().unwrap().push(arrival);
+            }))
+        );
         assert!(!edge.telling(Box::new(|_, _| {})), "set once");
         told
     }

@@ -702,7 +702,10 @@ fn status_of_error(error: ApiError) -> Status {
             let details = RpcStatus {
                 code: refused.code,
                 message: message.clone(),
-                details: vec![refused.refusal],
+                details: vec![prost_types::Any {
+                    type_url: refused.refusal.type_url,
+                    value: refused.refusal.value.to_vec(),
+                }],
             };
             Status::with_details(code, message, Bytes::from(details.encode_to_vec()))
         }

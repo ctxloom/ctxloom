@@ -11,10 +11,11 @@
 
 use std::sync::Arc;
 
-use angzarr_coordinator::angzarr_coordinator_base::{Answered, Coded, Refusal as _};
+use angzarr_coordinator::angzarr_coordinator_base::{Answer, Answered, Coded};
 use angzarr_coordinator::angzarr_ports::BoxFuture;
 use angzarr_coordinator::angzarr_proto::v1::{
-    command_page, Command, CommandBook, CommandPage, Cover, DeliveryOutcome, Fact, FactOrigin, Uuid,
+    command_page, fact_page, ClientProvenance, CommandBook, CommandPage, Cover, DeliveryOutcome,
+    FactOrigin, FactPage, ReferenceBook, Uuid,
 };
 use angzarr_coordinator::{Arrival, Credential, Unauthenticated};
 use angzarr_coordinator_grpc::{status, status_of};
@@ -103,21 +104,25 @@ impl<E: Edge + 'static> RunnerWrites for CoordinatedWrites<E> {
                     run: runner.run_id(),
                 })
             })?;
-            let book = book(
-                cover,
-                None,
-                command_page::Body::Fact(Fact {
+            let book = ReferenceBook {
+                cover: Some(cover),
+                page: Some(FactPage {
                     payload: Some(packed(fact)),
-                    origin: Some(FactOrigin {
+                    fact_id: None,
+                    correlation_id: None,
+                    provenance: Some(fact_page::Provenance::External(FactOrigin {
                         external_id: request.fact_id,
                         description: String::new(),
-                    }),
+                    })),
                 }),
-            );
-            if let Some(denied) = self.gate.refusal(session.principal().identity(), &book) {
+            };
+            if let Some(denied) = self
+                .gate
+                .fact_refusal(session.principal().identity(), &book)
+            {
                 return Err(denied_status(&denied));
             }
-            let answered = session.handle(book).await.map_err(|f| status_of(&f))?;
+            let answered = session.record(book).await.map_err(|f| status_of(&f))?;
             Ok(RecordResponse {
                 accepted: Some(accepted(&answered)),
             })
@@ -138,7 +143,7 @@ impl<E: Edge + 'static> RunnerWrites for CoordinatedWrites<E> {
                 ("", "") => runner.identity().session_cover(),
                 ("", tree) => tree_cover(runner, tree)?,
                 (named, "") => Cover {
-                    domain: sessions::SESSION_DOMAIN.to_string(),
+                    aggregate: sessions::SESSION_DOMAIN.to_string(),
                     root: Some(uuid_of(runner, "session", named)?),
                     edition: None,
                 },
@@ -160,30 +165,20 @@ impl<E: Edge + 'static> RunnerWrites for CoordinatedWrites<E> {
                     run: runner.run_id(),
                 })
             })?;
-            let book = book(
-                cover,
-                command_id,
-                command_page::Body::Command(Command {
-                    payload: Some(packed(command)),
-                    handling: None,
-                }),
-            );
+            let book = book(cover, command_id, packed(command));
             // A library command outside the footprint is refused with the
             // refusal's own stable code and class, ahead of the
             // coordinator's blank "unknown domain".
             if let Some(denied) = self.gate.refusal(session.principal().identity(), &book) {
                 return Err(denied_status(&denied));
             }
-            // A failure that carries a typed refusal is the session's
-            // decision; any other is the write not being made.
-            let answer = match session.handle(book).await {
-                Ok(answered) => send_response::Answer::Accepted(accepted(&answered)),
-                Err(failure) => match failure.coded().refusal {
-                    Some(refusal) => send_response::Answer::Refused(Refusal {
-                        refusal: Some(unpacked(refusal)),
-                    }),
-                    None => return Err(status_of(&failure)),
-                },
+            // A typed refusal is the session's decision, answered OK; any
+            // failure is the write not being made.
+            let answer = match session.handle(book).await.map_err(|f| status_of(&f))? {
+                Answer::Accepted(answered) => send_response::Answer::Accepted(accepted(&answered)),
+                Answer::Refused(refusal) => send_response::Answer::Refused(Refusal {
+                    refusal: Some(unpacked(refusal)),
+                }),
             };
             Ok(SendResponse {
                 answer: Some(answer),
@@ -220,7 +215,7 @@ fn tree_cover(runner: &Runner, name: &str) -> Result<Cover, Status> {
         }));
     }
     Ok(Cover {
-        domain: library_tree::LIBRARY_DOMAIN.to_string(),
+        aggregate: library_tree::LIBRARY_DOMAIN.to_string(),
         root: Some(library_tree::tree_root(name)),
         edition: None,
     })
@@ -247,31 +242,38 @@ pub(crate) fn denied_status(denied: &Denied) -> Status {
     ))
 }
 
-/// The book of one page, `body`, for the stream `cover`.
-fn book(cover: Cover, command_id: Option<Uuid>, body: command_page::Body) -> CommandBook {
+/// The command book of one page, `payload`, for the stream `cover`.
+fn book(
+    cover: Cover,
+    command_id: Option<Uuid>,
+    payload: angzarr_coordinator::angzarr_proto::Any,
+) -> CommandBook {
     CommandBook {
         cover: Some(cover),
         page: Some(CommandPage {
+            payload: Some(payload),
             command_id,
             correlation_id: None,
-            body: Some(body),
+            provenance: Some(command_page::Provenance::Client(ClientProvenance {
+                handling: None,
+            })),
         }),
     }
 }
 
 /// The runner protocol's `Any` as the store's.
-fn packed(any: Any) -> prost_types::Any {
-    prost_types::Any {
+fn packed(any: Any) -> angzarr_coordinator::angzarr_proto::Any {
+    angzarr_coordinator::angzarr_proto::Any {
         type_url: any.type_url,
-        value: any.value,
+        value: any.value.into(),
     }
 }
 
 /// The store's `Any` as the runner protocol's.
-fn unpacked(any: prost_types::Any) -> Any {
+fn unpacked(any: angzarr_coordinator::angzarr_proto::Any) -> Any {
     Any {
         type_url: any.type_url,
-        value: any.value,
+        value: any.value.to_vec(),
     }
 }
 

@@ -4,7 +4,7 @@
 //! its fact and its key), so a child's facts are one record whichever hosts
 //! it, and a resend is a DUPLICATE.
 
-use angzarr_embedded::v1::{command_page, CommandBook};
+use angzarr_embedded::v1::{fact_page, ReferenceBook};
 use daemon_proto::google::protobuf::Any;
 use daemon_proto::runner::{
     self as v1, turn_request, Hello, OwnStream, RecordRequest, TurnRequest,
@@ -27,27 +27,24 @@ pub fn record_of(written: &Written, who: &Identity) -> RecordRequest {
 }
 
 /// A fact book of the runner's own run or session as the `Record` of it.
-fn request_of(book: &CommandBook) -> RecordRequest {
-    let stream = match book.cover.as_ref().map(|cover| cover.domain.as_str()) {
+fn request_of(book: &ReferenceBook) -> RecordRequest {
+    let stream = match book.cover.as_ref().map(|cover| cover.aggregate.as_str()) {
         Some(runs::RUN_DOMAIN) => OwnStream::Run,
         Some(sessions::SESSION_DOMAIN) => OwnStream::Session,
         _ => OwnStream::Unspecified,
     };
-    let fact = match book.page.as_ref().and_then(|page| page.body.as_ref()) {
-        Some(command_page::Body::Fact(fact)) => Some(fact),
-        _ => None,
-    };
+    let page = book.page.as_ref();
     RecordRequest {
         stream: stream.into(),
-        fact_id: fact
-            .and_then(|fact| fact.origin.as_ref())
-            .map(|origin| origin.external_id.clone())
-            .unwrap_or_default(),
-        fact: fact
-            .and_then(|fact| fact.payload.as_ref())
+        fact_id: match page.and_then(|page| page.provenance.as_ref()) {
+            Some(fact_page::Provenance::External(origin)) => origin.external_id.clone(),
+            _ => String::new(),
+        },
+        fact: page
+            .and_then(|page| page.payload.as_ref())
             .map(|payload| Any {
                 type_url: payload.type_url.clone(),
-                value: payload.value.clone(),
+                value: payload.value.to_vec(),
             }),
         tree: String::new(),
     }

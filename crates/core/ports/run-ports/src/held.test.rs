@@ -3,7 +3,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use angzarr_embedded::v1::{CommandBook, Cover};
+use angzarr_embedded::v1::{Cover, ReferenceBook};
 
 use super::*;
 
@@ -35,17 +35,17 @@ fn up_to_date_is_a_version_not_older_than_the_facts() {
     }
 }
 
-fn book() -> CommandBook {
-    CommandBook {
+fn book() -> ReferenceBook {
+    ReferenceBook {
         cover: Some(Cover {
             aggregate: "sessions".to_string(),
             ..Cover::default()
         }),
-        ..CommandBook::default()
+        ..ReferenceBook::default()
     }
 }
 
-/// A held fact keeps its command book's exact encoded bytes and decodes them
+/// A held fact keeps its reference book's exact encoded bytes and decodes them
 /// back, and garbled bytes fail to decode.
 #[test]
 fn a_held_fact_keeps_its_books_exact_bytes() {

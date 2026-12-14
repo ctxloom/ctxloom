@@ -14,7 +14,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use angzarr_embedded::v1::{CommandBook, DeliveryOutcome};
+use angzarr_embedded::v1::{CommandBook, DeliveryOutcome, ReferenceBook};
 use angzarr_proto_transport_distributed::v1::command_handler_coordinator_service_client::CommandHandlerCoordinatorServiceClient;
 use angzarr_proto_transport_distributed::v1::HandleSyncRequest;
 use daemon_ports::{Called, DaemonApi, LibraryChanges, RunEvents, SessionSignals, Synced};
@@ -505,20 +505,22 @@ struct ErrorInfo {
     metadata: std::collections::HashMap<String, String>,
 }
 
-/// The `ErrorInfo` domain of a failure the daemon says in a diagnostic of
-/// its own (daemon-api-grpc's): its reason is the diagnostic's code.
 /// A command the coordinator service refused: it answers OK with the typed refusal packed and
-/// no code of its own, so the call is refused as an unmet precondition, the typed refusal beside it.
+/// no code of its own, so the call is refused as an unmet precondition (a business-class code),
+/// the typed refusal beside it for a caller to branch on its type. Per-refusal codes at the client
+/// need a shared table; tracked.
 fn refused(refusal: angzarr_embedded::Any) -> Called {
     Called::Refused {
         code: Infrastructure::Unmet.status(),
-        refusal: daemon_proto::google::protobuf::Any {
+        refusal: prost_types::Any {
             type_url: refusal.type_url,
             value: refusal.value.to_vec(),
         },
     }
 }
 
+/// The `ErrorInfo` domain of a failure the daemon says in a diagnostic of
+/// its own (daemon-api-grpc's): its reason is the diagnostic's code.
 const DIAGNOSED_DOMAIN: &str = run_ports::DIAGNOSED;
 
 /// The diagnostic a failure's details say it in, if they do.
@@ -945,6 +947,12 @@ impl DaemonApi for DaemonClient {
                 detail: "the listener gave no answer".to_string(),
             }),
         }
+    }
+
+    async fn record(&self, book: ReferenceBook) -> Result<bool, Called> {
+        let accepted: angzarr_proto_transport_distributed::v1::Accepted =
+            call!(self, coordinator, record, "Record", book, self.within)?;
+        Ok(accepted.delivery != DeliveryOutcome::Duplicate as i32)
     }
 
     async fn create_hand_off(

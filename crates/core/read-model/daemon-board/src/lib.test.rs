@@ -26,7 +26,7 @@ pub(crate) fn root() -> Uuid {
 
 pub(crate) fn page(sequence: u64, any: Any) -> EventPage {
     EventPage {
-        sequence,
+        sequence: Some(angzarr_embedded::v1::Sequence::at(sequence)),
         body: Some(event_page::Body::Event(any)),
         meta: None,
     }
@@ -37,15 +37,17 @@ pub(crate) fn book(domain: &str, root: Uuid, first: u64, events: Vec<Any>) -> Ev
         .zip(events)
         .map(|(sequence, any)| page(sequence, any))
         .collect();
-    let next = pages.last().map_or(0, |p| p.sequence + 1);
+    let next = pages
+        .last()
+        .map_or(0, |p| p.sequence.map_or(0, |at| at.sequence) + 1);
     EventBook {
         cover: Some(Cover {
-            domain: domain.to_string(),
+            aggregate: domain.to_string(),
             root: Some(root),
             edition: None,
         }),
         pages,
-        next_sequence: next,
+        next_sequence: Some(angzarr_embedded::v1::Sequence::at(next)),
         snapshot: None,
         ..Default::default()
     }
@@ -58,7 +60,12 @@ pub(crate) fn after_tombstone(domain: &str, root: Uuid, at: u64, events: Vec<Any
     after
         .pages
         .insert(0, angzarr_embedded::angzarr_ports::tombstone::page(at));
-    after.next_sequence = after.pages.last().map_or(at + 1, |p| p.sequence + 1);
+    let last = after
+        .pages
+        .last()
+        .and_then(|p| p.sequence)
+        .map_or(at + 1, |s| s.sequence + 1);
+    after.next_sequence = Some(angzarr_embedded::v1::Sequence::at(last));
     after
 }
 
@@ -356,7 +363,7 @@ fn an_empty_book_later_in_a_stream_changes_nothing() {
         .project(&book(SESSION_DOMAIN, root(), 0, minted(None)))
         .unwrap();
     let mut later = book(SESSION_DOMAIN, root(), 0, Vec::new());
-    later.next_sequence = 2;
+    later.next_sequence = Some(angzarr_embedded::v1::Sequence::at(2));
     board.project(&later).unwrap();
     assert!(board.session(ID).is_some());
 }
@@ -372,7 +379,7 @@ fn another_domain_is_passed_over_and_garble_is_an_error() {
     assert!(board.session(ID).is_none());
     let garbled = Any {
         type_url: "type.googleapis.com/nothing.Known".to_string(),
-        value: vec![1, 2, 3],
+        value: vec![1, 2, 3].into(),
     };
     assert!(board
         .project(&book(SESSION_DOMAIN, root(), 0, vec![garbled]))
@@ -397,7 +404,7 @@ fn the_port_folds_what_a_catch_up_hands_it() {
             u64::try_from(minted(None).len()).unwrap(),
             vec![Any {
                 type_url: "type.googleapis.com/nothing.Known".to_string(),
-                value: vec![1],
+                value: vec![1].into(),
             }],
         )),
     };
@@ -511,7 +518,7 @@ fn the_projection_of_a_session_stream_is_its_state() {
         .unwrap()
         .projection
         .expect("a view");
-    let state = sessions_proto::v1::SessionState::decode(view.value.as_slice()).unwrap();
+    let state = sessions_proto::v1::SessionState::decode(view.value.as_ref()).unwrap();
     assert_eq!(state.harp, boards.board().session(ID).unwrap().harp);
 }
 
@@ -544,17 +551,17 @@ fn a_filled_model_reads_a_gap_through_its_fill() {
     let model = crate::Boards::filled(fill.clone());
     let late = angzarr_embedded::v1::EventBook {
         cover: Some(angzarr_embedded::v1::Cover {
-            domain: sessions::SESSION_DOMAIN.to_string(),
+            aggregate: sessions::SESSION_DOMAIN.to_string(),
             root: Some(angzarr_embedded::v1::Uuid::from_bytes([7; 16])),
             edition: None,
         }),
         pages: vec![angzarr_embedded::v1::EventPage {
-            sequence: 2,
+            sequence: Some(angzarr_embedded::v1::Sequence::at(2)),
             body: None,
             meta: None,
         }],
         snapshot: None,
-        next_sequence: 3,
+        next_sequence: Some(angzarr_embedded::v1::Sequence::at(3)),
         ..Default::default()
     };
     angzarr_embedded::testing::block_on_ready(

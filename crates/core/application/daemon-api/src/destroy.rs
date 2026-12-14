@@ -596,7 +596,7 @@ impl<E: Edge + 'static> Api<E> {
             let key = format!("removal:{}:{at}", removed.request_id);
             self.parts
                 .edge
-                .handle(fact_book(session_cover(&removed.session), &fact, &key))
+                .record(fact_book(session_cover(&removed.session), &fact, &key))
                 .await
                 .map_err(|failure| app_failed(&format!("{failure:?}")))?;
         }

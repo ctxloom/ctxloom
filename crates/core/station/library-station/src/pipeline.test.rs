@@ -262,11 +262,11 @@ async fn test_an_intent_is_sent_once_as_the_plan_made_it() {
         .unwrap();
     assert_eq!(
         *record.sent.lock().unwrap(),
-        vec![crate::writes::command_book(
+        vec![run_ports::Book::Command(crate::writes::command_book(
             &tree,
             &Intended::Replace(command),
             id
-        )]
+        ))]
     );
 }
 
@@ -476,14 +476,13 @@ fn oid(text: &str) -> String {
 fn done_of(made: &Made_) -> (String, String) {
     let sent = made.record.sent.lock().unwrap();
     let book = sent.last().expect("a done fact");
-    let Some(angzarr_embedded::v1::command_page::Body::Fact(fact)) =
-        book.page.as_ref().and_then(|page| page.body.clone())
-    else {
+    let run_ports::Book::Fact(book) = book else {
         panic!("not a fact: {book:?}")
     };
+    let fact = book.page.clone().expect("a fact page");
     let wire =
         <library_tree::RecordStepDone as angzarr_embedded::markup::DomainMessage>::Wire::decode(
-            fact.payload.unwrap().value.as_slice(),
+            fact.payload.unwrap().value.as_ref(),
         )
         .unwrap();
     (wire.commit, wire.revision_failed)

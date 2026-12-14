@@ -146,7 +146,7 @@ fn test_a_fold_dispatched_from_a_task_takes_its_lock_on_the_blocking_side() {
         }),
         pages: Vec::new(),
         snapshot: None,
-        next_sequence: 0,
+        next_sequence: Some(angzarr_embedded::v1::Sequence::at(0)),
         ..Default::default()
     };
     let folding = held.clone();

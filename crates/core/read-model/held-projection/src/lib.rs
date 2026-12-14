@@ -75,6 +75,23 @@ pub trait Fill: Send + Sync {
     ) -> BoxFuture<'a, Result<Vec<EventPage>, StoreError>>;
 }
 
+/// The descriptor a hand-written read model registers under: its `name` and the aggregates
+/// whose events it projects (`sources`), what `Registry::projector_handler` took as arguments
+/// before the registry asked for a descriptor. A read model is hand-written, so its declaration
+/// is here and not generated from a proto (awaiting the ruling on declaring read models).
+pub fn descriptor(name: &str, sources: &[&str]) -> angzarr_embedded::v1::ComponentDescriptor {
+    use angzarr_embedded::v1::{
+        component_descriptor::Kind, ComponentDescriptor, ProjectorDescriptor,
+    };
+    ComponentDescriptor {
+        name: name.to_string(),
+        rules_version: env!("CARGO_PKG_VERSION").to_string(),
+        kind: Some(Kind::Projector(ProjectorDescriptor {
+            input_aggregates: sources.iter().map(|source| (*source).to_string()).collect(),
+        })),
+    }
+}
+
 /// The position a page was recorded at in its stream.
 fn sequence_of(page: &EventPage) -> u64 {
     page.sequence.map(|at| at.sequence).unwrap_or_default()

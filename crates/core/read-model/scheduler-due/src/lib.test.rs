@@ -8,12 +8,12 @@ use angzarr_embedded::angzarr_router::cpb::ProjectRequest;
 use angzarr_embedded::markup::DomainMessage;
 use angzarr_embedded::testing::block_on_ready as ready;
 use angzarr_embedded::v1::{
-    command_page, event_page, Command, CommandBook, CommandPage, Cover, EventBook, EventMeta,
-    EventPage, Fact, FactOrigin, Uuid,
+    event_page, CommandBook, Cover, EventBook, EventMeta, EventPage, FactOrigin, ReferenceBook,
+    Uuid,
 };
 use angzarr_embedded::{
-    Any, CatchUp, EventStore, Kernel, OnRetryable, Payload, Purge, Registry, Sampled, StreamRef,
-    Timestamp,
+    Any, CatchUp, CommandBookExt, EventStore, Kernel, OnRetryable, Payload, Purge,
+    ReferenceBookExt, Registry, Sampled, StreamRef, Timestamp,
 };
 use scheduler::{
     alarm_external_id, stream_for, AlarmArmed, AlarmFired, ArmAlarm, CancelAlarm, RecordAlarmDue,
@@ -23,6 +23,9 @@ use scheduler::{
 use crate::{catch_up, Due, DueAlarm, DueModel, ReadsDue};
 
 type Model = CatchUp<DueModel>;
+
+/// The scheduler aggregate as the kernel runs it: its generated adapter.
+type Adapter = scheduler::adapters::Scheduler<SchedulerAggregate>;
 
 fn at(seconds: i64) -> Timestamp {
     Timestamp { seconds, nanos: 0 }
@@ -38,7 +41,7 @@ fn target(id: u8) -> Stream {
 
 fn cover(target: &Stream) -> Cover {
     Cover {
-        domain: SCHEDULER_DOMAIN.to_string(),
+        aggregate: SCHEDULER_DOMAIN.to_string(),
         root: Some(stream_for(target)),
         edition: None,
     }
@@ -53,13 +56,19 @@ struct Project {
 impl Project {
     fn new() -> Project {
         let mut registry = Registry::new();
-        registry
-            .aggregate::<SchedulerAggregate>(SchedulerAggregate::default)
-            .unwrap();
+        scheduler::register_scheduler(&mut registry, SchedulerAggregate::default).unwrap();
         Project {
             store: MemoryStore::new(),
             registry,
             seconds: 100,
+        }
+    }
+
+    fn sampled(&mut self) -> Sampled {
+        self.seconds += 1;
+        Sampled {
+            now: at(self.seconds),
+            command_id: Uuid::from_bytes([self.seconds as u8; 16]),
         }
     }
 
@@ -68,18 +77,32 @@ impl Project {
         reason = "a test kernel or store of its own"
     )]
     fn run(&mut self, model: &mut Model, book: CommandBook) {
-        self.seconds += 1;
-        let sampled = Sampled {
-            now: at(self.seconds),
-            command_id: Uuid::from_bytes([self.seconds as u8; 16]),
-        };
+        let sampled = self.sampled();
         ready(
             Kernel::new(&self.registry)
                 .on_retryable(OnRetryable {
                     max_retries: 0,
                     ..OnRetryable::default()
                 })
-                .handle::<SchedulerAggregate, _>(&self.store, book, &sampled),
+                .handle::<Adapter, _>(&self.store, book, &sampled),
+        )
+        .unwrap_or_else(|failure| panic!("{failure:?}"));
+        self.catch_up(model);
+    }
+
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "a test kernel or store of its own"
+    )]
+    fn record(&mut self, model: &mut Model, book: ReferenceBook) {
+        let sampled = self.sampled();
+        ready(
+            Kernel::new(&self.registry)
+                .on_retryable(OnRetryable {
+                    max_retries: 0,
+                    ..OnRetryable::default()
+                })
+                .record::<Adapter, _>(&self.store, book, &sampled),
         )
         .unwrap_or_else(|failure| panic!("{failure:?}"));
         self.catch_up(model);
@@ -109,7 +132,7 @@ impl Project {
             at: at(seconds),
         };
         let id = alarm_external_id(&target, alarm_id, &at(seconds));
-        self.run(model, fact(cover(&target), due, &id));
+        self.record(model, fact(cover(&target), due, &id));
     }
 
     fn catch_up(&self, model: &mut Model) {
@@ -125,33 +148,18 @@ impl Project {
 }
 
 fn command(cover: Cover, message: impl DomainMessage) -> CommandBook {
-    CommandBook {
-        cover: Some(cover),
-        page: Some(CommandPage {
-            body: Some(command_page::Body::Command(Command {
-                payload: Some(Any::from_msg(&message.to_wire()).unwrap()),
-                handling: None,
-            })),
-            ..CommandPage::default()
-        }),
-    }
+    CommandBook::command(cover, Any::from_msg(&message.to_wire()).unwrap())
 }
 
-fn fact(cover: Cover, message: impl DomainMessage, external_id: &str) -> CommandBook {
-    CommandBook {
-        cover: Some(cover),
-        page: Some(CommandPage {
-            body: Some(command_page::Body::Fact(Fact {
-                payload: Some(Any::from_msg(&message.to_wire()).unwrap()),
-                origin: Some(FactOrigin {
-                    external_id: external_id.to_string(),
-                    description: String::new(),
-                }),
-            })),
-
-            ..CommandPage::default()
-        }),
-    }
+fn fact(cover: Cover, message: impl DomainMessage, external_id: &str) -> ReferenceBook {
+    ReferenceBook::fact(
+        cover,
+        Any::from_msg(&message.to_wire()).unwrap(),
+        FactOrigin {
+            external_id: external_id.to_string(),
+            description: String::new(),
+        },
+    )
 }
 
 /// The alarms due at `now`, as (target id, alarm id, seconds).
@@ -290,7 +298,7 @@ fn due_keeps_the_correlation_of_the_arming_event() {
 
 fn page(sequence: u64, event: SchedulerEvent, correlation: u8) -> EventPage {
     EventPage {
-        sequence,
+        sequence: Some(angzarr_embedded::v1::Sequence::at(sequence)),
         body: Some(event_page::Body::Event(event.to_any())),
         meta: Some(EventMeta {
             correlation_id: Some(Uuid::from_bytes([correlation; 16])),
@@ -303,7 +311,7 @@ fn book(pages: Vec<EventPage>, next: u64) -> EventBook {
     EventBook {
         cover: Some(cover(&target(1))),
         pages,
-        next_sequence: next,
+        next_sequence: Some(angzarr_embedded::v1::Sequence::at(next)),
         snapshot: None,
         ..Default::default()
     }
@@ -390,7 +398,7 @@ fn a_firing_removes_the_alarm_it_names() {
 fn a_meta_event_is_not_folded() {
     let mut due = Due::new();
     let meta = EventPage {
-        sequence: 0,
+        sequence: Some(angzarr_embedded::v1::Sequence::at(0)),
         body: Some(event_page::Body::MetaEvent(
             angzarr_embedded::v1::MetaEvent::default(),
         )),
@@ -414,10 +422,10 @@ fn an_unreadable_event_fails_the_projector_with_a_code_and_the_type_url() {
     use angzarr_embedded::ProjectorHandler;
     let model = DueModel::default();
     let stranger = EventPage {
-        sequence: 0,
+        sequence: Some(angzarr_embedded::v1::Sequence::at(0)),
         body: Some(event_page::Body::Event(Any {
             type_url: "/toy.v1.Stranger".to_string(),
-            value: vec![],
+            value: vec![].into(),
         })),
         meta: None,
     };

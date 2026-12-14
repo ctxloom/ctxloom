@@ -4,10 +4,10 @@
 //! index catches up from the store, as every read of another process does.
 
 use angzarr_embedded::angzarr_ports::memory::MemoryStore;
-use angzarr_embedded::v1::{command_page, Command, CommandBook, CommandPage, Cover, Uuid};
+use angzarr_embedded::v1::{CommandBook, Cover, FactOrigin, ReferenceBook, Uuid};
 use angzarr_embedded::{
-    Any, CatchUp, EventStore, Kernel, OnRetryable, Payload, Purge, Registry, Sampled, StreamRef,
-    Timestamp,
+    Any, CatchUp, CommandBookExt, EventStore, Kernel, OnRetryable, Payload, Purge,
+    ReferenceBookExt, Registry, Sampled, StreamRef, Timestamp,
 };
 use sessions::{
     AdoptRotations, BindEngineSession, MintSession, Origin, RecordEnd, Rotation, SessionAggregate,
@@ -18,6 +18,28 @@ use super::{OwedChange, SessionIndex, SessionIndexes, SessionRecord};
 use runs::{RunAggregate, RunCommand, RUN_DOMAIN};
 
 type Index = CatchUp<SessionIndexes>;
+
+/// What a test sends: a command or a fact, each as the kernel takes it.
+enum Sent {
+    Command(CommandBook),
+    Fact(ReferenceBook),
+}
+
+impl From<CommandBook> for Sent {
+    fn from(book: CommandBook) -> Sent {
+        Sent::Command(book)
+    }
+}
+
+impl From<ReferenceBook> for Sent {
+    fn from(book: ReferenceBook) -> Sent {
+        Sent::Fact(book)
+    }
+}
+
+/// The session and run aggregates as the kernel runs them: their generated adapters.
+type SessionAdapter = sessions::adapters::Session<SessionAggregate>;
+type RunAdapter = runs::adapters::Run<RunAggregate>;
 
 use angzarr_embedded::testing::block_on_ready as ready;
 
@@ -36,11 +58,8 @@ struct Project {
 impl Project {
     fn new() -> Project {
         let mut registry = Registry::new();
-        registry
-            .aggregate::<SessionAggregate>(SessionAggregate::default)
-            .unwrap()
-            .aggregate::<RunAggregate>(RunAggregate::default)
-            .unwrap();
+        sessions::register_session(&mut registry, SessionAggregate::default).unwrap();
+        runs::register_run(&mut registry, RunAggregate::default).unwrap();
         Project {
             store: MemoryStore::new(),
             registry,
@@ -60,23 +79,34 @@ impl Project {
         self.run_book(index, sessions::bind_book(cover(id), &bind));
     }
 
-    #[allow(
-        clippy::disallowed_methods,
-        reason = "a test kernel or store of its own"
-    )]
-    fn run_book(&mut self, index: &mut Index, book: CommandBook) {
-        let on_run = book
-            .cover
-            .as_ref()
-            .is_some_and(|cover| cover.domain == runs::RUN_DOMAIN);
+    fn run_book(&mut self, index: &mut Index, book: impl Into<Sent>) {
+        let book = book.into();
+        let cover = match &book {
+            Sent::Command(book) => book.cover.as_ref(),
+            Sent::Fact(book) => book.cover.as_ref(),
+        };
+        let on_run = cover.is_some_and(|cover| cover.aggregate == runs::RUN_DOMAIN);
         if on_run {
-            let id = session_of_run(book.cover.as_ref().and_then(|c| c.root.as_ref()));
+            let id = session_of_run(cover.and_then(|c| c.root.as_ref()));
             if !self.enqueued.contains(&id) {
                 self.enqueued.push(id);
                 self.run_on_run(index, enqueue_book(id));
             }
             return self.run_on_run(index, book);
         }
+        self.send::<SessionAdapter>(index, book);
+    }
+
+    /// `book` through the kernel on the aggregate `A`, then `index` caught up.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "a test kernel or store of its own"
+    )]
+    fn send<A: angzarr_embedded::Aggregate + angzarr_embedded::markup::Routed + 'static>(
+        &mut self,
+        index: &mut Index,
+        book: impl Into<Sent>,
+    ) {
         self.seconds += 1;
         let sampled = Sampled {
             now: Timestamp {
@@ -85,15 +115,22 @@ impl Project {
             },
             command_id: Uuid::from_bytes([self.seconds as u8; 16]),
         };
-        ready(
-            Kernel::new(&self.registry)
-                .on_retryable(OnRetryable {
-                    max_retries: 0,
-                    ..OnRetryable::default()
-                })
-                .handle::<SessionAggregate, _>(&self.store, book, &sampled),
-        )
-        .unwrap_or_else(|failure| panic!("{failure:?}"));
+        let kernel = Kernel::new(&self.registry).on_retryable(OnRetryable {
+            max_retries: 0,
+            ..OnRetryable::default()
+        });
+        match book.into() {
+            Sent::Command(book) => {
+                ready(kernel.handle::<A, _>(&self.store, book, &sampled))
+                    .map(|_| ())
+                    .unwrap_or_else(|failure| panic!("{failure:?}"));
+            }
+            Sent::Fact(book) => {
+                ready(kernel.record::<A, _>(&self.store, book, &sampled))
+                    .map(|_| ())
+                    .unwrap_or_else(|failure| panic!("{failure:?}"));
+            }
+        }
         self.catch_up(index);
     }
 
@@ -128,41 +165,20 @@ impl Project {
                 location: None,
             };
             let cover = Cover {
-                domain: RUN_DOMAIN.to_string(),
+                aggregate: RUN_DOMAIN.to_string(),
                 root: Some(runs::run_root(&session, 1)),
                 edition: None,
             };
             self.run_on_run(
                 index,
-                angzarr_embedded::CommandBookExt::command_of(cover, &RunCommand::from(enqueue)),
+                CommandBook::command_of(cover, &RunCommand::from(enqueue)),
             );
         }
         self.run_on_run(index, runs::loadout_book(&session, 1, epoch, loadout));
     }
 
-    #[allow(
-        clippy::disallowed_methods,
-        reason = "a test kernel or store of its own"
-    )]
-    fn run_on_run(&mut self, index: &mut Index, book: CommandBook) {
-        self.seconds += 1;
-        let sampled = Sampled {
-            now: Timestamp {
-                seconds: self.seconds,
-                nanos: 0,
-            },
-            command_id: Uuid::from_bytes([self.seconds as u8; 16]),
-        };
-        ready(
-            Kernel::new(&self.registry)
-                .on_retryable(OnRetryable {
-                    max_retries: 0,
-                    ..OnRetryable::default()
-                })
-                .handle::<RunAggregate, _>(&self.store, book, &sampled),
-        )
-        .unwrap_or_else(|failure| panic!("{failure:?}"));
-        self.catch_up(index);
+    fn run_on_run(&mut self, index: &mut Index, book: impl Into<Sent>) {
+        self.send::<RunAdapter>(index, book);
     }
 
     /// Purge session stream `id`: what a store's purge does.
@@ -188,7 +204,7 @@ impl Project {
 
 fn cover(id: u8) -> Cover {
     Cover {
-        domain: SESSION_DOMAIN.to_string(),
+        aggregate: SESSION_DOMAIN.to_string(),
         root: Some(Uuid::from_bytes([id; 16])),
         edition: None,
     }
@@ -202,7 +218,7 @@ fn id_text_of(id: u8) -> String {
 /// Session `id`'s first run's stream.
 fn run_cover(id: u8) -> Cover {
     Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(runs::run_root(&id_text_of(id), 1)),
         edition: None,
     }
@@ -252,33 +268,18 @@ fn enqueue_run_at(id: u8, incarnation: u32, location: Option<runs::RunLocation>)
         open_incarnation: None,
         location,
     });
-    CommandBook {
-        cover: Some(Cover {
-            domain: runs::RUN_DOMAIN.to_string(),
+    CommandBook::command(
+        Cover {
+            aggregate: runs::RUN_DOMAIN.to_string(),
             root: Some(runs::run_root(&id_text_of(id), incarnation)),
             edition: None,
-        }),
-        page: Some(CommandPage {
-            body: Some(command_page::Body::Command(Command {
-                payload: Some(enqueue.to_any()),
-                handling: None,
-            })),
-            ..CommandPage::default()
-        }),
-    }
+        },
+        enqueue.to_any(),
+    )
 }
 
 fn book(id: u8, payload: Any) -> CommandBook {
-    CommandBook {
-        cover: Some(cover(id)),
-        page: Some(CommandPage {
-            body: Some(command_page::Body::Command(Command {
-                payload: Some(payload),
-                handling: None,
-            })),
-            ..CommandPage::default()
-        }),
-    }
+    CommandBook::command(cover(id), payload)
 }
 
 fn mint(harp: &str) -> MintSession {
@@ -410,7 +411,6 @@ fn a_titled_session_keeps_its_harp_and_carries_its_title() {
 #[test]
 fn a_failed_titler_is_the_records_title_failure() {
     use angzarr_embedded::markup::DomainMessage;
-    use angzarr_embedded::v1::{Fact, FactOrigin};
     let mut project = Project::new();
     let mut index = SessionIndex::catch_up();
     project.run(&mut index, FIRST, mint("amber-swift-owl"));
@@ -430,19 +430,14 @@ fn a_failed_titler_is_the_records_title_failure() {
     };
     project.run_book(
         &mut index,
-        CommandBook {
-            cover: Some(cover(FIRST)),
-            page: Some(CommandPage {
-                body: Some(command_page::Body::Fact(Fact {
-                    payload: Some(Any::from_msg(&fact.to_wire()).unwrap()),
-                    origin: Some(FactOrigin {
-                        external_id: "title-failed:s:".to_string(),
-                        description: String::new(),
-                    }),
-                })),
-                ..CommandPage::default()
-            }),
-        },
+        ReferenceBook::fact(
+            cover(FIRST),
+            Any::from_msg(&fact.to_wire()).unwrap(),
+            FactOrigin {
+                external_id: "title-failed:s:".to_string(),
+                description: String::new(),
+            },
+        ),
     );
     let held = index.projector().index().find("amber-swift-owl").unwrap();
     assert_eq!(held.title_failure, "run-credential-refused");
@@ -576,11 +571,11 @@ fn a_meta_event_is_not_folded() {
     let meta = EventBook {
         cover: Some(cover(FIRST)),
         pages: vec![EventPage {
-            sequence: 0,
+            sequence: Some(angzarr_embedded::v1::Sequence::at(0)),
             body: Some(event_page::Body::MetaEvent(MetaEvent::default())),
             meta: None,
         }],
-        next_sequence: 1,
+        next_sequence: Some(angzarr_embedded::v1::Sequence::at(1)),
         ..EventBook::default()
     };
     index.project(&meta).unwrap();
@@ -590,37 +585,31 @@ fn a_meta_event_is_not_folded() {
 
 /// A fact on session stream `id`, as the daemon or a hook delivers it: keyed
 /// by its external id, so a redelivery is a DUPLICATE.
-fn fact(id: u8, payload: Any, external_id: &str) -> CommandBook {
+fn fact(id: u8, payload: Any, external_id: &str) -> ReferenceBook {
     fact_on(cover(id), payload, external_id)
 }
 
 /// A capture fact on session `id`'s first run's stream, as a hook delivers it.
-fn capture(id: u8, payload: Any, external_id: &str) -> CommandBook {
+fn capture(id: u8, payload: Any, external_id: &str) -> ReferenceBook {
     fact_on(run_cover(id), payload, external_id)
 }
 
-fn fact_on(cover: Cover, payload: Any, external_id: &str) -> CommandBook {
-    use angzarr_embedded::v1::{Fact, FactOrigin};
-    CommandBook {
-        cover: Some(cover),
-        page: Some(CommandPage {
-            body: Some(command_page::Body::Fact(Fact {
-                payload: Some(payload),
-                origin: Some(FactOrigin {
-                    external_id: external_id.to_string(),
-                    description: String::new(),
-                }),
-            })),
-            ..CommandPage::default()
-        }),
-    }
+fn fact_on(cover: Cover, payload: Any, external_id: &str) -> ReferenceBook {
+    ReferenceBook::fact(
+        cover,
+        payload,
+        FactOrigin {
+            external_id: external_id.to_string(),
+            description: String::new(),
+        },
+    )
 }
 
 fn wire<M: angzarr_embedded::markup::DomainMessage>(message: &M) -> Any {
     Any::from_msg(&message.to_wire()).unwrap()
 }
 
-fn prompt(id: u8, prompt_id: &str, text: &str) -> CommandBook {
+fn prompt(id: u8, prompt_id: &str, text: &str) -> ReferenceBook {
     let payload = wire(&runs::RecordPromptSubmitted {
         prompt_id: prompt_id.to_string(),
         prompt: text.to_string(),
@@ -629,7 +618,7 @@ fn prompt(id: u8, prompt_id: &str, text: &str) -> CommandBook {
     capture(id, payload, &format!("hook:prompt:{id}:{prompt_id}"))
 }
 
-fn words(id: u8, prompt_id: &str, index: u32, text: &str) -> CommandBook {
+fn words(id: u8, prompt_id: &str, index: u32, text: &str) -> ReferenceBook {
     let payload = wire(&runs::RecordAssistantText {
         prompt_id: prompt_id.to_string(),
         turn_id: String::new(),
@@ -642,7 +631,7 @@ fn words(id: u8, prompt_id: &str, index: u32, text: &str) -> CommandBook {
     capture(id, payload, &format!("hook:text:{id}:m1:{index}"))
 }
 
-fn turn_end(id: u8, prompt_id: &str) -> CommandBook {
+fn turn_end(id: u8, prompt_id: &str) -> ReferenceBook {
     let payload = wire(&runs::RecordTurnEnded {
         prompt_id: prompt_id.to_string(),
         ..Default::default()
@@ -677,9 +666,9 @@ fn a_sessions_transcript_is_folded_from_its_capture_events() {
 }
 
 /// The capture facts of session `id`'s run of `incarnation`: a prompt, then a clear.
-fn second_runs_lines(id: u8, incarnation: u32) -> [CommandBook; 2] {
+fn second_runs_lines(id: u8, incarnation: u32) -> [ReferenceBook; 2] {
     let cover = Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(runs::run_root(&id_text_of(id), incarnation)),
         edition: None,
     };
@@ -812,9 +801,9 @@ fn placed(project: &str, workspace: &str) -> crate::Location {
 }
 
 /// The runner of session `id`'s run of `incarnation` started in `workspace`.
-fn runner_started(id: u8, incarnation: u32, workspace: &str) -> CommandBook {
+fn runner_started(id: u8, incarnation: u32, workspace: &str) -> ReferenceBook {
     let cover = Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(runs::run_root(&id_text_of(id), incarnation)),
         edition: None,
     };
@@ -1095,14 +1084,13 @@ fn handle_sync_answers_the_session_as_its_resource_named_by_both_harps() {
     use prost::Message as _;
     let index = SessionIndexes::default();
     let mut registry = Registry::new();
+    sessions::register_session(&mut registry, SessionAggregate::default).unwrap();
+    projects::register_project(&mut registry, projects::ProjectAggregate::default).unwrap();
     registry
-        .aggregate::<SessionAggregate>(SessionAggregate::default)
-        .unwrap();
-    registry
-        .aggregate::<projects::ProjectAggregate>(projects::ProjectAggregate::default)
-        .unwrap();
-    registry
-        .projector_handler(&super::SOURCES, index.clone())
+        .described_projector(
+            held_projection::descriptor("session-index", &super::SOURCES),
+            index.clone(),
+        )
         .unwrap();
     let store = MemoryStore::new();
     let sampled = |n: u8| Sampled {
@@ -1117,7 +1105,7 @@ fn handle_sync_answers_the_session_as_its_resource_named_by_both_harps() {
         harp: "calm-quiet-heron".to_string(),
     });
     let project = Cover {
-        domain: projects::PROJECTS_DOMAIN.to_string(),
+        aggregate: projects::PROJECTS_DOMAIN.to_string(),
         root: Some(sessions::project_id_root("calm-otter")),
         edition: None,
     };
@@ -1128,7 +1116,7 @@ fn handle_sync_answers_the_session_as_its_resource_named_by_both_harps() {
         &sampled(1),
     ))
     .unwrap();
-    let synced = ready(kernel.handle_sync(
+    let angzarr_embedded::Answer::Accepted(synced) = ready(kernel.handle_sync(
         &store,
         book(
             FIRST,
@@ -1137,13 +1125,15 @@ fn handle_sync_answers_the_session_as_its_resource_named_by_both_harps() {
         &["session-index".to_string()],
         &sampled(2),
     ))
-    .unwrap_or_else(|failure| panic!("{failure:?}"));
+    .unwrap_or_else(|failure| panic!("{failure:?}")) else {
+        panic!("the command is refused");
+    };
     let [projection] = synced.projections.as_slice() else {
         panic!("one projection: {:?}", synced.projections);
     };
     assert_eq!(projection.projector, "session-index");
     let any = projection.projection.as_ref().expect("a view");
-    let session = daemon_proto::v1::Session::decode(any.value.as_slice()).unwrap();
+    let session = daemon_proto::v1::Session::decode(any.value.as_ref()).unwrap();
     assert_eq!(
         session.name,
         "projects/calm-quiet-heron/sessions/amber-swift-owl"
@@ -1162,7 +1152,7 @@ fn project_book(harp: Option<&str>, next_sequence: u64) -> angzarr_embedded::v1:
     let pages = harp
         .map(|harp| {
             vec![EventPage {
-                sequence: 0,
+                sequence: Some(angzarr_embedded::v1::Sequence::at(0)),
                 body: Some(event_page::Body::Event(
                     projects::ProjectEvent::ProjectNamed(projects::ProjectNamed {
                         project_id: "calm-otter".to_string(),
@@ -1176,13 +1166,13 @@ fn project_book(harp: Option<&str>, next_sequence: u64) -> angzarr_embedded::v1:
         .unwrap_or_default();
     EventBook {
         cover: Some(Cover {
-            domain: projects::PROJECTS_DOMAIN.to_string(),
+            aggregate: projects::PROJECTS_DOMAIN.to_string(),
             root: Some(sessions::project_id_root("calm-otter")),
             edition: None,
         }),
         pages,
         snapshot: None,
-        next_sequence,
+        next_sequence: Some(angzarr_embedded::v1::Sequence::at(next_sequence)),
         ..Default::default()
     }
 }
@@ -1389,17 +1379,17 @@ fn a_filled_model_reads_a_gap_through_its_fill() {
     let model = crate::SessionIndexes::filled(fill.clone());
     let late = angzarr_embedded::v1::EventBook {
         cover: Some(angzarr_embedded::v1::Cover {
-            domain: sessions::SESSION_DOMAIN.to_string(),
+            aggregate: sessions::SESSION_DOMAIN.to_string(),
             root: Some(angzarr_embedded::v1::Uuid::from_bytes([7; 16])),
             edition: None,
         }),
         pages: vec![angzarr_embedded::v1::EventPage {
-            sequence: 2,
+            sequence: Some(angzarr_embedded::v1::Sequence::at(2)),
             body: None,
             meta: None,
         }],
         snapshot: None,
-        next_sequence: 3,
+        next_sequence: Some(angzarr_embedded::v1::Sequence::at(3)),
         ..Default::default()
     };
     angzarr_embedded::testing::block_on_ready(
@@ -1416,7 +1406,7 @@ fn a_project_is_found_by_its_harp_with_its_registration() {
     let index = SessionIndexes::default();
     let mut book = project_book(Some("calm-quiet-heron"), 2);
     book.pages.push(EventPage {
-        sequence: 1,
+        sequence: Some(angzarr_embedded::v1::Sequence::at(1)),
         body: Some(event_page::Body::Event(
             projects::ProjectEvent::ProjectRegistered(projects::ProjectRegistered {
                 project_id: "calm-otter".to_string(),
@@ -1483,7 +1473,7 @@ fn a_project_that_adopted_its_identity_is_found_with_it() {
     ];
     for (sequence, event) in (1..).zip(events) {
         book.pages.push(EventPage {
-            sequence,
+            sequence: Some(angzarr_embedded::v1::Sequence::at(sequence)),
             body: Some(event_page::Body::Event(event.to_any())),
             meta: None,
         });
@@ -1648,7 +1638,7 @@ fn a_loadout_recorded_late_does_not_replace_the_record_of_a_later_epoch() {
 /// A library change of `tree`, its files and the id each holds now, as the
 /// fan-out tells the session, with the loadout the run recorded as the
 /// evidence: the session decides what is owed.
-fn owed(tree: &str, loaded: &runs::Loadout, now: &[(&str, &str)]) -> CommandBook {
+fn owed(tree: &str, loaded: &runs::Loadout, now: &[(&str, &str)]) -> ReferenceBook {
     let session_file = |path: &str, id: &str| sessions::LoadedFile {
         tree: tree.to_string(),
         path: path.to_string(),

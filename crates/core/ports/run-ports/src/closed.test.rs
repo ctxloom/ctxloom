@@ -13,7 +13,10 @@ fn event(sequence: u64) -> EventPage {
 }
 
 fn sequences(pages: &[EventPage]) -> Vec<u64> {
-    pages.iter().map(|page| page.sequence).collect()
+    pages
+        .iter()
+        .map(|page| page.sequence.map_or(0, |at| at.sequence))
+        .collect()
 }
 
 /// A stream with no tombstone is folded whole and is not closed, and one never

@@ -66,6 +66,15 @@ impl Input<'_> {
     }
 }
 
+/// What the coordinator did with an answered input's delivery: applied, or found already
+/// applied (a DUPLICATE). A refusal recorded nothing, so it is the default outcome.
+pub fn delivery_of(answered: &Answered) -> angzarr_embedded::v1::DeliveryOutcome {
+    match answered {
+        Answered::Accepted { delivery, .. } => *delivery,
+        Answered::Refused(_) => angzarr_embedded::v1::DeliveryOutcome::default(),
+    }
+}
+
 /// One book to send, a command's or a fact's: what a port that sends either takes.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Book {

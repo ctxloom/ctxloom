@@ -43,7 +43,7 @@ fn on(site: &str, domain: &str, first: u64, events: Vec<StationEvent>) -> EventB
     let pages: Vec<EventPage> = (first..)
         .zip(events)
         .map(|(sequence, event)| EventPage {
-            sequence,
+            sequence: Some(angzarr_embedded::v1::Sequence::at(sequence)),
             body: Some(event_page::Body::Event(event.to_any())),
             meta: Some(EventMeta {
                 recorded_at: Some(Timestamp {
@@ -54,15 +54,17 @@ fn on(site: &str, domain: &str, first: u64, events: Vec<StationEvent>) -> EventB
             }),
         })
         .collect();
-    let next = pages.last().map_or(0, |p| p.sequence + 1);
+    let next = pages
+        .last()
+        .map_or(0, |p| p.sequence.map_or(0, |at| at.sequence) + 1);
     EventBook {
         cover: Some(Cover {
-            domain: domain.to_string(),
+            aggregate: domain.to_string(),
             root: Some(station_root(site)),
             edition: None,
         }),
         pages,
-        next_sequence: next,
+        next_sequence: Some(angzarr_embedded::v1::Sequence::at(next)),
         snapshot: None,
         ..Default::default()
     }
@@ -178,7 +180,7 @@ fn a_tombstone_closes_the_stream() {
     again
         .pages
         .push(angzarr_embedded::angzarr_ports::tombstone::page(1));
-    again.next_sequence = 2;
+    again.next_sequence = Some(angzarr_embedded::v1::Sequence::at(2));
     index.project(&again).unwrap();
     assert_eq!(index.site("h"), None);
 }
@@ -207,7 +209,7 @@ fn the_projector_folds_under_its_name_and_gives_no_view() {
     assert_eq!(model.name(), "station-index");
     assert!(live(&model.index(), "h"));
     let cover = Cover {
-        domain: STATION_DOMAIN.to_string(),
+        aggregate: STATION_DOMAIN.to_string(),
         root: Some(station_root("h")),
         edition: None,
     };

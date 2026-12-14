@@ -9483,21 +9483,32 @@ fn socket_recorder() -> String {
 /// it, as it does on her terminal. The ctxloom MCP server her engine started is told that socket
 /// and that a run client feeds it, as claude and the launch tell it.
 fn idle_on_a_claude_terminal(w: &mut World, harp: String) {
+    end_seeded_run(w, &harp);
+    resume_on_a_terminal(w, harp, &terminal_stub(&child_stub()));
+}
+
+/// The seeded run of `harp` ended (`test end-run`), so a real terminal run can take its place.
+fn end_seeded_run(w: &mut World, harp: &str) {
     let ended = run_now(
         w,
         &[
             "test",
             "end-run",
-            &harp,
+            harp,
             "--native-id",
             "native-amber-session",
         ],
     );
     assert_eq!(ended.code, 0, "{}", ended.said());
     until(w, "her seeded run ended", DAEMON_WAIT, |w| {
-        listed_state(w, &harp).filter(|s| s != "STATE_LIVE")
+        listed_state(w, harp).filter(|s| s != "STATE_LIVE")
     });
-    let dir = stub_claude(w, &terminal_stub(&child_stub()));
+}
+
+/// `ctxloom run --session harp` on the claude stand-in `stub` (its terminal socket recorded in
+/// `posted.jsonl`), and the MCP server her engine started watching it.
+fn resume_on_a_terminal(w: &mut World, harp: String, stub: &str) {
+    let dir = stub_claude(w, stub);
     files::put_program(dir.join("recorder"), &socket_recorder());
     w.daemon_spec.release = Some(dir.join("release"));
     let mut env = env_of(w);
@@ -10115,3 +10126,6 @@ fn dropping_the_state_ends_the_processes_that_held_session_locks() {
     files::remove_tree(&dir);
     assert!(!held, "a holder outlived the state that owned it");
 }
+
+#[path = "gherkin_loop_proof.test.rs"]
+mod loop_proof;

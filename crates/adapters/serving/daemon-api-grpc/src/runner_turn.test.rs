@@ -330,7 +330,7 @@ mod feeding {
     /// it would answer every retry DUPLICATE and feed what was held behind it into the old conversation.
     #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
     async fn a_clear_a_backlogged_runner_cannot_take_is_recorded_nowhere_and_stays_owed() {
-        use crate::runner::{tell_owed, Acting, Feeding, Registry};
+        use crate::runner::{tell_owed, Acting, Feeding, Registry, Told};
         let registry = Arc::new(Registry::default());
         let (_attachment, _unread) = registry.attach(RUN);
         // Fill the control stream to its backlog: nothing reads it.
@@ -357,12 +357,12 @@ mod feeding {
             writes: Arc::clone(&recorded) as Arc<dyn RunnerWrites>,
             credential: Credential::bearer(b"key".to_vec()),
         };
-        let mut told = 0;
+        let mut told = Told::default();
         assert_eq!(
             tell_owed(&feeding, &acting, &registry, RUN, &mut told).await,
             Ok(())
         );
-        assert_eq!(told, 0, "not advanced: the feed still owes the clear");
+        assert!(told.owes(3, 0), "not told: the feed still owes the clear");
         assert!(
             recorded.facts.lock().unwrap().is_empty(),
             "neither handed nor fed was recorded"
@@ -404,6 +404,21 @@ mod feeding {
             Ok(3),
             "Welcome (1) and one TurnReady (2) only"
         );
+    }
+
+    /// A turn the engine refused is owed again once the feed releases its hold, and the attached client
+    /// is told it again: the feed lists it past what was told, so only its count of refusals shows.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn a_turn_refused_after_it_was_told_is_told_again_to_the_attached_client() {
+        let world = world(vec![turn_due(3, &["a"])]).await;
+        let mut runner = attach_after(&world, 0).await;
+        assert_eq!(next_ready(&mut runner).await, "3");
+        let mut refused = turn_due(3, &["a"]);
+        if let Due::Turn { attempts, .. } = &mut refused {
+            *attempts = 1;
+        }
+        world.owes.set(RUN, vec![refused]);
+        assert_eq!(next_ready(&mut runner).await, "3");
     }
 
     /// A turn the run comes to owe while the client is attached is told it when the feed moves,

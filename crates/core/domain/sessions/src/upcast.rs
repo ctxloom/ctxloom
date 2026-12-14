@@ -81,7 +81,7 @@ impl<C: StdAny + Message + Default + PartialEq> Versions<C> {
         }
         Ok(Any {
             type_url: stored.type_url.clone(),
-            value: tidemark_prost::encode(&migrated.object),
+            value: tidemark_prost::encode(&migrated.object).into(),
         })
     }
 }
@@ -94,9 +94,15 @@ pub fn session_upcaster() -> Upcaster {
     let failed = title_failed();
     let minted = session_minted();
     Upcaster::new("sessions-upcaster", SESSION_DOMAIN)
-        .on_event(MESSAGE_SENT, move |stored| sent.recast(stored))
-        .on_event(TITLE_FAILED, move |stored| failed.recast(stored))
-        .on_event(SESSION_MINTED, move |stored| minted.recast(stored))
+        .on_event(MESSAGE_SENT, &[MESSAGE_SENT], move |stored| {
+            sent.recast(stored)
+        })
+        .on_event(TITLE_FAILED, &[TITLE_FAILED], move |stored| {
+            failed.recast(stored)
+        })
+        .on_event(SESSION_MINTED, &[SESSION_MINTED], move |stored| {
+            minted.recast(stored)
+        })
 }
 
 /// `MessageSent` version 0: everything written before payloads were stamped,
@@ -352,22 +358,22 @@ pub fn recorded_inform(sequence: u64, id: &str, text: &str) -> angzarr_embedded:
     let command =
         Uuid::from_bytes([u8::try_from(sequence).unwrap_or(u8::MAX).saturating_add(1); 16]);
     EventPage {
-        sequence,
+        sequence: Some(angzarr_embedded::v1::Sequence::at(sequence)),
         body: Some(event_page::Body::Event(Any {
             type_url: <sessions_proto::v1::MessageSent as prost::Name>::type_url(),
-            value: stored.encode_to_vec(),
+            value: stored.encode_to_vec().into(),
         })),
         meta: Some(EventMeta {
             causation: Some(Causation::Command(CommandCause {
                 command_id: Some(command.clone()),
+                ..CommandCause::default()
             })),
             correlation_id: Some(command),
             recorded_at: Some(angzarr_embedded::Timestamp {
                 seconds: 100 + i64::try_from(sequence).unwrap_or(0),
                 nanos: 0,
             }),
-            rules_version: <crate::SessionAggregate as angzarr_embedded::Domain>::RULES_VERSION
-                .to_string(),
+            rules_version: env!("CARGO_PKG_VERSION").to_string(),
         }),
     }
 }

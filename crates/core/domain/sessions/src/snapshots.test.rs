@@ -2,7 +2,7 @@
 //! answer and resumed from, whole, by a fresh instance; and the kernel
 //! resuming a long stream from it instead of its first event.
 
-use angzarr_embedded::markup::Snapshots;
+use crate::domain::Session as _;
 use angzarr_embedded::{SnapshotStore, StreamRef};
 
 use crate::aggregate::tests::{mint, Session, HARP};
@@ -79,7 +79,11 @@ fn a_command_on_a_long_stream_loads_from_its_snapshot_not_from_its_first_event()
         .unwrap()
         .expect("every write stores a snapshot");
     assert_eq!(
-        stored.sequence + 1,
+        stored
+            .sequence
+            .map(|sequence| sequence.sequence)
+            .unwrap_or_default()
+            + 1,
         u64::from(events),
         "at the stream's head"
     );

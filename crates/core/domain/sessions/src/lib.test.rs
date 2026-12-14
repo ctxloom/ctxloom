@@ -84,7 +84,7 @@ fn every_sample_displays_its_code_and_its_message_uses_exactly_its_args() {
 fn a_facts_book_carries_it_under_its_key() {
     use angzarr_embedded::v1::command_page;
     let cover = angzarr_embedded::v1::Cover {
-        domain: SESSION_DOMAIN.to_string(),
+        aggregate: SESSION_DOMAIN.to_string(),
         root: None,
         edition: None,
     };
@@ -95,11 +95,13 @@ fn a_facts_book_carries_it_under_its_key() {
     };
     let book = crate::fact_book(cover.clone(), &fact, "owed-ids:s:1");
     assert_eq!(book.cover, Some(cover));
-    let Some(command_page::Body::Fact(body)) = book.page.and_then(|page| page.body) else {
+    let page = book.page.unwrap();
+    let Some(angzarr_embedded::v1::fact_page::Provenance::External(origin)) = page.provenance
+    else {
         panic!("a fact")
     };
-    assert_eq!(body.origin.unwrap().external_id, "owed-ids:s:1");
-    assert!(body
+    assert_eq!(origin.external_id, "owed-ids:s:1");
+    assert!(page
         .payload
         .unwrap()
         .type_url
@@ -128,23 +130,24 @@ fn the_owed_restart_crosses_the_wire_with_the_state() {
 /// under the key naming the session, the watcher and the direction.
 #[test]
 fn a_watch_opened_and_closed_book_is_on_the_sessions_stream_under_its_key() {
-    use angzarr_embedded::v1::command_page;
+    use angzarr_embedded::v1::fact_page::Provenance;
     let session = "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b";
-    let key_of = |book: &angzarr_embedded::v1::CommandBook| {
-        let Some(command_page::Body::Fact(body)) = book.page.clone().and_then(|p| p.body) else {
+    let key_of = |book: &angzarr_embedded::v1::ReferenceBook| {
+        let Some(Provenance::External(origin)) = book.page.clone().and_then(|p| p.provenance)
+        else {
             panic!("a fact")
         };
-        body.origin.unwrap().external_id
+        origin.external_id
     };
     let uuid = uuid::Uuid::parse_str(session).unwrap();
     let opened = crate::watch_opened_book(session, "mcp:1").unwrap();
     let cover = opened.cover.clone().unwrap();
-    assert_eq!(cover.domain, SESSION_DOMAIN);
+    assert_eq!(cover.aggregate, SESSION_DOMAIN);
     assert_eq!(cover.root.unwrap().value, uuid.as_bytes().to_vec());
     assert_eq!(key_of(&opened), format!("watch:{session}:mcp:1:open"));
     let closed = crate::watch_closed_book(session, "mcp:1", "dropped").unwrap();
     assert_eq!(key_of(&closed), format!("watch:{session}:mcp:1:close"));
-    assert_eq!(closed.cover.unwrap().domain, SESSION_DOMAIN);
+    assert_eq!(closed.cover.unwrap().aggregate, SESSION_DOMAIN);
 }
 
 /// A watch's fact lands on the session's own stream or on none: a session id

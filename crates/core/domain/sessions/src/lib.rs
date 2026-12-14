@@ -90,7 +90,7 @@ pub use rejection::diagnostic_samples;
 pub use rejection::{SessionRejection, EN_US};
 pub use removal::{removal_refused, OpenRemoval, RemovalStep};
 pub use retry::{
-    title_backoff_seconds, title_retry_alarm, title_retry_at, ArmsTitleRetry, DeliverToSessions,
+    title_backoff_seconds, title_retry_alarm, title_retry_at, ArmsTitleRetry,
     TITLE_RETRYABLE_ATTEMPTS, TITLE_RETRY_ALARM_PREFIX,
 };
 pub use shared::{Delivery, LoadedFile, Loadout, SessionRef};

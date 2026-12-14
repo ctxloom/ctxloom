@@ -654,17 +654,21 @@ impl SessionAggregate {
         fact: RecordClearHanded,
         ctx: &Context,
     ) -> Result<RecordClearHandedEmits, Bug> {
-        let _ = ctx;
         let handed = live(&self.session).ok().map(|_| ClearHanded {
             clear_id: fact.clear_id,
         });
         let Some(handed) = handed else {
             return Ok(RecordClearHandedEmits::none());
         };
-        // The messages held behind the clear are handed once it is. A clear handed folds no
-        // state (`crate::apply` has no arm that changes it), so what the session holds now is
-        // what it holds after.
-        let pending = self
+        // The messages held behind the clear are handed once it is: judged on the session as
+        // it stands after the clear is folded (a clear owed holds the messages back).
+        let mut after = self.clone();
+        crate::apply(
+            &mut after.session,
+            &handed.clone().into(),
+            ctx.recorded_at(),
+        );
+        let pending = after
             .handed_now()
             .map_or_else(RecordClearHandedEmits::none, Into::into);
         Ok(RecordClearHandedEmits::from(handed).and(pending))

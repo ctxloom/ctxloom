@@ -2,7 +2,7 @@
 //! whose delivery is the retired inform. Every reader of it is handed a
 //! marked wake, and without the rule the same stream is refused.
 
-use angzarr_embedded::testing::{Harness, Samples};
+use angzarr_embedded::testing::{block_on_ready, Harness, Samples};
 use angzarr_embedded::v1::{event_page, Cover, EventPage, Uuid};
 use angzarr_embedded::{Any, Registry, Stream};
 
@@ -14,9 +14,12 @@ use crate::{
     TitleFailed, TitleFailureKind, SESSION_DOMAIN,
 };
 
+/// The session aggregate as the kernel runs it: its generated adapter.
+type Adapter = crate::adapters::Session<SessionAggregate>;
+
 fn cover() -> Cover {
     Cover {
-        domain: SESSION_DOMAIN.to_string(),
+        aggregate: SESSION_DOMAIN.to_string(),
         root: Some(Uuid::from_bytes([7; 16])),
         edition: None,
     }
@@ -25,8 +28,9 @@ fn cover() -> Cover {
 /// The registry of the domain as the daemon registers it.
 fn registry() -> Registry {
     let mut registry = Registry::new();
+    crate::register_session(&mut registry, SessionAggregate::default).unwrap();
     registry
-        .aggregate_upcast::<SessionAggregate>(SessionAggregate::default, session_upcaster())
+        .upcast_with(SESSION_DOMAIN, session_upcaster())
         .unwrap();
     registry
 }
@@ -34,9 +38,7 @@ fn registry() -> Registry {
 /// The registry before the rule: the aggregate with no upcaster.
 fn registry_without_the_rule() -> Registry {
     let mut registry = Registry::new();
-    registry
-        .aggregate::<SessionAggregate>(SessionAggregate::default)
-        .unwrap();
+    crate::register_session(&mut registry, SessionAggregate::default).unwrap();
     registry
 }
 
@@ -44,7 +46,7 @@ fn page(sequence: u64, event: &impl prost::Name) -> EventPage {
     let mut page = super::recorded_inform(sequence, "", "");
     page.body = Some(event_page::Body::Event(Any {
         type_url: event.type_url_of(),
-        value: prost::Message::encode_to_vec(event),
+        value: prost::Message::encode_to_vec(event).into(),
     }));
     page
 }
@@ -59,7 +61,7 @@ impl<N: prost::Name> TypeUrlOf for N {
     }
 }
 
-fn sent_in(stream: &Stream<SessionAggregate>) -> Vec<MessageSent> {
+fn sent_in(stream: &Stream<Adapter>) -> Vec<MessageSent> {
     stream
         .events()
         .iter()
@@ -75,7 +77,7 @@ fn sent_in(stream: &Stream<SessionAggregate>) -> Vec<MessageSent> {
 #[test]
 fn an_old_inform_replays_as_a_wake_marked_as_one_once_an_inform() {
     let pages = [super::recorded_inform(0, "m1", "the tests pass")];
-    let stream = Stream::<SessionAggregate>::replay(cover(), &pages, &registry()).unwrap();
+    let stream = block_on_ready(Stream::<Adapter>::replay(cover(), &pages, &registry())).unwrap();
     assert_eq!(
         sent_in(&stream),
         [MessageSent {
@@ -98,7 +100,11 @@ fn an_old_inform_replays_as_a_wake_marked_as_one_once_an_inform() {
 #[test]
 fn without_the_rule_the_same_stream_is_refused() {
     let pages = [super::recorded_inform(0, "m1", "the tests pass")];
-    let refused = Stream::<SessionAggregate>::replay(cover(), &pages, &registry_without_the_rule());
+    let refused = block_on_ready(Stream::<Adapter>::replay(
+        cover(),
+        &pages,
+        &registry_without_the_rule(),
+    ));
     assert!(refused.is_err(), "an inform is no delivery of this domain");
 }
 
@@ -106,7 +112,7 @@ fn without_the_rule_the_same_stream_is_refused() {
 /// replays the stored inform to decide the next message.
 #[test]
 fn a_command_loads_a_stream_holding_an_old_inform() {
-    let mut harness: Harness<SessionAggregate> =
+    let mut harness: Harness<Adapter> =
         Harness::new(registry(), cover()).with_samples(Samples::starting_at(100));
     harness
         .when(crate::aggregate::tests::mint(crate::aggregate::tests::HARP))
@@ -151,7 +157,7 @@ fn a_wake_and_other_events_are_read_as_stored() {
         0,
         &sessions_proto::v1::MessageSent::from(wake.clone()),
     )];
-    let stream = Stream::<SessionAggregate>::replay(cover(), &pages, &registry()).unwrap();
+    let stream = block_on_ready(Stream::<Adapter>::replay(cover(), &pages, &registry())).unwrap();
     assert_eq!(sent_in(&stream), [wake]);
 }
 
@@ -177,7 +183,7 @@ fn a_message_in_the_current_shape_keeps_its_run_face_and_engine() {
         0,
         &sessions_proto::v1::MessageSent::from(current.clone()),
     )];
-    let stream = Stream::<SessionAggregate>::replay(cover(), &pages, &registry()).unwrap();
+    let stream = block_on_ready(Stream::<Adapter>::replay(cover(), &pages, &registry())).unwrap();
     assert_eq!(sent_in(&stream), [current]);
 }
 
@@ -210,7 +216,7 @@ fn a_message_keeps_the_turn_stamp_it_was_recorded_with_and_one_before_it_has_non
         page(0, &sessions_proto::v1::MessageSent::from(stamped.clone())),
         page(1, &sessions_proto::v1::MessageSent::from(unstamped.clone())),
     ];
-    let stream = Stream::<SessionAggregate>::replay(cover(), &pages, &registry()).unwrap();
+    let stream = block_on_ready(Stream::<Adapter>::replay(cover(), &pages, &registry())).unwrap();
     assert_eq!(sent_in(&stream), [stamped, unstamped]);
 }
 
@@ -232,7 +238,7 @@ fn recorded_old_title_failed(sequence: u64) -> EventPage {
     )
 }
 
-fn title_failures_in(stream: &Stream<SessionAggregate>) -> Vec<TitleFailed> {
+fn title_failures_in(stream: &Stream<Adapter>) -> Vec<TitleFailed> {
     stream
         .events()
         .iter()
@@ -248,7 +254,11 @@ fn title_failures_in(stream: &Stream<SessionAggregate>) -> Vec<TitleFailed> {
 #[test]
 fn an_old_title_failed_is_refused_without_the_rule() {
     let pages = [recorded_old_title_failed(0)];
-    let refused = Stream::<SessionAggregate>::replay(cover(), &pages, &registry_without_the_rule());
+    let refused = block_on_ready(Stream::<Adapter>::replay(
+        cover(),
+        &pages,
+        &registry_without_the_rule(),
+    ));
     assert!(refused.is_err(), "kind 0 is no kind of this domain");
 }
 
@@ -256,7 +266,7 @@ fn an_old_title_failed_is_refused_without_the_rule() {
 #[test]
 fn an_old_title_failed_replays_as_a_first_attempt_needing_a_change() {
     let pages = [recorded_old_title_failed(0)];
-    let stream = Stream::<SessionAggregate>::replay(cover(), &pages, &registry()).unwrap();
+    let stream = block_on_ready(Stream::<Adapter>::replay(cover(), &pages, &registry())).unwrap();
     assert_eq!(
         title_failures_in(&stream),
         [TitleFailed {
@@ -274,7 +284,7 @@ fn an_old_title_failed_replays_as_a_first_attempt_needing_a_change() {
 #[test]
 fn an_old_title_failed_folds_as_one_failure_needing_a_change() {
     let pages = [recorded_old_title_failed(0)];
-    let stream = Stream::<SessionAggregate>::replay(cover(), &pages, &registry()).unwrap();
+    let stream = block_on_ready(Stream::<Adapter>::replay(cover(), &pages, &registry())).unwrap();
     let state = stream.state().state();
     assert_eq!(failures_for(state, RETITLE), RECAST_TITLE_ATTEMPT);
     assert_eq!(
@@ -297,15 +307,15 @@ fn a_current_title_failed_is_read_as_stored() {
         0,
         &sessions_proto::v1::TitleFailed::from(current.clone()),
     )];
-    let stream = Stream::<SessionAggregate>::replay(cover(), &pages, &registry()).unwrap();
+    let stream = block_on_ready(Stream::<Adapter>::replay(cover(), &pages, &registry())).unwrap();
     assert_eq!(title_failures_in(&stream), [current]);
 }
 
-fn plant(harness: &Harness<SessionAggregate>, head: u64, page: EventPage) {
+fn plant(harness: &Harness<Adapter>, head: u64, page: EventPage) {
     use angzarr_embedded::{EventStore, StreamRef, Write};
     let stream = StreamRef::try_from(harness.cover()).unwrap();
     angzarr_embedded::testing::block_on_ready(harness.store().inner().write(Write::append(
-        stream.domain,
+        stream.aggregate,
         stream,
         head,
         &[page],
@@ -316,7 +326,7 @@ fn plant(harness: &Harness<SessionAggregate>, head: u64, page: EventPage) {
 fn any_of<N: prost::Name + prost::Message>(event: &N) -> Any {
     Any {
         type_url: N::type_url(),
-        value: event.encode_to_vec(),
+        value: event.encode_to_vec().into(),
     }
 }
 
@@ -331,7 +341,11 @@ fn current_versions_come_back_byte_identical() {
         kind: sessions_proto::v1::TitleFailureKind::Retryable.into(),
         inputs: String::new(),
     });
-    failed.value.extend_from_slice(&[0x78, 0x01]);
+    {
+        let mut bytes = failed.value.to_vec();
+        bytes.extend_from_slice(&[0x78, 0x01]);
+        failed.value = bytes.into();
+    }
     assert_eq!(super::title_failed().recast(&failed).unwrap(), failed);
 
     let mut sent = any_of(&sessions_proto::v1::MessageSent {
@@ -346,7 +360,11 @@ fn current_versions_come_back_byte_identical() {
         sender_turn: None,
         settled: false,
     });
-    sent.value.extend_from_slice(&[0x78, 0x01]);
+    {
+        let mut bytes = sent.value.to_vec();
+        bytes.extend_from_slice(&[0x78, 0x01]);
+        sent.value = bytes.into();
+    }
     assert_eq!(super::message_sent().recast(&sent).unwrap(), sent);
 
     // SessionMinted is read through version 0 on every read (its stored
@@ -371,7 +389,11 @@ fn current_versions_come_back_byte_identical() {
         title: Some("a title".to_string()),
         runtime: "host".to_string(),
     });
-    minted.value.extend_from_slice(&[0x78, 0x01]);
+    {
+        let mut bytes = minted.value.to_vec();
+        bytes.extend_from_slice(&[0x78, 0x01]);
+        minted.value = bytes.into();
+    }
     assert_eq!(super::session_minted().recast(&minted).unwrap(), minted);
 }
 
@@ -418,7 +440,8 @@ fn minted_any(workspace: Option<&str>) -> Any {
             harp: "s".to_string(),
             workspace: workspace.map(str::to_string),
         }
-        .encode_to_vec(),
+        .encode_to_vec()
+        .into(),
     }
 }
 
@@ -533,7 +556,7 @@ fn main_message(sequence: u64, id: &str) -> EventPage {
     let mut page = super::recorded_inform(sequence, id, "");
     page.body = Some(event_page::Body::Event(Any {
         type_url: <sessions_proto::v1::MessageSent as prost::Name>::type_url(),
-        value: stored.encode_to_vec(),
+        value: stored.encode_to_vec().into(),
     }));
     page
 }
@@ -556,7 +579,7 @@ fn minted(owner: Option<&str>) -> EventPage {
 }
 
 fn unhanded_after(pages: &[EventPage]) -> Vec<String> {
-    let stream = Stream::<SessionAggregate>::replay(cover(), pages, &registry()).unwrap();
+    let stream = block_on_ready(Stream::<Adapter>::replay(cover(), pages, &registry())).unwrap();
     stream
         .state()
         .state()
@@ -577,7 +600,7 @@ fn a_main_child_stream_leaves_nothing_unhanded() {
         main_message(2, "m2"),
     ];
     assert!(unhanded_after(&pages).is_empty());
-    let stream = Stream::<SessionAggregate>::replay(cover(), &pages, &registry()).unwrap();
+    let stream = block_on_ready(Stream::<Adapter>::replay(cover(), &pages, &registry())).unwrap();
     assert!(sent_in(&stream).iter().all(|sent| sent.settled));
 }
 
@@ -613,6 +636,6 @@ fn a_current_message_is_not_settled_and_a_child_still_waits_for_its_run() {
     };
     let pages = [minted(Some("owner-1")), page(1, &current)];
     assert_eq!(unhanded_after(&pages), ["m1"]);
-    let stream = Stream::<SessionAggregate>::replay(cover(), &pages, &registry()).unwrap();
+    let stream = block_on_ready(Stream::<Adapter>::replay(cover(), &pages, &registry())).unwrap();
     assert!(!sent_in(&stream)[0].settled);
 }

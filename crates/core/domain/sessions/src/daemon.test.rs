@@ -1184,21 +1184,18 @@ fn an_agent_launch_resent_records_once() {
 /// The launch's fact is addressed to the session's own stream and keyed by it.
 #[test]
 fn the_agent_launch_book_is_the_session_streams_keyed_fact() {
-    use angzarr_embedded::v1::command_page::Body;
+    use angzarr_embedded::v1::fact_page::Provenance;
     let book = crate::agent_launch_book(CHILD, AgentLaunch::default()).unwrap();
     let cover = book.cover.expect("a cover");
-    assert_eq!(cover.domain, crate::SESSION_DOMAIN);
+    assert_eq!(cover.aggregate, crate::SESSION_DOMAIN);
     assert_eq!(
         cover.root.expect("a root").value,
         uuid::Uuid::parse_str(CHILD).unwrap().as_bytes().to_vec()
     );
-    let Some(Body::Fact(fact)) = book.page.and_then(|page| page.body) else {
+    let Some(Provenance::External(origin)) = book.page.and_then(|page| page.provenance) else {
         panic!("a fact");
     };
-    assert_eq!(
-        fact.origin.unwrap().external_id,
-        format!("agent-launched:{CHILD}")
-    );
+    assert_eq!(origin.external_id, format!("agent-launched:{CHILD}"));
     assert_eq!(
         crate::agent_launched_key(CHILD),
         format!("agent-launched:{CHILD}")

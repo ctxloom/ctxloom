@@ -1,9 +1,9 @@
 //! A rejection and its typed refusal, both ways.
 
-use angzarr_embedded::markup::{Failed, Refuses, TypedRefusal};
+use angzarr_embedded::markup::{Failed, TypedRefusal};
 
 use super::*;
-use crate::{CloseSession, Refusal, SessionAggregate, SessionRejection, SetKept};
+use crate::{CloseSessionRefuses, Refusal, SessionRejection, SetKept};
 
 fn harp() -> String {
     "owl".to_string()
@@ -114,11 +114,10 @@ fn a_message_that_is_no_refusal_of_ours_is_none_of_ours() {
 }
 
 /// What `CloseSession` refuses with for `rejection`.
-fn close_refuses(rejection: SessionRejection) -> Failed<Refuses<SessionAggregate, CloseSession>> {
+fn close_refuses(rejection: SessionRejection) -> Failed<CloseSessionRefuses> {
     refuse!(
         SessionRejection,
         rejection,
-        Refuses<SessionAggregate, CloseSession>,
         [NoSession => NoSession, NotOwner{requester} => NotOwner]
     )
 }
@@ -145,12 +144,12 @@ fn a_handler_refuses_with_the_message_of_the_rejection_under_its_declared_status
             .find(|(_, r)| *r == rejection)
             .map(|(message, _)| message)
             .expect("in the table");
-        let Failed::Rejected {
-            rejection: choice,
-            status,
-        } = close_refuses(rejection)
-        else {
+        let Failed::Rejected(choice) = close_refuses(rejection) else {
             panic!("a refusal");
+        };
+        let status = match &choice {
+            CloseSessionRefuses::NoSession(_) => <NoSession as Refusal>::REFUSAL_STATUS,
+            CloseSessionRefuses::NotOwner(_) => <NotOwner as Refusal>::REFUSAL_STATUS,
         };
         assert_eq!(TypedRefusal::from(choice), expected);
         assert_eq!(status, declared);

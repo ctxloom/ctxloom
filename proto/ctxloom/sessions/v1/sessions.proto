@@ -17,7 +17,6 @@ import "ctxloom/sessions/v1/outbox.proto";
 import "ctxloom/sessions/v1/removal.proto";
 import "ctxloom/type/v1/type.proto";
 import "ctxloom/options/v1/options.proto";
-import "io/angzarr/scheduler/v1/scheduler.proto";
 import "io/angzarr/v1/options.proto";
 
 // The session, folded from its events. Derived values (its summary, its
@@ -472,21 +471,8 @@ message RetitleRequested {
   string id = 1;
 }
 
-// The sessions' policy towards the scheduler: a retryable titler failure arms its
-// retry alarm on the session's own scheduler stream.
-message ArmsTitleRetryPolicy {
-  option (io.angzarr.v1.component) = {
-    component_name: "sessions-arm-title-retry"
-    policy: {
-      output_aggregate: "scheduler"
-      sends: ["io.angzarr.scheduler.v1.ArmAlarm"]
-    }
-  };
-}
-
 message TitleFailed {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.ArmsTitleRetryPolicy"};
 
   string retitle = 1;
   string reason = 2;

@@ -159,8 +159,11 @@ pub(crate) fn apply(state: &mut SessionState, event: &SessionEvent) {
             if !state.pending_messages.contains(&sent.message_id) {
                 state.pending_messages.push(sent.message_id.clone());
             }
-            // No run to take it: it waits for the next.
-            if sent.run == 0 {
+            // No run to take it: it waits for the next. A settled message (an
+            // older build's) was consumed outside this stream, so only a
+            // primary holds it, for its own `MessagesDelivered` to remove; a
+            // child is never handed its history again.
+            if sent.run == 0 && (!sent.settled || state.owner.is_none()) {
                 unhand(state, &sent.message_id, sent.delivery, sent.sender.as_ref());
             }
             if !state.sent_messages.contains(&sent.message_id) {

@@ -106,6 +106,7 @@ fn sent(id: &str, delivery: Delivery, text: &str) -> SessionEvent {
         sender: None,
         in_reply_to: None,
         sender_turn: None,
+        settled: false,
     })
 }
 
@@ -977,6 +978,7 @@ fn report(id: &str, delivery: Delivery, sender: Option<&str>) -> SessionEvent {
         sender: sender.map(at),
         in_reply_to: None,
         sender_turn: None,
+        settled: false,
     })
 }
 

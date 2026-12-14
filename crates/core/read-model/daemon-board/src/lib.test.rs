@@ -464,6 +464,7 @@ fn a_session_keeps_its_admissions_and_clears() {
             sender: None,
             in_reply_to: None,
             sender_turn: None,
+            settled: false,
         })
         .to_any(),
         SessionEvent::ClearRequested(ClearRequested {

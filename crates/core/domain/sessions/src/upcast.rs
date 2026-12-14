@@ -125,14 +125,19 @@ struct MessageSentV0 {
     engine: String,
     #[prost(message, optional, tag = "9")]
     sender_turn: Option<sessions_proto::v1::SenderTurn>,
+    #[prost(bool, tag = "10")]
+    settled: bool,
 }
 
 /// 0 to 1: an inform becomes a wake whose text opens with
 /// [`INFORM_RECAST_NOTE`]; any other delivery is carried as it is. A message
-/// that predates its addressing has no incarnation, and the gated face.
+/// that predates its addressing has no incarnation, and the gated face; one
+/// that recorded no face is settled (its consumption is not in this stream).
 impl From<MessageSentV0> for sessions_proto::v1::MessageSent {
     fn from(old: MessageSentV0) -> Self {
         let inform = old.delivery == INFORM;
+        // No face: the build that wrote it handled delivery its own way.
+        let settled = old.settled || old.face == UNSPECIFIED_FACE;
         Self {
             message_id: old.message_id,
             delivery: if inform {
@@ -154,6 +159,7 @@ impl From<MessageSentV0> for sessions_proto::v1::MessageSent {
             },
             engine: old.engine,
             sender_turn: old.sender_turn,
+            settled,
         }
     }
 }
@@ -341,6 +347,7 @@ pub fn recorded_inform(sequence: u64, id: &str, text: &str) -> angzarr_embedded:
         face: UNSPECIFIED_FACE,
         engine: String::new(),
         sender_turn: None,
+        settled: false,
     };
     let command =
         Uuid::from_bytes([u8::try_from(sequence).unwrap_or(u8::MAX).saturating_add(1); 16]);

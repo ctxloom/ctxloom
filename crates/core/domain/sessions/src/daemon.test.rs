@@ -234,6 +234,7 @@ fn a_message_records_its_id_delivery_text_and_sender() {
             face: Face::Driven,
             engine: "claude-code".to_string(),
             sender_turn: None,
+            settled: false,
         })]
     );
 }
@@ -279,6 +280,7 @@ fn heard(id: &str, turn: Option<u64>) -> SessionEvent {
             incarnation: 1,
             turn,
         }),
+        settled: false,
     })
 }
 

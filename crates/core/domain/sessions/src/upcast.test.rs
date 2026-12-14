@@ -88,6 +88,7 @@ fn an_old_inform_replays_as_a_wake_marked_as_one_once_an_inform() {
             face: Face::Driven,
             engine: String::new(),
             sender_turn: None,
+            settled: true,
         }]
     );
 }
@@ -144,6 +145,7 @@ fn a_wake_and_other_events_are_read_as_stored() {
         face: Face::Driven,
         engine: String::new(),
         sender_turn: None,
+        settled: false,
     };
     let pages = [page(
         0,
@@ -169,6 +171,7 @@ fn a_message_in_the_current_shape_keeps_its_run_face_and_engine() {
         face: Face::Terminal,
         engine: "claude-code".to_string(),
         sender_turn: None,
+        settled: false,
     };
     let pages = [page(
         0,
@@ -196,6 +199,7 @@ fn a_message_keeps_the_turn_stamp_it_was_recorded_with_and_one_before_it_has_non
             incarnation: 2,
             turn: 9,
         }),
+        settled: false,
     };
     let unstamped = MessageSent {
         message_id: "m5".to_string(),
@@ -340,6 +344,7 @@ fn current_versions_come_back_byte_identical() {
         face: sessions_proto::v1::Face::Driven.into(),
         engine: String::new(),
         sender_turn: None,
+        settled: false,
     });
     sent.value.extend_from_slice(&[0x78, 0x01]);
     assert_eq!(super::message_sent().recast(&sent).unwrap(), sent);
@@ -504,7 +509,110 @@ fn test_the_field_probe_tells_a_missing_field() {
     assert!(current.contains(&9), "sender_turn is field 9: {current:?}");
     let v0 = field_numbers::<super::MessageSentV0>();
     assert!(v0.contains(&9));
-    assert!(!v0.contains(&10), "no field 10: {v0:?}");
+    assert!(!v0.contains(&11), "no field 11: {v0:?}");
     let first = field_numbers::<sessions_proto::v1::SenderTurn>();
     assert!(!first.contains(&3), "a type with two fields has no field 3");
+}
+
+// ------------------------------------------------ MessageSent.settled
+
+/// A message as main wrote it: fields 1-5 only, a wake, no face.
+fn main_message(sequence: u64, id: &str) -> EventPage {
+    let stored = super::MessageSentV0 {
+        message_id: id.to_string(),
+        delivery: sessions_proto::v1::Delivery::Wake.into(),
+        text: "hello".to_string(),
+        sender: None,
+        in_reply_to: None,
+        run: 0,
+        face: 0,
+        engine: String::new(),
+        sender_turn: None,
+        settled: false,
+    };
+    let mut page = super::recorded_inform(sequence, id, "");
+    page.body = Some(event_page::Body::Event(Any {
+        type_url: <sessions_proto::v1::MessageSent as prost::Name>::type_url(),
+        value: stored.encode_to_vec(),
+    }));
+    page
+}
+
+fn minted(owner: Option<&str>) -> EventPage {
+    page(
+        0,
+        &sessions_proto::v1::SessionMinted {
+            harp: "calm-otter".to_string(),
+            engine: "claude-code".to_string(),
+            owner: owner.map(|session| sessions_proto::v1::SessionRef {
+                session: session.to_string(),
+                ..Default::default()
+            }),
+            origin: sessions_proto::v1::Origin::Session.into(),
+            workspace: "none".to_string(),
+            ..Default::default()
+        },
+    )
+}
+
+fn unhanded_after(pages: &[EventPage]) -> Vec<String> {
+    let stream = Stream::<SessionAggregate>::replay(cover(), pages, &registry()).unwrap();
+    stream
+        .state()
+        .state()
+        .unhanded
+        .iter()
+        .map(|held| held.message_id.clone())
+        .collect()
+}
+
+/// Rule 6: a child replayed from main's stream holds no record of what its
+/// run consumed, so none of the messages main stored is handed to its next
+/// run.
+#[test]
+fn a_main_child_stream_leaves_nothing_unhanded() {
+    let pages = [
+        minted(Some("owner-1")),
+        main_message(1, "m1"),
+        main_message(2, "m2"),
+    ];
+    assert!(unhanded_after(&pages).is_empty());
+    let stream = Stream::<SessionAggregate>::replay(cover(), &pages, &registry()).unwrap();
+    assert!(sent_in(&stream).iter().all(|sent| sent.settled));
+}
+
+/// A primary's messages were consumed by its hook's `MessagesDelivered`, in
+/// the same stream: the undelivered ones stay unhanded for its next run.
+#[test]
+fn a_main_primary_stream_keeps_its_undelivered_messages_unhanded() {
+    let delivered = page(
+        3,
+        &sessions_proto::v1::MessagesDelivered {
+            message_ids: vec!["m1".to_string()],
+        },
+    );
+    let pages = [
+        minted(None),
+        main_message(1, "m1"),
+        main_message(2, "m2"),
+        delivered,
+    ];
+    assert_eq!(unhanded_after(&pages), ["m2"]);
+}
+
+/// A message this build recorded (a face on it) is not settled, so a child's
+/// message sent with no run open still waits for its run.
+#[test]
+fn a_current_message_is_not_settled_and_a_child_still_waits_for_its_run() {
+    let current = sessions_proto::v1::MessageSent {
+        message_id: "m1".to_string(),
+        delivery: Delivery::Wake.into(),
+        text: "now".to_string(),
+        face: Face::Driven.into(),
+        ..Default::default()
+    };
+    let pages = [minted(Some("owner-1")), page(1, &current)];
+    assert_eq!(unhanded_after(&pages), ["m1"]);
+    let stream = Stream::<SessionAggregate>::replay(cover(), &pages, &registry()).unwrap();
+    assert!(!sent_in(&stream)[0].settled);
 }

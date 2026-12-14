@@ -294,7 +294,7 @@ async fn a_fact_on_its_own_session_lands_on_the_session_stream() {
     assert_eq!(world.run_pages().await, runs_before, "not on the run");
 }
 
-/// A fact type the run's record does not list is answered PERMISSION_DENIED, and nothing is
+/// A fact type the run's record does not list is answered permission-denied, and nothing is
 /// written. It is no longer answered as the kernel answers a domain it does not serve: angzarr
 /// 14.143 has the coordinator's gate answer PERMISSION_DENIED, and the Captain ruled the old
 /// property (a runner learns nothing of what exists) dropped.
@@ -994,7 +994,7 @@ async fn a_tree_fact_sent_twice_is_a_duplicate_and_one_with_no_key_is_refused() 
     assert_ne!(refused.code(), Code::Ok);
 }
 
-/// A run that holds a write grant on a tree is refused, at the gate and on the wire, each of the four messages that would bind it to an intent: the step's record, its failure, the tree's observation and the abandon of an intent. The run's record here is its fixture's with the step facts taken out, as the store's records of a write-granted run list none; each is answered PERMISSION_DENIED (no longer as the kernel answers a domain it does not serve: angzarr 14.143, and the Captain ruled the old property dropped); nothing is written.
+/// A run that holds a write grant on a tree is refused, at the gate and on the wire, each of the four messages that would bind it to an intent: the step's record, its failure, the tree's observation and the abandon of an intent. The run's record here is its fixture's with the step facts taken out, as the store's records of a write-granted run list none; each is answered permission-denied (no longer as the kernel answers a domain it does not serve: angzarr 14.143, and the Captain ruled the old property dropped); nothing is written.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_run_is_answered_permission_denied_the_step_facts_the_observation_and_the_abandon_on_the_wire(
 ) {

@@ -444,7 +444,7 @@ async fn a_credential_that_does_not_identify_is_unauthenticated_and_writes_nothi
     listener.stop().await.unwrap();
 }
 
-/// A refusal of the gate after identify is answered PERMISSION_DENIED, and nothing is written.
+/// A refusal of the gate after identify is answered permission-denied, and nothing is written.
 ///
 /// The gate no longer answers it as the kernel answers a domain that is not there: angzarr 14.143
 /// has the coordinator's own gate answer PERMISSION_DENIED, and the Captain ruled the old property

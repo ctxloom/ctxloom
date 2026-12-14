@@ -10,22 +10,29 @@
 //! payload on `StationAttached`, for the `station-index`.
 
 #[allow(dead_code)]
-mod generated {
+mod domain {
     include!(concat!(env!("OUT_DIR"), "/ctxloom.station.v1.domain.rs"));
 }
+include!(concat!(env!("OUT_DIR"), "/refusals.rs"));
+include!(concat!(env!("OUT_DIR"), "/angzarr-adapters.rs"));
+/// Each component's generated descriptor: the proto is its only declaration.
+mod descriptors {
+    include!(concat!(env!("OUT_DIR"), "/angzarr-descriptors.rs"));
+}
+/// The generated registration reads each component's first implementation at
+/// `crate::default_<component>::Default<Component>`.
+mod default_station {
+    pub use crate::StationAggregate as DefaultStation;
+}
+include!(concat!(env!("OUT_DIR"), "/angzarr-register.rs"));
 mod aggregate;
 mod name;
 mod refusal;
 mod rejection;
 mod state;
 
-/// The station aggregate's commands, one variant per command type.
-pub type StationCommand = StationStateCommand;
-/// The station aggregate's events, one variant per event type.
-pub type StationEvent = StationStateEvent;
-
 pub use aggregate::StationAggregate;
-pub use generated::*;
+pub use domain::*;
 pub use name::{attach_key, bootstrap_key, host_site, station_name, station_root};
 pub use refusal::NotOurs;
 #[cfg(any(test, feature = "test-support"))]

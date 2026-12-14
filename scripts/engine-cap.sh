@@ -67,13 +67,14 @@ if ! command -v systemd-run >/dev/null 2>&1; then
     echo "engine-cap: $name: running UNCAPPED: systemd-run is not on PATH" >&2
     exec "$real" "$@"
 fi
-unset_runtime=()
+# systemd adds INVOCATION_ID to a scope's processes, and the wrapper may add
+# XDG_RUNTIME_DIR: the engine's environment is not to gain either.
+unset_runtime=(env -u INVOCATION_ID)
 if [ -z "${XDG_RUNTIME_DIR:-}" ]; then
     run_user=${ENGINE_CAP_RUN_USER:-/run/user}/$(id -u)
     if [ -S "$run_user/bus" ]; then
         export XDG_RUNTIME_DIR=$run_user
-        # The engine's environment is not to gain a variable the wrapper needed.
-        unset_runtime=(env -u XDG_RUNTIME_DIR)
+        unset_runtime=(env -u INVOCATION_ID -u XDG_RUNTIME_DIR)
     fi
 fi
 if [ ! -S "${XDG_RUNTIME_DIR:-/nonexistent}/bus" ] && [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
@@ -84,4 +85,4 @@ fi
 exec systemd-run --user --scope --quiet --collect \
     --unit "ctxloom-engine-$$-$RANDOM" \
     -p "MemoryMax=$memory_max" -p "MemorySwapMax=$swap_max" -p OOMPolicy=continue \
-    -- ${unset_runtime[@]+"${unset_runtime[@]}"} "$real" "$@"
+    -- "${unset_runtime[@]}" "$real" "$@"

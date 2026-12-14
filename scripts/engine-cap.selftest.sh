@@ -75,6 +75,14 @@ fi
 real_cgroup_file() { echo "/sys/fs/cgroup$(sed -n 's/^0:://p' <<< "$1")/$2"; }
 run_engine() { PATH="$tmp/real:$base_path" env -u XDG_RUNTIME_DIR "$@" "$cap" claude z; }
 
+cat > "$tmp/real/envprobe" <<'ENGINE'
+#!/bin/sh
+echo "invocation:${INVOCATION_ID-unset}"
+ENGINE
+chmod +x "$tmp/real/envprobe"
+PATH="$tmp/real:$base_path" env -u XDG_RUNTIME_DIR "$cap" envprobe > "$tmp/out" 2> "$tmp/err" || fail "invocation: failed: $(cat "$tmp/err")"
+grep -qx "invocation:unset" "$tmp/out" || fail "systemd's INVOCATION_ID reached the engine, whose environment is its own whole: $(cat "$tmp/out")"
+
 run_engine > "$tmp/out" 2> "$tmp/err" || fail "scope: failed: $(cat "$tmp/err")"
 grep -qx "runtime:unset" "$tmp/out" || fail "scope: XDG_RUNTIME_DIR reached the engine: $(cat "$tmp/out")"
 cg=$(grep "^0::" "$tmp/out") || fail "scope: no cgroup: $(cat "$tmp/out")"

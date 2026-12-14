@@ -7,22 +7,29 @@
 //! is trusted, or revoking what is not, records nothing.
 
 #[allow(dead_code)]
-mod generated {
+mod domain {
     include!(concat!(env!("OUT_DIR"), "/ctxloom.trust.v1.domain.rs"));
 }
+include!(concat!(env!("OUT_DIR"), "/refusals.rs"));
+include!(concat!(env!("OUT_DIR"), "/angzarr-adapters.rs"));
+/// Each component's generated descriptor: the proto is its only declaration.
+mod descriptors {
+    include!(concat!(env!("OUT_DIR"), "/angzarr-descriptors.rs"));
+}
+/// The generated registration reads each component's first implementation at
+/// `crate::default_<component>::Default<Component>`.
+mod default_trust {
+    pub use crate::TrustAggregate as DefaultTrust;
+}
+include!(concat!(env!("OUT_DIR"), "/angzarr-register.rs"));
 mod aggregate;
 mod name;
 mod refusal;
 mod rejection;
 mod state;
 
-/// The trust aggregate's commands, one variant per command type.
-pub type TrustCommand = TrustStateCommand;
-/// The trust aggregate's events, one variant per event type.
-pub type TrustEvent = TrustStateEvent;
-
 pub use aggregate::TrustAggregate;
-pub use generated::*;
+pub use domain::*;
 pub use name::{trust_name, trust_root, TrustName};
 pub use refusal::NotOurs;
 #[cfg(any(test, feature = "test-support"))]

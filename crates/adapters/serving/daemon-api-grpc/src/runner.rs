@@ -51,7 +51,15 @@ pub use writes::{CoordinatedWrites, RunnerWrites};
 /// admitted it. Nothing is recorded by receiving it; what the daemon learns
 /// durably, the runner wrote as a fact.
 pub trait ControlEvents: Send + Sync {
-    /// The lease renewal.
+    /// The runner's `Attach` stream is open for `run`: what it returns is
+    /// held for as long as the stream lives, and dropped when it ends, so the
+    /// daemon's liveness of the run is the stream's. The default holds
+    /// nothing.
+    fn holding(self: Arc<Self>, run: &str) -> Option<Box<dyn std::any::Any + Send>> {
+        let _ = run;
+        None
+    }
+    /// The runner said it is alive (`Alive`).
     fn alive(&self, run: &str);
     /// The runner acted on control message `applied.number`.
     fn applied(&self, run: &str, applied: &Applied);
@@ -579,6 +587,9 @@ impl RunnerService for RunnerServer {
             },
         };
         tokio::spawn(async move {
+            // The stream is the runner's liveness: held until this task, which
+            // reads it, ends.
+            let _alive = Arc::clone(&events).holding(&run);
             loop {
                 // Read before the list: a change between them is not lost.
                 let position = feeding.as_ref().map(|feeding| feeding.owed.position());

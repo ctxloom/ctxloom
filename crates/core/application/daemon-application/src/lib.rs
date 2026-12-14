@@ -57,8 +57,9 @@ mod watches;
 
 pub use daemon::{record_bootstrap, Daemon, Folds, Place, Ports, Taken};
 pub use holder_records::StoreHolderRecords;
+pub use lease::runner_holder;
 pub(crate) use lease::FRONTEND_HOLDERS;
-pub use liveness::{Liveness, Open};
+pub use liveness::{Holding, Liveness, Open};
 pub use one_shot::{
     Created, HostProject, HostRequest, OneShotHost, OneShots, Told, STOP_GRACE_MS, STOP_SIGNAL,
 };

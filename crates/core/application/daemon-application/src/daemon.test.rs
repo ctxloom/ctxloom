@@ -1978,7 +1978,7 @@ async fn a_station_and_a_frontend_are_judged_apart() {
         folded_by_the_kernel(&folds.launches, &edge, run_cover()).await;
         daemon.tick(&edge.store, edge.catalog(), false).await;
         // The station's renewals reach the station liveness, which the daemon keeps beside the
-        // frontends': renew the frontend alone, as the API's `RenewLease` does.
+        // frontends': renew the frontend alone.
         for _ in 0..3 {
             *clock.0.lock().unwrap() += std::time::Duration::from_secs(20);
             edge.advance(20);
@@ -1994,5 +1994,109 @@ async fn a_station_and_a_frontend_are_judged_apart() {
             1,
             "the station nobody renewed lapsed"
         );
+    }
+}
+
+// ------------------------------------------------ the holder's open stream
+
+/// A daemon over the `CHILD` run held by `holder`, as [`watching_a_frontend`]'s is.
+async fn watching_a_holder(
+    edge: &Arc<TestEdge>,
+    holder: &str,
+) -> (Daemon<TestEdge>, Passing, Arc<crate::Liveness>) {
+    a_run(edge, true).await;
+    take_lease(edge, CHILD, holder).await;
+    let folds = Folds::default();
+    let clock = Passing::default();
+    let liveness = Arc::new(crate::Liveness::new(Arc::new(clock.clone())));
+    let mut daemon = Daemon::new(Ports {
+        folds: folds.clone(),
+        ..ports(edge, Vec::new(), Plans::default(), Box::new(|_| {}))
+    })
+    .clocked(Arc::new(clock.clone()))
+    .dated(Arc::new(StoreClock(Arc::clone(edge))))
+    .keeping_liveness(Arc::clone(&liveness));
+    folded_by_the_kernel(&folds.launches, edge, session_cover(CHILD)).await;
+    folded_by_the_kernel(&folds.launches, edge, run_cover()).await;
+    daemon.tick(&edge.store, edge.catalog(), false).await;
+    (daemon, clock, liveness)
+}
+
+/// The holder, and its lease's holder string, of each kind of holder a stream keeps live: a terminal frontend's `WatchRun` and a runner's `Attach`.
+fn stream_holders() -> [String; 2] {
+    [FRONTEND.to_string(), crate::runner_holder(&run_text())]
+}
+
+/// A holder that keeps its stream open is alive however long that is, with nothing renewed: well past the lease's time and the old renewal interval, its lease does not lapse.
+#[tokio::test]
+async fn a_holder_with_its_stream_open_keeps_its_lease_with_no_renewal() {
+    for holder in stream_holders() {
+        let edge = Arc::new(TestEdge::new());
+        let (mut daemon, clock, liveness) = watching_a_holder(&edge, &holder).await;
+        let _stream = liveness.holding(&run_text(), &holder);
+        for _ in 0..20 {
+            *clock.0.lock().unwrap() += run_ports::renew_every(LEASE_SECONDS) * 3;
+            edge.advance(LEASE_SECONDS);
+            daemon.tick(&edge.store, edge.catalog(), false).await;
+        }
+        assert!(run_ends(&edge).await.is_empty(), "{holder}");
+    }
+}
+
+/// A holder whose stream has ended has its lease lapse once the lease's time has passed from the end: not before, and not measured from when it was opened.
+#[tokio::test]
+async fn a_holder_whose_stream_ends_has_its_lease_lapse_after_its_time() {
+    for holder in stream_holders() {
+        let edge = Arc::new(TestEdge::new());
+        let (mut daemon, clock, liveness) = watching_a_holder(&edge, &holder).await;
+        let stream = liveness.holding(&run_text(), &holder);
+        // The stream is open for a long while, so the time since the holder
+        // was first seen is far past the lease's.
+        for _ in 0..4 {
+            *clock.0.lock().unwrap() +=
+                std::time::Duration::from_secs(u64::from(LEASE_SECONDS) * 2);
+            edge.advance(LEASE_SECONDS * 2);
+            daemon.tick(&edge.store, edge.catalog(), false).await;
+        }
+        assert!(run_ends(&edge).await.is_empty(), "{holder}: open");
+        // Some time passes with the stream still open and no round judging it:
+        // the lease's time is measured from the end, not from the last round.
+        *clock.0.lock().unwrap() += std::time::Duration::from_secs(20);
+        edge.advance(20);
+        drop(stream);
+        *clock.0.lock().unwrap() += std::time::Duration::from_secs(u64::from(LEASE_SECONDS));
+        edge.advance(LEASE_SECONDS);
+        daemon.tick(&edge.store, edge.catalog(), false).await;
+        assert!(
+            run_ends(&edge).await.is_empty(),
+            "{holder}: not before the lease's time has passed from the end"
+        );
+        *clock.0.lock().unwrap() += std::time::Duration::from_secs(1);
+        edge.advance(1);
+        daemon.tick(&edge.store, edge.catalog(), false).await;
+        assert_eq!(
+            run_ends(&edge).await,
+            [runs::EndCause::RunnerLoss],
+            "{holder}"
+        );
+    }
+}
+
+/// A stream that is opened again within the lease's time keeps the lease: a break the holder mends is no lapse.
+#[tokio::test]
+async fn a_stream_opened_again_within_the_lease_time_keeps_the_lease() {
+    for holder in stream_holders() {
+        let edge = Arc::new(TestEdge::new());
+        let (mut daemon, clock, liveness) = watching_a_holder(&edge, &holder).await;
+        drop(liveness.holding(&run_text(), &holder));
+        *clock.0.lock().unwrap() += std::time::Duration::from_secs(u64::from(LEASE_SECONDS) - 1);
+        edge.advance(LEASE_SECONDS - 1);
+        let _again = liveness.holding(&run_text(), &holder);
+        for _ in 0..5 {
+            *clock.0.lock().unwrap() += std::time::Duration::from_secs(u64::from(LEASE_SECONDS));
+            edge.advance(LEASE_SECONDS);
+            daemon.tick(&edge.store, edge.catalog(), false).await;
+        }
+        assert!(run_ends(&edge).await.is_empty(), "{holder}");
     }
 }

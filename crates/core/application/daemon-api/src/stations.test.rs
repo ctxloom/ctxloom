@@ -79,7 +79,7 @@ async fn test_the_stations_are_served_only_where_the_api_keeps_a_liveness() {
     let with = f
         .restarted()
         .await
-        .renewing(liveness)
+        .tracking(liveness)
         .stationing_with(|_, _| Arc::new(Answering) as Arc<dyn Stations>);
     let said = with
         .get_site_status(v1::GetSiteStatusRequest {

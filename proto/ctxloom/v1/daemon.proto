@@ -247,10 +247,15 @@ service Ctxloom {
   rpc StopSession(StopSessionRequest) returns (StopSessionResponse) {
     option (google.api.method_signature) = "name";
   }
-  // A frontend says it is still alive: the daemon keeps it in memory and
-  // records nothing. A holder the daemon has not heard from within its lease's
-  // time has its lapse recorded, which ends its run.
+  // REMOVED (R-stream-liveness): a holder's liveness is the stream it keeps
+  // open to the daemon (a frontend's `WatchRun` naming its lease's `holder`, a
+  // runner's `Attach`), so nothing renews. The daemon no longer serves this
+  // call: it answers UNIMPLEMENTED. The RPC stays declared, deprecated, because
+  // the gRPC level of the protos never deletes one (proto/buf.yaml:
+  // RPC_NO_DELETE) and proto3 has no `reserved` for an RPC; it is never given
+  // another meaning.
   rpc RenewLease(RenewLeaseRequest) returns (RenewLeaseResponse) {
+    option deprecated = true;
     option (google.api.method_signature) = "run,holder";
   }
   // `session transcript show`; `transcript list` is `ListSessions` with
@@ -1753,7 +1758,8 @@ message StopSessionResponse {
   optional bool applied = 2;
 }
 
-// A frontend's renewal of the lease it holds on its run.
+// A frontend's renewal of the lease it holds on its run. Deprecated with its
+// RPC (R-stream-liveness): nothing sends it.
 message RenewLeaseRequest {
   // The run whose lease is renewed: its stream's root, as UUID text.
   string run = 1 [(google.api.field_behavior) = REQUIRED];
@@ -2889,6 +2895,11 @@ message WatchRunRequest {
   // events with the same `position`, so a client that heard part of a page
   // asks for it again. Zero, from the first. Additive.
   uint64 from_position = 2 [(google.api.field_behavior) = OPTIONAL];
+  // The lease holder this stream speaks for (`frontend:<pid>`), as it named
+  // itself when it took its run's lease: while the stream is open the holder is
+  // alive, and when it ends the lease's time starts. Empty: a watcher that
+  // holds no lease keeps none alive. Additive.
+  string holder = 3 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // A one-shot's end. Stopped by `RequestStop`: exit 128 plus the signal's

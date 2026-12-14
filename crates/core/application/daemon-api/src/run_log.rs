@@ -145,7 +145,7 @@ impl<E> WatchLog<E> {
 }
 
 /// A run's watch: the events its stream tells, from a position.
-pub struct RunStream(RunTail);
+pub struct RunStream(RunTail, Option<daemon_application::Holding>);
 
 impl RunStream {
     pub(crate) fn of<E: Edge + 'static>(
@@ -154,15 +154,24 @@ impl RunStream {
         run: &str,
         from: u64,
     ) -> RunStream {
-        RunStream(RunTail::new(
-            Arc::new(WatchLog {
-                edge,
-                commits,
-                fold: Mutex::new(Fold::default()),
-            }),
-            run,
-            from,
-        ))
+        RunStream(
+            RunTail::new(
+                Arc::new(WatchLog {
+                    edge,
+                    commits,
+                    fold: Mutex::new(Fold::default()),
+                }),
+                run,
+                from,
+            ),
+            None,
+        )
+    }
+
+    /// This watch, the holder it speaks for kept alive until it is dropped.
+    pub(crate) fn holding(mut self, holding: Option<daemon_application::Holding>) -> RunStream {
+        self.1 = holding;
+        self
     }
 
     /// A watch that tells `events`, each at the sequence of its place, and
@@ -173,7 +182,7 @@ impl RunStream {
             .zip(0..)
             .map(|(event, sequence)| Logged { sequence, event })
             .collect();
-        RunStream(RunTail::new(Arc::new(Listed(logged)), "scripted", 0))
+        RunStream(RunTail::new(Arc::new(Listed(logged)), "scripted", 0), None)
     }
 
     /// The next event, awaited: none once the run's end was told. Each

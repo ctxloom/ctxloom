@@ -9020,29 +9020,49 @@ fn child_told(w: &World, owner: &str, child: &str, text: &str) {
 /// Alice launches `child` of `owner` herself (`session launch`), on
 /// `agent` (none: the project's), with a first task.
 pub(super) fn user_launches(w: &mut World, owner: &str, child: &str, agent: Option<&str>) {
+    user_launches_all(w, owner, &[child], agent);
+}
+
+/// Alice launches each of `children` of `owner` herself, [`LAUNCHES_AT_ONCE`]
+/// at a time (the daemon serves its launches at once, as when several
+/// terminals launch together).
+fn user_launches_all(w: &mut World, owner: &str, children: &[&str], agent: Option<&str>) {
     hosting_daemon(w);
     watch_session(w, owner);
-    let mut args = vec![
-        "session",
-        "launch",
-        owner,
-        "--runtime",
-        "host",
-        "--workspace",
-        "none",
-        "--name",
-        child,
-    ];
-    if let Some(agent) = agent {
-        args.extend(["--agent", agent]);
-    }
-    args.push("a task");
     let mut env = env_of(w);
     env.push(("ANTHROPIC_API_KEY".to_string(), "a-key".to_string())); // gitleaks:allow
     let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
-    let launched = w.common.project.run_with(&env, &args);
-    assert_eq!(launched.code, 0, "{}", launched.said());
+    let project = &w.common.project;
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        for _ in 0..LAUNCHES_AT_ONCE.min(children.len()) {
+            scope.spawn(|| loop {
+                let i = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let Some(child) = children.get(i) else { break };
+                let mut args = vec![
+                    "session",
+                    "launch",
+                    owner,
+                    "--runtime",
+                    "host",
+                    "--workspace",
+                    "none",
+                    "--name",
+                    child,
+                ];
+                if let Some(agent) = agent {
+                    args.extend(["--agent", agent]);
+                }
+                args.push("a task");
+                let launched = project.run_with(&env, &args);
+                assert_eq!(launched.code, 0, "{}", launched.said());
+            });
+        }
+    });
 }
+
+/// How many launches of a scenario's setup run at once.
+const LAUNCHES_AT_ONCE: usize = 4;
 
 /// `owner` holds `count` open children, each launched by Alice and idle once
 /// its first turn ended: the delegation limit's evidence.
@@ -9051,10 +9071,9 @@ fn holds_open_children(w: &mut World, owner: String, count: u32) {
     // The planted owner is seeded first, so the daemon knows it.
     hosting_daemon(w);
     w.before_run();
-    for n in 1..=count {
-        let child = format!("held-child-{n:02}");
-        user_launches(w, &owner, &child, None);
-    }
+    let children: Vec<String> = (1..=count).map(|n| format!("held-child-{n:02}")).collect();
+    let children: Vec<&str> = children.iter().map(String::as_str).collect();
+    user_launches_all(w, &owner, &children, None);
 }
 
 /// The orchestrator: Alice's session.

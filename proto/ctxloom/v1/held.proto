@@ -51,7 +51,9 @@ message HeldFact {
   // deliverer checks): a redelivery is a DUPLICATE.
   string external_id = 3;
 
-  // The angzarr `CommandBook`, prost-encoded, exactly as the hook made it.
+  // The angzarr `ReferenceBook`, prost-encoded, exactly as the hook made it. A file of
+  // an earlier format (`CTXHELD\x03` and before) holds the earlier wire shape: a `CommandBook`
+  // whose page body is a Fact; the hold's reader lifts it (`fact-spool`'s revision 2 to 3).
   bytes book = 4;
 
   // The hook's clock when it held the fact: an age to report, ordering

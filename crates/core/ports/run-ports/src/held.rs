@@ -32,7 +32,7 @@
 use std::fmt;
 use std::time::Duration;
 
-use angzarr_embedded::v1::CommandBook;
+use angzarr_embedded::v1::{CommandBook, ReferenceBook};
 use coded_diagnostic::{code, Arg, Diagnostic};
 use daemon_proto::google::protobuf::Timestamp;
 use daemon_proto::Packages;
@@ -69,7 +69,7 @@ pub fn up_to_date(daemon: &str, fact: &str) -> bool {
 }
 
 /// A fact kept for later: the hook's stamp, its session, the fact's
-/// external id and its `CommandBook`'s exact bytes. Its `Debug` shows the
+/// external id and its `ReferenceBook`'s exact bytes. Its `Debug` shows the
 /// external id, the stamp and the book's size, never the book.
 #[derive(Clone, PartialEq)]
 pub struct HeldFact {
@@ -79,7 +79,7 @@ pub struct HeldFact {
     pub session: String,
     /// The fact's `FactOrigin.external_id`.
     pub external_id: String,
-    /// The `CommandBook`, prost-encoded.
+    /// The `ReferenceBook`, prost-encoded.
     pub book: Vec<u8>,
     /// The hook's clock when it held the fact (an age; orders nothing).
     pub held_at: Option<Timestamp>,
@@ -98,7 +98,7 @@ impl HeldFact {
         stamp: impl Into<String>,
         session: impl Into<String>,
         external_id: impl Into<String>,
-        book: &CommandBook,
+        book: &ReferenceBook,
         held_at: Option<Timestamp>,
     ) -> HeldFact {
         HeldFact {
@@ -128,8 +128,8 @@ impl HeldFact {
     }
 
     /// The book as it was held; an error when its bytes do not decode.
-    pub fn decode_book(&self) -> Result<CommandBook, prost::DecodeError> {
-        CommandBook::decode(self.book.as_slice())
+    pub fn decode_book(&self) -> Result<ReferenceBook, prost::DecodeError> {
+        ReferenceBook::decode(self.book.as_slice())
     }
 }
 
@@ -149,7 +149,7 @@ impl fmt::Debug for HeldFact {
 /// daemon-API write's request, as the writer built it.
 #[derive(Clone, PartialEq)]
 pub enum HeldBody {
-    /// An angzarr `CommandBook`, prost-encoded (as [`HeldFact::book`]).
+    /// An angzarr `CommandBook`, prost-encoded (a `ReferenceBook` for a fact, [`HeldFact::book`]).
     Book(Vec<u8>),
     /// A daemon-API write's request, as an `Any` is: its type URL names the
     /// package (and so the revision) it was written in, `value` is its

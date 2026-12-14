@@ -961,13 +961,15 @@ fn own_book(fact: &HeldFact, session: &Uuid) -> Option<CommandBook> {
             (runs::RUN_DOMAIN, runs::run_root(&text, incarnation))
         }
     };
-    if cover.domain != domain || cover.root.as_ref() != Some(&root) {
+    if cover.aggregate != domain || cover.root.as_ref() != Some(&root) {
         return None;
     }
-    let Some(command_page::Body::Fact(body)) = book.page.as_ref()?.body.as_ref() else {
+    let Some(angzarr_embedded::v1::fact_page::Provenance::External(origin)) =
+        book.page.as_ref()?.provenance.as_ref()
+    else {
         return None;
     };
-    (body.origin.as_ref()?.external_id == fact.external_id).then_some(book)
+    (origin.external_id == fact.external_id).then_some(book)
 }
 
 #[cfg(test)]

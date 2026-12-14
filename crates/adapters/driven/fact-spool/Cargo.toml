@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 # The records' CRC-32 (held.proto's frame), already in the lock (zip's).
 crc32fast = "1"
+angzarr-embedded.workspace = true
 daemon-proto.workspace = true
 file-lock.workspace = true
 file-system.workspace = true

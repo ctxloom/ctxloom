@@ -27,7 +27,7 @@ use angzarr_coordinator::angzarr_ports::BoxFuture;
 use angzarr_coordinator::{
     Allowlist, Arrival, BodyKind, Credential, Gate, Principal, Scheme, Unauthenticated,
 };
-use angzarr_embedded::v1::{command_page, CommandBook, CommandPage, Cover};
+use angzarr_embedded::v1::{CommandBook, Cover, ReferenceBook};
 use angzarr_embedded::Payload;
 use library_tree::LibraryCommand;
 use run_ports::{Bearer, HolderKind, Token, TokenDigest, TokenSource};
@@ -303,7 +303,7 @@ impl RunGate {
     /// names. A stamp that refused a command leaves its cover no root, which
     /// names none.
     fn footprint_tree(&self, runner: &Runner, cover: &Cover) -> bool {
-        cover.domain == library_tree::LIBRARY_DOMAIN
+        cover.aggregate == library_tree::LIBRARY_DOMAIN
             && cover.root.as_ref().is_some_and(|root| {
                 runner
                     .footprint
@@ -318,12 +318,7 @@ impl RunGate {
     /// leaves a refused command no stream; this says why, by a stable code
     /// ([`Denied`]).
     pub fn denial(&self, runner: &Runner, book: &CommandBook) -> Option<Denied> {
-        let command = match book.page.as_ref().and_then(|page| page.body.as_ref()) {
-            Some(command_page::Body::Command(command)) => command,
-            Some(command_page::Body::Fact(_)) => return self.fact_denial(runner, book),
-            None => return None,
-        };
-        let library = LibraryCommand::from_any(command.payload.as_ref()?).ok()?;
+        let library = LibraryCommand::from_any(book.page.as_ref()?.payload.as_ref()?).ok()?;
         let Some(tree) = crate::footprint::tree_of(&library) else {
             return Some(Denied::NotARunsCommand);
         };
@@ -345,9 +340,9 @@ impl RunGate {
     /// files, so it needs a WRITE grant on the tree whose stream it is for. A
     /// tree the footprint only reads, or does not name, is refused as no
     /// grant, which a runner answers by asking.
-    fn fact_denial(&self, runner: &Runner, book: &CommandBook) -> Option<Denied> {
+    pub fn fact_denial(&self, runner: &Runner, book: &ReferenceBook) -> Option<Denied> {
         let cover = book.cover.as_ref()?;
-        if cover.domain != library_tree::LIBRARY_DOMAIN {
+        if cover.aggregate != library_tree::LIBRARY_DOMAIN {
             return None;
         }
         let root = cover.root.as_ref()?;
@@ -367,12 +362,7 @@ impl RunGate {
         }
         // A step done restates what the step left: only paths a write grant
         // of the tree covers.
-        let Some(command_page::Body::Fact(fact)) =
-            book.page.as_ref().and_then(|page| page.body.as_ref())
-        else {
-            return None;
-        };
-        let payload = fact.payload.as_ref()?;
+        let payload = book.page.as_ref()?.payload.as_ref()?;
         crate::footprint::observed_denial(&writes, payload)
     }
 
@@ -452,7 +442,7 @@ impl Gate for RunGate {
         let identity = runner.identity();
         *cover == identity.run_cover()
             || *cover == identity.session_cover()
-            || (cover.domain == sessions::SESSION_DOMAIN && cover.root.is_some())
+            || (cover.aggregate == sessions::SESSION_DOMAIN && cover.root.is_some())
             || self.footprint_tree(runner, cover)
     }
 
@@ -465,23 +455,7 @@ impl Gate for RunGate {
         let Some(page) = book.page.as_mut() else {
             return book;
         };
-        let command = match page.body.as_mut() {
-            Some(command_page::Body::Command(command)) => command,
-            Some(command_page::Body::Fact(_)) => {
-                book.cover = refused_if_foreign(identity, book.cover.take());
-                // A library fact the footprint does not allow is left no
-                // stream, which the re-check after the stamp refuses.
-                if refused {
-                    book.cover = book.cover.take().map(|cover| Cover {
-                        root: None,
-                        ..cover
-                    });
-                }
-                return book;
-            }
-            None => return book,
-        };
-        let is_library = command
+        let is_library = page
             .payload
             .as_ref()
             .is_some_and(|payload| LibraryCommand::from_any(payload).is_ok());
@@ -497,7 +471,7 @@ impl Gate for RunGate {
             }
             return book;
         }
-        let Some(Ok(decoded)) = command.payload.as_ref().map(SessionCommand::from_any) else {
+        let Some(Ok(decoded)) = page.payload.as_ref().map(SessionCommand::from_any) else {
             return book;
         };
         let requester = identity.requester(&runner.facts.project_id);
@@ -511,7 +485,28 @@ impl Gate for RunGate {
         ) {
             book.cover = Some(identity.session_cover());
         }
-        command.payload = Some(stamped.to_any());
+        page.payload = Some(stamped.to_any());
+        book
+    }
+
+    fn stamp_fact(&self, runner: &Runner, mut book: ReferenceBook) -> ReferenceBook {
+        let refused = self.fact_denial(runner, &book).is_some();
+        if !refused {
+            if let Some(payload) = book.page.as_mut().and_then(|page| page.payload.as_mut()) {
+                if let Some(mapped) = step_fact_in_namespace(&runner.run_id(), payload) {
+                    *payload = mapped;
+                }
+            }
+        }
+        book.cover = refused_if_foreign(runner.identity(), book.cover.take());
+        // A library fact the footprint does not allow is left no stream, which the re-check
+        // after the stamp refuses.
+        if refused {
+            book.cover = book.cover.take().map(|cover| Cover {
+                root: None,
+                ..cover
+            });
+        }
         book
     }
 }
@@ -530,40 +525,24 @@ pub fn run_request_id(run: &str, given: &str) -> String {
     .to_string()
 }
 
-/// A run's library intents put into the run's own namespace: its command
-/// ids and the request ids of its step facts.
+/// A run's library commands put into the run's own namespace: its command ids (a step fact's
+/// request id is mapped by [`RunGate::stamp_fact`]).
 fn namespaced(runner: &Runner, book: &mut CommandBook) {
     let run = runner.run_id();
-    let Some(CommandPage {
-        command_id, body, ..
-    }) = book.page.as_mut()
-    else {
+    let Some(page) = book.page.as_mut() else {
         return;
     };
-    match body {
-        Some(command_page::Body::Command(command)) => {
-            if !matches!(
-                command.payload.as_ref().map(LibraryCommand::from_any),
-                Some(Ok(_))
-            ) {
-                return;
-            }
-            if let Some(id) = command_id.as_mut() {
-                let given = uuid_text(&id.value);
-                let mapped = uuid::Uuid::parse_str(&run_request_id(&run, &given))
-                    .expect("a derived id is a UUID");
-                id.value = mapped.as_bytes().to_vec().into();
-            }
-        }
-        Some(command_page::Body::Fact(fact)) => {
-            let Some(payload) = fact.payload.as_mut() else {
-                return;
-            };
-            if let Some(mapped) = step_fact_in_namespace(&run, payload) {
-                *payload = mapped;
-            }
-        }
-        None => {}
+    if !matches!(
+        page.payload.as_ref().map(LibraryCommand::from_any),
+        Some(Ok(_))
+    ) {
+        return;
+    }
+    if let Some(id) = page.command_id.as_mut() {
+        let given = uuid_text(&id.value);
+        let mapped =
+            uuid::Uuid::parse_str(&run_request_id(&run, &given)).expect("a derived id is a UUID");
+        id.value = mapped.as_bytes().to_vec().into();
     }
 }
 
@@ -608,7 +587,7 @@ fn uuid_text(bytes: &[u8]) -> String {
 fn refused_if_foreign(identity: &Identity, cover: Option<Cover>) -> Option<Cover> {
     match cover {
         Some(sent)
-            if sent.domain == sessions::SESSION_DOMAIN && sent != identity.session_cover() =>
+            if sent.aggregate == sessions::SESSION_DOMAIN && sent != identity.session_cover() =>
         {
             Some(Cover { root: None, ..sent })
         }

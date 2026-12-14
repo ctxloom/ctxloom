@@ -494,7 +494,7 @@ fn a_hold_of_another_format_is_never_touched() {
     let s = root(1);
     fs.create_dir_all(spool.dir(), super::PRIVATE_DIR).unwrap();
     let mut future = MAGIC.to_vec();
-    future[7] = 4;
+    future[7] = 5;
     future.extend_from_slice(b"whatever a later ctxloom writes");
     append_raw(&fs, &spool.hold_path(&s), &future);
     let refused = |e: HoldError| assert!(matches!(e, HoldError::Format { .. }), "{e:?}");
@@ -1398,7 +1398,7 @@ fn a_ctxheld_v1_file_reads_as_revision_zero_and_is_rewritten_current_at_settle()
     assert_eq!(batch.settle(|_| true).unwrap(), Settled::Cut { kept: 2 });
     assert_eq!(
         magic_of(&fs, &spool, &s),
-        b"CTXHELD\x03",
+        b"CTXHELD\x04",
         "rewritten to the current format"
     );
     assert_eq!(
@@ -1415,7 +1415,7 @@ fn a_command_appended_to_a_ctxheld_v1_file_makes_it_current() {
     let s = root(1);
     put_v1_hold(&fs, &spool, &s);
     assert_eq!(spool.hold_command(&s, command("m1")).unwrap(), Held::Kept);
-    assert_eq!(magic_of(&fs, &spool, &s), b"CTXHELD\x03");
+    assert_eq!(magic_of(&fs, &spool, &s), b"CTXHELD\x04");
     assert_eq!(
         held(&spool, &s),
         ["hook:prompt:old-1", "gap:hook:prompt:old-2:bound", "cmd:m1"]
@@ -1429,7 +1429,7 @@ fn a_fact_appended_to_a_ctxheld_v1_file_keeps_the_order_and_makes_it_current() {
     let s = root(1);
     put_v1_hold(&fs, &spool, &s);
     spool.hold(&s, fact("new")).unwrap();
-    assert_eq!(magic_of(&fs, &spool, &s), b"CTXHELD\x03");
+    assert_eq!(magic_of(&fs, &spool, &s), b"CTXHELD\x04");
     assert_eq!(
         held(&spool, &s),
         ["hook:prompt:old-1", "gap:hook:prompt:old-2:bound", "new"]
@@ -1484,7 +1484,7 @@ fn a_count_of_a_hold_of_another_format_is_a_format_error() {
     let s = root(1);
     fs.create_dir_all(spool.dir(), super::PRIVATE_DIR).unwrap();
     let mut future = MAGIC.to_vec();
-    future[7] = 4;
+    future[7] = 5;
     append_raw(&fs, &spool.hold_path(&s), &future);
     assert!(matches!(
         spool.count(&s).unwrap_err(),

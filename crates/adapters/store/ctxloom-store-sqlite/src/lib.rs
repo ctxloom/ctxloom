@@ -199,6 +199,7 @@ impl Stores {
         self.opener
             .open_existing(&self.path())
             .await
+            .map(|connections| connections.map(SqliteStore::over))
             .map_err(OpenError::into_store_error)
     }
 
@@ -232,6 +233,7 @@ impl Stores {
         self.opener
             .open_for_write(&self.path())
             .await
+            .map(SqliteStore::over)
             .map_err(StoreOpenError::Open)
     }
 }

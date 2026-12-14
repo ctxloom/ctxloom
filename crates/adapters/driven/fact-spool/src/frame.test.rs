@@ -102,7 +102,7 @@ fn a_frame_is_its_length_its_crc_and_its_payload() {
     assert_eq!(len, framed.len() - HEADER);
     assert_eq!(crc, crc32fast::hash(&framed[HEADER..]));
     assert_eq!(&MAGIC[..7], b"CTXHELD");
-    assert_eq!(MAGIC[7], 3, "the format");
+    assert_eq!(MAGIC[7], 4, "the format");
 }
 
 /// A hold that is empty or only its magic has no records and a clean tail, while a creation that tore inside the magic reads as torn at offset zero.
@@ -124,7 +124,7 @@ fn an_empty_hold_is_its_magic_or_nothing() {
 #[test]
 fn a_file_that_is_no_hold_or_of_another_format_is_unreadable() {
     let mut future = MAGIC.to_vec();
-    future[7] = 4;
+    future[7] = 5;
     for bytes in [&b"{\"json\": 1}"[..], &future[..], &b"XYZ"[..]] {
         assert_eq!(scan(bytes, 1 << 20).unwrap_err(), Unreadable);
     }
@@ -383,9 +383,110 @@ fn a_ctxheld_v2_file_is_read_as_holding_no_offer() {
 #[test]
 fn a_format_past_the_current_or_before_the_first_is_not_a_hold_this_build_reads() {
     let mut future = MAGIC.to_vec();
-    future[7] = 4;
+    future[7] = 5;
     assert!(scan(&future, 1 << 20).is_err());
     let mut unknown = MAGIC.to_vec();
     unknown[7] = 0;
     assert!(scan(&unknown, 1 << 20).is_err());
+}
+
+/// A file of the earlier format (revision 2, `CTXHELD\x03`) holds books in angzarr's earlier wire
+/// shape; it reads in the current one: a held fact as a `ReferenceBook` whose provenance is the
+/// fact's origin, a held command as a `CommandBook` whose id and expected head are the old page's,
+/// and a held daemon-API request unchanged.
+#[test]
+fn a_hold_of_the_earlier_format_reads_its_facts_and_commands_in_the_current_shape() {
+    use angzarr_embedded::v1::{command_page, fact_page, CommandBook, ReferenceBook};
+
+    let payload = Any {
+        type_url: "type.googleapis.com/ctxloom.sessions.v1.RecordWatchOpened".to_string(),
+        value: vec![1, 2, 3],
+    };
+    let fact = HeldRecordV2 {
+        kind: Some(record_v2::Kind::Fact(HeldFactV2 {
+            stamp: "v0.9.0-abc".to_string(),
+            session: "projects/p/sessions/s".to_string(),
+            external_id: "watch:s:w:open".to_string(),
+            book: legacy::old_fact_book("sessions", [7; 16], payload.clone(), "watch:s:w:open"),
+            held_at: None,
+            incarnation: 0,
+            offer: String::new(),
+        })),
+    };
+    let command = HeldRecordV2 {
+        kind: Some(record_v2::Kind::Command(HeldCommandV2 {
+            stamp: "v0.9.0-abc".to_string(),
+            session: "projects/p/sessions/s".to_string(),
+            key: "send:m1".to_string(),
+            held_at: None,
+            command: Some(command_v1::Command::Book(legacy::old_command_book(
+                "sessions",
+                [7; 16],
+                payload.clone(),
+                [9; 16],
+                4,
+            ))),
+            offer: String::new(),
+        })),
+    };
+    let request = HeldRecordV2 {
+        kind: Some(record_v2::Kind::Command(HeldCommandV2 {
+            stamp: "v0.9.0-abc".to_string(),
+            session: "projects/p/sessions/s".to_string(),
+            key: "name:s".to_string(),
+            held_at: None,
+            command: Some(command_v1::Command::Request(payload.clone())),
+            offer: String::new(),
+        })),
+    };
+    let mut bytes = b"CTXHELD\x03".to_vec();
+    for record in [fact, command, request] {
+        let body = record.encode_to_vec();
+        bytes.extend((body.len() as u32).to_le_bytes());
+        bytes.extend(crc32fast::hash(&body).to_le_bytes());
+        bytes.extend(body);
+    }
+    let scan = read(&bytes);
+    assert_eq!(scan.tail, Tail::Clean);
+    let held = entries(&scan);
+    let [HeldEntry::Fact(fact), HeldEntry::Command(command), HeldEntry::Command(request)] =
+        held.as_slice()
+    else {
+        panic!("a fact and two commands: {held:?}");
+    };
+    let book = ReferenceBook::decode(fact.book.as_slice()).expect("a reference book");
+    let cover = book.cover.expect("a cover");
+    assert_eq!(
+        (
+            cover.aggregate.as_str(),
+            cover.root.map(|r| r.value.to_vec())
+        ),
+        ("sessions", Some(vec![7; 16]))
+    );
+    let page = book.page.expect("a page");
+    assert_eq!(page.payload.map(|p| p.value.to_vec()), Some(vec![1, 2, 3]));
+    let Some(fact_page::Provenance::External(origin)) = page.provenance else {
+        panic!("an external fact");
+    };
+    assert_eq!(origin.external_id, "watch:s:w:open");
+    let HeldBody::Book(bytes) = &command.body else {
+        panic!("a book");
+    };
+    let book = CommandBook::decode(bytes.as_slice()).expect("a command book");
+    let page = book.page.expect("a page");
+    assert_eq!(
+        page.command_id.map(|id| id.value.to_vec()),
+        Some(vec![9; 16])
+    );
+    let Some(command_page::Provenance::Client(client)) = page.provenance else {
+        panic!("a client's command");
+    };
+    assert_eq!(
+        client
+            .handling
+            .and_then(|h| h.expected_sequence)
+            .map(|s| s.sequence),
+        Some(4)
+    );
+    assert!(matches!(request.body, HeldBody::Request { .. }));
 }

@@ -17,7 +17,7 @@ use angzarr_coordinator::angzarr_ports::BoxFuture;
 use angzarr_coordinator::{
     Allowlist, Arrival, BodyKind, Credential, Gate, Principal, Scheme, Unauthenticated,
 };
-use angzarr_embedded::v1::{command_page, CommandBook, Cover};
+use angzarr_embedded::v1::{CommandBook, Cover, ReferenceBook};
 use angzarr_embedded::Payload;
 use run_ports::{Bearer, HolderId, HolderKind, Token, TokenDigest, TokenSource};
 
@@ -139,7 +139,7 @@ pub enum ActingRefused {
 /// and `extra` facts its record names. No command a run's list holds, and
 /// none only the human sends.
 pub fn site_allowlist(extra: &[String]) -> Allowlist {
-    let library = <library_tree::LibraryAggregate as angzarr_embedded::Domain>::Fact::type_urls();
+    let library = <library_tree::LibraryFact as angzarr_embedded::Payload>::type_urls();
     let facts = library
         .into_iter()
         .chain(crate::capture_fact_urls())
@@ -171,8 +171,7 @@ fn acting_allowlist() -> Allowlist {
 /// the commands only the human sends (taking a site over). The library's
 /// observation facts stay.
 pub fn user_allowlist_recut(station_commands: &[String]) -> Allowlist {
-    let library =
-        <library_tree::LibraryAggregate as angzarr_embedded::Domain>::Command::type_urls();
+    let library = <library_tree::LibraryCommand as angzarr_embedded::Payload>::type_urls();
     let steps = [
         url::<library_tree::RecordStepDone>(),
         url::<library_tree::RecordStepFailed>(),
@@ -284,6 +283,10 @@ impl Gate for ActingFor {
 
     fn stamp(&self, holder: &Holder, book: CommandBook) -> CommandBook {
         self.gate.stamp(holder, book)
+    }
+
+    fn stamp_fact(&self, holder: &Holder, book: ReferenceBook) -> ReferenceBook {
+        self.gate.stamp_fact(holder, book)
     }
 
     fn still_valid<'a>(&'a self, holder: &'a Holder) -> BoxFuture<'a, bool> {
@@ -541,7 +544,7 @@ impl Gate for HolderGate {
                         root.value == station::station_root(&station.site).value
                     });
                 named
-                    || (cover.domain == library_tree::LIBRARY_DOMAIN
+                    || (cover.aggregate == library_tree::LIBRARY_DOMAIN
                         && cover.root.as_ref().is_some_and(|root| {
                             station
                                 .trees
@@ -559,6 +562,15 @@ impl Gate for HolderGate {
         }
     }
 
+    fn stamp_fact(&self, holder: &Holder, book: ReferenceBook) -> ReferenceBook {
+        match holder {
+            Holder::Run(runner) | Holder::Acting { runner, .. } => {
+                self.runs.stamp_fact(runner, book)
+            }
+            Holder::Site(_) => book,
+        }
+    }
+
     fn still_valid<'a>(&'a self, holder: &'a Holder) -> BoxFuture<'a, bool> {
         Box::pin(async move {
             match holder {
@@ -573,34 +585,27 @@ impl Gate for HolderGate {
 
 /// Whether `book` carries a library command.
 fn library_command_of(book: &CommandBook) -> bool {
-    let Some(command_page::Body::Command(command)) =
-        book.page.as_ref().and_then(|page| page.body.as_ref())
-    else {
-        return false;
-    };
-    command
-        .payload
+    book.page
         .as_ref()
+        .and_then(|page| page.payload.as_ref())
         .is_some_and(|payload| library_tree::LibraryCommand::from_any(payload).is_ok())
 }
 
 /// `book` with the footprint of an enqueue it carries cleared: the footprint
 /// of a run is the daemon's to stamp, never a station's.
 fn without_footprint(mut book: CommandBook) -> CommandBook {
-    let Some(command_page::Body::Command(command)) =
-        book.page.as_mut().and_then(|page| page.body.as_mut())
-    else {
+    let Some(page) = book.page.as_mut() else {
         return book;
     };
     let Some(Ok(runs::RunCommand::EnqueueRun(mut enqueue))) =
-        command.payload.as_ref().map(runs::RunCommand::from_any)
+        page.payload.as_ref().map(runs::RunCommand::from_any)
     else {
         return book;
     };
     if let Some(grant) = enqueue.grant.as_mut() {
         grant.footprint = None;
     }
-    command.payload = Some(runs::RunCommand::from(enqueue).to_any());
+    page.payload = Some(runs::RunCommand::from(enqueue).to_any());
     book
 }
 

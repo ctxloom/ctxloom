@@ -110,8 +110,8 @@ fn row(any: &angzarr_embedded::Any) -> Value {
             }
             _ => {}
         }
-    } else if let Ok(user_settings::SettingsEvent::SettingsObserved(observed)) =
-        user_settings::SettingsEvent::from_any(any)
+    } else if let Ok(user_settings::UserSettingsEvent::SettingsObserved(observed)) =
+        user_settings::UserSettingsEvent::from_any(any)
     {
         // The user's settings (P3): which file, where, and how many of its
         // values were sealed; never the text (its secrets are sealed in it).

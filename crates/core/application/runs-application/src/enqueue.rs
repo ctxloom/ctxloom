@@ -223,8 +223,8 @@ pub async fn disabled_home_writes<E: Edge + ?Sized>(edge: &E) -> Vec<String> {
     let mut settings = user_settings::UserSettings::default();
     for page in &pages {
         if let Some(event_page::Body::Event(any)) = &page.body {
-            if let Ok(user_settings::SettingsEvent::HomeWriteNarrowed(narrowed)) =
-                user_settings::SettingsEvent::from_any(any)
+            if let Ok(user_settings::UserSettingsEvent::HomeWriteNarrowed(narrowed)) =
+                user_settings::UserSettingsEvent::from_any(any)
             {
                 settings.narrow(&narrowed.entry, narrowed.disabled);
             }

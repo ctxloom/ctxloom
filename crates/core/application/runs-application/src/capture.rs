@@ -19,10 +19,11 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use angzarr_embedded::markup::DomainMessage;
-use angzarr_embedded::v1::{command_page, CommandPage, Cover, Fact, FactOrigin};
+use angzarr_embedded::v1::{Cover, FactOrigin, ReferenceBook};
+use angzarr_embedded::ReferenceBookExt;
 use sha2::{Digest, Sha256};
 
-use angzarr_embedded::v1::{CommandBook, Uuid};
+use angzarr_embedded::v1::Uuid;
 use run_ports::{Delivery, FactSink};
 use surface_ports::{tool_view, HookEvent, ToolStatus};
 
@@ -537,37 +538,32 @@ impl Observation {
 
     /// The session's own fact (the bind, an outbox signal) as the book on
     /// `session`'s stream.
-    pub fn session_book(&self, session: &Uuid) -> CommandBook {
+    pub fn session_book(&self, session: &Uuid) -> ReferenceBook {
         self.book(session, session)
     }
 
-    /// The fact as the `CommandBook` the edge (or a gRPC `Handle`) takes: a
-    /// Fact body with its origin, on `session`'s stream for the session's own
+    /// The fact as the `ReferenceBook` the edge (or a gRPC `Record`) takes: a
+    /// fact with its origin, on `session`'s stream for the session's own
     /// facts and on `run`'s for what the engine did. A `run` that is the
     /// session itself names no run: what the engine did is addressed to the
     /// session, for the daemon to place on the session's run.
-    pub fn book(&self, session: &Uuid, run: &Uuid) -> CommandBook {
+    pub fn book(&self, session: &Uuid, run: &Uuid) -> ReferenceBook {
         let (domain, root) = match self.is_the_sessions() || run == session {
             true => (sessions::SESSION_DOMAIN, session),
             false => (runs::RUN_DOMAIN, run),
         };
-        CommandBook {
-            cover: Some(Cover {
-                domain: domain.to_string(),
+        ReferenceBook::fact(
+            Cover {
+                aggregate: domain.to_string(),
                 root: Some(root.clone()),
                 edition: None,
-            }),
-            page: Some(CommandPage {
-                body: Some(command_page::Body::Fact(Fact {
-                    payload: Some(self.payload()),
-                    origin: Some(FactOrigin {
-                        external_id: self.external_id(session),
-                        description: String::new(),
-                    }),
-                })),
-                ..CommandPage::default()
-            }),
-        }
+            },
+            self.payload(),
+            FactOrigin {
+                external_id: self.external_id(session),
+                description: String::new(),
+            },
+        )
     }
 }
 
@@ -586,12 +582,14 @@ impl Observation {
 /// earlier is in the fold. A kernel that decided on a cached or older fold
 /// would make "applied with no event" a lie; held by the wiring's
 /// `a_session_another_process_minted_a_moment_ago_is_seen_by_the_listener`.
-pub fn no_such_session(book: &CommandBook, answered: &angzarr_embedded::Answered) -> bool {
-    let recorded = answered
-        .events
+pub fn no_such_session(book: &ReferenceBook, answered: &angzarr_embedded::Answered) -> bool {
+    let angzarr_embedded::Answered::Accepted { events, delivery } = answered else {
+        return false;
+    };
+    let recorded = events
         .as_ref()
         .is_some_and(|events| !events.pages.is_empty());
-    answered.delivery == angzarr_embedded::v1::DeliveryOutcome::Applied
+    *delivery == angzarr_embedded::v1::DeliveryOutcome::Applied
         && !recorded
         && is_capture_fact(book)
 }
@@ -601,16 +599,12 @@ pub fn no_such_session(book: &CommandBook, answered: &angzarr_embedded::Answered
 /// the bind: it records nothing on a live session already bound to its
 /// conversation (or one it may not displace), so its silence says nothing
 /// of whether the session exists.
-fn is_capture_fact(book: &CommandBook) -> bool {
+fn is_capture_fact(book: &ReferenceBook) -> bool {
     let on_runs = book
         .cover
         .as_ref()
-        .is_some_and(|cover| cover.domain == runs::RUN_DOMAIN);
-    let Some(command_page::Body::Fact(fact)) = book.page.as_ref().and_then(|p| p.body.as_ref())
-    else {
-        return false;
-    };
-    let Some(payload) = fact.payload.as_ref() else {
+        .is_some_and(|cover| cover.aggregate == runs::RUN_DOMAIN);
+    let Some(payload) = book.page.as_ref().and_then(|page| page.payload.as_ref()) else {
         return false;
     };
     on_runs && capture_fact_urls().contains(&payload.type_url)

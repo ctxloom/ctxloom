@@ -19,8 +19,8 @@ use angzarr_coordinator::angzarr_ports::BoxFuture;
 use angzarr_coordinator::{
     Allowlist, Arrival, BodyKind, Credential, Gate, Principal, Scheme, Unauthenticated,
 };
-use angzarr_embedded::v1::{command_page, CommandBook, Cover, Uuid};
-use angzarr_embedded::{Domain, Payload};
+use angzarr_embedded::v1::{CommandBook, Cover, Uuid};
+use angzarr_embedded::Payload;
 
 use run_ports::{Token, TokenDigest};
 use sessions::{LaunchChild, SessionCommand};
@@ -170,8 +170,8 @@ fn with_removal(list: Allowlist) -> Allowlist {
 fn entries_without_removal() -> Vec<(BodyKind, String)> {
     let removal_command = url::<sessions::RemoveSession>();
     let removal_fact = url::<sessions::RecordRemovalStepDone>();
-    let commands = <sessions::SessionAggregate as Domain>::Command::type_urls();
-    let facts = <sessions::SessionAggregate as Domain>::Fact::type_urls();
+    let commands = <sessions::SessionCommand as Payload>::type_urls();
+    let facts = <sessions::SessionFact as Payload>::type_urls();
     let commands = commands
         .into_iter()
         .filter(|url| *url != removal_command)
@@ -206,11 +206,11 @@ fn entries_without_removal() -> Vec<(BodyKind, String)> {
         (BodyKind::Fact, url::<runs::RecordRunAskWithdrawn>()),
     ];
     // Step 10a U0: the library domain, read from its aggregate.
-    let library = <library_tree::LibraryAggregate as Domain>::Command::type_urls()
+    let library = <library_tree::LibraryCommand as Payload>::type_urls()
         .into_iter()
         .map(|url| (BodyKind::Command, url))
         .chain(
-            <library_tree::LibraryAggregate as Domain>::Fact::type_urls()
+            <library_tree::LibraryFact as Payload>::type_urls()
                 .into_iter()
                 .map(|url| (BodyKind::Fact, url)),
         );
@@ -290,13 +290,11 @@ impl Gate for UserGate {
     fn stamp(&self, identity: &User, mut book: CommandBook) -> CommandBook {
         let _ = identity;
         let owner = book.cover.as_ref().and_then(|cover| cover.root.clone());
-        let Some(command_page::Body::Command(command)) =
-            book.page.as_mut().and_then(|page| page.body.as_mut())
-        else {
+        let Some(page) = book.page.as_mut() else {
             return book;
         };
         if let Some(Ok(SessionCommand::LaunchChild(asked))) =
-            command.payload.as_ref().map(SessionCommand::from_any)
+            page.payload.as_ref().map(SessionCommand::from_any)
         {
             let granted = owner
                 .as_ref()
@@ -309,7 +307,7 @@ impl Gate for UserGate {
                 (Some(_), None) => String::new(),
                 (None, _) => asked.output_dir.clone(),
             };
-            command.payload = Some(
+            page.payload = Some(
                 SessionCommand::from(LaunchChild {
                     delegation_limit: granted.unwrap_or(self.delegation_limit),
                     output_dir,

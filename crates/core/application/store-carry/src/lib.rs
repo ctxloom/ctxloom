@@ -13,6 +13,9 @@
 //! - **The frozen types hold their enums as plain numbers**, as the old shapes did (a retired
 //!   value is no value of the current enum), so an enum the export wrote by name is written
 //!   as its number here ([`RewriteError::UnknownEnum`] for a name no build has known).
+//! - **Events that changed package are renamed**, no more: an old store holds the project events
+//!   and the prompt capture under `ctxloom.sessions.v1`, and the package that holds them now
+//!   has the same fields.
 //! - **Nothing else changes.** A record, an `Any` of any other type and every key beside the
 //!   ones named come back equal; a value already of a frozen type is left as it is.
 //! - **Pure.** A JSON value in, one out: no file, no store, no clock.
@@ -32,8 +35,9 @@ const TYPE_KEY: &str = "@type";
 /// shape of a message sent as an inform holds it.
 const INFORM: (&str, i32) = ("DELIVERY_INFORM", 1);
 
-/// One current type and the frozen type its old shapes are read as, with the enum fields the
-/// frozen type holds as numbers.
+/// One type and what an old store's pages of it become: the frozen type its old shapes are read
+/// as (with the enum fields the frozen type holds as numbers), or, for an event that has left a
+/// package, its place in the package that holds it now.
 struct Retype {
     from: &'static str,
     to: &'static str,
@@ -63,6 +67,22 @@ const RETYPES: &[Retype] = &[
     Retype {
         from: "ctxloom.library.v1.TreeObserved",
         to: "ctxloom.library.v0.TreeObserved",
+        enums: &[],
+    },
+    // Events an old store holds under a package they have left: its type URLs are kept verbatim.
+    Retype {
+        from: "ctxloom.sessions.v1.ProjectNamed",
+        to: "ctxloom.projects.v1.ProjectNamed",
+        enums: &[],
+    },
+    Retype {
+        from: "ctxloom.sessions.v1.ProjectNameClaimed",
+        to: "ctxloom.projects.v1.ProjectNameClaimed",
+        enums: &[],
+    },
+    Retype {
+        from: "ctxloom.sessions.v1.PromptSubmitted",
+        to: "ctxloom.runs.v1.PromptSubmitted",
         enums: &[],
     },
 ];
@@ -107,7 +127,11 @@ fn retype_object(fields: &Map<String, Value>) -> Result<Map<String, Value>, Rewr
     let Some(url) = fields.get(TYPE_KEY).and_then(Value::as_str) else {
         return Ok(carried);
     };
-    let (prefix, name) = url.rsplit_once('/').map_or(("", url), |(p, n)| (p, n));
+    // The URL's authority is kept as written, empty or not: `/ctxloom.x.v1.T` stays rooted.
+    let (prefix, name) = match url.rsplit_once('/') {
+        Some((prefix, name)) => (Some(prefix), name),
+        None => (None, url),
+    };
     let Some(found) = RETYPES.iter().find(|retype| retype.from == name) else {
         return Ok(carried);
     };
@@ -121,9 +145,9 @@ fn retype_object(fields: &Map<String, Value>) -> Result<Map<String, Value>, Rewr
             carried.insert((*field).to_string(), Value::from(number));
         }
     }
-    let to = match prefix.is_empty() {
-        true => found.to.to_string(),
-        false => format!("{prefix}/{}", found.to),
+    let to = match prefix {
+        None => found.to.to_string(),
+        Some(prefix) => format!("{prefix}/{}", found.to),
     };
     carried.insert(TYPE_KEY.to_string(), Value::String(to));
     Ok(carried)

@@ -174,9 +174,69 @@ fn test_every_diagnostic_renders_from_the_catalog_not_its_key() {
             "{code}: {message:?}"
         );
         assert!(
-            !message.contains('$') && !message.contains('{'),
+            !message.contains('$') && unfilled_placeable(message).is_none(),
             "{code}: an unfilled placeable in {message:?}"
         );
+    }
+}
+
+/// The first placeable Fluent left unfilled in `message`, if any, in the form fluent-bundle
+/// renders it: `{` then the missing variable (`$name`), message (`id`, `id.attribute`), term
+/// (`-term`) or function (`NAME()`), then `}`. A brace that opens anything else, a JSON object
+/// an arg carried say, is a literal and is not one.
+fn unfilled_placeable(message: &str) -> Option<&str> {
+    let mut rest = message;
+    while let Some(open) = rest.find('{') {
+        let after = &rest[open + 1..];
+        if let Some(close) = after.find('}') {
+            if is_unfilled_reference(&after[..close]) {
+                return Some(&rest[open..open + close + 2]);
+            }
+        }
+        rest = after;
+    }
+    None
+}
+
+/// Whether `inside`, what a pair of braces holds, is what fluent-bundle writes for a missing
+/// reference.
+fn is_unfilled_reference(inside: &str) -> bool {
+    let name = |text: &str| {
+        let mut chars = text.chars();
+        chars.next().is_some_and(|c| c.is_ascii_alphabetic())
+            && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    };
+    let reference = |text: &str| text.split('.').all(name);
+    match inside {
+        text if text.ends_with("()") => name(&text[..text.len() - 2]),
+        text if text.starts_with('$') => name(&text[1..]),
+        text if text.starts_with('-') => reference(&text[1..]),
+        text => reference(text),
+    }
+}
+
+/// What fluent-bundle writes for each kind of missing reference is flagged, and a literal brace
+/// (a JSON object an arg carried, as the store transfer's stream key is) is not.
+#[test]
+fn test_an_unfilled_placeable_is_told_from_a_literal_brace() {
+    for unfilled in [
+        "the stream {$stream} is",
+        "see {message-id} for",
+        "see {message-id.attribute} for",
+        "the {-term} is",
+        "the {NUMBER()} is",
+        r#"a literal {"a":1} then {$gone}"#,
+    ] {
+        assert!(unfilled_placeable(unfilled).is_some(), "{unfilled:?}");
+    }
+    for literal in [
+        r#"the records of stream {"aggregate":"tasks"} are not"#,
+        "a set {a, b} and {} and { spaced }",
+        "an object {a: 1} and {x.y: 2}",
+        "an unclosed { brace",
+        "no braces at all",
+    ] {
+        assert_eq!(unfilled_placeable(literal), None, "{literal:?}");
     }
 }
 
@@ -209,10 +269,13 @@ fn test_the_binary_reports_the_diagnostics_of_every_crate_composed_in() {
     // A crate with diagnostics joins the binary's samples (CLAUDE.md), and
     // this list: a crate left out of `diagnostic_samples()` is missed here.
     // "angzarr-ports" is the store's own error the opener carries
-    // (`OpenError::Store`), sampled with the opener's. "ctxloom" is the
-    // binary's own (an unusable version stamp).
+    // (`OpenError::Store`), sampled with the opener's. "angzarr-store-transfer"
+    // is the store carry's transfer (the export and the import of a store's
+    // rows) and "store-carry" the carry's own, both sampled with the carry's. "ctxloom" is the binary's own (an
+    // unusable version stamp).
     let composed = [
         "angzarr-ports",
+        "angzarr-store-transfer",
         "auth-application",
         "bearer-token",
         "cache-files",
@@ -271,6 +334,7 @@ fn test_the_binary_reports_the_diagnostics_of_every_crate_composed_in() {
         "setup-cli",
         "sqlite-store-opener",
         "station-cli",
+        "store-carry",
         "surface-ports",
         "tasks-ports",
         "worktree-git",

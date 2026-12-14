@@ -651,15 +651,16 @@ fn the_upcaster_passes_the_registry_check() {
     assert!(checked.is_ok(), "{:?}", checked.err());
 }
 
-/// The check can fail: a rule that takes a current type, the old same-type recast, is refused
-/// by it as taking a current type.
+/// Registering a rule that takes a current type, the old same-type recast, is refused, naming the
+/// component and the type (decision 14.155: angzarr refuses an upcaster's problems when it is
+/// registered, where `Registry::check` found them before).
 #[test]
-fn a_rule_taking_a_current_type_fails_the_registry_check() {
+fn registering_a_rule_taking_a_current_type_is_refused_naming_it() {
     use angzarr_embedded::Misconfigured;
     let mut registry = Registry::new();
     crate::register_session(&mut registry, SessionAggregate::default).unwrap();
     let same_type = "ctxloom.sessions.v1.MessageSent";
-    registry
+    let refused = registry
         .upcast_with(
             SESSION_DOMAIN,
             angzarr_embedded::Upcaster::new("sessions-upcaster", SESSION_DOMAIN).on_event(
@@ -668,12 +669,13 @@ fn a_rule_taking_a_current_type_fails_the_registry_check() {
                 |stored| Ok(stored.clone()),
             ),
         )
-        .unwrap();
-    let problems = registry.check().expect_err("a current type is taken");
-    assert!(
-        problems
-            .iter()
-            .any(|problem| matches!(problem, Misconfigured::UpcastFromCurrentType { .. })),
-        "{problems:?}"
+        .map(drop)
+        .expect_err("a current type is taken");
+    assert_eq!(
+        refused,
+        Misconfigured::UpcastFromCurrentType {
+            component: "session".to_string(),
+            from_type: same_type.to_string(),
+        }
     );
 }

@@ -200,3 +200,17 @@ fn test_a_look_rings_the_bell_once_for_each_new_ask_and_records_it_then_the_look
         "told ask-a-b\ntold ask-c-d\nlook\nlook\n"
     );
 }
+
+/// The frontend's watch of its run names the holder of the lease it took, so the daemon counts the stream as the frontend's life; and it resumes from where it left off.
+#[test]
+fn the_frontends_watch_names_the_holder_of_its_lease() {
+    let request = super::watching("projects/p/runs/r-1", 7, "frontend:4242");
+    assert_eq!(
+        request,
+        v1::WatchRunRequest {
+            name: "projects/p/runs/r-1".to_string(),
+            from_position: 7,
+            holder: "frontend:4242".to_string(),
+        }
+    );
+}

@@ -19,6 +19,22 @@ use crate::daemon::Daemon;
 /// grace at its start, and judges it by its lease alone.
 pub(crate) const FRONTEND_HOLDERS: &str = "frontend:";
 
+/// What a lease a runner holds begins with: judged, like a frontend's, by the
+/// stream it holds open.
+pub(crate) const RUNNER_HOLDERS: &str = "runner:";
+
+/// The holder a run's runner takes its lease as: the run itself, so the stream
+/// it holds (its `Attach`) names the lease it keeps.
+pub fn runner_holder(run: &str) -> String {
+    format!("{RUNNER_HOLDERS}{run}")
+}
+
+/// Whether a lease is judged by the stream its holder keeps open: a
+/// frontend's or a runner's. A daemon's is not judged at all.
+fn judged_by_stream(holder: &str) -> bool {
+    holder.starts_with(FRONTEND_HOLDERS) || holder.starts_with(RUNNER_HOLDERS)
+}
+
 /// The text of the root of `session`'s run of `incarnation`: what the
 /// liveness names a lease by.
 pub(crate) fn run_text(session: &str, incarnation: u32) -> String {
@@ -54,8 +70,8 @@ impl<E: Edge + 'static> Daemon<E> {
 
     /// Record the lapse of each lease a frontend holds whose holder the
     /// liveness has not heard from within the lease's time. Nothing is
-    /// recorded for a holder that is alive: its renewals reach the liveness
-    /// (`RenewLease`) and no further. Whether it recorded any.
+    /// recorded for a holder that is alive: its open stream is the liveness's
+    /// and goes no further. Whether it recorded any.
     pub(crate) async fn watch_leases(&mut self) -> bool {
         let Some(liveness) = self.liveness.as_ref() else {
             return false;
@@ -66,14 +82,24 @@ impl<E: Edge + 'static> Daemon<E> {
             .pending()
             .leases()
             .into_iter()
-            .filter(|lease| lease.holder.starts_with(FRONTEND_HOLDERS))
+            .filter(|lease| judged_by_stream(&lease.holder))
             .map(|lease| crate::Open {
                 run: run_text(&lease.session, lease.incarnation),
                 holder: lease.holder,
                 ttl_seconds: lease.ttl_seconds,
             })
             .collect();
-        let lapsed = liveness.lapsed_within(FRONTEND_HOLDERS, &open);
+        let lapsed = [FRONTEND_HOLDERS, RUNNER_HOLDERS]
+            .into_iter()
+            .flat_map(|kind| {
+                let of_kind: Vec<crate::Open> = open
+                    .iter()
+                    .filter(|lease| lease.holder.starts_with(kind))
+                    .cloned()
+                    .collect();
+                liveness.lapsed_within(kind, &of_kind)
+            })
+            .collect::<Vec<_>>();
         let facts = Facts::new(Arc::clone(&self.edge));
         for (run, holder) in &lapsed {
             let Ok(root) = root_of(run) else { continue };

@@ -40,12 +40,21 @@ impl ChildPlans for NoChildPlans {
     }
 }
 
-/// What a runner's control stream says that the daemon does not act on yet:
-/// its lease renewals and its flushes are R5's (adoption), and an order's
-/// answer is the fact its runner records.
-struct Unheeded;
+/// What a runner's control stream says to the daemon. The stream itself is the
+/// runner's liveness: while it is open the run's runner holder is alive, and
+/// when it ends the lease's time starts ([`daemon_application::Liveness`]).
+/// What it says beside that is not acted on yet: its flushes are R5's
+/// (adoption), and an order's answer is the fact its runner records.
+struct Heard {
+    liveness: Option<Arc<daemon_application::Liveness>>,
+}
 
-impl ControlEvents for Unheeded {
+impl ControlEvents for Heard {
+    fn holding(self: Arc<Self>, run: &str) -> Option<Box<dyn std::any::Any + Send>> {
+        let liveness = self.liveness.as_ref()?;
+        let holder = daemon_application::runner_holder(run);
+        Some(Box::new(liveness.holding(run, &holder)))
+    }
     fn alive(&self, _: &str) {}
     fn applied(&self, _: &str, _: &daemon_proto::runner::Applied) {}
     fn flushed(&self, _: &str) {}
@@ -127,6 +136,8 @@ pub(crate) struct Runners {
     feed: Option<(run_feed::RunFeed, SentTexts)>,
     /// Whether the daemon also hosts its driven children under runners.
     hosting: bool,
+    /// The daemon's liveness, which a runner's open stream keeps.
+    liveness: Option<Arc<daemon_application::Liveness>>,
 }
 
 impl Runners {
@@ -137,8 +148,10 @@ impl Runners {
         env: &process_env::EnvSnapshot,
         edge: &Arc<CoreEdge>,
         kept: &crate::Projectors,
+        liveness: &Arc<daemon_application::Liveness>,
     ) -> Runners {
         let mut runners = Runners::over(edge);
+        runners.liveness = Some(Arc::clone(liveness));
         runners.hosting = hosting_runners(env);
         runners.feed = match (&kept.run_feed, &kept.pending, &kept.index) {
             (Some(feed), Some(pending), Some(index)) => Some((
@@ -176,6 +189,7 @@ impl Runners {
             edge: Arc::clone(edge),
             feed: None,
             hosting: false,
+            liveness: None,
         }
     }
 
@@ -185,7 +199,9 @@ impl Runners {
         let server = RunnerServer::new(
             Arc::clone(&self.gate),
             Arc::clone(&self.registry),
-            Arc::new(Unheeded),
+            Arc::new(Heard {
+                liveness: self.liveness.clone(),
+            }),
             Arc::new(writes),
         );
         let server = match &self.feed {

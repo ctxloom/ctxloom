@@ -263,13 +263,11 @@ async fn terminal(
         over.set();
         done
     };
+    let watch = (run.name.as_str(), holder.as_str());
     let watched = both(
         both(
-            both(
-                follow(&reach, &run.name, (stop, stopped), &over, &followed),
-                tell_of_asks(&reach, &run.session, &over, wiring),
-            ),
-            renew(&reach, &prepared.launch, (&holder, lease_seconds), &over),
+            follow(&reach, watch, (stop, stopped), &over, &followed),
+            tell_of_asks(&reach, &run.session, &over, wiring),
         ),
         crate::frontend_feeds::follow_run(&reach, wiring, feeding.as_ref(), (stop, stopped), &over),
     );
@@ -641,11 +639,11 @@ struct Followed {
 /// that each watch opened restarts; a daemon that does not know the run (a
 /// new one) has nothing more to say of it. It starts no daemon and waits for
 /// none: it is polled in one future with the TUI's own, which a blocking
-/// wait would hold still (the reports and renewals, each bounded, are what
+/// wait would hold still (the reports, each bounded, are what
 /// start one).
 async fn follow(
     reach: &Reach<'_>,
-    name: &str,
+    (name, holder): (&str, &str),
     (stop, stopped): (&host_launcher::Stop, &Mutex<Option<StopCause>>),
     over: &Over,
     followed: &Mutex<Followed>,
@@ -657,13 +655,7 @@ async fn follow(
         let from_position = pages.resume();
         let opened = async {
             let api = reach.serving().await.ok()??;
-            Some(
-                api.watch_run(v1::WatchRunRequest {
-                    name: name.to_string(),
-                    from_position,
-                })
-                .await,
-            )
+            Some(api.watch_run(watching(name, from_position, holder)).await)
         };
         let events = match first(Box::pin(opened), &mut until).await {
             First::Right(()) => return,
@@ -690,6 +682,17 @@ async fn follow(
         }
         pages.reconnect();
         tokio::time::sleep(backoff.next_delay()).await;
+    }
+}
+
+/// The watch of the run `name` from `from_position`, speaking for `holder`:
+/// the daemon keeps the holder alive while the stream is open, and the lease's
+/// time starts when it ends.
+fn watching(name: &str, from_position: u64, holder: &str) -> v1::WatchRunRequest {
+    v1::WatchRunRequest {
+        name: name.to_string(),
+        from_position,
+        holder: holder.to_string(),
     }
 }
 
@@ -730,36 +733,6 @@ async fn heard_out(
                 return true;
             }
             Some(v1::run_event::Event::Reply(_)) | None => {}
-        }
-    }
-}
-
-/// For the TUI's life, renew the run's lease to the daemon serving every
-/// [`run_ports::renew_every`] of its time: `RenewLease`, which the daemon
-/// keeps in memory and records nowhere. A renewal the daemon did not take is
-/// dropped, never held: the next is a third of the lease's time away. It
-/// stops once the TUI is over, whose exit report lets the lease go. A
-/// frontend that is frozen, or dead, renews nothing, and the daemon's
-/// liveness watch ends the run.
-async fn renew(reach: &Reach<'_>, launch: &Launch, (holder, seconds): (&str, u32), over: &Over) {
-    let every = run_ports::renew_every(seconds);
-    let mut ended: Pin<Box<dyn Future<Output = ()> + Send + '_>> = Box::pin(over.ended());
-    let request = v1::RenewLeaseRequest {
-        run: launch.at.run.clone(),
-        holder: holder.to_string(),
-        ..v1::RenewLeaseRequest::default()
-    };
-    loop {
-        if let First::Right(()) = first(Box::pin(tokio::time::sleep(every)), &mut ended).await {
-            return;
-        }
-        let sent = async {
-            if let Some(api) = reach.serving().await.ok().flatten() {
-                let _ = api.renew_lease(request.clone()).await;
-            }
-        };
-        if let First::Right(()) = first(Box::pin(sent), &mut ended).await {
-            return;
         }
     }
 }

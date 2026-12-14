@@ -384,11 +384,6 @@ pub trait Calls: Send + Sync {
         let _ = request;
         Box::pin(async { Err(not_served("StopSession")) })
     }
-    /// `RenewLease`; as `SendMessage`.
-    fn renew_lease(&self, request: v1::RenewLeaseRequest) -> Answer<'_, v1::RenewLeaseResponse> {
-        let _ = request;
-        Box::pin(async { Err(not_served("RenewLease")) })
-    }
     /// `AnswerApproval`; as `SendMessage`.
     fn answer_approval(
         &self,
@@ -924,10 +919,6 @@ impl<E: Edge + 'static> Calls for Api<E> {
 
     fn stop_session(&self, request: v1::StopSessionRequest) -> Answer<'_, v1::StopSessionResponse> {
         Box::pin(Api::stop_session(self, request))
-    }
-
-    fn renew_lease(&self, request: v1::RenewLeaseRequest) -> Answer<'_, v1::RenewLeaseResponse> {
-        Box::pin(Api::renew_lease(self, request))
     }
 
     fn answer_approval(
@@ -1475,8 +1466,9 @@ pub struct Api<E> {
     /// The sessions watched for the terminal wake, shared with the daemon's
     /// loop; none, `WatchSession` fails and no session is wakeable.
     pub(crate) watches: Option<Arc<daemon_application::WatchPace>>,
-    /// Which frontends are alive, shared with the daemon's loop, which ends
-    /// the run of one that went silent; none, `RenewLease` fails.
+    /// Which holders are alive, shared with the daemon's loop, which ends the
+    /// run of one whose stream has been gone for its lease's time; none, a
+    /// watch keeps nothing alive.
     pub(crate) liveness: Option<Arc<daemon_application::Liveness>>,
     /// What the tasks it detaches (a watch's closing write) are registered
     /// with, so the daemon's exit waits for them before it closes the store.

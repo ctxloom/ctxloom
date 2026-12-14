@@ -201,9 +201,14 @@ pub(crate) async fn follow_run(
         let attached = async {
             let files = crate::daemon::files_of(wiring);
             let found = crate::daemon::serving_here(wiring, &files).ok()??;
-            let channel = local_dial::pinned_channel(&found.endpoint, &found.cert, DIAL_TIMEOUT)
-                .await
-                .ok()?;
+            let channel = local_dial::pinned_channel(
+                &found.endpoint,
+                &found.cert,
+                DIAL_TIMEOUT,
+                local_record::Keepalive::default(),
+            )
+            .await
+            .ok()?;
             Some(
                 attach_run(
                     channel,

@@ -101,12 +101,37 @@ fn launched(attach: Option<run_ports::TokenDigest>) -> Arc<MemoryRunRecords> {
 struct Heard {
     seen: Mutex<Vec<String>>,
     wake: tokio::sync::Notify,
+    /// The streams held and let go, apart from what the stream says.
+    holds: Mutex<Vec<String>>,
+    held: tokio::sync::Notify,
 }
 
 impl Heard {
     fn note(&self, what: String) {
         self.seen.lock().unwrap().push(what);
         self.wake.notify_one();
+    }
+
+    fn hold(&self, what: String) {
+        self.holds.lock().unwrap().push(what);
+        self.held.notify_one();
+    }
+
+    /// Wait until `count` holds and releases were noted, and what they were.
+    async fn held_until(&self, count: usize) -> Vec<String> {
+        // Bounded only so a stream that never says it was held fails the test
+        // instead of hanging it.
+        tokio::time::timeout(std::time::Duration::from_secs(30), async {
+            loop {
+                let holds = self.holds.lock().unwrap().clone();
+                if holds.len() >= count {
+                    return holds;
+                }
+                self.held.notified().await;
+            }
+        })
+        .await
+        .expect("the stream was held and let go as the test expects")
     }
 
     /// Wait until `count` messages were heard, and what they were.
@@ -132,6 +157,26 @@ impl ControlEvents for Heard {
 
     fn flushed(&self, run: &str) {
         self.note(format!("flushed {run}"));
+    }
+
+    fn holding(self: Arc<Self>, run: &str) -> Option<Box<dyn std::any::Any + Send>> {
+        self.hold(format!("holding {run}"));
+        Some(Box::new(Released {
+            heard: Arc::clone(&self),
+            run: run.to_string(),
+        }))
+    }
+}
+
+/// What a runner's open stream holds: noted when it is let go.
+struct Released {
+    heard: Arc<Heard>,
+    run: String,
+}
+
+impl Drop for Released {
+    fn drop(&mut self) {
+        self.heard.hold(format!("released {}", self.run));
     }
 }
 
@@ -701,5 +746,33 @@ async fn a_runner_holding_another_incarnation_is_sent_the_offered_one() {
     assert_eq!(
         next.kind,
         Some(attach_response::Kind::LaunchContext(offered()))
+    );
+}
+
+/// A runner's control stream is what keeps it live: the daemon holds the run's liveness while the Attach stream is open, and lets it go when the stream ends, whichever side ends it, and not before.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_runners_attach_stream_holds_its_liveness_until_it_ends() {
+    let daemon = daemon_over(&store()).await;
+    let runner = dial(&daemon.channel, &attach_key(), hello(SESSION))
+        .await
+        .unwrap();
+    assert_eq!(daemon.heard.held_until(1).await, [format!("holding {RUN}")]);
+    runner
+        .up
+        .send(AttachRequest {
+            kind: Some(attach_request::Kind::Alive(Alive {})),
+        })
+        .await
+        .unwrap();
+    daemon.heard.until(1).await;
+    assert_eq!(
+        daemon.heard.holds.lock().unwrap().clone(),
+        [format!("holding {RUN}")],
+        "held while the stream is open"
+    );
+    drop(runner);
+    assert_eq!(
+        daemon.heard.held_until(2).await,
+        [format!("holding {RUN}"), format!("released {RUN}")]
     );
 }

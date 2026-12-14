@@ -1079,9 +1079,10 @@ async fn start(
     // The sessions their ctxloom MCP server watches (the terminal wake):
     // the API's `WatchSession` watches, the loop publishes each round.
     let watches = daemon_application::WatchPace::new(daemon_application::KEEPALIVE);
-    // Which frontends are alive: their renewals reach it over the API and
-    // the loop ends the run of one that went silent. It is the loop's own
-    // state, kept in memory and never recorded.
+    // Which holders are alive: the streams they hold open (a frontend's
+    // `WatchRun`, a runner's `Attach`) keep it, and the loop ends the run of
+    // one whose stream has been gone for its lease's time. It is the loop's
+    // own state, kept in memory and never recorded.
     let clock = Arc::new(ProcessClock::new(files));
     let liveness = Arc::new(daemon_application::Liveness::new(clock));
     let api = daemon_api::Api::new(daemon_api::Parts {
@@ -1103,7 +1104,7 @@ async fn start(
     .delivering(Arc::new(EngineDeliveries::of(&engines)))
     .watching(watches)
     .holding(holders.clone())
-    .renewing(Arc::clone(&liveness))
+    .tracking(Arc::clone(&liveness))
     // Each older session's MCP server it admits, said in its log.
     .logging(Arc::new(DaemonSays(Arc::clone(say))))
     .running_containers(super::container_work::workers(home, temp, env))
@@ -1127,7 +1128,7 @@ async fn start(
         (&engines, terminals, kept, sealing),
     );
     let distilling = hosted_distilling.write_through(&calls, say);
-    let runners = crate::runner_hosting::Runners::switched(env, &edge, kept);
+    let runners = crate::runner_hosting::Runners::switched(env, &edge, kept, &liveness);
     let listener = listening(
         &edge,
         files,

@@ -178,9 +178,14 @@ impl DaemonClient {
                     .channel(&self.endpoint, &self.cert, self.within)
                     .await
             }
-            false => local_dial::pinned_channel(&self.endpoint, &self.cert, self.within)
-                .await
-                .map_err(|e| e.to_string()),
+            false => local_dial::pinned_channel(
+                &self.endpoint,
+                &self.cert,
+                self.within,
+                local_record::Keepalive::default(),
+            )
+            .await
+            .map_err(|e| e.to_string()),
         };
         dialed.map_err(|detail| Called::Unreachable { detail })
     }
@@ -797,13 +802,6 @@ impl DaemonApi for DaemonClient {
         request: v1::StopSessionRequest,
     ) -> Result<v1::StopSessionResponse, Called> {
         call!(self, stop_session, "StopSession", request)
-    }
-
-    async fn renew_lease(
-        &self,
-        request: v1::RenewLeaseRequest,
-    ) -> Result<v1::RenewLeaseResponse, Called> {
-        call!(self, renew_lease, "RenewLease", request)
     }
 
     async fn answer_approval(

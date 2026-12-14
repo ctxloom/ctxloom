@@ -421,6 +421,7 @@ async fn a_run_of_the_record_is_got_and_watched_from_its_stream() {
         api.watch_run(v1::WatchRunRequest {
             name: name.clone(),
             from_position: events[0].position + 1,
+            ..Default::default()
         })
         .await
         .unwrap(),
@@ -437,6 +438,7 @@ async fn a_run_of_the_record_is_got_and_watched_from_its_stream() {
         api.watch_run(v1::WatchRunRequest {
             name: name.clone(),
             from_position: page,
+            ..Default::default()
         })
         .await
         .unwrap(),
@@ -447,6 +449,7 @@ async fn a_run_of_the_record_is_got_and_watched_from_its_stream() {
         api.watch_run(v1::WatchRunRequest {
             name,
             from_position: page + 1,
+            ..Default::default()
         })
         .await
         .unwrap(),
@@ -531,4 +534,48 @@ async fn a_draining_daemon_answers_the_watch_of_a_run_not_of_its_record_not_foun
         .map(|_| "a watch");
     let (_, missing): (_, v1::RunNotFound) = refused(watch);
     assert_eq!(missing.name, name);
+}
+
+/// A clock a test moves, for a liveness.
+struct Ticking(std::sync::atomic::AtomicU64);
+
+impl daemon_application::Monotonic for Ticking {
+    fn now(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(self.0.load(std::sync::atomic::Ordering::SeqCst))
+    }
+}
+
+/// A watch that names the holder it speaks for keeps that holder alive while it lives, and its lease's time starts when the watch ends; a watch that names none keeps nothing alive.
+#[tokio::test]
+async fn a_watch_naming_its_holder_keeps_it_alive_until_the_watch_ends() {
+    use std::sync::atomic::Ordering;
+    let f = fixture(vec!["calm-quiet-heron"]);
+    let name = a_run_of_the_record(&f).await;
+    let run = name.rsplit('/').next().unwrap().to_string();
+    let clock = std::sync::Arc::new(Ticking(0.into()));
+    let liveness = std::sync::Arc::new(daemon_application::Liveness::new(clock.clone()));
+    let api = f.api.tracking(std::sync::Arc::clone(&liveness));
+    let watching = |holder: &str| v1::WatchRunRequest {
+        name: name.clone(),
+        holder: holder.to_string(),
+        ..Default::default()
+    };
+    let stream = api.watch_run(watching("frontend:7")).await.unwrap();
+    clock.0.store(1000, Ordering::SeqCst);
+    assert!(
+        !liveness.is_silent(&run, "frontend:7", 30),
+        "alive while its watch is open, whatever the time"
+    );
+    drop(stream);
+    assert!(
+        !liveness.is_silent(&run, "frontend:7", 30),
+        "the lease's time starts when the watch ends"
+    );
+    clock.0.store(1031, Ordering::SeqCst);
+    assert!(liveness.is_silent(&run, "frontend:7", 30), "and passes");
+    let _anonymous = api.watch_run(watching("")).await.unwrap();
+    assert!(
+        liveness.is_silent(&run, "", 30),
+        "a watch that names no holder keeps none"
+    );
 }

@@ -208,12 +208,19 @@ impl<E: Edge + 'static> Api<E> {
         if self.parts.board.board().run_of_root(run).is_none() {
             return Err(not_found(&request.name));
         }
+        // A watch that names the holder it speaks for keeps it alive while it
+        // lives; the lease's time starts when it ends.
+        let holding = match (&self.liveness, request.holder.is_empty()) {
+            (Some(liveness), false) => Some(liveness.holding(run, &request.holder)),
+            _ => None,
+        };
         Ok(RunStream::of(
             Arc::clone(&self.parts.edge),
             Arc::clone(&self.parts.commits),
             run,
             request.from_position,
-        ))
+        )
+        .holding(holding))
     }
 }
 

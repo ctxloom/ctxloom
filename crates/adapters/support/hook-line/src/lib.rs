@@ -120,7 +120,7 @@ fn pinned(
     within: Duration,
 ) -> std::pin::Pin<Box<dyn Future<Output = Result<Channel, String>> + Send>> {
     Box::pin(async move {
-        local_dial::pinned_channel(&endpoint, &cert, within)
+        local_dial::pinned_channel(&endpoint, &cert, within, local_record::Keepalive::default())
             .await
             .map_err(|e| e.to_string())
     })

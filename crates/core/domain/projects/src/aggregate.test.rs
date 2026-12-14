@@ -1,8 +1,9 @@
 //! A project's harp (owner S54): minted once, kept, and unique for the user.
 
-use angzarr_embedded::testing::{Harness, Samples};
-use angzarr_embedded::v1::Cover;
-use angzarr_embedded::{Failure, Registry};
+use angzarr_embedded::markup::TypedRefusal;
+use angzarr_embedded::testing::{block_on_ready, Harness, Samples};
+use angzarr_embedded::v1::{Cover, FactOrigin, ReferenceBook};
+use angzarr_embedded::{Kernel, OnRetryable, ReferenceBookExt, Registry, Rejected};
 
 use sessions::{project_id_root, ProjectName, SessionName};
 
@@ -18,38 +19,41 @@ const ROOT: &str = "/work/calm";
 const COMMON: &str = "/work/calm/.git";
 const COMMIT: &str = "1111111111111111111111111111111111111111";
 
-/// The domain's rejection a failure is, by its typed refusal's type.
-fn refused<T: std::fmt::Debug>(result: Result<T, Failure<angzarr_embedded::Rejected>>) -> String {
-    let Err(Failure::Rejected(rejected)) = result else {
-        panic!("not a rejection: {result:?}");
-    };
+/// The project aggregate as the kernel runs it: its generated adapter.
+type ProjectAdapter = crate::adapters::Project<ProjectAggregate>;
+
+/// The project harp claim as the kernel runs it: its generated adapter.
+type ClaimAdapter = crate::adapters::ProjectName<ProjectNameAggregate>;
+
+/// The domain's rejection a refusal is, whole, by its typed refusal's type.
+fn rejection(rejected: Rejected) -> ProjectRejection {
     let typed = rejected
-        .rejection::<angzarr_embedded::markup::TypedRefusal>()
+        .rejection::<TypedRefusal>()
         .expect("a typed refusal");
-    let rejection = ProjectRejection::try_from(typed).expect("a refusal of this domain");
-    coded_diagnostic::Diagnostic::code(&rejection).to_string()
+    ProjectRejection::try_from(typed).expect("a refusal of this domain")
 }
 
-fn project() -> Harness<ProjectAggregate> {
+/// The code of the domain's rejection a refusal is.
+fn refused(rejected: Rejected) -> String {
+    coded_diagnostic::Diagnostic::code(&rejection(rejected)).to_string()
+}
+
+fn project() -> Harness<ProjectAdapter> {
     let mut registry = Registry::new();
-    registry
-        .aggregate::<ProjectAggregate>(ProjectAggregate::default)
-        .unwrap();
+    crate::register_project(&mut registry, ProjectAggregate::default).unwrap();
     let cover = Cover {
-        domain: PROJECTS_DOMAIN.to_string(),
+        aggregate: PROJECTS_DOMAIN.to_string(),
         root: Some(project_id_root(PROJECT)),
         edition: None,
     };
     Harness::new(registry, cover).with_samples(Samples::starting_at(100))
 }
 
-fn claim() -> Harness<ProjectNameAggregate> {
+fn claim() -> Harness<ClaimAdapter> {
     let mut registry = Registry::new();
-    registry
-        .aggregate::<ProjectNameAggregate>(ProjectNameAggregate::default)
-        .unwrap();
+    crate::register_project_name(&mut registry, ProjectNameAggregate::default).unwrap();
     let cover = Cover {
-        domain: PROJECT_NAMES_DOMAIN.to_string(),
+        aggregate: PROJECT_NAMES_DOMAIN.to_string(),
         root: Some(ProjectName::new(HARP).unwrap().root()),
         edition: None,
     };
@@ -71,19 +75,6 @@ fn register(commit: &str, expected: &str) -> RegisterProject {
         root_commit: commit.to_string(),
         expected_harp: expected.to_string(),
     }
-}
-
-/// The rejection a failure is, whole.
-fn rejection<T: std::fmt::Debug>(
-    result: Result<T, Failure<angzarr_embedded::Rejected>>,
-) -> ProjectRejection {
-    let Err(Failure::Rejected(rejected)) = result else {
-        panic!("not a rejection: {result:?}");
-    };
-    let typed = rejected
-        .rejection::<angzarr_embedded::markup::TypedRefusal>()
-        .expect("a typed refusal");
-    ProjectRejection::try_from(typed).expect("a refusal of this domain")
 }
 
 fn claim_for(project: &str) -> ClaimProjectName {
@@ -130,7 +121,7 @@ fn a_named_project_keeps_its_harp_and_records_nothing_when_named_again() {
 fn a_project_named_with_no_harp_is_refused() {
     let mut project = project();
     assert_eq!(
-        refused(project.when(name("")).result()),
+        refused(project.when(name("")).refused()),
         "projects-harp-invalid"
     );
     assert!(project.pages().is_empty());
@@ -153,7 +144,7 @@ fn a_project_harp_is_held_by_one_project_for_the_user() {
     let before = names.pages().len();
     assert!(names.when(claim_for(PROJECT)).result().unwrap().is_empty());
     assert_eq!(
-        refused(names.when(claim_for("far-heron")).result()),
+        refused(names.when(claim_for("far-heron")).refused()),
         "projects-name-taken"
     );
     assert_eq!(names.pages().len(), before);
@@ -236,7 +227,7 @@ fn a_recheck_whose_root_commit_changed_is_refused_naming_the_project() {
     let before = project.pages().len();
     let other = "2222222222222222222222222222222222222222";
     assert_eq!(
-        rejection(project.when(register(other, "")).result()),
+        rejection(project.when(register(other, "")).refused()),
         ProjectRejection::IdentityChanged {
             project: "projects/amber-swift-owl".to_string(),
             root: ROOT.to_string(),
@@ -258,12 +249,12 @@ fn a_harp_mismatch_is_refused_naming_the_project() {
     let mut project = project();
     project.when(name(HARP)).result().unwrap();
     assert_eq!(
-        rejection(project.when(register(COMMIT, "far-heron")).result()),
+        rejection(project.when(register(COMMIT, "far-heron")).refused()),
         mismatch
     );
     project.when(register(COMMIT, "")).result().unwrap();
     assert_eq!(
-        rejection(project.when(register(COMMIT, "far-heron")).result()),
+        rejection(project.when(register(COMMIT, "far-heron")).refused()),
         mismatch
     );
 }
@@ -274,7 +265,7 @@ fn a_harp_mismatch_is_refused_naming_the_project() {
 fn an_unnamed_project_is_not_registered() {
     let mut project = project();
     assert_eq!(
-        refused(project.when(register(COMMIT, "")).result()),
+        refused(project.when(register(COMMIT, "")).refused()),
         "projects-not-named"
     );
     assert!(project.pages().is_empty());
@@ -340,7 +331,7 @@ fn a_project_registered_outside_git_adopts_its_first_identity_then_is_strict() {
             ..register(found, "")
         };
         assert_eq!(
-            rejection(project.when(changed).result()),
+            rejection(project.when(changed).refused()),
             ProjectRejection::IdentityChanged {
                 project: "projects/amber-swift-owl".to_string(),
                 root: ROOT.to_string(),
@@ -409,27 +400,24 @@ fn the_project_states_round_trip_through_the_wire() {
 /// Record `fact` on the project under the external id `id`, as the
 /// application does. What it recorded.
 fn record<F: angzarr_embedded::markup::DomainMessage>(
-    project: &mut Harness<ProjectAggregate>,
+    project: &mut Harness<ProjectAdapter>,
     fact: &F,
     id: &str,
 ) -> usize {
-    use angzarr_embedded::v1::{command_page, CommandBook, CommandPage, Fact, FactOrigin};
-    let book = CommandBook {
-        cover: Some(project.cover().clone()),
-        page: Some(CommandPage {
-            body: Some(command_page::Body::Fact(Fact {
-                payload: Some(angzarr_embedded::Any::from_msg(&fact.to_wire()).unwrap()),
-                origin: Some(FactOrigin {
-                    external_id: id.to_string(),
-                    description: String::new(),
-                }),
-            })),
-            ..CommandPage::default()
-        }),
-    };
-    match project
-        .when_book(book)
-        .handled()
+    let book = ReferenceBook::fact(
+        project.cover().clone(),
+        angzarr_embedded::Any::from_msg(&fact.to_wire()).unwrap(),
+        FactOrigin {
+            external_id: id.to_string(),
+            description: String::new(),
+        },
+    );
+    let sampled = Samples::starting_at(100_000).next_sample();
+    let kernel = Kernel::new(project.registry()).on_retryable(OnRetryable {
+        max_retries: 0,
+        ..OnRetryable::default()
+    });
+    match block_on_ready(kernel.record::<ProjectAdapter, _>(project.store(), book, &sampled))
         .expect("a fact is never refused")
     {
         angzarr_embedded::Handled::Applied(recorded) => {
@@ -441,7 +429,7 @@ fn record<F: angzarr_embedded::markup::DomainMessage>(
 
 /// Record a seal key seen, as the application does: a fact keyed by project,
 /// key and whether it is current. What it recorded.
-fn key_seen(project: &mut Harness<ProjectAggregate>, key_id: &str, current: bool) -> usize {
+fn key_seen(project: &mut Harness<ProjectAdapter>, key_id: &str, current: bool) -> usize {
     let fact = crate::RecordSealKeySeen {
         key_id: key_id.to_string(),
         fingerprint: format!("fp-{key_id}"),
@@ -456,7 +444,7 @@ fn key_seen(project: &mut Harness<ProjectAggregate>, key_id: &str, current: bool
 
 /// Record that the project's id moved to `harp`, as the daemon's move
 /// does: keyed `project-id-moved:<uid>:<harp>`. What it recorded.
-fn id_moved(project: &mut Harness<ProjectAggregate>, harp: &str) -> usize {
+fn id_moved(project: &mut Harness<ProjectAdapter>, harp: &str) -> usize {
     let fact = crate::RecordProjectIdMoved {
         harp: harp.to_string(),
     };
@@ -527,7 +515,6 @@ fn a_seal_key_seen_is_recorded_once_and_moves_the_current_one() {
 /// A snapshot of the project resumes as the project the fold made.
 #[test]
 fn a_project_restored_from_its_snapshot_is_the_project_the_fold_made() {
-    use angzarr_embedded::markup::Snapshots;
     let mut project = project();
     project.when(name(HARP)).result().unwrap();
     project.when(register(COMMIT, "")).result().unwrap();
@@ -535,24 +522,23 @@ fn a_project_restored_from_its_snapshot_is_the_project_the_fold_made() {
     let folded = project.state();
     assert_eq!(folded.state().harp, HARP);
     assert!(folded.state().id_moved);
-    let anchor = folded
-        .snapshot()
-        .expect("a named project offers a snapshot");
+    let anchor =
+        crate::domain::Project::snapshot(&folded.0).expect("a named project offers a snapshot");
     let mut restored = ProjectAggregate::default();
-    restored.restore(anchor).unwrap();
+    crate::domain::Project::restore(&mut restored, anchor).unwrap();
     assert_eq!(restored.state(), folded.state());
 }
 
 /// A snapshot of the harp's claim resumes as the claim the fold made.
 #[test]
 fn a_project_name_restored_from_its_snapshot_is_the_claim_the_fold_made() {
-    use angzarr_embedded::markup::Snapshots;
     let mut claim = claim();
     claim.when(claim_for(PROJECT)).result().unwrap();
     let folded = claim.state();
     assert_eq!(folded.state().project_id, PROJECT);
-    let anchor = folded.snapshot().expect("a held harp offers a snapshot");
+    let anchor =
+        crate::domain::ProjectName::snapshot(&folded.0).expect("a held harp offers a snapshot");
     let mut restored = ProjectNameAggregate::default();
-    restored.restore(anchor).unwrap();
+    crate::domain::ProjectName::restore(&mut restored, anchor).unwrap();
     assert_eq!(restored.state(), folded.state());
 }

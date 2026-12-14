@@ -505,8 +505,6 @@ struct ErrorInfo {
     metadata: std::collections::HashMap<String, String>,
 }
 
-/// The `ErrorInfo` domain of a failure the daemon says in a diagnostic of
-/// its own (daemon-api-grpc's): its reason is the diagnostic's code.
 /// A command the coordinator service refused: it answers OK with the typed refusal packed and
 /// no code of its own, so the call is refused as an unmet precondition (a business-class code),
 /// the typed refusal beside it for a caller to branch on its type. Per-refusal codes at the client
@@ -514,13 +512,15 @@ struct ErrorInfo {
 fn refused(refusal: angzarr_embedded::Any) -> Called {
     Called::Refused {
         code: Infrastructure::Unmet.status(),
-        refusal: daemon_proto::google::protobuf::Any {
+        refusal: prost_types::Any {
             type_url: refusal.type_url,
             value: refusal.value.to_vec(),
         },
     }
 }
 
+/// The `ErrorInfo` domain of a failure the daemon says in a diagnostic of
+/// its own (daemon-api-grpc's): its reason is the diagnostic's code.
 const DIAGNOSED_DOMAIN: &str = run_ports::DIAGNOSED;
 
 /// The diagnostic a failure's details say it in, if they do.

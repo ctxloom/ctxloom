@@ -178,9 +178,14 @@ impl DaemonClient {
                     .channel(&self.endpoint, &self.cert, self.within)
                     .await
             }
-            false => local_dial::pinned_channel(&self.endpoint, &self.cert, self.within)
-                .await
-                .map_err(|e| e.to_string()),
+            false => local_dial::pinned_channel(
+                &self.endpoint,
+                &self.cert,
+                self.within,
+                local_record::Keepalive::default(),
+            )
+            .await
+            .map_err(|e| e.to_string()),
         };
         dialed.map_err(|detail| Called::Unreachable { detail })
     }

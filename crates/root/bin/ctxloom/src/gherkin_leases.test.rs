@@ -164,12 +164,18 @@ fn frontend_frozen(w: &mut World) {
 /// How far each move of the daemon's clock goes: past any lease the scenarios take.
 const SKEW_STEP: u64 = 7200;
 
+/// How long a frozen frontend may take to be found: its `WatchRun` stream stays open to a
+/// peer that answers nothing until the server's HTTP/2 keepalive (a PING after 30 s quiet, 10 s
+/// to answer) closes the connection, and only then does its lease's time start.
+const FROZEN_FOUND: Duration = Duration::from_secs(120);
+
 /// The daemon's clock, moved on past the lease's time until its liveness has judged the frozen
 /// frontend, which renews no more, lapsed: it ends the run. The liveness stamps a lease at the
 /// clock's reading the first time it sees it, so one moved on before that sight is stamped late;
 /// each move is therefore another whole step on, and the first after the sight lapses it. The
 /// moves are driven by the run's own end, not by time (test-support reads the file at each reading
-/// of the clock).
+/// of the clock). A frozen frontend holds its stream open, so the first thing that ends is the
+/// stream, by keepalive ([`FROZEN_FOUND`]).
 #[when("the daemon's clock passes the lease's time")]
 fn clock_passes_the_lease(w: &mut World) {
     let skew = w
@@ -178,13 +184,17 @@ fn clock_passes_the_lease(w: &mut World) {
         .home()
         .join(".ctxloom/daemon/test-clock-skew");
     let mut moved = 0;
-    eventually("the run's end after the clock moved on", WAIT, || {
-        moved += SKEW_STEP;
-        crate::tests::files::put(&skew, moved.to_string());
-        let record = record(w);
-        let harp = harp_of(&record);
-        position(&run_events(&record, &harp), "RunEnded")
-    });
+    eventually(
+        "the run's end after the clock moved on",
+        FROZEN_FOUND,
+        || {
+            moved += SKEW_STEP;
+            crate::tests::files::put(&skew, moved.to_string());
+            let record = record(w);
+            let harp = harp_of(&record);
+            position(&run_events(&record, &harp), "RunEnded")
+        },
+    );
 }
 
 /// A station that never renews (the stub link) is lapsed by the daemon's own watch once the

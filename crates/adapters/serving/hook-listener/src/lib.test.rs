@@ -131,6 +131,7 @@ async fn connect(addr: SocketAddr) -> Channel {
         &format!("https://{addr}"),
         &certificate(),
         std::time::Duration::from_secs(5),
+        local_record::Keepalive::default(),
     )
     .await
     .unwrap()

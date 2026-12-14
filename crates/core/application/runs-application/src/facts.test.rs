@@ -496,7 +496,7 @@ fn a_turn_fed_is_a_fact_on_the_runs_stream_keyed_by_its_range() {
     let book = turn_fed_book(&run, 3, &["m-1".to_string(), "m-2".to_string()]);
     let cover = book.cover.unwrap();
     assert_eq!(
-        (cover.domain.as_str(), cover.root),
+        (cover.aggregate.as_str(), cover.root),
         (runs::RUN_DOMAIN, Some(run))
     );
     let Some(command_page::Body::Fact(fact)) = book.page.unwrap().body else {
@@ -534,7 +534,7 @@ fn a_credential_is_recorded_as_a_fact_keyed_by_run_and_kind() {
     let run = uuid(RUN_TEXT);
     let key_of = |kind| {
         let book = crate::credential_book(&run, kind, &[7; 32]);
-        assert_eq!(book.cover.as_ref().unwrap().domain, runs::RUN_DOMAIN);
+        assert_eq!(book.cover.as_ref().unwrap().aggregate, runs::RUN_DOMAIN);
         match book.page.unwrap().body.unwrap() {
             Body::Fact(fact) => fact.origin.unwrap().external_id,
             Body::Command(_) => panic!("a fact"),

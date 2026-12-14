@@ -148,7 +148,7 @@ fn admitted_listing(
 fn fact_on(tree: &str, fact: angzarr_embedded::Any, id: &str) -> CommandBook {
     CommandBook {
         cover: Some(Cover {
-            domain: LIBRARY_DOMAIN.to_string(),
+            aggregate: LIBRARY_DOMAIN.to_string(),
             root: Some(tree_root(tree)),
             edition: None,
         }),
@@ -268,7 +268,7 @@ fn library_command_book(
 ) -> CommandBook {
     CommandBook {
         cover: Some(Cover {
-            domain: LIBRARY_DOMAIN.to_string(),
+            aggregate: LIBRARY_DOMAIN.to_string(),
             root: Some(tree_root(tree)),
             edition: None,
         }),

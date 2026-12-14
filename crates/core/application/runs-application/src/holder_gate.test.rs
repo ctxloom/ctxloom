@@ -230,7 +230,7 @@ fn replace_book_on(tree: &str, path: &str, base_oid: &str) -> CommandBook {
     .into();
     CommandBook {
         cover: Some(Cover {
-            domain: LIBRARY_DOMAIN.to_string(),
+            aggregate: LIBRARY_DOMAIN.to_string(),
             root: Some(tree_root(tree)),
             edition: None,
         }),
@@ -434,18 +434,18 @@ fn test_a_station_owns_its_own_streams_only() {
     let station = identify(&gate, &credential(&site(), &key())).expect("admitted");
     let owned = |cover: &Cover| gate.owns(station.identity(), cover);
     let site_cover = |site: &str| Cover {
-        domain: station::STATION_DOMAIN.to_string(),
+        aggregate: station::STATION_DOMAIN.to_string(),
         root: Some(station::station_root(site)),
         edition: None,
     };
     let tree_cover = |tree: &str| Cover {
-        domain: LIBRARY_DOMAIN.to_string(),
+        aggregate: LIBRARY_DOMAIN.to_string(),
         root: Some(tree_root(tree)),
         edition: None,
     };
     assert!(owned(&site_cover(SITE)));
     let elsewhere = Cover {
-        domain: sessions::SESSION_DOMAIN.to_string(),
+        aggregate: sessions::SESSION_DOMAIN.to_string(),
         ..site_cover(SITE)
     };
     assert!(!owned(&elsewhere), "the site's root in another domain");
@@ -789,7 +789,7 @@ fn test_a_stations_enqueue_loses_the_footprint_it_carried() {
     };
     let book = CommandBook {
         cover: Some(Cover {
-            domain: runs::RUN_DOMAIN.to_string(),
+            aggregate: runs::RUN_DOMAIN.to_string(),
             root: Some(Uuid::from_bytes([1; 16])),
             edition: None,
         }),

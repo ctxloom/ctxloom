@@ -152,7 +152,7 @@ impl Edge for KernelEdge {
         let domain = book
             .cover
             .as_ref()
-            .map(|c| c.domain.clone())
+            .map(|c| c.aggregate.clone())
             .unwrap_or_default();
         if !self.admits(&domain, arrival) {
             return Err(Unserved::Hidden { domain });
@@ -254,7 +254,7 @@ impl World {
     async fn party(edge: &Arc<KernelEdge>, session: &str, harp: &str, depth: u32) -> Party {
         let session_root = uuid(session);
         let session_cover = Cover {
-            domain: sessions::SESSION_DOMAIN.to_string(),
+            aggregate: sessions::SESSION_DOMAIN.to_string(),
             root: Some(session_root.clone()),
             edition: None,
         };
@@ -279,7 +279,7 @@ impl World {
         .unwrap();
         let run_root = runs::run_root(session, 1);
         let run_cover = Cover {
-            domain: runs::RUN_DOMAIN.to_string(),
+            aggregate: runs::RUN_DOMAIN.to_string(),
             root: Some(run_root.clone()),
             edition: None,
         };

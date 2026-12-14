@@ -173,7 +173,7 @@ fn book_of(command: impl Into<SessionCommand>, cover: Cover) -> CommandBook {
 
 fn session_cover(root: [u8; 16]) -> Cover {
     Cover {
-        domain: sessions::SESSION_DOMAIN.to_string(),
+        aggregate: sessions::SESSION_DOMAIN.to_string(),
         root: Some(Uuid::from_bytes(root)),
         edition: None,
     }
@@ -344,7 +344,7 @@ fn a_fact_for_another_sessions_stream_is_refused_and_an_own_one_is_left_alone() 
             body: Some(command_page::Body::Fact(angzarr_embedded::v1::Fact {
                 payload: Some(angzarr_embedded::Any {
                     type_url: url::<runs::RecordRunnerStarted>(),
-                    value: Vec::new(),
+                    value: Vec::new().into(),
                 }),
                 ..Default::default()
             })),
@@ -357,10 +357,10 @@ fn a_fact_for_another_sessions_stream_is_refused_and_an_own_one_is_left_alone() 
     }
     let foreign = gate.stamp(&me, fact(session_cover([9; 16])));
     let cover = foreign.cover.expect("still addressed at its domain");
-    assert_eq!(cover.domain, sessions::SESSION_DOMAIN);
+    assert_eq!(cover.aggregate, sessions::SESSION_DOMAIN);
     assert!(!gate.owns(&me, &cover), "the re-check refuses it");
     let elsewhere = fact(Cover {
-        domain: "not-a-domain-of-the-runner".to_string(),
+        aggregate: "not-a-domain-of-the-runner".to_string(),
         root: Some(Uuid::from_bytes([9; 16])),
         edition: None,
     });
@@ -599,7 +599,7 @@ fn a_run_owns_its_own_streams_and_the_session_streams_the_aggregate_guards() {
     assert!(gate.owns(&me, &session_cover([9; 16])));
     // Another run's stream is not the run's.
     let other_run = Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(Uuid::from_bytes([9; 16])),
         edition: None,
     };

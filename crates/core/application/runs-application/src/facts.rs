@@ -572,17 +572,7 @@ impl<E: Edge> Facts<E> {
     /// is `Parked`, and the letter is the kernel's, kept in the store; this
     /// crate files none.
     pub async fn record<F: Fact>(&self, who: &Identity, fact: F) -> Result<Recorded, AppError> {
-        let book = fact.book(who);
-        match self.edge.serve(book, Arrival::Loopback).await {
-            Ok(answered) => Recorded::of(&answered).ok_or_else(|| AppError::Failed {
-                reason: "the kernel gave no delivery outcome".to_string(),
-            }),
-            // A fact the kernel dead-letters is answered so, and is final.
-            Err(Unserved::Failed(Failure::Kernel(KernelError::FactDeadLettered { .. }))) => {
-                Ok(Recorded::Parked)
-            }
-            Err(unserved) => Err(AppError::from_unserved(unserved)),
-        }
+        self.unexposed(fact.book(who)).await
     }
 }
 
@@ -595,16 +585,8 @@ impl<E: Edge> Facts<E> {
         who: &Identity,
         observation: &crate::Observation,
     ) -> Result<Recorded, AppError> {
-        let book = observation.book(&who.session, &who.run);
-        match self.edge.serve(book, Arrival::Loopback).await {
-            Ok(answered) => Recorded::of(&answered).ok_or_else(|| AppError::Failed {
-                reason: "the kernel gave no delivery outcome".to_string(),
-            }),
-            Err(Unserved::Failed(Failure::Kernel(KernelError::FactDeadLettered { .. }))) => {
-                Ok(Recorded::Parked)
-            }
-            Err(unserved) => Err(AppError::from_unserved(unserved)),
-        }
+        self.unexposed(observation.book(&who.session, &who.run))
+            .await
     }
 
     /// The launch of `run` that never started, as the core's own launcher
@@ -672,14 +654,8 @@ impl<E: Edge> Facts<E> {
             root: Some(run.clone()),
             edition: None,
         };
-        let book = book_of(cover, any_of(fact), format!("{key}:{}", text(run)));
-        match self.edge.handle(book).await {
-            Ok(answered) => Recorded::of(&answered).ok_or_else(|| AppError::Failed {
-                reason: "the kernel gave no delivery outcome".to_string(),
-            }),
-            Err(Failure::Kernel(KernelError::FactDeadLettered { .. })) => Ok(Recorded::Parked),
-            Err(failure) => Err(AppError::from_failure(failure)),
-        }
+        self.unexposed(book_of(cover, any_of(fact), format!("{key}:{}", text(run))))
+            .await
     }
 
     /// Say `book`, a lease fact of the core's own (a daemon's: it is no
@@ -718,11 +694,10 @@ impl<E: Edge> Facts<E> {
 
     /// Say `book`, a fact of the core's own, through the unexposed path.
     async fn unexposed(&self, book: ReferenceBook) -> Result<Recorded, AppError> {
-        match self.edge.handle(book).await {
+        match self.edge.record(book).await {
             Ok(answered) => Recorded::of(&answered).ok_or_else(|| AppError::Failed {
                 reason: "the kernel gave no delivery outcome".to_string(),
             }),
-            Err(Failure::Kernel(KernelError::FactDeadLettered { .. })) => Ok(Recorded::Parked),
             Err(failure) => Err(AppError::from_failure(failure)),
         }
     }
@@ -787,23 +762,20 @@ impl<E: Edge> Facts<E> {
             any_of(&fact),
             format!("incarnation-ended:{session}:{incarnation}"),
         );
-        match self.edge.handle(book).await {
-            Ok(answered) => Recorded::of(&answered).ok_or_else(|| AppError::Failed {
-                reason: "the kernel gave no delivery outcome".to_string(),
-            }),
-            Err(Failure::Kernel(KernelError::FactDeadLettered { .. })) => Ok(Recorded::Parked),
-            Err(failure) => Err(AppError::from_failure(failure)),
-        }
+        self.unexposed(book).await
     }
 }
 
 impl Recorded {
     /// The spec's delivery outcome of `answered`, if it names one.
     pub(crate) fn of(answered: &Answered) -> Option<Recorded> {
-        match answered.delivery {
-            DeliveryOutcome::Applied => Some(Recorded::Applied),
-            DeliveryOutcome::Duplicate => Some(Recorded::Duplicate),
-            DeliveryOutcome::Unspecified => None,
+        match answered {
+            Answered::Accepted { delivery, .. } => match delivery {
+                DeliveryOutcome::Applied => Some(Recorded::Applied),
+                DeliveryOutcome::Duplicate => Some(Recorded::Duplicate),
+                DeliveryOutcome::Unspecified => None,
+            },
+            Answered::Refused(_) => None,
         }
     }
 }

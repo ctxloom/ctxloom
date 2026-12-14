@@ -35,7 +35,7 @@ fn mine(_: &World) -> Credential {
 
 fn session_cover(session: &Uuid) -> Cover {
     Cover {
-        domain: sessions::SESSION_DOMAIN.to_string(),
+        aggregate: sessions::SESSION_DOMAIN.to_string(),
         root: Some(session.clone()),
         edition: None,
     }
@@ -45,7 +45,7 @@ fn session_cover(session: &Uuid) -> Cover {
 fn run_cover_of(session: &Uuid) -> Cover {
     let text = uuid::Uuid::from_slice(&session.value).unwrap().to_string();
     Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(runs::run_root(&text, 1)),
         edition: None,
     }

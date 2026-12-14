@@ -1064,7 +1064,7 @@ fn a_gap_is_delivered_as_the_gap_fact_in_its_place() {
     );
     let book = sink.books.borrow()[1].clone();
     let cover = book.cover.clone().unwrap();
-    assert_eq!(cover.domain, runs::RUN_DOMAIN);
+    assert_eq!(cover.aggregate, runs::RUN_DOMAIN);
     assert_eq!(cover.root, Some(run()), "the run the dropped fact was for");
     let HeldEntry::Gap(held) = gap_of("hook:turn-end:s:p1", OWN) else {
         unreachable!()

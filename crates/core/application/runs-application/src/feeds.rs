@@ -102,7 +102,7 @@ impl<E: Edge> Follow<E> {
         )
         .await?;
         if let Some(last) = pages.last() {
-            self.cursor.next_sequence = last.sequence + 1;
+            self.cursor.next_sequence = last.sequence.as_ref().map_or(0, |at| at.sequence) + 1;
         }
         Ok(pages)
     }

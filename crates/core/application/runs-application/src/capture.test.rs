@@ -448,7 +448,7 @@ fn an_observation_is_a_fact_on_the_run_stream_keyed_by_its_id() {
     let observation = &observe(&turn_start("p1", "x"))[0];
     let book = observation.book(&session, &run_of(&session));
     let cover = book.cover.clone().unwrap();
-    assert_eq!(cover.domain, runs::RUN_DOMAIN);
+    assert_eq!(cover.aggregate, runs::RUN_DOMAIN);
     assert_eq!(cover.root, Some(run_of(&session)));
     let Some(command_page::Body::Fact(fact)) = book.page.unwrap().body else {
         panic!("a fact body");
@@ -461,7 +461,7 @@ fn an_observation_is_a_fact_on_the_run_stream_keyed_by_its_id() {
     let flushed = Observation::OutboxFlushed(sessions::RecordOutboxFlushed::default());
     let own = flushed.book(&session, &run_of(&session)).cover.unwrap();
     assert_eq!(
-        (own.domain.as_str(), own.root),
+        (own.aggregate.as_str(), own.root),
         (sessions::SESSION_DOMAIN, Some(session)),
         "the session's own facts stay on its stream"
     );

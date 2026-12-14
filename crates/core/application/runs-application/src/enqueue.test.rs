@@ -29,7 +29,7 @@ fn request() -> EnqueueRequest {
 
 fn session_cover() -> angzarr_embedded::v1::Cover {
     angzarr_embedded::v1::Cover {
-        domain: sessions::SESSION_DOMAIN.to_string(),
+        aggregate: sessions::SESSION_DOMAIN.to_string(),
         root: Some(uuid(SESSION_ME)),
         edition: None,
     }
@@ -69,7 +69,7 @@ async fn the_enqueue_journals_the_run_once_and_no_credential() {
     let repeat = enqueuer.enqueue(request()).await;
     assert!(repeat.is_err(), "runs-already-enqueued");
     let cover = angzarr_embedded::v1::Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(enqueued.run.clone()),
         edition: None,
     };
@@ -123,7 +123,7 @@ async fn the_evidence_reaches_the_runs_decision_and_its_refusal_comes_back_whole
         })
     );
     let cover = angzarr_embedded::v1::Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(runs::run_root(SESSION_ME, 1)),
         edition: None,
     };
@@ -197,7 +197,7 @@ async fn the_enqueue_journals_what_the_run_was_given() {
         .await
         .unwrap();
     let cover = angzarr_embedded::v1::Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(enqueued.run.clone()),
         edition: None,
     };
@@ -273,7 +273,7 @@ async fn the_enqueue_journals_the_sessions_owner_and_its_own_name() {
         .await
         .unwrap();
     let cover = angzarr_embedded::v1::Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(runs::run_root(SESSION_ME, 1)),
         edition: None,
     };
@@ -297,7 +297,7 @@ async fn the_enqueue_journals_the_sessions_owner_and_its_own_name() {
 /// The footprint journaled on a run's enqueue.
 async fn footprint_of(edge: &KernelEdge, run: &angzarr_embedded::v1::Uuid) -> runs::Footprint {
     let cover = angzarr_embedded::v1::Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(run.clone()),
         edition: None,
     };
@@ -355,7 +355,7 @@ async fn a_disabled_home_write_is_left_out_of_the_footprint() {
     minted(&edge).await;
     edge.handle(crate::fakes::fact_book(
         angzarr_embedded::v1::Cover {
-            domain: user_settings::SETTINGS_DOMAIN.to_string(),
+            aggregate: user_settings::SETTINGS_DOMAIN.to_string(),
             root: Some(user_settings::settings_root()),
             edition: None,
         },
@@ -420,7 +420,7 @@ async fn disabled_home_writes_folds_the_settings_stream() {
     ] {
         edge.handle(crate::fakes::fact_book(
             angzarr_embedded::v1::Cover {
-                domain: user_settings::SETTINGS_DOMAIN.to_string(),
+                aggregate: user_settings::SETTINGS_DOMAIN.to_string(),
                 root: Some(user_settings::settings_root()),
                 edition: None,
             },

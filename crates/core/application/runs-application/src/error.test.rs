@@ -60,7 +60,7 @@ mod domains {
     fn to(domain: &str, command: impl Payload) -> CommandBook {
         CommandBook {
             cover: Some(Cover {
-                domain: domain.to_string(),
+                aggregate: domain.to_string(),
                 root: Some(Uuid::from_bytes([5; 16])),
                 edition: None,
             }),

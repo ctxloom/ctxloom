@@ -104,7 +104,7 @@ fn the_user_may_send_everything_the_session_domain_handles_to_any_session() {
     }
     let gate = UserGate::new(&bearer());
     let any = Cover {
-        domain: sessions::SESSION_DOMAIN.to_string(),
+        aggregate: sessions::SESSION_DOMAIN.to_string(),
         root: Some(Uuid::from_bytes([9; 16])),
         edition: None,
     };
@@ -297,7 +297,7 @@ fn launch_book(limit: u32) -> angzarr_embedded::v1::CommandBook {
     .into();
     CommandBook {
         cover: Some(Cover {
-            domain: sessions::SESSION_DOMAIN.to_string(),
+            aggregate: sessions::SESSION_DOMAIN.to_string(),
             root: Some(Uuid::from_bytes([1; 16])),
             edition: None,
         }),
@@ -447,7 +447,7 @@ fn removal_book() -> angzarr_embedded::v1::CommandBook {
     .into();
     CommandBook {
         cover: Some(Cover {
-            domain: sessions::SESSION_DOMAIN.to_string(),
+            aggregate: sessions::SESSION_DOMAIN.to_string(),
             root: Some(Uuid::from_bytes([1; 16])),
             edition: None,
         }),
@@ -538,7 +538,7 @@ fn unlisted_book() -> angzarr_embedded::v1::CommandBook {
     {
         command.payload = Some(angzarr_embedded::Any {
             type_url: "/ctxloom.sessions.v1.NoSuchCommand".to_string(),
-            value: Vec::new(),
+            value: Vec::new().into(),
         });
     }
     book
@@ -556,7 +556,7 @@ fn listed_book() -> angzarr_embedded::v1::CommandBook {
     {
         command.payload = Some(angzarr_embedded::Any {
             type_url: url::<sessions::SetSessionTitle>(),
-            value: Vec::new(),
+            value: Vec::new().into(),
         });
     }
     book

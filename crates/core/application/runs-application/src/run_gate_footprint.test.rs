@@ -115,7 +115,7 @@ fn admitted(footprint: Option<Footprint>) -> (RunGate, Runner) {
 
 fn library_cover(tree: &str) -> Cover {
     Cover {
-        domain: LIBRARY_DOMAIN.to_string(),
+        aggregate: LIBRARY_DOMAIN.to_string(),
         root: Some(tree_root(tree)),
         edition: None,
     }

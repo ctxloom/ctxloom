@@ -98,6 +98,6 @@ fn a_cursor_is_one_streams_position_and_nothing_wider() {
         root: angzarr_embedded::v1::Uuid::from_bytes([1; 16]),
         next_sequence: 5,
     };
-    assert_eq!(cursor.cover().domain, "runs");
+    assert_eq!(cursor.cover().aggregate, "runs");
     assert_eq!(Cursor::start(&cursor.cover()).next_sequence, 0);
 }

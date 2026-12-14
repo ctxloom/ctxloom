@@ -25,7 +25,7 @@ fn digest(byte: u8) -> TokenDigest {
 
 fn run_cover() -> Cover {
     Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(runs::run_root(SESSION, 1)),
         edition: None,
     }
@@ -55,7 +55,7 @@ async fn launched_for(
 ) -> Arc<KernelEdge> {
     let edge = Arc::new(KernelEdge::new());
     let session_cover = Cover {
-        domain: sessions::SESSION_DOMAIN.to_string(),
+        aggregate: sessions::SESSION_DOMAIN.to_string(),
         root: Some(uuid(SESSION)),
         edition: None,
     };

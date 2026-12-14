@@ -46,7 +46,7 @@
 
 use std::time::Duration;
 
-use angzarr_embedded::v1::{command_page, CommandBook, Uuid};
+use angzarr_embedded::v1::{ReferenceBook, Uuid};
 use daemon_proto::google::protobuf::Timestamp;
 use daemon_proto::Packages;
 use run_ports::{
@@ -184,7 +184,7 @@ impl HoldReport {
 #[derive(Clone, Debug, PartialEq)]
 pub struct RunReport {
     pub external_id: String,
-    pub book: CommandBook,
+    pub book: ReferenceBook,
     pub incarnation: u32,
 }
 
@@ -192,7 +192,7 @@ pub struct RunReport {
 /// session's own stream) or a frontend's report (its run's).
 struct Item {
     external_id: String,
-    book: CommandBook,
+    book: ReferenceBook,
     incarnation: u32,
 }
 
@@ -809,7 +809,7 @@ struct Pending {
     external_id: String,
     held_at: Option<Timestamp>,
     /// None: a record that is no fact of the session's stream.
-    book: Option<CommandBook>,
+    book: Option<ReferenceBook>,
     /// A keyed command, delivered through the command sink; none for a fact.
     command: Option<HeldCommand>,
     /// The offer a held fact was written under, which its delivery presents.
@@ -951,7 +951,7 @@ fn root_of(session: &Uuid) -> Option<uuid::Uuid> {
 /// an incarnation, of the run stream of that incarnation of the session: a
 /// frontend's report) whose origin is the external id it was held by; none
 /// otherwise.
-fn own_book(fact: &HeldFact, session: &Uuid) -> Option<CommandBook> {
+fn own_book(fact: &HeldFact, session: &Uuid) -> Option<ReferenceBook> {
     let book = fact.decode_book().ok()?;
     let cover = book.cover.as_ref()?;
     let (domain, root) = match fact.incarnation {

@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use angzarr_coordinator::angzarr_ports::BoxFuture;
 use angzarr_embedded::v1::{event_page, Cover, DeliveryOutcome, EventPage, Uuid};
-use angzarr_embedded::Payload;
+use angzarr_embedded::{Answered, Payload};
 use run_ports::{Edge, TokenDigest};
 use runs::RunEvent;
 use sessions::SessionEvent;
@@ -78,19 +78,18 @@ impl<E: Edge> StoreRunRecords<E> {
 
     async fn record_attach(&self, root: Uuid, digest: TokenDigest) -> Issued {
         let book = credential_book(&root, runs::CredentialKind::Attach, digest.as_bytes());
-        match self.edge.handle(book).await {
-            Ok(answered) if answered.delivery == DeliveryOutcome::Applied => {
-                let issued = answered
-                    .events
-                    .iter()
-                    .flat_map(|book| &book.pages)
-                    .any(|page| {
-                        matches!(
-                            event_of(page),
-                            Some(RunEvent::RunCredentialIssued(issued))
-                                if issued.kind == runs::CredentialKind::Attach
-                        )
-                    });
+        match self.edge.record(book).await {
+            Ok(Answered::Accepted {
+                events,
+                delivery: DeliveryOutcome::Applied,
+            }) => {
+                let issued = events.iter().flat_map(|book| &book.pages).any(|page| {
+                    matches!(
+                        event_of(page),
+                        Some(RunEvent::RunCredentialIssued(issued))
+                            if issued.kind == runs::CredentialKind::Attach
+                    )
+                });
                 match issued {
                     true => Issued::Recorded,
                     false => Issued::Already,

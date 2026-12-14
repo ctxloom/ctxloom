@@ -4,7 +4,6 @@
 
 use std::time::Duration;
 
-use crate::endpoint::{EndpointFile, EndpointRecord};
 use crate::error::StationError;
 
 /// The station's calls to the daemon. S7's is credentialed with the holder
@@ -45,8 +44,7 @@ pub trait Clock {
 }
 
 /// Whether anything is using the station: a client connected, or work in
-/// hand (a fronted run, an owed item). The root's reads its listener and its
-/// duties; a test's is a flag.
+/// hand (a fronted run, an owed item). The root's reads its duties; a test's is a flag.
 pub trait Usage {
     fn in_use(&self) -> bool;
 }
@@ -56,8 +54,6 @@ pub trait Usage {
 pub struct Config {
     /// How long it stays with nothing using it (about 15 minutes).
     pub idle_after: Duration,
-    /// The loopback address its listener is bound to.
-    pub endpoint: EndpointRecord,
 }
 
 /// Why the station ended.
@@ -78,29 +74,20 @@ enum State {
 }
 
 /// The station.
-pub struct Station<K, L, E, C, U> {
+pub struct Station<K, L, C, U> {
     lock: K,
     link: L,
-    endpoint: E,
     clock: C,
     usage: U,
     config: Config,
     state: State,
 }
 
-impl<K: SiteLock, L: Link, E: EndpointFile, C: Clock, U: Usage> Station<K, L, E, C, U> {
-    pub fn new(
-        lock: K,
-        link: L,
-        endpoint: E,
-        clock: C,
-        usage: U,
-        config: Config,
-    ) -> Station<K, L, E, C, U> {
+impl<K: SiteLock, L: Link, C: Clock, U: Usage> Station<K, L, C, U> {
+    pub fn new(lock: K, link: L, clock: C, usage: U, config: Config) -> Station<K, L, C, U> {
         Station {
             lock,
             link,
-            endpoint,
             clock,
             usage,
             config,
@@ -114,10 +101,8 @@ impl<K: SiteLock, L: Link, E: EndpointFile, C: Clock, U: Usage> Station<K, L, E,
     }
 
     /// One look. `stop` says it was asked to stop. None while it goes on.
-    /// The site's lock comes first, then the attach; the endpoint is
-    /// published only once attached, so no hook finds a station the daemon
-    /// does not hold. A station never gives up the role on silence: only its
-    /// death, or its own exit, frees the site.
+    /// The site's lock comes first, then the attach. A station never gives up
+    /// the role on silence: only its death, or its own exit, frees the site.
     pub fn tick(&mut self, stop: bool) -> Option<Exit> {
         let now = self.clock.now();
         match std::mem::replace(&mut self.state, State::Detached) {
@@ -144,17 +129,12 @@ impl<K: SiteLock, L: Link, E: EndpointFile, C: Clock, U: Usage> Station<K, L, E,
         if let Err(refused) = self.link.attach() {
             return Some(Exit::Failed(refused));
         }
-        if let Err(reason) = self.endpoint.publish(&self.config.endpoint) {
-            self.link.release();
-            return Some(Exit::Failed(StationError::EndpointUnpublished { reason }));
-        }
         self.state = State::Attached { last_used: now };
         None
     }
 
-    /// A clean exit: the endpoint taken away, the attachment let go.
+    /// A clean exit: the attachment let go.
     fn leave(&mut self, exit: Exit) -> Exit {
-        self.endpoint.retract();
         self.link.release();
         exit
     }

@@ -1,12 +1,10 @@
 //! The station noun's wiring: what a daemon that does not serve a method is
-//! told, and how a probe of the published address is said.
+//! told.
 
-use ctxloom_compose::station_process::EndpointStatus;
 use daemon_api_client::CallError;
 use daemon_ports::Called;
-use station_cli::Endpoint;
 
-use super::{endpoint_of, failed};
+use super::failed;
 
 /// A daemon that answers UNIMPLEMENTED is older than the command: the failure is the command's
 /// `daemon-older`, which carries the fix, and not the bare status.
@@ -31,18 +29,4 @@ fn test_any_other_failed_call_is_the_daemons_own() {
         }),
     );
     assert_ne!(failure.cause.code(), "station-cli-daemon-older");
-}
-
-/// What the probe found is said as the command's own three states, an address with its host and
-/// port when there is one.
-#[test]
-fn test_an_endpoint_probe_is_said_in_the_commands_three_states() {
-    assert_eq!(
-        endpoint_of(&EndpointStatus::Unpublished),
-        Endpoint::Unpublished
-    );
-    assert_eq!(
-        endpoint_of(&EndpointStatus::Unreadable),
-        Endpoint::Unreadable
-    );
 }

@@ -2,8 +2,7 @@
 //! `file-lock` crate's, whole-file and per open file description, so two stations in one process
 //! exclude each other too) taken at once or not at all and held for the station's life. The
 //! kernel frees it when the holder dies, so a station killed outright frees the site at that
-//! instant. The endpoint it publishes is written under the lock, so a file with no holder is a
-//! dead station's.
+//! instant.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

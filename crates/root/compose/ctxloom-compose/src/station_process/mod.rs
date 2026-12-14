@@ -1,29 +1,26 @@
-//! The station process's shell (S9): the adapters under `site-station`'s ports
-//! and the hidden verb `ctxloom station-process` that runs them, as `ctxloom runner`
-//! is the runner's. Everything the station does to the daemon goes through
-//! [`site_station::Link`], which the gate's holder admission (S7) fills; until
-//! then the verb binds and publishes nothing, is refused its attach by
-//! [`site_station::UnadmittedLink`], and exits 1. A station is started only by
-//! ctxloom's own launch or by the daemon's `LaunchStation` effect.
+//! The station process's shell (S9): the adapters under `site-station`'s ports and the hidden
+//! verb `ctxloom station-process` that runs them, as `ctxloom runner` is the runner's.
+//! Everything the station does to the daemon goes through [`site_station::Link`], which the gate's
+//! holder admission (S7) fills over the shared pinned TLS, credentialed as every other client is
+//! (R-station-tls); until then the verb takes the site's lock, is refused its attach by
+//! [`site_station::UnadmittedLink`], and exits 1. It binds no transport of its own. A station is
+//! started only by ctxloom's own launch or by the daemon's `LaunchStation` effect.
 //!
-//! - [`shell`]: the loopback listener (127.0.0.1 only; every client is
-//!   refused by [`site_station::RefusesEveryone`] until S7), the endpoint
-//!   file, the process clock.
+//! - [`shell`]: the process clock, the stop flag, and the use the station reads.
 //! - [`hosts`]: the daemon's `StationHosts`, spawning the verb detached.
 //! - [`site_lock`]: the site's one-station lock, an OS `flock` on `station/lock` that the
 //!   station holds for its life and the kernel frees at its death.
 //! - the verb: serve. The human's `ctxloom station status` is the visible verb;
-//!   [`probe_endpoint`] is the one probe of a station's endpoint file.
+//!   [`site_lock_held`] is the probe of whether a station holds the site's lock.
 //!
-//! The files (endpoint, bootstrap, log) are per HOME, not per site: a home is one site's
-//! (the host's, or a container's own filesystem), and a container's station keeps its files in
-//! the container (runner-io design 7.6), so two sites never share a `station/` directory.
+//! The files (lock, bootstrap, log) are per HOME, not per site: a home is one site's (the host's,
+//! or a container's own filesystem), and a container's station keeps its files in the container
+//! (runner-io design 7.6), so two sites never share a `station/` directory.
 //!
 //! The verb stops on SIGTERM or SIGINT: its loop reads a flag the signals raise
-//! ([`shell::StopOnSignal`]), so a clean stop sends the release and takes the
-//! endpoint away. Where the process cannot listen for them it says so and runs
-//! on without ([`shell::StopOnSignal::never`]); it is then ended by being killed, which frees
-//! the site's lock.
+//! ([`shell::StopOnSignal`]), so a clean stop sends the release. Where the process cannot listen
+//! for them it says so and runs on without ([`shell::StopOnSignal::never`]); it is then ended by
+//! being killed, which frees the site's lock.
 
 mod hosts;
 mod shell;
@@ -37,10 +34,10 @@ use std::time::Duration;
 
 use file_system::{Fs, Os};
 use process_env::EnvSnapshot;
-use site_station::{Config, EndpointRecord, Exit, Station, UnadmittedLink};
+use site_station::{Config, Exit, Station, UnadmittedLink};
 
 pub use hosts::ProcessStationHosts;
-pub use shell::{endpoint_path, FileEndpoint, Listener, ProcessClock, StopOnSignal, STATION_DIR};
+pub use shell::{NeverUsed, ProcessClock, StopOnSignal, STATION_DIR};
 pub use site_lock::{lock_path, site_lock_held, FileSiteLock};
 
 /// The hidden verb a station process is started as.
@@ -59,7 +56,7 @@ const ROUND: Duration = Duration::from_secs(1);
 #[derive(clap::Parser, Debug)]
 #[command(name = "ctxloom station-process", about = None, long_about = None)]
 struct StationCli {
-    /// The site's home: its `station/` directory holds the endpoint file.
+    /// The site's home: its `station/` directory holds the site's lock.
     #[arg(long)]
     home: PathBuf,
     /// The site's id.
@@ -93,27 +90,16 @@ pub fn main(args: Vec<OsString>, env: &EnvSnapshot) -> u8 {
     serve(&fs, &cli.home, say)
 }
 
-/// Run the station of this process until it ends. It takes the loopback
-/// address first, so the endpoint it publishes once attached is one it holds.
+/// Run the station of this process until it ends. It takes the site's lock first.
 fn serve(fs: &Arc<dyn Fs>, home: &Path, say: impl Fn(String)) -> u8 {
-    let listener = match Listener::bind(Arc::new(site_station::RefusesEveryone)) {
-        Ok(listener) => listener,
-        Err(why) => {
-            say(format!("no loopback address: {why}"));
-            return 1;
-        }
-    };
-    let config = Config {
-        idle_after: IDLE_AFTER,
-        endpoint: EndpointRecord::loopback(listener.port()),
-    };
     let mut station = Station::new(
         FileSiteLock::new(Arc::clone(fs), home),
         UnadmittedLink,
-        FileEndpoint::new(Arc::clone(fs), home),
         ProcessClock::new(),
-        listener.usage(),
-        config,
+        NeverUsed,
+        Config {
+            idle_after: IDLE_AFTER,
+        },
     );
     let stop = StopOnSignal::listening(|| fs.os().signals(&HEARD), &HEARD).unwrap_or_else(|why| {
         say(format!(
@@ -131,15 +117,14 @@ fn serve(fs: &Arc<dyn Fs>, home: &Path, say: impl Fn(String)) -> u8 {
 }
 
 /// Tick `station` every `round` until it exits.
-fn drive<K, L, E, C, U>(
-    station: &mut Station<K, L, E, C, U>,
+fn drive<K, L, C, U>(
+    station: &mut Station<K, L, C, U>,
     stop: &StopOnSignal,
     round: Duration,
 ) -> Exit
 where
     K: site_station::SiteLock,
     L: site_station::Link,
-    E: site_station::EndpointFile,
     C: site_station::Clock,
     U: site_station::Usage,
 {
@@ -148,35 +133,6 @@ where
             return exit;
         }
         std::thread::sleep(round);
-    }
-}
-
-/// What the endpoint file of the station of the site at `home` says, and
-/// whether anything answers at the address in it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum EndpointStatus {
-    /// No live station published an endpoint: none did, or it retracted it on exit, or the file
-    /// is a dead station's (nothing holds the site's lock).
-    Unpublished,
-    /// The file is there and names no loopback address.
-    Unreadable,
-    /// The file names an address and a station holds the site's lock: it is published by a live
-    /// station.
-    Listening(EndpointRecord),
-}
-
-/// Read the endpoint file of the site at `home`; it is live while a station holds the site's lock.
-pub fn probe_endpoint(fs: &Arc<dyn Fs>, home: &Path) -> EndpointStatus {
-    let Ok(text) = fs.read_to_string(&endpoint_path(home)) else {
-        return EndpointStatus::Unpublished;
-    };
-    let Some(record) = EndpointRecord::parse(&text) else {
-        return EndpointStatus::Unreadable;
-    };
-    if site_lock_held(fs, home) {
-        EndpointStatus::Listening(record)
-    } else {
-        EndpointStatus::Unpublished
     }
 }
 

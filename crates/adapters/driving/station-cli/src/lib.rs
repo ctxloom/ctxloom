@@ -10,7 +10,7 @@
 //! the `station` noun and, given the matches of one, asks the daemon
 //! ([`Served`]) and renders what it answers. The CLI is not a client of the
 //! station itself: `status` reads the daemon's record and probes this machine's
-//! site lock and the address the station published. It destroys no event-store
+//! site lock. It destroys no event-store
 //! history, so it is in every build.
 
 mod commands;
@@ -56,19 +56,6 @@ pub fn daemon_older(method: &str) -> Failure {
     )
 }
 
-/// What this machine's site lock and endpoint file say of its station: which can differ from the
-/// daemon's record.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(tag = "state", rename_all = "kebab-case")]
-pub enum Endpoint {
-    /// No station published an address.
-    Unpublished,
-    /// The file names no loopback address.
-    Unreadable,
-    /// A station holds the site's lock and published this address.
-    Listening { host: String, port: u16 },
-}
-
 /// What the `station` commands ask of the daemon (and of this machine, for the
 /// probe). A refusal or failure is the daemon's own, in the [`Failure`] it ends
 /// the command with.
@@ -77,17 +64,18 @@ pub trait Served {
     /// site when none is named.
     fn status(&self, site: Option<&str>) -> Result<v1::GetSiteStatusResponse, Failure>;
 
-    /// What answers at the address this machine's station published: the host
-    /// site's, so none when another site is named.
-    fn endpoint(&self, site: Option<&str>) -> Option<Endpoint>;
+    /// Whether a station holds this machine's site lock, which can differ from the daemon's
+    /// record: the host site's, so none when another site is named.
+    fn running(&self, site: Option<&str>) -> Option<bool>;
 }
 
-/// `status`'s document: the daemon's record, and the probe beside it.
+/// `status`'s document: the daemon's record, and the lock probe beside it.
 #[derive(Serialize)]
 struct Status<'a> {
     #[serde(flatten)]
     site: &'a v1::GetSiteStatusResponse,
-    endpoint: Option<&'a Endpoint>,
+    /// A station holds this machine's site lock; absent for a site this machine cannot probe.
+    running: Option<bool>,
 }
 
 impl daemon_proto::SchemaName for Status<'_> {
@@ -110,15 +98,13 @@ pub fn run<G>(
         Some(("status", m)) => {
             let site = m.get_one::<String>("site").map(String::as_str);
             let answered = served.status(site)?;
-            let endpoint = served.endpoint(site);
+            let running = served.running(site);
             let document = Status {
                 site: &answered,
-                endpoint: endpoint.as_ref(),
+                running,
             };
             speaker
-                .answer(out, &document, |out| {
-                    text::status(&answered, endpoint.as_ref(), out)
-                })
+                .answer(out, &document, |out| text::status(&answered, running, out))
                 .map_err(output)?;
         }
         Some((other, _)) => unreachable!("clap parsed {other}, which station has not"),

@@ -106,11 +106,11 @@ fn refusals(w: &World, harp: &str) -> usize {
 
 #[then(expr = "her engine refused the wake once, and {string} holds it")]
 fn refused_once(w: &mut World, harp: String) {
-    refused_times(w, harp, 1);
+    refused_times(w, 1, harp);
 }
 
 #[then(expr = "her engine refused the wake {int} times, and {string} holds it")]
-fn refused_times(w: &mut World, harp: String, times: usize) {
+fn refused_times(w: &mut World, times: usize, harp: String) {
     until(w, "the refusals recorded", DAEMON_WAIT, |w| {
         (refusals(w, &harp) >= times).then_some(())
     });
@@ -132,13 +132,8 @@ fn socket_takes_posts(w: &mut World) {
         .expect("the socket's listener starts");
     w.daemon_spec.wake_socket = Some((Some(listening), posted));
     until(w, "her engine's socket listens", DAEMON_WAIT, |_| {
-        procs_listening(&socket).then_some(())
+        files::exists(&socket).then_some(())
     });
-}
-
-/// Whether something accepts connections on the unix socket at `path`.
-fn procs_listening(path: &str) -> bool {
-    std::os::unix::net::UnixStream::connect(path).is_ok()
 }
 
 #[when(expr = "her engine ends its turn, as its Stop hook tells {string}")]

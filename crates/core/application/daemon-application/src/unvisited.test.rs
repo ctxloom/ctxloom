@@ -271,12 +271,11 @@ async fn test_a_childs_owed_incarnation_is_not_bounded() {
         .all(|(_, cause)| cause != sessions::CAUSE_ORPHANED));
 }
 
-/// A wake to an ended wakeable primary owes its next incarnation, and nothing
-/// starts it for a primary: past the bound it is ended `orphaned`, so the
-/// session is no longer open and a resume succeeds, and the message the wake
-/// carried is still pending for the primary's next prompt.
+/// A wake to an ended wakeable primary owes no incarnation (nothing starts
+/// one for a primary): the session stays unopened, so the human's resume is
+/// accepted at once, and the message the wake carried is still pending.
 #[tokio::test]
-async fn test_a_wake_owed_incarnation_ends_after_the_bound_and_keeps_its_message() {
+async fn test_a_wake_to_an_ended_primary_owes_nothing_and_its_resume_is_accepted() {
     let mut rig = Rig::new();
     rig.an_ended_wakeable_primary().await;
     rig.edge
@@ -296,9 +295,15 @@ async fn test_a_wake_owed_incarnation_ends_after_the_bound_and_keeps_its_message
         .await
         .unwrap();
     rig.round().await;
-    assert!(rig.open(OPENER).await, "the wake owes an incarnation");
-    let resume = || {
-        angzarr_embedded::CommandBookExt::command_of(
+    assert!(!rig.open(OPENER).await, "a primary's wake owes nothing");
+    let board = rig.daemon.board.projector().board();
+    assert_eq!(
+        board.session(OPENER).unwrap().pending_messages,
+        ["m1"],
+        "the message waits for the resume"
+    );
+    rig.edge
+        .handle(angzarr_embedded::CommandBookExt::command_of(
             session_cover(OPENER),
             &sessions::SessionCommand::from(sessions::ResumeSession {
                 harp: "opener".to_string(),
@@ -306,27 +311,7 @@ async fn test_a_wake_owed_incarnation_ends_after_the_bound_and_keeps_its_message
                 workspace: String::new(),
                 runtime: String::new(),
             }),
-        )
-    };
-    assert!(
-        rig.edge.handle(resume()).await.is_err(),
-        "running while owed"
-    );
-    rig.pass(LEASE_SECONDS + 1);
-    rig.round().await;
-    assert_eq!(
-        rig.incarnations_ended(OPENER).await,
-        [(1, "runner-exit".to_string()), (2, "orphaned".to_string())]
-    );
-    assert!(!rig.open(OPENER).await);
-    let board = rig.daemon.board.projector().board();
-    assert_eq!(
-        board.session(OPENER).unwrap().pending_messages,
-        ["m1"],
-        "the message survives for the next prompt"
-    );
-    rig.edge
-        .handle(resume())
+        ))
         .await
         .expect("the session resumes");
 }

@@ -2,7 +2,7 @@
 //! with, on the stream each belongs to: whichever hosts a child, each fact of
 //! it is recorded once, and a resend is a DUPLICATE.
 
-use angzarr_embedded::v1::{command_page, CommandBook, Uuid};
+use angzarr_embedded::v1::{ReferenceBook, Uuid};
 use daemon_proto::runner::{OwnStream, RecordRequest};
 use runner_core::Written;
 use runs_application::{Identity, Observation, RunnerFact};
@@ -83,18 +83,18 @@ fn cleared() -> Written {
 }
 
 /// The fact a book records, and its key.
-fn fact_of(book: &CommandBook) -> (String, Vec<u8>, String) {
-    let Some(command_page::Body::Fact(fact)) = book.page.as_ref().and_then(|p| p.body.clone())
+fn fact_of(book: &ReferenceBook) -> (String, Vec<u8>, String) {
+    let page = book.page.clone().expect("a fact page");
+    let Some(angzarr_embedded::v1::fact_page::Provenance::External(origin)) = page.provenance
     else {
         panic!("a fact book: {book:?}")
     };
-    let payload = fact.payload.expect("a payload");
-    let origin = fact.origin.expect("an origin");
-    (payload.type_url, payload.value, origin.external_id)
+    let payload = page.payload.expect("a payload");
+    (payload.type_url, payload.value.to_vec(), origin.external_id)
 }
 
 /// The book the daemon's recorder writes `written` as.
-fn daemon_book(written: &Written) -> CommandBook {
+fn daemon_book(written: &Written) -> ReferenceBook {
     match written {
         Written::Runner(fact) => fact.book(&who()),
         Written::Observed(observation) => observation.book(&who().session, &who().run),

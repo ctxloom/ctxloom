@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use angzarr_embedded::v1::{CommandBook, EventPage};
+use angzarr_embedded::v1::{CommandBook, EventPage, ReferenceBook};
 use angzarr_embedded::{Answered, Failure, Rejected, StoreError};
 use daemon_api_grpc::Registry;
 use run_application::{Owed, Spawn};
@@ -19,18 +19,30 @@ use crate::fixtures;
 const RUN: &str = "5f0c1d2e-3a4b-4c5d-8e6f-708192a3b4c5";
 const SESSION: &str = "7b1f3a52-0c9e-4d0a-9a55-3f1d2c4e6a10";
 
-/// An edge that keeps the books it was handed, in order.
+/// What an edge answers a book it took.
+fn applied() -> Answered {
+    Answered::Accepted {
+        events: None,
+        delivery: angzarr_embedded::v1::DeliveryOutcome::Applied,
+    }
+}
+
+/// An edge that keeps the facts it was handed, in order.
 #[derive(Default)]
-struct Books(Mutex<Vec<CommandBook>>);
+struct Books(Mutex<Vec<ReferenceBook>>);
 
 impl Edge for Books {
     async fn serve(&self, _: CommandBook, _: Arrival) -> Result<Answered, Unserved> {
-        Ok(Answered::default())
+        Ok(applied())
     }
 
-    async fn handle(&self, book: CommandBook) -> Result<Answered, Failure<Rejected>> {
+    async fn handle(&self, _: CommandBook) -> Result<Answered, Failure<Rejected>> {
+        Ok(applied())
+    }
+
+    async fn record(&self, book: ReferenceBook) -> Result<Answered, Failure<Rejected>> {
         self.0.lock().unwrap().push(book);
-        Ok(Answered::default())
+        Ok(applied())
     }
 
     async fn events(
@@ -117,5 +129,5 @@ async fn test_bootstrap_digest_is_recorded_before_the_runner_is_spawned() {
     let books = spawn.edge.0.lock().unwrap();
     assert_eq!(books.len(), 1);
     let cover = books[0].cover.as_ref().unwrap();
-    assert_eq!(cover.domain, runs::RUN_DOMAIN);
+    assert_eq!(cover.aggregate, runs::RUN_DOMAIN);
 }

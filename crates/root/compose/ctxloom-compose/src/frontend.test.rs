@@ -2,7 +2,6 @@
 //! what its holding came to, what the daemon reads back of the reports, and
 //! what a prepared session's end says on its watch.
 
-use angzarr_embedded::v1::command_page;
 use daemon_proto::v1;
 use prost::Message;
 use run_control::frontend::Report;
@@ -26,16 +25,14 @@ fn launch() -> Launch {
 }
 
 /// The fact a book carries: its type, its key and its payload.
-fn fact_of(book: &angzarr_embedded::v1::CommandBook) -> (String, String, Vec<u8>) {
-    let Some(command_page::Body::Fact(fact)) = book.page.clone().and_then(|page| page.body) else {
-        panic!("a fact body")
+fn fact_of(book: &angzarr_embedded::v1::ReferenceBook) -> (String, String, Vec<u8>) {
+    let page = book.page.clone().expect("a fact page");
+    let Some(angzarr_embedded::v1::fact_page::Provenance::External(origin)) = page.provenance
+    else {
+        panic!("an external origin")
     };
-    let payload = fact.payload.expect("a payload");
-    (
-        payload.type_url,
-        fact.origin.expect("an origin").external_id,
-        payload.value,
-    )
+    let payload = page.payload.expect("a payload");
+    (payload.type_url, origin.external_id, payload.value.to_vec())
 }
 
 /// Each frontend report becomes a fact on its run's stream with the type, payload and key the launcher itself uses, so a resend is a duplicate.
@@ -81,7 +78,7 @@ fn each_report_is_its_run_s_fact_keyed_as_the_launcher_keys_its_own() {
     assert!(url.ends_with(".RecordLaunchFailed"), "{url}");
     assert_eq!(key, format!("launch-failed:{RUN}"));
     for book in [started, exited, failed] {
-        assert_eq!(book.cover.expect("a cover").domain, runs::RUN_DOMAIN);
+        assert_eq!(book.cover.expect("a cover").aggregate, runs::RUN_DOMAIN);
     }
 }
 
@@ -147,7 +144,7 @@ fn a_reports_external_id_is_its_books() {
     let book = report_book(&launch(), &Report::Started { pid: 7 }).unwrap();
     assert_eq!(external_id_of(&book), format!("started:{RUN}"));
     assert_eq!(
-        external_id_of(&angzarr_embedded::v1::CommandBook::default()),
+        external_id_of(&angzarr_embedded::v1::ReferenceBook::default()),
         ""
     );
 }

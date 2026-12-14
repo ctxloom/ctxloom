@@ -314,3 +314,24 @@ fn test_a_refused_turn_holds_its_place_and_is_told_again_after_a_turn_ends() {
         "{owed:?}"
     );
 }
+
+/// A turn the engine refused is owed to a client that attaches anew, even though the client's resume
+/// point (it moved its hold before the post) is already past the turn: the run's own record says the
+/// turn was refused and not fed since, so the client needs no memory of it across links. A turn that
+/// was never refused stays behind the resume point.
+#[test]
+fn test_a_refused_turn_is_owed_below_the_resume_point_once_its_hold_is_released() {
+    let events = vec![
+        enqueued(Face::Terminal),
+        queued(&["a"]),
+        queued(&["b"]),
+        refused_turn(1, &["a"]),
+        RunEvent::TurnEnded(::runs::TurnEnded::default()),
+    ];
+    let owed = dues(&folded(events), &run_text(), 2).unwrap();
+    assert_eq!(owed.len(), 1, "only the refused turn: {owed:?}");
+    assert!(
+        matches!(&owed[0], Due::Turn { sequence: 1, message_ids, attempts: 1, .. } if message_ids == &["a"]),
+        "{owed:?}"
+    );
+}

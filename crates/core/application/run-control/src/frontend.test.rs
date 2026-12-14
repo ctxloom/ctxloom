@@ -728,20 +728,23 @@ async fn test_a_feed_is_posted_once_and_answered_took() {
     assert_eq!(hold.after(), 5);
 }
 
-/// A feed resent at or below the hold is not posted again, and is answered as already taken.
+/// The daemon decides what is owed: a feed it offers at or below the hold (a post the engine refused,
+/// owed again) is posted, and the hold stays where it was.
 #[tokio::test]
-async fn test_a_replayed_feed_at_or_below_resume_after_is_not_posted() {
+async fn test_a_feed_the_daemon_offers_at_or_below_the_hold_is_posted() {
     let (mut link, answered) = link(vec![
-        Inbound::Feed(fed(4, "m-old")),
-        Inbound::Feed(fed(5, "m-edge")),
+        Inbound::Feed(fed(4, "m-owed")),
         Inbound::Feed(fed(6, "m-new")),
     ]);
     let (poster, hold) = (FakePoster::default(), FakeHold(Mutex::new(5)));
     follow_feeds(&mut link, &poster, &hold).await;
-    assert_eq!(*poster.posted.lock().unwrap(), vec!["m-new".to_string()]);
+    assert_eq!(
+        *poster.posted.lock().unwrap(),
+        vec!["m-owed".to_string(), "m-new".to_string()]
+    );
     assert_eq!(
         *answered.lock().unwrap(),
-        vec![(4, Taken::Already), (5, Taken::Already), (6, Taken::Posted)]
+        vec![(4, Taken::Posted), (6, Taken::Posted)]
     );
     assert_eq!(hold.after(), 6);
 }

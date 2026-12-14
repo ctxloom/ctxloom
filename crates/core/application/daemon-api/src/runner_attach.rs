@@ -246,6 +246,8 @@ fn wire_delivery(delivery: ::runs::TurnDelivery) -> i32 {
 /// `feed`'s answer for `run`: the owed items after `after` as [`Due`]s; none
 /// for a run not seen.
 ///
+/// An item past `after`, and a turn or steer the engine refused wherever it stands, is listed.
+///
 /// A terminal run's items are all announced: its client reads them as they
 /// come. A driven run's turns are gated one at a time and in order: nothing
 /// past the oldest turn or steer still owed is announced until that one is fed
@@ -274,7 +276,10 @@ pub fn dues(feed: &run_feed::Feed, run: &str, after: u64) -> Option<Vec<Due>> {
     Some(
         all.into_iter()
             .filter(|owed| {
-                owed.sequence > after
+                // A turn or steer the engine refused is owed again whatever the client's
+                // resume point says: the client moved its hold before the post, and the run's own
+                // record (FeedRefused, not fed since) is what says it was not told.
+                (owed.sequence > after || owed.attempts > 0)
                     && !owed.held
                     && (terminal
                         || (head.is_none_or(|head| owed.sequence <= head)

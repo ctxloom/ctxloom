@@ -422,7 +422,11 @@ impl Told {
     }
 
     fn owes(&self, sequence: u64, attempts: u32) -> bool {
-        sequence > self.last || self.at.get(&sequence).is_some_and(|told| attempts > *told)
+        match self.at.get(&sequence) {
+            Some(told) => attempts > *told,
+            // Not told on this attach: new, or refused before it and owed again.
+            None => sequence > self.last || attempts > 0,
+        }
     }
 
     fn mark(&mut self, sequence: u64, attempts: u32) {

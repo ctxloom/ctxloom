@@ -62,3 +62,14 @@ Feature: the primary's loop — it launches a child, messages it, hears back, is
       When her engine's socket takes posts again
       And her engine ends its turn, as its Stop hook tells "amber-quiet-heron"
       Then her engine's socket was posted 1 wakes in all, the last holding "while you were busy"
+
+    Scenario: A refused wake is posted once when the daemon is replaced before the turn ends
+      Given Alice's session "amber-quiet-heron" is idle in her terminal, whose engine's socket refuses every post
+      When "amber-quiet-heron" is sent the wake "while you were busy"
+      Then her engine refused the wake once, and "amber-quiet-heron" holds it
+      When the daemon is killed outright
+      And a ctxloom daemon starts serving for this home
+      Then "amber-quiet-heron" is watched again by the next daemon, and its run was not ended lost
+      When her engine's socket takes posts again
+      And her engine ends its turn, as its Stop hook tells "amber-quiet-heron"
+      Then her engine's socket was posted 1 wakes in all, the last holding "while you were busy"

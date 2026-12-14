@@ -2,7 +2,6 @@
 //! idempotently and out of order, announced to exactly the viewers a change
 //! touches, and snapshotted.
 
-use angzarr_embedded::markup::Snapshots;
 use angzarr_embedded::testing::{Harness, Samples};
 use angzarr_embedded::v1::Cover;
 use angzarr_embedded::Registry;
@@ -15,13 +14,14 @@ use crate::{
 
 const TREE: &str = "projects/amber-quiet-heron/checkouts/calm-river-fox/library";
 
-fn tree() -> Harness<TreeViewersAggregate> {
+/// The tree-viewers aggregate as the kernel runs it: its generated adapter.
+type Adapter = crate::adapters::TreeViewers<TreeViewersAggregate>;
+
+fn tree() -> Harness<Adapter> {
     let mut registry = Registry::new();
-    registry
-        .aggregate::<TreeViewersAggregate>(TreeViewersAggregate::default)
-        .unwrap();
+    crate::register_tree_viewers(&mut registry, TreeViewersAggregate::default).unwrap();
     let cover = Cover {
-        domain: TREE_VIEWERS_DOMAIN.to_string(),
+        aggregate: TREE_VIEWERS_DOMAIN.to_string(),
         root: Some(tree_viewers_root(TREE)),
         edition: None,
     };
@@ -75,7 +75,7 @@ fn announce(seq: u64, paths: &[&str]) -> Announce {
 }
 
 fn run(
-    harness: &mut Harness<TreeViewersAggregate>,
+    harness: &mut Harness<Adapter>,
     command: impl Into<TreeViewersCommand>,
 ) -> Vec<TreeViewersEvent> {
     harness.when(command).result().expect("not refused")
@@ -227,13 +227,13 @@ fn a_snapshot_round_trips_the_viewers_and_the_closed_keys() {
     run(&mut harness, open(viewer("s2", "r9", &["c.md"])));
     run(&mut harness, close("s2", "r9"));
     let aggregate = harness.state().clone();
-    let anchor = aggregate.snapshot().expect("a snapshot");
+    let anchor = crate::domain::TreeViewers::snapshot(&aggregate.0).expect("a snapshot");
     assert_eq!(anchor.tree, TREE);
     assert_eq!(anchor.viewers, vec![viewer("s1", "r1", &["a.md", "b.md"])]);
     assert_eq!(anchor.closed, vec![key("s2", "r9")]);
 
     let mut restored = TreeViewersAggregate::default();
-    restored.restore(anchor).unwrap();
+    crate::domain::TreeViewers::restore(&mut restored, anchor).unwrap();
     assert_eq!(restored.state(), aggregate.state());
 }
 

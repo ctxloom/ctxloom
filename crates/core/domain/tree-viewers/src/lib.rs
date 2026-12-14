@@ -8,20 +8,27 @@
 //! viewer set and the closed keys.
 
 #[allow(dead_code)]
-mod generated {
+mod domain {
     include!(concat!(
         env!("OUT_DIR"),
         "/ctxloom.tree_viewers.v1.domain.rs"
     ));
 }
+include!(concat!(env!("OUT_DIR"), "/refusals.rs"));
+include!(concat!(env!("OUT_DIR"), "/angzarr-adapters.rs"));
+/// Each component's generated descriptor: the proto is its only declaration.
+mod descriptors {
+    include!(concat!(env!("OUT_DIR"), "/angzarr-descriptors.rs"));
+}
+/// The generated registration reads each component's first implementation at
+/// `crate::default_<component>::Default<Component>`.
+mod default_tree_viewers {
+    pub use crate::TreeViewersAggregate as DefaultTreeViewers;
+}
+include!(concat!(env!("OUT_DIR"), "/angzarr-register.rs"));
 mod aggregate;
 mod state;
 
-/// The tree-viewers aggregate's commands, one variant per command type.
-pub type TreeViewersCommand = TreeViewersStateCommand;
-/// The tree-viewers aggregate's events, one variant per event type.
-pub type TreeViewersEvent = TreeViewersStateEvent;
-
 pub use aggregate::TreeViewersAggregate;
-pub use generated::*;
+pub use domain::*;
 pub use state::{tree_viewers_root, TreeViewers, TREE_VIEWERS_DOMAIN};

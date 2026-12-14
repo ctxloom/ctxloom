@@ -11,7 +11,7 @@ use angzarr_embedded::v1::CommandBook;
 use angzarr_embedded::{Answered, Failure, Rejected};
 use library_tree::TreeName;
 
-use crate::{Observations, ReadError};
+use crate::Observations;
 use run_ports::Edge;
 
 /// What the write pipeline needs of the library record.
@@ -30,36 +30,6 @@ pub trait Recording: Send + Sync {
 
     /// The export recorded under `request_id`, in any tree (AIP-155).
     fn exported(&self, request_id: &str) -> Option<library_tree::BundleExported>;
-
-    /// Whether the pending intent `request_id` of `tree` was left by a
-    /// writer that is gone.
-    fn abandoned(&self, tree: &TreeName, request_id: &str) -> bool;
-
-    /// The pending intent `request_id` of `tree` put to the aggregate as
-    /// abandoned by `by`: whether it was superseded (`false`: its writer is
-    /// live, the aggregate's word).
-    fn abandon(
-        &self,
-        tree: &TreeName,
-        request_id: &str,
-        by: &str,
-    ) -> impl Future<Output = Result<bool, ReadError>> + Send;
-
-    /// The pending intent `request_id` of `tree`, which a gone writer left,
-    /// taken up by this writer's generation before its retry goes on:
-    /// whether this generation holds it afterwards (`false`: it was
-    /// superseded first, and nothing of it may go on).
-    fn resume(
-        &self,
-        tree: &TreeName,
-        request_id: &str,
-    ) -> impl Future<Output = Result<bool, ReadError>> + Send;
-
-    /// This writer's generation: what its intents are stamped with.
-    fn generation(&self) -> &str;
-
-    /// How many intents `tree` holds pending, by the read model.
-    fn pending(&self, tree: &TreeName) -> usize;
 }
 
 impl<E: Edge + 'static> Recording for Observations<E> {
@@ -80,34 +50,5 @@ impl<E: Edge + 'static> Recording for Observations<E> {
 
     fn exported(&self, request_id: &str) -> Option<library_tree::BundleExported> {
         Observations::exported(self, request_id)
-    }
-
-    fn abandoned(&self, tree: &TreeName, request_id: &str) -> bool {
-        Observations::abandoned(self, tree, request_id)
-    }
-
-    fn abandon(
-        &self,
-        tree: &TreeName,
-        request_id: &str,
-        by: &str,
-    ) -> impl Future<Output = Result<bool, ReadError>> + Send {
-        Observations::abandon(self, tree, request_id, by)
-    }
-
-    fn resume(
-        &self,
-        tree: &TreeName,
-        request_id: &str,
-    ) -> impl Future<Output = Result<bool, ReadError>> + Send {
-        Observations::resume(self, tree, request_id)
-    }
-
-    fn generation(&self) -> &str {
-        Observations::generation(self)
-    }
-
-    fn pending(&self, tree: &TreeName) -> usize {
-        Observations::pending(self, tree)
     }
 }

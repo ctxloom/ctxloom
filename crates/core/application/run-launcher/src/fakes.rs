@@ -335,6 +335,7 @@ pub async fn enqueued_by(edge: &TestEdge, session: &str, harp: &str, holder: &st
         mcp_servers: Vec::new(),
         permissions: order.permissions.clone().unwrap_or_default(),
         footprint: None,
+        withheld_servers: Vec::new(),
     });
     let enqueue: runs::RunCommand = runs::EnqueueRun {
         face: None,

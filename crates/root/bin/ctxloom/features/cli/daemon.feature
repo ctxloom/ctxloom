@@ -485,6 +485,7 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
       Given an initialized ctxloom project
       And a bundle "demo" exists
       And a session "brisk-copper-moth" that is still running
+      And a ctxloom daemon is serving for this home
       When the session's assistant fires its SessionStart hook
       Then the hook exits 0, and says nothing was left unrecorded
       When I run "ctxloom test library-events --format json"

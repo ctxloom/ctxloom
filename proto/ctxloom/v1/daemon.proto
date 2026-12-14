@@ -1502,6 +1502,15 @@ message SessionGrant {
   // The permissions document, JSON text as the launch passed it; empty for
   // none (the engine's default).
   string permissions = 2;
+  // The servers the launch did not carry, each for reading a credential the
+  // engine's auth setting governs: the server and the variable, never a value.
+  repeated SessionWithheldServer withheld_servers = 3;
+}
+
+// An MCP server a run's launch left out, and the governed variable it reads.
+message SessionWithheldServer {
+  string server = 1;
+  string variable = 2;
 }
 
 // How a session's latest run failed: its last turn, or its start.

@@ -1134,7 +1134,7 @@ async fn start(
         (&calls, holders, kept),
         (
             (&bearer, &identity, Some(&runners)),
-            child_outputs(home, temp),
+            child_outputs(home, temp, kept),
         ),
         say,
     )
@@ -1263,10 +1263,14 @@ fn checkout_loadouts(kept: &Projectors) -> Arc<dyn run_application::LoadoutSourc
 }
 
 /// Where each child's outputs are kept, from the daemon's home and temp.
-fn child_outputs(home: &Path, temp: &Path) -> Arc<ChildOutputRoots> {
+fn child_outputs(home: &Path, temp: &Path, kept: &Projectors) -> Arc<ChildOutputRoots> {
     Arc::new(ChildOutputRoots {
         home: home.to_path_buf(),
         temp: temp.to_path_buf(),
+        places: kept
+            .index
+            .clone()
+            .map(|index| Arc::new(IndexPlaces(index)) as Arc<dyn OwnerPlaces>),
     })
 }
 
@@ -1710,23 +1714,78 @@ fn api_served<S>(service: S, say: &Say) -> daemon_api_grpc::Told<S> {
     )
 }
 
-/// Where each project keeps its sessions' outputs, as its config says: what
-/// the user gate stamps the outputs folder of a `LaunchChild` from (the
-/// project's output root, then the child's harp).
+/// Where an owner session is, as the session index records it.
+trait OwnerPlaces: Send + Sync {
+    /// The place of the session whose stream root is `owner`.
+    fn place(&self, owner: &angzarr_embedded::v1::Uuid) -> Option<runs_application::OwnerPlace>;
+}
+
+/// What a session's record says of where it is: its outputs folder and its
+/// project, by id.
+fn place_of(record: &session_index::SessionRecord) -> runs_application::OwnerPlace {
+    runs_application::OwnerPlace {
+        output_dir: record.output_dir.clone(),
+        project_id: record.project_id.clone(),
+    }
+}
+
+/// The places the session index holds.
+struct IndexPlaces(session_index::SessionIndexes);
+
+impl OwnerPlaces for IndexPlaces {
+    /// Read on the blocking side as the gates' other reads are.
+    fn place(&self, owner: &angzarr_embedded::v1::Uuid) -> Option<runs_application::OwnerPlace> {
+        let id = uuid::Uuid::from_slice(&owner.value)
+            .ok()?
+            .hyphenated()
+            .to_string();
+        let read = || {
+            held_projection::blocking_side::run(|| {
+                let index = self.0.index();
+                Some(place_of(&index.find_by_id(&id)?))
+            })
+        };
+        match tokio::runtime::Handle::try_current() {
+            Ok(runtime)
+                if runtime.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread =>
+            {
+                tokio::task::block_in_place(read)
+            }
+            _ => read(),
+        }
+    }
+}
+
+/// Where a child's outputs go: beside its owner's, as the owner's recorded
+/// location says, for a child in its owner's project (the same project id);
+/// a child launched into another project keeps its target project's.
 struct ChildOutputRoots {
     home: PathBuf,
     temp: PathBuf,
+    places: Option<Arc<dyn OwnerPlaces>>,
 }
 
 impl runs_application::ChildOutputs for ChildOutputRoots {
-    /// The child's project is read as a ctxloom process there reads it, with
-    /// no launcher environment (the launch's own travels sealed, and a
-    /// config's `output.dir` is a path, not a template).
     fn output_dir(
         &self,
-        _owner: &angzarr_embedded::v1::Uuid,
+        owner: &angzarr_embedded::v1::Uuid,
         launch: &sessions::LaunchChild,
     ) -> Option<String> {
+        let place = self.places.as_ref().and_then(|places| places.place(owner));
+        match runs_application::output_source(
+            place.as_ref(),
+            &launch.child_project_id,
+            &launch.harp,
+        ) {
+            runs_application::OutputSource::Owner(beside) => return beside.ok().flatten(),
+            runs_application::OutputSource::TargetConfig => {}
+        }
+        // R-xproj-config (owner ruling 2026-12-12): a child launched into
+        // another project reads THAT project's config and runs under its rules.
+        // The reader belongs to the child's own runner (S14); until it exists
+        // the daemon reads it here. Its harp is a client's, so it is one
+        // segment of the outputs root, or no folder.
+        runs_application::harp_segment(&launch.harp).ok()?;
         let root =
             super::child_output_root(&self.home, &self.temp, &launch.child_root, &BTreeMap::new())
                 .ok()?;
@@ -1839,6 +1898,16 @@ fn runner_env(env: &process_env::EnvSnapshot) -> Vec<(std::ffi::OsString, std::f
     let mut kept = Vec::new();
     if let Some(path) = env.var("PATH") {
         kept.push(("PATH".into(), path.to_os_string()));
+    }
+    // The settings of the engines' scopes travel to the runner, which places
+    // its engine as the daemon places its own.
+    for name in [
+        scope_systemd::settings::ENGINE_MEMORY_MAX_VARIABLE,
+        scope_systemd::settings::ENGINE_SWAP_MAX_VARIABLE,
+    ] {
+        if let Some(value) = env.non_empty(name) {
+            kept.push((name.into(), value.to_os_string()));
+        }
     }
     #[cfg(feature = "test-support")]
     if let Some(line) = env.non_empty(run_ports::LIFELINE_VARIABLE) {
@@ -2141,6 +2210,7 @@ fn launcher(
     (say, holders): (Say, daemon_api::Holders),
 ) -> Daemon<CoreEdge> {
     let lease_seconds = ctxloom_compose::daemon::lease_seconds(env);
+    let cap_say = Arc::clone(&say);
     Daemon::new(Ports {
         edge: Arc::clone(edge),
         engines,
@@ -2173,10 +2243,15 @@ fn launcher(
         },
         say: Box::new(move |line: &str| said(&say, line)),
     })
-    // A child's program found on its own PATH, as every launch's (T10).
-    .finding(Arc::new(
+    // A child's program found on its own PATH, as every launch's (T10), and
+    // started, where no runner hosts it, in a memory-capped scope of its own:
+    // a runaway engine meets its cap and dies alone, never taking the
+    // daemon and every other session with it.
+    .finding(Arc::new(ctxloom_compose::engine_scope::placed_by_env(
         host_launcher::HostLauncher::default().searching(Arc::clone(fs)),
-    ))
+        (Arc::clone(fs), env),
+        Arc::new(move |line: &str| said(&cap_say, line)),
+    )))
     // A child follows its agent's `workspace` (s4-Q11): its checkout under
     // ctxloom's home, let go WIP-safe at its exit and, lost, at the next
     // start's sweep (OD-19).
@@ -3227,14 +3302,6 @@ impl ChildPlans for Plans {
         env: &BTreeMap<String, String>,
     ) -> Option<run_ports::GitUser> {
         super::child_git_user(&self.temp, self.user_home.as_deref(), project_dir, env)
-    }
-
-    fn output_root(
-        &self,
-        project_dir: &str,
-        env: &BTreeMap<String, String>,
-    ) -> Result<String, String> {
-        super::child_output_root(&self.home, &self.temp, project_dir, env)
     }
 }
 

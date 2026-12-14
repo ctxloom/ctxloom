@@ -33,13 +33,6 @@ pub struct Made<'a> {
     pub request_id: &'a str,
 }
 
-/// A recording port's failure, in the station's words.
-fn read_failed(error: crate::ReadError) -> StationError {
-    match error {
-        crate::ReadError::Failed(failure) => StationError::diagnosed(failure.as_ref()),
-    }
-}
-
 /// The request id as the command id's bytes: the client's UUID, or (a
 /// client that named none) one minted for this call alone.
 pub fn request_bytes(request_id: &str) -> Result<[u8; 16], StationError> {
@@ -336,7 +329,6 @@ impl<R: Recording> Pipeline<'_, R> {
             tree_reads: true,
             plan_rejection: None,
             builtin: false,
-            writer: String::new(),
         };
         let id = request_bytes(request_id)?;
         let request_id = uuid::Uuid::from_bytes(id).to_string();
@@ -349,6 +341,8 @@ impl<R: Recording> Pipeline<'_, R> {
                 found: shaped.shape.etag(),
             }));
         }
+        // The tree is this write's from its intent to its last step.
+        let _held = self.hold(landing.site.tree())?;
         let intended = writes::intent_of(
             &landing.observed.tree.to_string(),
             verb,
@@ -357,11 +351,7 @@ impl<R: Recording> Pipeline<'_, R> {
             &request_id,
         );
         let (start, steps) = match pending {
-            Some((done, steps)) => {
-                self.resume(&landing.observed.tree, &request_id, &steps)
-                    .await?;
-                (done, steps)
-            }
+            Some(pending) => pending,
             None => {
                 self.send_intent(&landing.observed.tree, &intended, id)
                     .await?;
@@ -399,89 +389,36 @@ impl<R: Recording> Pipeline<'_, R> {
         Ok((self.recording.held(tree).etag_at(&path), notices))
     }
 
-    /// The pending intent `request_id` of `tree` (its recorded `steps`)
-    /// taken up by this writer's generation before its retry goes on. A
-    /// resume that lost the race to an abandon is no resume: the intent was
-    /// superseded, the retry is refused stale and replans.
-    pub async fn resume(
-        &self,
-        tree: &TreeName,
-        request_id: &str,
-        steps: &[Step],
-    ) -> Result<(), StationError> {
-        let held = self
-            .recording
-            .resume(tree, request_id)
-            .await
-            .map_err(read_failed)?;
-        if held {
-            Ok(())
-        } else {
-            Err(self.superseded(tree, steps))
-        }
+    /// The write lock of the tree at `dir`, taken for a whole write and let
+    /// go when the guard drops. A station that makes no write holds none.
+    pub fn hold(&self, dir: &str) -> Result<ctxloom_ports::WriteHold, StationError> {
+        let operations = self
+            .operations
+            .as_ref()
+            .ok_or_else(|| StationError::Failed {
+                detail: "this daemon makes no library write".to_string(),
+            })?;
+        operations
+            .hold(dir)
+            .map_err(|failure| StationError::diagnosed(failure.as_ref()))
     }
 
-    /// The refusal of a retry whose intent was superseded: `PlanStale` of its
-    /// first step's path, `expected` what the intent was planned on and
-    /// `found` what the tree holds there now.
-    fn superseded(&self, tree: &TreeName, steps: &[Step]) -> StationError {
-        let step = steps.first();
-        let path = step.map(step_path).unwrap_or_default();
-        StationError::Refused(LibraryTreeRejection::PlanStale {
-            expected: step.map(planned_on).unwrap_or_default(),
-            found: self.recording.held(tree).etag_at(&path),
-            path,
-        })
-    }
-
-    /// `intended` sent to `tree`. A path another request's intent still
-    /// covers (`PathPending`) is held against it only if that intent's writer
-    /// is alive: one a daemon that is gone left (recorded before this daemon
-    /// began, the daemon being the one writer) is decided abandoned,
-    /// superseded by a recorded fact naming this request, and the intent sent
-    /// again; each such decision frees one more intent, so this ends.
+    /// `intended` sent to `tree`: one send, refused as the aggregate refuses
+    /// it. Writers on a tree take turns by its write lock ([`Pipeline::hold`]),
+    /// so there is no other writer's intent to decide about.
     pub async fn send_intent(
         &self,
         tree: &TreeName,
         intended: &writes::Intended,
         id: [u8; 16],
     ) -> Result<(), StationError> {
-        let request_id = uuid::Uuid::from_bytes(id).to_string();
-        let intended = intended.clone().by_writer(self.recording.generation());
-        // Each decision frees one pending intent, so the tree's pending ones
-        // and one more send are all there can be; a read model and an
-        // aggregate that disagree end here, refused.
-        let mut sends = self.recording.pending(tree) + 1;
-        loop {
-            let book = writes::command_book(tree, &intended, id);
-            let failure = match self.recording.send(book).await {
-                Ok(_) => return Ok(()),
-                Err(failure) => failure,
-            };
-            let angzarr_embedded::Failure::Rejected(rejected) = failure else {
-                return Err(StationError::failed(failure));
-            };
-            let left = rejected
-                .rejection::<angzarr_embedded::markup::TypedRefusal>()
-                .and_then(|typed| LibraryTreeRejection::try_from(typed).ok())
-                .and_then(|why| match why {
-                    LibraryTreeRejection::PathPending { request_id, .. } => Some(request_id),
-                    _ => None,
-                })
-                .filter(|pending| self.recording.abandoned(tree, pending));
-            sends = sends.saturating_sub(1);
-            let Some(left) = left.filter(|_| sends > 0) else {
-                return Err(StationError::Rejected(Box::new(rejected)));
-            };
-            let superseded = self
-                .recording
-                .abandon(tree, &left, &request_id)
-                .await
-                .map_err(read_failed)?;
-            // Its writer is live (the aggregate's word): it holds the path.
-            if !superseded {
-                return Err(StationError::Rejected(Box::new(rejected)));
+        let book = writes::command_book(tree, intended, id);
+        match self.recording.send(book).await {
+            Ok(_) => Ok(()),
+            Err(angzarr_embedded::Failure::Rejected(rejected)) => {
+                Err(StationError::Rejected(Box::new(rejected)))
             }
+            Err(failure) => Err(StationError::failed(failure)),
         }
     }
 

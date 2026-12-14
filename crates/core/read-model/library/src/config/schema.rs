@@ -86,6 +86,8 @@ enum Pat {
     /// A span of rust-support's grammar, or `now` ([`super::span`]).
     Span,
     ListWindow,
+    /// A systemd size (digits, at most one of `KMGTPE`), or `none`.
+    Size,
     PrefixKey,
     /// A directory on the host, in the host's own form: absolute, or the
     /// user's home (`~`, `~/...`).
@@ -102,6 +104,7 @@ impl Pat {
             Pat::Age => "^[0-9]+(d|w|h|m|s)$",
             Pat::Span => "now, or a span such as 5m, 1h30m or 1.5h",
             Pat::ListWindow => "^(all|0|[0-9]+(d|w|h|m|s))$",
+            Pat::Size => "a size such as 8G or 512M, or none",
             Pat::PrefixKey => "^ctrl[-+].$",
             Pat::HostPath => "an absolute path, or ~ or ~/...",
             Pat::ContainerPath => "an absolute path (starting with /)",
@@ -114,6 +117,7 @@ impl Pat {
             Pat::Age => age(s),
             Pat::Span => duration_text::parse(s).is_ok(),
             Pat::ListWindow => s == "all" || s == "0" || age(s),
+            Pat::Size => s == "none" || size(s),
             Pat::HostPath => host_path(s),
             Pat::ContainerPath => s.starts_with('/'),
             Pat::PrefixKey => {
@@ -141,6 +145,12 @@ fn host_path(s: &str) -> bool {
 }
 
 /// `[0-9]+(d|w|h|m|s)`.
+/// Whether `s` is a systemd size: digits, then at most one of `KMGTPE`.
+fn size(s: &str) -> bool {
+    let digits = s.trim_end_matches(|c: char| "KMGTPE".contains(c));
+    s.len() - digits.len() <= 1 && !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit())
+}
+
 fn age(s: &str) -> bool {
     let digits = s.chars().take_while(char::is_ascii_digit).count();
     digits > 0 && matches!(&s[digits..], "d" | "w" | "h" | "m" | "s")
@@ -386,6 +396,9 @@ fn root() -> Node {
                 object(vec![
                     ("drain_timeout", pattern(Pat::Span)),
                     ("broker", choice(&["on", "off"])),
+                    ("scope", choice(&["on", "off"])),
+                    ("engine_memory_max", pattern(Pat::Size)),
+                    ("engine_swap_max", pattern(Pat::Size)),
                 ]),
             ),
             ("workspace", choice(&isolation_axes::Workspace::WORDS)),
@@ -657,7 +670,9 @@ impl HomeOnly {
 
 /// The keys only the home config may say: `daemon.drain_timeout` (owner, 2026-11-15) and
 /// `daemon.broker` (owner, 2026-12-10), the user's one daemon's, which no
-/// project owns; `isolation.projects` and
+/// project owns, and `daemon.scope`, `daemon.engine_memory_max` and
+/// `daemon.engine_swap_max` (the daemon's own scope and the cap of each
+/// engine's); `isolation.projects` and
 /// `isolation.wsl_distro` (design r11 4.6): what a container may see beyond
 /// its project, and a machine fact, neither of which a repository may choose.
 pub const HOME_ONLY: &[HomeOnly] = &[
@@ -672,6 +687,24 @@ pub const HOME_ONLY: &[HomeOnly] = &[
         key: "broker",
         reason: "the user's one daemon belongs to no project",
         advice: "`on` or `off` (the default): whether the supervisor runs a pinned nats-server beside the daemon server; it needs the nats-server that `just install` places beside ctxloom",
+    },
+    HomeOnly {
+        section: "daemon",
+        key: "scope",
+        reason: "the user's one daemon belongs to no project",
+        advice: "`on` (the default) or `off`: whether the daemon is started in a systemd user scope of its own, so that a memory kill in the terminal that started it stops the terminal's scope without taking the daemon with it; it is on only where a systemd user manager answers, and `CTXLOOM_DAEMON_SCOPE` overrides it",
+    },
+    HomeOnly {
+        section: "daemon",
+        key: "engine_memory_max",
+        reason: "a checked-out repository must not lift the memory cap of the agents it runs",
+        advice: "a size such as `8G` (the default) or `none`: the memory each engine process may hold, in a systemd user scope of its own, where a systemd user manager answers; one that outgrows it is killed alone; `CTXLOOM_ENGINE_MEMORY_MAX` overrides it",
+    },
+    HomeOnly {
+        section: "daemon",
+        key: "engine_swap_max",
+        reason: "a checked-out repository must not lift the swap cap of the agents it runs",
+        advice: "a size such as `1G` (the default) or `none`: the swap each engine process may hold, alongside `engine_memory_max`; `CTXLOOM_ENGINE_SWAP_MAX` overrides it",
     },
     HomeOnly {
         section: "isolation",
@@ -706,6 +739,37 @@ pub fn take_home_only(layer: &mut Value) -> Vec<String> {
         }
         if is_empty_map(block) {
             remove(layer, entry.section);
+        }
+    }
+    taken
+}
+
+/// Take out of a PROJECT layer each `env` entry that sets a governed variable, and return the
+/// dotted path and the variable of each: `engines.<e>.env.<NAME>` where `governed(Some(e), NAME)`,
+/// and `agents.<a>.env.<NAME>` where `governed(None, NAME)` (an agent's engine is settled later,
+/// so any engine's governed name counts). Only the home config may set one (R-env-ref-policy);
+/// nothing else in the layer is touched.
+pub fn take_governed_env(
+    layer: &mut Value,
+    governed: &dyn Fn(Option<&str>, &str) -> bool,
+) -> Vec<(String, String)> {
+    let mut taken = Vec::new();
+    for section in ["engines", "agents"] {
+        let Some(Value::Map(blocks)) = super::value_ops::entry_mut(layer, section) else {
+            continue;
+        };
+        for (name, block) in blocks.iter_mut() {
+            let Some(Value::Map(entries)) = super::value_ops::entry_mut(block, "env") else {
+                continue;
+            };
+            let engine = (section == "engines").then_some(name.as_str());
+            entries.retain(|(variable, _)| {
+                let refused = governed(engine, variable);
+                if refused {
+                    taken.push((format!("{section}.{name}.env.{variable}"), variable.clone()));
+                }
+                !refused
+            });
         }
     }
     taken
@@ -942,19 +1006,24 @@ fn env_entries(doc: &Value) -> Vec<(String, String)> {
 
 /// The dotted paths of `env` entries whose value is a literal that looks like
 /// a secret (a random-looking token: `secret_mask`'s judgement), in document
-/// order. A reference is never one; a project's config refuses them (it is
-/// committed), the home's warns.
+/// order. A reference is never one. A config that holds one is said, never
+/// refused (R-secrets-warn-only).
 pub fn secret_literals(doc: &Value) -> Vec<String> {
     env_entries(doc)
         .into_iter()
-        .filter(|(_, text)| {
-            env_template::Template::parse(text)
-                .ok()
-                .and_then(|t| t.literal_text())
-                .is_some_and(|literal| secret_mask::mask(&literal).changed())
-        })
+        .filter(|(_, text)| looks_like_a_secret(text))
         .map(|(path, _)| path)
         .collect()
+}
+
+/// Whether `text` is a literal (no reference) that looks like a secret: a
+/// random-looking token, `secret_mask`'s judgement. The one predicate a
+/// config's `env` and an MCP server's `env` and `headers` are both judged by.
+pub fn looks_like_a_secret(text: &str) -> bool {
+    env_template::Template::parse(text)
+        .ok()
+        .and_then(|template| template.literal_text())
+        .is_some_and(|literal| secret_mask::mask(&literal).changed())
 }
 
 /// The dotted paths of `env` entries whose template reads a secret file

@@ -11,6 +11,9 @@ pub struct DeclaredEngine {
     pub name: String,
     /// The credential types its `auth.use` may name, the default first.
     pub auth_types: Vec<String>,
+    /// The environment variables the engine's auth setting governs: its credential
+    /// names. A project's config may not hand one on (R-env-ref-policy).
+    pub governed_env: Vec<String>,
 }
 
 impl DeclaredEngine {
@@ -19,7 +22,14 @@ impl DeclaredEngine {
         DeclaredEngine {
             name: name.to_string(),
             auth_types: auth_types.iter().map(ToString::to_string).collect(),
+            governed_env: Vec::new(),
         }
+    }
+
+    /// This engine, governing the environment variables `names`.
+    pub fn governing(mut self, names: &[&str]) -> DeclaredEngine {
+        self.governed_env = names.iter().map(ToString::to_string).collect();
+        self
     }
 
     /// The credential type used when none is selected: the first declared.

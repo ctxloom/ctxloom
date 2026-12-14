@@ -26,8 +26,8 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use ctxloom_ports::{
-    is_plain_relative, Base, Failure, Operated, Operation, Operations, Point, Put, LOCK_DIR,
-    STAGING_DIR, TRASH_DIR,
+    is_plain_relative, Base, Failure, Operated, Operation, Operations, Point, Put, WriteHold,
+    LOCK_DIR, STAGING_DIR, TRASH_DIR, WRITE_LOCK,
 };
 use file_system::{Fs, Kind, Perms};
 use os::Mode;
@@ -604,6 +604,23 @@ impl TreeOperations {
 }
 
 impl Operations for TreeOperations {
+    // `flock`, never `fcntl`: the lock belongs to the open file description,
+    // so two requests inside one daemon exclude each other, and the kernel
+    // frees it when its holder dies.
+    fn hold(&self, tree: &str) -> Result<WriteHold, Failure> {
+        let tree = Path::new(tree);
+        self.state_clear(tree, LOCK_DIR)?;
+        let lock = join_rel(tree, WRITE_LOCK);
+        file_lock::lock_within(&*self.fs, &lock, file_lock::LOCK_WAIT)
+            .map(WriteHold::over)
+            .map_err(|e| {
+                Box::new(ContentError::Lock {
+                    path: WRITE_LOCK.to_string(),
+                    detail: e.to_string(),
+                }) as Failure
+            })
+    }
+
     fn operate(
         &self,
         tree: &str,
@@ -671,3 +688,7 @@ mod tests;
 #[cfg(test)]
 #[path = "operations_refill.test.rs"]
 mod refill_tests;
+
+#[cfg(test)]
+#[path = "operations_hold.test.rs"]
+mod hold_tests;

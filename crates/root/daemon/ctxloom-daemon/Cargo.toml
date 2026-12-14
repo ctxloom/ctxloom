@@ -102,6 +102,7 @@ run-application.workspace = true
 run-control.workspace = true
 run-launcher.workspace = true
 host-launcher.workspace = true
+scope-systemd.workspace = true
 credentials.workspace = true
 pending-launches.workspace = true
 run-feed.workspace = true

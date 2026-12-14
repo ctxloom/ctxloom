@@ -178,7 +178,6 @@ fn evidence() -> Evidence {
         tree_reads: true,
         plan_rejection: None,
         builtin: false,
-        writer: String::new(),
     }
 }
 
@@ -208,11 +207,9 @@ impl<R: Recording> Pipeline<'_, R> {
         let foreign = files_of(&root, &plan.foreign);
         let id = sessions::request_id(request_id).map_err(StationError::RequestIdInvalid)?;
         let request_id = id.to_string();
+        let _held = self.hold(dir)?;
         let (start, steps) = match pending {
-            Some(pending) => {
-                self.resume(tree, &request_id, &pending.1).await?;
-                pending
-            }
+            Some(pending) => pending,
             None => {
                 let steps = self
                     .intend_pull((tree, &root), (verb, id), plan, &foreign)

@@ -270,6 +270,7 @@ struct ScriptedPlan {
     axis: String,
     agent: String,
     untrusted: Vec<String>,
+    mcp: Vec<surface_ports::McpServer>,
 }
 
 impl Planner for ScriptedPlan {
@@ -312,6 +313,7 @@ impl Planner for ScriptedPlan {
             settings_agent: String::new(),
             surfaces: surface_ports::Inputs {
                 deny_tools: vec!["PLANNED-DENY".to_string()],
+                mcp: self.mcp.clone(),
                 ..Default::default()
             },
             untrusted: self.untrusted.clone(),
@@ -473,6 +475,8 @@ impl LoginLinks for Links {
 }
 
 struct Script {
+    /// A variable the plan's one MCP server reads through `${env:..}`.
+    server_reads: Option<&'static str>,
     prompt: &'static str,
     backend: &'static str,
     engine: ScriptedEngine,
@@ -537,6 +541,7 @@ impl Script {
             agent: "",
             workspaces: None,
             untrusted: &[],
+            server_reads: None,
         }
     }
 }
@@ -623,6 +628,16 @@ fn rig(script: Script) -> Rig {
             axis: script.axis.to_string(),
             agent: script.agent.to_string(),
             untrusted: script.untrusted.iter().map(ToString::to_string).collect(),
+            mcp: script
+                .server_reads
+                .iter()
+                .map(|variable| surface_ports::McpServer {
+                    name: "docs".into(),
+                    command: "t".into(),
+                    env: [("T".to_string(), format!("${{env:{variable}}}"))].into(),
+                    ..Default::default()
+                })
+                .collect(),
         }),
         identity: Box::new(FixedProject(script.project_error)),
         names: Box::new(ScriptedNames(
@@ -1579,7 +1594,7 @@ async fn a_one_shot_with_an_env_credential_runs() {
 fn file_only() -> Script {
     let mut script = needing_a_token();
     script.drive.auth = library_application::Sourced {
-        value: library_application::AuthSource::Credential {
+        value: AuthSource::Credential {
             env: Vec::new(),
             file: Some("~/.claude/.credentials.json".to_string()),
         },
@@ -4003,4 +4018,211 @@ async fn an_internal_session_claims_no_project_name_and_is_named_under_its_purpo
     assert!(events.iter().any(|e| matches!(e,
         sessions::SessionEvent::SessionMinted(m) if m.harp.starts_with("distill-"))));
     assert_eq!(distiller.runs.core.0.claims.load(Ordering::SeqCst), 0);
+}
+
+/// A server's `${env:NAME}` rides the launch as a pass-through of NAME (the engine reads it from its own environment), once, and not where the engine block already sets NAME.
+#[test]
+fn the_names_the_servers_read_ride_the_launch_as_pass_throughs() {
+    let planner = ScriptedPlan {
+        prompt: String::new(),
+        backend: "fake".to_string(),
+        fatal: Vec::new(),
+        model: String::new(),
+        effort: String::new(),
+        permissions: None,
+        drive: Drive {
+            env: vec![run_ports::EnvEntry::pass_through("HELD")],
+            ..Drive::default()
+        },
+        error: None,
+        asked: Arc::default(),
+        axis: String::new(),
+        agent: String::new(),
+        untrusted: Vec::new(),
+        mcp: Vec::new(),
+    };
+    let mut plan = planner
+        .plan(&Flags::default(), &RunRequest::default())
+        .result
+        .unwrap_or_else(|_| panic!("a plan"))
+        .plan;
+    plan.surfaces.mcp = vec![
+        surface_ports::McpServer {
+            name: "docs".into(),
+            url: "https://h/x".into(),
+            headers: [(
+                "Authorization".to_string(),
+                "Bearer ${env:API_KEY}".to_string(),
+            )]
+            .into(),
+            ..Default::default()
+        },
+        surface_ports::McpServer {
+            name: "tool".into(),
+            command: "t".into(),
+            args: vec!["${env:API_KEY}".into(), "${env:HELD}".into()],
+            ..Default::default()
+        },
+    ];
+    let settings = crate::one_shot::settings_of(&plan, &plan.engine);
+    let names: Vec<&str> = settings.env.iter().map(|e| e.variable.as_str()).collect();
+    assert_eq!(names, ["HELD", "API_KEY"]);
+}
+
+/// The plan of a server whose env reads `variable` and whose args read `OTHER`.
+fn plan_reading(variable: &str) -> library_application::DryRun {
+    let planner = ScriptedPlan {
+        prompt: String::new(),
+        backend: "fake".to_string(),
+        fatal: Vec::new(),
+        model: String::new(),
+        effort: String::new(),
+        permissions: None,
+        drive: Drive::default(),
+        error: None,
+        asked: Arc::default(),
+        axis: String::new(),
+        agent: String::new(),
+        untrusted: Vec::new(),
+        mcp: Vec::new(),
+    };
+    let mut plan = planner
+        .plan(&Flags::default(), &RunRequest::default())
+        .result
+        .unwrap_or_else(|_| panic!("a plan"))
+        .plan;
+    plan.surfaces.mcp = vec![surface_ports::McpServer {
+        name: "docs".into(),
+        command: "t".into(),
+        args: vec!["${env:OTHER}".into()],
+        env: [("T".to_string(), format!("${{env:{variable}}}"))].into(),
+        ..Default::default()
+    }];
+    plan
+}
+
+/// A server that reads a variable the engine's credential policy governs is not carried at all: the plan holds no such server, no pass-through is made for it, and one notice names the server and the variable.
+#[test]
+fn a_server_reading_a_governed_credential_is_not_carried_and_it_is_said() {
+    let base = run_ports::Credentials {
+        child_env: &["CLAUDE_CODE_OAUTH_TOKEN"],
+        primary_env: &["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_AUTH_TOKEN"],
+        ..run_ports::Credentials::NONE
+    };
+    for governed in ["ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"] {
+        let mut plan = plan_reading(governed);
+        let engine = plan.engine.clone();
+        let said = crate::one_shot::withhold_governed(&mut plan, &engine, base);
+        assert!(plan.surfaces.mcp.is_empty(), "{governed}");
+        assert_eq!(
+            said,
+            [run_ports::Withheld {
+                server: "docs".into(),
+                variable: governed.into()
+            }]
+        );
+        let settings = crate::one_shot::settings_of(&plan, &engine);
+        assert!(settings.env.is_empty(), "{governed}: nothing is handed on");
+    }
+}
+
+/// The names the plan's resolved auth setting appoints (`auth: {source: {env: [WORK_KEY]}}`) are governed too, though the engine's own names do not hold them.
+#[test]
+fn a_server_reading_the_configured_credential_source_is_not_carried() {
+    let mut plan = plan_reading("WORK_KEY");
+    plan.drive.auth = Sourced {
+        value: AuthSource::Credential {
+            env: vec!["WORK_KEY".to_string()],
+            file: None,
+        },
+        layer: "home".to_string(),
+    };
+    let engine = plan.engine.clone();
+    let said = crate::one_shot::withhold_governed(&mut plan, &engine, run_ports::Credentials::NONE);
+    assert!(plan.surfaces.mcp.is_empty());
+    assert_eq!(said.len(), 1);
+    assert_eq!(said[0].variable, "WORK_KEY");
+}
+
+/// Where the engine governs nothing the server is carried, its name is handed on, and nothing is said.
+#[test]
+fn a_server_reading_an_ungoverned_name_is_carried_and_handed_it() {
+    let mut plan = plan_reading("API_KEY");
+    let engine = plan.engine.clone();
+    let said = crate::one_shot::withhold_governed(&mut plan, &engine, run_ports::Credentials::NONE);
+    assert!(said.is_empty());
+    assert_eq!(plan.surfaces.mcp.len(), 1);
+    let settings = crate::one_shot::settings_of(&plan, &engine);
+    let names: Vec<&str> = settings.env.iter().map(|e| e.variable.as_str()).collect();
+    assert_eq!(names, ["OTHER", "API_KEY"]);
+}
+
+/// A one-shot whose plan carries a server reading the primary-only token is not handed it, and the notice says so by server and name.
+#[tokio::test]
+async fn a_one_shot_says_the_credential_a_server_reads_is_not_handed_on() {
+    let mut script = needing_a_token();
+    script.env = vec![("HOME", "/home/u"), ("CLAUDE_CODE_OAUTH_TOKEN", "t")]; // gitleaks:allow
+    script.server_reads = Some("ANTHROPIC_AUTH_TOKEN");
+    let mut rig = rig(script);
+    let done = rig.runs.one_shot(&Flags::default(), &ask()).await;
+    assert!(done.result.is_ok());
+    assert!(done.notices.iter().any(|n| matches!(n,
+        Notice::EnvServerWithheld { variable, server }
+        if variable == "ANTHROPIC_AUTH_TOKEN" && server == "docs")));
+}
+
+/// The human's terminal session is told the same, in its own launch's notices.
+#[tokio::test]
+async fn an_interactive_run_says_the_server_it_did_not_carry() {
+    let mut script = needing_a_token();
+    script.env = vec![("HOME", "/home/u"), ("CLAUDE_CODE_OAUTH_TOKEN", "t")]; // gitleaks:allow
+    script.server_reads = Some("ANTHROPIC_AUTH_TOKEN");
+    let mut rig = rig(script);
+    let done = rig.runs.interactive(&Flags::default(), &ask()).await;
+    assert!(done.result.is_ok());
+    assert!(done.notices.iter().any(|n| matches!(n,
+        Notice::EnvServerWithheld { variable, server }
+        if variable == "ANTHROPIC_AUTH_TOKEN" && server == "docs")));
+}
+
+/// The run's journaled grant omits a server it did not carry and says which it left out and the variable, never a value.
+#[tokio::test]
+async fn a_one_shots_grant_names_the_server_it_left_out_and_why() {
+    let mut script = needing_a_token();
+    script.env = vec![("HOME", "/home/u"), ("CLAUDE_CODE_OAUTH_TOKEN", "t")]; // gitleaks:allow
+    script.server_reads = Some("ANTHROPIC_AUTH_TOKEN");
+    let mut rig = rig(script);
+    rig.runs
+        .one_shot(&Flags::default(), &ask())
+        .await
+        .result
+        .unwrap();
+    let enqueued = rig.runs.core.0.enqueued.lock().unwrap().clone().unwrap();
+    let grant = enqueued.grant.expect("the run carries its grant");
+    assert_eq!(grant.mcp_servers, ["ctxloom"], "the server is not carried");
+    assert_eq!(
+        grant.withheld_servers,
+        [runs::WithheldServer {
+            server: "docs".into(),
+            variable: "ANTHROPIC_AUTH_TOKEN".into()
+        }]
+    );
+}
+
+/// The engine's own credential names stay governed under `auth: none`, where the policy clears them: a server's reference must not quietly put them back.
+#[test]
+fn a_governed_name_stays_governed_where_the_auth_setting_clears_it() {
+    let base = run_ports::Credentials {
+        child_env: &["CLAUDE_CODE_OAUTH_TOKEN"],
+        ..run_ports::Credentials::NONE
+    };
+    let mut plan = plan_reading("CLAUDE_CODE_OAUTH_TOKEN");
+    plan.drive.auth = Sourced {
+        value: AuthSource::None,
+        layer: "home".to_string(),
+    };
+    let engine = plan.engine.clone();
+    let said = crate::one_shot::withhold_governed(&mut plan, &engine, base);
+    assert!(plan.surfaces.mcp.is_empty());
+    assert_eq!(said.len(), 1);
 }

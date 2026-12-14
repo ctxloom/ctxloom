@@ -90,7 +90,7 @@ fn flatten(d: &dyn Diagnostic, prefix: &str, flat: &mut Vec<(String, String)>) {
 }
 
 /// The name of the refusal a kernel rejection carries: its type's last
-/// segment (`PathPending`), which holds no brace for a message to trip on.
+/// segment (`PlanStale`), which holds no brace for a message to trip on.
 fn refusal_name(type_url: &str) -> String {
     type_url
         .rsplit(['.', '/'])

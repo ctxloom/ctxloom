@@ -727,3 +727,122 @@ fn start_child_starts_a_child_launch_and_no_other() {
     let turn = Launch::new(LaunchKind::OneShot, "claude-code", Stdio::Piped, command);
     assert!(HostLauncher::default().start_child(&turn).is_err());
 }
+
+/// A command is run as the placement made it, not as it was given: a launcher that places runs what `place` answers, with the environment `place` leaves.
+#[test]
+fn a_placed_command_runs_as_the_placement_made_it() {
+    if !runs_scripts() {
+        return;
+    }
+    let launcher = HostLauncher::default().placed(std::sync::Arc::new(|program, args, env| {
+        env.insert("PLACED".to_string(), "yes".to_string());
+        (
+            "/bin/sh".to_string(),
+            vec![
+                "-c".to_string(),
+                "echo \"$PLACED $1 $2\"".to_string(),
+                "sh".to_string(),
+                program.to_string(),
+                args.join(","),
+            ],
+        )
+    }));
+    let mut command = TurnCommand::new("claude");
+    command.args = vec!["a".to_string(), "b".to_string()];
+    let output = over(answer(launcher.launch(&command, &limits())).1);
+    assert_eq!(output.stdout, b"yes claude a,b\n");
+}
+
+/// A program given by a path that is not there is still a program not found, deterministically, as without a placement: the placement is not asked, so the exec failure is never a placer's exit status.
+#[test]
+fn a_placed_launcher_still_reports_a_missing_program_as_not_found() {
+    if !runs_scripts() {
+        return;
+    }
+    let asked = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let seen = std::sync::Arc::clone(&asked);
+    let fs: std::sync::Arc<dyn Fs> = std::sync::Arc::new(Rooted::temp().unwrap());
+    let launcher = HostLauncher::default()
+        .searching(fs)
+        .placed(std::sync::Arc::new(move |program, args, _| {
+            seen.store(true, std::sync::atomic::Ordering::SeqCst);
+            (
+                "/bin/sh".to_string(),
+                vec![
+                    "-c".to_string(),
+                    format!("echo placed {program} {}", args.len()),
+                ],
+            )
+        }));
+    let command = TurnCommand::new("/no-such-dir-engine-guard/claude");
+    let TurnLaunch::NotStarted(failure) = answer(launcher.launch(&command, &limits())).1 else {
+        panic!("a program that is not there started");
+    };
+    assert!(failure.deterministic, "{failure:?}");
+    assert!(
+        !asked.load(std::sync::atomic::Ordering::SeqCst),
+        "the placement was asked for a program that is not there"
+    );
+}
+
+/// A launcher that places nothing runs the command as given.
+#[test]
+fn an_unplaced_launcher_runs_the_command_as_given() {
+    if !runs_scripts() {
+        return;
+    }
+    let (_dir, command) = program("#!/bin/sh\necho as-given\n");
+    let output = over(launch(&command, &limits()));
+    assert_eq!(output.stdout, b"as-given\n");
+}
+
+/// Composed with scope-systemd's placement, where a systemd user manager answers: the command runs in a ctxloom-engine scope, its own environment and nothing the placement needed; and a runaway among such commands is OOM-killed alone while the next runs. Skipped, saying so, elsewhere.
+#[test]
+fn a_command_placed_by_scope_systemd_runs_in_its_own_capped_scope() {
+    let fs: std::sync::Arc<dyn Fs> =
+        std::sync::Arc::new(file_system::Os::new(os::host(), std::path::Path::new("/")).unwrap());
+    let env = process_env::EnvSnapshot::from_process();
+    if !runs_scripts() || scope_systemd::Reach::on_host(fs.as_ref(), &env).is_err() {
+        let test = std::thread::current();
+        eprintln!(
+            "SKIP {}: no systemd user manager answers here",
+            test.name().unwrap_or("a test")
+        );
+        return;
+    }
+    let settings = scope_systemd::settings::Settings {
+        memory_max: Some("64M".to_string()),
+        swap_max: "0".to_string(),
+        ..Default::default()
+    };
+    let say: scope_systemd::scope::Say = std::sync::Arc::new(|_: &str| {});
+    let place = scope_systemd::scope::EngineScope::new((fs, &env), &settings, say)
+        .unwrap()
+        .placer();
+    let launcher = HostLauncher::default().placed(place);
+
+    let (_dir, mut command) = program(
+        "#!/bin/sh\n/bin/cat /proc/self/cgroup\necho \"runtime=${XDG_RUNTIME_DIR-unset}\"\necho \"invocation=${INVOCATION_ID-unset}\"\n",
+    );
+    command.env.insert("PATH".into(), "/usr/bin:/bin".into());
+    let output = over(answer(launcher.launch(&command, &limits())).1);
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains("ctxloom-engine-"), "{text}");
+    assert!(text.contains("runtime=unset"), "{text}");
+    assert!(text.contains("invocation=unset"), "systemd adds INVOCATION_ID to a scope's processes; the engine's environment is its own whole: {text}");
+
+    let (_dir, mut runaway) = program(
+        "#!/bin/sh\nx=$(/usr/bin/head -c 400000000 /dev/zero | /usr/bin/tr '\\0' a)\necho survived\n",
+    );
+    runaway.env.insert("PATH".into(), "/usr/bin:/bin".into());
+    let output = over(answer(launcher.launch(&runaway, &limits())).1);
+    assert!(
+        output.exit.signal == Some(9) || output.exit.code == Some(137),
+        "{output:?}"
+    );
+    assert!(!output.stdout.starts_with(b"survived"), "{output:?}");
+    let (_dir, mut after) = program("#!/bin/sh\necho again\n");
+    after.env.insert("PATH".into(), "/usr/bin:/bin".into());
+    let output = over(answer(launcher.launch(&after, &limits())).1);
+    assert_eq!(output.stdout, b"again\n");
+}

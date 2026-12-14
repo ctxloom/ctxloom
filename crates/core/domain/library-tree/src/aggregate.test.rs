@@ -11,11 +11,11 @@ use angzarr_embedded::v1::{command_page, CommandBook, CommandPage, Cover, Fact, 
 use angzarr_embedded::{Any, Failure, Handled, Registry};
 
 use crate::{
-    observation_key, tree_root, AbandonIntent, Change, ChangeStatus, CreateDirectory, DirtyPath,
-    Evidence, LibraryAggregate, LibraryCommand, LibraryEvent, LibraryTreeRejection, MovePath,
-    PlanRejected, PurgeTrash, RecordBundleExported, RecordIntentResumed, RecordStepDone,
-    RecordStepFailed, RecordTreeObserved, ReplaceFile, Resource, RunSequence, Step, TrashPath,
-    TreeKind, KEEP_DAYS, LIBRARY_DOMAIN, TREE_UNREADABLE,
+    observation_key, tree_root, Change, ChangeStatus, CreateDirectory, DirtyPath, Evidence,
+    LibraryAggregate, LibraryCommand, LibraryEvent, LibraryTreeRejection, MovePath, PlanRejected,
+    PurgeTrash, RecordBundleExported, RecordStepDone, RecordStepFailed, RecordTreeObserved,
+    ReplaceFile, Resource, RunSequence, Step, TrashPath, TreeKind, KEEP_DAYS, LIBRARY_DOMAIN,
+    TREE_UNREADABLE,
 };
 
 const TREE: &str = "projects/amber-quiet-heron/checkouts/brisk-copper-moth/library";
@@ -175,7 +175,6 @@ fn evidence() -> Evidence {
         tree_reads: true,
         plan_rejection: None,
         builtin: false,
-        writer: String::new(),
     }
 }
 
@@ -891,7 +890,6 @@ fn a_trash_judges_neither_the_plan_nor_stale_content_before_existence() {
     let mut cmd = trash(YAML, &[]);
     cmd.evidence.tree_reads = false;
     assert_eq!(tree.command(cmd).map(|e| e.len()), Ok(1));
-    pass_time(&mut tree, crate::PENDING_BOUND_SECONDS);
     assert_eq!(
         tree.command(trash(YAML, &[(YAML, "y9")])),
         Err(stale(YAML, "y9", &crate::etag_of(&[])))
@@ -1009,7 +1007,6 @@ fn a_sequences_steps_are_not_judged_on_existence_so_a_retry_can_resume() {
         },
     ];
     assert_eq!(tree.command(sequence(steps)).map(|e| e.len()), Ok(1));
-    pass_time(&mut tree, crate::PENDING_BOUND_SECONDS);
     let stale_trash = sequence(vec![step_of(
         None,
         Some(trash(FILE, &[(FILE, "f0")])),
@@ -1469,7 +1466,6 @@ fn purge(request: &str, age_days: u32) -> PurgeTrash {
         name: TREE.to_string(),
         request_id: request.to_string(),
         age_days,
-        writer: String::new(),
     }
 }
 
@@ -1512,32 +1508,6 @@ fn a_slot_seven_days_old_is_purged_by_its_one_step() {
     let library = tree.library();
     assert!(library.trashed.is_empty(), "{:?}", library.trashed);
     assert!(library.pending.is_empty());
-}
-
-/// A purge is the daemon's own intent: stamped with the generation of the writer that sent it, it is live to
-/// that writer (a decision it makes is refused), where one stamped with none is a gone writer's.
-#[test]
-fn a_purge_is_held_by_the_writer_that_sent_it() {
-    let mut tree = Tree::baselined();
-    let (request, _) = trashed(&mut tree, BUNDLE, true);
-    let events = tree
-        .command(PurgeTrash {
-            writer: "gen-1".to_string(),
-            ..purge(&request, KEEP_DAYS)
-        })
-        .unwrap();
-    let [LibraryEvent::ChangeIntended(intended)] = &events[..] else {
-        panic!("{events:?}")
-    };
-    assert_eq!(intended.intent.writer, "gen-1");
-    let purger = intended.intent.request_id.clone();
-    assert_eq!(
-        tree.command(abandon(&purger, "gen-1")).unwrap_err(),
-        LibraryTreeRejection::IntentLive {
-            request_id: purger.clone()
-        }
-    );
-    assert!(tree.library().pending.contains_key(&purger));
 }
 
 /// A purge is refused for a slot younger than the keep period or one that is not there,
@@ -1600,7 +1570,6 @@ fn a_move_into_another_tree_does_not_judge_its_target_on_this_record() {
     let step = intended.intent.steps[0].r#move.as_ref().unwrap();
     assert_eq!(step.to_tree, "/work/other/.ctxloom");
     // Within this tree the same target is there, and refused.
-    pass_time(&mut tree, crate::PENDING_BOUND_SECONDS);
     assert_eq!(
         tree.command(moved(BUNDLE, BUNDLE, &[(YAML, "y1")])),
         Err(LibraryTreeRejection::ResourceExists {
@@ -1887,8 +1856,6 @@ fn a_tree_with_every_field_set_is_the_tree_its_anchor_restores() {
                 base_cause: "base".to_string(),
                 done: 1,
                 foreign: Vec::new(),
-                intended_at: Default::default(),
-                writer: String::new(),
             },
         )]
         .into(),
@@ -1925,152 +1892,7 @@ fn a_tree_restored_from_its_snapshot_is_the_tree_the_fold_made() {
     assert_eq!(restored.state(), folded.state());
 }
 
-// region writers
-
-/// `replace` sent by the writer of generation `writer`.
-fn replace_by(path: &str, base: &str, writer: &str) -> ReplaceFile {
-    let mut cmd = replace(path, base);
-    cmd.evidence.writer = writer.to_string();
-    cmd
-}
-
-/// An intent is stamped with the generation of the writer that sent it: the command's evidence
-/// names it, and the intent the event records, and the state folds, holds it.
-#[test]
-fn an_intent_is_stamped_with_the_generation_of_its_writer() {
-    let mut tree = Tree::baselined();
-    tree.observe(edit(FILE, "f1"));
-    let events = tree.command(replace_by(FILE, "f1", "gen-1")).unwrap();
-    let [LibraryEvent::ChangeIntended(intended)] = &events[..] else {
-        panic!("{events:?}")
-    };
-    assert_eq!(intended.intent.writer, "gen-1");
-    assert_eq!(
-        tree.library().pending[&intended.intent.request_id].writer,
-        "gen-1"
-    );
-}
-
-/// A writer that takes up an intent a gone writer left restamps it with its own generation; one
-/// that holds it already, or an intent not pending, records nothing.
-#[test]
-fn a_resumed_intent_is_restamped_by_the_writer_that_resumes_it() {
-    let mut tree = Tree::baselined();
-    tree.observe(edit(FILE, "f1"));
-    let first = request_of(&tree.command(replace_by(FILE, "f1", "gen-1")).unwrap());
-    let resume = |writer: &str, request: &str| RecordIntentResumed {
-        request_id: request.to_string(),
-        writer: writer.to_string(),
-    };
-    let events = tree.fact(resume("gen-2", &first), &format!("resumed:{first}:gen-2"));
-    let [LibraryEvent::IntentResumed(resumed)] = &events[..] else {
-        panic!("{events:?}")
-    };
-    assert_eq!(
-        (resumed.request_id.as_str(), resumed.writer.as_str()),
-        (first.as_str(), "gen-2")
-    );
-    assert_eq!(tree.library().pending[&first].writer, "gen-2");
-    assert!(tree
-        .fact(resume("gen-2", &first), "resumed:again")
-        .is_empty());
-    assert!(tree
-        .fact(resume("gen-2", "no-such"), "resumed:none")
-        .is_empty());
-}
-
-fn abandon(request: &str, writer: &str) -> AbandonIntent {
-    AbandonIntent {
-        name: TREE.to_string(),
-        request_id: request.to_string(),
-        by_cause: "request-2".to_string(),
-        writer: writer.to_string(),
-    }
-}
-
-/// An intent another writer holds is abandoned by a writer that decides so: superseded, naming
-/// the request that found it, so it covers no path and its retry replans.
-#[test]
-fn an_intent_another_writer_holds_is_superseded_by_the_decision() {
-    let mut tree = Tree::baselined();
-    tree.observe(edit(FILE, "f1"));
-    let first = request_of(&tree.command(replace_by(FILE, "f1", "gen-1")).unwrap());
-    let events = tree.command(abandon(&first, "gen-2")).unwrap();
-    let [LibraryEvent::IntentSuperseded(superseded)] = &events[..] else {
-        panic!("{events:?}")
-    };
-    assert_eq!(
-        (superseded.request_id.as_str(), superseded.by_cause.as_str()),
-        (first.as_str(), "request-2")
-    );
-    assert!(tree.library().pending.is_empty());
-    tree.command(replace(FILE, "f1")).unwrap();
-}
-
-/// A decision that names no writer is evidence of nothing: the abandon of a pending intent is refused as live, so a sender cannot supply a gone writer by leaving its own out.
-#[test]
-fn an_abandon_naming_no_writer_is_refused_and_the_intent_stays_pending() {
-    let mut tree = Tree::baselined();
-    tree.observe(edit(FILE, "f1"));
-    let first = request_of(&tree.command(replace_by(FILE, "f1", "gen-1")).unwrap());
-    assert_eq!(
-        tree.command(abandon(&first, "")).unwrap_err(),
-        LibraryTreeRejection::IntentLive {
-            request_id: first.clone()
-        }
-    );
-    assert!(tree.library().pending.contains_key(&first));
-}
-
-/// The intent its deciding writer holds is live: the decision is refused, whatever the sender
-/// believed, and the intent stays pending. One restamped by a resume is live to its new holder.
-#[test]
-fn an_intent_the_deciding_writer_holds_is_refused_live() {
-    let mut tree = Tree::baselined();
-    tree.observe(edit(FILE, "f1"));
-    let first = request_of(&tree.command(replace_by(FILE, "f1", "gen-1")).unwrap());
-    assert_eq!(
-        tree.command(abandon(&first, "gen-1")).unwrap_err(),
-        LibraryTreeRejection::IntentLive {
-            request_id: first.clone()
-        }
-    );
-    tree.fact(
-        RecordIntentResumed {
-            request_id: first.clone(),
-            writer: "gen-2".to_string(),
-        },
-        "resumed:first",
-    );
-    assert_eq!(
-        tree.command(abandon(&first, "gen-2")).unwrap_err(),
-        LibraryTreeRejection::IntentLive {
-            request_id: first.clone()
-        }
-    );
-    assert!(tree.library().pending.contains_key(&first));
-}
-
-/// An intent no writer stamped (one an earlier build recorded) is held by none that is current,
-/// and a request that is not pending records nothing.
-#[test]
-fn an_unstamped_intent_is_abandoned_and_a_settled_one_records_nothing() {
-    let mut tree = Tree::baselined();
-    tree.observe(edit(FILE, "f1"));
-    let first = request_of(&tree.command(replace(FILE, "f1")).unwrap());
-    assert!(matches!(
-        &tree.command(abandon(&first, "gen-2")).unwrap()[..],
-        [LibraryEvent::IntentSuperseded(_)]
-    ));
-    assert!(tree
-        .command(abandon("no-such-request", "gen-2"))
-        .unwrap()
-        .is_empty());
-}
-
-// endregion
-
-// region pending paths
+// region pending intents
 
 /// The request id of the intent `events` record.
 fn request_of(events: &[LibraryEvent]) -> String {
@@ -2080,76 +1902,16 @@ fn request_of(events: &[LibraryEvent]) -> String {
     intended.intent.request_id.clone()
 }
 
-/// Let `seconds` of recorded time pass on the tree's stream: one harmless fact each, the
-/// harness's clock moving a second for every call.
-fn pass_time(tree: &mut Tree, seconds: i64) {
-    for tick in 0..seconds {
-        tree.fact(done("no-such-request", 0, &[]), &format!("tick:{tick}"));
-    }
-}
-
-fn pending(path: &str, request: &str) -> LibraryTreeRejection {
-    LibraryTreeRejection::PathPending {
-        path: path.to_string(),
-        request_id: request.to_string(),
-    }
-}
-
-/// Two intents for the same path decided before either settles are not both recorded: the
-/// second is refused, naming the path and the pending request.
+/// Two intents for one path are both recorded: the record does not order writers (the
+/// tree's write lock does), and the writer's compare-and-swap refuses the one planned on
+/// content the other changed.
 #[test]
-fn a_write_to_a_path_a_pending_intent_covers_is_refused_path_pending() {
+fn two_intents_for_one_path_are_both_recorded() {
     let mut tree = Tree::baselined();
     tree.observe(edit(FILE, "f1"));
-    let first = request_of(&tree.command(replace(FILE, "f1")).unwrap());
-    assert_eq!(
-        tree.command(replace(FILE, "f1")).unwrap_err(),
-        pending(FILE, &first)
-    );
-    assert_eq!(tree.library().pending.len(), 1, "one intent, not two");
-}
-
-/// The cover is every kind of write at or above or below the path: a trash of the bundle and
-/// a move out of it are refused while one of its files is pending.
-#[test]
-fn a_trash_or_a_move_over_a_pending_path_is_refused() {
-    let mut tree = Tree::baselined();
-    tree.observe(edit(FILE, "f1"));
-    let first = request_of(&tree.command(replace(FILE, "f1")).unwrap());
-    let refused = tree.command(trash(BUNDLE, &[(FILE, "f1")])).unwrap_err();
-    assert_eq!(refused, pending(BUNDLE, &first));
-    let refused = tree
-        .command(moved(BUNDLE, "content/bundles/v2/other", &[(FILE, "f1")]))
-        .unwrap_err();
-    assert_eq!(refused, pending(BUNDLE, &first));
-}
-
-/// A pending intent covers only its own paths: a write elsewhere goes through.
-#[test]
-fn a_write_to_another_path_is_not_refused_by_a_pending_intent() {
-    let mut tree = Tree::baselined();
-    tree.observe(observation(
-        "h-0",
-        "h-0",
-        vec![
-            change(FILE, ChangeStatus::Modified, "base", "f1"),
-            change(YAML, ChangeStatus::Modified, "base", "y1"),
-        ],
-        &[(FILE, "f1"), (YAML, "y1")],
-        false,
-    ));
     tree.command(replace(FILE, "f1")).unwrap();
-    tree.command(replace(YAML, "y1")).unwrap();
-}
-
-/// A sequence of steps over one path is not refused by its own steps: only another request's
-/// intent covers a path.
-#[test]
-fn a_sequence_s_steps_are_not_refused_by_the_sequence_itself() {
-    let mut tree = Tree::baselined();
-    let request = with_intent(&mut tree, 2);
-    assert_eq!(tree.library().pending.len(), 1);
-    assert!(!request.is_empty());
+    tree.command(replace(FILE, "f1")).unwrap();
+    assert_eq!(tree.library().pending.len(), 2);
 }
 
 /// Once the intent is settled (its last step applied) the path is free again.
@@ -2164,68 +1926,6 @@ fn a_path_is_free_again_once_its_pending_intent_settles() {
     );
     assert!(tree.library().pending.is_empty());
     tree.command(replace(FILE, "new")).unwrap();
-}
-
-/// An intent pending past the bound is superseded: it covers no path any more, judged from the
-/// command's recorded time against the intent's, never from a clock read in the aggregate.
-#[test]
-fn an_intent_pending_past_the_bound_no_longer_covers_its_path() {
-    let mut tree = Tree::baselined();
-    tree.observe(edit(FILE, "f1"));
-    let first = request_of(&tree.command(replace(FILE, "f1")).unwrap());
-    pass_time(&mut tree, crate::PENDING_BOUND_SECONDS - 10);
-    assert_eq!(
-        tree.command(replace(FILE, "f1")).unwrap_err(),
-        pending(FILE, &first),
-        "still within the bound"
-    );
-    pass_time(&mut tree, 20);
-    tree.command(replace(FILE, "f1")).unwrap();
-}
-
-/// An intent an earlier build recorded, in a snapshot with no `intended_at`, has an unknown age
-/// and covers nothing, however long it has been pending: it never blocks a write.
-#[test]
-fn an_intent_restored_from_an_anchor_without_its_time_covers_no_path() {
-    use angzarr_embedded::markup::Snapshots;
-    let mut tree = Tree::baselined();
-    tree.observe(edit(FILE, "f1"));
-    tree.command(replace(FILE, "f1")).unwrap();
-    let mut anchor = tree.harness.state().snapshot().unwrap();
-    for intent in anchor.pending.values_mut() {
-        intent.intended_at = angzarr_embedded::Timestamp::default();
-    }
-    let mut restored = LibraryAggregate::default();
-    restored.restore(anchor).unwrap();
-    assert_eq!(restored.state().pending.len(), 1);
-    assert!(restored
-        .state()
-        .pending
-        .values()
-        .all(|intent| intent.intended_at.seconds == 0));
-    assert_eq!(restored.pending_cover(FILE, 1_000, ""), None);
-}
-
-/// The fold records when an intent was recorded, from its page's time, and the event itself
-/// carries none.
-#[test]
-fn the_fold_sets_an_intent_s_time_from_its_page() {
-    let mut tree = Tree::baselined();
-    tree.observe(edit(FILE, "f1"));
-    let events = tree.command(replace(FILE, "f1")).unwrap();
-    let [LibraryEvent::ChangeIntended(intended)] = &events[..] else {
-        panic!("{events:?}")
-    };
-    assert_eq!(intended.intent.intended_at.seconds, 0, "not on the event");
-    let held = &tree.library().pending[&intended.intent.request_id];
-    let at = tree
-        .harness
-        .pages()
-        .last()
-        .and_then(|page| page.meta.clone())
-        .and_then(|meta| meta.recorded_at)
-        .unwrap();
-    assert_eq!(held.intended_at.seconds, at.seconds);
 }
 
 /// D-cli-observe: the CLI writes a file itself and records an observation with no intent. One

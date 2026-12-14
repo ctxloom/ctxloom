@@ -130,11 +130,6 @@ pub struct Observations<E> {
     /// The version control a write's change is recorded in as a revision;
     /// none, no revision is recorded.
     versioning: Option<Arc<dyn ctxloom_ports::LibraryVcs>>,
-    /// This daemon's generation: an id minted at its start, which stamps each
-    /// intent it records. An intent another generation holds is one a writer
-    /// that is gone left, so its staging is nobody's and nothing of its own
-    /// is behind it.
-    generation: String,
     /// The trees whose staging this daemon has swept.
     swept: Mutex<BTreeSet<String>>,
     /// The daemon's clock, in seconds since the epoch, by which a kept
@@ -145,26 +140,6 @@ pub struct Observations<E> {
     scanned: Mutex<std::collections::BTreeMap<String, i64>>,
     /// What the purge has seen of the clock's own progress (review 5).
     ticks: Mutex<Ticks>,
-}
-
-/// The requests of `held`'s pending intents that the writer of generation `generation` holds:
-/// the writes it has in flight. Any other generation's (or none's) was left by a writer that is
-/// gone, and nothing of it is in flight.
-fn in_flight(held: &library_tree::Library, generation: &str) -> Vec<String> {
-    held.pending
-        .values()
-        .filter(|intent| intent.writer == generation)
-        .map(|intent| intent.request_id.clone())
-        .collect()
-}
-
-/// Whether the pending intent `request_id` of `held` is held by another generation than
-/// `generation`: left by a writer that is gone, which the aggregate has the last word on
-/// (`AbandonIntent`). A request not pending is none.
-fn abandoned(held: &library_tree::Library, generation: &str, request_id: &str) -> bool {
-    held.pending
-        .get(request_id)
-        .is_some_and(|intent| intent.writer != generation)
 }
 
 /// The longest stretch between two of the daemon's own purge checks that
@@ -218,7 +193,6 @@ impl<E: Edge> Observations<E> {
             harps,
             operations: None,
             versioning: None,
-            generation: uuid::Uuid::now_v7().to_string(),
             swept: Mutex::new(BTreeSet::new()),
             clock: None,
             scanned: Mutex::new(std::collections::BTreeMap::new()),
@@ -262,99 +236,16 @@ impl<E: Edge> Observations<E> {
         }
     }
 
-    /// This daemon's generation: what its intents are stamped with.
-    pub fn generation(&self) -> &str {
-        &self.generation
-    }
-
-    /// This daemon's generation set to `generation` (a test's second daemon).
-    #[must_use]
-    pub fn in_generation(self, generation: &str) -> Observations<E> {
-        Observations {
-            generation: generation.to_string(),
-            ..self
-        }
-    }
-
-    /// Whether the pending intent `request_id` of `tree` is held by another
-    /// generation than this daemon's: a hint from the read model, which
-    /// [`Observations::abandon`] puts to the aggregate.
-    pub fn abandoned(&self, tree: &TreeName, request_id: &str) -> bool {
-        abandoned(&self.held(tree), &self.generation, request_id)
-    }
-
-    /// How many intents `tree` holds pending, by the read model.
-    pub fn pending(&self, tree: &TreeName) -> usize {
-        self.held(tree).pending.len()
-    }
-
-    /// The pending intent `request_id` of `tree` decided abandoned by this
-    /// daemon, which found it covering a path: the aggregate supersedes it
-    /// naming the request `by`, or refuses it `IntentLive` when this daemon's
-    /// own generation holds it. Its command id is derived from the tree, the
-    /// request and the generation, so a repeat is a DUPLICATE. Whether it was
-    /// superseded.
-    pub async fn abandon(
-        &self,
-        tree: &TreeName,
-        request_id: &str,
-        by: &str,
-    ) -> Result<bool, ReadError> {
-        let command = library_tree::AbandonIntent {
-            name: tree.to_string(),
-            request_id: request_id.to_string(),
-            by_cause: by.to_string(),
-            writer: self.generation.clone(),
-        };
-        let key = format!("abandon:{tree}:{request_id}:{}", self.generation);
-        let id = uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_URL, key.as_bytes());
-        match self
-            .edge
-            .handle(crate::writes::abandon_book(tree, command, id.into_bytes()))
-            .await
-        {
-            Ok(_) => Ok(true),
-            Err(angzarr_embedded::Failure::Rejected(_)) => Ok(false),
-            Err(failure) => Err(ReadError::Failed(Box::new(failure))),
-        }
-    }
-
-    /// The pending intent `request_id` of `tree`, which a gone writer left,
-    /// taken up by this daemon's generation (`RecordIntentResumed`, keyed by
-    /// the request and the generation): no other writer then takes it for
-    /// abandoned. An intent this generation holds already records nothing.
-    /// Whether this generation holds the intent afterwards: false when it is
-    /// no longer pending (an abandon superseded it first).
-    pub async fn resume(&self, tree: &TreeName, request_id: &str) -> Result<bool, ReadError> {
-        let fact = library_tree::RecordIntentResumed {
-            request_id: request_id.to_string(),
-            writer: self.generation.clone(),
-        };
-        self.edge
-            .handle(crate::writes::step_book(
-                tree,
-                &fact,
-                &format!("resumed:{request_id}:{}", self.generation),
-            ))
-            .await
-            .map_err(|failure| ReadError::Failed(Box::new(failure)))?;
-        Ok(self
-            .held(tree)
-            .pending
-            .get(request_id)
-            .is_some_and(|intent| intent.writer == self.generation))
-    }
-
     /// The operations a write makes its change through, if any.
     pub fn operations(&self) -> Option<&Arc<dyn Operations>> {
         self.operations.as_ref()
     }
 
     /// `tree`'s staging swept, the first time this daemon observes it: what
-    /// a write killed before its rename left there (S50), but not the staging
-    /// of a request the record still holds pending, which is a write in
-    /// flight. The trash is never swept.
-    fn sweep_once(&self, tree: &str, name: &TreeName) -> Result<(), ReadError> {
+    /// a write killed before its rename left there (S50). Every write of this
+    /// daemon observes its tree before it stages anything, so none of its own
+    /// is in flight at the first observation. The trash is never swept.
+    fn sweep_once(&self, tree: &str) -> Result<(), ReadError> {
         let Some(operations) = &self.operations else {
             return Ok(());
         };
@@ -365,9 +256,8 @@ impl<E: Edge> Observations<E> {
         if swept.contains(tree) {
             return Ok(());
         }
-        let live = in_flight(&self.held(name), &self.generation);
         operations
-            .sweep_staging(tree, &live)
+            .sweep_staging(tree, &[])
             .map_err(ReadError::Failed)?;
         swept.insert(tree.to_string());
         Ok(())
@@ -407,7 +297,6 @@ impl<E: Edge> Observations<E> {
                 name: tree.to_string(),
                 request_id: request.clone(),
                 age_days,
-                writer: self.generation.clone(),
             };
             self.edge
                 .handle(crate::writes::purge_book(tree, purge, id.into_bytes()))
@@ -460,7 +349,7 @@ impl<E: Edge> Observations<E> {
         site: &Site,
     ) -> Result<Observed, ReadError> {
         let tree = self.tree_name(site)?;
-        self.sweep_once(site.tree(), &tree)?;
+        self.sweep_once(site.tree())?;
         let held = {
             let checkouts = self.checkouts.checkouts();
             checkouts.tree(&tree.root()).cloned().unwrap_or_default()

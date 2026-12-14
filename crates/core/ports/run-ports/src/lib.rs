@@ -27,6 +27,7 @@ mod launch;
 mod launcher;
 mod lease;
 mod login;
+mod native_env;
 mod permit;
 mod process;
 mod program;
@@ -98,6 +99,9 @@ pub use lease::{
     lease_seconds, renew_every, LEASE_SECONDS, RENEWALS_PER_LEASE, TEST_LEASE_VARIABLE,
 };
 pub use login::{LinkState, LoginLinks};
+pub use native_env::{
+    handed_on, native_names, native_references, without_governed, Spelling, Withheld,
+};
 pub use permit::{
     carried, carriers_for, credential_set, launcher_environment, owned_names, CARRIER_PREFIX,
 };

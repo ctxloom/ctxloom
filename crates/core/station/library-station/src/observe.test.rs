@@ -542,7 +542,6 @@ async fn with_a_slot(
             tree_reads: true,
             plan_rejection: None,
             builtin: false,
-            writer: String::new(),
         },
         keep: true,
     });
@@ -917,34 +916,6 @@ async fn a_servers_secret_is_in_no_event_of_the_record() {
         [vec![(SERVER.to_string(), "m1".to_string())]],
         "the file and its id are recorded"
     );
-}
-
-/// An intent pending in a tree is a write in flight only when this daemon's generation holds it: one
-/// another writer holds (or none stamped) was left by a writer that is gone, its staging nobody's.
-#[test]
-fn only_the_intents_this_writer_holds_are_in_flight() {
-    let intent = |request: &str, writer: &str| library_tree::Intent {
-        request_id: request.to_string(),
-        writer: writer.to_string(),
-        ..Default::default()
-    };
-    let held = library_tree::Library {
-        pending: [
-            ("old", "gen-1"),
-            ("mine", "gen-2"),
-            ("also mine", "gen-2"),
-            ("unstamped", ""),
-        ]
-        .into_iter()
-        .map(|(id, writer)| (id.to_string(), intent(id, writer)))
-        .collect(),
-        ..Default::default()
-    };
-    assert_eq!(super::in_flight(&held, "gen-2"), ["also mine", "mine"]);
-    assert!(super::abandoned(&held, "gen-2", "old"));
-    assert!(super::abandoned(&held, "gen-2", "unstamped"));
-    assert!(!super::abandoned(&held, "gen-2", "mine"));
-    assert!(!super::abandoned(&held, "gen-2", "not pending"));
 }
 
 /// A read of a home that refuses its layout is refused whole: no tree is observed, and no hook's

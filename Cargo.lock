@@ -1227,6 +1227,7 @@ dependencies = [
  "runs",
  "scheduler",
  "scheduler-loop",
+ "scope-systemd",
  "serde_json",
  "session-cli",
  "session-files",
@@ -1343,6 +1344,7 @@ dependencies = [
  "runs-application",
  "scheduler",
  "scheduler-loop",
+ "scope-systemd",
  "serde",
  "serde_json",
  "session-files",
@@ -1452,6 +1454,7 @@ dependencies = [
  "scheduler-fixture",
  "scheduler-loop",
  "scheduler-ports",
+ "scope-systemd",
  "sealing-application",
  "serde_json",
  "session-files",
@@ -3084,8 +3087,10 @@ dependencies = [
  "file-system",
  "fixture-program",
  "os",
+ "process-env",
  "run-ports",
  "run-within",
+ "scope-systemd",
 ]
 
 [[package]]
@@ -5641,6 +5646,17 @@ dependencies = [
  "quote",
  "serde_derive_internals",
  "syn 3.0.9",
+]
+
+[[package]]
+name = "scope-systemd"
+version = "0.1.0"
+dependencies = [
+ "coded-diagnostic",
+ "file-system",
+ "os",
+ "presentation",
+ "process-env",
 ]
 
 [[package]]

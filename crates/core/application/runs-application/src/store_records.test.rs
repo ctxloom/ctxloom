@@ -330,6 +330,7 @@ async fn a_runs_record_carries_the_footprint_its_enqueue_recorded() {
         mcp_servers: Vec::new(),
         permissions: String::new(),
         footprint: Some(footprint()),
+        ..Default::default()
     };
     let edge = launched_with(None, Some(granted)).await;
     edge.handle(credential_book(
@@ -406,10 +407,11 @@ fn footprinted(footprint: runs::Footprint) -> runs::Grant {
         mcp_servers: Vec::new(),
         permissions: String::new(),
         footprint: Some(footprint),
+        ..Default::default()
     }
 }
 
-/// A run's record lists no library fact, whatever its footprint: the step's record, its failure and the tree's observation are the daemon's and the station's, and the abandon of an intent is no run's command. Writing a tree gives a run the commands its footprint judges and nothing that binds it to an intent.
+/// A run's record lists no library fact, whatever its footprint: the step's record, its failure and the tree's observation are the daemon's and the station's. Writing a tree gives a run the commands its footprint judges and nothing that binds it to an intent.
 #[tokio::test]
 async fn a_run_with_a_write_grant_is_listed_no_library_fact() {
     let library = [

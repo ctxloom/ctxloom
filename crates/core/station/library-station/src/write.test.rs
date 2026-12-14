@@ -61,7 +61,7 @@ fn trees() -> Trees {
 /// A preview whose plan writes nothing is answered with the plan's answer, applied nothing, and sends the record nothing.
 #[tokio::test]
 async fn test_a_preview_that_writes_nothing_is_answered_and_sends_nothing() {
-    let record = Record::new(true);
+    let record = Record::new();
     let pipeline = Pipeline {
         recording: &record,
         scanner: Arc::new(Tree::default()),
@@ -95,7 +95,7 @@ async fn test_a_preview_that_writes_nothing_is_answered_and_sends_nothing() {
 async fn test_the_retry_of_a_write_done_is_answered_from_the_record_and_never_planned() {
     let project = ProjectName::parse("projects/amber-quiet-heron").unwrap();
     let tree = TreeName::checkout(project.clone(), "brisk-copper-moth").unwrap();
-    let mut record = Record::new(true);
+    let mut record = Record::new();
     record.known = Some(Known {
         root: tree.root().value.to_vec(),
         intent: Intent {
@@ -290,7 +290,7 @@ fn exporting(record: &Record) -> Exporting<'_> {
 /// An export is made first and recorded after: the record is sent nothing until the tree is put in, so a kill between them leaves a made export, never a recorded one that was not made.
 #[tokio::test]
 async fn test_an_export_is_made_then_recorded_on_its_source_tree() {
-    let record = Record::new(true);
+    let record = Record::new();
     let library = exporting(&record);
     let wrote = export(&record, &library, (EXPORT, false)).await.unwrap();
     assert!(wrote.applied);
@@ -310,7 +310,7 @@ async fn test_an_export_is_made_then_recorded_on_its_source_tree() {
 /// A preview of an export puts nothing in and records nothing: the library is read once, to plan.
 #[tokio::test]
 async fn test_a_preview_of_an_export_makes_and_records_nothing() {
-    let record = Record::new(true);
+    let record = Record::new();
     let library = exporting(&record);
     let wrote = export(&record, &library, (EXPORT, true)).await.unwrap();
     assert!(!wrote.applied);
@@ -325,7 +325,7 @@ async fn test_a_preview_of_an_export_makes_and_records_nothing() {
 /// An export asked under no request id is made but has no key to be recorded under, so the record is sent nothing.
 #[tokio::test]
 async fn test_an_export_under_no_request_id_is_made_and_not_recorded() {
-    let record = Record::new(true);
+    let record = Record::new();
     let library = exporting(&record);
     let wrote = export(&record, &library, ("", false)).await.unwrap();
     assert!(wrote.applied);
@@ -340,11 +340,11 @@ async fn test_an_export_under_no_request_id_is_made_and_not_recorded() {
 /// An export killed after its tree was put in and before it was recorded is answered on its retry as the export it made, not failed because the directory is there.
 #[tokio::test]
 async fn test_an_export_killed_before_it_was_recorded_answers_on_its_retry() {
-    let record = Record::new(true);
+    let record = Record::new();
     let library = exporting(&record);
     // The first run put the tree in and was killed before it recorded: the record knows nothing.
     export(&record, &library, (EXPORT, false)).await.unwrap();
-    let forgetful = Record::new(true);
+    let forgetful = Record::new();
     let retried = export(
         &forgetful,
         &Exporting {
@@ -362,13 +362,13 @@ async fn test_an_export_killed_before_it_was_recorded_answers_on_its_retry() {
 /// An export asked again over a destination that holds something other than what it would put there is a real collision: it fails, and nothing is recorded.
 #[tokio::test]
 async fn test_an_export_over_a_different_tree_still_fails() {
-    let record = Record::new(true);
+    let record = Record::new();
     let library = exporting(&record);
     export(&record, &library, (EXPORT, false)).await.unwrap();
     library
         .mem
         .put_user("/out/demo/demo/extra.md", b"left over", false);
-    let other = Record::new(true);
+    let other = Record::new();
     let after = Exporting {
         mem: Arc::clone(&library.mem),
         record: &other,

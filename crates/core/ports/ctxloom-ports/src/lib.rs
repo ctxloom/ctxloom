@@ -15,7 +15,8 @@ use std::collections::BTreeMap;
 use coded_diagnostic::Diagnostic;
 
 pub use operation::{
-    Base, Operated, Operation, Operations, Point, LOCK_DIR, STAGING_DIR, STATE_DIR, TRASH_DIR,
+    Base, Operated, Operation, Operations, Point, WriteHold, LOCK_DIR, STAGING_DIR, STATE_DIR,
+    TRASH_DIR, WRITE_LOCK,
 };
 pub use scan::{LibraryScanner, LIBRARY_PATHS};
 pub use vcs::{

@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use run_ports::{Engine, LaunchSurfaces, PrepareRequest, Prepared};
 use surface_ports::{Command, Inputs, Json, McpServer};
 
+use super::native_variable;
 use crate::{Opencode, CONFIG_FILE};
 
 fn carried() -> Inputs {
@@ -153,4 +154,79 @@ fn test_each_server_is_set_under_mcp_of_the_session_config() {
     // A member that is not an object is made one.
     let odd = super::with_servers(Json::parse(r#"{"mcp":1}"#).unwrap(), &carried().mcp);
     assert!(odd.get("mcp").unwrap().get("toolserver").is_some());
+}
+
+/// opencode reads `{env:NAME}` anywhere in its config itself when it starts a server, so a reference of ctxloom's is written in that spelling in the command, its environment, the url and the headers, and no value is written into the file.
+#[test]
+fn test_an_env_reference_in_a_server_is_written_in_opencodes_own_spelling() {
+    let servers = [
+        McpServer {
+            name: "tool".into(),
+            command: "tool-cmd".into(),
+            args: vec!["--key".into(), "${env:API_KEY}".into()],
+            env: BTreeMap::from([
+                ("TOKEN".to_string(), "${env:API_KEY}".to_string()),
+                ("LEVEL".to_string(), "cost $5 a$$b".to_string()),
+            ]),
+            ..McpServer::default()
+        },
+        McpServer {
+            name: "remote".into(),
+            url: "https://h.example/mcp?k=${env:API_KEY}".into(),
+            headers: BTreeMap::from([(
+                "Authorization".to_string(),
+                "Bearer ${env:API_KEY}".to_string(),
+            )]),
+            ..McpServer::default()
+        },
+    ];
+    let doc = super::with_servers(Json::Object(Vec::new()), &servers);
+    assert_eq!(
+        doc.get("mcp").unwrap().get("tool").unwrap().pretty(),
+        Json::parse(
+            r#"{"type":"local","command":["tool-cmd","--key","{env:API_KEY}"],"environment":{"LEVEL":"cost $5 a$$b","TOKEN":"{env:API_KEY}"}}"#
+        )
+        .unwrap()
+        .pretty()
+    );
+    assert_eq!(
+        doc.get("mcp").unwrap().get("remote").unwrap().pretty(),
+        Json::parse(
+            r#"{"type":"remote","url":"https://h.example/mcp?k={env:API_KEY}","headers":{"Authorization":"Bearer {env:API_KEY}"}}"#
+        )
+        .unwrap()
+        .pretty()
+    );
+}
+
+/// opencode has no spelling for a default, so a value with one is left as written, whole.
+#[test]
+fn test_a_reference_with_a_default_is_left_as_written_for_opencode() {
+    let server = McpServer {
+        name: "tool".into(),
+        command: "tool-cmd".into(),
+        env: BTreeMap::from([("HOST".to_string(), "${env:HOST:-localhost}".to_string())]),
+        ..McpServer::default()
+    };
+    let doc = super::with_servers(Json::Object(Vec::new()), &[server]);
+    let env = doc
+        .get("mcp")
+        .unwrap()
+        .get("tool")
+        .unwrap()
+        .get("environment");
+    assert_eq!(
+        env.unwrap().get("HOST"),
+        Some(&Json::text("${env:HOST:-localhost}"))
+    );
+}
+
+/// opencode's spelling of a read has no default.
+#[test]
+fn test_opencodes_spelling_has_no_default() {
+    assert_eq!(
+        native_variable("API_KEY", None).as_deref(),
+        Some("{env:API_KEY}")
+    );
+    assert_eq!(native_variable("HOST", Some("x")), None);
 }

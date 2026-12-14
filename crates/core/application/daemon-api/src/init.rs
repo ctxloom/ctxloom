@@ -765,13 +765,13 @@ impl<E: Edge + 'static> Api<E> {
             tree_reads: true,
             plan_rejection: None,
             builtin: false,
-            writer: String::new(),
         };
+        // No tree lock: the tree is made whole by a NOREPLACE rename of a
+        // directory built beside it, so a lock file made first would be the
+        // very thing that rename must not find, and the rename is the
+        // exclusion.
         let (start, steps) = match pending {
-            Some(pending) => {
-                self.resume_intent(tree, &request_id, &pending.1).await?;
-                pending
-            }
+            Some(pending) => pending,
             None => {
                 let intended =
                     writes::intent_of(&tree.to_string(), verb, shape, evidence, &request_id);

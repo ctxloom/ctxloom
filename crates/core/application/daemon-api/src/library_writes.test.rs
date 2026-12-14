@@ -85,7 +85,6 @@ fn evidence() -> library_tree::Evidence {
         tree_reads: true,
         plan_rejection: None,
         builtin: false,
-        writer: String::new(),
     }
 }
 
@@ -211,7 +210,6 @@ async fn test_a_retry_of_a_superseded_write_is_refused_stale() {
             steps: vec![step.clone()],
             base_cause: String::new(),
             done: 0,
-            ..Default::default()
         },
         end,
     };
@@ -344,8 +342,6 @@ fn test_a_write_done_before_answers_its_trees_etag_and_place() {
             steps: vec![replaced("config.yaml")],
             base_cause: String::new(),
             done: 0,
-            intended_at: Default::default(),
-            writer: String::new(),
         },
         end: library_checkout::End::Done,
     };
@@ -678,6 +674,70 @@ async fn test_two_concurrent_writes_of_one_file_are_serialised_and_the_second_is
     assert_eq!((applied, stale), (1, 1), "{a:?} / {b:?}");
 }
 
+/// A write takes its tree's lock before it intends and lets it go only after
+/// its last step is done: the kill points between are reached with it held.
+#[tokio::test]
+async fn test_a_write_holds_its_tree_from_its_intent_to_its_last_step() {
+    use crate::Calls;
+    let w = super::harness::writing().await;
+    w.api
+        .update_config(config_set(
+            "7a1f3c52-0d4e-4b6a-9f10-0123456789c8",
+            false,
+            "",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(
+        *w.operations.trace.lock().unwrap(),
+        [
+            "hold",
+            "intended@1",
+            "staged@1",
+            "renamed@1",
+            "done@1",
+            "release"
+        ]
+    );
+}
+
+/// Writers on one tree take it in turn: however two writes are scheduled, one
+/// is done and has let the tree go before the other takes it. (The loser's
+/// plan was read before the winner wrote, so the writer refuses it stale: the
+/// pair is the one applied and the one stale, never a blend.)
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn test_concurrent_writes_to_one_tree_hold_it_one_after_the_other() {
+    use crate::Calls;
+    let w = std::sync::Arc::new(super::harness::writing().await);
+    let call = |id: &'static str| {
+        let w = std::sync::Arc::clone(&w);
+        let handle = tokio::runtime::Handle::current();
+        held_projection::blocking_side::spawn_blocking(move || {
+            handle.block_on(w.api.update_config(config_set(id, false, "")))
+        })
+    };
+    let first = call("7a1f3c52-0d4e-4b6a-9f10-0123456789c9");
+    let second = call("7a1f3c52-0d4e-4b6a-9f10-0123456789ca");
+    let (a, b) = (first.await.unwrap(), second.await.unwrap());
+    let trace = w.operations.trace.lock().unwrap().clone();
+    let holds = trace.iter().filter(|line| *line == "hold").count();
+    assert_eq!(holds, 2, "each write took the tree: {trace:?}");
+    let mut open = 0;
+    for line in &trace {
+        match line.as_str() {
+            "hold" => open += 1,
+            "release" => open -= 1,
+            _ => {}
+        }
+        assert!((0..=1).contains(&open), "never two inside: {trace:?}");
+    }
+    assert_eq!(
+        [&a, &b].iter().filter(|r| r.is_ok()).count(),
+        1,
+        "{a:?} / {b:?}"
+    );
+}
+
 /// A preview's etag names what its plan read: an apply that sends it back is
 /// refused `PlanStale` before anything is intended when its own plan read
 /// other content, and made when the content is what the preview read.
@@ -912,49 +972,12 @@ async fn test_a_step_records_no_revision_without_version_control() {
     assert_eq!(steps[0].revision_failed, "", "none failed: there is none");
 }
 
-/// A write that failed settles its intent: its request is failed, so a write of the same path
-/// right after is not held back by it.
+/// A write a daemon was killed in the middle of (after its intent) does not hold the next write
+/// of the same path: the killed writer's tree lock died with it, and the record orders nobody.
 #[tokio::test]
-async fn test_a_write_that_failed_does_not_hold_its_path_against_a_retry() {
+async fn test_a_write_after_a_killed_one_goes_on_at_once() {
     use crate::Calls;
-    let w = super::harness::writing().await;
-    let edited = b"schema_version: 9\nhand_edit: true\n".to_vec();
-    w.edit_after_intent("config.yaml", &edited);
-    let first = "7a1f3c52-0d4e-4b6a-9f10-0123456789c1";
-    w.api
-        .update_config(config_set(first, false, ""))
-        .await
-        .expect_err("the writer refuses it stale");
-    // Judged on the content it reads, the retry may be stale; held back by the
-    // failed intent it is not.
-    let retried = w
-        .api
-        .update_config(config_set(
-            "7a1f3c52-0d4e-4b6a-9f10-0123456789c2",
-            false,
-            "",
-        ))
-        .await;
-    if let Err(crate::ApiError::Refused(refusal)) = retried {
-        assert!(
-            !refusal.refusal.type_url.ends_with("PathPending"),
-            "{refusal:?}"
-        );
-    }
-    let (observations, _) = w.api.observing.as_ref().unwrap();
-    assert!(matches!(
-        observations.known(first).unwrap().end,
-        library_checkout::End::Failed
-    ));
-}
-
-/// A write a daemon that is gone left pending (killed after its intent) does not hold its path:
-/// the next daemon's write of it finds the intent held by another generation, has it superseded,
-/// and goes on.
-#[tokio::test]
-async fn test_an_intent_a_gone_daemon_left_pending_is_superseded_by_the_next_write() {
-    use crate::Calls;
-    let mut w = super::harness::writing_killed_at("intended").await;
+    let w = super::harness::writing_killed_at("intended").await;
     let left = "7a1f3c52-0d4e-4b6a-9f10-0123456789d1";
     assert!(
         super::harness::dying(w.api.update_config(config_set(left, false, "")))
@@ -963,7 +986,6 @@ async fn test_an_intent_a_gone_daemon_left_pending_is_superseded_by_the_next_wri
         "killed after the intent"
     );
     w.kill_at("");
-    w.restart("generation-2").await;
     let answered = w
         .api
         .update_config(config_set(
@@ -972,35 +994,13 @@ async fn test_an_intent_a_gone_daemon_left_pending_is_superseded_by_the_next_wri
             "",
         ))
         .await
-        .expect("not held back by the intent a gone daemon left");
+        .expect("not held back by the write a killed daemon left");
     assert_eq!(answered.applied, Some(true));
     let (observations, _) = w.api.observing.as_ref().unwrap();
     assert!(matches!(
         observations.known(left).unwrap().end,
-        library_checkout::End::Superseded
+        library_checkout::End::Pending { .. }
     ));
-}
-
-/// The same request, retried after the daemon was killed, resumes its own intent: abandonment is
-/// only for another request's.
-#[tokio::test]
-async fn test_a_retry_of_the_killed_request_itself_resumes_it() {
-    use crate::Calls;
-    let mut w = super::harness::writing_killed_at("intended").await;
-    let id = "7a1f3c52-0d4e-4b6a-9f10-0123456789d3";
-    assert!(
-        super::harness::dying(w.api.update_config(config_set(id, false, "")))
-            .await
-            .is_none()
-    );
-    w.kill_at("");
-    w.restart("generation-2").await;
-    let answered = w
-        .api
-        .update_config(config_set(id, false, ""))
-        .await
-        .expect("resumed");
-    assert_eq!(answered.applied, Some(true));
 }
 
 /// A failure of the version control (a stale `index.lock`, a rebase under way, the tree's lock held)
@@ -1076,59 +1076,6 @@ fn test_a_pipeline_failure_maps_one_to_one_to_the_apis() {
             id: "nope".to_string()
         })
     );
-}
-
-/// FORCED: the killed request's retry is resumed by the next daemon and is live there. Another
-/// request of that daemon that meets it is refused `PathPending`, not handed the path by a decision
-/// that its writer is gone, and the resumed request completes.
-#[tokio::test]
-async fn test_a_request_another_meets_while_it_is_resumed_is_refused_and_completes() {
-    use crate::Calls;
-    let mut w = super::harness::writing_killed_at("intended").await;
-    let a = "7a1f3c52-0d4e-4b6a-9f10-0123456789f1";
-    assert!(
-        super::harness::dying(w.api.update_config(config_set(a, false, "")))
-            .await
-            .is_none()
-    );
-    w.restart("generation-2").await;
-    // The retry is resumed, and the daemon dies again, its file staged and not yet renamed in.
-    w.kill_at("staged");
-    assert!(
-        super::harness::dying(w.api.update_config(config_set(a, false, "")))
-            .await
-            .is_none()
-    );
-    w.kill_at("");
-    let b = "7a1f3c52-0d4e-4b6a-9f10-0123456789f2";
-    let refused = w
-        .api
-        .update_config(config_set(b, false, ""))
-        .await
-        .expect_err("a resumed request holds its path");
-    let crate::ApiError::Refused(refusal) = refused else {
-        panic!("not refused: {refused:?}")
-    };
-    assert!(
-        refusal.refusal.type_url.ends_with("PathPending"),
-        "{refusal:?}"
-    );
-    let (observations, _) = w.api.observing.as_ref().unwrap();
-    assert!(matches!(
-        observations.known(a).unwrap().end,
-        library_checkout::End::Pending { .. }
-    ));
-    let answered = w
-        .api
-        .update_config(config_set(a, false, ""))
-        .await
-        .expect("the resumed request completes");
-    assert_eq!(answered.applied, Some(true));
-    let (observations, _) = w.api.observing.as_ref().unwrap();
-    assert!(matches!(
-        observations.known(a).unwrap().end,
-        library_checkout::End::Done
-    ));
 }
 
 /// An error the library read port gives crosses the station as the same error: a refusal keeps its status and its packed typed message, a diagnostic its code and args, a failure its detail, an unimplemented call its method, so nothing is lost where the station's errors cross a process.

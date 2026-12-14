@@ -187,6 +187,7 @@ async fn the_enqueue_journals_what_the_run_was_given() {
                 origin: "forged".to_string(),
             }],
         }),
+        ..Default::default()
     };
     let enqueued = enqueuer
         .enqueue(EnqueueRequest {

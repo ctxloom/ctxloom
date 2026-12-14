@@ -281,7 +281,6 @@ fn evidence() -> Evidence {
         tree_reads: true,
         plan_rejection: None,
         builtin: false,
-        writer: String::new(),
     }
 }
 

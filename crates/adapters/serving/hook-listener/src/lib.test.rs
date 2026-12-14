@@ -854,6 +854,10 @@ mod runners {
         fn plan(&self, _: &RunFacts, _: &sessions::LaunchChild) -> Option<ChildEvidence> {
             None
         }
+
+        fn owner_place(&self, _: &RunFacts) -> Option<runs_application::OwnerPlace> {
+            None
+        }
     }
 
     fn key() -> Token {

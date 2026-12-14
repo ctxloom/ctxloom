@@ -1,12 +1,12 @@
 //! A run's library intents and facts (design 5, S13). A run is allowed NONE of
-//! the four messages that would bind it to an intent (`RecordStepDone`,
-//! `RecordStepFailed`, `RecordTreeObserved`, `AbandonIntent`): each is refused at
-//! the gate by the allowlist, and `test_a_run_is_refused_each_of_the_four_at_the_gate`
+//! the three facts that would bind it to an intent (`RecordStepDone`,
+//! `RecordStepFailed`, `RecordTreeObserved`): each is refused at
+//! the gate by the allowlist, and `test_a_run_is_refused_each_of_the_three_at_the_gate`
 //! pins it, so a widening is deliberate.
 //!
 //! Below that line the tests hold the BINDING MACHINERY a deliberate widening
 //! switches on, with a fixture whose record lists the two step facts: the
-//! per-run derivation of intent ids, the stamped writer, the grant-path check of
+//! per-run derivation of intent ids, the grant-path check of
 //! an observed path, and the refusals forced through `stamp` and `owns`, the
 //! re-check the listener makes, answered with the code and class the runner
 //! acts on.
@@ -49,6 +49,10 @@ struct NoPlans;
 
 impl ChildPlans for NoPlans {
     fn plan(&self, _: &RunFacts, _: &LaunchChild) -> Option<ChildEvidence> {
+        None
+    }
+
+    fn owner_place(&self, _: &RunFacts) -> Option<crate::OwnerPlace> {
         None
     }
 }
@@ -180,9 +184,9 @@ fn owned_after_stamp(book: CommandBook) -> bool {
     gate.owns(&runner, &stamped.cover.expect("addressed"))
 }
 
-/// A run is refused each of the four at the gate: the step's record, its failure, the tree's observation and the abandon of an intent are on no run's list, whatever its footprint, so a later widening is a deliberate edit of the allowlist and not a side effect. The gate here is given a record that lists none, as the store's records of a write-granted run do (`a_run_with_a_write_grant_is_listed_no_library_fact` holds that half).
+/// A run is refused each of the three at the gate: the step's record, its failure and the tree's observation are on no run's list, whatever its footprint, so a later widening is a deliberate edit of the allowlist and not a side effect. The gate here is given a record that lists none, as the store's records of a write-granted run do (`a_run_with_a_write_grant_is_listed_no_library_fact` holds that half).
 #[test]
-fn test_a_run_is_refused_each_of_the_four_at_the_gate() {
+fn test_a_run_is_refused_each_of_the_three_at_the_gate() {
     let (_, principal) = admitted_listing(1, footprint(), Vec::new());
     for fact in [
         url::<library_tree::RecordStepDone>(),
@@ -197,14 +201,6 @@ fn test_a_run_is_refused_each_of_the_four_at_the_gate() {
             "{fact}"
         );
     }
-    let abandon = url::<library_tree::AbandonIntent>();
-    assert!(
-        principal
-            .allowlist()
-            .permits_body(BodyKind::Command, &abandon)
-            .is_err(),
-        "{abandon}"
-    );
 }
 
 /// Each library fact on the run's own writable tree is owned: the stamp leaves its cover.
@@ -242,63 +238,7 @@ fn test_a_refused_library_fact_carries_its_code_and_says_ask() {
         .is_none());
 }
 
-fn abandon_on(tree: &str) -> CommandBook {
-    let command: library_tree::LibraryCommand = library_tree::AbandonIntent {
-        name: tree.to_string(),
-        request_id: "r1".to_string(),
-        by_cause: "c".to_string(),
-        writer: "w".to_string(),
-    }
-    .into();
-    CommandBook {
-        cover: Some(Cover {
-            domain: LIBRARY_DOMAIN.to_string(),
-            root: Some(tree_root(tree)),
-            edition: None,
-        }),
-        page: Some(CommandPage {
-            body: Some(command_page::Body::Command(angzarr_embedded::v1::Command {
-                payload: Some(command.to_any()),
-                handling: None,
-            })),
-            ..CommandPage::default()
-        }),
-    }
-}
-
-/// A run may abandon an intent of a tree its footprint writes, whatever path the intent was for: the command names no path.
-#[test]
-fn test_a_run_may_abandon_an_intent_on_a_tree_it_writes() {
-    assert!(owned_after_stamp(abandon_on(OWN)));
-}
-
-/// An abandon on a tree the footprint only reads, or does not name, is refused as no grant, to be asked for.
-#[test]
-fn test_an_abandon_off_the_footprint_or_on_a_read_tree_is_refused() {
-    use coded_diagnostic::Diagnostic;
-    let (gate, runner) = admitted();
-    for tree in [HOME, ELSEWHERE] {
-        assert!(!owned_after_stamp(abandon_on(tree)), "{tree}");
-        let denied = gate.denial(&runner, &abandon_on(tree)).expect("refused");
-        assert_eq!(denied.code(), "runs-application-footprint-no-grant");
-        assert_eq!(denied.class(), DenialClass::Ask);
-    }
-    assert!(gate.denial(&runner, &abandon_on(OWN)).is_none());
-}
-
-/// A command sent to another tree's stream than the one it names is still refused: the abandon is judged as every library command is.
-#[test]
-fn test_an_abandon_addressed_to_another_trees_stream_is_refused() {
-    let mut book = abandon_on(OWN);
-    book.cover = Some(Cover {
-        domain: LIBRARY_DOMAIN.to_string(),
-        root: Some(tree_root(HOME)),
-        edition: None,
-    });
-    assert!(!owned_after_stamp(book));
-}
-
-/// The library commands a run may send are exactly these five, read from every command the library handles: its writes, never the abandon of an intent.
+/// The library commands a run may send are exactly these five, read from every command the library handles: its writes.
 #[test]
 fn test_the_run_list_of_library_commands_is_exactly_the_five() {
     let (_, runner) = admitted();
@@ -461,44 +401,4 @@ fn test_a_step_done_observing_a_path_outside_the_grant_is_refused() {
 fn owned_after_stamp_as(gate: &RunGate, runner: &Runner, book: CommandBook) -> bool {
     let stamped = gate.stamp(runner, book);
     gate.owns(runner, &stamped.cover.expect("addressed"))
-}
-
-/// A run's abandon names an intent of its own namespace, and the gate says who decides: the run, whatever writer the command carried, so a run cannot pass an empty or another writer's generation as evidence.
-#[test]
-fn test_an_abandon_is_stamped_with_the_run_and_names_only_its_own_intent() {
-    let (a, runner_a) = admitted_as(1, footprint());
-    let (b, runner_b) = admitted_as(3, footprint());
-    let abandon = |writer: &str| {
-        let command: library_tree::LibraryCommand = library_tree::AbandonIntent {
-            name: OWN.to_string(),
-            request_id: GIVEN.to_string(),
-            by_cause: "c".to_string(),
-            writer: writer.to_string(),
-        }
-        .into();
-        library_command_book(OWN, command, None)
-    };
-    let stamped = |gate: &RunGate, runner: &Runner, writer: &str| {
-        let book = gate.stamp(runner, abandon(writer));
-        let Some(command_page::Body::Command(command)) = book.page.and_then(|p| p.body) else {
-            panic!("a command")
-        };
-        let Some(Ok(library_tree::LibraryCommand::AbandonIntent(abandon))) = command
-            .payload
-            .as_ref()
-            .map(library_tree::LibraryCommand::from_any)
-        else {
-            panic!("an abandon")
-        };
-        abandon
-    };
-    let by_a = stamped(&a, &runner_a, "");
-    assert!(!by_a.writer.is_empty(), "an empty writer is no evidence");
-    assert_eq!(
-        stamped(&a, &runner_a, "someone-elses-generation").writer,
-        by_a.writer
-    );
-    assert_ne!(stamped(&b, &runner_b, "").writer, by_a.writer);
-    assert_ne!(by_a.request_id, GIVEN, "the id is the run's own");
-    assert_ne!(stamped(&b, &runner_b, "").request_id, by_a.request_id);
 }

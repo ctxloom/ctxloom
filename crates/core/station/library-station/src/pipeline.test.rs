@@ -198,7 +198,6 @@ fn test_a_steps_path_is_its_kinds_own() {
                 tree_reads: true,
                 plan_rejection: None,
                 builtin: false,
-                writer: String::new(),
             },
             keep: true,
         }),
@@ -216,7 +215,7 @@ fn test_a_steps_path_is_its_kinds_own() {
     assert_eq!(step_path(&purge), "state/trash/r-0");
 }
 
-// ------------------------------------------------------ a writer's generation
+// ------------------------------------------------------ an intent's send
 
 use std::sync::Arc;
 
@@ -238,68 +237,10 @@ fn project_tree() -> TreeName {
     TreeName::checkout(project, "brisk-copper-moth").unwrap()
 }
 
-fn replace_step() -> library_tree::Step {
-    library_tree::Step {
-        replace: Some(library_tree::ReplaceFile {
-            foreign: false,
-            name: String::new(),
-            verb: "config set".to_string(),
-            path: "config.yaml".to_string(),
-            base_oid: "read".to_string(),
-            new_oid: String::new(),
-            evidence: library_tree::Evidence {
-                tree_reads: true,
-                plan_rejection: None,
-                builtin: false,
-                writer: String::new(),
-            },
-        }),
-        create: None,
-        trash: None,
-        r#move: None,
-        purge: None,
-    }
-}
-
-/// A resume that lost the race to an abandon is no resume: the retry is refused `PlanStale` of its first step's path, naming what it was planned on, and nothing is sent.
+/// An intent is sent once, as the command the plan made: nothing is added to its evidence.
 #[tokio::test]
-async fn test_a_resume_that_lost_the_race_to_an_abandon_is_refused_stale() {
-    let record = Record::new(false);
-    let refused = pipeline(&record)
-        .resume(&project_tree(), "req-1", &[replace_step()])
-        .await
-        .unwrap_err();
-    let StationError::Refused(library_tree::LibraryTreeRejection::PlanStale {
-        path, expected, ..
-    }) = refused
-    else {
-        panic!("not stale: {refused:?}")
-    };
-    assert_eq!(path, "config.yaml");
-    assert_eq!(
-        expected,
-        library_tree::etag_of(&[library_tree::DirtyPath {
-            path: "config.yaml".to_string(),
-            oid: "read".to_string(),
-        }])
-    );
-    assert!(record.sent.lock().unwrap().is_empty());
-}
-
-/// A resume that this generation holds goes on, with nothing refused.
-#[tokio::test]
-async fn test_a_resume_this_generation_holds_goes_on() {
-    let record = Record::new(true);
-    pipeline(&record)
-        .resume(&project_tree(), "req-1", &[replace_step()])
-        .await
-        .unwrap();
-}
-
-/// An intent is sent stamped with the generation of the writer that sends it, whatever evidence the plan carried.
-#[tokio::test]
-async fn test_an_intent_is_sent_stamped_with_the_writers_generation() {
-    let record = Record::new(true);
+async fn test_an_intent_is_sent_once_as_the_plan_made_it() {
+    let record = Record::new();
     let tree = project_tree();
     let command = library_tree::ReplaceFile {
         foreign: false,
@@ -312,7 +253,6 @@ async fn test_an_intent_is_sent_stamped_with_the_writers_generation() {
             tree_reads: true,
             plan_rejection: None,
             builtin: false,
-            writer: String::new(),
         },
     };
     let id = [7u8; 16];
@@ -320,10 +260,13 @@ async fn test_an_intent_is_sent_stamped_with_the_writers_generation() {
         .send_intent(&tree, &Intended::Replace(command.clone()), id)
         .await
         .unwrap();
-    let stamped = Intended::Replace(command).by_writer("gen-2");
     assert_eq!(
         *record.sent.lock().unwrap(),
-        vec![crate::writes::command_book(&tree, &stamped, id)]
+        vec![crate::writes::command_book(
+            &tree,
+            &Intended::Replace(command),
+            id
+        )]
     );
 }
 
@@ -463,7 +406,7 @@ async fn make(
 ) -> (Made_, Result<(), StationError>) {
     let events = Arc::new(std::sync::Mutex::new(Vec::new()));
     let vcs = Arc::new(vcs.unwrap_or_else(|| Recording_::new(&events)));
-    let mut record = Record::new(true);
+    let mut record = Record::new();
     record.events = Some(Arc::clone(&events));
     let tree = project_tree();
     let intended = intent_of(
@@ -474,7 +417,6 @@ async fn make(
             tree_reads: true,
             plan_rejection: None,
             builtin: false,
-            writer: String::new(),
         },
         STEP_REQUEST,
     );
@@ -763,7 +705,7 @@ async fn test_a_move_into_another_tree_is_recorded_in_its_destination_too() {
 #[tokio::test]
 async fn test_a_step_with_no_version_control_is_done_with_no_revision() {
     let events = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let mut record = Record::new(true);
+    let mut record = Record::new();
     record.events = Some(Arc::clone(&events));
     let tree = project_tree();
     let shape = replace("config.yaml", "a: b\n", false);
@@ -775,7 +717,6 @@ async fn test_a_step_with_no_version_control_is_done_with_no_revision() {
             tree_reads: true,
             plan_rejection: None,
             builtin: false,
-            writer: String::new(),
         },
         STEP_REQUEST,
     );

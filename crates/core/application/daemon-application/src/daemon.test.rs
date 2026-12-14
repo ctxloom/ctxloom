@@ -96,14 +96,6 @@ fn hosted(name: &'static str) -> HostedEngine {
 pub(crate) struct Plans(Arc<Mutex<Vec<String>>>);
 
 impl ChildPlans for Plans {
-    fn output_root(
-        &self,
-        project_dir: &str,
-        _: &BTreeMap<String, String>,
-    ) -> Result<String, String> {
-        Ok(format!("{project_dir}/ctxloom"))
-    }
-
     fn preview(
         &self,
         engine: &str,
@@ -1307,7 +1299,7 @@ async fn admitted_with_a_task(edge: &Arc<TestEdge>, child: &str, harp: &str, eng
             runtime: "host".to_string(),
             workspace: "none".to_string(),
             harp: String::new(),
-            output_dir: String::new(),
+            output_dir: "/work/out/kid".to_string(),
         }),
     )
     .await;

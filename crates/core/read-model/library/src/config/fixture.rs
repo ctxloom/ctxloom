@@ -27,10 +27,7 @@ pub(crate) fn layer(name: &str, text: &str) -> NamedLayer {
 /// What claude-code's and opencode's adapters declare, and one more engine to
 /// show the set is open.
 pub(crate) fn declared() -> Declared {
-    let engine = |name: &str, types: &[&str]| DeclaredEngine {
-        name: name.to_string(),
-        auth_types: types.iter().map(ToString::to_string).collect(),
-    };
+    let engine = |name: &str, types: &[&str]| DeclaredEngine::new(name, types);
     Declared {
         engines: vec![
             engine("claude-code", &["subscription", "api-key", "login", "none"]),

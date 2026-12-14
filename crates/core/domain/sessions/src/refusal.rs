@@ -13,8 +13,8 @@
 use angzarr_embedded::markup::TypedRefusal;
 
 use crate::{
-    ChildTargetMissing, DelegationLimit, DeliveryUnsupported, EngineMismatch, HarpInvalid,
-    IsolationAxisInvalid, LessContainedChild, NamesTaken, NoClaim, NoNativeSession,
+    ChildOutputUnplaced, ChildTargetMissing, DelegationLimit, DeliveryUnsupported, EngineMismatch,
+    HarpInvalid, IsolationAxisInvalid, LessContainedChild, NamesTaken, NoClaim, NoNativeSession,
     NoOpenIncarnation, NoRunToRestart, NoSession, NotHolder, NotOwner, OwnerIsClosed,
     RehostBudgetSpent, SessionExists, SessionIsClosed, SessionIsDestroyed, SessionNotWakeable,
     SessionRejection, SessionRunning, SessionUnknown, UntrustedTarget, WakeOutstanding,
@@ -168,6 +168,9 @@ fn daemon_rejection(refusal: &TypedRefusal) -> Option<SessionRejection> {
     }
     if let Some(ChildTargetMissing { field }) = refusal.object() {
         return Some(SessionRejection::ChildTargetMissing { field });
+    }
+    if let Some(ChildOutputUnplaced { harp }) = refusal.object() {
+        return Some(SessionRejection::ChildOutputUnplaced { harp });
     }
     if let Some(IsolationAxisInvalid { axis, value }) = refusal.object() {
         return Some(SessionRejection::IsolationAxisInvalid { axis, value });

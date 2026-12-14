@@ -20,13 +20,36 @@ fn the_grant_is_the_runs_journaled_one() {
         mcp_servers: vec!["ctxloom".to_string(), "fix-tools".to_string()],
         permissions: r#"{"defaultMode":"plan"}"#.to_string(),
         footprint: None,
+        ..Default::default()
     });
     assert_eq!(
         grant_of(&fold),
         Some(daemon_proto::v1::SessionGrant {
             mcp_servers: vec!["ctxloom".to_string(), "fix-tools".to_string()],
             permissions: r#"{"defaultMode":"plan"}"#.to_string(),
+            withheld_servers: Vec::new(),
         })
+    );
+}
+
+/// The servers the run's launch left out, and the variable each read, are the session's grant's too.
+#[test]
+fn the_grant_carries_the_servers_the_launch_left_out() {
+    let mut fold = run();
+    fold.state.grant = Some(Grant {
+        withheld_servers: vec![runs::WithheldServer {
+            server: "docs".to_string(),
+            variable: "ANTHROPIC_AUTH_TOKEN".to_string(),
+        }],
+        ..Default::default()
+    });
+    let shown = grant_of(&fold).expect("a grant");
+    assert_eq!(
+        shown.withheld_servers,
+        [daemon_proto::v1::SessionWithheldServer {
+            server: "docs".to_string(),
+            variable: "ANTHROPIC_AUTH_TOKEN".to_string(),
+        }]
     );
 }
 

@@ -241,7 +241,7 @@ async fn terminal(
         own: crate::daemon::own_stamp(wiring.env(), stamp).to_string(),
         session: prepared.session.clone(),
     };
-    let tty = Tty(HostLauncher::stopped_by(stop.clone()));
+    let tty = Tty::capped(stop.clone(), wiring);
     let lease_seconds = crate::daemon::lease_seconds(wiring.env());
     // The lock the daemon named in the launch: its project's id is the
     // daemon's to know, and `at.project_id` is not always it.
@@ -294,6 +294,17 @@ async fn terminal(
 
 /// The TUI on this terminal: `run_terminal`, its wait on a blocking thread.
 struct Tty(HostLauncher);
+
+impl Tty {
+    /// The terminal's engine, in a memory-capped scope of its own where one
+    /// can be had.
+    fn capped(stop: host_launcher::Stop, wiring: &Wiring) -> Tty {
+        Tty(crate::engine_scope::placed_by_home(
+            HostLauncher::stopped_by(stop),
+            wiring,
+        ))
+    }
+}
 
 impl Terminal for Tty {
     fn start(&self, launch: &Launch, limits: &Limits) -> Result<Box<dyn Running>, LaunchFailure> {

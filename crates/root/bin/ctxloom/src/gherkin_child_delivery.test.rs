@@ -24,10 +24,72 @@ const OPENCODE_AGENT: &str = "fixer";
 /// The harness hosts its claude child under this name alone.
 const CLAUDE_CHILD: &str = "brisk-copper-moth";
 
-/// How long a count is held after it reached the number a step wants: a
-/// message told twice is told a moment after it was told once, never before
-/// the stand-in has written its first line.
-const SETTLE: Duration = Duration::from_secs(3);
+/// The harness hosts its opencode child under this name alone.
+const OPENCODE_CHILD: &str = "quiet-silver-fern";
+
+/// The child the scenario hosts, by its engine.
+fn child_harp(w: &World) -> &'static str {
+    if daemon_spec::opencode_logs(w).is_some() {
+        OPENCODE_CHILD
+    } else {
+        CLAUDE_CHILD
+    }
+}
+
+/// The types of the events of the child's run `run` (an incarnation), oldest
+/// first; none while the run is not recorded.
+fn run_event_types(w: &World, harp: &str, run: usize) -> Vec<String> {
+    let ran = daemon_spec::run_now(
+        w,
+        &["test", "session-events", harp, "--run", &run.to_string()],
+    );
+    if ran.code != 0 {
+        return Vec::new();
+    }
+    ran.json()["events"]
+        .as_array()
+        .map(|events| {
+            events
+                .iter()
+                .filter_map(|e| e["type"].as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Whether the child's newest run has nothing left that could tell a message
+/// again: its runner is up, every turn queued was fed to the engine, and every
+/// turn the engine started has ended (completed or failed), save a turn the
+/// scenario holds open in the first run. A message told twice is told by a
+/// turn queued after its first, so a run in this state tells nothing more.
+fn run_has_nothing_owed(w: &World) -> bool {
+    let harp = child_harp(w);
+    let mut run = 1;
+    let mut newest = run_event_types(w, harp, run);
+    loop {
+        let next = run_event_types(w, harp, run + 1);
+        if next.is_empty() {
+            break;
+        }
+        run += 1;
+        newest = next;
+    }
+    let count = |kind: &str| newest.iter().filter(|t| *t == kind).count();
+    let ended = count("TurnCompletedRecorded") + count("TurnFailedRecorded");
+    let held = run == 1 && turn_held(w);
+    count("RunnerStartedRecorded") >= 1
+        && count("RunEnded") == 0
+        && count("TurnFed") >= count("TurnQueued")
+        && (held || ended >= count("TurnStartedRecorded"))
+}
+
+/// Wait until the child's newest run has nothing owed (see
+/// [`run_has_nothing_owed`]).
+fn until_nothing_owed(w: &World) {
+    until(w, "the child's run to owe nothing more", DAEMON_WAIT, |w| {
+        run_has_nothing_owed(w).then_some(())
+    });
+}
 
 #[given(expr = "an open, idle child {string} on engine {string}")]
 fn open_idle_child(w: &mut World, child: String, engine: String) {
@@ -47,13 +109,25 @@ fn open_idle_child(w: &mut World, child: String, engine: String) {
     }
 }
 
-#[given("the child's engine holds the turn of its next prompt open")]
-fn engine_holds_next_turn(w: &mut World) {
-    let dir = match daemon_spec::opencode_logs(w) {
+/// Where the child's stand-in engine reads what a scenario tells it.
+fn engine_dir(w: &World) -> std::path::PathBuf {
+    match daemon_spec::opencode_logs(w) {
         Some((prompts, ..)) => prompts.parent().expect("beside its program").to_path_buf(),
         None => daemon_spec::stub_dir(w),
-    };
+    }
+}
+
+/// Whether the scenario told the engine to hold its next turn open (the stub
+/// consumes `hold`; `held` stays, saying the scenario did).
+fn turn_held(w: &World) -> bool {
+    files::exists(engine_dir(w).join("held"))
+}
+
+#[given("the child's engine holds the turn of its next prompt open")]
+fn engine_holds_next_turn(w: &mut World) {
+    let dir = engine_dir(w);
     files::put(dir.join("hold"), "once");
+    files::put(dir.join("held"), "by the scenario");
 }
 
 /// The prompts the child's engine received, one line each, oldest first.
@@ -93,7 +167,7 @@ fn received_exactly_once(w: &World, text: &str) {
     until(w, &format!("a prompt holding {text:?}"), DAEMON_WAIT, |w| {
         (receipts(w, text) >= 1).then_some(())
     });
-    std::thread::sleep(SETTLE);
+    until_nothing_owed(w);
     let seen = prompts(w);
     assert_eq!(
         receipts(w, text),
@@ -117,7 +191,20 @@ fn engine_restarted_received_once(w: &mut World, text: String) {
 
 #[then(expr = "the child has not received {string}")]
 fn child_has_not_received(w: &mut World, text: String) {
-    std::thread::sleep(SETTLE);
+    if turn_held(w) {
+        // The message waits: the daemon lists it pending, and holds it from
+        // the engine while its turn is in flight.
+        until(w, &format!("{text:?} listed pending"), DAEMON_WAIT, |w| {
+            daemon_spec::shown(w, child_harp(w))["pending"]
+                .as_array()
+                .is_some_and(|pending| pending.iter().any(|m| m["text"] == text.as_str()))
+                .then_some(())
+        });
+    } else {
+        // Nothing holds it: it was told and answered with an error, and the
+        // run owes it no more.
+        until_nothing_owed(w);
+    }
     let seen = prompts(w);
     assert_eq!(receipts(w, &text), 0, "its prompts: {seen:?}");
 }
@@ -179,7 +266,7 @@ fn engine_refused_times(w: &mut World, text: String, count: usize) {
     while told(&log) < count && started.elapsed() < DAEMON_WAIT {
         std::thread::sleep(Duration::from_millis(200));
     }
-    std::thread::sleep(SETTLE);
+    until_nothing_owed(w);
     assert_eq!(
         told(&log),
         count,

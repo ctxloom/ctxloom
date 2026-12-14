@@ -13,7 +13,7 @@ use angzarr_embedded::markup::{Outputs, Refused};
 use angzarr_embedded::v1::Uuid;
 use sessions::{parse_id, CloseSession, SessionClosed, SessionRef, SessionRoot};
 
-use crate::bugs::REFUSAL_UNANSWERED;
+use crate::bugs::{CHILD_NOT_A_SESSION, REFUSAL_UNANSWERED};
 use crate::domain::{
     AggregateRoot, Bug, CloseCascadePolicy, CloseCascadePolicyCommand, CloseCascadePolicyRefusal,
     CloseCascadePolicyRefusalSends, CloseCascadePolicySends, PolicyContext,
@@ -41,15 +41,14 @@ impl CloseCascadePolicy for CloseCascade {
         refusal: CloseCascadePolicyRefusal,
         _ctx: &Refused,
     ) -> Result<Outputs<CloseCascadePolicyRefusalSends>, Bug> {
-        let CloseCascadePolicyCommand::CloseSession(close) = command;
+        let CloseCascadePolicyCommand::CloseSession(_) = command;
         let refusal = match refusal {
             CloseCascadePolicyRefusal::NoSession(_) => "NoSession",
             CloseCascadePolicyRefusal::NotOwner(_) => "NotOwner",
         };
         Err(Bug::new(REFUSAL_UNANSWERED)
             .arg("command", "CloseSession")
-            .arg("refusal", refusal)
-            .arg("cause", close.cause))
+            .arg("refusal", refusal))
     }
 }
 
@@ -75,9 +74,6 @@ fn cascade(closed: &SessionClosed, owner: &str) -> Result<Outputs<CloseCascadePo
             ))
         })
 }
-
-/// A child an owner held that names no session stream: a bug upstream.
-const CHILD_NOT_A_SESSION: &str = "policies-child-not-a-session";
 
 #[cfg(test)]
 #[path = "close_cascade.test.rs"]

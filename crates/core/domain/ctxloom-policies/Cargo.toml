@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 angzarr-embedded.workspace = true
+coded-diagnostic.workspace = true
 library-tree.workspace = true
 runs.workspace = true
 scheduler.workspace = true
@@ -18,6 +19,10 @@ uuid.workspace = true
 
 [build-dependencies]
 angzarr-build.workspace = true
+
+[features]
+# `diagnostic_samples`, for other crates' catalog tests.
+test-support = []
 
 [lints]
 workspace = true

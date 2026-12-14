@@ -110,6 +110,9 @@ mod tree_announce;
 mod view_open_close;
 mod viewers_fanout;
 
+#[cfg(any(test, feature = "test-support"))]
+pub use bugs::diagnostic_samples;
+pub use bugs::EN_US;
 pub use internal_close::DISTILLED;
 
 use angzarr_embedded::Registry;

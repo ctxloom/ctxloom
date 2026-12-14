@@ -31,7 +31,7 @@ impl Policy for AskExpiry {
         let root = ctx.source_root().value.to_vec();
         let trigger = ctx.trigger().stream.clone().unwrap_or_default();
         let target = Stream {
-            domain: trigger.domain,
+            domain: trigger.aggregate,
             root: root.clone(),
             edition: trigger.edition,
         };

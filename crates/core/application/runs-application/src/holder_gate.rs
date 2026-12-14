@@ -539,7 +539,7 @@ impl Gate for HolderGate {
         match holder {
             Holder::Run(runner) | Holder::Acting { runner, .. } => self.runs.owns(runner, cover),
             Holder::Site(station) => {
-                let named = cover.domain == station::STATION_DOMAIN
+                let named = cover.aggregate == station::STATION_DOMAIN
                     && cover.root.as_ref().is_some_and(|root| {
                         root.value == station::station_root(&station.site).value
                     });

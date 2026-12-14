@@ -98,7 +98,7 @@ fn turn_key(turn: u64, message_ids: &[String]) -> String {
 /// frontend's report and the daemon's own record are one fact.
 pub fn launch_failed_book(run: &Uuid, deterministic: bool, detail: &str) -> ReferenceBook {
     let cover = Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(run.clone()),
         edition: None,
     };
@@ -115,7 +115,7 @@ pub fn launch_failed_book(run: &Uuid, deterministic: bool, detail: &str) -> Refe
 /// daemon, over its edge) says of the run it looks after.
 pub fn lease_book<M: DomainMessage>(run: &Uuid, fact: &M, key: &str) -> ReferenceBook {
     let cover = Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(run.clone()),
         edition: None,
     };
@@ -137,7 +137,7 @@ pub fn lease_taken_book(run: &Uuid, holder: &str, ttl_seconds: u32) -> Reference
 /// a second issue is a DUPLICATE.
 pub fn credential_book(run: &Uuid, kind: runs::CredentialKind, digest: &[u8]) -> ReferenceBook {
     let cover = Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(run.clone()),
         edition: None,
     };
@@ -185,7 +185,7 @@ pub fn turn_fed_book_attempt(
     attempt: u32,
 ) -> ReferenceBook {
     let cover = Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(run.clone()),
         edition: None,
     };
@@ -204,7 +204,7 @@ pub fn turn_fed_book_attempt(
 /// then refused, were handed to the child after all (`runs::turn_refed_key`).
 pub fn turn_refed_book(run: &Uuid, turn: u64, message_ids: &[String]) -> ReferenceBook {
     let cover = Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(run.clone()),
         edition: None,
     };
@@ -223,7 +223,7 @@ pub fn turn_refed_book(run: &Uuid, turn: u64, message_ids: &[String]) -> Referen
 /// runner of `run` and its feed owes it no more (`runs::clear_fed_key`).
 pub fn clear_fed_book(run: &Uuid, clear_id: &str) -> ReferenceBook {
     let cover = Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(run.clone()),
         edition: None,
     };
@@ -243,7 +243,7 @@ pub fn clear_fed_book(run: &Uuid, clear_id: &str) -> ReferenceBook {
 /// already, and nothing is handed.
 pub fn clear_handed_book(session: &Uuid, session_text: &str, clear_id: &str) -> ReferenceBook {
     let cover = Cover {
-        domain: sessions::SESSION_DOMAIN.to_string(),
+        aggregate: sessions::SESSION_DOMAIN.to_string(),
         root: Some(session.clone()),
         edition: None,
     };
@@ -267,7 +267,7 @@ pub fn held_lost_book(
     ordinal: u32,
 ) -> ReferenceBook {
     let cover = Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(run.clone()),
         edition: None,
     };
@@ -298,7 +298,7 @@ pub fn feed_refused_book(
     attempt: u32,
 ) -> ReferenceBook {
     let cover = Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(run.clone()),
         edition: None,
     };
@@ -668,7 +668,7 @@ impl<E: Edge> Facts<E> {
         key: &str,
     ) -> Result<Recorded, AppError> {
         let cover = Cover {
-            domain: runs::RUN_DOMAIN.to_string(),
+            aggregate: runs::RUN_DOMAIN.to_string(),
             root: Some(run.clone()),
             edition: None,
         };
@@ -757,7 +757,7 @@ impl<E: Edge> Facts<E> {
             reason: e.to_string(),
         })?;
         let cover = Cover {
-            domain: sessions::SESSION_DOMAIN.to_string(),
+            aggregate: sessions::SESSION_DOMAIN.to_string(),
             root: Some(Uuid::from_bytes(*root.as_bytes())),
             edition: None,
         };

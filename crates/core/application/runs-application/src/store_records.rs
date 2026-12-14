@@ -29,7 +29,7 @@ impl<E: Edge> StoreRunRecords<E> {
 
     async fn pages(&self, domain: &str, root: &Uuid) -> Vec<EventPage> {
         let cover = Cover {
-            domain: domain.to_string(),
+            aggregate: domain.to_string(),
             root: Some(root.clone()),
             edition: None,
         };
@@ -138,7 +138,12 @@ fn folded_run(pages: &[EventPage]) -> runs::RunState {
             continue;
         };
         let recorded = page.meta.as_ref().and_then(|meta| meta.recorded_at);
-        runs::apply(&mut state, &event, page.sequence, recorded);
+        runs::apply(
+            &mut state,
+            &event,
+            page.sequence.map_or(0, |at| at.sequence),
+            recorded,
+        );
     }
     state
 }

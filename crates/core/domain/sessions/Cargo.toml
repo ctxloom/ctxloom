@@ -12,7 +12,6 @@ publish.workspace = true
 angzarr-embedded.workspace = true
 coded-diagnostic.workspace = true
 isolation-axes.workspace = true
-angzarr-embedded-macros.workspace = true
 # The generated domain layer names prost::Name and the wire types.
 prost.workspace = true
 scheduler.workspace = true

@@ -17,7 +17,6 @@ angzarr-embedded = { workspace = true, features = ["test-support"] }
 mutants.workspace = true
 tokio = { workspace = true, features = ["macros", "rt"] }
 # The tests define a tiny aggregate of their own, so no domain is linked.
-angzarr-embedded-macros.workspace = true
 prost.workspace = true
 
 [lints]

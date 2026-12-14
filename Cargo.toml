@@ -31,7 +31,6 @@ angzarr-sealed = { git = "https://github.com/angzarr-io/angzarr", rev = "1d1b74a
 # The host: `App` and its exposure seam (`serve_in`), which the in-process
 # edge adapter wraps. At the pin the rest of the lock shares.
 angzarr-embedded-host = { git = "https://github.com/angzarr-io/angzarr", rev = "1d1b74a67ecf640fd99c1113a16fd31b3578ee2f" }
-angzarr-embedded-macros = { git = "https://github.com/angzarr-io/angzarr", rev = "1d1b74a67ecf640fd99c1113a16fd31b3578ee2f" }
 # The kernel runner (retry, dead letters, typed refusals) every context sends
 # its commands through, at the one angzarr-embedded rev.
 angzarr-embedded-runner = { git = "https://github.com/angzarr-io/angzarr", rev = "1d1b74a67ecf640fd99c1113a16fd31b3578ee2f" }

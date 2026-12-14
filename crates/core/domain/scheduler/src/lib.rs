@@ -13,12 +13,23 @@
 //! as it is (scheduler.plan.md section 8).
 
 #[allow(dead_code)]
-mod generated {
+mod domain {
     include!(concat!(
         env!("OUT_DIR"),
         "/io.angzarr.scheduler.v1.domain.rs"
     ));
 }
+include!(concat!(env!("OUT_DIR"), "/angzarr-adapters.rs"));
+/// Each component's generated descriptor: the proto is its only declaration.
+mod descriptors {
+    include!(concat!(env!("OUT_DIR"), "/angzarr-descriptors.rs"));
+}
+/// The generated registration reads each component's first implementation at
+/// `crate::default_<component>::Default<Component>`.
+mod default_scheduler {
+    pub use crate::SchedulerAggregate as DefaultScheduler;
+}
+include!(concat!(env!("OUT_DIR"), "/angzarr-register.rs"));
 mod aggregate;
 mod delivery;
 mod reached;
@@ -26,14 +37,9 @@ mod refusal;
 mod rejection;
 mod state;
 
-/// The scheduler aggregate's commands, one variant per command type.
-pub type SchedulerCommand = SchedulerStateCommand;
-/// The scheduler aggregate's events, one variant per event type.
-pub type SchedulerEvent = SchedulerStateEvent;
-
 pub use aggregate::SchedulerAggregate;
 pub use delivery::delivered;
-pub use generated::*;
+pub use domain::*;
 pub use reached::RecordAlarmReached;
 pub use refusal::NotOurs;
 #[cfg(any(test, feature = "test-support"))]
@@ -55,7 +61,7 @@ pub fn stream_text(stream: &Stream) -> String {
 pub fn cover_text(cover: &Cover) -> String {
     let root = cover.root.as_ref().map(|r| r.value.as_ref());
     text_of(
-        &cover.domain,
+        &cover.aggregate,
         root.unwrap_or_default(),
         cover.edition.as_deref(),
     )

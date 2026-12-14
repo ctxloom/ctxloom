@@ -10,7 +10,6 @@ publish.workspace = true
 [dependencies]
 angzarr-embedded.workspace = true
 coded-diagnostic.workspace = true
-angzarr-embedded-macros.workspace = true
 prost.workspace = true
 library-domain-proto.workspace = true
 # A checkout's tree is named under its project's (`projects/{p}/checkouts/

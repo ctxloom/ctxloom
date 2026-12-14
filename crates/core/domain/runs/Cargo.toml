@@ -10,7 +10,6 @@ publish.workspace = true
 [dependencies]
 angzarr-embedded.workspace = true
 coded-diagnostic.workspace = true
-angzarr-embedded-macros.workspace = true
 hex.workspace = true
 # A tree's kind (the home's) and the runtimes that are containers: what a
 # grant ask is judged by.

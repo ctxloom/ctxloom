@@ -23,7 +23,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         angzarr_build::Includes::vendored(&["../../../../proto"], "../../../../proto/third_party");
     angzarr_build::markup_domain(PROTOS, &includes, WIRE)?;
     angzarr_build::adapters(PROTOS, &includes, &[])?;
-    angzarr_build::descriptors(PROTOS, &includes, &[])?;
     angzarr_build::register(PROTOS, &includes, &[])?;
     let out = std::path::PathBuf::from(std::env::var("OUT_DIR")?);
     let set = std::fs::read(out.join("angzarr.descriptors"))?;

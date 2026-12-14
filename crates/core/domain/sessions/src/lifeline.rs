@@ -16,8 +16,8 @@ use angzarr_embedded::Timestamp;
 
 use crate::{
     live, IncarnationEnded, IncarnationOwed, MessagesRequeued, RecordIncarnationEnded,
-    RehostSession, RequestRestart, RestartOwed, ResumeSession, SessionAggregate, SessionEvent,
-    SessionRejection, SessionReopened, SessionState,
+    RehostSession, RequestRestart, RestartOwed, ResumeSession, SessionEvent, SessionRejection,
+    SessionReopened, SessionState,
 };
 
 /// The incarnation a mint owes: the first (owner ruling 2026-11-04, S5

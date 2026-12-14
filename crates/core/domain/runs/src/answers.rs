@@ -10,10 +10,9 @@
 //! distill's answer under a fiftieth of its source is taken for a truncated one
 //! ([`FLOOR_PERCENT`]) and addressed to no file: the good distillation survives.
 
-use angzarr_embedded::markup::pack_message;
-use angzarr_embedded::Any;
 use sha2::{Digest, Sha256};
 
+use crate::asks::Emitted;
 use crate::{DistillAnswered, RunState, TitleAnswered};
 
 /// The floor a distilled answer must clear, in hundredths of its source's
@@ -32,24 +31,27 @@ fn implausibly_short(source_chars: u64, answer: &str) -> bool {
 /// The events that address the answer of the turn that just completed, to be
 /// recorded after it: none unless the run is a titler's or a distill's and this
 /// is its first answer.
-pub(crate) fn addressed(state: &RunState, answer: &str) -> Vec<Any> {
+pub(crate) fn addressed<E: Emitted + From<TitleAnswered> + From<DistillAnswered>>(
+    mut events: E,
+    state: &RunState,
+    answer: &str,
+) -> E {
     if state.answer.is_some() {
-        return Vec::new();
+        return events;
     }
-    let mut events = Vec::new();
     if let Some(title) = &state.title {
-        events.push(pack_message(&TitleAnswered {
+        events = events.then_record(TitleAnswered {
             target: title.session.clone(),
             project_id: title.project_id.clone(),
             retitle: title.retitle.clone(),
             attempt: title.attempt,
             answer: answer.to_string(),
-        }));
+        });
     }
     if let Some(distill) = &state.distill {
         if !implausibly_short(distill.source_chars, answer) {
             let trimmed = answer.trim();
-            events.push(pack_message(&DistillAnswered {
+            events = events.then_record(DistillAnswered {
                 reference: distill.reference.clone(),
                 kind: distill.kind.clone(),
                 digest: distill.digest.clone(),
@@ -61,7 +63,7 @@ pub(crate) fn addressed(state: &RunState, answer: &str) -> Vec<Any> {
                 content_oid: hex::encode(Sha256::digest(trimmed.as_bytes())),
                 cwd: distill.cwd.clone(),
                 session: state.session.clone(),
-            }));
+            });
         }
     }
     events

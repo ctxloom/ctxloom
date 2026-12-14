@@ -8,9 +8,17 @@
 // size; a command is built once per run, so the size costs nothing. The event
 // enum's conversions grow a line per event (as the sessions domain's do).
 #[allow(dead_code, clippy::large_enum_variant, clippy::too_many_lines)]
-mod generated {
+mod domain {
     include!(concat!(env!("OUT_DIR"), "/ctxloom.runs.v1.domain.rs"));
 }
+include!(concat!(env!("OUT_DIR"), "/refusals.rs"));
+include!(concat!(env!("OUT_DIR"), "/angzarr-adapters.rs"));
+/// The generated registration reads each component's first implementation at
+/// `crate::default_<component>::Default<Component>`.
+mod default_run {
+    pub use crate::RunAggregate as DefaultRun;
+}
+include!(concat!(env!("OUT_DIR"), "/angzarr-register.rs"));
 // The shared value types (`proto/ctxloom/type/v1`): this crate's own
 // generated copy.
 #[allow(dead_code)]
@@ -44,11 +52,6 @@ mod rejection;
 mod state;
 mod turns;
 
-/// The run aggregate's commands, one variant per command type.
-pub type RunCommand = RunStateCommand;
-/// The run aggregate's events, one variant per event type.
-pub type RunEvent = RunStateEvent;
-
 pub use aggregate::{pre_launch_refusal, RunAggregate};
 pub use answers::FLOOR_PERCENT;
 pub use approval_types::{ApprovalOption, ApprovalStatus, OptionKind};
@@ -56,9 +59,9 @@ pub use asks::{
     ask_expiry_alarm, ask_expiry_at, ask_key, ask_uid, fact_book, parse_ask_uid, AskStatus, RunAsk,
     ASK_EXPIRY_ALARM_PREFIX,
 };
-pub use generated::*;
+pub use domain::*;
 pub use grants::{normalised, GRANT_ASK_SECONDS, GRANT_TOOL};
-pub use lease::{lease_expires, DeliverToRuns, Lease, DAEMON_HOLDERS, LEASE_EXPIRED, LOST_TURN};
+pub use lease::{lease_expires, Lease, DAEMON_HOLDERS, LEASE_EXPIRED, LOST_TURN};
 pub use options::{
     bounded, claude_options, kind_word, Bounded, ALLOW_ALWAYS, ALLOW_ONCE, ALLOW_SESSION, DENY,
     DENY_ALWAYS, EXCERPT_BYTES,
@@ -177,11 +180,11 @@ pub fn loadout_book(
     incarnation: u32,
     epoch: u32,
     loadout: Loadout,
-) -> angzarr_embedded::v1::CommandBook {
+) -> angzarr_embedded::v1::ReferenceBook {
     let root = run_root(session, incarnation);
     let key = loadout_key(&root.to_string(), epoch, &loadout);
     let cover = angzarr_embedded::v1::Cover {
-        domain: RUN_DOMAIN.to_string(),
+        aggregate: RUN_DOMAIN.to_string(),
         root: Some(root),
         edition: None,
     };

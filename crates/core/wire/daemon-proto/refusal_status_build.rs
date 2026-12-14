@@ -96,8 +96,8 @@ pub(crate) fn refusals(
             continue;
         }
         for message in messages {
-            if let Some(declared) = declared(message)? {
-                found.push(declared);
+            if let Some((name, status)) = declared(message)? {
+                found.push((name, package.clone(), status));
             }
         }
     }
@@ -112,11 +112,23 @@ pub(crate) fn refusals(
          /// `google.rpc.Code` number its `(ctxloom.options.v1.refusal_status)` declares.\n\
          pub trait Refusal{bound} {{\n    const REFUSAL_STATUS: i32;\n}}\n"
     );
-    for (name, status) in found {
+    for (name, _, status) in &found {
         source.push_str(&format!(
             "\nimpl Refusal for {types}::{name} {{\n    const REFUSAL_STATUS: i32 = {status};\n}}\n"
         ));
     }
+    source.push_str(
+        "\n/// The status the refusal message of the type URL `type_url` is refused with, by its\n\
+         /// type alone; none for a type that declares none.\n\
+         pub fn refusal_status_of(type_url: &str) -> Option<i32> {\n\
+         \x20   match type_url.rsplit('/').next().unwrap_or(type_url) {\n",
+    );
+    for (name, package, status) in &found {
+        source.push_str(&format!(
+            "        \"{package}.{name}\" => Some({status}),\n"
+        ));
+    }
+    source.push_str("        _ => None,\n    }\n}\n");
     Ok(source)
 }
 

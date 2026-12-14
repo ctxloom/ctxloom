@@ -10,16 +10,16 @@
 //! and the ask's recording ([`ask_expiry_alarm`], [`ask_expiry_at`]), which
 //! the arming policy (`ctxloom-policies`) computes the same way.
 
-use angzarr_embedded::markup::{pack_message, Bug, DomainMessage, FactEmit, Failed, Refuses};
-use angzarr_embedded::v1::{command_page, CommandBook, CommandPage, Cover, Fact, FactOrigin};
-use angzarr_embedded::{Any, Timestamp};
+use angzarr_embedded::markup::{DomainMessage, Failed};
+use angzarr_embedded::v1::{Cover, FactOrigin, ReferenceBook};
+use angzarr_embedded::{Any, ReferenceBookExt, Timestamp};
 use scheduler::RecordAlarmReached;
 
 use crate::refusal::refuse;
 use crate::{
-    run_root, AnswerRunAsk, ApprovalOption, ApprovalStatus, RecordRunAskWithdrawn, RecordRunAsked,
-    RunAggregate, RunAskAnswered, RunAskExpired, RunAskWithdrawn, RunAsked, RunEnded, RunRejection,
-    RunState,
+    run_root, AnswerRunAsk, AnswerRunAskRefuses, ApprovalOption, ApprovalStatus, Bug,
+    RecordRunAskWithdrawn, RecordRunAsked, RecordRunAskedEmits, RunAskAnswered, RunAskExpired,
+    RunAskWithdrawn, RunAsked, RunEnded, RunRejection, RunState,
 };
 
 /// What an ask's expiry alarm's id begins with.
@@ -81,20 +81,15 @@ pub fn ask_key(run: &str, request_id: &str) -> String {
 
 /// The book that records `fact` on the stream `cover` names, keyed
 /// `external_id`: a redelivery is a DUPLICATE.
-pub fn fact_book<M: DomainMessage>(cover: Cover, fact: &M, external_id: &str) -> CommandBook {
-    CommandBook {
-        cover: Some(cover),
-        page: Some(CommandPage {
-            body: Some(command_page::Body::Fact(Fact {
-                payload: Some(Any::from_msg(&fact.to_wire()).expect("a fact encodes")),
-                origin: Some(FactOrigin {
-                    external_id: external_id.to_string(),
-                    description: String::new(),
-                }),
-            })),
-            ..CommandPage::default()
-        }),
-    }
+pub fn fact_book<M: DomainMessage>(cover: Cover, fact: &M, external_id: &str) -> ReferenceBook {
+    ReferenceBook::fact(
+        cover,
+        Any::from_msg(&fact.to_wire()).expect("a fact encodes"),
+        FactOrigin {
+            external_id: external_id.to_string(),
+            description: String::new(),
+        },
+    )
 }
 
 /// The identity of an ask across runs: its run's root (a UUID's text) and the
@@ -146,9 +141,13 @@ impl RunState {
 /// The events of an ask the engine made: recorded once (a redelivery is the
 /// same ask), and with a timeout of 0 (`approval_timeout: now`) expired in
 /// the same decide. Nothing on a run that cannot take it.
-pub(crate) fn decide_asked(state: &RunState, live: bool, fact: RecordRunAsked) -> Vec<Any> {
+pub(crate) fn decide_asked(
+    state: &RunState,
+    live: bool,
+    fact: RecordRunAsked,
+) -> RecordRunAskedEmits {
     if !live || state.ask(&fact.request_id).is_some() {
-        return Vec::new();
+        return RecordRunAskedEmits::none();
     }
     let at_once = fact.timeout_seconds == 0;
     let request_id = fact.request_id.clone();
@@ -169,40 +168,39 @@ pub(crate) fn decide_asked(state: &RunState, live: bool, fact: RecordRunAsked) -
         child: fact.child,
         grant: None,
     };
-    let mut events = vec![pack_message(&asked)];
-    if at_once {
-        events.push(pack_message(&RunAskExpired { request_id }));
+    let events = RecordRunAskedEmits::from(asked);
+    match at_once {
+        true => events.and(RunAskExpired { request_id }),
+        false => events,
     }
-    events
 }
 
 /// The engine cancelled its call: withdrawn while the ask waits; nothing on a
 /// settled or unknown one.
-pub(crate) fn decide_withdrawn(state: &RunState, fact: RecordRunAskWithdrawn) -> Option<Any> {
+pub(crate) fn decide_withdrawn(
+    state: &RunState,
+    fact: RecordRunAskWithdrawn,
+) -> Option<RunAskWithdrawn> {
     let waiting = state
         .ask(&fact.request_id)
         .is_some_and(|ask| ask.status == AskStatus::Waiting);
-    waiting.then(|| {
-        pack_message(&RunAskWithdrawn {
-            request_id: fact.request_id,
-            reason: fact.reason,
-        })
+    waiting.then(|| RunAskWithdrawn {
+        request_id: fact.request_id,
+        reason: fact.reason,
     })
 }
 
 /// The scheduler says an alarm is reached: re-checked against the ask's own
 /// state, it expires the ask only while it waits, for its own alarm at the
 /// instant it armed. Anything else records nothing.
-pub(crate) fn decide_expired(state: &RunState, fact: &RecordAlarmReached) -> Option<Any> {
+pub(crate) fn decide_expired(state: &RunState, fact: &RecordAlarmReached) -> Option<RunAskExpired> {
     let ask = state
         .asks
         .iter()
         .find(|ask| !ask.alarm_id.is_empty() && ask.alarm_id == fact.alarm_id)?;
     let due = ask.expires == Some(fact.at);
-    (ask.status == AskStatus::Waiting && due).then(|| {
-        pack_message(&RunAskExpired {
-            request_id: ask.request_id.clone(),
-        })
+    (ask.status == AskStatus::Waiting && due).then(|| RunAskExpired {
+        request_id: ask.request_id.clone(),
     })
 }
 
@@ -244,51 +242,74 @@ pub(crate) fn decide_answer(
     })
 }
 
-/// The run's end withdraws the asks still waiting, in the same decision
-/// that records the end: events to record before `RunEnded`.
-pub(crate) fn withdrawn_by_end(state: &RunState) -> Vec<Any> {
-    state
-        .waiting_asks()
-        .map(|ask| {
-            pack_message(&RunAskWithdrawn {
-                request_id: ask.request_id.clone(),
-                reason: RUN_ENDED_REASON.to_string(),
-            })
-        })
-        .collect()
+/// An Emits value a handler's decision builds up one event at a time: what the helpers shared
+/// by several facts build into (each fact's Emits implements it).
+pub(crate) trait Emitted: Sized {
+    /// No event.
+    fn nothing() -> Self;
+    /// These events, then `next`.
+    fn then_record(self, next: impl Into<Self>) -> Self;
 }
 
-/// The withdrawals to record before `ended`, when there is one.
-pub(crate) fn withdrawn_with(state: &RunState, ended: &Option<RunEnded>) -> Vec<Any> {
-    match ended {
-        Some(_) => withdrawn_by_end(state),
-        None => Vec::new(),
+macro_rules! emitted {
+    ($($emits:ident),* $(,)?) => {$(
+        impl Emitted for crate::$emits {
+            fn nothing() -> Self {
+                crate::$emits::none()
+            }
+            fn then_record(self, next: impl Into<Self>) -> Self {
+                self.and(next)
+            }
+        }
+    )*};
+}
+emitted!(
+    RecordTurnCompletedEmits,
+    RecordRunExitedEmits,
+    RecordLaunchFailedEmits,
+    RecordRunnerLostEmits,
+    RecordLaunchOrphanedEmits,
+    RecordLeaseLapsedEmits,
+);
+
+/// The run's end withdraws the asks still waiting, in the same decision
+/// that records the end: `out` with those withdrawals appended, before `RunEnded`; `out` itself
+/// when there is no end.
+pub(crate) fn withdrawn_with<E: Emitted + From<RunAskWithdrawn>>(
+    out: E,
+    state: &RunState,
+    ended: &Option<RunEnded>,
+) -> E {
+    if ended.is_none() {
+        return out;
     }
+    state.waiting_asks().fold(out, |out, ask| {
+        out.then_record(RunAskWithdrawn {
+            request_id: ask.request_id.clone(),
+            reason: RUN_ENDED_REASON.to_string(),
+        })
+    })
 }
 
 /// An end fact's events: the run's end (none when it is not live) with the
 /// withdrawal of the asks still waiting before it.
-pub(crate) fn recorded_end(
+pub(crate) fn recorded_end<E: Emitted + From<RunAskWithdrawn> + From<RunEnded>>(
     state: &RunState,
     ended: Option<RunEnded>,
-) -> Result<FactEmit<RunAggregate>, Bug> {
-    let withdrawn = withdrawn_with(state, &ended);
-    Ok(FactEmit::of(
-        withdrawn
-            .into_iter()
-            .chain(ended.map(|ended| pack_message(&ended))),
-    ))
+) -> Result<E, Bug> {
+    let out = withdrawn_with(E::nothing(), state, &ended);
+    Ok(match ended {
+        Some(ended) => out.then_record(ended),
+        None => out,
+    })
 }
 
 /// What `AnswerRunAsk` fails with for `rejection`, under the status its
 /// refusal message declares.
-pub(crate) fn answer_refused(
-    rejection: RunRejection,
-) -> Failed<Refuses<RunAggregate, AnswerRunAsk>> {
+pub(crate) fn answer_refused(rejection: RunRejection) -> Failed<AnswerRunAskRefuses> {
     refuse!(
         RunRejection,
         rejection,
-        Refuses<RunAggregate, AnswerRunAsk>,
         [
             AskUnknown{request_id} => AskUnknown,
             AskSettled{request_id, how} => AskIsSettled,
@@ -299,14 +320,14 @@ pub(crate) fn answer_refused(
 }
 
 /// The anchor of an ask.
-pub(crate) fn anchor_of(ask: &RunAsk) -> crate::generated::RunAskState {
+pub(crate) fn anchor_of(ask: &RunAsk) -> crate::domain::RunAskState {
     let (status, answered_option) = match &ask.status {
         AskStatus::Waiting => (ApprovalStatus::Waiting, String::new()),
         AskStatus::Answered(option) => (ApprovalStatus::Answered, option.clone()),
         AskStatus::Expired => (ApprovalStatus::Expired, String::new()),
         AskStatus::Withdrawn => (ApprovalStatus::Withdrawn, String::new()),
     };
-    crate::generated::RunAskState {
+    crate::domain::RunAskState {
         request_id: ask.request_id.clone(),
         ask_id: ask.ask_id.clone(),
         engine: ask.engine.clone(),
@@ -321,7 +342,7 @@ pub(crate) fn anchor_of(ask: &RunAsk) -> crate::generated::RunAskState {
 }
 
 /// The ask an anchor holds; an anchor with no status reads as waiting.
-pub(crate) fn ask_of(anchor: crate::generated::RunAskState) -> RunAsk {
+pub(crate) fn ask_of(anchor: crate::domain::RunAskState) -> RunAsk {
     let status = match anchor.status {
         None | Some(ApprovalStatus::Waiting) => AskStatus::Waiting,
         Some(ApprovalStatus::Answered) => AskStatus::Answered(anchor.answered_option),

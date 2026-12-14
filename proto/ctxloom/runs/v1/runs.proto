@@ -704,7 +704,7 @@ message NotifyHolder {
 message AnswerRunAsk {
   option (io.angzarr.v1.command) = {
     component: "ctxloom.runs.v1.RunState"
-    emits: ["ctxloom.runs.v1.RunAskAnswered"]
+    emits: ["ctxloom.runs.v1.RunAskAnswered", "ctxloom.runs.v1.GrantExtended"]
     refuses: "ctxloom.runs.v1.AskUnknown"
     refuses: "ctxloom.runs.v1.AskIsSettled"
     refuses: "ctxloom.runs.v1.AskOptionNotOffered"
@@ -863,7 +863,7 @@ message RecordLoadout {
 message RecordTurnCompleted {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.runs.v1.RunState"
-    emits: ["ctxloom.runs.v1.TurnCompletedRecorded"]
+    emits: ["ctxloom.runs.v1.TurnCompletedRecorded", "ctxloom.runs.v1.TitleAnswered", "ctxloom.runs.v1.DistillAnswered"]
   };
 
   // The turn's number; 0 with `message_ids` names it by them: the run
@@ -919,7 +919,7 @@ message RecordTurnCut {
 message RecordRunExited {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.runs.v1.RunState"
-    emits: ["ctxloom.runs.v1.RunEnded"]
+    emits: ["ctxloom.runs.v1.RunEnded", "ctxloom.runs.v1.LeaseReleased", "ctxloom.runs.v1.RunAskWithdrawn"]
   };
 
   int32 code = 1;
@@ -933,7 +933,7 @@ message RecordRunExited {
 message RecordLaunchFailed {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.runs.v1.RunState"
-    emits: ["ctxloom.runs.v1.RunEnded"]
+    emits: ["ctxloom.runs.v1.RunEnded", "ctxloom.runs.v1.RunAskWithdrawn"]
   };
 
   bool deterministic = 1;
@@ -961,7 +961,7 @@ message RunDiagnosis {
 message RecordRunnerLost {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.runs.v1.RunState"
-    emits: ["ctxloom.runs.v1.RunEnded"]
+    emits: ["ctxloom.runs.v1.RunEnded", "ctxloom.runs.v1.RunAskWithdrawn"]
   };
 
   // The ids of the messages in the turns the sweeper ended failed for runner
@@ -978,7 +978,7 @@ message RecordRunnerLost {
 message RecordLaunchOrphaned {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.runs.v1.RunState"
-    emits: ["ctxloom.runs.v1.RunEnded"]
+    emits: ["ctxloom.runs.v1.RunEnded", "ctxloom.runs.v1.RunAskWithdrawn"]
   };
 }
 
@@ -1058,7 +1058,7 @@ message RecordLeaseReleased {
 message RecordLeaseLapsed {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.runs.v1.RunState"
-    emits: ["ctxloom.runs.v1.TurnFailedRecorded", "ctxloom.runs.v1.RunEnded"]
+    emits: ["ctxloom.runs.v1.TurnFailedRecorded", "ctxloom.runs.v1.RunEnded", "ctxloom.runs.v1.RunAskWithdrawn"]
   };
 
   string holder = 1;

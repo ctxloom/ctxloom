@@ -30,6 +30,7 @@
     reason = "the store adapter is the opener: its callers are the guarded sites (one writer)"
 )]
 
+mod carry;
 mod error;
 mod export;
 mod generation;
@@ -46,9 +47,10 @@ use sqlite_store_opener::Opener;
 
 /// The transfer's own catalog, whose errors an export reports under their codes.
 pub use angzarr_store_transfer::EN_US as TRANSFER_EN_US;
+pub use carry::{Carried, Rewrite, RewriteRefused, Stamp};
 #[cfg(any(test, feature = "test-support"))]
 pub use error::diagnostic_samples;
-pub use error::{ExportError, StoreOpenError, EN_US};
+pub use error::{CarryError, ExportError, StoreOpenError, EN_US};
 pub use export::{Exported, EXPORT_FILE_NAME};
 pub use generation::{judge, Generation};
 pub use sqlite_store_opener::OpenError;
@@ -64,6 +66,10 @@ pub struct Stores {
     home: PathBuf,
     /// The id a project's directory is named by (`session_ports::ProjectDirs`).
     dirs: Arc<dyn session_ports::ProjectDirs>,
+    /// How an old store is carried when it is opened; none, and an old store is refused.
+    carry: Option<Rewrite>,
+    /// How a kept store is stamped; none, the time.
+    stamp: Option<Stamp>,
 }
 
 impl Stores {
@@ -74,6 +80,8 @@ impl Stores {
             fs,
             home: home.into(),
             dirs: Arc::new(session_ports::SameDirs),
+            carry: None,
+            stamp: None,
         }
     }
 

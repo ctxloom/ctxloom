@@ -35,6 +35,7 @@ mod run_record;
 mod runner_hosting;
 mod scheduling;
 pub use scheduling::SchedulerDues;
+mod carry;
 mod container_work;
 #[cfg(feature = "test-support")]
 mod library_events;

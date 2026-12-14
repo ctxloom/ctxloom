@@ -14,6 +14,10 @@ coded-diagnostic.workspace = true
 angzarr-embedded = { workspace = true, features = ["sqlite"] }
 # The export: every row of the store as JSONL (its descriptor pool is the build's own).
 angzarr-store-transfer.workspace = true
+# The export's records, parsed and written again by the carry's rewrite.
+serde_json.workspace = true
+# The one carry at a time: a lock beside the store.
+file-lock.workspace = true
 file-system.workspace = true
 project-dir.workspace = true
 # The modes set through the seam: ctxloom's home directory's, and the project

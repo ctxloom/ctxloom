@@ -49,6 +49,8 @@ ctxloom-presentation.workspace = true
 container-application.workspace = true
 # The mock engines, registered only under `test-support` (ruling 52).
 ctxloom-store-sqlite.workspace = true
+# The rewrite the carry composes into the store adapter (a driven adapter may not depend on it).
+store-carry.workspace = true
 file-lock.workspace = true
 file-system.workspace = true
 liveness.workspace = true

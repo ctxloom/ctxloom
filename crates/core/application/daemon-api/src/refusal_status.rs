@@ -5,17 +5,19 @@
 
 use angzarr_embedded::Rejected;
 
-/// `google.rpc.Code` FAILED_PRECONDITION: the one business code a refusal no
-/// listed domain declares is answered under.
-const FAILED_PRECONDITION: i32 = 9;
+/// The one business status a refusal no listed domain declares is answered under: the tree's
+/// unmet-precondition error, from its one root.
+fn unlisted() -> i32 {
+    run_ports::Infrastructure::Unmet.status()
+}
 
-/// The status `rejected`'s refusal declares, or FAILED_PRECONDITION for a
+/// The status `rejected`'s refusal declares, or the unlisted status for a
 /// type no listed domain declares.
 pub(crate) fn of(rejected: &Rejected) -> i32 {
     of_type(&rejected.refusal_object().type_url)
 }
 
-/// The status the refusal message of type `url` declares, or FAILED_PRECONDITION.
+/// The status the refusal message of type `url` declares, or the unlisted status.
 pub(crate) fn of_type(url: &str) -> i32 {
     sessions::refusal_status_of(url)
         .or_else(|| runs::refusal_status_of(url))
@@ -25,7 +27,7 @@ pub(crate) fn of_type(url: &str) -> i32 {
         .or_else(|| projects::refusal_status_of(url))
         .or_else(|| user_settings::refusal_status_of(url))
         .or_else(|| daemon_proto::refusal_status_of(url))
-        .unwrap_or(FAILED_PRECONDITION)
+        .unwrap_or_else(unlisted)
 }
 
 #[cfg(test)]

@@ -150,7 +150,7 @@ async fn what_the_users_allowlist_forbids_is_answered_as_an_unknown_domain_and_w
     let mine_cover = session_cover(&world.me.identity.session);
     let served = world.edge.served();
     let before = pages(&world, &mine_cover).await;
-    // The coordinator answers a call its gate denies PERMISSION_DENIED, keyed and naming the
+    // The coordinator answers a call its gate denies with its permission-denied refusal, keyed and naming the
     // operation (angzarr decision 14.143), and no longer as the unknown aggregate a hidden one is
     // answered with by the kernel.
     let denied =

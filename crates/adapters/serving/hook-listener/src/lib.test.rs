@@ -444,11 +444,14 @@ async fn a_credential_that_does_not_identify_is_unauthenticated_and_writes_nothi
     listener.stop().await.unwrap();
 }
 
-/// A refusal of the gate after identify is answered as the kernel answers a domain that is not
-/// there, whatever the reason, so a probe learns nothing of which streams, types or domains exist;
-/// nothing is written.
+/// A refusal of the gate after identify is answered PERMISSION_DENIED, and nothing is written.
+///
+/// The gate no longer answers it as the kernel answers a domain that is not there: angzarr 14.143
+/// has the coordinator's own gate answer PERMISSION_DENIED, and the Captain ruled the old property
+/// (a probe learns nothing of which streams, types or domains exist) dropped. A domain that is not
+/// there is still answered by the kernel, not by the gate.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn what_the_gate_forbids_is_answered_as_an_unknown_domain_and_writes_nothing() {
+async fn what_the_gate_forbids_is_answered_permission_denied_and_writes_nothing() {
     let world = World::new().await;
     let listener = world.serve().await;
     let mut client = world.client().await;
@@ -507,8 +510,7 @@ async fn what_the_gate_forbids_is_answered_as_an_unknown_domain_and_writes_nothi
             }
         }
         .expect_err(what);
-        assert_eq!(status.code(), unknown.code(), "{what}");
-        assert_eq!(status.message(), unknown.message(), "{what}");
+        assert_eq!(status.code(), Code::PermissionDenied, "{what}");
     }
     assert_eq!(world.watched().await, held, "nothing was written");
     listener.stop().await.unwrap();

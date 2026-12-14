@@ -243,7 +243,16 @@ fn hidden(
     book: &CommandBook,
     arrival: Arrival,
 ) -> Option<String> {
-    let cover = book.cover.as_ref()?;
+    hidden_cover(exposed, book.cover.as_ref(), arrival)
+}
+
+/// [`hidden`] for the stream a book (a command's or a fact's) names.
+fn hidden_cover(
+    exposed: &BTreeMap<String, Expose>,
+    cover: Option<&Cover>,
+    arrival: Arrival,
+) -> Option<String> {
+    let cover = cover?;
     let expose = exposed.get(&cover.aggregate).copied().unwrap_or_default();
     match host_arrival(arrival).admitted_by(expose) {
         true => None,
@@ -355,12 +364,28 @@ impl<R: Stores<Key = ()>> Edge for EmbeddedEdge<R> {
         Ok(answer)
     }
 
-    async fn record_sync(
+    async fn serve_record(
+        &self,
+        book: ReferenceBook,
+        arrival: Arrival,
+    ) -> Result<Answered, Unserved> {
+        if let Some(domain) = hidden_cover(self.app.exposure(), book.cover.as_ref(), arrival) {
+            self.hear(Input::Fact(&book));
+            return Err(Unserved::Hidden { domain });
+        }
+        self.record(book).await.map_err(Unserved::Failed)
+    }
+
+    async fn serve_record_sync(
         &self,
         book: ReferenceBook,
         projectors: Vec<String>,
-    ) -> Result<SyncAnswered, Failure<Rejected>> {
+        arrival: Arrival,
+    ) -> Result<SyncAnswered, Unserved> {
         self.hear(Input::Fact(&book));
+        if let Some(domain) = hidden_cover(self.app.exposure(), book.cover.as_ref(), arrival) {
+            return Err(Unserved::Hidden { domain });
+        }
         let cover = book.cover.clone();
         let told = self.applied.get().map(|_| book.clone());
         let synced = self
@@ -374,7 +399,8 @@ impl<R: Stores<Key = ()>> Edge for EmbeddedEdge<R> {
             },
             Err(failure) => {
                 self.said(&failure);
-                let answered = committed_despite(&failure, &cover).ok_or(failure)?;
+                let answered =
+                    committed_despite(&failure, &cover).ok_or(Unserved::Failed(failure))?;
                 SyncAnswered {
                     answered,
                     projections: Vec::new(),
@@ -382,7 +408,7 @@ impl<R: Stores<Key = ()>> Edge for EmbeddedEdge<R> {
             }
         };
         if let Some(book) = told {
-            self.applied(Input::Fact(&book), Arrival::Loopback);
+            self.applied(Input::Fact(&book), arrival);
         }
         Ok(answer)
     }

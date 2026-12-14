@@ -832,7 +832,11 @@ async fn an_observation_through_the_edge_is_answered_by_the_library_checkout() {
     let book = library_tree::observation_book(&tree, &fact);
     let synced = core
         .edge()
-        .record_sync(book.clone(), vec!["library-checkout".to_string()])
+        .serve_record_sync(
+            book.clone(),
+            vec!["library-checkout".to_string()],
+            Arrival::Loopback,
+        )
         .await
         .unwrap();
     let state = library_domain_proto::v1::LibraryState::decode(
@@ -865,10 +869,20 @@ async fn an_observation_through_the_edge_is_answered_by_the_library_checkout() {
     let cover = book.cover.clone().unwrap();
     let again = core
         .edge()
-        .record_sync(book.clone(), vec!["library-checkout".to_string()])
+        .serve_record_sync(
+            book.clone(),
+            vec!["library-checkout".to_string()],
+            Arrival::Loopback,
+        )
         .await;
     assert!(again.is_ok(), "{again:?}");
     assert_eq!(core.edge().events(&cover, 0).await.unwrap().len(), 1);
+    let hidden = core
+        .edge()
+        .serve_record_sync(book, vec!["library-checkout".to_string()], Arrival::Ip)
+        .await
+        .unwrap_err();
+    assert!(matches!(hidden, Unserved::Hidden { .. }), "{hidden:?}");
 }
 
 /// An approval ask is recorded in process on its run and projected into the pending approvals, its

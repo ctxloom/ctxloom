@@ -211,6 +211,22 @@ impl Edge for KernelEdge {
         self.fact(book).await
     }
 
+    async fn serve_record(
+        &self,
+        book: ReferenceBook,
+        arrival: Arrival,
+    ) -> Result<Answered, Unserved> {
+        let domain = book
+            .cover
+            .as_ref()
+            .map(|c| c.aggregate.clone())
+            .unwrap_or_default();
+        if !self.admits(&domain, arrival) {
+            return Err(Unserved::Hidden { domain });
+        }
+        self.fact(book).await.map_err(Unserved::Failed)
+    }
+
     async fn events(&self, cover: &Cover, from: u64) -> Result<Vec<EventPage>, StoreError> {
         let stream = StreamRef::try_from(cover)?;
         let slice = angzarr_embedded::angzarr_ports::EventStore::read(

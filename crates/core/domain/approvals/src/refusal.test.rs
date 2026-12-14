@@ -35,6 +35,10 @@ fn a_taken_name_is_refused_under_the_status_its_message_declares() {
         panic!("not a rejection");
     };
     assert_eq!(refusal.ask_id, "a");
-    // google.rpc.Code ALREADY_EXISTS, the proto's declared status.
-    assert_eq!(<ApprovalNameTaken as crate::Refusal>::REFUSAL_STATUS, 6);
+    // The status the proto declares for the message, read back by its type.
+    let url = TypedRefusal::of(&refusal).packed().type_url.clone();
+    assert_eq!(
+        crate::refusal_status_of(&url),
+        Some(<ApprovalNameTaken as crate::Refusal>::REFUSAL_STATUS)
+    );
 }

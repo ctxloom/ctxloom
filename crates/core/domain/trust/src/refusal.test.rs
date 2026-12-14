@@ -39,8 +39,12 @@ fn a_stale_plan_refuses_under_the_status_its_message_declares() {
     let Failed::Rejected(refusal) = plan_stale("e-1".to_string(), "e-2".to_string()) else {
         panic!("not a rejection");
     };
-    // google.rpc.Code FAILED_PRECONDITION, the proto's declared status.
-    assert_eq!(<PlanStale as Refusal>::REFUSAL_STATUS, 9);
+    // The status the proto declares for the message, read back by its type.
+    let url = TypedRefusal::of(&refusal).packed().type_url.clone();
+    assert_eq!(
+        crate::refusal_status_of(&url),
+        Some(<PlanStale as Refusal>::REFUSAL_STATUS)
+    );
     assert_eq!(
         TypedRefusal::of(&refusal),
         TypedRefusal::of(&PlanStale {

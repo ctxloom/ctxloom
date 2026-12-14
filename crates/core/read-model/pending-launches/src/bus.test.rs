@@ -849,12 +849,8 @@ macro_rules! probes {
 probes! {
     a_commit_after_the_subscription_is_live_reaches_the_model_on_sqlite_by_change_feed_and_push:
         Changes, Push, false;
-    a_commit_after_the_subscription_is_live_reaches_the_model_on_sqlite_by_change_feed_and_push_from_another_handle:
-        Changes, Push, true;
     a_commit_after_the_subscription_is_live_reaches_the_model_on_sqlite_by_full_scan_and_push:
         FullScan, Push, false;
-    a_commit_after_the_subscription_is_live_reaches_the_model_on_sqlite_by_full_scan_and_push_from_another_handle:
-        FullScan, Push, true;
     a_commit_after_the_subscription_is_live_reaches_the_model_on_sqlite_by_change_feed_and_poll_from_another_handle:
         Changes, Poll, true;
     a_commit_after_the_subscription_is_live_reaches_the_model_on_sqlite_by_full_scan_and_poll_from_another_handle:

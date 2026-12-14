@@ -294,15 +294,14 @@ async fn a_fact_on_its_own_session_lands_on_the_session_stream() {
     assert_eq!(world.run_pages().await, runs_before, "not on the run");
 }
 
-/// A fact type the run's record does not list is answered as the kernel answers a domain it does
-/// not serve, so a runner learns nothing of what exists, and nothing is written.
+/// A fact type the run's record does not list is answered PERMISSION_DENIED, and nothing is
+/// written. It is no longer answered as the kernel answers a domain it does not serve: angzarr
+/// 14.143 has the coordinator's gate answer PERMISSION_DENIED, and the Captain ruled the old
+/// property (a runner learns nothing of what exists) dropped.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_fact_off_the_records_list_is_refused_and_nothing_is_written() {
+async fn a_fact_off_the_records_list_is_answered_permission_denied_and_nothing_is_written() {
     let world = World::new().await;
     let before = world.run_pages().await;
-    let unserved = angzarr_coordinator_grpc::status_of(
-        &EdgeCommands::new(Arc::clone(&world.edge)).unknown_aggregate(runs::RUN_DOMAIN),
-    );
     let refused = world
         .client()
         .record(presenting(
@@ -317,8 +316,7 @@ async fn a_fact_off_the_records_list_is_refused_and_nothing_is_written() {
         ))
         .await
         .expect_err("off the list");
-    assert_eq!(refused.code(), unserved.code());
-    assert_eq!(refused.message(), unserved.message());
+    assert_eq!(refused.code(), Code::PermissionDenied);
     assert_eq!(world.run_pages().await, before, "nothing was written");
 }
 
@@ -996,9 +994,10 @@ async fn a_tree_fact_sent_twice_is_a_duplicate_and_one_with_no_key_is_refused() 
     assert_ne!(refused.code(), Code::Ok);
 }
 
-/// A run that holds a write grant on a tree is refused, at the gate and on the wire, each of the four messages that would bind it to an intent: the step's record, its failure, the tree's observation and the abandon of an intent. The run's record here is its fixture's with the step facts taken out, as the store's records of a write-granted run list none; each is answered as the kernel answers a domain it does not serve, so a runner learns nothing of what exists; nothing is written.
+/// A run that holds a write grant on a tree is refused, at the gate and on the wire, each of the four messages that would bind it to an intent: the step's record, its failure, the tree's observation and the abandon of an intent. The run's record here is its fixture's with the step facts taken out, as the store's records of a write-granted run list none; each is answered PERMISSION_DENIED (no longer as the kernel answers a domain it does not serve: angzarr 14.143, and the Captain ruled the old property dropped); nothing is written.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_run_is_refused_the_step_facts_the_observation_and_the_abandon_on_the_wire() {
+async fn a_run_is_answered_permission_denied_the_step_facts_the_observation_and_the_abandon_on_the_wire(
+) {
     let records = records_with(Some(key().digest()), Some(footprint(false)));
     let mut record = records.get(&run()).expect("the run's record");
     record
@@ -1007,9 +1006,6 @@ async fn a_run_is_refused_the_step_facts_the_observation_and_the_abandon_on_the_
     records.launched(&run(), record);
     let world = World::over(records).await;
     let before = world.run_pages().await;
-    let unserved = angzarr_coordinator_grpc::status_of(
-        &EdgeCommands::new(Arc::clone(&world.edge)).unknown_aggregate(library_tree::LIBRARY_DOMAIN),
-    );
     let fact = |fact: Any| RecordRequest {
         stream: OwnStream::Tree.into(),
         fact_id: "k".to_string(),
@@ -1037,8 +1033,7 @@ async fn a_run_is_refused_the_step_facts_the_observation_and_the_abandon_on_the_
             .record(presenting(refused, &key()))
             .await
             .expect_err("refused");
-        assert_eq!(status.code(), unserved.code());
-        assert_eq!(status.message(), unserved.message());
+        assert_eq!(status.code(), Code::PermissionDenied);
     }
     assert_eq!(world.run_pages().await, before, "nothing was written");
 }

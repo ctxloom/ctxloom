@@ -152,21 +152,31 @@ pub trait Edge: Send + Sync {
         async move { Err(Unserved::Hidden { domain }) }
     }
 
-    /// One fact recorded as [`Edge::record`] records it, and answered once each projector
-    /// `projectors` names has projected its events (the kernel's `record_sync`). An edge that
-    /// runs no projector serves none: the fact's aggregate is answered unknown.
-    fn record_sync(
+    /// One fact to the listener, from `arrival`: recorded as [`Edge::record`] records it, but
+    /// subject to exposure as [`Edge::serve`] is, so a fact for an aggregate not exposed to where
+    /// it arrived from is answered hidden. An edge that serves none hides every aggregate.
+    fn serve_record(
+        &self,
+        book: ReferenceBook,
+        arrival: Arrival,
+    ) -> impl Future<Output = Result<Answered, Unserved>> + Send {
+        let _ = arrival;
+        let domain = book.cover.map(|c| c.aggregate).unwrap_or_default();
+        async move { Err(Unserved::Hidden { domain }) }
+    }
+
+    /// One fact to the listener, from `arrival`, served as [`Edge::serve_record`] serves it and
+    /// answered once each projector `projectors` names has projected its events (the kernel's
+    /// `record_sync`). An edge that runs no projector serves none: the aggregate is hidden.
+    fn serve_record_sync(
         &self,
         book: ReferenceBook,
         projectors: Vec<String>,
-    ) -> impl Future<Output = Result<SyncAnswered, Failure<Rejected>>> + Send {
-        let _ = projectors;
-        let aggregate = book.cover.map(|c| c.aggregate).unwrap_or_default();
-        async move {
-            Err(Failure::Kernel(KernelError::Malformed(
-                Malformed::UnknownAggregate { aggregate },
-            )))
-        }
+        arrival: Arrival,
+    ) -> impl Future<Output = Result<SyncAnswered, Unserved>> + Send {
+        let _ = (projectors, arrival);
+        let domain = book.cover.map(|c| c.aggregate).unwrap_or_default();
+        async move { Err(Unserved::Hidden { domain }) }
     }
 
     /// The pages of `cover`'s stream from `from` on, oldest first; none for an

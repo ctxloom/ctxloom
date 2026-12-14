@@ -259,7 +259,7 @@ impl<E: Edge> Commands for EdgeCommands<E> {
         Box::pin(async move {
             let book = self.placed(book).await;
             let asked = book.clone();
-            match self.edge.record(book).await {
+            match self.edge.serve_record(book, Arrival::Loopback).await {
                 // A capture fact recorded nowhere: the session has no record
                 // (s4-Q14, H3 follow-up), a distinct answer, never "applied".
                 Ok(answered) if crate::no_such_session(&asked, &answered) => {
@@ -271,7 +271,7 @@ impl<E: Edge> Commands for EdgeCommands<E> {
                 Ok(angzarr_embedded::Answered::Refused(_)) => {
                     unreachable!("a fact is never refused")
                 }
-                Err(failure) => Err(EdgeFailure::Kernel(failure)),
+                Err(unserved) => Err(EdgeFailure::Kernel(unserved.answer())),
             }
         })
     }

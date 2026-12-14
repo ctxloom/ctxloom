@@ -160,6 +160,14 @@ impl Edge for TestEdge {
         self.handle(book).await.map_err(Unserved::Failed)
     }
 
+    async fn serve_record(
+        &self,
+        book: ReferenceBook,
+        _: run_ports::Arrival,
+    ) -> Result<Answered, Unserved> {
+        self.record(book).await.map_err(Unserved::Failed)
+    }
+
     // A test double shipped for tests only; its tests are the callers', not its own.
     #[expect(
         clippy::disallowed_methods,

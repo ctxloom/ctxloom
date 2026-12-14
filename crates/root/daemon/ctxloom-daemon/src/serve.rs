@@ -2004,6 +2004,14 @@ impl<E: run_ports::Edge + 'static> run_ports::Edge for Dying<E> {
         self.inner.record(book).await
     }
 
+    async fn serve_record(
+        &self,
+        book: angzarr_embedded::v1::ReferenceBook,
+        arrival: run_ports::Arrival,
+    ) -> Result<angzarr_embedded::Answered, run_ports::Unserved> {
+        self.inner.serve_record(book, arrival).await
+    }
+
     async fn serve_sync(
         &self,
         book: angzarr_embedded::v1::CommandBook,

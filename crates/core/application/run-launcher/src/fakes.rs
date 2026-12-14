@@ -38,6 +38,8 @@ pub struct TestEdge {
     /// The order the run [`enqueued_by`] records is of, as the plan of that
     /// run decided it: its mint's engine, its loadout, its spec.
     pub recorded: Mutex<Option<Order>>,
+    launches: pending_launches::PendingLaunches,
+    stations: station_index::StationIndexes,
 }
 
 /// What the edge's store clock has been moved by and last read.
@@ -89,8 +91,21 @@ impl TestEdge {
         // The cross-domain policies the daemon registers: a run's end told to
         // its session is one.
         ctxloom_policies::register(&mut registry);
+        // The pending launches, folded inline as the daemon's kernel folds
+        // them: what the runner under test reads.
+        let launches = pending_launches::PendingLaunches::default();
+        registry
+            .described_projector(pending_launches::descriptor(&launches), launches.clone())
+            .expect(once);
+        // The station index, folded inline as the daemon's kernel folds it.
+        let stations = station_index::StationIndexes::default();
+        registry
+            .described_projector(station_index::descriptor(&stations), stations.clone())
+            .expect(once);
         TestEdge {
             registry,
+            launches,
+            stations,
             store: MemoryStore::default(),
             samples: Mutex::new(Samples::starting_at(1_000)),
             clock: Mutex::new(StoreClock { skew: 0, at: 1_000 }),
@@ -123,14 +138,14 @@ impl TestEdge {
     // A test double shipped for tests only; its tests are the callers', not its own.
     #[cfg_attr(test, mutants::skip)]
     pub fn stations(&self) -> station_index::StationIndexes {
-        todo!("read-model projector registration: awaiting the read-model port's projector descriptors")
+        self.stations.clone()
     }
 
     /// The pending launches this edge's kernel folds inline.
     // A test double shipped for tests only; its tests are the callers', not its own.
     #[cfg_attr(test, mutants::skip)]
     pub fn launches(&self) -> pending_launches::PendingLaunches {
-        todo!("read-model projector registration: awaiting the read-model port's projector descriptors")
+        self.launches.clone()
     }
 
     // A test double shipped for tests only; its tests are the callers', not its own.

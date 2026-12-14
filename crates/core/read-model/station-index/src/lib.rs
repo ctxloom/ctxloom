@@ -184,6 +184,13 @@ pub fn caught_up(model: StationIndexes) -> CatchUp<StationIndexes> {
 /// The domains the index folds.
 pub const SOURCES: [&str; 1] = [STATION_DOMAIN];
 
+/// What `stations` registers under: its name and the domains it folds.
+// interim: projector descriptor built in Rust until the R9 projector declaration is settled
+pub fn descriptor(stations: &StationIndexes) -> angzarr_embedded::v1::ComponentDescriptor {
+    use angzarr_embedded::ProjectorHandler as _;
+    held_projection::descriptor(stations.name(), &SOURCES)
+}
+
 #[cfg(test)]
 #[path = "lib.test.rs"]
 mod tests;

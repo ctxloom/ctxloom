@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use angzarr_embedded::testing::MemoryStore;
-use angzarr_embedded::v1::{event_page, CommandBook, Cover, EventPage};
+use angzarr_embedded::v1::{event_page, CommandBook, Cover, EventPage, ReferenceBook};
 use angzarr_embedded::{Answered, Catalog, CommandBookExt, Failure, Rejected, StoreError};
 use client_args::Flags;
 use client_args::RunRequest;
@@ -87,20 +87,16 @@ fn edge_timeline(rig: &Rig) -> Vec<String> {
 
 /// The payload type a book carries, by its short name.
 fn sent(book: &CommandBook) -> String {
-    use angzarr_embedded::v1::command_page::Body;
-    let url = match book.page.as_ref().and_then(|p| p.body.as_ref()) {
-        Some(Body::Command(command)) => command
-            .payload
-            .as_ref()
-            .map(|any| any.type_url.clone())
-            .unwrap_or_default(),
-        Some(Body::Fact(fact)) => fact
-            .payload
-            .as_ref()
-            .map(|any| any.type_url.clone())
-            .unwrap_or_default(),
-        None => String::new(),
-    };
+    short_name(book.page.as_ref().and_then(|p| p.payload.as_ref()))
+}
+
+/// The payload type a fact carries, by its short name.
+fn sent_fact(book: &ReferenceBook) -> String {
+    short_name(book.page.as_ref().and_then(|p| p.payload.as_ref()))
+}
+
+fn short_name(payload: Option<&angzarr_embedded::Any>) -> String {
+    let url = payload.map(|any| any.type_url.clone()).unwrap_or_default();
     url.rsplit('.').next().unwrap_or_default().to_string()
 }
 
@@ -135,14 +131,12 @@ impl Edge for Seen {
         let names = book
             .cover
             .as_ref()
-            .is_some_and(|c| c.domain == sessions::NAMES_DOMAIN);
+            .is_some_and(|c| c.aggregate == sessions::NAMES_DOMAIN);
         if names {
             self.claims.fetch_add(1, Ordering::SeqCst);
         }
         let what = sent(&book);
-        if let Some(angzarr_embedded::v1::command_page::Body::Command(command)) =
-            book.page.as_ref().and_then(|p| p.body.as_ref())
-        {
+        if let Some(command) = book.page.as_ref() {
             use angzarr_embedded::Payload;
             if let Some(Ok(runs::RunCommand::EnqueueRun(enqueue))) =
                 command.payload.as_ref().map(runs::RunCommand::from_any)
@@ -150,18 +144,9 @@ impl Edge for Seen {
                 *self.enqueued.lock().unwrap() = Some(enqueue);
             }
         }
-        if what == "RecordLoadout" && self.loadout_refused.load(Ordering::SeqCst) {
-            let mut book = book;
-            if let Some(cover) = book.cover.as_mut() {
-                cover.domain = "no-such-domain".to_string();
-            }
-            return self.edge.handle(book).await;
-        }
         if self.mint_refused.load(Ordering::SeqCst) {
             use angzarr_embedded::Payload;
-            if let Some(angzarr_embedded::v1::command_page::Body::Command(command)) =
-                book.page.as_ref().and_then(|p| p.body.as_ref())
-            {
+            if let Some(command) = book.page.as_ref() {
                 if let Some(Ok(sessions::SessionCommand::MintSession(mut mint))) = command
                     .payload
                     .as_ref()
@@ -181,9 +166,7 @@ impl Edge for Seen {
         }
         if names && self.claim_raced.swap(false, Ordering::SeqCst) {
             use angzarr_embedded::Payload;
-            if let Some(angzarr_embedded::v1::command_page::Body::Command(command)) =
-                book.page.as_ref().and_then(|p| p.body.as_ref())
-            {
+            if let Some(command) = book.page.as_ref() {
                 if let Some(Ok(sessions::NameClaimCommand::ClaimName(mut mine))) = command
                     .payload
                     .as_ref()
@@ -215,6 +198,25 @@ impl Edge for Seen {
         }
         self.held(&what).await;
         let answered = self.edge.handle(book).await;
+        let outcome = if answered.is_ok() { "" } else { " refused" };
+        self.timeline
+            .lock()
+            .unwrap()
+            .push(format!("{what}{outcome}"));
+        answered
+    }
+
+    async fn record(&self, book: ReferenceBook) -> Result<Answered, Failure<Rejected>> {
+        let what = sent_fact(&book);
+        if what == "RecordLoadout" && self.loadout_refused.load(Ordering::SeqCst) {
+            let mut book = book;
+            if let Some(cover) = book.cover.as_mut() {
+                cover.aggregate = "no-such-domain".to_string();
+            }
+            return self.edge.record(book).await;
+        }
+        self.held(&what).await;
+        let answered = self.edge.record(book).await;
         let outcome = if answered.is_ok() { "" } else { " refused" };
         self.timeline
             .lock()
@@ -1380,7 +1382,7 @@ async fn a_name_claimed_for_a_mint_that_fails_is_released() {
 async fn claim_events(edge: &TestEdge, harp: &str) -> Vec<String> {
     use run_ports::Edge;
     let cover = angzarr_embedded::v1::Cover {
-        domain: sessions::NAMES_DOMAIN.to_string(),
+        aggregate: sessions::NAMES_DOMAIN.to_string(),
         root: Some(
             sessions::SessionName::new(PROJECT_HARP, harp)
                 .unwrap()
@@ -1411,7 +1413,7 @@ async fn claim(edge: &TestEdge, harp: &str, session: &str) {
         session: session.to_string(),
     });
     let cover = angzarr_embedded::v1::Cover {
-        domain: sessions::NAMES_DOMAIN.to_string(),
+        aggregate: sessions::NAMES_DOMAIN.to_string(),
         root: Some(
             sessions::SessionName::new(PROJECT_HARP, harp)
                 .unwrap()
@@ -2960,7 +2962,7 @@ async fn incarnation_events(
     use angzarr_embedded::Payload;
     use run_ports::Edge;
     let cover = Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(runs::run_root(session, incarnation)),
         edition: None,
     };
@@ -3903,7 +3905,7 @@ async fn a_stop_recorded_on_the_run_is_how_its_end_says_it_ended() {
         }
         let book = CommandBook::command_of(
             Cover {
-                domain: runs::RUN_DOMAIN.to_string(),
+                aggregate: runs::RUN_DOMAIN.to_string(),
                 root: Some(runs::run_root(&session, 1)),
                 edition: None,
             },

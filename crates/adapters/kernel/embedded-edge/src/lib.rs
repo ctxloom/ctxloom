@@ -70,7 +70,7 @@ fn widen(failure: Failure<Infallible>) -> Failure<Rejected> {
 /// refusal as the failure it always was.
 #[allow(
     clippy::result_large_err,
-    reason = "the kernel's whole failure, as `Edge` types it"
+    reason = "`angzarr_embedded::Failure<Rejected>` is 216 bytes (its `Downstream` arm carries a path, a step error and dead letters by value); `Edge` answers it whole"
 )]
 fn accepted(answer: Result<Answer, Failure<Infallible>>) -> Result<Handled, Failure<Rejected>> {
     match answer {

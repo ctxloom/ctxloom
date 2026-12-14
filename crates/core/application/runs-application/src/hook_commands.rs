@@ -113,7 +113,7 @@ impl<E: Edge> Served for EdgeCommands<E> {
 /// failure, or one of the edge's (a `Coded`).
 #[derive(Clone, Debug, PartialEq)]
 pub enum EdgeFailure {
-    Kernel(Failure<Rejected>),
+    Kernel(Box<Failure<Rejected>>),
     Coded(Coded),
 }
 
@@ -127,7 +127,7 @@ impl Refusal for EdgeFailure {
     fn coded(&self) -> Coded {
         match self {
             EdgeFailure::Coded(coded) => coded.clone(),
-            EdgeFailure::Kernel(failure) => coded_of(failure),
+            EdgeFailure::Kernel(failure) => coded_of(failure.as_ref()),
         }
     }
 }
@@ -197,16 +197,12 @@ fn answer_of(answered: angzarr_embedded::Answered) -> Answer {
 
 /// A command the kernel refused is the OK answer it is in the coordinator's contract: the typed
 /// refusal, packed. Any other failure of it stays a failure.
-#[allow(
-    clippy::result_large_err,
-    reason = "EdgeFailure carries the kernel's whole failure, as the coordinator's `Commands` types it"
-)]
 fn refused_or_failed(unserved: Unserved) -> Result<Answer, EdgeFailure> {
     match unserved {
         Unserved::Failed(Failure::Rejected(rejected)) => {
             Ok(Answer::Refused(rejected.refusal_object().clone()))
         }
-        other => Err(EdgeFailure::Kernel(other.answer())),
+        other => Err(EdgeFailure::Kernel(Box::new(other.answer()))),
     }
 }
 
@@ -216,12 +212,12 @@ impl<E: Edge> Commands for EdgeCommands<E> {
     /// The aggregate the kernel does not serve, as the kernel answers it, so a
     /// hidden aggregate and a missing one are one answer.
     fn unknown_aggregate(&self, aggregate: &str) -> EdgeFailure {
-        EdgeFailure::Kernel(
+        EdgeFailure::Kernel(Box::new(
             Unserved::Hidden {
                 domain: aggregate.to_string(),
             }
             .answer(),
-        )
+        ))
     }
 
     fn handle<'a>(&'a self, book: CommandBook) -> BoxFuture<'a, Result<Answer, EdgeFailure>> {
@@ -275,7 +271,7 @@ impl<E: Edge> Commands for EdgeCommands<E> {
                 Ok(angzarr_embedded::Answered::Refused(_)) => {
                     unreachable!("a fact is never refused")
                 }
-                Err(unserved) => Err(EdgeFailure::Kernel(unserved.answer())),
+                Err(unserved) => Err(EdgeFailure::Kernel(Box::new(unserved.answer()))),
             }
         })
     }

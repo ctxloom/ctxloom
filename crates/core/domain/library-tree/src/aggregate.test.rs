@@ -7,10 +7,6 @@
     clippy::disallowed_methods,
     reason = "a test kernel or store of its own"
 )]
-#![allow(
-    clippy::result_large_err,
-    reason = "the generated `Failed` a decision answers is not ours to box"
-)]
 
 use std::collections::BTreeMap;
 
@@ -116,6 +112,7 @@ impl Tree {
             ..OnRetryable::default()
         });
         block_on_ready(kernel.record::<Adapter, _>(self.harness.store(), book, &sampled))
+            .map_err(Box::new)
             .expect("a fact is never refused")
     }
 
@@ -136,7 +133,7 @@ impl Tree {
         command: impl Into<LibraryCommand>,
     ) -> Result<Vec<LibraryEvent>, LibraryTreeRejection> {
         let before = self.harness.pages().len();
-        match self.step(|harness| harness.when(command).handled()) {
+        match self.step(|harness| harness.when(command).handled().map_err(Box::new)) {
             Ok(Answer::Accepted(Handled::Applied(_))) => Ok(self.events_since(before)),
             Ok(Answer::Refused(rejected)) => {
                 let typed = rejected

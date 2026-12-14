@@ -3,11 +3,6 @@
 //! second incarnation is a new stream and a late fact for an ended run can
 //! never touch the resumed one. ONE run per incarnation, NOT per turn.
 
-// The generated adapters (`angzarr-adapters.rs`, included below) route every command and apply
-// every event in one function each, which grows a line per event and command; and the decisions
-// return the generated `Failed<..Refuses>`, whose size is not ours to box.
-#![allow(clippy::too_many_lines, clippy::result_large_err)]
-
 // The generated command enum: `EnqueueRun` carries the run's evidence and its
 // lock (rulings 73e, 92), the other commands little, so its variants differ in
 // size; a command is built once per run, so the size costs nothing. The event
@@ -17,7 +12,14 @@ pub mod domain {
     include!(concat!(env!("OUT_DIR"), "/ctxloom.runs.v1.domain.rs"));
 }
 include!(concat!(env!("OUT_DIR"), "/refusals.rs"));
-include!(concat!(env!("OUT_DIR"), "/angzarr-adapters.rs"));
+// The generated adapters route every command and apply every event in one function each, which
+// grows a line per event and command and nests a match per type: allowed here and nowhere else in
+// the crate.
+#[allow(clippy::too_many_lines, clippy::excessive_nesting)]
+mod generated_adapters {
+    include!(concat!(env!("OUT_DIR"), "/angzarr-adapters.rs"));
+}
+pub use generated_adapters::adapters;
 /// The generated registration reads each component's first implementation at
 /// `crate::default_<component>::Default<Component>`.
 mod default_run {

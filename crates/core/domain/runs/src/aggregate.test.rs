@@ -5,10 +5,6 @@
     clippy::disallowed_methods,
     reason = "a test kernel or store of its own"
 )]
-#![allow(
-    clippy::result_large_err,
-    reason = "the generated `Failed` a decision answers is not ours to box"
-)]
 
 use std::collections::BTreeMap;
 
@@ -120,13 +116,14 @@ impl Run {
     pub(crate) fn try_record(
         &mut self,
         book: ReferenceBook,
-    ) -> Result<Handled, Failure<std::convert::Infallible>> {
+    ) -> Result<Handled, Box<Failure<std::convert::Infallible>>> {
         let sampled = self.clock.next_sample();
         let kernel = Kernel::new(self.harness.registry()).on_retryable(OnRetryable {
             max_retries: 0,
             ..OnRetryable::default()
         });
         block_on_ready(kernel.record::<Adapter, _>(self.harness.store(), book, &sampled))
+            .map_err(Box::new)
     }
 
     /// [`Run::try_record`] of a fact that is never refused.
@@ -136,7 +133,7 @@ impl Run {
 
     /// The rejection a command is refused with, as the domain reads it back.
     fn rejection(&mut self, command: impl Into<RunCommand>) -> RunRejection {
-        match self.step(|harness| harness.when(command).handled()) {
+        match self.step(|harness| harness.when(command).handled().map_err(Box::new)) {
             Ok(Answer::Refused(rejected)) => refused(&rejected),
             _ => panic!("not a rejection"),
         }
@@ -147,7 +144,7 @@ impl Run {
         command: impl Into<RunCommand>,
     ) -> Result<Vec<RunEvent>, Said> {
         let before = self.harness.pages().len();
-        match self.step(|harness| harness.when(command).handled()) {
+        match self.step(|harness| harness.when(command).handled().map_err(Box::new)) {
             Ok(Answer::Accepted(Handled::Applied(_))) => Ok(self.events_since(before)),
             Ok(Answer::Refused(rejected)) => Err(said(&refused(&rejected))),
             _ => panic!("not a rejection"),

@@ -15,10 +15,6 @@
 //! intent; nothing sends them before 10b (U3). Nothing here holds a
 //! file's text, a config value or a key.
 
-// The generated adapters (`angzarr-adapters.rs`, included below) route every command and apply
-// every event in one function each, which grows a line per event and command.
-#![allow(clippy::too_many_lines)]
-
 // The generated command enum: `RunSequence` carries steps and the others
 // one change, so its variants differ in size; a command is built once per
 // change, so the size costs nothing.
@@ -27,7 +23,13 @@ pub mod domain {
     include!(concat!(env!("OUT_DIR"), "/ctxloom.library.v1.domain.rs"));
 }
 include!(concat!(env!("OUT_DIR"), "/refusals.rs"));
-include!(concat!(env!("OUT_DIR"), "/angzarr-adapters.rs"));
+// The generated adapters route every command and apply every event in one function each, which
+// grows a line per event and command: allowed here and nowhere else in the crate.
+#[allow(clippy::too_many_lines)]
+mod generated_adapters {
+    include!(concat!(env!("OUT_DIR"), "/angzarr-adapters.rs"));
+}
+pub use generated_adapters::adapters;
 /// The generated registration reads each component's first implementation at
 /// `crate::default_<component>::Default<Component>`.
 mod default_library {

@@ -5,7 +5,7 @@
 //! which lib.rs re-exports.
 // The generated domain layer imports every component kind's context whether or not this lamp
 // uses it, and carries unused helpers; none of it is this fixture's to edit.
-#![allow(dead_code, unused_imports, clippy::result_large_err)]
+#![allow(dead_code, unused_imports)]
 
 pub mod lamp {
     pub mod wire {

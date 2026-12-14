@@ -8,10 +8,6 @@
     clippy::disallowed_methods,
     reason = "a test kernel or store of its own"
 )]
-#![allow(
-    clippy::result_large_err,
-    reason = "the generated `Failed` a decision answers is not ours to box"
-)]
 
 use std::collections::BTreeMap;
 
@@ -118,7 +114,7 @@ impl Session {
         command: impl Into<SessionCommand>,
     ) -> Result<Vec<SessionEvent>, Said> {
         let before = self.harness.pages().len();
-        match self.step(|harness| harness.when(command).handled()) {
+        match self.step(|harness| harness.when(command).handled().map_err(Box::new)) {
             Ok(Answer::Accepted(Handled::Applied(_))) => Ok(self.events_since(before)),
             Ok(Answer::Refused(rejected)) => Err(said(&refused(&rejected))),
             other => panic!("not a rejection: {other:?}"),
@@ -153,13 +149,14 @@ impl Session {
     fn try_record(
         &mut self,
         book: ReferenceBook,
-    ) -> Result<Handled, angzarr_embedded::Failure<std::convert::Infallible>> {
+    ) -> Result<Handled, Box<angzarr_embedded::Failure<std::convert::Infallible>>> {
         let sampled = self.clock.next_sample();
         let kernel = Kernel::new(self.harness.registry()).on_retryable(OnRetryable {
             max_retries: 0,
             ..OnRetryable::default()
         });
         block_on_ready(kernel.record::<Adapter, _>(self.harness.store(), book, &sampled))
+            .map_err(Box::new)
     }
 
     /// Record a bind as the hook delivers it: the fact book `bind_book` builds,
@@ -210,7 +207,7 @@ impl Session {
         key: &str,
     ) -> Result<Option<Vec<SessionEvent>>, Said> {
         let book = crate::keyed_book(cover(), command, key);
-        match self.step(|harness| harness.when_book(book).handled()) {
+        match self.step(|harness| harness.when_book(book).handled().map_err(Box::new)) {
             Ok(Answer::Accepted(Handled::Applied(recorded))) => Ok(Some(
                 recorded
                     .books()

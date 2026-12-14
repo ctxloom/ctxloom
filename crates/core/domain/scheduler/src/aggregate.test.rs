@@ -5,10 +5,6 @@
     clippy::disallowed_methods,
     reason = "a test kernel or store of its own"
 )]
-#![allow(
-    clippy::result_large_err,
-    reason = "the generated `Failed` a decision answers is not ours to box"
-)]
 
 use angzarr_embedded::markup::TypedRefusal;
 use angzarr_embedded::testing::{block_on_ready, Harness, Samples};

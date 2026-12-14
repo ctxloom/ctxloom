@@ -563,6 +563,10 @@ const DIGEST_LEN: usize = 32;
 
 impl RunAggregate {
     /// Enqueue the run: once, on its own derived stream.
+    #[allow(
+        clippy::result_large_err,
+        reason = "`Failed<EnqueueRunRefuses>` is angzarr's `markup::Failed` over the generated refusal enum: 152 bytes because its `LaunchRefusals` variant (a ctxloom proto message) is 152"
+    )]
     fn decide_enqueue_run(
         &self,
         cmd: EnqueueRun,

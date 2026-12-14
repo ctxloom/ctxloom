@@ -18,10 +18,6 @@
 //! without never displaces), `AppendRotations`, `SetKeep` and `harp.Validate`;
 //! a session's title is S55's (a harp never changes).
 
-// The generated adapters (`angzarr-adapters.rs`, included below) route every command and apply
-// every event of the session in one function each, which grows a line per event and command.
-#![allow(clippy::too_many_lines)]
-
 // Generated code: the event enum's conversions grow a line per event.
 // `large_enum_variant`: the fact enum's biggest message (a loadout) dwarfs the
 // rest now that the engine's observations are the run's; boxing a generated
@@ -31,7 +27,13 @@ pub mod domain {
     include!(concat!(env!("OUT_DIR"), "/ctxloom.sessions.v1.domain.rs"));
 }
 include!(concat!(env!("OUT_DIR"), "/refusals.rs"));
-include!(concat!(env!("OUT_DIR"), "/angzarr-adapters.rs"));
+// The generated adapters route every command and apply every event in one function each, which
+// grows a line per event and command: allowed here and nowhere else in the crate.
+#[allow(clippy::too_many_lines)]
+mod generated_adapters {
+    include!(concat!(env!("OUT_DIR"), "/angzarr-adapters.rs"));
+}
+pub use generated_adapters::adapters;
 /// The generated registration reads each component's first implementation at
 /// `crate::default_<component>::Default<Component>`.
 mod default_session {

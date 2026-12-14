@@ -224,7 +224,7 @@ struct Racing {
 impl Racing {
     fn over(edge: &Arc<TheEdge>) -> Racing {
         Racing {
-            sink: EdgeSink::new(Arc::clone(edge)),
+            sink: EdgeSink::on(Arc::clone(edge), tokio::runtime::Handle::current()),
             during: Mutex::new(None),
         }
     }

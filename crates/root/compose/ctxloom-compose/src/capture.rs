@@ -46,31 +46,22 @@ use runs_application::{
     delivery_budget, Capture, HoldReport, Holding, HookClock, Kept, NotHeld, Outcome, Serving, Why,
 };
 
-/// A sink over an in-process edge.
+/// A sink over an in-process edge, serving every delivery on the runtime the edge's store lives
+/// on. There is no sink that builds a runtime per delivery: the store keeps its connections on
+/// the runtime that made the call, and a runtime dropped after each delivery takes the connection
+/// with it, which a store of one connection never gets back
+/// (angzarr-store-sqlite-connection-lost on the next delivery).
 pub struct EdgeSink<E: Edge + 'static> {
     edge: Arc<E>,
-    /// The runtime the edge's store lives on. None: each delivery builds a runtime of its own,
-    /// for an edge whose store holds nothing that outlives a call.
-    runtime: Option<tokio::runtime::Handle>,
+    runtime: tokio::runtime::Handle,
 }
 
 impl<E: Edge + 'static> EdgeSink<E> {
-    /// A sink that serves the books it is handed at `edge`, each on a runtime of its own.
-    pub fn new(edge: Arc<E>) -> EdgeSink<E> {
-        EdgeSink {
-            edge,
-            runtime: None,
-        }
-    }
-
-    /// A sink that serves the books it is handed at `edge`, on `runtime`: the edge's store keeps
-    /// its connections on the runtime that made them, and a runtime dropped after each delivery
-    /// takes them with it (angzarr-store-sqlite-connection-lost on the next).
+    /// A sink that serves the books it is handed at `edge`, on `runtime`. The caller waits for
+    /// each answer on its own thread, so `runtime` must have a worker other than that thread
+    /// (a multi-thread runtime, or a current-thread one driven elsewhere).
     pub fn on(edge: Arc<E>, runtime: tokio::runtime::Handle) -> EdgeSink<E> {
-        EdgeSink {
-            edge,
-            runtime: Some(runtime),
-        }
+        EdgeSink { edge, runtime }
     }
 
     /// `book` served at the edge within `within`, on this sink's runtime, waiting for the answer
@@ -81,38 +72,16 @@ impl<E: Edge + 'static> EdgeSink<E> {
         within: Duration,
     ) -> Result<Result<angzarr_embedded::Answered, Failure<Rejected>>, Delivery> {
         let edge = Arc::clone(&self.edge);
-        let serve = async move {
-            tokio::time::timeout(within, edge.record(book))
+        let (answer, answered) = std::sync::mpsc::channel();
+        self.runtime.spawn(async move {
+            let served = tokio::time::timeout(within, edge.record(book))
                 .await
-                .map_err(|_| Delivery::TimedOut)
-        };
-        if let Some(runtime) = &self.runtime {
-            let (answer, answered) = std::sync::mpsc::channel();
-            runtime.spawn(async move {
-                let _ = answer.send(serve.await);
-            });
-            return answered.recv().unwrap_or_else(|_| {
-                Err(Delivery::Unavailable {
-                    detail: "the delivery's runtime ended it".to_string(),
-                })
-            });
-        }
-        // A runtime of its own, on a thread of its own: this may be called
-        // from inside another runtime's thread, which cannot block on one.
-        std::thread::scope(|scope| {
-            let served = scope.spawn(move || {
-                let runtime = tokio::runtime::Builder::new_current_thread()
-                    .enable_time()
-                    .build()
-                    .map_err(|e| Delivery::Unavailable {
-                        detail: e.to_string(),
-                    })?;
-                runtime.block_on(serve)
-            });
-            served.join().unwrap_or_else(|_| {
-                Err(Delivery::Unavailable {
-                    detail: "the delivery panicked".to_string(),
-                })
+                .map_err(|_| Delivery::TimedOut);
+            let _ = answer.send(served);
+        });
+        answered.recv().unwrap_or_else(|_| {
+            Err(Delivery::Unavailable {
+                detail: "the delivery's runtime ended it".to_string(),
             })
         })
     }

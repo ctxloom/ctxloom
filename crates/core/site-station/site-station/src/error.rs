@@ -14,8 +14,6 @@ pub enum StationError {
     SiteHeld,
     /// The site's lock could not be taken, for `reason`.
     LockFailed { reason: String },
-    /// The endpoint file could not be published, for `reason`.
-    EndpointUnpublished { reason: String },
 }
 
 impl fmt::Display for StationError {
@@ -31,16 +29,13 @@ impl Diagnostic for StationError {
             StationError::AttachRefused { .. } => code!("attach-refused"),
             StationError::SiteHeld => code!("site-held"),
             StationError::LockFailed { .. } => code!("lock-failed"),
-            StationError::EndpointUnpublished { .. } => code!("endpoint-unpublished"),
         }
     }
 
     fn args(&self) -> Vec<(&str, Arg)> {
         match self {
             StationError::Unadmitted | StationError::SiteHeld => Vec::new(),
-            StationError::AttachRefused { reason }
-            | StationError::LockFailed { reason }
-            | StationError::EndpointUnpublished { reason } => {
+            StationError::AttachRefused { reason } | StationError::LockFailed { reason } => {
                 vec![("reason", reason.as_str().into())]
             }
         }
@@ -64,9 +59,6 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(StationError::SiteHeld),
         Box::new(StationError::LockFailed {
             reason: "permission denied".to_string(),
-        }),
-        Box::new(StationError::EndpointUnpublished {
-            reason: "no such directory".to_string(),
         }),
     ]
 }

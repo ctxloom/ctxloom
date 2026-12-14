@@ -9,20 +9,20 @@ use std::sync::Arc;
 use cli_support::Exit;
 use ctxloom_cli::{Call, Failure};
 use ctxloom_compose::daemon::{block_on, called, site_caller, Reach};
-use ctxloom_compose::station_process::{probe_endpoint, EndpointStatus};
+use ctxloom_compose::station_process::site_lock_held;
 use ctxloom_presentation::Speaker;
 use daemon_api_client::{CallError, Caller, StationCalls};
 use daemon_ports::Called;
 use daemon_proto::v1;
 use process_env::EnvSnapshot;
-use station_cli::{daemon_older, Endpoint, Served};
+use station_cli::{daemon_older, Served};
 
 use crate::Wiring;
 
 /// The noun.
 pub(crate) const NOUN: &str = "station";
 
-/// `station ...`: the daemon asked, and this machine's endpoint file probed.
+/// `station ...`: the daemon asked, and this machine's site lock probed.
 pub(crate) fn run(
     env: &Arc<EnvSnapshot>,
     version: &str,
@@ -60,28 +60,16 @@ pub(crate) fn failed(method: &str, error: CallError) -> Failure {
     }
 }
 
-/// What answers at the address, as the command says it.
-pub(crate) fn endpoint_of(probed: &EndpointStatus) -> Endpoint {
-    match probed {
-        EndpointStatus::Unpublished => Endpoint::Unpublished,
-        EndpointStatus::Unreadable => Endpoint::Unreadable,
-        EndpointStatus::Listening(record) => Endpoint::Listening {
-            host: record.host.clone(),
-            port: record.port,
-        },
-    }
-}
-
 impl Served for Daemon<'_> {
     fn status(&self, site: Option<&str>) -> Result<v1::GetSiteStatusResponse, Failure> {
         block_on(self.caller.site_status(site))?.map_err(|e| failed("GetSiteStatus", e))
     }
 
-    /// The address this machine's station published is the host site's: probed
-    /// when no other site is named.
-    fn endpoint(&self, site: Option<&str>) -> Option<Endpoint> {
+    /// Whether a station holds this machine's site lock: the host site's, probed when no other
+    /// site is named.
+    fn running(&self, site: Option<&str>) -> Option<bool> {
         site.is_none()
-            .then(|| endpoint_of(&probe_endpoint(&self.wiring.fs(), self.wiring.home())))
+            .then(|| site_lock_held(&self.wiring.fs(), self.wiring.home()))
     }
 }
 

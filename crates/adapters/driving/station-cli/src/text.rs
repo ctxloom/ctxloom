@@ -4,12 +4,10 @@ use std::io::{self, Write};
 
 use daemon_proto::v1;
 
-use crate::Endpoint;
-
-/// The site's record and what answers at its address, each on its own line, said apart.
+/// The site's record and whether a station is running here, each on its own line, said apart.
 pub(crate) fn status(
     site: &v1::GetSiteStatusResponse,
-    endpoint: Option<&Endpoint>,
+    running: Option<bool>,
     out: &mut dyn Write,
 ) -> io::Result<()> {
     writeln!(out, "Site {}", site.site)?;
@@ -18,17 +16,9 @@ pub(crate) fn status(
         (false, true) => writeln!(out, "  record: a station holds it")?,
         (false, false) => writeln!(out, "  record: no station holds it")?,
     }
-    match endpoint {
+    match running {
         None => Ok(()),
-        Some(Endpoint::Listening { host, port }) => {
-            writeln!(out, "  station: running, listening at {host}:{port}")
-        }
-        Some(Endpoint::Unpublished) => writeln!(out, "  station: none running"),
-        Some(Endpoint::Unreadable) => {
-            writeln!(
-                out,
-                "  station: running, its endpoint file names no loopback address"
-            )
-        }
+        Some(true) => writeln!(out, "  station: running"),
+        Some(false) => writeln!(out, "  station: none running"),
     }
 }

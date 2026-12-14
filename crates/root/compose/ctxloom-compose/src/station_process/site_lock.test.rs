@@ -7,9 +7,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use file_system::Fs;
-use site_station::{
-    Config, EndpointFile, EndpointRecord, Exit, Link, SiteLock, Station, StationError, Usage,
-};
+use site_station::{Config, Exit, Link, SiteLock, Station, StationError, Usage};
 
 use super::{FileSiteLock, ProcessClock};
 
@@ -73,16 +71,6 @@ impl Link for Admits {
     fn release(&mut self) {}
 }
 
-struct NoFile;
-
-impl EndpointFile for NoFile {
-    fn publish(&mut self, _: &EndpointRecord) -> Result<(), String> {
-        Ok(())
-    }
-
-    fn retract(&mut self) {}
-}
-
 struct Idle;
 
 impl Usage for Idle {
@@ -91,16 +79,14 @@ impl Usage for Idle {
     }
 }
 
-fn station_of(root: &std::path::Path) -> Station<FileSiteLock, Admits, NoFile, ProcessClock, Idle> {
+fn station_of(root: &std::path::Path) -> Station<FileSiteLock, Admits, ProcessClock, Idle> {
     Station::new(
         FileSiteLock::new(fs_over(root), &home_under(root)),
         Admits,
-        NoFile,
         ProcessClock::new(),
         Idle,
         Config {
             idle_after: Duration::from_secs(900),
-            endpoint: EndpointRecord::loopback(40123),
         },
     )
 }

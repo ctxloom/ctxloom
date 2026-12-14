@@ -7,12 +7,12 @@ use ctxloom_presentation::Speaker;
 use daemon_proto::v1;
 use presentation::Format;
 
-use super::{commands, run, Call, Endpoint, Failure, Served};
+use super::{commands, run, Call, Failure, Served};
 
 /// The daemon as the commands ask it: what it was asked, and what it answers.
 struct Fake {
     status: v1::GetSiteStatusResponse,
-    endpoint: Option<Endpoint>,
+    running: Option<bool>,
     asked: RefCell<Vec<String>>,
 }
 
@@ -22,8 +22,8 @@ impl Served for Fake {
         Ok(self.status.clone())
     }
 
-    fn endpoint(&self, _: Option<&str>) -> Option<Endpoint> {
-        self.endpoint.clone()
+    fn running(&self, _: Option<&str>) -> Option<bool> {
+        self.running
     }
 }
 
@@ -38,10 +38,7 @@ fn held() -> v1::GetSiteStatusResponse {
 fn fake() -> Fake {
     Fake {
         status: held(),
-        endpoint: Some(Endpoint::Listening {
-            host: "127.0.0.1".to_string(),
-            port: 41234,
-        }),
+        running: Some(true),
         asked: RefCell::default(),
     }
 }
@@ -65,10 +62,7 @@ fn test_status_says_who_holds_the_site_and_whether_one_runs() {
     let (result, out) = go(&fake(), &["station", "status"], Some(Format::Text));
     assert_eq!(result.unwrap(), Exit::OK);
     assert!(out.contains("a station holds it"), "{out}");
-    assert!(
-        out.contains("running, listening at 127.0.0.1:41234"),
-        "{out}"
-    );
+    assert!(out.contains("station: running"), "{out}");
 }
 
 /// A site nothing attached to says so, and a machine with no station running says that apart: the
@@ -80,7 +74,7 @@ fn test_status_says_an_unattached_site_and_no_station_running_apart() {
         site: "site-1".to_string(),
         ..v1::GetSiteStatusResponse::default()
     };
-    uses.endpoint = Some(Endpoint::Unpublished);
+    uses.running = Some(false);
     let (_, out) = go(&uses, &["station", "status"], Some(Format::Text));
     assert!(out.contains("no station holds it"), "{out}");
     assert!(out.contains("none running"), "{out}");
@@ -90,7 +84,7 @@ fn test_status_says_an_unattached_site_and_no_station_running_apart() {
 #[test]
 fn test_status_says_a_held_record_with_no_station_running() {
     let mut uses = fake();
-    uses.endpoint = Some(Endpoint::Unpublished);
+    uses.running = Some(false);
     let (_, out) = go(&uses, &["station", "status"], Some(Format::Text));
     assert!(out.contains("a station holds it"), "{out}");
     assert!(out.contains("none running"), "{out}");
@@ -105,8 +99,7 @@ fn test_status_in_json_holds_the_daemons_record_and_the_probe() {
     assert_eq!(document["type"], "ctxloom.cli.v1.StationStatus");
     let value = &document["value"];
     assert_eq!(value["attached"], true);
-    assert_eq!(value["endpoint"]["state"], "listening");
-    assert_eq!(value["endpoint"]["port"], 41234);
+    assert_eq!(value["running"], true);
 }
 
 /// `--site` names the site asked about, and none asks about the host's.

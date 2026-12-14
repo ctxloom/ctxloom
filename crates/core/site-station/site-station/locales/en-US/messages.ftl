@@ -7,4 +7,3 @@ site-station-attach-refused = the daemon refused this station's attach: { $reaso
 site-station-site-held = another station holds this site, so this one did not start
 site-station-site-held-fix = Wait for it to exit, or stop it; a station that is hung is ended by killing its process.
 site-station-lock-failed = this station could not take its site's lock: { $reason }
-site-station-endpoint-unpublished = this station's endpoint file could not be published: { $reason }

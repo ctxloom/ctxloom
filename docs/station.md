@@ -28,8 +28,13 @@ only with processes in that container, and the lock dies with it. A ctxloom
 home on a network filesystem with unreliable `flock`, and the takeover of a
 hung station on another machine, are out of scope.
 
-The command line is not a client of the station. It asks the daemon, and
-probes this machine's lock and the address a station published.
+The station binds no transport of its own. It reaches the daemon over the same pinned
+TLS as every other client, credentialed as clients already are (R-station-tls); the
+hook service it will serve comes over that TLS too. There is no challenge-response of
+its own and no plaintext loopback endpoint.
+
+The command line is not a client of the station. It asks the daemon, and probes this
+machine's lock.
 
 ## `ctxloom station status [--site SITE]`
 
@@ -39,22 +44,20 @@ running here. The two are said apart, because they can differ:
 ```text
 Site 74bc3c6e-0fac-5a6f-a071-cb8b5e2691ae
   record: a station holds it
-  station: running, listening at 127.0.0.1:41234
+  station: running
 ```
 
 - `record` is the attachment as recorded: held, free (none ever attached, or the
   last holder was released) or retired.
 - `station` is the probe of this machine: `running` when something holds the
-  site's lock and a station published an address (the endpoint file is written
-  under the lock, so a file nothing holds is a dead station's and is not
-  reported), `none running`, or a file that names no loopback address.
+  site's lock, `none running` otherwise.
 
 The probe takes the lock for an instant when it is free, so a station started in
 that instant is refused as held and starts again.
 
 `--site` names another site, whose lock this machine cannot probe (the `station`
 line is then absent); without it, the host's. `--format json` gives one
-document, the record with the probe under `endpoint`.
+document, the record with the probe as `running`.
 
 There is no takeover verb. A hung station is ended by killing its process: its
 lock is then free, and the next station takes the site. A daemon older than the

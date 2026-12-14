@@ -1,7 +1,7 @@
 //! The scheduler aggregate, driven through its kernel as the binary drives it
 //! (`Harness`, over an in-memory store).
 
-use angzarr_embedded::markup::{DomainMessage, TypedRefusal};
+use angzarr_embedded::markup::TypedRefusal;
 use angzarr_embedded::testing::{block_on_ready, Harness, Samples};
 use angzarr_embedded::v1::{Cover, FactOrigin, ReferenceBook};
 use angzarr_embedded::{

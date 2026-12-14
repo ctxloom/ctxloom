@@ -18,6 +18,7 @@ container-cli.workspace = true
 key-cli.workspace = true
 station-cli.workspace = true
 isolation-application.workspace = true
+ctxloom-policies.workspace = true
 held-projection.workspace = true
 worktree-git.workspace = true
 library-api.workspace = true

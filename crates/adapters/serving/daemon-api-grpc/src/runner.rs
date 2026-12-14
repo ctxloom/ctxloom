@@ -401,8 +401,48 @@ pub(crate) struct Acting {
     pub(crate) credential: Credential,
 }
 
+/// What a client was told of its run: where it resumed, the last sequence told, and the count of
+/// refusals each turn was told at. An item the engine refused is owed again at its own sequence,
+/// below the last told, with one more refusal: that is told again, once for each refusal.
+#[derive(Default)]
+pub(crate) struct Told {
+    after: u64,
+    last: u64,
+    at: std::collections::BTreeMap<u64, u32>,
+}
+
+impl Told {
+    /// A client that handled everything up to `after` (0: nothing).
+    pub(crate) fn after(after: u64) -> Told {
+        Told {
+            after,
+            last: after,
+            at: std::collections::BTreeMap::new(),
+        }
+    }
+
+    fn owes(&self, sequence: u64, attempts: u32) -> bool {
+        sequence > self.last || self.at.get(&sequence).is_some_and(|told| attempts > *told)
+    }
+
+    fn mark(&mut self, sequence: u64, attempts: u32) {
+        self.last = self.last.max(sequence);
+        self.at.insert(sequence, attempts);
+    }
+}
+
+/// How many times the engine refused the turn or steer `due` is, 0 for anything else.
+fn attempts_of(due: &daemon_api::Due) -> u32 {
+    match due {
+        daemon_api::Due::Turn { attempts, .. } | daemon_api::Due::Join { attempts, .. } => {
+            *attempts
+        }
+        _ => 0,
+    }
+}
+
 /// Tell the runner of `run` what its run owes after `told` (0: nothing
-/// handled), oldest first, and move `told` to the last told: a turn as `TurnReady` naming it by its
+/// handled), oldest first, and note in `told` what was told: a turn as `TurnReady` naming it by its
 /// sequence, a stop as `Close`, the run's end as `Dismiss`. A run the feed
 /// does not know as terminal is told nothing. A runner whose control stream
 /// is backed up is told the rest at the feed's next move; one that is gone
@@ -412,13 +452,17 @@ pub(crate) async fn tell_owed(
     acting: &Acting,
     registry: &Registry,
     run: &str,
-    told: &mut u64,
+    told: &mut Told,
 ) -> Result<(), ()> {
-    let Some(owed) = feeding.owed.owed(run, *told).await else {
+    let Some(owed) = feeding.owed.owed(run, told.after).await else {
         return Ok(());
     };
     for due in owed {
         let sequence = due.sequence();
+        let attempts = attempts_of(&due);
+        if !told.owes(sequence, attempts) {
+            continue;
+        }
         let cause = Cause {
             stream: format!("runs/{run}"),
             sequence,
@@ -438,7 +482,7 @@ pub(crate) async fn tell_owed(
             // is fed with the interrupt delivery, and the engine cuts by it.
             // An order of its own would cut twice.
             daemon_api::Due::Interrupt { .. } => {
-                *told = sequence;
+                told.mark(sequence, attempts);
                 continue;
             }
             // A clear is handed at most once: recorded handed first (a DUPLICATE
@@ -449,7 +493,7 @@ pub(crate) async fn tell_owed(
                 clear_id, session, ..
             } => {
                 let Some(handed) = turn::clear_handed_record(&session, &clear_id) else {
-                    *told = sequence;
+                    told.mark(sequence, attempts);
                     continue;
                 };
                 // A place on the control stream first: a clear recorded handed
@@ -478,7 +522,7 @@ pub(crate) async fn tell_owed(
                 if let Some(fed) = turn::clear_fed_record(run, &clear_id) {
                     let _ = acting.writes.record(&acting.credential, None, fed).await;
                 }
-                *told = sequence;
+                told.mark(sequence, attempts);
                 continue;
             }
             daemon_api::Due::Stop { .. } => attach_response::Kind::Close(Close {
@@ -493,7 +537,7 @@ pub(crate) async fn tell_owed(
             }),
         };
         match registry.send(run, kind) {
-            Ok(_) => *told = sequence,
+            Ok(_) => told.mark(sequence, attempts),
             Err(Unsent::Backlogged(_)) => return Ok(()),
             Err(Unsent::NotAttached(_)) => return Err(()),
         }
@@ -568,7 +612,7 @@ impl RunnerService for RunnerServer {
         let events = Arc::clone(&self.events);
         let feeding = self.feeding.clone();
         let registry = Arc::clone(&self.registry);
-        let mut told = hello.resume_after;
+        let mut told = Told::after(hello.resume_after);
         let acting = Acting {
             writes: Arc::clone(&self.writes),
             // The bootstrap token is spent by its exchange: what follows acts

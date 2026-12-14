@@ -1,0 +1,170 @@
+//! The steps of `cli/primary_loop.feature`: a primary session on a terminal, the child it launches
+//! and messages, what the child's turn ends tell it, and a post its engine's socket refuses.
+//!
+//! The primary's engine is the daemon spec's terminal stand-in (`terminal_stub`): a stub `claude`
+//! that binds the messaging socket its launch names and records every post in `posted.jsonl`, which
+//! the run's own client feeds. These steps read that record; they never wait on a clock, only on a
+//! fact the scenario made happen (a post recorded, a refusal recorded).
+
+use super::*;
+
+/// What each post on her engine's socket said, oldest first.
+fn posts(w: &World) -> Vec<String> {
+    let (_, posted) = w.daemon_spec.wake_socket.as_ref().expect("her socket");
+    files::read(posted)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .filter(|line| line["type"] == "user")
+        .filter_map(|line| line["message"]["content"].as_str().map(str::to_string))
+        .collect()
+}
+
+/// `count` posts have been recorded, and no more are recorded at the moment of looking: what a
+/// scenario that has made a later event happen (so any repeat of an earlier post would be in
+/// front of it) reads.
+fn posts_when(w: &World, count: usize) -> Vec<String> {
+    let posts = until(
+        w,
+        &format!("{count} posts on her socket"),
+        DAEMON_WAIT,
+        |w| {
+            let posts = posts(w);
+            (posts.len() >= count).then_some(posts)
+        },
+    );
+    assert_eq!(posts.len(), count, "her socket was posted: {posts:?}");
+    posts
+}
+
+#[then(expr = "her engine's socket was posted {int} wakes in all, the last holding {string}")]
+fn posted_in_all(w: &mut World, count: usize, text: String) {
+    let posts = posts_when(w, count);
+    assert!(
+        posts.last().is_some_and(|last| last.contains(&text)),
+        "the last post holds {text:?}: {posts:?}"
+    );
+}
+
+#[then(expr = "her engine's socket was posted {string} once, and {string} once after it")]
+fn posted_once_then(w: &mut World, first: String, then: String) {
+    let posts = posts_when(w, 2);
+    assert!(posts[0].contains(&first), "{first:?} first: {posts:?}");
+    assert!(posts[1].contains(&then), "{then:?} second: {posts:?}");
+}
+
+#[then(expr = "nothing was posted on her engine's socket")]
+fn nothing_posted(w: &mut World) {
+    let posts = posts(w);
+    assert!(posts.is_empty(), "her socket was posted: {posts:?}");
+}
+
+/// The stand-in of a terminal whose engine takes no post: it binds its socket, as claude does,
+/// and then dies, leaving the socket file nothing listens on (a connect is refused).
+fn refusing_terminal_stub(child: &str) -> String {
+    let take = terminal_stub(child);
+    let bound = "  printf '%s' \"$sock\" > \"$here/socket\"\n";
+    assert!(take.contains(bound), "the stand-in's shape changed");
+    take.replace(
+        bound,
+        &format!("  kill -9 \"$pid\"; wait \"$pid\" 2>/dev/null\n{bound}"),
+    )
+}
+
+#[given(
+    expr = "Alice's session {string} is idle in her terminal, whose engine's socket refuses every post"
+)]
+fn idle_on_a_refusing_terminal(w: &mut World, harp: String) {
+    end_seeded_run(w, &harp);
+    resume_on_a_terminal(w, harp, &refusing_terminal_stub(&child_stub()));
+}
+
+#[given(expr = "Alice's session {string} has ended, and was sent the wake {string}")]
+fn ended_and_sent(w: &mut World, harp: String, text: String) {
+    end_seeded_run(w, &harp);
+    let sent = run_now(w, &["session", "send", "--session", &harp, "wake", &text]);
+    assert_eq!(sent.code, 0, "{}", sent.said());
+}
+
+#[when(
+    expr = "Alice resumes {string} on her terminal, the ctxloom MCP server its engine started watching it"
+)]
+fn resumes_on_her_terminal(w: &mut World, harp: String) {
+    resume_on_a_terminal(w, harp, &terminal_stub(&child_stub()));
+}
+
+/// How many times the engine's refusal of a post is on the record of the primary's terminal run.
+fn refusals(w: &World, harp: &str) -> usize {
+    let record = record(w);
+    let root = session_root(&record, harp).expect("her session is recorded");
+    // Her terminal run is the second incarnation, her seeded run having ended.
+    run_events_of(&record, &root, 2)
+        .iter()
+        .filter(|event| event["type"] == "FeedRefused")
+        .count()
+}
+
+#[then(expr = "her engine refused the wake once, and {string} holds it")]
+fn refused_once(w: &mut World, harp: String) {
+    until(w, "the refusal recorded", DAEMON_WAIT, |w| {
+        (refusals(w, &harp) >= 1).then_some(())
+    });
+    assert_eq!(refusals(w, &harp), 1);
+}
+
+#[when("her engine's socket takes posts again")]
+fn socket_takes_posts(w: &mut World) {
+    let (_, posted) = w.daemon_spec.wake_socket.take().expect("her socket");
+    let dir = posted.parent().expect("beside the stand-in").to_path_buf();
+    let socket = files::read(dir.join("socket")).expect("where it bound");
+    files::remove(&socket);
+    let listening = Command::new(dir.join("recorder"))
+        .args([socket.as_str(), posted.to_str().expect("a path")])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("the socket's listener starts");
+    w.daemon_spec.wake_socket = Some((Some(listening), posted));
+    until(w, "her engine's socket listens", DAEMON_WAIT, |_| {
+        procs_listening(&socket).then_some(())
+    });
+}
+
+/// Whether something accepts connections on the unix socket at `path`.
+fn procs_listening(path: &str) -> bool {
+    std::os::unix::net::UnixStream::connect(path).is_ok()
+}
+
+#[when(expr = "her engine ends its turn, as its Stop hook tells {string}")]
+fn her_turn_ends(w: &mut World, harp: String) {
+    let name = session_name(w, &harp);
+    let mut env = env_of(w);
+    env.push(("CTXLOOM_SESSION".to_string(), name.clone()));
+    let uid = sessions::SessionName::parse(&name)
+        .expect("a session name")
+        .uid();
+    // The terminal run is the session's second incarnation: the seeded run ended first.
+    env.push(("CTXLOOM_RUN".to_string(), runs::run_text(&uid, 2)));
+    env.push(("CTXLOOM_INCARNATION".to_string(), "2".to_string()));
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    let mut child = w
+        .common
+        .project
+        .start_talking(&env, &["hook", "claude-code", "execute", "Stop"]);
+    crate::tests::feed(child.stdin.take().expect("stdin"), STOP);
+    let ran = crate::tests::Ran::of(child.wait_with_output().expect("the hook finishes"));
+    assert_eq!(ran.code, 0, "{}", ran.said());
+    // The turn's end is a fact on the run's stream once the daemon took it.
+    let record = record(w);
+    let root = session_root(&record, &harp).expect("her session is recorded");
+    let types: Vec<String> = run_events_of(&record, &root, 2)
+        .iter()
+        .filter_map(|event| event["type"].as_str().map(str::to_string))
+        .collect();
+    assert!(
+        types.iter().any(|kind| kind == "TurnEnded"),
+        "the hook's turn end is on her run: {types:?}; the hook said: {}",
+        ran.said()
+    );
+}

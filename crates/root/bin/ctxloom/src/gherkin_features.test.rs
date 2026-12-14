@@ -523,6 +523,7 @@ mod features {
             mcp_serve,
             mcp_tools,
             post_tool_hooks,
+            primary_loop,
             profile,
             read_extras,
             remote,

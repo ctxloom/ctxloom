@@ -38,7 +38,7 @@ fn up_to_date_is_a_version_not_older_than_the_facts() {
 fn book() -> CommandBook {
     CommandBook {
         cover: Some(Cover {
-            domain: "sessions".to_string(),
+            aggregate: "sessions".to_string(),
             ..Cover::default()
         }),
         ..CommandBook::default()

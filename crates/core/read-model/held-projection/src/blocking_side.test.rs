@@ -140,7 +140,7 @@ fn test_a_fold_dispatched_from_a_task_takes_its_lock_on_the_blocking_side() {
     let runtime = runtime();
     let book = EventBook {
         cover: Some(Cover {
-            domain: "d".to_string(),
+            aggregate: "d".to_string(),
             root: Some(Uuid::from_bytes([1; 16])),
             edition: None,
         }),

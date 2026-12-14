@@ -6,7 +6,7 @@ use super::{is_closed, since_closed};
 
 fn event(sequence: u64) -> EventPage {
     EventPage {
-        sequence,
+        sequence: Some(angzarr_embedded::v1::Sequence::at(sequence)),
         body: Some(event_page::Body::Event(Any::default())),
         meta: None,
     }

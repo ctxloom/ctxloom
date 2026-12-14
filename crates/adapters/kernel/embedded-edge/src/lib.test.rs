@@ -191,7 +191,7 @@ mod through_an_app {
 
     fn cover() -> Cover {
         Cover {
-            domain: DOMAIN.to_string(),
+            aggregate: DOMAIN.to_string(),
             root: Some(Uuid::from_bytes([9; 16])),
             edition: None,
         }
@@ -587,7 +587,7 @@ fn a_simple_requests_domain_is_hidden_as_its_exposure_says() {
     ]);
     let book = |domain: &str| CommandBook {
         cover: Some(Cover {
-            domain: domain.to_string(),
+            aggregate: domain.to_string(),
             root: None,
             edition: None,
         }),

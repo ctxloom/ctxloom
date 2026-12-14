@@ -31,7 +31,8 @@ impl Model for Pages {
                 self.folded.retain(|(r, _)| *r != root);
                 self.gone.push(root);
             } else {
-                self.folded.push((root, page.sequence));
+                self.folded
+                    .push((root, page.sequence.map_or(0, |at| at.sequence)));
             }
         }
         Ok(())
@@ -42,14 +43,14 @@ impl Model for Pages {
         let count = self.folded.iter().filter(|(r, _)| *r == root).count();
         Some(Any {
             type_url: "count".to_string(),
-            value: vec![u8::try_from(count).unwrap()],
+            value: vec![u8::try_from(count).unwrap()].into(),
         })
     }
 }
 
 fn cover(root: u8) -> Cover {
     Cover {
-        domain: "d".to_string(),
+        aggregate: "d".to_string(),
         root: Some(Uuid::from_bytes([root; 16])),
         edition: None,
     }
@@ -57,7 +58,7 @@ fn cover(root: u8) -> Cover {
 
 fn page(sequence: u64, cause: &str) -> EventPage {
     EventPage {
-        sequence,
+        sequence: Some(angzarr_embedded::v1::Sequence::at(sequence)),
         body: Some(event_page::Body::Event(Any::default())),
         meta: Some(EventMeta {
             causation: (sequence == 0).then(|| {
@@ -81,7 +82,7 @@ fn book(root: u8, sequences: std::ops::Range<u64>, cause: &str) -> EventBook {
         cover: Some(cover(root)),
         pages: sequences.map(|s| page(s, cause)).collect(),
         snapshot: None,
-        next_sequence: next,
+        next_sequence: Some(angzarr_embedded::v1::Sequence::at(next)),
         ..Default::default()
     }
 }
@@ -275,13 +276,13 @@ fn a_book_of_pages_no_store_recorded_is_folded_once() {
         cover: Some(cover(1)),
         pages: (0..n)
             .map(|sequence| EventPage {
-                sequence,
+                sequence: Some(angzarr_embedded::v1::Sequence::at(sequence)),
                 body: None,
                 meta: None,
             })
             .collect(),
         snapshot: None,
-        next_sequence: n,
+        next_sequence: Some(angzarr_embedded::v1::Sequence::at(n)),
         ..Default::default()
     };
     hand(&held, bare(2));

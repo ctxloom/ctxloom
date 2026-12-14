@@ -250,12 +250,12 @@ service Ctxloom {
   // REMOVED (R-stream-liveness): a holder's liveness is the stream it keeps
   // open to the daemon (a frontend's `WatchRun` naming its lease's `holder`, a
   // runner's `Attach`), so nothing renews. The daemon no longer serves this
-  // call: it answers UNIMPLEMENTED. The RPC stays declared, deprecated, because
+  // call: it answers UNIMPLEMENTED. The RPC stays declared, because
   // the gRPC level of the protos never deletes one (proto/buf.yaml:
   // RPC_NO_DELETE) and proto3 has no `reserved` for an RPC; it is never given
-  // another meaning.
+  // another meaning. (It carries no `deprecated` option: the generated bridge
+  // between the two packages would call the deprecated client method.)
   rpc RenewLease(RenewLeaseRequest) returns (RenewLeaseResponse) {
-    option deprecated = true;
     option (google.api.method_signature) = "run,holder";
   }
   // `session transcript show`; `transcript list` is `ListSessions` with

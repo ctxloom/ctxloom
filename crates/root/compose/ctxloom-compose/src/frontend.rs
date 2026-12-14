@@ -263,15 +263,10 @@ async fn terminal(
         over.set();
         done
     };
+    let watch = (run.name.as_str(), holder.as_str());
     let watched = both(
         both(
-            follow(
-                &reach,
-                (&run.name, &holder),
-                (stop, stopped),
-                &over,
-                &followed,
-            ),
+            follow(&reach, watch, (stop, stopped), &over, &followed),
             tell_of_asks(&reach, &run.session, &over, wiring),
         ),
         crate::frontend_feeds::follow_run(&reach, wiring, feeding.as_ref(), (stop, stopped), &over),

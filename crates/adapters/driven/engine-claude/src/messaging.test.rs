@@ -1,6 +1,8 @@
 //! claude's messaging socket as the terminal wake posts to it (owner ruling
 //! 2026-11-18; the wire measured live by `just validate-wake-claude`).
 
+use std::io;
+
 use agent_feed_port::AgentFeed;
 use agent_feed_port::{Gate, Recorded};
 
@@ -142,4 +144,25 @@ fn claude_leaves_another_engines_terminal_alone() {
         .prepare(&mut launch, std::path::Path::new("/tmp/r.sock"))
         .is_none());
     assert!(launch.args.is_empty());
+}
+
+/// A post that began and then failed is unknown, not refused: it is counted as made and said once, and
+/// never posted again (rule 6, at most once). Only a post that wrote nothing (no socket, nobody
+/// listening) is a refusal the daemon owes again.
+#[test]
+fn a_post_that_began_and_failed_is_unconfirmed_not_refused() {
+    let wake = messaging_wake(&exported(&[(SOCKET_VARIABLE, "/tmp/cc.sock")])).unwrap();
+    for kind in [
+        io::ErrorKind::TimedOut,
+        io::ErrorKind::WouldBlock,
+        io::ErrorKind::BrokenPipe,
+    ] {
+        assert_eq!(wake.settle(Err(io::Error::from(kind))), Ok(()), "{kind:?}");
+    }
+    assert_eq!(wake.unconfirmed().len(), 3);
+    assert!(wake.unconfirmed().is_empty(), "each is said once");
+    for kind in [io::ErrorKind::NotFound, io::ErrorKind::ConnectionRefused] {
+        assert!(wake.settle(Err(io::Error::from(kind))).is_err(), "{kind:?}");
+    }
+    assert!(wake.unconfirmed().is_empty());
 }

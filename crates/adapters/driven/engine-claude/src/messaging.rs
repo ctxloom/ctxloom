@@ -14,10 +14,12 @@
 //! on Windows, whose endpoint is not measured, a post fails, said.
 
 use std::fmt;
+use std::io;
 use std::sync::Arc;
 
 use agent_feed_port::AgentFeed;
 use agent_feed_port::Recorded;
+use coded_diagnostic::{code, Arg, Diagnostic};
 use surface_ports::Json;
 
 /// Where claude says its messaging socket is.
@@ -33,6 +35,8 @@ const WRITE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 struct MessagingWake {
     socket: String,
     token: String,
+    /// Posts that may have reached claude and then failed, each said once.
+    unconfirmed: std::sync::Mutex<Vec<io::Error>>,
 }
 
 impl fmt::Debug for MessagingWake {
@@ -48,6 +52,7 @@ fn messaging_wake(exported: &dyn Fn(&str) -> Option<String>) -> Option<Messaging
     Some(MessagingWake {
         socket,
         token: exported(TOKEN_VARIABLE).unwrap_or_default(),
+        unconfirmed: std::sync::Mutex::new(Vec::new()),
     })
 }
 
@@ -103,11 +108,79 @@ pub fn wire(token: &str, line: &str) -> String {
         .collect()
 }
 
+impl MessagingWake {
+    /// What became of a post: `Ok` when it was taken, and when it may have been (a write that began
+    /// and then failed or timed out: counted as made and said, never posted again, rule 6); an
+    /// `Err`, a refusal the daemon owes again, only when nothing was written (no socket, nobody
+    /// listening).
+    fn settle(&self, posted: io::Result<()>) -> Result<(), String> {
+        match posted {
+            Ok(()) => Ok(()),
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
+                ) =>
+            {
+                Err(format!("claude's messaging socket {}: {e}", self.socket))
+            }
+            Err(e) => {
+                self.unconfirmed
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .push(e);
+                Ok(())
+            }
+        }
+    }
+}
+
 impl AgentFeed for MessagingWake {
     fn post_wake(&self, _: Recorded, line: &str) -> Result<(), String> {
         let socket = std::path::Path::new(&self.socket);
-        os::socket::post_local(socket, wire(&self.token, line).as_bytes(), WRITE_TIMEOUT)
-            .map_err(|e| format!("claude's messaging socket {}: {e}", self.socket))
+        self.settle(os::socket::post_local(
+            socket,
+            wire(&self.token, line).as_bytes(),
+            WRITE_TIMEOUT,
+        ))
+    }
+
+    fn unconfirmed(&self) -> Vec<Box<dyn Diagnostic>> {
+        std::mem::take(&mut *self.unconfirmed.lock().unwrap_or_else(|e| e.into_inner()))
+            .into_iter()
+            .map(|e| {
+                Box::new(WakeUnconfirmed {
+                    socket: self.socket.clone(),
+                    detail: e.to_string(),
+                }) as Box<dyn Diagnostic>
+            })
+            .collect()
+    }
+}
+
+/// A post to claude's socket that began and whose end is not known: counted as made.
+#[derive(Debug)]
+struct WakeUnconfirmed {
+    socket: String,
+    detail: String,
+}
+
+impl fmt::Display for WakeUnconfirmed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        coded_diagnostic::display(self, f)
+    }
+}
+
+impl Diagnostic for WakeUnconfirmed {
+    fn code(&self) -> &str {
+        code!("feed-unconfirmed")
+    }
+
+    fn args(&self) -> Vec<(&str, Arg)> {
+        vec![
+            ("socket", self.socket.as_str().into()),
+            ("detail", self.detail.as_str().into()),
+        ]
     }
 }
 

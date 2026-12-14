@@ -509,7 +509,8 @@ async fn a_send_naming_a_session_that_is_not_a_uuid_is_malformed() {
 }
 
 /// A client that answers the same turn twice (it re-attached and was told it again) is recorded
-/// fed once: the second `Took` of the sequence is a DUPLICATE and writes nothing.
+/// fed once: the second answer of the sequence is a DUPLICATE, writes nothing and hands nothing to the
+/// engine (rule 6: a DUPLICATE answer does nothing).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_second_took_for_the_same_sequence_is_a_duplicate() {
     use crate::runner::tests::{turn_due, Owes, Texts};
@@ -521,7 +522,8 @@ async fn a_second_took_for_the_same_sequence_is_a_duplicate() {
     owes.set(&run(), vec![turn_due(3, &["a"])]);
     let world = World::serving(records(Some(key().digest())), Some((owes, Arc::new(Texts)))).await;
     let before = world.run_pages().await;
-    let answered = |run: String| async {
+    let world_ref = &world;
+    let answered = |run: String, handed: bool| async move {
         let (up, receiver) = mpsc::channel(4);
         up.send(TurnRequest {
             kind: Some(turn_request::Kind::Open(Open {
@@ -533,12 +535,19 @@ async fn a_second_took_for_the_same_sequence_is_a_duplicate() {
         })
         .await
         .unwrap();
-        let mut down = world
+        let mut down = world_ref
             .client()
             .turn(presenting(ReceiverStream::new(receiver), &key()))
             .await
             .expect("the turn is served")
             .into_inner();
+        if !handed {
+            assert!(
+                down.message().await.unwrap().is_none(),
+                "a duplicate hands nothing over"
+            );
+            return;
+        }
         down.message().await.unwrap().expect("the feed");
         up.send(TurnRequest {
             kind: Some(turn_request::Kind::Took(Took {
@@ -551,9 +560,9 @@ async fn a_second_took_for_the_same_sequence_is_a_duplicate() {
         // The stream ends once the fed record is written.
         assert!(down.message().await.unwrap().is_none());
     };
-    answered(run()).await;
+    answered(run(), true).await;
     assert_eq!(world.run_pages().await, before + 1, "recorded fed once");
-    answered(run()).await;
+    answered(run(), false).await;
     assert_eq!(
         world.run_pages().await,
         before + 1,

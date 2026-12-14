@@ -275,6 +275,15 @@ fn test_a_clear_gates_the_items_behind_it_on_a_driven_run() {
     );
 }
 
+/// The turn's messages recorded fed: what the daemon records BEFORE it hands them to the engine, so
+/// every refusal follows one.
+fn fed_turn(turn: u64, ids: &[&str]) -> RunEvent {
+    RunEvent::TurnFed(::runs::TurnFed {
+        turn,
+        message_ids: ids.iter().map(ToString::to_string).collect(),
+    })
+}
+
 fn refused_turn(turn: u64, ids: &[&str]) -> RunEvent {
     RunEvent::FeedRefused(::runs::FeedRefused {
         turn,
@@ -292,6 +301,7 @@ fn test_a_refused_turn_holds_its_place_and_is_told_again_after_a_turn_ends() {
         enqueued(Face::Driven),
         queued(&["a"]),
         queued(&["b"]),
+        fed_turn(1, &["a"]),
         refused_turn(1, &["a"]),
     ];
     let feed = folded(events.clone());
@@ -325,6 +335,7 @@ fn test_a_refused_turn_is_owed_below_the_resume_point_once_its_hold_is_released(
         enqueued(Face::Terminal),
         queued(&["a"]),
         queued(&["b"]),
+        fed_turn(1, &["a"]),
         refused_turn(1, &["a"]),
         RunEvent::TurnEnded(::runs::TurnEnded::default()),
     ];
@@ -332,6 +343,27 @@ fn test_a_refused_turn_is_owed_below_the_resume_point_once_its_hold_is_released(
     assert_eq!(owed.len(), 1, "only the refused turn: {owed:?}");
     assert!(
         matches!(&owed[0], Due::Turn { sequence: 1, message_ids, attempts: 1, .. } if message_ids == &["a"]),
+        "{owed:?}"
+    );
+}
+
+/// A message refused, told again and fed, and refused again has been refused twice: the count only
+/// goes up across feeds, so the second refusal is a fresh attempt the client is offered again.
+#[test]
+fn test_a_turn_refused_again_after_it_was_fed_again_carries_two_refusals() {
+    let feed = folded(vec![
+        enqueued(Face::Terminal),
+        queued(&["a"]),
+        fed_turn(1, &["a"]),
+        refused_turn(1, &["a"]),
+        RunEvent::TurnEnded(::runs::TurnEnded::default()),
+        fed_turn(1, &["a"]),
+        refused_turn(1, &["a"]),
+        RunEvent::TurnEnded(::runs::TurnEnded::default()),
+    ]);
+    let owed = dues(&feed, &run_text(), 0).unwrap();
+    assert!(
+        matches!(&owed[..], [Due::Turn { attempts: 2, .. }]),
         "{owed:?}"
     );
 }

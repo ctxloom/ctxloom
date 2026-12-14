@@ -137,6 +137,8 @@ mod feeding {
     struct Recorded {
         facts: Mutex<Vec<RecordRequest>>,
         wrote: tokio::sync::Notify,
+        /// Answer every record as a duplicate: the fact was recorded before.
+        duplicate: std::sync::atomic::AtomicBool,
     }
 
     impl Recorded {
@@ -164,9 +166,13 @@ mod feeding {
             Box::pin(async move {
                 self.facts.lock().unwrap().push(request);
                 self.wrote.notify_waiters();
+                let delivery = match self.duplicate.load(std::sync::atomic::Ordering::SeqCst) {
+                    true => WriteDelivery::Duplicate,
+                    false => WriteDelivery::Applied,
+                };
                 Ok(RecordResponse {
                     accepted: Some(Accepted {
-                        delivery: WriteDelivery::Applied.into(),
+                        delivery: delivery.into(),
                     }),
                 })
             })
@@ -189,9 +195,12 @@ mod feeding {
     }
 
     async fn world(dues: Vec<Due>) -> World {
+        world_over(dues, Arc::new(Recorded::default())).await
+    }
+
+    async fn world_over(dues: Vec<Due>, recorded: Arc<Recorded>) -> World {
         let owes = Arc::new(Owes::default());
         owes.set(RUN, dues);
-        let recorded = Arc::new(Recorded::default());
         let daemon = daemon_serving(
             &store(),
             Arc::clone(&recorded) as Arc<dyn RunnerWrites>,
@@ -404,6 +413,43 @@ mod feeding {
             Ok(3),
             "Welcome (1) and one TurnReady (2) only"
         );
+    }
+
+    /// Rule 6, a DUPLICATE answer does nothing: a message whose fed record is answered DUPLICATE was
+    /// recorded fed before, so handing it to the engine again would hand over what the record says
+    /// was handed, and nothing would fold to stop the next attach doing it once more.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn a_message_whose_fed_record_is_a_duplicate_is_not_sent() {
+        let recorded = Arc::new(Recorded::default());
+        recorded
+            .duplicate
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let world = world_over(vec![turn_due(4, &["m1"])], Arc::clone(&recorded)).await;
+        let mut turn = dial_turn(&world.daemon, &attach_key(), open_turn("4"))
+            .await
+            .unwrap();
+        world.recorded.until(1).await;
+        assert!(
+            turn.down.message().await.unwrap().is_none(),
+            "nothing was sent down the stream"
+        );
+    }
+
+    /// A turn refused twice on one attach is told twice: each refusal raises the count, and the client
+    /// is told the turn again at each.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn a_turn_refused_again_on_the_same_attach_is_told_again() {
+        let world = world(vec![turn_due(3, &["a"])]).await;
+        let mut runner = attach_after(&world, 0).await;
+        assert_eq!(next_ready(&mut runner).await, "3");
+        for refusals in 1..=2 {
+            let mut due = turn_due(3, &["a"]);
+            if let Due::Turn { attempts, .. } = &mut due {
+                *attempts = refusals;
+            }
+            world.owes.set(RUN, vec![due]);
+            assert_eq!(next_ready(&mut runner).await, "3", "refusal {refusals}");
+        }
     }
 
     /// A turn the engine refused is owed again once the feed releases its hold, and the attached client

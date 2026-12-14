@@ -106,10 +106,15 @@ fn refusals(w: &World, harp: &str) -> usize {
 
 #[then(expr = "her engine refused the wake once, and {string} holds it")]
 fn refused_once(w: &mut World, harp: String) {
-    until(w, "the refusal recorded", DAEMON_WAIT, |w| {
-        (refusals(w, &harp) >= 1).then_some(())
+    refused_times(w, harp, 1);
+}
+
+#[then(expr = "her engine refused the wake {int} times, and {string} holds it")]
+fn refused_times(w: &mut World, harp: String, times: usize) {
+    until(w, "the refusals recorded", DAEMON_WAIT, |w| {
+        (refusals(w, &harp) >= times).then_some(())
     });
-    assert_eq!(refusals(w, &harp), 1);
+    assert_eq!(refusals(w, &harp), times);
 }
 
 #[when("her engine's socket takes posts again")]
@@ -138,6 +143,18 @@ fn procs_listening(path: &str) -> bool {
 
 #[when(expr = "her engine ends its turn, as its Stop hook tells {string}")]
 fn her_turn_ends(w: &mut World, harp: String) {
+    turn_ends(w, harp, STOP);
+}
+
+/// The prompt the fixture's Stop hook names: one turn end is one fact per prompt.
+const FIXTURE_PROMPT: &str = "6f73c98d-c5b4-4d59-b470-6bfaa2590443";
+
+#[when(expr = "her engine ends its turn on the prompt {string}, as its Stop hook tells {string}")]
+fn her_turn_on_a_prompt_ends(w: &mut World, prompt: String, harp: String) {
+    turn_ends(w, harp, &STOP.replace(FIXTURE_PROMPT, &prompt));
+}
+
+fn turn_ends(w: &mut World, harp: String, payload: &str) {
     let name = session_name(w, &harp);
     let mut env = env_of(w);
     env.push(("CTXLOOM_SESSION".to_string(), name.clone()));
@@ -152,7 +169,7 @@ fn her_turn_ends(w: &mut World, harp: String) {
         .common
         .project
         .start_talking(&env, &["hook", "claude-code", "execute", "Stop"]);
-    crate::tests::feed(child.stdin.take().expect("stdin"), STOP);
+    crate::tests::feed(child.stdin.take().expect("stdin"), payload);
     let ran = crate::tests::Ran::of(child.wait_with_output().expect("the hook finishes"));
     assert_eq!(ran.code, 0, "{}", ran.said());
     // The turn's end is a fact on the run's stream once the daemon took it.

@@ -4,15 +4,14 @@
 //! ```text
 //! ctxloom station                          (bare: help)
 //! ctxloom station status   [--site SITE]
-//! ctxloom station takeover [--site SITE] [--even-if-live]
 //! ```
 //!
 //! The whole command line is parsed by the program's own; this crate gives it
 //! the `station` noun and, given the matches of one, asks the daemon
 //! ([`Served`]) and renders what it answers. The CLI is not a client of the
-//! station itself: `status` reads the daemon's record and probes the address
-//! the station published, and `takeover` is the user's alone. Neither
-//! destroys event-store history, so both are in every build.
+//! station itself: `status` reads the daemon's record and probes this machine's
+//! site lock and the address the station published. It destroys no event-store
+//! history, so it is in every build.
 
 mod commands;
 mod fault;
@@ -57,8 +56,8 @@ pub fn daemon_older(method: &str) -> Failure {
     )
 }
 
-/// What the address a station published answers: the probe of its endpoint
-/// file, which can differ from the daemon's record.
+/// What this machine's site lock and endpoint file say of its station: which can differ from the
+/// daemon's record.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "state", rename_all = "kebab-case")]
 pub enum Endpoint {
@@ -66,27 +65,17 @@ pub enum Endpoint {
     Unpublished,
     /// The file names no loopback address.
     Unreadable,
-    /// Something answers at the address.
+    /// A station holds the site's lock and published this address.
     Listening { host: String, port: u16 },
-    /// Nothing answers at the address: a station that died without retracting it.
-    Stale { host: String, port: u16 },
 }
 
 /// What the `station` commands ask of the daemon (and of this machine, for the
 /// probe). A refusal or failure is the daemon's own, in the [`Failure`] it ends
 /// the command with.
 pub trait Served {
-    /// The site's attachment, as the daemon records and sees it; the host's
+    /// The site's attachment, as the daemon records it; the host's
     /// site when none is named.
     fn status(&self, site: Option<&str>) -> Result<v1::GetSiteStatusResponse, Failure>;
-
-    /// The site's station taken over; `even_if_live` takes it from a holder
-    /// that still renews.
-    fn take_over(
-        &self,
-        site: Option<&str>,
-        even_if_live: bool,
-    ) -> Result<v1::TakeOverStationResponse, Failure>;
 
     /// What answers at the address this machine's station published: the host
     /// site's, so none when another site is named.
@@ -130,13 +119,6 @@ pub fn run<G>(
                 .answer(out, &document, |out| {
                     text::status(&answered, endpoint.as_ref(), out)
                 })
-                .map_err(output)?;
-        }
-        Some(("takeover", m)) => {
-            let site = m.get_one::<String>("site").map(String::as_str);
-            let taken = served.take_over(site, m.get_flag("even-if-live"))?;
-            speaker
-                .answer(out, &taken, |out| text::taken_over(&taken, out))
                 .map_err(output)?;
         }
         Some((other, _)) => unreachable!("clap parsed {other}, which station has not"),

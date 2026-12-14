@@ -1,7 +1,7 @@
 //! The holder gate (design 7.2): one bearer shape and one gate for the two
 //! kinds of holder, a run and a site's station. A run's behaviour is the run
 //! gate's own; a site has a closed allowlist of its own, is fenced by its
-//! epoch, and may act for a run only inside that run's footprint.
+//! attach key, and may act for a run only inside that run's footprint.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -139,12 +139,11 @@ fn run_record(principal: RunPrincipal) -> HolderRecord {
     }
 }
 
-fn site_record(epoch: u32, attach: Option<&Token>) -> HolderRecord {
+fn site_record(attach: Option<&Token>) -> HolderRecord {
     HolderRecord {
         principal: HolderPrincipal::Site(SitePrincipal {
             site: SITE.to_string(),
             kind: SiteKind::Host,
-            epoch,
             trees: vec![OWN.to_string()],
         }),
         urls: vec!["type.example/ctxloom.station.v1.RecordOwedDone".to_string()],
@@ -161,11 +160,15 @@ fn run() -> HolderId {
     HolderId::run(RUN)
 }
 
-fn fronted(epoch: u32) -> Option<Fronting> {
+fn fronted() -> Option<Fronting> {
     Some(Fronting {
         site: SITE.to_string(),
-        epoch,
     })
+}
+
+/// The attach key of the station that replaced the one `key` is.
+fn newer_key() -> Token {
+    Token::from_bytes([78; 32])
 }
 
 fn gate_over(records: &Arc<Records>) -> HolderGate {
@@ -176,11 +179,11 @@ fn gate_over(records: &Arc<Records>) -> HolderGate {
     )
 }
 
-/// A site at epoch 2 holding its attach key, and a live run it fronts.
+/// A site holding its attach key, and a live run it fronts.
 fn world() -> (Arc<Records>, HolderGate) {
     let records = Arc::new(Records::default());
-    records.set(site(), site_record(2, Some(&key())));
-    records.set(run(), run_record(run_principal(fronted(2), true)));
+    records.set(site(), site_record(Some(&key())));
+    records.set(run(), run_record(run_principal(fronted(), true)));
     let gate = gate_over(&records);
     (records, gate)
 }
@@ -265,13 +268,12 @@ fn test_a_run_holder_is_admitted_with_the_run_allowlist() {
         .is_ok());
 }
 
-/// A site's bearer is admitted as the site's station, at the epoch its record holds.
+/// A site's bearer is admitted as the site's station.
 #[test]
 fn test_a_site_holder_is_admitted_as_its_station() {
     let (_, gate) = world();
     let station = station(&identify(&gate, &credential(&site(), &key())).expect("admitted"));
     assert_eq!(station.site, SITE);
-    assert_eq!(station.epoch, 2);
     assert_eq!(station.kind, SiteKind::Host);
 }
 
@@ -384,7 +386,7 @@ fn test_the_user_recut_drops_library_commands_and_step_facts_only() {
 #[test]
 fn test_a_sites_bootstrap_is_exchanged_once() {
     let records = Arc::new(Records::default());
-    records.set(site(), site_record(1, None));
+    records.set(site(), site_record(None));
     let gate = gate_over(&records);
     let bootstrap_credential = credential(&site(), &bootstrap());
     assert!(
@@ -402,33 +404,27 @@ fn test_a_sites_bootstrap_is_exchanged_once() {
     assert!(identify(&gate, &credential(&site(), &key())).is_some());
 }
 
-/// The epoch fences a site: a station admitted at an epoch is no longer valid once the site's moves on, and a key revoked fences it too.
+/// A new attach fences a site's old station: a station admitted by one key is no longer valid once the
+/// record holds another station's key, and a key revoked fences it too.
 #[test]
-fn test_a_stale_epoch_is_unauthenticated() {
+fn test_a_replaced_station_is_unauthenticated() {
     let (records, gate) = world();
     let admitted = identify(&gate, &credential(&site(), &key())).expect("current");
     assert!(block(gate.still_valid(admitted.identity())));
-    records.edit(&site(), |record| {
-        record.principal = HolderPrincipal::Site(SitePrincipal {
-            site: SITE.to_string(),
-            kind: SiteKind::Host,
-            epoch: 3,
-            trees: Vec::new(),
-        });
-    });
+    records.edit(&site(), |record| record.attach = Some(newer_key().digest()));
     assert!(
         !block(gate.still_valid(admitted.identity())),
-        "the old epoch is fenced mid-stream"
+        "the old station is fenced mid-stream"
     );
-    let renewed = identify(&gate, &credential(&site(), &key())).expect("a new admission");
-    assert_eq!(
-        station(&renewed).epoch,
-        3,
-        "a new admission is at the new epoch"
+    assert!(
+        identify(&gate, &credential(&site(), &key())).is_none(),
+        "its key admits nothing"
     );
+    let renewed = identify(&gate, &credential(&site(), &newer_key())).expect("the new station");
+    assert!(block(gate.still_valid(renewed.identity())));
     records.edit(&site(), |record| record.attach = None);
     assert!(!block(gate.still_valid(renewed.identity())));
-    assert!(identify(&gate, &credential(&site(), &key())).is_none());
+    assert!(identify(&gate, &credential(&site(), &newer_key())).is_none());
 }
 
 /// A station owns its own site's stream and its own trees, no other site's and no other tree.
@@ -458,7 +454,7 @@ fn test_a_station_owns_its_own_streams_only() {
     assert!(!owned(&tree_cover(OUTSIDE)));
 }
 
-/// Acting for a live run it fronts at its own epoch gives the run's own view, and the footprint check on it is the run's: inside the footprint is owned, outside is not.
+/// Acting for a live run it fronts gives the run's own view, and the footprint check on it is the run's: inside the footprint is owned, outside is not.
 #[test]
 fn test_acting_for_a_run_is_judged_by_that_runs_footprint() {
     let (_, gate) = world();
@@ -475,7 +471,7 @@ fn test_acting_for_a_run_is_judged_by_that_runs_footprint() {
     assert!(!book("a/tree/nobody/granted", "content/a.md"), "no grant");
 }
 
-/// Each way acting for a run can be refused is forced: a run that is gone, not live, fronted by another site, fronted at another epoch, or fronted by none.
+/// Each way acting for a run can be refused is forced: a run that is gone, not live, fronted by another site, or fronted by none.
 #[test]
 fn test_acting_for_is_refused_unless_the_run_is_live_and_this_stations() {
     let (records, gate) = world();
@@ -485,38 +481,28 @@ fn test_acting_for_is_refused_unless_the_run_is_live_and_this_stations() {
         block(gate.acting_for(&station, OTHER_SITE)).err(),
         Some(ActingRefused::NoSuchRun)
     );
-    records.set(run(), run_record(run_principal(fronted(2), false)));
+    records.set(run(), run_record(run_principal(fronted(), false)));
     assert_eq!(refusal(&gate), Some(ActingRefused::NotLive));
     records.set(
         run(),
         run_record(run_principal(
             Some(Fronting {
                 site: OTHER_SITE.to_string(),
-                epoch: 2,
             }),
             true,
         )),
     );
     assert_eq!(refusal(&gate), Some(ActingRefused::NotYours));
-    records.set(run(), run_record(run_principal(fronted(1), true)));
-    assert_eq!(refusal(&gate), Some(ActingRefused::NotYours));
     records.set(run(), run_record(run_principal(None, true)));
     assert_eq!(refusal(&gate), Some(ActingRefused::NotYours));
 }
 
-/// A station whose epoch is no longer the site's current one cannot act for a run, even one fronted at that old epoch.
+/// A station replaced by a newer one cannot act for a run, even one its site fronts.
 #[test]
 fn test_acting_for_by_a_fenced_station_is_refused() {
     let (records, gate) = world();
     let station = station(&identify(&gate, &credential(&site(), &key())).unwrap());
-    records.edit(&site(), |record| {
-        record.principal = HolderPrincipal::Site(SitePrincipal {
-            site: SITE.to_string(),
-            kind: SiteKind::Host,
-            epoch: 3,
-            trees: Vec::new(),
-        });
-    });
+    records.edit(&site(), |record| record.attach = Some(newer_key().digest()));
     assert_eq!(
         block(gate.acting_for(&station, RUN)).err(),
         Some(ActingRefused::Fenced)
@@ -532,7 +518,7 @@ fn refusal_of(
 ) -> Option<(String, crate::DenialClass, Vec<String>)> {
     use coded_diagnostic::Diagnostic;
     let (records, gate) = world();
-    let mut principal = run_principal(fronted(2), true);
+    let mut principal = run_principal(fronted(), true);
     principal.footprint = Some(footprint);
     records.set(run(), run_record(principal));
     let admitted = identify(&gate, &credential(&run(), &key())).expect("admitted");
@@ -626,7 +612,7 @@ fn test_a_run_holder_equals_the_run_gate_on_the_same_record() {
     use crate::{MemoryRunRecords, RunRecord, RunRecords};
     let (_, gate) = world();
     let admitted = identify(&gate, &credential(&run(), &key())).expect("admitted");
-    let HolderPrincipalView(facts, limit, footprint) = view(&run_principal(fronted(2), true));
+    let HolderPrincipalView(facts, limit, footprint) = view(&run_principal(fronted(), true));
     let store = Arc::new(MemoryRunRecords::default());
     store.launched(
         RUN,
@@ -707,7 +693,7 @@ fn test_acting_for_never_unions_the_stations_trees_into_the_run() {
     });
     let station = station(&identify(&gate, &credential(&site(), &key())).unwrap());
     let runner = block(gate.acting_for(&station, RUN)).expect("acting");
-    let HolderPrincipalView(facts, limit, footprint) = view(&run_principal(fronted(2), true));
+    let HolderPrincipalView(facts, limit, footprint) = view(&run_principal(fronted(), true));
     assert_eq!(runner, crate::Runner::of(facts, limit, footprint));
     let holder = Holder::Run(runner);
     let stamped = gate.stamp(&holder, replace_book(STATION_TREE, "content/a.md"));
@@ -717,7 +703,7 @@ fn test_acting_for_never_unions_the_stations_trees_into_the_run() {
         .is_some());
 }
 
-/// Each of the station's two conditions fences it alone: the site's epoch moving, and the attach key revoked at an unchanged epoch.
+/// Each of the station's two conditions fences it alone: another station's key replacing its own, and its key revoked.
 #[test]
 fn test_each_condition_of_a_current_station_fences_it_alone() {
     let moved = |change: &dyn Fn(&mut HolderRecord)| {
@@ -728,12 +714,8 @@ fn test_each_condition_of_a_current_station_fences_it_alone() {
         block(gate.still_valid(admitted.identity()))
     };
     assert!(
-        !moved(&|record| {
-            if let HolderPrincipal::Site(site) = &mut record.principal {
-                site.epoch = 3;
-            }
-        }),
-        "the site's epoch alone"
+        !moved(&|record| record.attach = Some(newer_key().digest())),
+        "another station's key alone"
     );
     assert!(
         !moved(&|record| record.attach = None),
@@ -748,12 +730,12 @@ fn test_an_exchange_under_the_wrong_kind_is_unauthenticated() {
     let mut unissued = run_record(run_principal(None, true));
     unissued.attach = None;
     records.set(run(), unissued);
-    records.set(site(), site_record(1, None));
+    records.set(site(), site_record(None));
     // A record filed under one kind whose principal is the other's.
     let mut misfiled = run_record(run_principal(None, true));
     misfiled.attach = None;
     records.set(HolderId::site(RUN), misfiled);
-    let mut misfiled = site_record(1, None);
+    let mut misfiled = site_record(None);
     misfiled.attach = None;
     records.set(HolderId::run(SITE), misfiled);
     let gate = gate_over(&records);
@@ -890,7 +872,7 @@ fn test_a_station_acting_for_a_run_is_admitted_as_its_footprint_alone() {
     let Holder::Acting { runner, by } = admitted.identity() else {
         panic!("a run's view held by its station")
     };
-    assert_eq!((by.site.as_str(), by.epoch), (SITE, 2));
+    assert_eq!(by.site, SITE);
     assert_eq!(runner.identity().run, Uuid::from_bytes([1; 16]));
     assert!(allows(
         &admitted,
@@ -921,8 +903,19 @@ fn test_acting_for_is_unauthenticated_unless_a_current_station_asks_for_its_own_
         block(gate.admit(Arrival::Loopback, Some(&run_key), Some(RUN))).is_err(),
         "a run does not act for a run"
     );
-    records.set(run(), run_record(run_principal(fronted(1), true)));
-    assert!(block(gate.admit(Arrival::Loopback, Some(&station_key), Some(RUN))).is_err());
+    records.set(
+        run(),
+        run_record(run_principal(
+            Some(Fronting {
+                site: OTHER_SITE.to_string(),
+            }),
+            true,
+        )),
+    );
+    assert!(
+        block(gate.admit(Arrival::Loopback, Some(&station_key), Some(RUN))).is_err(),
+        "a run another site's station fronts is not this station's"
+    );
 }
 
 /// With no run named, a holder is admitted as itself, exactly as `identify` says.
@@ -938,7 +931,7 @@ fn test_admit_without_acting_for_is_identify() {
     }
 }
 
-/// A stream opened acting for a run is fenced with its station: once the station's epoch moves on, or its key is revoked, the acting principal is no longer valid and the next call on the stream is refused.
+/// A stream opened acting for a run is fenced with its station: once another station's key replaces its own, or its key is revoked, the acting principal is no longer valid and the next call on the stream is refused.
 #[test]
 fn test_a_stream_acting_for_a_run_is_fenced_when_its_station_is() {
     let acting = |change: &dyn Fn(&mut HolderRecord)| {
@@ -954,12 +947,8 @@ fn test_a_stream_acting_for_a_run_is_fenced_when_its_station_is() {
         block(gate.still_valid(opened.identity()))
     };
     assert!(
-        !acting(&|record| {
-            if let HolderPrincipal::Site(site) = &mut record.principal {
-                site.epoch = 3;
-            }
-        }),
-        "the station's epoch moved"
+        !acting(&|record| record.attach = Some(newer_key().digest())),
+        "another station's key replaced it"
     );
     assert!(
         !acting(&|record| record.attach = None),

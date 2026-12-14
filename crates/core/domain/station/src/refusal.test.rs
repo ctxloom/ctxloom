@@ -10,30 +10,8 @@ use crate::RetireStation;
 #[test]
 fn each_refusal_reads_back_as_its_rejection_by_its_type() {
     assert_eq!(
-        StationRejection::try_from(&TypedRefusal::of(&StationHeld { epoch: 4 })),
-        Ok(StationRejection::StationHeld { epoch: 4 })
-    );
-    assert_eq!(
-        StationRejection::try_from(&TypedRefusal::of(&StaleEpoch {
-            seen: 1,
-            current: 2
-        })),
-        Ok(StationRejection::StaleEpoch {
-            seen: 1,
-            current: 2
-        })
-    );
-    assert_eq!(
         StationRejection::try_from(&TypedRefusal::of(&BootstrapInvalid {})),
         Ok(StationRejection::BootstrapInvalid)
-    );
-    assert_eq!(
-        StationRejection::try_from(&TypedRefusal::of(&TtlInvalid {})),
-        Ok(StationRejection::TtlInvalid)
-    );
-    assert_eq!(
-        StationRejection::try_from(&TypedRefusal::of(&DaemonStartMissing {})),
-        Ok(StationRejection::DaemonStartMissing)
     );
     assert_eq!(
         StationRejection::try_from(&TypedRefusal::of(&SiteRetired {

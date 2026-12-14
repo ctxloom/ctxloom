@@ -10,12 +10,12 @@ pub enum StationError {
     Unadmitted,
     /// The daemon refused the attach, for `reason`.
     AttachRefused { reason: String },
-    /// The renewal for `epoch` was refused: a later attachment holds the site.
-    Superseded { epoch: u32 },
+    /// Another station holds the site's lock.
+    SiteHeld,
+    /// The site's lock could not be taken, for `reason`.
+    LockFailed { reason: String },
     /// The endpoint file could not be published, for `reason`.
     EndpointUnpublished { reason: String },
-    /// No renewal got through for `seconds`, past the attachment's time.
-    Lost { seconds: u64 },
 }
 
 impl fmt::Display for StationError {
@@ -29,21 +29,20 @@ impl Diagnostic for StationError {
         match self {
             StationError::Unadmitted => code!("unadmitted"),
             StationError::AttachRefused { .. } => code!("attach-refused"),
-            StationError::Superseded { .. } => code!("superseded"),
+            StationError::SiteHeld => code!("site-held"),
+            StationError::LockFailed { .. } => code!("lock-failed"),
             StationError::EndpointUnpublished { .. } => code!("endpoint-unpublished"),
-            StationError::Lost { .. } => code!("lost"),
         }
     }
 
     fn args(&self) -> Vec<(&str, Arg)> {
         match self {
-            StationError::Unadmitted => Vec::new(),
+            StationError::Unadmitted | StationError::SiteHeld => Vec::new(),
             StationError::AttachRefused { reason }
+            | StationError::LockFailed { reason }
             | StationError::EndpointUnpublished { reason } => {
                 vec![("reason", reason.as_str().into())]
             }
-            StationError::Superseded { epoch } => vec![("epoch", Arg::Uint(u64::from(*epoch)))],
-            StationError::Lost { seconds } => vec![("seconds", Arg::Uint(*seconds))],
         }
     }
 }
@@ -62,10 +61,12 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(StationError::AttachRefused {
             reason: "its bootstrap was spent".to_string(),
         }),
-        Box::new(StationError::Superseded { epoch: 1 }),
+        Box::new(StationError::SiteHeld),
+        Box::new(StationError::LockFailed {
+            reason: "permission denied".to_string(),
+        }),
         Box::new(StationError::EndpointUnpublished {
             reason: "no such directory".to_string(),
         }),
-        Box::new(StationError::Lost { seconds: 31 }),
     ]
 }

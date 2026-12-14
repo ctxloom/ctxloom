@@ -764,10 +764,7 @@ impl<E: Edge + 'static> Daemon<E> {
     }
 
     /// The daemon, ending the run of each frontend `liveness` has not heard
-    /// from within its lease's time, and recording the lapse of each station
-    /// attachment (`station:<site>:<epoch>`) it has not heard from within its
-    /// time. The one liveness is the renewals' too, so a station's renewal
-    /// reaches the watch that judges it.
+    /// from within its lease's time.
     pub fn keeping_liveness(mut self, liveness: Arc<crate::Liveness>) -> Daemon<E> {
         self.liveness = Some(liveness);
         self
@@ -1406,8 +1403,6 @@ impl<E: Edge + 'static> Daemon<E> {
         // The leases as the run streams say them: whose holder has gone
         // silent past its lease's time.
         busy |= self.watch_leases().await;
-        // The station attachments the same way: a holder silent past its time.
-        busy |= self.watch_stations().await;
         busy |= self.end_the_adopted().await;
         let board = self.board.step_if_changed(store, catalog).await;
         let pending = self.pending.step_if_changed(store, catalog).await;

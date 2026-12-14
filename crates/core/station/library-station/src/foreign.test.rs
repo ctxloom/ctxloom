@@ -102,9 +102,13 @@ const REQUEST: &str = "0190a4c2-7d1e-7c3a-9b5f-0123456789ab";
 
 /// Operations that make what they are told, and keep the path of each.
 #[derive(Default)]
-struct Makes(Mutex<Vec<String>>);
+struct Makes(Mutex<Vec<String>>, crate::fakes::Lock);
 
 impl Operations for Makes {
+    fn hold(&self, _: &str) -> Result<ctxloom_ports::WriteHold, Failure> {
+        Ok(self.1.hold())
+    }
+
     fn operate(
         &self,
         _: &str,
@@ -112,6 +116,7 @@ impl Operations for Makes {
         operation: &Operation,
         _: &dyn Fn(Point),
     ) -> Result<Operated, Failure> {
+        self.1.reached("made");
         let Operation::Outside { path, bytes, .. } = operation else {
             panic!("not another tool's file: {operation:?}")
         };
@@ -120,7 +125,7 @@ impl Operations for Makes {
         Ok(Operated::Done)
     }
 
-    fn sweep_staging(&self, _: &str, _: &[String]) -> Result<(), Failure> {
+    fn sweep_staging(&self, _: &str) -> Result<(), Failure> {
         Ok(())
     }
 
@@ -172,7 +177,10 @@ impl Rig {
         pending: Option<(u32, Vec<Step>)>,
         puts: &[ForeignPut],
     ) -> Result<(), StationError> {
-        let dies = |point: &str| self.points.lock().unwrap().push(point.to_string());
+        let dies = |point: &str| {
+            self.operations.1.reached(point);
+            self.points.lock().unwrap().push(point.to_string());
+        };
         let pipeline = Pipeline {
             recording: &self.record,
             scanner: Arc::new(crate::fakes::Tree::default()),
@@ -223,6 +231,16 @@ async fn test_a_fresh_foreign_write_intends_once_makes_each_file_and_records_eac
         "the intent, then a step done each"
     );
     assert_eq!(rig.reached(), ["intended", "step-1", "step-2", "done"]);
+}
+
+/// A foreign write holds its tree from before its intent to after its last step.
+#[tokio::test]
+async fn test_a_foreign_write_holds_its_tree_from_its_intent_to_its_last_step() {
+    let rig = rig();
+    rig.write(None, &[put("/p/CLAUDE.md", "one")])
+        .await
+        .unwrap();
+    rig.operations.1.assert_held_throughout();
 }
 
 /// A retry resumes where it stopped: the intent is taken up (not sent again), the step already done is not made again, and the rest are.
@@ -287,7 +305,7 @@ async fn test_a_file_that_cannot_be_made_stops_the_write_unrecorded() {
                 detail: "disk full".to_string(),
             }))
         }
-        fn sweep_staging(&self, _: &str, _: &[String]) -> Result<(), Failure> {
+        fn sweep_staging(&self, _: &str) -> Result<(), Failure> {
             Ok(())
         }
         fn purge_slot(&self, _: &str, _: &str) -> Result<(), Failure> {

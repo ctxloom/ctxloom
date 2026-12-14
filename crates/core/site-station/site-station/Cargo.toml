@@ -1,7 +1,7 @@
 [package]
 name = "site-station"
 version = "0.1.0"
-description = "A site's station process, as a state machine over ports: it attaches through the daemon's link, publishes its loopback endpoint, renews, stops itself when its epoch is stale, and exits idle"
+description = "A site's station process, as a state machine over ports: it takes the site's lock, attaches through the daemon's link, publishes its loopback endpoint, and exits idle"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -9,7 +9,6 @@ publish.workspace = true
 
 [dependencies]
 coded-diagnostic.workspace = true
-run-ports.workspace = true
 
 [dev-dependencies]
 mutants.workspace = true

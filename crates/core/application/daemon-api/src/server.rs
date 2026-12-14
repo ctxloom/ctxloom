@@ -253,14 +253,6 @@ pub trait Calls: Send + Sync {
         let _ = request;
         Box::pin(async { Err(not_served("GetSiteStatus")) })
     }
-    /// `TakeOverStation`: as `GetSiteStatus`.
-    fn take_over_station(
-        &self,
-        request: v1::TakeOverStationRequest,
-    ) -> Answer<'_, v1::TakeOverStationResponse> {
-        let _ = request;
-        Box::pin(async { Err(not_served("TakeOverStation")) })
-    }
     /// `ExportSealKey` (ONE WRITER): an edge that serves none fails it.
     fn export_seal_key(
         &self,
@@ -703,16 +695,6 @@ impl<E: Edge + 'static> Calls for Api<E> {
         Box::pin(async move {
             self.open()?;
             Api::get_site_status(self, request).await
-        })
-    }
-
-    fn take_over_station(
-        &self,
-        request: v1::TakeOverStationRequest,
-    ) -> Answer<'_, v1::TakeOverStationResponse> {
-        Box::pin(async move {
-            self.open()?;
-            Api::take_over_station(self, request).await
         })
     }
 

@@ -1,23 +1,14 @@
-//! The station RPCs where the daemon stands (`GetSiteStatus` and
-//! `TakeOverStation`): the use cases of `daemon-application`, over the
-//! daemon's station index, liveness and process host, said in the station
-//! domain's own diagnostics (its fix line included). The site is the host's
-//! when the request names none.
+//! The station RPC where the daemon stands (`GetSiteStatus`): the daemon's station index read and
+//! said as the site's recorded attachment. The site is the host's when the request names none.
+//! Whether a station is alive is the site's lock, which the command probes on its own machine.
 
-use std::sync::Arc;
-
-use daemon_api::{Answer, ApiError, Stations};
-use daemon_application::{site_status, Liveness, StationHosts, TakeOver, TakeOverError, TakenOver};
+use daemon_api::{Answer, Stations};
 use daemon_proto::v1;
-use run_ports::Edge;
-use station::StationRejection;
 use station_index::StationIndexes;
 
-/// The station RPCs: the index and liveness they read, and the takeover.
-pub(crate) struct StationDesk<E: Edge, H: StationHosts> {
-    pub(crate) takeover: TakeOver<E, H>,
+/// The station RPC: the index it reads.
+pub(crate) struct StationDesk {
     pub(crate) stations: StationIndexes,
-    pub(crate) liveness: Arc<Liveness>,
 }
 
 /// `named`, or the host's site when none is named.
@@ -29,61 +20,16 @@ fn site_of(named: &str) -> String {
     }
 }
 
-impl<E: Edge + 'static, H: StationHosts + 'static> Stations for StationDesk<E, H> {
+impl Stations for StationDesk {
     fn status(&self, request: v1::GetSiteStatusRequest) -> Answer<'_, v1::GetSiteStatusResponse> {
         Box::pin(async move {
-            let status = site_status(&self.stations, &self.liveness, &site_of(&request.site));
-            let row = status.row;
-            Ok(v1::GetSiteStatusResponse {
-                site: status.site,
-                attached: row.as_ref().is_some_and(|row| row.live),
-                epoch: row.as_ref().map_or(0, |row| row.epoch),
-                retired: row.as_ref().is_some_and(|row| row.retired),
-                ttl_seconds: row.as_ref().map_or(0, |row| row.ttl_seconds),
-                attached_at: row.as_ref().and_then(|row| row.attached_at).map(Into::into),
-                renewed_seconds_ago: status
-                    .heard_ago
-                    .map(|ago| u32::try_from(ago.as_secs()).unwrap_or(u32::MAX)),
-                silent: status.silent,
-            })
-        })
-    }
-
-    fn take_over(
-        &self,
-        request: v1::TakeOverStationRequest,
-    ) -> Answer<'_, v1::TakeOverStationResponse> {
-        Box::pin(async move {
-            let id =
-                sessions::request_id(&request.request_id).map_err(ApiError::request_id_invalid)?;
             let site = site_of(&request.site);
-            let taken = self
-                .takeover
-                .take_over(&site, request.even_if_live, &id.to_string())
-                .await
-                .map_err(|error| match error {
-                    TakeOverError::Held { epoch } => {
-                        ApiError::diagnosed(&StationRejection::StationHeld { epoch })
-                    }
-                    TakeOverError::Retired => {
-                        ApiError::diagnosed(&StationRejection::SiteRetired { site })
-                    }
-                    TakeOverError::Refused(rejection) => ApiError::diagnosed(&rejection),
-                    TakeOverError::Failed(why) => ApiError::failed(why),
-                })?;
-            Ok(match taken {
-                TakenOver::Started { epoch, ended, .. } => v1::TakeOverStationResponse {
-                    epoch,
-                    ended_epoch: ended,
-                    duplicate: false,
-                    attached: true,
-                },
-                TakenOver::Duplicate { epoch, attached } => v1::TakeOverStationResponse {
-                    epoch,
-                    ended_epoch: None,
-                    duplicate: true,
-                    attached,
-                },
+            let row = self.stations.index().site(&site);
+            Ok(v1::GetSiteStatusResponse {
+                site,
+                attached: row.as_ref().is_some_and(|row| row.live),
+                retired: row.as_ref().is_some_and(|row| row.retired),
+                attached_at: row.as_ref().and_then(|row| row.attached_at).map(Into::into),
             })
         })
     }

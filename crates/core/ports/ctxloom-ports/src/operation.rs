@@ -189,11 +189,10 @@ pub trait Operations: Send + Sync {
         at: &dyn Fn(Point),
     ) -> Result<Operated, Failure>;
 
-    /// Drop what is staged in `tree` for every request but those in `live`
-    /// (a daemon's first sight of the tree: what a killed write left there).
-    /// A request in `live` is a write still in flight, whose staging is its
-    /// own: it is never swept from under it.
-    fn sweep_staging(&self, tree: &str, live: &[String]) -> Result<(), Failure>;
+    /// Drop everything staged in `tree` (a daemon's first sight of the tree:
+    /// what a killed write left there). Only sound while the daemon is the
+    /// tree's one writer: no write of its own is in flight at first sight.
+    fn sweep_staging(&self, tree: &str) -> Result<(), Failure>;
 
     /// Drop the trash slot of `request_id` in `tree`, whole; none there is
     /// done.

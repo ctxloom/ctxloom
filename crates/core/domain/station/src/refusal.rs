@@ -9,10 +9,7 @@
 
 use angzarr_embedded::markup::TypedRefusal;
 
-use crate::{
-    BootstrapInvalid, DaemonStartMissing, SiteRetired, StaleEpoch, StationHeld, StationRejection,
-    TtlInvalid,
-};
+use crate::{BootstrapInvalid, SiteRetired, StationRejection};
 
 /// What a command handler fails with for `rejection`: the typed refusal
 /// message of the variant, one of the command's `refuses(..)` choice
@@ -41,20 +38,8 @@ impl TryFrom<&TypedRefusal> for StationRejection {
     type Error = NotOurs;
 
     fn try_from(refusal: &TypedRefusal) -> Result<Self, NotOurs> {
-        if let Some(StationHeld { epoch }) = refusal.object() {
-            return Ok(StationRejection::StationHeld { epoch });
-        }
-        if let Some(StaleEpoch { seen, current }) = refusal.object() {
-            return Ok(StationRejection::StaleEpoch { seen, current });
-        }
         if refusal.object::<BootstrapInvalid>().is_some() {
             return Ok(StationRejection::BootstrapInvalid);
-        }
-        if refusal.object::<TtlInvalid>().is_some() {
-            return Ok(StationRejection::TtlInvalid);
-        }
-        if refusal.object::<DaemonStartMissing>().is_some() {
-            return Ok(StationRejection::DaemonStartMissing);
         }
         if let Some(SiteRetired { site }) = refusal.object() {
             return Ok(StationRejection::SiteRetired { site });

@@ -1,6 +1,6 @@
 //! The holder records over the kernel's real aggregates (`TestEdge`): a
 //! site's record is what its station stream holds, so a station attached,
-//! lapsed or never launched is admitted as the stream says.
+//! released or never launched is admitted as the stream says.
 
 use std::sync::Arc;
 
@@ -14,17 +14,9 @@ use runs_application::{
 use station::StationKind;
 
 use super::StoreHolderRecords;
-use crate::{LaunchStation, Liveness, Monotonic, Presented, StationAttach, StationHosts};
+use crate::{LaunchStation, Presented, StationAttach, StationHosts};
 
 const SITE: &str = "host-1";
-
-struct Clock;
-
-impl Monotonic for Clock {
-    fn now(&self) -> std::time::Duration {
-        std::time::Duration::ZERO
-    }
-}
 
 struct Hosts;
 
@@ -68,22 +60,26 @@ fn world() -> (Arc<TestEdge>, Arc<StoreHolderRecords<TestEdge>>) {
 async fn attached(edge: &Arc<TestEdge>) {
     let launcher = LaunchStation::new(Arc::clone(edge), edge.stations(), Arc::new(Fixed(1)), Hosts);
     launcher.launch(SITE).await.unwrap();
-    StationAttach::new(
-        Arc::clone(edge),
-        edge.stations(),
-        Arc::new(Liveness::new(Arc::new(Clock))),
-        Arc::new(Fixed(0xee)),
-        None,
-    )
-    .exchange(Presented {
-        site: SITE,
-        bootstrap: &Token::from_bytes([1; 32]),
-        ttl_seconds: 30,
-        kind: StationKind::Host,
-        parent: "",
-        take_over: false,
-        request: "",
-    })
+    StationAttach::new(Arc::clone(edge), Arc::new(Fixed(0xee)))
+        .exchange(Presented {
+            site: SITE,
+            bootstrap: &Token::from_bytes([1; 32]),
+            kind: StationKind::Host,
+            parent: "",
+        })
+        .await
+        .unwrap();
+}
+
+/// The station's departure recorded, as its clean exit or the daemon's dropped connection does.
+async fn released(edge: &Arc<TestEdge>) {
+    edge.handle(crate::station_attach::fact_book(
+        SITE,
+        station::ReportRelease {
+            site: SITE.to_string(),
+        },
+        "station:host-1:released:1".to_string(),
+    ))
     .await
     .unwrap();
 }
@@ -136,16 +132,16 @@ async fn a_launched_site_holds_only_its_bootstrap() {
     assert!(gate.bootstrap(&bootstrap).await.is_ok());
 }
 
-/// An attached station is admitted by its attach key as the station of the epoch and kind the stream holds, and its spent bootstrap admits nothing.
+/// An attached station is admitted by its attach key as the station of the kind the stream holds, and its spent bootstrap admits nothing.
 #[tokio::test]
-async fn an_attached_station_is_admitted_at_the_streams_epoch_and_kind() {
+async fn an_attached_station_is_admitted_with_the_streams_kind() {
     let (edge, records) = world();
     attached(&edge).await;
     let record = records.record(&site()).await.expect("a record");
     let HolderPrincipal::Site(principal) = &record.principal else {
         panic!("a site")
     };
-    assert_eq!((principal.epoch, principal.kind), (1, SiteKind::Host));
+    assert_eq!(principal.kind, SiteKind::Host);
     assert_eq!(record.attach, Some(Token::from_bytes([0xee; 32]).digest()));
     let gate = gate(&records);
     let admitted = gate
@@ -158,7 +154,7 @@ async fn an_attached_station_is_admitted_at_the_streams_epoch_and_kind() {
     let Holder::Site(station) = admitted.identity() else {
         panic!("a station")
     };
-    assert_eq!((station.site.as_str(), station.epoch), (SITE, 1));
+    assert_eq!(station.site, SITE);
     let spent = presented(&Token::from_bytes([1; 32]));
     assert!(gate
         .identify(Arrival::Loopback, Some(&spent))
@@ -180,10 +176,9 @@ async fn a_site_key_is_not_issued_through_the_records() {
     );
 }
 
-/// A lapsed attachment fences its station: the key it held admits nothing and the station admitted before is no longer valid, and the bootstrap it spent does not come back.
+/// A released attachment fences its station: the key it held admits nothing and the station admitted before is no longer valid, and the bootstrap it spent does not come back.
 #[tokio::test]
-async fn a_lapsed_station_is_fenced_and_its_spent_bootstrap_stays_spent() {
-    use run_ports::Edge as _;
+async fn a_released_station_is_fenced_and_its_spent_bootstrap_stays_spent() {
     let (edge, records) = world();
     attached(&edge).await;
     let gate = gate(&records);
@@ -192,20 +187,16 @@ async fn a_lapsed_station_is_fenced_and_its_spent_bootstrap_stays_spent() {
         .identify(Arrival::Loopback, Some(&key))
         .await
         .expect("admitted");
-    // The attachment's time (30 s) passes with no renewal.
-    edge.advance(60);
-    edge.handle(crate::station_watch::station_lapsed_book(SITE, 1, None))
-        .await
-        .unwrap();
+    released(&edge).await;
     let record = records.record(&site()).await.expect("a record");
-    assert_eq!(record.attach, None, "the lapse revoked the key");
+    assert_eq!(record.attach, None, "the release revoked the key");
     assert!(gate.identify(Arrival::Loopback, Some(&key)).await.is_err());
     assert!(!gate.still_valid(admitted.identity()).await);
     assert!(
         gate.bootstrap(&presented(&Token::from_bytes([1; 32])))
             .await
             .is_err(),
-        "a spent bootstrap is not unspent by a lapse"
+        "a spent bootstrap is not unspent by a release"
     );
 }
 
@@ -272,12 +263,9 @@ async fn a_second_read_of_a_site_reads_only_what_the_stream_gained() {
     let records = StoreHolderRecords::new(Arc::clone(&counting));
     let first = records.record(&site()).await.expect("a record");
     assert!(first.attach.is_some());
-    edge.advance(60);
-    edge.handle(crate::station_watch::station_lapsed_book(SITE, 1, None))
-        .await
-        .unwrap();
+    released(&edge).await;
     let second = records.record(&site()).await.expect("a record");
-    assert_eq!(second.attach, None, "the lapse is seen");
+    assert_eq!(second.attach, None, "the release is seen");
     let reads = counting.from.lock().unwrap().clone();
     assert_eq!(reads[0], 0, "the first read is the whole stream");
     assert!(

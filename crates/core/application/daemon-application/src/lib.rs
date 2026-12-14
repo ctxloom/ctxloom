@@ -47,8 +47,6 @@ mod rehost;
 mod reports;
 mod runner_child;
 mod station_attach;
-mod station_takeover;
-mod station_watch;
 mod tail;
 mod terminal;
 mod unlaunched;
@@ -71,10 +69,8 @@ pub use reports::RunRecord;
 pub use run_launcher::{LostRun, Reaper, Swept};
 pub use runner_child::{Down, RunnerChild, RunnerHosts, RunnerLaunch, RunnerStreams};
 pub use station_attach::{
-    station_holder, AttachError, Attached, LaunchStation, Launched, Presented, StationAttach,
-    StationHosts,
+    AttachError, Attached, LaunchStation, Launched, Presented, StationAttach, StationHosts,
 };
-pub use station_takeover::{site_status, SiteStatus, TakeOver, TakeOverError, TakenOver};
 pub use tail::{
     stop_requested, unreadable_reason, BoxFuture, Logged, Read, Retry, RunLog, RunTail, Sleeper,
 };

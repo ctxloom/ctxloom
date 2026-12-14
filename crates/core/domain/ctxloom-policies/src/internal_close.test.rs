@@ -1,12 +1,14 @@
 //! What a written distillation owes its distill session.
 
-use angzarr_embedded::markup::{pack_message, Commands, Policy, PolicyContext};
-use angzarr_embedded::v1::{Cover, EventRef, Uuid};
-use angzarr_embedded::{Payload as _, Timestamp};
+use angzarr_embedded::markup::PolicyContext;
+use angzarr_embedded::v1::{Cover, EventRef, Sequence, Uuid};
+use angzarr_embedded::Timestamp;
 use runs::{DistillWritten, RUN_DOMAIN};
-use sessions::{SessionAggregate, SessionCommand};
+use sessions::SessionCommand;
 
 use super::{close_for, InternalClose, DISTILLED};
+use crate::domain::InternalClosePolicy as _;
+use crate::testing::sent_as;
 
 const SESSION: [u8; 16] = [5; 16];
 
@@ -21,11 +23,11 @@ fn ctx() -> PolicyContext {
     PolicyContext::new(
         EventRef {
             stream: Some(Cover {
-                domain: RUN_DOMAIN.to_string(),
+                aggregate: RUN_DOMAIN.to_string(),
                 root: Some(Uuid::from_bytes([3; 16])),
                 edition: None,
             }),
-            sequence: 0,
+            sequence: Some(Sequence::at(0)),
         },
         Uuid::from_bytes([1; 16]),
         Timestamp::default(),
@@ -44,21 +46,16 @@ fn a_written_distillation_closes_its_session() {
     assert!(close_for(&written("nobody")).is_none());
 }
 
-/// The policy sends the close for `DistillWritten` and nothing for another event of the run.
+/// The policy sends the close for `DistillWritten`. (That it answers no other event of the run is
+/// the generated adapter's: the proto lists the one event.)
 #[test]
-fn the_policy_answers_distill_written_and_no_other_event() {
+fn the_policy_answers_distill_written() {
     let session = Uuid::from_bytes(SESSION).to_string();
-    let sent: Option<Commands<SessionAggregate>> = InternalClose
-        .on_event(&pack_message(&written(&session)), &ctx())
+    let outputs = InternalClose
+        .distill_written(&written(&session), &ctx())
         .unwrap();
-    let commands = sent.expect("a close");
-    let (root, any) = &commands.orders()[0];
+    let sent = sent_as::<SessionCommand, _>(outputs);
+    let (root, command) = &sent[0];
     assert_eq!(root, &Uuid::from_bytes(SESSION));
-    assert!(matches!(
-        SessionCommand::from_any(any).unwrap(),
-        SessionCommand::CloseSession(_)
-    ));
-    let other = pack_message(&runs::TitleWritten::default());
-    let none: Option<Commands<SessionAggregate>> = InternalClose.on_event(&other, &ctx()).unwrap();
-    assert!(none.is_none());
+    assert!(matches!(command, SessionCommand::CloseSession(_)));
 }

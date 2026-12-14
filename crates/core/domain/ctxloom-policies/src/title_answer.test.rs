@@ -1,12 +1,14 @@
 //! What a titler's answer owes the session it titles.
 
-use angzarr_embedded::markup::{pack_message, Commands, Policy, PolicyContext};
-use angzarr_embedded::v1::{Cover, EventRef, Uuid};
-use angzarr_embedded::{Payload as _, Timestamp};
+use angzarr_embedded::markup::PolicyContext;
+use angzarr_embedded::v1::{Cover, EventRef, Sequence, Uuid};
+use angzarr_embedded::Timestamp;
 use runs::{TitleAnswered, RUN_DOMAIN};
-use sessions::{SessionAggregate, SessionCommand};
+use sessions::SessionCommand;
 
 use super::{suggestion, TitleAnswer};
+use crate::domain::TitleAnswerPolicy as _;
+use crate::testing::sent_as;
 
 const TARGET: [u8; 16] = [7; 16];
 const RUN: [u8; 16] = [3; 16];
@@ -29,11 +31,11 @@ fn ctx() -> PolicyContext {
     PolicyContext::new(
         EventRef {
             stream: Some(Cover {
-                domain: RUN_DOMAIN.to_string(),
+                aggregate: RUN_DOMAIN.to_string(),
                 root: Some(Uuid::from_bytes(RUN)),
                 edition: None,
             }),
-            sequence: 0,
+            sequence: Some(Sequence::at(0)),
         },
         Uuid::from_bytes([1; 16]),
         Timestamp::default(),
@@ -56,20 +58,18 @@ fn an_unusable_answer_or_target_offers_nothing() {
     assert!(suggestion("r", &answered("Title", "not-a-session")).is_none());
 }
 
-/// The policy sends the suggestion for `TitleAnswered` and nothing for any other event of the run.
+/// The policy sends the suggestion for `TitleAnswered`. (That it answers no other event of the
+/// run is the generated adapter's: the proto lists the one event.)
 #[test]
-fn the_policy_answers_title_answered_and_no_other_event() {
-    let sent: Option<Commands<SessionAggregate>> = TitleAnswer
-        .on_event(&pack_message(&answered("A title", &target())), &ctx())
+fn the_policy_answers_title_answered() {
+    let outputs = TitleAnswer
+        .title_answered(&answered("A title", &target()), &ctx())
         .unwrap();
-    let commands = sent.expect("a suggestion");
-    let (root, any) = &commands.orders()[0];
+    let sent = sent_as::<SessionCommand, _>(outputs);
+    let (root, command) = &sent[0];
     assert_eq!(root, &Uuid::from_bytes(TARGET));
-    match SessionCommand::from_any(any).unwrap() {
+    match command {
         SessionCommand::SuggestTitle(suggest) => assert_eq!(suggest.title, "A title"),
         other => panic!("not a suggestion: {other:?}"),
     }
-    let other = pack_message(&runs::RunNoticed::default());
-    let none: Option<Commands<SessionAggregate>> = TitleAnswer.on_event(&other, &ctx()).unwrap();
-    assert!(none.is_none());
 }

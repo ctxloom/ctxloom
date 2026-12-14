@@ -23,7 +23,7 @@
 // rest now that the engine's observations are the run's; boxing a generated
 // variant is not ours to do, as in the runs, approvals and library-tree layers.
 #[allow(dead_code, clippy::too_many_lines, clippy::large_enum_variant)]
-mod domain {
+pub mod domain {
     include!(concat!(env!("OUT_DIR"), "/ctxloom.sessions.v1.domain.rs"));
 }
 include!(concat!(env!("OUT_DIR"), "/refusals.rs"));
@@ -64,7 +64,6 @@ mod upcast;
 mod wake;
 
 use angzarr_embedded::Timestamp;
-use scheduler::RecordAlarmReached;
 
 pub use aggregate::SessionAggregate;
 pub use context::{drawn_on, touched, CONFIG_CHANGED};
@@ -466,7 +465,7 @@ fn title_failed(held: &SessionState, failed: &RecordTitleFailed) -> Option<Title
 fn title_retry_due(
     held: &SessionState,
     root: &[u8],
-    alarm: &RecordAlarmReached,
+    alarm: &RecordTitleAlarmReached,
 ) -> Option<TitleRetryDue> {
     let failed_at = held.title_failed_at?;
     let failures = held.title_failures;

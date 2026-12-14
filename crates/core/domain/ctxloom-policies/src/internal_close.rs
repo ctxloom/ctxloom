@@ -6,35 +6,50 @@
 //! nothing the run depends on. A titler's session is not closed here: it idles
 //! between attempts and closes with its target (the close cascade).
 
-use angzarr_embedded::coded_diagnostic::Report;
-use angzarr_embedded::markup::{Commands, Policy, PolicyContext};
+use angzarr_embedded::markup::{Outputs, Refused};
 use angzarr_embedded::v1::Uuid;
-use angzarr_embedded::{Any, Payload as _, Registry};
-use runs::{DistillWritten, RunAggregate, RunEvent};
-use sessions::{parse_id, CloseSession, SessionAggregate};
+use runs::DistillWritten;
+use sessions::{parse_id, CloseSession, SessionRoot};
+
+use crate::bugs::REFUSAL_UNANSWERED;
+use crate::domain::{
+    AggregateRoot, Bug, InternalClosePolicy, InternalClosePolicyCommand,
+    InternalClosePolicyRefusal, InternalClosePolicyRefusalSends, InternalClosePolicySends,
+    PolicyContext,
+};
 
 /// The cause an internal session's close records.
 pub const DISTILLED: &str = "distilled";
 
 /// `DistillWritten` on a distill run → `CloseSession` on the distill session.
-pub(crate) struct InternalClose;
+#[derive(Clone, Debug, Default)]
+pub struct InternalClose;
 
-impl Policy for InternalClose {
-    const NAME: &'static str = "ctxloom-policies::internal_close";
-    type Source = RunAggregate;
-    type Target = SessionAggregate;
-
-    fn on_event(
+impl InternalClosePolicy for InternalClose {
+    fn distill_written(
         &self,
-        event: &Any,
+        written: &DistillWritten,
         _ctx: &PolicyContext,
-    ) -> Result<Option<Commands<SessionAggregate>>, Report> {
-        let RunEvent::DistillWritten(written) =
-            RunEvent::from_any(event).map_err(|e| Report::of(&e))?
-        else {
-            return Ok(None);
+    ) -> Result<Outputs<InternalClosePolicySends>, Bug> {
+        Ok(match close_for(written) {
+            Some((to, close)) => Outputs::new().send_to(SessionRoot::of(to), close),
+            None => Outputs::new(),
+        })
+    }
+
+    fn refused(
+        &self,
+        _command: InternalClosePolicyCommand,
+        refusal: InternalClosePolicyRefusal,
+        _ctx: &Refused,
+    ) -> Result<Outputs<InternalClosePolicyRefusalSends>, Bug> {
+        let refusal = match refusal {
+            InternalClosePolicyRefusal::NoSession(_) => "NoSession",
+            InternalClosePolicyRefusal::NotOwner(_) => "NotOwner",
         };
-        Ok(close_for(&written).map(|(to, close)| Commands::none().to(to, close)))
+        Err(Bug::new(REFUSAL_UNANSWERED)
+            .arg("command", "CloseSession")
+            .arg("refusal", refusal))
     }
 }
 
@@ -49,13 +64,6 @@ fn close_for(written: &DistillWritten) -> Option<(Uuid, CloseSession)> {
             requester: None,
         },
     ))
-}
-
-/// Registers this module's policies on `registry`.
-pub(crate) fn register(registry: &mut Registry) {
-    registry
-        .policy(InternalClose)
-        .expect("the internal-close policy registers once");
 }
 
 #[cfg(test)]

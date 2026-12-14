@@ -4,13 +4,12 @@
 //! calling the transitions in the race's order.
 
 use angzarr_embedded::Timestamp;
-use scheduler::RecordAlarmReached;
 
 use super::{ask_expiry_alarm, ask_expiry_at, ask_key};
 use crate::aggregate::tests::Run;
 use crate::{
-    run_root, AnswerRunAsk, ApprovalOption, AskStatus, OptionKind, RecordRunAskWithdrawn,
-    RecordRunAsked, RecordRunExited, Requester, RunEvent, RunRejection,
+    run_root, AnswerRunAsk, ApprovalOption, AskStatus, OptionKind, RecordAskAlarmReached,
+    RecordRunAskWithdrawn, RecordRunAsked, RecordRunExited, Requester, RunEvent, RunRejection,
 };
 
 const REQUEST: &str = "toolu_01";
@@ -79,9 +78,9 @@ fn status_of(run: &Run, request_id: &str) -> AskStatus {
 }
 
 /// The alarm of an ask, as the scheduler delivers it at `at`.
-fn due(run: &Run, request_id: &str, at: i64) -> RecordAlarmReached {
+fn due(run: &Run, request_id: &str, at: i64) -> RecordAskAlarmReached {
     let root = run_root(&run.state().session, 1);
-    RecordAlarmReached {
+    RecordAskAlarmReached {
         alarm_id: ask_expiry_alarm(&root.value, request_id),
         at: Timestamp {
             seconds: at,
@@ -202,7 +201,6 @@ fn a_message_with_an_acp_answer_is_refused() {
 
 /// The ask's own alarm, reached at the instant it armed, denies a waiting ask.
 #[test]
-#[ignore = "alarm delivery: awaiting the R9 pattern ruling"]
 fn the_asks_alarm_expires_a_waiting_ask() {
     let mut run = Run::enqueued();
     run.fact(asked(REQUEST, 300), "ask:1");
@@ -213,7 +211,6 @@ fn the_asks_alarm_expires_a_waiting_ask() {
 
 /// An alarm for another instant, another ask, or a settled ask records nothing.
 #[test]
-#[ignore = "alarm delivery: awaiting the R9 pattern ruling"]
 fn an_alarm_that_is_not_the_asks_due_one_records_nothing() {
     let mut run = Run::enqueued();
     run.fact(asked(REQUEST, 300), "ask:1");
@@ -229,7 +226,6 @@ fn an_alarm_that_is_not_the_asks_due_one_records_nothing() {
 
 /// An answer after the ask expired is refused as settled.
 #[test]
-#[ignore = "alarm delivery: awaiting the R9 pattern ruling"]
 fn an_answer_after_expiry_is_refused() {
     let mut run = Run::enqueued();
     run.fact(asked(REQUEST, 300), "ask:1");

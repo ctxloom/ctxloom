@@ -2,6 +2,7 @@
 //! store, driven through `Kernel::handle`, which runs the policy steps a
 //! committed `SessionClosed` sets off.
 
+use crate::testing::{accepted, SessionAdapter};
 use angzarr_embedded::angzarr_ports::memory::MemoryStore;
 use angzarr_embedded::testing::{block_on_ready as ready, Samples};
 use angzarr_embedded::v1::{event_page, CommandBook, Cover, Uuid};
@@ -21,7 +22,7 @@ fn root(byte: u8) -> Uuid {
 
 fn cover(byte: u8) -> Cover {
     Cover {
-        domain: SESSION_DOMAIN.to_string(),
+        aggregate: SESSION_DOMAIN.to_string(),
         root: Some(root(byte)),
         edition: None,
     }
@@ -44,13 +45,9 @@ struct World {
 impl World {
     fn new() -> World {
         let mut registry = Registry::new();
-        registry
-            .aggregate::<SessionAggregate>(SessionAggregate::default)
-            .unwrap();
-        registry
-            .aggregate::<runs::RunAggregate>(runs::RunAggregate::default)
-            .unwrap();
-        super::super::register(&mut registry);
+        sessions::register_session(&mut registry, SessionAggregate::default).unwrap();
+        runs::register_run(&mut registry, runs::RunAggregate::default).unwrap();
+        crate::register(&mut registry);
         World {
             registry,
             store: MemoryStore::new(),
@@ -80,12 +77,11 @@ impl World {
         command: impl Into<SessionCommand>,
         sampled: &Sampled,
     ) -> Handled {
-        ready(self.kernel().handle::<SessionAggregate, _>(
+        accepted(ready(self.kernel().handle::<SessionAdapter, _>(
             &self.store,
             CommandBook::command_of(cover(byte), &command.into()),
             sampled,
-        ))
-        .unwrap_or_else(|failure| panic!("{failure:?}"))
+        )))
     }
 
     /// Session `byte`, owned by `owner` when one is named.
@@ -256,11 +252,11 @@ fn test_cascade_to_a_child_in_another_project_asks_as_the_owner_of_its_own_proje
         }],
         ..SessionClosed::default()
     };
-    let commands = super::cascade(&closed, "0a0a0a0a-0a0a-0a0a-0a0a-0a0a0a0a0a0a").unwrap();
-    let [(_, order)] = commands.orders() else {
+    let outputs = super::cascade(&closed, "0a0a0a0a-0a0a-0a0a-0a0a-0a0a0a0a0a0a").unwrap();
+    let [(_, command)] = &crate::testing::sent_as::<SessionCommand, _>(outputs)[..] else {
         panic!("one close");
     };
-    let SessionCommand::CloseSession(close) = SessionCommand::from_any(order).unwrap() else {
+    let SessionCommand::CloseSession(close) = command.clone() else {
         panic!("a close");
     };
     assert_eq!(close.requester.unwrap().project_id, "owner-project");

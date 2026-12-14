@@ -8,7 +8,7 @@
 //! viewer set and the closed keys.
 
 #[allow(dead_code)]
-mod domain {
+pub mod domain {
     include!(concat!(
         env!("OUT_DIR"),
         "/ctxloom.tree_viewers.v1.domain.rs"

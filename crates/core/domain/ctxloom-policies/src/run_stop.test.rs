@@ -2,14 +2,12 @@
 //! over one in-memory store, driven through `Kernel::handle`, which runs the
 //! policy steps a committed event sets off.
 
+use crate::testing::{accepted, fact_book, RunAdapter, SessionAdapter};
 use angzarr_embedded::angzarr_ports::memory::MemoryStore;
-use angzarr_embedded::markup::DomainMessage;
 use angzarr_embedded::testing::{block_on_ready as ready, Samples};
-use angzarr_embedded::v1::{
-    command_page, event_page, CommandBook, CommandPage, Cover, Fact, FactOrigin, Uuid,
-};
+use angzarr_embedded::v1::{event_page, CommandBook, Cover, ReferenceBook, Uuid};
 use angzarr_embedded::{
-    Any, CommandBookExt as _, Handled, Kernel, OnRetryable, Payload, Registry, Sampled, StreamRef,
+    CommandBookExt as _, Handled, Kernel, OnRetryable, Payload, Registry, Sampled, StreamRef,
 };
 use runs::{
     run_root, CredentialEvidence, EnqueueRun, Face as RunFace, RecordRunExited, RunAggregate,
@@ -34,7 +32,7 @@ fn session_text() -> String {
 
 fn session_cover() -> Cover {
     Cover {
-        domain: SESSION_DOMAIN.to_string(),
+        aggregate: SESSION_DOMAIN.to_string(),
         root: Some(session_root()),
         edition: None,
     }
@@ -42,7 +40,7 @@ fn session_cover() -> Cover {
 
 fn run_cover(incarnation: u32) -> Cover {
     Cover {
-        domain: RUN_DOMAIN.to_string(),
+        aggregate: RUN_DOMAIN.to_string(),
         root: Some(run_root(&session_text(), incarnation)),
         edition: None,
     }
@@ -58,12 +56,9 @@ struct World {
 impl World {
     fn new() -> World {
         let mut registry = Registry::new();
-        registry
-            .aggregate::<SessionAggregate>(SessionAggregate::default)
-            .unwrap()
-            .aggregate::<RunAggregate>(RunAggregate::default)
-            .unwrap();
-        super::register(&mut registry);
+        sessions::register_session(&mut registry, SessionAggregate::default).unwrap();
+        runs::register_run(&mut registry, RunAggregate::default).unwrap();
+        crate::register(&mut registry);
         World {
             registry,
             store: MemoryStore::new(),
@@ -83,18 +78,35 @@ impl World {
     }
 
     fn handle_session(&self, book: CommandBook, sampled: &Sampled) -> Handled {
+        accepted(ready(self.kernel().handle::<SessionAdapter, _>(
+            &self.store,
+            book,
+            sampled,
+        )))
+    }
+
+    fn record_session(&self, book: ReferenceBook, sampled: &Sampled) -> Handled {
         ready(
             self.kernel()
-                .handle::<SessionAggregate, _>(&self.store, book, sampled),
+                .record::<SessionAdapter, _>(&self.store, book, sampled),
         )
         .unwrap_or_else(|failure| panic!("{failure:?}"))
     }
 
     fn handle_run(&mut self, book: CommandBook) {
         let sampled = self.samples.next_sample();
+        accepted(ready(self.kernel().handle::<RunAdapter, _>(
+            &self.store,
+            book,
+            &sampled,
+        )));
+    }
+
+    fn record_run(&mut self, book: ReferenceBook) {
+        let sampled = self.samples.next_sample();
         ready(
             self.kernel()
-                .handle::<RunAggregate, _>(&self.store, book, &sampled),
+                .record::<RunAdapter, _>(&self.store, book, &sampled),
         )
         .unwrap_or_else(|failure| panic!("{failure:?}"));
     }
@@ -126,7 +138,7 @@ impl World {
                 watcher: "mcp:1".to_string(),
             };
             let sampled = self.samples.next_sample();
-            self.handle_session(
+            self.record_session(
                 fact_book(session_cover(), watch, "watch:s:mcp:1:open"),
                 &sampled,
             );
@@ -201,7 +213,7 @@ impl World {
             unfinished_messages: Vec::new(),
         };
         let sampled = self.samples.next_sample();
-        self.handle_session(fact_book(session_cover(), ended, "inc:1:end"), &sampled);
+        self.record_session(fact_book(session_cover(), ended, "inc:1:end"), &sampled);
     }
 
     /// The first run exits.
@@ -211,7 +223,7 @@ impl World {
             signal: 0,
             diagnosis: Default::default(),
         };
-        self.handle_run(fact_book(run_cover(1), exited, "exit:r"));
+        self.record_run(fact_book(run_cover(1), exited, "exit:r"));
     }
 }
 
@@ -219,22 +231,6 @@ fn session_ref(session: &str) -> SessionRef {
     SessionRef {
         project_id: "calm-otter".to_string(),
         session: session.to_string(),
-    }
-}
-
-fn fact_book(cover: Cover, fact: impl DomainMessage, external_id: &str) -> CommandBook {
-    CommandBook {
-        cover: Some(cover),
-        page: Some(CommandPage {
-            body: Some(command_page::Body::Fact(Fact {
-                payload: Some(Any::from_msg(&fact.to_wire()).unwrap()),
-                origin: Some(FactOrigin {
-                    external_id: external_id.to_string(),
-                    description: String::new(),
-                }),
-            })),
-            ..CommandPage::default()
-        }),
     }
 }
 
@@ -341,9 +337,9 @@ fn test_close_after_the_run_ended_records_no_stop() {
 #[test]
 fn test_register_adds_the_close_stops_run_policy() {
     let mut registry = Registry::new();
-    super::register(&mut registry);
+    crate::register(&mut registry);
     assert!(registry
         .catalog()
         .policy_names()
-        .any(|name| name == "ctxloom-policies::close_stops_run"));
+        .any(|name| name == "policy-close-stops-run"));
 }

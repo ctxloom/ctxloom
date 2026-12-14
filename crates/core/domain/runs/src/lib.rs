@@ -8,7 +8,7 @@
 // size; a command is built once per run, so the size costs nothing. The event
 // enum's conversions grow a line per event (as the sessions domain's do).
 #[allow(dead_code, clippy::large_enum_variant, clippy::too_many_lines)]
-mod domain {
+pub mod domain {
     include!(concat!(env!("OUT_DIR"), "/ctxloom.runs.v1.domain.rs"));
 }
 include!(concat!(env!("OUT_DIR"), "/refusals.rs"));
@@ -61,7 +61,9 @@ pub use asks::{
 };
 pub use domain::*;
 pub use grants::{normalised, GRANT_ASK_SECONDS, GRANT_TOOL};
-pub use lease::{lease_expires, Lease, DAEMON_HOLDERS, LEASE_EXPIRED, LOST_TURN};
+pub use lease::{
+    lease_expires, Lease, DAEMON_HOLDERS, LEASE_ALARM_PREFIX, LEASE_EXPIRED, LOST_TURN,
+};
 pub use options::{
     bounded, claude_options, kind_word, Bounded, ALLOW_ALWAYS, ALLOW_ONCE, ALLOW_SESSION, DENY,
     DENY_ALWAYS, EXCERPT_BYTES,

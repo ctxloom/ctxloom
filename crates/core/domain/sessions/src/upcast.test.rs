@@ -228,7 +228,7 @@ const REASON: &str = "titler ended without an answer";
 fn recorded_old_title_failed(sequence: u64) -> EventPage {
     page(
         sequence,
-        &sessions_proto::v1::TitleFailed {
+        &sessions_proto::v0::TitleFailed {
             retitle: RETITLE.to_string(),
             reason: REASON.to_string(),
             attempt: 0,
@@ -435,7 +435,7 @@ struct MintedWorkspaceProbe {
 
 fn minted_any(workspace: Option<&str>) -> Any {
     Any {
-        type_url: <sessions_proto::v1::SessionMinted as prost::Name>::type_url(),
+        type_url: <sessions_proto::v0::SessionMinted as prost::Name>::type_url(),
         value: MintedWorkspaceProbe {
             harp: "s".to_string(),
             workspace: workspace.map(str::to_string),
@@ -555,7 +555,7 @@ fn main_message(sequence: u64, id: &str) -> EventPage {
     };
     let mut page = super::recorded_inform(sequence, id, "");
     page.body = Some(event_page::Body::Event(Any {
-        type_url: <sessions_proto::v1::MessageSent as prost::Name>::type_url(),
+        type_url: <sessions_proto::v0::MessageSent as prost::Name>::type_url(),
         value: stored.encode_to_vec().into(),
     }));
     page
@@ -638,4 +638,42 @@ fn a_current_message_is_not_settled_and_a_child_still_waits_for_its_run() {
     assert_eq!(unhanded_after(&pages), ["m1"]);
     let stream = block_on_ready(Stream::<Adapter>::replay(cover(), &pages, &registry())).unwrap();
     assert!(!sent_in(&stream)[0].settled);
+}
+
+// ------------------------------------------------ the registry check
+
+/// The domain's registry as the daemon builds it passes angzarr's check: no rule takes a type
+/// the aggregate holds as current, no two rules take one type, and every chain ends in
+/// current types.
+#[test]
+fn the_upcaster_passes_the_registry_check() {
+    let checked = registry().check();
+    assert!(checked.is_ok(), "{:?}", checked.err());
+}
+
+/// The check can fail: a rule that takes a current type, the old same-type recast, is refused
+/// by it as taking a current type.
+#[test]
+fn a_rule_taking_a_current_type_fails_the_registry_check() {
+    use angzarr_embedded::Misconfigured;
+    let mut registry = Registry::new();
+    crate::register_session(&mut registry, SessionAggregate::default).unwrap();
+    let same_type = "ctxloom.sessions.v1.MessageSent";
+    registry
+        .upcast_with(
+            SESSION_DOMAIN,
+            angzarr_embedded::Upcaster::new("sessions-upcaster", SESSION_DOMAIN).on_event(
+                same_type,
+                &[same_type],
+                |stored| Ok(stored.clone()),
+            ),
+        )
+        .unwrap();
+    let problems = registry.check().expect_err("a current type is taken");
+    assert!(
+        problems
+            .iter()
+            .any(|problem| matches!(problem, Misconfigured::UpcastFromCurrentType { .. })),
+        "{problems:?}"
+    );
 }

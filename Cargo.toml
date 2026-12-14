@@ -111,6 +111,7 @@ scheduler = { path = "crates/core/domain/scheduler" }
 scheduler-ports = { path = "crates/core/ports/scheduler-ports" }
 scheduler-loop = { path = "crates/core/application/scheduler-loop" }
 scheduler-fixture = { path = "crates/core/domain/scheduler-fixture" }
+scheduler-fixture-wiring = { path = "crates/core/domain/scheduler-fixture-wiring" }
 scheduler-due = { path = "crates/core/read-model/scheduler-due" }
 pending-launches = { path = "crates/core/read-model/pending-launches" }
 pending-messages = { path = "crates/core/read-model/pending-messages" }

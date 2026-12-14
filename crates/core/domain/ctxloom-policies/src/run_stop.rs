@@ -6,11 +6,13 @@
 //! The run accepts the stop whether or not it has been enqueued, and an ended
 //! run has nothing to stop, so the run never refuses it.
 
-use angzarr_embedded::coded_diagnostic::Report;
-use angzarr_embedded::markup::{no_refusal_handler, Commands, Policy, PolicyContext, Refused};
-use angzarr_embedded::{Any, Payload as _, Registry};
-use runs::{run_root, RequestStop, Requester, RunAggregate};
-use sessions::{SessionAggregate, SessionClosed, SessionEvent};
+use angzarr_embedded::markup::Outputs;
+use runs::{run_root, RequestStop, Requester, RunRoot};
+use sessions::SessionClosed;
+
+use crate::domain::{
+    AggregateRoot, Bug, CloseStopsRunPolicy, CloseStopsRunPolicySends, PolicyContext,
+};
 
 /// The reason and cause a stop for a close records, as the daemon's own close
 /// records them.
@@ -18,30 +20,22 @@ const CLOSED: &str = "closed";
 
 /// `SessionClosed` on a session → `RequestStop` on the run of its open
 /// incarnation.
-pub(crate) struct CloseStopsRun;
+#[derive(Clone, Debug, Default)]
+pub struct CloseStopsRun;
 
-impl Policy for CloseStopsRun {
-    const NAME: &'static str = "ctxloom-policies::close_stops_run";
-    type Source = SessionAggregate;
-    type Target = RunAggregate;
-
-    fn on_event(
+impl CloseStopsRunPolicy for CloseStopsRun {
+    fn session_closed(
         &self,
-        event: &Any,
+        closed: &SessionClosed,
         ctx: &PolicyContext,
-    ) -> Result<Option<Commands<RunAggregate>>, Report> {
-        let SessionEvent::SessionClosed(closed) =
-            SessionEvent::from_any(event).map_err(|e| Report::of(&e))?
-        else {
-            return Ok(None);
-        };
+    ) -> Result<Outputs<CloseStopsRunPolicySends>, Bug> {
         let session = ctx.source_root().to_string();
-        Ok(stop_for(&closed)
-            .map(|(incarnation, stop)| Commands::none().to(run_root(&session, incarnation), stop)))
-    }
-
-    fn on_refused(&self, refused: &Refused) -> Result<Any, Report> {
-        Err(no_refusal_handler(refused))
+        Ok(match stop_for(closed) {
+            Some((incarnation, stop)) => {
+                Outputs::new().send_to(RunRoot::of(run_root(&session, incarnation)), stop)
+            }
+            None => Outputs::new(),
+        })
     }
 }
 
@@ -61,13 +55,6 @@ fn stop_for(closed: &SessionClosed) -> Option<(u32, RequestStop)> {
             },
         )
     })
-}
-
-/// Registers this module's policies on `registry`.
-pub(crate) fn register(registry: &mut Registry) {
-    registry
-        .policy(CloseStopsRun)
-        .expect("the close-stops-run policy registers once");
 }
 
 #[cfg(test)]

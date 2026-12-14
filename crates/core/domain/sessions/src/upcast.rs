@@ -5,9 +5,13 @@
 //!
 //! Each stored event type that ever changed shape is a tidemark registry over
 //! protobuf bytes: one frozen type per old version, one forward step to the
-//! next, and a detector that tells a payload's version from its bytes (a
-//! message carries none). angzarr's [`Upcaster`] is only where each registry
-//! is hooked in, through the one adapter, [`Versions`].
+//! next. A rule may not take a current type (angzarr's spec 14.155), so the
+//! frozen type has a name of its own in a frozen package,
+//! `ctxloom.sessions.v0.<Type>` (`proto/ctxloom/sessions/v0`), and the rule takes
+//! that name and answers the current `ctxloom.sessions.v1` type. A page of the
+//! old shape is stored under the frozen name; a payload stored under the current
+//! name is current and no rule touches it. angzarr's [`Upcaster`] is only where
+//! each registry is hooked in, through the one adapter, [`Versions`].
 
 use std::any::Any as StdAny;
 
@@ -43,26 +47,40 @@ const FROM: u32 = tidemark::UNSTAMPED;
 /// The version this build writes.
 const CURRENT: u32 = 1;
 
+/// The frozen types the rules take, and the current ones they answer.
+const MESSAGE_SENT_V0: &str = "ctxloom.sessions.v0.MessageSent";
+const TITLE_FAILED_V0: &str = "ctxloom.sessions.v0.TitleFailed";
+const SESSION_MINTED_V0: &str = "ctxloom.sessions.v0.SessionMinted";
 const MESSAGE_SENT: &str = "ctxloom.sessions.v1.MessageSent";
 const TITLE_FAILED: &str = "ctxloom.sessions.v1.TitleFailed";
 const SESSION_MINTED: &str = "ctxloom.sessions.v1.SessionMinted";
+
+/// The frozen shapes, generated from `ctxloom.sessions.v0`: a frozen version never changes.
+use sessions_proto::v0::{
+    MessageSent as MessageSentV0, SessionMinted as SessionMintedV0, TitleFailed as TitleFailedV0,
+};
+
+/// What a forward step answers: the current type, wrapped. A step is a `From` of the
+/// frozen type (generated in `ctxloom.sessions.v0`), and neither type is this crate's,
+/// so the impl is on the wrapper.
+struct Recast<T>(T);
 
 /// A stored event type's registry, with what loads a payload through it: the
 /// one adapter between an angzarr rule (a payload in, a payload out) and
 /// tidemark (a version's bytes in, the current object out).
 struct Versions<C> {
-    registry: Registry<C>,
+    registry: Registry<Recast<C>>,
     decoders: Decoders,
     /// The type name the rule is registered for, named in the error of a
     /// payload no step carries up.
     rule: &'static str,
 }
 
-impl<C: StdAny + Message + Default + PartialEq> Versions<C> {
-    /// `stored` as the current version. A payload the step altered nothing of
-    /// is returned as stored, byte for byte (unknown fields kept). The step
-    /// always runs for a payload of version 0, so "nothing altered" is the
-    /// carried object equal to the payload read as the current type, which
+impl<C: StdAny + Message + Default + PartialEq + prost::Name> Versions<C> {
+    /// `stored`, a payload of the frozen type, as the current type. A payload the
+    /// step altered nothing of keeps its bytes as stored (unknown fields kept),
+    /// under the current type's name. The step always runs, so "nothing altered"
+    /// is the carried object equal to the payload read as the current type, which
     /// holds any value of an enum.
     fn recast(&self, stored: &Any) -> Result<Any, UpcastError> {
         let migrated = tidemark_prost::load(&self.registry, &self.decoders, &stored.value, FROM)
@@ -76,12 +94,13 @@ impl<C: StdAny + Message + Default + PartialEq> Versions<C> {
                 error,
             })
         })?;
-        if as_read == migrated.object {
-            return Ok(stored.clone());
-        }
+        let value = match as_read == migrated.object.0 {
+            true => stored.value.clone(),
+            false => tidemark_prost::encode(&migrated.object.0).into(),
+        };
         Ok(Any {
-            type_url: stored.type_url.clone(),
-            value: tidemark_prost::encode(&migrated.object).into(),
+            type_url: C::type_url(),
+            value,
         })
     }
 }
@@ -94,57 +113,33 @@ pub fn session_upcaster() -> Upcaster {
     let failed = title_failed();
     let minted = session_minted();
     Upcaster::new("sessions-upcaster", SESSION_DOMAIN)
-        .on_event(MESSAGE_SENT, &[MESSAGE_SENT], move |stored| {
+        .on_event(MESSAGE_SENT_V0, &[MESSAGE_SENT], move |stored| {
             sent.recast(stored)
         })
-        .on_event(TITLE_FAILED, &[TITLE_FAILED], move |stored| {
+        .on_event(TITLE_FAILED_V0, &[TITLE_FAILED], move |stored| {
             failed.recast(stored)
         })
-        .on_event(SESSION_MINTED, &[SESSION_MINTED], move |stored| {
+        .on_event(SESSION_MINTED_V0, &[SESSION_MINTED], move |stored| {
             minted.recast(stored)
         })
-}
-
-/// `MessageSent` version 0: everything written before payloads were stamped,
-/// its delivery a number that may be the retired inform, which the current
-/// type, holding the enum, has no value for. A frozen version never changes.
-#[derive(Clone, PartialEq, prost::Message)]
-struct MessageSentV0 {
-    #[prost(string, tag = "1")]
-    message_id: String,
-    #[prost(int32, tag = "2")]
-    delivery: i32,
-    #[prost(string, tag = "3")]
-    text: String,
-    #[prost(message, optional, tag = "4")]
-    sender: Option<sessions_proto::v1::SessionRef>,
-    #[prost(string, optional, tag = "5")]
-    in_reply_to: Option<String>,
-    // No payload is stamped, so a message recorded in the current shape is
-    // read through this type too: the addressing it carries is carried on,
-    // not dropped. A message of version 0 never wrote these.
-    #[prost(uint32, tag = "6")]
-    run: u32,
-    #[prost(int32, tag = "7")]
-    face: i32,
-    #[prost(string, tag = "8")]
-    engine: String,
-    #[prost(message, optional, tag = "9")]
-    sender_turn: Option<sessions_proto::v1::SenderTurn>,
-    #[prost(bool, tag = "10")]
-    settled: bool,
 }
 
 /// 0 to 1: an inform becomes a wake whose text opens with
 /// [`INFORM_RECAST_NOTE`]; any other delivery is carried as it is. A message
 /// that predates its addressing has no incarnation, and the gated face; one
 /// that recorded no face is settled (its consumption is not in this stream).
-impl From<MessageSentV0> for sessions_proto::v1::MessageSent {
+impl From<MessageSentV0> for Recast<sessions_proto::v1::MessageSent> {
     fn from(old: MessageSentV0) -> Self {
+        Recast(Self::recast(old))
+    }
+}
+
+impl Recast<sessions_proto::v1::MessageSent> {
+    fn recast(old: MessageSentV0) -> sessions_proto::v1::MessageSent {
         let inform = old.delivery == INFORM;
         // No face: the build that wrote it handled delivery its own way.
         let settled = old.settled || old.face == UNSPECIFIED_FACE;
-        Self {
+        sessions_proto::v1::MessageSent {
             message_id: old.message_id,
             delivery: if inform {
                 sessions_proto::v1::Delivery::Wake.into()
@@ -173,41 +168,28 @@ impl From<MessageSentV0> for sessions_proto::v1::MessageSent {
 fn message_sent() -> Versions<sessions_proto::v1::MessageSent> {
     Versions {
         registry: Registry::builder(FROM, CURRENT)
-            .forward::<MessageSentV0, sessions_proto::v1::MessageSent>(FROM)
+            .forward::<MessageSentV0, Recast<sessions_proto::v1::MessageSent>>(FROM)
             .build()
             .unwrap_or_else(|e| panic!("the MessageSent versions do not chain: {e}")),
-        decoders: Decoders::new()
-            .at::<MessageSentV0>(FROM)
-            .at::<sessions_proto::v1::MessageSent>(CURRENT),
-        rule: MESSAGE_SENT,
+        decoders: Decoders::new().at::<MessageSentV0>(FROM),
+        rule: MESSAGE_SENT_V0,
     }
-}
-
-/// `TitleFailed` version 0: everything written before payloads were stamped,
-/// the failures of the first shape (a retitle and a reason) and of the typed
-/// one alike. A frozen version never changes.
-#[derive(Clone, PartialEq, prost::Message)]
-struct TitleFailedV0 {
-    #[prost(string, tag = "1")]
-    retitle: String,
-    #[prost(string, tag = "2")]
-    reason: String,
-    #[prost(uint32, tag = "3")]
-    attempt: u32,
-    #[prost(int32, tag = "4")]
-    kind: i32,
-    #[prost(string, tag = "5")]
-    inputs: String,
 }
 
 /// 0 to 1: a failure with no kind was terminal ("not owed again"), so it
 /// needs a change rather than a retry; with no attempt, the one failure per
 /// retitle its key allowed makes it attempt one; the inputs, never recorded,
 /// stay empty. A typed, numbered failure is carried as it is.
-impl From<TitleFailedV0> for sessions_proto::v1::TitleFailed {
+impl From<TitleFailedV0> for Recast<sessions_proto::v1::TitleFailed> {
     fn from(old: TitleFailedV0) -> Self {
+        Recast(Self::recast(old))
+    }
+}
+
+impl Recast<sessions_proto::v1::TitleFailed> {
+    fn recast(old: TitleFailedV0) -> sessions_proto::v1::TitleFailed {
         let untyped = old.kind == i32::from(sessions_proto::v1::TitleFailureKind::Unspecified);
-        Self {
+        sessions_proto::v1::TitleFailed {
             retitle: old.retitle,
             reason: old.reason,
             attempt: if old.attempt == 0 {
@@ -228,51 +210,24 @@ impl From<TitleFailedV0> for sessions_proto::v1::TitleFailed {
 fn title_failed() -> Versions<sessions_proto::v1::TitleFailed> {
     Versions {
         registry: Registry::builder(FROM, CURRENT)
-            .forward::<TitleFailedV0, sessions_proto::v1::TitleFailed>(FROM)
+            .forward::<TitleFailedV0, Recast<sessions_proto::v1::TitleFailed>>(FROM)
             .build()
             .unwrap_or_else(|e| panic!("the TitleFailed versions do not chain: {e}")),
-        decoders: Decoders::new()
-            .at::<TitleFailedV0>(FROM)
-            .at::<sessions_proto::v1::TitleFailed>(CURRENT),
-        rule: TITLE_FAILED,
+        decoders: Decoders::new().at::<TitleFailedV0>(FROM),
+        rule: TITLE_FAILED_V0,
     }
 }
 
-/// `SessionMinted` version 0: everything written before payloads were
-/// stamped, its workspace axis optional (a session minted before the axis was
-/// recorded holds none). A frozen version never changes.
-#[derive(Clone, PartialEq, prost::Message)]
-struct SessionMintedV0 {
-    #[prost(string, tag = "1")]
-    harp: String,
-    #[prost(string, tag = "2")]
-    project_id: String,
-    #[prost(string, tag = "3")]
-    project_dir: String,
-    #[prost(string, tag = "4")]
-    output_dir: String,
-    #[prost(string, tag = "5")]
-    engine: String,
-    #[prost(int32, tag = "6")]
-    origin: i32,
-    #[prost(message, optional, tag = "7")]
-    started_at: Option<angzarr_embedded::Timestamp>,
-    #[prost(uint32, tag = "8")]
-    depth: u32,
-    #[prost(message, optional, tag = "9")]
-    owner: Option<sessions_proto::v1::SessionRef>,
-    #[prost(string, optional, tag = "10")]
-    workspace: Option<String>,
-    #[prost(string, optional, tag = "11")]
-    title: Option<String>,
-    #[prost(string, tag = "12")]
-    runtime: String,
+/// 0 to 1: a session with no recorded workspace axis was minted on `none`.
+impl From<SessionMintedV0> for Recast<sessions_proto::v1::SessionMinted> {
+    fn from(old: SessionMintedV0) -> Self {
+        Recast(Self::recast(old))
+    }
 }
 
-/// 0 to 1: a session with no recorded workspace axis was minted on `none`.
-impl From<SessionMintedV0> for sessions_proto::v1::SessionMinted {
-    fn from(old: SessionMintedV0) -> Self {
-        Self {
+impl Recast<sessions_proto::v1::SessionMinted> {
+    fn recast(old: SessionMintedV0) -> sessions_proto::v1::SessionMinted {
+        sessions_proto::v1::SessionMinted {
             harp: old.harp,
             project_id: old.project_id,
             project_dir: old.project_dir,
@@ -295,13 +250,11 @@ impl From<SessionMintedV0> for sessions_proto::v1::SessionMinted {
 fn session_minted() -> Versions<sessions_proto::v1::SessionMinted> {
     Versions {
         registry: Registry::builder(FROM, CURRENT)
-            .forward::<SessionMintedV0, sessions_proto::v1::SessionMinted>(FROM)
+            .forward::<SessionMintedV0, Recast<sessions_proto::v1::SessionMinted>>(FROM)
             .build()
             .unwrap_or_else(|e| panic!("the SessionMinted versions do not chain: {e}")),
-        decoders: Decoders::new()
-            .at::<SessionMintedV0>(FROM)
-            .at::<sessions_proto::v1::SessionMinted>(CURRENT),
-        rule: SESSION_MINTED,
+        decoders: Decoders::new().at::<SessionMintedV0>(FROM),
+        rule: SESSION_MINTED_V0,
     }
 }
 
@@ -337,8 +290,8 @@ pub(crate) fn snapshot(state: &mut crate::SessionState) {
 }
 
 /// The page the pre-upgrade daemon recorded for a message sent as an inform
-/// at `sequence`: the wire event with the retired delivery, as the old
-/// schema wrote it. A fixture for the tests of what reads a stored stream.
+/// at `sequence`: the event with the retired delivery, as the old schema wrote
+/// it, under the frozen type name (`ctxloom.sessions.v0.MessageSent`). A fixture for the tests of what reads a stored stream.
 #[cfg(any(test, feature = "test-support"))]
 pub fn recorded_inform(sequence: u64, id: &str, text: &str) -> angzarr_embedded::v1::EventPage {
     use angzarr_embedded::v1::event_meta::Causation;
@@ -360,7 +313,7 @@ pub fn recorded_inform(sequence: u64, id: &str, text: &str) -> angzarr_embedded:
     EventPage {
         sequence: Some(angzarr_embedded::v1::Sequence::at(sequence)),
         body: Some(event_page::Body::Event(Any {
-            type_url: <sessions_proto::v1::MessageSent as prost::Name>::type_url(),
+            type_url: <MessageSentV0 as prost::Name>::type_url(),
             value: stored.encode_to_vec().into(),
         })),
         meta: Some(EventMeta {

@@ -1,81 +1,87 @@
 //! The message-to-turn policy: a message sent to a session (terminal or
 //! driven) whose run is open becomes a turn queued on that run.
 //!
-//! Its command is keyed by the kernel from this policy's `NAME` and the
-//! `MessageSent` it answers, so a resend of the event queues nothing more. A
-//! refusal (the run ended, a turn is in flight) is translated into the
-//! session's `RecordTurnRefused`; the message stays pending on the session, and
-//! a later run or the next prompt hook delivers it.
+//! Its command is keyed by the kernel from this policy and the `MessageSent` it
+//! answers, so a resend of the event queues nothing more. A refusal (the run
+//! ended, a turn is in flight) is translated into the session's
+//! `RecordTurnRefused`; the message stays pending on the session, and a later
+//! run or the next prompt hook delivers it.
 
-use angzarr_embedded::coded_diagnostic::Report;
-use angzarr_embedded::markup::{
-    no_refusal_handler, pack_message, Commands, Policy, PolicyContext, Refused,
-};
-use angzarr_embedded::{Any, Payload as _, Registry};
-use runs::{run_root, QueueTurn, Requester, RunAggregate, TurnDelivery};
-use sessions::{
-    Delivery, MessageSent, RecordTurnRefused, SessionAggregate, SessionEvent, SessionRef,
+use angzarr_embedded::markup::{Outputs, Refused};
+use runs::{run_root, QueueTurn, Requester, RunRoot, TurnDelivery};
+use sessions::{Delivery, MessageSent, RecordTurnRefused, SessionRef, SessionRoot};
+
+use crate::domain::{
+    AggregateRoot, Bug, MessageToTurnPolicy, MessageToTurnPolicyCommand,
+    MessageToTurnPolicyRefusal, MessageToTurnPolicyRefusalSends, MessageToTurnPolicySends,
+    PolicyContext,
 };
 
 /// `MessageSent` on a session → `QueueTurn` on its run.
-pub(crate) struct MessageToTurn;
+#[derive(Clone, Debug, Default)]
+pub struct MessageToTurn;
 
-impl Policy for MessageToTurn {
-    const NAME: &'static str = "ctxloom-policies::message_to_turn";
-    type Source = SessionAggregate;
-    type Target = RunAggregate;
-
-    fn on_event(
+impl MessageToTurnPolicy for MessageToTurn {
+    fn message_sent(
         &self,
-        event: &Any,
+        sent: &MessageSent,
         ctx: &PolicyContext,
-    ) -> Result<Option<Commands<RunAggregate>>, Report> {
-        let SessionEvent::MessageSent(sent) =
-            SessionEvent::from_any(event).map_err(|e| Report::of(&e))?
-        else {
-            return Ok(None);
-        };
+    ) -> Result<Outputs<MessageToTurnPolicySends>, Bug> {
         let session = ctx.source_root().to_string();
-        Ok(turn_for(&sent, &session)
-            .map(|(incarnation, turn)| Commands::none().to(run_root(&session, incarnation), turn)))
+        Ok(match turn_for(sent, &session) {
+            Some((incarnation, turn)) => {
+                Outputs::new().send_to(RunRoot::of(run_root(&session, incarnation)), turn)
+            }
+            None => Outputs::new(),
+        })
     }
 
-    fn on_refused(&self, refused: &Refused) -> Result<Any, Report> {
-        Self::refusal_answer(refused).ok_or_else(|| no_refusal_handler(refused))
+    fn refused(
+        &self,
+        command: MessageToTurnPolicyCommand,
+        refusal: MessageToTurnPolicyRefusal,
+        ctx: &Refused,
+    ) -> Result<Outputs<MessageToTurnPolicyRefusalSends>, Bug> {
+        let MessageToTurnPolicyCommand::QueueTurn(turn) = command;
+        let reason = match refusal {
+            MessageToTurnPolicyRefusal::RunIsEnded(_) => "RunIsEnded",
+            MessageToTurnPolicyRefusal::TurnInFlight(_) => "TurnInFlight",
+            MessageToTurnPolicyRefusal::NoRun(_) => "NoRun",
+        };
+        Ok(turn_refused(&turn, reason, ctx))
     }
 }
 
-impl MessageToTurn {
-    /// A refused turn answered as the session's `RecordTurnRefused`, naming
-    /// the message, the run that refused and its typed refusal. `None` for a
-    /// refusal of a command that is not a turn of one message.
-    pub(crate) fn refusal_answer(refused: &Refused) -> Option<Any> {
-        let turn = refused.command::<QueueTurn>()?;
-        let message_id = turn.message_ids.first()?.clone();
-        let run = refused
-            .delivery()
-            .cover
-            .as_ref()?
-            .root
-            .as_ref()?
-            .to_string();
-        let reason = refused
-            .refusal_object()?
-            .type_url
-            .rsplit('.')
-            .next()?
-            .to_string();
-        Some(pack_message(&RecordTurnRefused {
+/// A refused turn answered as the session's `RecordTurnRefused`, naming the message, the run
+/// that refused and why (the refusal's type name), on the session whose event it reacted to.
+/// Nothing for a turn of no message.
+pub(crate) fn turn_refused<M>(turn: &QueueTurn, reason: &str, ctx: &Refused) -> Outputs<M>
+where
+    M: angzarr_embedded::markup::Sends<RecordTurnRefused>,
+{
+    let Some(message_id) = turn.message_ids.first().cloned() else {
+        return Outputs::new();
+    };
+    let run = ctx
+        .command_book()
+        .cover
+        .as_ref()
+        .and_then(|cover| cover.root.as_ref())
+        .map(ToString::to_string)
+        .unwrap_or_default();
+    Outputs::new().send_to(
+        SessionRoot::of(ctx.source_root()),
+        RecordTurnRefused {
             message_id,
             run,
-            reason,
+            reason: reason.to_string(),
             delivery: session_delivery(turn.delivery),
             sender: turn.requester.as_ref().map(|requester| SessionRef {
                 project_id: requester.project_id.clone(),
                 session: requester.session.clone(),
             }),
-        }))
-    }
+        },
+    )
 }
 
 /// The run (its incarnation) and the turn `sent` owes: a message with a run
@@ -119,13 +125,6 @@ pub(crate) fn session_delivery(delivery: TurnDelivery) -> Delivery {
         TurnDelivery::Interrupt => Delivery::Interrupt,
         TurnDelivery::Urgent => Delivery::Urgent,
     }
-}
-
-/// Registers this module's policies on `registry`.
-pub(crate) fn register(registry: &mut Registry) {
-    registry
-        .policy(MessageToTurn)
-        .expect("the message-to-turn policy registers once");
 }
 
 #[cfg(test)]

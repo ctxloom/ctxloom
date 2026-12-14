@@ -147,7 +147,11 @@ fn the_upcast_payload_holds_no_byte_of_the_file_or_its_sealed_secret() {
         !holds(&upcast.value, b"sealed"),
         "the sealed blob is in the upcast payload"
     );
-    assert_eq!(upcast.type_url, stored.type_url);
+    // The rule answers the current type, not the frozen one it took.
+    assert_eq!(
+        upcast.type_url,
+        <library_domain_proto::v1::TreeObserved as prost::Name>::type_url()
+    );
 }
 
 /// What the upcast payload names is what version 0 named, less the bytes.
@@ -171,7 +175,45 @@ fn the_upcast_payload_is_the_event_less_its_bytes() {
 /// An event with no bytes in it, as this build writes it, is handed on byte for byte.
 #[test]
 fn an_event_this_build_wrote_is_handed_on_unchanged() {
-    let stored = payload_of(&recorded_with_bytes(0, TREE, PATH, "id-1", b""));
+    let mut stored = payload_of(&recorded_with_bytes(0, TREE, PATH, "id-1", b""));
+    // As this build writes it: under the current type's name, which no rule takes.
+    stored.type_url = <library_domain_proto::v1::TreeObserved as prost::Name>::type_url();
     let upcast = library_upcaster().upcast_event(&stored).unwrap();
     assert_eq!(upcast, stored);
+}
+
+/// The domain's registry as the daemon builds it passes angzarr's check: no rule takes a type
+/// the aggregate holds as current, no two rules take one type, and every chain ends in
+/// current types.
+#[test]
+fn the_upcaster_passes_the_registry_check() {
+    let checked = registry().check();
+    assert!(checked.is_ok(), "{:?}", checked.err());
+}
+
+/// The check can fail: a rule that takes a current type, the old same-type recast, is refused
+/// by it as taking a current type.
+#[test]
+fn a_rule_taking_a_current_type_fails_the_registry_check() {
+    use angzarr_embedded::Misconfigured;
+    let mut registry = Registry::new();
+    crate::register_library(&mut registry, LibraryAggregate::default).unwrap();
+    let same_type = "ctxloom.library.v1.TreeObserved";
+    registry
+        .upcast_with(
+            LIBRARY_DOMAIN,
+            angzarr_embedded::Upcaster::new("library-upcaster", LIBRARY_DOMAIN).on_event(
+                same_type,
+                &[same_type],
+                |stored| Ok(stored.clone()),
+            ),
+        )
+        .unwrap();
+    let problems = registry.check().expect_err("a current type is taken");
+    assert!(
+        problems
+            .iter()
+            .any(|problem| matches!(problem, Misconfigured::UpcastFromCurrentType { .. })),
+        "{problems:?}"
+    );
 }

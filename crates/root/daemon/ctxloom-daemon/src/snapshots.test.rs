@@ -15,7 +15,7 @@ const NEW: &str = "v0.7.0-bbbbbbb-20261207T000000";
 
 fn cover(n: u8) -> Cover {
     Cover {
-        domain: "sessions".to_string(),
+        aggregate: "sessions".to_string(),
         root: Some(Uuid::from_bytes([n; 16])),
         edition: None,
     }
@@ -23,10 +23,10 @@ fn cover(n: u8) -> Cover {
 
 fn snapshot() -> Snapshot {
     Snapshot {
-        sequence: 3,
+        sequence: Some(angzarr_embedded::v1::Sequence::at(3)),
         state: Some(Any {
             type_url: "/t.v1.State".to_string(),
-            value: vec![1],
+            value: vec![1].into(),
         }),
         rules_version: "0.7.0".to_string(),
     }
@@ -37,7 +37,11 @@ async fn stored() -> (SqliteStore, DaemonFiles, file_system::Rooted) {
     let root = fixtures::root();
     let home = root.root().join("home").join(".ctxloom");
     let files = DaemonFiles::new(fixtures::fs(), &home);
-    let store = SqliteStore::open_in_memory().await.unwrap();
+    let store = SqliteStore::over(
+        angzarr_embedded::angzarr_store_sqlite::connect::in_memory(&Default::default())
+            .await
+            .unwrap(),
+    );
     for n in [1, 2] {
         let cover = cover(n);
         let stream = StreamRef::try_from(&cover).unwrap();

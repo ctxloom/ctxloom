@@ -152,6 +152,23 @@ pub trait Edge: Send + Sync {
         async move { Err(Unserved::Hidden { domain }) }
     }
 
+    /// One fact recorded as [`Edge::record`] records it, and answered once each projector
+    /// `projectors` names has projected its events (the kernel's `record_sync`). An edge that
+    /// runs no projector serves none: the fact's aggregate is answered unknown.
+    fn record_sync(
+        &self,
+        book: ReferenceBook,
+        projectors: Vec<String>,
+    ) -> impl Future<Output = Result<SyncAnswered, Failure<Rejected>>> + Send {
+        let _ = projectors;
+        let aggregate = book.cover.map(|c| c.aggregate).unwrap_or_default();
+        async move {
+            Err(Failure::Kernel(KernelError::Malformed(
+                Malformed::UnknownAggregate { aggregate },
+            )))
+        }
+    }
+
     /// The pages of `cover`'s stream from `from` on, oldest first; none for an
     /// absent stream.
     fn events(

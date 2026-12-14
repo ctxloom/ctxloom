@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use angzarr_embedded::testing::MemoryStore;
-use angzarr_embedded::v1::{CommandBook, Cover, Uuid};
+use angzarr_embedded::v1::{CommandBook, Cover, ReferenceBook, Uuid};
 use angzarr_embedded::CommandBookExt;
 use run_ports::{CommandSink, Delivery, Edge, FactSink, Held, HeldEntry, HeldFact, HeldFacts};
 use runs_application::{observe, Left};
@@ -42,7 +42,7 @@ fn root_of(name: &str) -> uuid::Uuid {
 
 fn cover_of(name: &str) -> Cover {
     Cover {
-        domain: sessions::SESSION_DOMAIN.to_string(),
+        aggregate: sessions::SESSION_DOMAIN.to_string(),
         root: Some(id_of(name)),
         edition: None,
     }
@@ -77,7 +77,7 @@ async fn kernel() -> Arc<TheEdge> {
         // The transcript is the run's: its first run, enqueued.
         edge.handle(CommandBook::command_of(
             Cover {
-                domain: runs::RUN_DOMAIN.to_string(),
+                aggregate: runs::RUN_DOMAIN.to_string(),
                 root: Some(run_of(name)),
                 edition: None,
             },
@@ -177,7 +177,7 @@ async fn signals(edge: &TheEdge, name: &str) -> Vec<String> {
 /// observed), in order.
 async fn recorded(edge: &TheEdge, name: &str) -> Vec<String> {
     let run = Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(run_of(name)),
         edition: None,
     };
@@ -189,7 +189,12 @@ fn external_ids_of(pages: Vec<angzarr_embedded::v1::EventPage>) -> Vec<String> {
         .iter()
         .filter_map(|page| match page.meta.as_ref()?.causation.as_ref()? {
             angzarr_embedded::v1::event_meta::Causation::Fact(fact) => {
-                Some(fact.origin.as_ref()?.external_id.clone())
+                match fact.provenance.as_ref()? {
+                    angzarr_embedded::v1::fact_cause::Provenance::External(origin) => {
+                        Some(origin.external_id.clone())
+                    }
+                    _ => None,
+                }
             }
             _ => None,
         })
@@ -228,7 +233,7 @@ impl Racing {
 impl FactSink for Racing {
     fn deliver(
         &self,
-        book: CommandBook,
+        book: angzarr_embedded::v1::ReferenceBook,
         offer: Option<&daemon_proto::Packages>,
         within: Duration,
     ) -> Delivery {
@@ -335,7 +340,7 @@ fn an_older_command_delivers_nothing() {
     impl FactSink for Never {
         fn deliver(
             &self,
-            _: CommandBook,
+            _: angzarr_embedded::v1::ReferenceBook,
             _: Option<&daemon_proto::Packages>,
             _: Duration,
         ) -> Delivery {
@@ -367,7 +372,7 @@ fn a_spent_bound_delivers_nothing() {
     impl FactSink for Never {
         fn deliver(
             &self,
-            _: CommandBook,
+            _: angzarr_embedded::v1::ReferenceBook,
             _: Option<&daemon_proto::Packages>,
             _: Duration,
         ) -> Delivery {
@@ -403,7 +408,12 @@ impl runs_application::HookClock for Spent {
 struct Costing(Arc<Mutex<Duration>>, Duration);
 
 impl FactSink for Costing {
-    fn deliver(&self, _: CommandBook, _: Option<&daemon_proto::Packages>, _: Duration) -> Delivery {
+    fn deliver(
+        &self,
+        _: ReferenceBook,
+        _: Option<&daemon_proto::Packages>,
+        _: Duration,
+    ) -> Delivery {
         let mut left = self.0.lock().unwrap();
         *left = left.saturating_sub(self.1);
         Delivery::Applied
@@ -523,7 +533,12 @@ fn with_no_daemon_serving_nothing_is_flushed() {
 struct Answering(Delivery);
 
 impl FactSink for Answering {
-    fn deliver(&self, _: CommandBook, _: Option<&daemon_proto::Packages>, _: Duration) -> Delivery {
+    fn deliver(
+        &self,
+        _: ReferenceBook,
+        _: Option<&daemon_proto::Packages>,
+        _: Duration,
+    ) -> Delivery {
         self.0.clone()
     }
 }
@@ -721,7 +736,7 @@ fn a_flush_says_queued_when_records_remain_and_draining_when_the_daemon_stopped(
     impl FactSink for Dying {
         fn deliver(
             &self,
-            _: CommandBook,
+            _: angzarr_embedded::v1::ReferenceBook,
             _: Option<&daemon_proto::Packages>,
             _: Duration,
         ) -> Delivery {
@@ -863,7 +878,7 @@ async fn the_starts_flush_sets_aside_a_capture_fact_for_a_run_nobody_enqueued() 
     let done = flush.flush(&root_of(ONE).hyphenated().to_string()).await;
     assert_eq!((done.delivered, done.set_aside), (0, 1), "{done:?}");
     let stream = Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(unenqueued),
         edition: None,
     };

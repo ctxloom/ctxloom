@@ -232,7 +232,7 @@ async fn claims_held(wiring: &ctxloom_compose::Wiring, harp: &str) -> usize {
     let store = stores.open(&project).await.unwrap();
     let name = sessions::SessionName::new(&project_harp, harp).unwrap();
     let cover = Cover {
-        domain: sessions::NAMES_DOMAIN.to_string(),
+        aggregate: sessions::NAMES_DOMAIN.to_string(),
         root: Some(name.root()),
         edition: None,
     };

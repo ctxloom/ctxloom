@@ -14,8 +14,7 @@ use angzarr_embedded::{CommandBookExt as _, Payload as _, Registry, StreamRef, T
 use run_ports::Edge as _;
 use scheduler::{stream_for, SchedulerEvent, Stream, SCHEDULER_DOMAIN};
 use scheduler_fixture::{
-    ArmsDeadline, Close, DeliverToDummy, DummyAggregate, DummyCommand, DummyEvent, SetDeadline,
-    DUMMY_DOMAIN,
+    Close, DummyAggregate, DummyCommand, DummyEvent, SetDeadline, DUMMY_DOMAIN,
 };
 use scheduler_ports::FakeClock;
 
@@ -27,23 +26,17 @@ type Core = InProcessCore<SqliteStore>;
 
 /// The dummy, as a domain that arms alarms registers itself.
 fn dummy(registry: &mut Registry) {
-    registry
-        .aggregate::<DummyAggregate>(DummyAggregate::default)
-        .expect("the dummy registers")
-        .policy(ArmsDeadline)
-        .expect("its arming registers")
-        .policy(DeliverToDummy)
-        .expect("its delivery registers");
+    scheduler_fixture::register_dummy(registry, DummyAggregate::default)
+        .expect("the dummy registers");
+    scheduler_fixture_wiring::register(registry).expect("its arming and delivery register");
 }
 
 /// The dummy without its delivery: as a process that fired an alarm and
 /// died before delivering it left the store.
 fn dummy_undelivered(registry: &mut Registry) {
-    registry
-        .aggregate::<DummyAggregate>(DummyAggregate::default)
-        .expect("the dummy registers")
-        .policy(ArmsDeadline)
-        .expect("its arming registers");
+    scheduler_fixture::register_dummy(registry, DummyAggregate::default)
+        .expect("the dummy registers");
+    scheduler_fixture_wiring::register_arming(registry).expect("its arming registers");
 }
 
 const CONSUMERS: &[AlarmConsumer] = &[dummy];
@@ -114,7 +107,7 @@ fn scheduler(core: &Core, dues: SchedulerDues, clock: &Arc<FakeClock>, say: Say)
 
 fn dummy_cover(n: u8) -> Cover {
     Cover {
-        domain: DUMMY_DOMAIN.to_string(),
+        aggregate: DUMMY_DOMAIN.to_string(),
         root: Some(Uuid::from_bytes([n; 16])),
         edition: None,
     }
@@ -172,7 +165,7 @@ async fn fired(core: &Core, n: u8) -> usize {
         edition: None,
     };
     let cover = Cover {
-        domain: SCHEDULER_DOMAIN.to_string(),
+        aggregate: SCHEDULER_DOMAIN.to_string(),
         root: Some(stream_for(&target)),
         edition: None,
     };
@@ -407,7 +400,7 @@ async fn arm(core: &Core, alarm_id: &str, seconds: i64) {
         edition: None,
     };
     let cover = Cover {
-        domain: SCHEDULER_DOMAIN.to_string(),
+        aggregate: SCHEDULER_DOMAIN.to_string(),
         root: Some(stream_for(&target)),
         edition: None,
     };
@@ -482,9 +475,12 @@ mod approvals {
     /// The run enqueued on `core`, then ask `n` on it with `timeout_seconds`; when its time runs
     /// out.
     pub(super) async fn ask(core: &Core, n: u8, timeout_seconds: u32) -> Timestamp {
-        for book in [enqueue_book(), ask_book(n, timeout_seconds)] {
+        for book in [
+            run_ports::Book::Command(enqueue_book()),
+            run_ports::Book::Fact(ask_book(n, timeout_seconds)),
+        ] {
             core.edge()
-                .handle(book)
+                .send(book)
                 .await
                 .unwrap_or_else(|failure| panic!("{failure:?}"));
         }
@@ -613,9 +609,10 @@ mod leases {
     use std::sync::Arc;
     use std::time::Duration;
 
-    use angzarr_embedded::v1::FactOrigin;
-    use angzarr_embedded::v1::{command_page, CommandBook, CommandPage, Cover, Fact};
-    use angzarr_embedded::{Any, CommandBookExt as _, Payload as _, StreamRef, Timestamp};
+    use angzarr_embedded::v1::{CommandBook, Cover, FactOrigin, ReferenceBook};
+    use angzarr_embedded::{
+        Any, CommandBookExt as _, Payload as _, ReferenceBookExt as _, StreamRef, Timestamp,
+    };
     use run_ports::Edge as _;
     use runs::{
         run_root, CredentialEvidence, EndCause, EnqueueRun, RecordLeaseTaken, RecordRunnerStarted,
@@ -631,26 +628,24 @@ mod leases {
 
     fn cover() -> Cover {
         Cover {
-            domain: RUN_DOMAIN.to_string(),
+            aggregate: RUN_DOMAIN.to_string(),
             root: Some(run_root(SESSION, 1)),
             edition: None,
         }
     }
 
-    fn fact(fact: impl angzarr_embedded::markup::DomainMessage, external_id: &str) -> CommandBook {
-        CommandBook {
-            cover: Some(cover()),
-            page: Some(CommandPage {
-                body: Some(command_page::Body::Fact(Fact {
-                    payload: Some(Any::from_msg(&fact.to_wire()).unwrap()),
-                    origin: Some(FactOrigin {
-                        external_id: external_id.to_string(),
-                        description: String::new(),
-                    }),
-                })),
-                ..CommandPage::default()
-            }),
-        }
+    fn fact(
+        fact: impl angzarr_embedded::markup::DomainMessage,
+        external_id: &str,
+    ) -> ReferenceBook {
+        ReferenceBook::fact(
+            cover(),
+            Any::from_msg(&fact.to_wire()).unwrap(),
+            FactOrigin {
+                external_id: external_id.to_string(),
+                description: String::new(),
+            },
+        )
     }
 
     async fn enqueue(core: &Core) {
@@ -685,7 +680,7 @@ mod leases {
             .await
             .unwrap_or_else(|failure| panic!("{failure:?}"));
         core.edge()
-            .handle(fact(
+            .record(fact(
                 RecordRunnerStarted {
                     runtime: "fake".to_string(),
                     workspace: "/w".to_string(),
@@ -697,9 +692,9 @@ mod leases {
             .unwrap_or_else(|failure| panic!("{failure:?}"));
     }
 
-    async fn send(core: &Core, book: CommandBook) {
+    async fn send(core: &Core, book: impl Into<run_ports::Book>) {
         core.edge()
-            .handle(book)
+            .send(book.into())
             .await
             .unwrap_or_else(|failure| panic!("{failure:?}"));
     }
@@ -813,15 +808,15 @@ mod title_retries {
 
     fn cover() -> Cover {
         Cover {
-            domain: SESSION_DOMAIN.to_string(),
+            aggregate: SESSION_DOMAIN.to_string(),
             root: Some(Uuid::from_bytes([9; 16])),
             edition: None,
         }
     }
 
-    async fn send(core: &Core, book: CommandBook) {
+    async fn send(core: &Core, book: impl Into<run_ports::Book>) {
         core.edge()
-            .handle(book)
+            .send(book.into())
             .await
             .unwrap_or_else(|failure| panic!("{failure:?}"));
     }

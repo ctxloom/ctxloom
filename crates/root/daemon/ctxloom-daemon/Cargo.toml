@@ -142,6 +142,7 @@ ctxloom-daemon = { path = ".", features = ["test-support", "purge"] }
 # A domain that consumes the scheduler, so the daemon's scheduler is proven
 # end to end without an application domain; and a clock a test moves.
 scheduler-fixture.workspace = true
+scheduler-fixture-wiring.workspace = true
 scheduler-ports = { workspace = true, features = ["test-support"] }
 # A projection's view, decoded (S32).
 fixture-program.workspace = true

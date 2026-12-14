@@ -15,7 +15,7 @@ const FILE: &str = "content/bundles/v2/demo/fragments/example.md";
 
 fn page(sequence: u64, event: LibraryEvent) -> EventPage {
     EventPage {
-        sequence,
+        sequence: Some(angzarr_embedded::v1::Sequence::at(sequence)),
         body: Some(event_page::Body::Event(event.to_any())),
         meta: None,
     }
@@ -190,16 +190,16 @@ fn an_intent_and_its_steps_print_their_request() {
 #[test]
 fn a_page_with_no_event_is_not_printed_and_another_domains_is_its_type_alone() {
     let empty = EventPage {
-        sequence: 0,
+        sequence: Some(angzarr_embedded::v1::Sequence::at(0)),
         body: None,
         meta: None,
     };
     assert!(event_row(&empty, None).is_none());
     let other = EventPage {
-        sequence: 5,
+        sequence: Some(angzarr_embedded::v1::Sequence::at(5)),
         body: Some(event_page::Body::Event(angzarr_embedded::Any {
             type_url: "type.googleapis.com/ctxloom.trust.v1.TrustGranted".to_string(),
-            value: Vec::new(),
+            value: Default::default(),
         })),
         meta: None,
     };

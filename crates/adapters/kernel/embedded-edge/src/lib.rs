@@ -362,6 +362,38 @@ impl<R: Stores<Key = ()>> Edge for EmbeddedEdge<R> {
         Ok(answer)
     }
 
+    async fn record_sync(
+        &self,
+        book: ReferenceBook,
+        projectors: Vec<String>,
+    ) -> Result<SyncAnswered, Failure<Rejected>> {
+        self.hear(Input::Fact(&book));
+        let cover = book.cover.clone();
+        let told = self.applied.get().map(|_| book.clone());
+        let synced = self
+            .app
+            .record_sync(book, &projectors, &(self.sample)())
+            .await;
+        let answer = match synced.map_err(widen) {
+            Ok(synced) => SyncAnswered {
+                answered: answered(synced.handled, cover),
+                projections: synced.projections,
+            },
+            Err(failure) => {
+                self.said(&failure);
+                let answered = committed_despite(&failure, &cover).ok_or(failure)?;
+                SyncAnswered {
+                    answered,
+                    projections: Vec::new(),
+                }
+            }
+        };
+        if let Some(book) = told {
+            self.applied(Input::Fact(&book), Arrival::Loopback);
+        }
+        Ok(answer)
+    }
+
     // The store reads from `from` itself (`EventRead::read`), and the pages
     // go through the domain's upcast rules as `App::events_in` sends its own
     // (`Catalog::upcast_pages`): the same seam, over the tail alone.

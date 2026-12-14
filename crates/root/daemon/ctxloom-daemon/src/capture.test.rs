@@ -47,7 +47,7 @@ fn run_id() -> Uuid {
 
 fn run_cover() -> Cover {
     Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(run_id()),
         edition: None,
     }
@@ -55,7 +55,7 @@ fn run_cover() -> Cover {
 
 fn session_cover() -> Cover {
     Cover {
-        domain: sessions::SESSION_DOMAIN.to_string(),
+        aggregate: sessions::SESSION_DOMAIN.to_string(),
         root: Some(session_id()),
         edition: None,
     }
@@ -132,7 +132,7 @@ fn prompt(id: &str) -> HookEvent {
     }
 }
 
-fn book_of(event: &HookEvent) -> angzarr_embedded::v1::CommandBook {
+fn book_of(event: &HookEvent) -> angzarr_embedded::v1::ReferenceBook {
     observe(event)[0].book(&session_id(), &run_id())
 }
 
@@ -171,7 +171,7 @@ async fn a_domain_the_edge_does_not_serve_is_refused_not_unavailable() {
     let (_, edge) = world().await;
     let sink = EdgeSink::new(edge);
     let mut book = book_of(&prompt("p1"));
-    book.cover.as_mut().unwrap().domain = "nosuch".to_string();
+    book.cover.as_mut().unwrap().aggregate = "nosuch".to_string();
     assert!(matches!(
         sink.deliver(book, None, Duration::from_secs(5)),
         Delivery::Refused { .. }
@@ -232,6 +232,13 @@ impl Edge for Silent {
     async fn handle(
         &self,
         _: angzarr_embedded::v1::CommandBook,
+    ) -> Result<Answered, Failure<Rejected>> {
+        std::future::pending().await
+    }
+
+    async fn record(
+        &self,
+        _: angzarr_embedded::v1::ReferenceBook,
     ) -> Result<Answered, Failure<Rejected>> {
         std::future::pending().await
     }
@@ -380,8 +387,8 @@ fn an_answer_without_an_event_or_an_observable_one_records_nothing() {
 
 const A_BEARER: &str = "r.0a1b2c3d-0000-4000-8000-000000000001.abababababababababababababababababababababababababababababababab"; // gitleaks:allow
 
-fn a_book() -> angzarr_embedded::v1::CommandBook {
-    angzarr_embedded::v1::CommandBook::default()
+fn a_book() -> angzarr_embedded::v1::ReferenceBook {
+    angzarr_embedded::v1::ReferenceBook::default()
 }
 
 /// A certificate value in the form the run puts in the environment (a DER
@@ -629,7 +636,7 @@ async fn a_held_command_is_delivered_to_the_daemon_its_discovery_names() {
         OWN,
         "projects/amber-quiet-heron/sessions/brisk-copper-moth",
         "cmd:1",
-        &book_of(&prompt("c1")),
+        &angzarr_embedded::v1::CommandBook::default(),
         None,
     );
     let deliver = |discovery: run_ports::Discovery| {
@@ -688,7 +695,7 @@ struct Racing {
 impl FactSink for Racing {
     fn deliver(
         &self,
-        book: angzarr_embedded::v1::CommandBook,
+        book: angzarr_embedded::v1::ReferenceBook,
         offer: Option<&daemon_proto::Packages>,
         within: Duration,
     ) -> Delivery {
@@ -798,7 +805,12 @@ fn external_ids_of(pages: Vec<EventPage>) -> Vec<String> {
         .iter()
         .filter_map(|page| match page.meta.as_ref()?.causation.as_ref()? {
             angzarr_embedded::v1::event_meta::Causation::Fact(fact) => {
-                Some(fact.origin.as_ref()?.external_id.clone())
+                match fact.provenance.as_ref()? {
+                    angzarr_embedded::v1::fact_cause::Provenance::External(origin) => {
+                        Some(origin.external_id.clone())
+                    }
+                    _ => None,
+                }
             }
             _ => None,
         })
@@ -1102,7 +1114,11 @@ async fn a_session_another_process_minted_a_moment_ago_is_seen_by_the_listener()
         recorded.iter().any(|page| matches!(
             page.meta.as_ref().and_then(|m| m.causation.as_ref()),
             Some(angzarr_embedded::v1::event_meta::Causation::Fact(fact))
-                if fact.origin.as_ref().is_some_and(|o| o.external_id.ends_with(":p1"))
+                if matches!(
+                    fact.provenance.as_ref(),
+                    Some(angzarr_embedded::v1::fact_cause::Provenance::External(o))
+                        if o.external_id.ends_with(":p1")
+                )
         )),
         "the prompt is recorded on the daemon's store"
     );

@@ -17,6 +17,17 @@ mod default_scheduler_dummy_delivery_policy {
 }
 include!(concat!(env!("OUT_DIR"), "/angzarr-register.rs"));
 
+/// Registers the dummy's arming policy alone, without its delivery: what a process that fired an
+/// alarm and died before delivering it ran with, for a test of the resume that delivers it.
+pub fn register_arming(
+    registry: &mut angzarr_embedded::Registry,
+) -> Result<(), angzarr_embedded::Misconfigured> {
+    register_arms_deadline_policy::<crate::default_arms_deadline_policy::DefaultArmsDeadlinePolicy>(
+        registry,
+        Default::default(),
+    )
+}
+
 mod arms_deadline;
 mod bugs;
 mod delivery;

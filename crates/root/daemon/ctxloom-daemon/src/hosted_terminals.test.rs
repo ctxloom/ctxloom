@@ -7,7 +7,7 @@ use angzarr_embedded::Any;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use angzarr_embedded::v1::{CommandBook, Cover};
+use angzarr_embedded::v1::{CommandBook, Cover, ReferenceBook};
 use angzarr_embedded::{Answered, Failure, Rejected, StoreError};
 use daemon_application::{FrontendReports, Seen, Waits};
 use run_ports::{Arrival, Edge, LaunchAt, Unserved};
@@ -107,7 +107,7 @@ impl Counting {
         };
         let pages = &mut streams[at].1;
         let mut next = page(any);
-        next.sequence = pages.len() as u64;
+        next.sequence = Some(angzarr_embedded::v1::Sequence::at(pages.len() as u64));
         pages.push(next);
     }
 
@@ -127,6 +127,10 @@ impl Edge for Counting {
         std::future::pending().await
     }
 
+    async fn record(&self, _: ReferenceBook) -> Result<Answered, Failure<Rejected>> {
+        std::future::pending().await
+    }
+
     async fn events(&self, cover: &Cover, from: u64) -> Result<Vec<EventPage>, StoreError> {
         if self.failing.load(Ordering::SeqCst) {
             return Err(StoreError::Unavailable(
@@ -139,7 +143,12 @@ impl Edge for Counting {
             .unwrap()
             .iter()
             .filter(|(c, _)| c == cover)
-            .flat_map(|(_, pages)| pages.iter().filter(|p| p.sequence >= from).cloned())
+            .flat_map(|(_, pages)| {
+                pages
+                    .iter()
+                    .filter(|p| p.sequence.map_or(0, |at| at.sequence) >= from)
+                    .cloned()
+            })
             .collect();
         self.reads.fetch_add(1, Ordering::SeqCst);
         self.handed.fetch_add(pages.len(), Ordering::SeqCst);

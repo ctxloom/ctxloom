@@ -1,7 +1,7 @@
 //! Compiled only in tests, through `#[path]`-free `mod` in `lib.rs`: a run that holds asks, as
 //! the tests that drive an ask through the core (its alarm, its answer) build one.
 
-use angzarr_embedded::v1::{CommandBook, Cover};
+use angzarr_embedded::v1::{CommandBook, Cover, ReferenceBook};
 use angzarr_embedded::CommandBookExt as _;
 use runs::{
     claude_options, fact_book, run_root, AnswerRunAsk, CredentialEvidence, EnqueueRun,
@@ -19,7 +19,7 @@ pub(crate) fn request_id(n: u8) -> String {
 /// The run's stream.
 pub(crate) fn run_cover() -> Cover {
     Cover {
-        domain: RUN_DOMAIN.to_string(),
+        aggregate: RUN_DOMAIN.to_string(),
         root: Some(run_root(SESSION, 1)),
         edition: None,
     }
@@ -82,7 +82,7 @@ pub(crate) fn asked(n: u8, timeout_seconds: u32) -> RecordRunAsked {
 }
 
 /// The fact that records ask `n` on the run.
-pub(crate) fn ask_book(n: u8, timeout_seconds: u32) -> CommandBook {
+pub(crate) fn ask_book(n: u8, timeout_seconds: u32) -> ReferenceBook {
     fact_book(
         run_cover(),
         &asked(n, timeout_seconds),

@@ -119,7 +119,7 @@ pub(crate) fn event_row(page: &EventPage, show: Option<&dyn Showing>) -> Option<
         return None;
     };
     let kind = any.type_url.rsplit('.').next().unwrap_or_default();
-    let mut row = json!({"type": kind, "sequence": page.sequence});
+    let mut row = json!({"type": kind, "sequence": page.sequence.map(|at| at.sequence)});
     match LibraryEvent::from_any(any) {
         Ok(LibraryEvent::TreeObserved(observed)) => {
             let (before, after) = observed
@@ -313,7 +313,7 @@ impl Harness<'_> {
             };
             let read = async {
                 let cover = Cover {
-                    domain: LIBRARY_DOMAIN.to_string(),
+                    aggregate: LIBRARY_DOMAIN.to_string(),
                     root: Some(name.root()),
                     edition: None,
                 };

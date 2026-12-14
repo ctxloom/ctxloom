@@ -13,12 +13,16 @@
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
-use angzarr_embedded::v1::{command_page, Command, CommandBook, CommandPage, Cover, Uuid};
-use angzarr_embedded::{Kernel, Payload, Processed, ReadStore, Sampled, Store, Timestamp};
+use angzarr_embedded::v1::{CommandBook, Cover, FactOrigin, ReferenceBook, Uuid};
+use angzarr_embedded::{
+    CommandBookExt, Kernel, Payload, Processed, ReadStore, ReferenceBookExt, Sampled, Store,
+    Timestamp,
+};
 use ctxloom_store_sqlite::SqliteStores;
 use file_system::{Open, Perms};
 use os::Mode;
 use ports::{Clock, CommandIds, Project, ProjectIdentity};
+use run_ports::Book;
 use session_ports::ProjectStores;
 use sessions::{
     BindEngineSession, ClaimName, MintSession, NameClaimAggregate, NameClaimCommand, Origin,
@@ -202,14 +206,36 @@ fn seed_error(detail: impl ToString) -> TestError {
     }
 }
 
-/// `books` written to the run stream through the seed's registry, as of `at`.
+/// `book` written through `registry` as of `sampled`: a command is handled, a fact recorded.
 #[expect(
     clippy::disallowed_methods,
     reason = "the daemon crate's test-support seed plants before any daemon serves: it writes the store as the daemon's composition does"
 )]
+pub(crate) async fn write_book<S: Store>(
+    store: &S,
+    registry: &angzarr_embedded::Registry,
+    book: Book,
+    sampled: &Sampled,
+) -> Result<(), TestError> {
+    let kernel = Kernel::new(registry);
+    match book {
+        Book::Command(book) => kernel
+            .handle_any(store, book, sampled)
+            .await
+            .map(drop)
+            .map_err(|failure| seed_error(format!("{failure:?}"))),
+        Book::Fact(book) => kernel
+            .record_any(store, book, sampled)
+            .await
+            .map(drop)
+            .map_err(|failure| seed_error(format!("{failure:?}"))),
+    }
+}
+
+/// `books` written to the run stream through the seed's registry, as of `at`.
 pub(crate) async fn write_run_books<S: Store>(
     store: &S,
-    books: Vec<CommandBook>,
+    books: Vec<Book>,
     at: Timestamp,
 ) -> Result<(), TestError> {
     let registry = run_registry()?;
@@ -218,11 +244,7 @@ pub(crate) async fn write_run_books<S: Store>(
         command_id: System.command_id(),
     };
     for book in books {
-        Kernel::new(&registry)
-            .handle::<runs::RunAggregate, _>(store, book, &sampled)
-            .await
-            .map(drop)
-            .map_err(|failure| seed_error(format!("{failure:?}")))?;
+        write_book(store, &registry, book, &sampled).await?;
     }
     Ok(())
 }
@@ -231,14 +253,9 @@ pub(crate) async fn write_run_books<S: Store>(
 /// session its end is told to, and the views and policies a loadout opens.
 fn run_registry() -> Result<angzarr_embedded::Registry, TestError> {
     let mut registry = angzarr_embedded::Registry::new();
-    registry
-        .aggregate::<runs::RunAggregate>(runs::RunAggregate::default)
-        .and_then(|registry| registry.aggregate::<SessionAggregate>(SessionAggregate::default))
-        .and_then(|registry| {
-            registry.aggregate::<tree_viewers::TreeViewersAggregate>(
-                tree_viewers::TreeViewersAggregate::default,
-            )
-        })
+    runs::register_run(&mut registry, runs::RunAggregate::default).map_err(seed_error)?;
+    sessions::register_session(&mut registry, SessionAggregate::default).map_err(seed_error)?;
+    tree_viewers::register_tree_viewers(&mut registry, tree_viewers::TreeViewersAggregate::default)
         .map_err(seed_error)?;
     ctxloom_policies::register(&mut registry);
     Ok(registry)
@@ -280,12 +297,12 @@ impl Harness<'_> {
             let name = sessions::SessionName::new(&project_harp, harp).map_err(seed_error)?;
             let cover = match run {
                 None => Cover {
-                    domain: SESSION_DOMAIN.to_string(),
+                    aggregate: SESSION_DOMAIN.to_string(),
                     root: Some(name.root()),
                     edition: None,
                 },
                 Some(incarnation) => Cover {
-                    domain: runs::RUN_DOMAIN.to_string(),
+                    aggregate: runs::RUN_DOMAIN.to_string(),
                     root: Some(runs::run_root(&name.uid(), incarnation)),
                     edition: None,
                 },
@@ -416,35 +433,25 @@ impl Harness<'_> {
         let id = *name.id().as_bytes();
         let registry = &sessions_application::registry();
         let session_cover = Cover {
-            domain: SESSION_DOMAIN.to_string(),
+            aggregate: SESSION_DOMAIN.to_string(),
             root: Some(Uuid::from_bytes(id)),
             edition: None,
         };
-        let run_book = |at: Timestamp, book: CommandBook| {
+        let run_book = |at: Timestamp, book: Book| {
             let sampled = Sampled {
                 now: at,
                 command_id: System.command_id(),
             };
-            async move {
-                Kernel::new(registry)
-                    .handle::<SessionAggregate, _>(store, book, &sampled)
-                    .await
-                    .map(drop)
-                    .map_err(|failure| seed_error(format!("{failure:?}")))
-            }
+            async move { write_book(store, registry, book, &sampled).await }
         };
         let run = |at: Timestamp, command: SessionCommand| {
-            let book = CommandBook {
-                cover: Some(session_cover.clone()),
-                page: Some(CommandPage {
-                    body: Some(command_page::Body::Command(Command {
-                        payload: Some(command.to_any()),
-                        handling: None,
-                    })),
-                    ..CommandPage::default()
-                }),
-            };
-            run_book(at, book)
+            run_book(
+                at,
+                Book::Command(CommandBook::command(
+                    session_cover.clone(),
+                    command.to_any(),
+                )),
+            )
         };
         let started = before(seed.started_ago);
         // The name first, as the real mint takes it (plan 3.1).
@@ -455,14 +462,14 @@ impl Harness<'_> {
             // A bind is a fact (owner ruling 2026-11-04, S5 review item 8).
             run_book(
                 before(seed.started_ago.saturating_sub(1)),
-                sessions::bind_book(
+                Book::Fact(sessions::bind_book(
                     session_cover.clone(),
                     &BindEngineSession {
                         native_id: native_id.clone(),
                         transcript_path: transcript_path.clone(),
                         engine_version: None,
                     },
-                ),
+                )),
             )
             .await?;
         }
@@ -480,7 +487,7 @@ impl Harness<'_> {
             // the session's own end: left to the daemon, the session would end
             // at its start.
             if let Some(ago) = seed.ended_ago {
-                run_book(before(ago), incarnation_ended(&session_cover)).await?;
+                run_book(before(ago), Book::Fact(incarnation_ended(&session_cover))).await?;
             }
         }
         if seed.keep {
@@ -490,7 +497,7 @@ impl Harness<'_> {
             run(now, RecordEnd { at: before(ago) }.into()).await?;
         }
         if seed.resumable {
-            run_book(now, incarnation_ended(&session_cover)).await?;
+            run_book(now, Book::Fact(incarnation_ended(&session_cover))).await?;
         }
         self.plant_files(seed, &project.id)?;
         Ok(uuid::Uuid::from_bytes(id).to_string())
@@ -508,33 +515,27 @@ impl Harness<'_> {
         seed: &Seed,
         session: &str,
         (cwd, project_harp): (&Path, &str),
-    ) -> Result<Vec<CommandBook>, TestError> {
+    ) -> Result<Vec<Book>, TestError> {
         let run_cover = Cover {
-            domain: runs::RUN_DOMAIN.to_string(),
+            aggregate: runs::RUN_DOMAIN.to_string(),
             root: Some(runs::run_root(session, 1)),
             edition: None,
         };
         let enqueue = runs::RunCommand::from(first_run(session));
-        let mut books = vec![CommandBook {
-            cover: Some(run_cover.clone()),
-            page: Some(CommandPage {
-                body: Some(command_page::Body::Command(Command {
-                    payload: Some(enqueue.to_any()),
-                    handling: None,
-                })),
-                ..CommandPage::default()
-            }),
-        }];
+        let mut books = vec![Book::Command(CommandBook::command(
+            run_cover.clone(),
+            enqueue.to_any(),
+        ))];
         if let Some(loadout) = &seed.loadout {
             let loadout = self.seeded_trees(loadout, cwd, project_harp);
-            books.push(runs::loadout_book(session, 1, 0, loadout));
+            books.push(Book::Fact(runs::loadout_book(session, 1, 0, loadout)));
         }
         if seed.transcript {
-            books.push(first_prompt(&run_cover, session, &seed.harp)?);
+            books.push(Book::Fact(first_prompt(&run_cover, session, &seed.harp)?));
         }
         books.push(match seed.ended_ago {
-            Some(_) => exit_book(&run_cover, session)?,
-            None => lease_book(&run_cover, session)?,
+            Some(_) => Book::Fact(exit_book(&run_cover, session)?),
+            None => Book::Fact(lease_book(&run_cover, session)?),
         });
         Ok(books)
     }
@@ -631,9 +632,8 @@ impl Harness<'_> {
 
 /// The end of the session's first incarnation, as its run's end tells it
 /// (keyed as the run's teller keys it).
-fn incarnation_ended(cover: &Cover) -> CommandBook {
+fn incarnation_ended(cover: &Cover) -> ReferenceBook {
     use angzarr_embedded::markup::DomainMessage;
-    use angzarr_embedded::v1::{Fact, FactOrigin};
     let session = cover
         .root
         .as_ref()
@@ -647,72 +647,49 @@ fn incarnation_ended(cover: &Cover) -> CommandBook {
 
         unfinished_messages: Vec::new(),
     };
-    CommandBook {
-        cover: Some(cover.clone()),
-        page: Some(CommandPage {
-            body: Some(command_page::Body::Fact(Fact {
-                payload: Some(
-                    angzarr_embedded::Any::from_msg(&fact.to_wire()).expect("a fact encodes"),
-                ),
-                origin: Some(FactOrigin {
-                    external_id: format!("incarnation-ended:{session}:1"),
-                    description: String::new(),
-                }),
-            })),
-            ..CommandPage::default()
-        }),
-    }
+    ReferenceBook::fact(
+        cover.clone(),
+        angzarr_embedded::Any::from_msg(&fact.to_wire()).expect("a fact encodes"),
+        FactOrigin {
+            external_id: format!("incarnation-ended:{session}:1"),
+            description: String::new(),
+        },
+    )
 }
 
 /// A frontend's lease on the run, a day long.
-fn lease_book(cover: &Cover, session: &str) -> Result<CommandBook, TestError> {
+fn lease_book(cover: &Cover, session: &str) -> Result<ReferenceBook, TestError> {
     use angzarr_embedded::markup::DomainMessage;
-    use angzarr_embedded::v1::{Fact, FactOrigin};
     let taken = runs::RecordLeaseTaken {
         holder: "frontend:seed".to_string(),
         ttl_seconds: 86_400,
     };
-    Ok(CommandBook {
-        cover: Some(cover.clone()),
-        page: Some(CommandPage {
-            body: Some(command_page::Body::Fact(Fact {
-                payload: Some(
-                    angzarr_embedded::Any::from_msg(&taken.to_wire()).map_err(seed_error)?,
-                ),
-                origin: Some(FactOrigin {
-                    external_id: format!("lease:{session}:1:frontend:seed"),
-                    description: String::new(),
-                }),
-            })),
-            ..CommandPage::default()
-        }),
-    })
+    Ok(ReferenceBook::fact(
+        cover.clone(),
+        angzarr_embedded::Any::from_msg(&taken.to_wire()).map_err(seed_error)?,
+        FactOrigin {
+            external_id: format!("lease:{session}:1:frontend:seed"),
+            description: String::new(),
+        },
+    ))
 }
 
 /// The run's exit, as its runner would report it.
-pub(crate) fn exit_book(cover: &Cover, session: &str) -> Result<CommandBook, TestError> {
+pub(crate) fn exit_book(cover: &Cover, session: &str) -> Result<ReferenceBook, TestError> {
     use angzarr_embedded::markup::DomainMessage;
-    use angzarr_embedded::v1::{Fact, FactOrigin};
     let exited = runs::RecordRunExited {
         code: 0,
         signal: 0,
         diagnosis: Default::default(),
     };
-    Ok(CommandBook {
-        cover: Some(cover.clone()),
-        page: Some(CommandPage {
-            body: Some(command_page::Body::Fact(Fact {
-                payload: Some(
-                    angzarr_embedded::Any::from_msg(&exited.to_wire()).map_err(seed_error)?,
-                ),
-                origin: Some(FactOrigin {
-                    external_id: format!("exit:{session}:1"),
-                    description: String::new(),
-                }),
-            })),
-            ..CommandPage::default()
-        }),
-    })
+    Ok(ReferenceBook::fact(
+        cover.clone(),
+        angzarr_embedded::Any::from_msg(&exited.to_wire()).map_err(seed_error)?,
+        FactOrigin {
+            external_id: format!("exit:{session}:1"),
+            description: String::new(),
+        },
+    ))
 }
 
 /// The session's first run, enqueued as an interactive one the engine drives
@@ -748,29 +725,21 @@ fn first_run(session: &str) -> runs::EnqueueRun {
 
 /// The fact its hooks would deliver for the session's first prompt, Go's
 /// fixture's: keyed as a hook keys it.
-fn first_prompt(cover: &Cover, session: &str, harp: &str) -> Result<CommandBook, TestError> {
+fn first_prompt(cover: &Cover, session: &str, harp: &str) -> Result<ReferenceBook, TestError> {
     use angzarr_embedded::markup::DomainMessage;
-    use angzarr_embedded::v1::{Fact, FactOrigin};
     let prompt = runs::RecordPromptSubmitted {
         prompt_id: "seed".to_string(),
         prompt: format!("Seeded prompt for {harp}."),
         ..Default::default()
     };
-    Ok(CommandBook {
-        cover: Some(cover.clone()),
-        page: Some(CommandPage {
-            body: Some(command_page::Body::Fact(Fact {
-                payload: Some(
-                    angzarr_embedded::Any::from_msg(&prompt.to_wire()).map_err(seed_error)?,
-                ),
-                origin: Some(FactOrigin {
-                    external_id: format!("hook:prompt:{session}:seed"),
-                    description: String::new(),
-                }),
-            })),
-            ..CommandPage::default()
-        }),
-    })
+    Ok(ReferenceBook::fact(
+        cover.clone(),
+        angzarr_embedded::Any::from_msg(&prompt.to_wire()).map_err(seed_error)?,
+        FactOrigin {
+            external_id: format!("hook:prompt:{session}:seed"),
+            description: String::new(),
+        },
+    ))
 }
 
 /// A report from a port, as a seed error.
@@ -796,31 +765,22 @@ async fn claim_name<S: Store + ReadStore + Processed + Send + Sync>(
         session: name.uid(),
     });
     let claims = sessions_application::registry();
-    Kernel::new(&claims)
-        .handle::<NameClaimAggregate, _>(
-            store,
-            CommandBook {
-                cover: Some(Cover {
-                    domain: NAMES_DOMAIN.to_string(),
-                    root: Some(name.root()),
-                    edition: None,
-                }),
-                page: Some(CommandPage {
-                    body: Some(command_page::Body::Command(Command {
-                        payload: Some(claim.to_any()),
-                        handling: None,
-                    })),
-                    ..CommandPage::default()
-                }),
-            },
-            &Sampled {
-                now: started,
-                command_id: System.command_id(),
-            },
-        )
-        .await
-        .map(drop)
-        .map_err(|failure| seed_error(format!("{failure:?}")))
+    let cover = Cover {
+        aggregate: NAMES_DOMAIN.to_string(),
+        root: Some(name.root()),
+        edition: None,
+    };
+    let sampled = Sampled {
+        now: started,
+        command_id: System.command_id(),
+    };
+    write_book(
+        store,
+        &claims,
+        Book::Command(CommandBook::command(cover, claim.to_any())),
+        &sampled,
+    )
+    .await
 }
 
 #[cfg(test)]

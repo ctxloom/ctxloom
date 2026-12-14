@@ -3,10 +3,10 @@
 //! record` prints every stream it holds, and `ctxloom test seed-rehosts`
 //! plants a child's past re-hosts, each with its recorded instant.
 
-use angzarr_embedded::v1::{command_page, event_page, Command, CommandBook, CommandPage, Cover};
-use angzarr_embedded::v1::{Fact, FactOrigin};
+use angzarr_embedded::v1::{event_page, CommandBook, Cover, FactOrigin, ReferenceBook};
 use angzarr_embedded::{
-    EventStore, Kernel, ListStreams, Payload, ReadStore, Sampled, StreamRef, Timestamp,
+    CommandBookExt, EventStore, Kernel, ListStreams, Payload, ReadStore, ReferenceBookExt, Sampled,
+    StreamRef, Timestamp,
 };
 use ports::{Clock, CommandIds};
 use serde_json::{json, Value};
@@ -178,7 +178,11 @@ impl Harness<'_> {
             };
             let read = async {
                 let mut streams = Vec::new();
-                for cover in store.list_streams().await.map_err(record_error)? {
+                for cover in store
+                    .list_streams(Some(SESSION_DOMAIN))
+                    .await
+                    .map_err(record_error)?
+                {
                     let stream = StreamRef::try_from(&cover).map_err(record_error)?;
                     let slice = store.read(stream, 0, None).await.map_err(record_error)?;
                     let events: Vec<Value> = slice
@@ -190,7 +194,7 @@ impl Harness<'_> {
                         })
                         .collect();
                     streams.push(json!({
-                        "domain": cover.domain,
+                        "domain": cover.aggregate,
                         "root": root_text(&cover),
                         "events": events,
                     }));
@@ -261,23 +265,26 @@ impl Harness<'_> {
                         now: System.now(),
                         command_id: System.command_id(),
                     };
-                    Kernel::new(&sessions_application::registry())
-                        .handle::<SessionAggregate, _>(
-                            &store,
-                            sessions::bind_book(cover.clone(), &bind),
-                            &sampled,
-                        )
-                        .await
-                        .map(drop)
-                        .map_err(|failure| record_error(format!("{failure:?}")))?;
+                    crate::seed::write_book(
+                        &store,
+                        &sessions_application::registry(),
+                        run_ports::Book::Fact(sessions::bind_book(cover.clone(), &bind)),
+                        &sampled,
+                    )
+                    .await?;
                 }
                 let run_cover = Cover {
-                    domain: runs::RUN_DOMAIN.to_string(),
+                    aggregate: runs::RUN_DOMAIN.to_string(),
                     root: Some(runs::run_root(&session, 1)),
                     edition: None,
                 };
                 let book = crate::seed::exit_book(&run_cover, &session)?;
-                crate::seed::write_run_books(&store, vec![book], System.now()).await
+                crate::seed::write_run_books(
+                    &store,
+                    vec![run_ports::Book::Fact(book)],
+                    System.now(),
+                )
+                .await
             }
             .await;
             let closed = store.close().await.map_err(record_error);
@@ -292,8 +299,12 @@ async fn session_named<S: EventStore + ListStreams>(
     store: &S,
     harp: &str,
 ) -> Result<(Cover, u32), TestError> {
-    for cover in store.list_streams().await.map_err(record_error)? {
-        if cover.domain != SESSION_DOMAIN {
+    for cover in store
+        .list_streams(Some(SESSION_DOMAIN))
+        .await
+        .map_err(record_error)?
+    {
+        if cover.aggregate != SESSION_DOMAIN {
             continue;
         }
         let stream = StreamRef::try_from(&cover).map_err(record_error)?;
@@ -334,68 +345,67 @@ where
     let session = root_text(&cover);
     let registry = sessions_application::registry();
     let now = System.now();
-    let handle = |seconds_ago: i64, book: CommandBook| {
-        let sampled = Sampled {
-            now: Timestamp {
-                seconds: now.seconds - seconds_ago,
-                nanos: 0,
+    let sampled = |seconds_ago: i64| Sampled {
+        now: Timestamp {
+            seconds: now.seconds - seconds_ago,
+            nanos: 0,
+        },
+        command_id: System.command_id(),
+    };
+    let fail = |failure: angzarr_embedded::Failure<std::convert::Infallible>| {
+        record_error(format!("{failure:?}"))
+    };
+    let ended = |seconds_ago: i64, incarnation: u32| {
+        let book = ReferenceBook::fact(
+            cover.clone(),
+            angzarr_embedded::Any::from_msg(&angzarr_embedded::markup::DomainMessage::to_wire(
+                &sessions::RecordIncarnationEnded {
+                    incarnation,
+                    cause: "orphaned".to_string(),
+                    unfinished: Vec::new(),
+                    unfinished_messages: Vec::new(),
+                },
+            ))
+            .expect("a fact encodes"),
+            FactOrigin {
+                external_id: format!("incarnation-ended:{session}:{incarnation}"),
+                description: String::new(),
             },
-            command_id: System.command_id(),
-        };
+        );
         let registry = &registry;
+        let sampled = sampled(seconds_ago);
         async move {
             Kernel::new(registry)
-                .handle::<SessionAggregate, _>(store, book, &sampled)
+                .record_any(store, book, &sampled)
                 .await
                 .map(drop)
-                .map_err(|failure| record_error(format!("{failure:?}")))
+                .map_err(fail)
         }
     };
-    let ended = |incarnation: u32| CommandBook {
-        cover: Some(cover.clone()),
-        page: Some(CommandPage {
-            body: Some(command_page::Body::Fact(Fact {
-                payload: angzarr_embedded::Any::from_msg(
-                    &angzarr_embedded::markup::DomainMessage::to_wire(
-                        &sessions::RecordIncarnationEnded {
-                            incarnation,
-                            cause: "orphaned".to_string(),
-                            unfinished: Vec::new(),
-
-                            unfinished_messages: Vec::new(),
-                        },
-                    ),
-                )
-                .ok(),
-                origin: Some(FactOrigin {
-                    external_id: format!("incarnation-ended:{session}:{incarnation}"),
-                    description: String::new(),
-                }),
-            })),
-            ..CommandPage::default()
-        }),
-    };
-    let rehost = || CommandBook {
-        cover: Some(cover.clone()),
-        page: Some(CommandPage {
-            body: Some(command_page::Body::Command(Command {
-                payload: Some(
-                    sessions::SessionCommand::from(sessions::RehostSession {
-                        cause: String::new(),
-                        runtime: String::new(),
-                    })
-                    .to_any(),
-                ),
-                handling: None,
-            })),
-            ..CommandPage::default()
-        }),
+    let rehost = |seconds_ago: i64| {
+        let book = CommandBook::command(
+            cover.clone(),
+            sessions::SessionCommand::from(sessions::RehostSession {
+                cause: String::new(),
+                runtime: String::new(),
+            })
+            .to_any(),
+        );
+        let registry = &registry;
+        let sampled = sampled(seconds_ago);
+        async move {
+            Kernel::new(registry)
+                .handle_any(store, book, &sampled)
+                .await
+                .map(drop)
+                .map_err(fail)
+        }
     };
     for n in 0..count {
         // Spread over the minutes before now, oldest first.
         let ago = i64::from(count - n) * 2;
-        handle(ago + 1, ended(from + n)).await?;
-        handle(ago, rehost()).await?;
+        ended(ago + 1, from + n).await?;
+        rehost(ago).await?;
     }
-    handle(0, ended(from + count)).await
+    ended(0, from + count).await
 }

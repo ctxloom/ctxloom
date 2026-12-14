@@ -386,7 +386,7 @@ fn test_no_store_wide_position_is_anywhere_in_the_workspace_sources() {
 }
 
 /// The terms that spell a refusal's business status. A status exists
-/// EXCLUSIVELY as the `(refusal_status)` option of a message of the protos;
+/// EXCLUSIVELY as the `(ctxloom.options.v1.refusal_status)` option of a message of the protos;
 /// the Rust sources hold none (the generated `REFUSAL_STATUS` constant,
 /// derived from the proto, is the one way to name it, and carries none of
 /// these). Spelled in pieces so this file does not hold them itself.

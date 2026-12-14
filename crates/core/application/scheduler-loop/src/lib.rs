@@ -5,8 +5,8 @@
 //! at or before `now`, in instant order, sends the scheduler the private
 //! fact `RecordAlarmDue` under the deterministic id `alarm:<stream>/<alarm_id>@<at>`
 //! and the arming event's correlation. The scheduler re-checks it and records
-//! `AlarmFired`; the target's delivery policy then delivers `RecordAlarmReached`,
-//! all inside that one kernel call. [`SchedulerLoop::run`] repeats `tick`
+//! `AlarmFired`; the target's delivery policy then delivers the alarm to its
+//! target, all inside that one kernel call. [`SchedulerLoop::run`] repeats `tick`
 //! over a [`Clock`] and a [`Wait`]; tests drive `tick`.
 //!
 //! The model is the loop's own ([`SchedulerLoop::new`]), or one it shares

@@ -1,6 +1,6 @@
 //! The scheduler's loop, end to end and in process: a dummy domain records a
 //! deadline, its policy arms an alarm, `tick(now)` fires it, and the delivery
-//! policy hands the dummy `RecordAlarmReached`, which it records. A fake clock, an
+//! policy delivers the alarm to the dummy, which records it. A fake clock, an
 //! in-memory store, and nothing sleeps.
 
 use std::time::Duration;
@@ -8,12 +8,10 @@ use std::time::Duration;
 use angzarr_embedded::angzarr_ports::memory::MemoryStore;
 use angzarr_embedded::markup::pack_message;
 use angzarr_embedded::testing::{block_on_ready as ready, Samples};
-use angzarr_embedded::v1::{
-    command_page, CommandBook, CommandPage, Cover, EventPage, Fact, FactOrigin, Uuid,
-};
+use angzarr_embedded::v1::{CommandBook, Cover, EventPage, FactOrigin, ReferenceBook, Uuid};
 use angzarr_embedded::{
-    CommandBookExt as _, Handled, Kernel, OnRetryable, Payload, ProjectorHandler, Registry,
-    StreamRef, Timestamp,
+    CommandBookExt as _, Handled, Kernel, OnRetryable, Payload, ProjectorHandler,
+    ReferenceBookExt as _, Registry, StreamRef, Timestamp,
 };
 use scheduler::{
     alarm_external_id, stream_for, RecordAlarmDue, SchedulerAggregate, SchedulerEvent, Stream,
@@ -21,9 +19,18 @@ use scheduler::{
 };
 use scheduler_due::{DueModel, ReadsDue};
 use scheduler_fixture::{
-    ArmsDeadline, Close, DeliverToDummy, DummyAggregate, DummyCommand, DummyEvent, SetDeadline,
-    DEADLINE_ALARM, DUMMY_DOMAIN,
+    Close, DummyAggregate, DummyCommand, DummyEvent, SetDeadline, DEADLINE_ALARM, DUMMY_DOMAIN,
 };
+
+type Dummy = scheduler_fixture::adapters::Dummy<DummyAggregate>;
+
+/// The aggregates a kernel here serves: the scheduler and the dummy that arms deadlines.
+fn aggregates() -> Registry {
+    let mut registry = Registry::new();
+    scheduler::register_scheduler(&mut registry, SchedulerAggregate::default).unwrap();
+    scheduler_fixture::register_dummy(&mut registry, DummyAggregate::default).unwrap();
+    registry
+}
 use scheduler_ports::{Clock as _, FakeClock, RecordingWait};
 
 use crate::{diagnostic_samples, pause, LoopError, SchedulerLoop, Tick, EN_US};
@@ -38,7 +45,7 @@ fn dummy_root(n: u8) -> Uuid {
 
 fn dummy_cover(n: u8) -> Cover {
     Cover {
-        domain: DUMMY_DOMAIN.to_string(),
+        aggregate: DUMMY_DOMAIN.to_string(),
         root: Some(dummy_root(n)),
         edition: None,
     }
@@ -60,16 +67,8 @@ struct World {
 
 impl World {
     fn new() -> World {
-        let mut registry = Registry::new();
-        registry
-            .aggregate::<DummyAggregate>(DummyAggregate::default)
-            .unwrap()
-            .aggregate::<SchedulerAggregate>(SchedulerAggregate::default)
-            .unwrap()
-            .policy(ArmsDeadline)
-            .unwrap()
-            .policy(DeliverToDummy)
-            .unwrap();
+        let mut registry = aggregates();
+        scheduler_fixture_wiring::register(&mut registry).unwrap();
         World {
             registry,
             store: MemoryStore::new(),
@@ -106,7 +105,7 @@ impl World {
         let sampled = self.samples.next_sample();
         ready(
             self.kernel()
-                .handle::<DummyAggregate, _>(&self.store, book, &sampled),
+                .handle::<Dummy, _>(&self.store, book, &sampled),
         )
         .unwrap_or_else(|failure| panic!("{failure:?}"));
     }
@@ -161,7 +160,7 @@ impl World {
 
     fn scheduler_cover(&self, n: u8) -> Cover {
         Cover {
-            domain: SCHEDULER_DOMAIN.to_string(),
+            aggregate: SCHEDULER_DOMAIN.to_string(),
             root: Some(stream_for(&target(n))),
             edition: None,
         }
@@ -251,25 +250,19 @@ fn alarms_fire_in_instant_order_each_with_its_own_target() {
     );
 }
 
-fn due_book(n: u8, seconds: i64) -> (CommandBook, String) {
+fn due_book(n: u8, seconds: i64) -> (ReferenceBook, String) {
     let id = alarm_external_id(&target(n), DEADLINE_ALARM, &at(seconds));
-    let book = CommandBook {
-        cover: Some(World::new().scheduler_cover(n)),
-        page: Some(CommandPage {
-            body: Some(command_page::Body::Fact(Fact {
-                payload: Some(pack_message(&RecordAlarmDue {
-                    alarm_id: DEADLINE_ALARM.to_string(),
-                    at: at(seconds),
-                })),
-                origin: Some(FactOrigin {
-                    external_id: id.clone(),
-                    description: String::new(),
-                }),
-            })),
-
-            ..CommandPage::default()
+    let book = ReferenceBook::fact(
+        World::new().scheduler_cover(n),
+        pack_message(&RecordAlarmDue {
+            alarm_id: DEADLINE_ALARM.to_string(),
+            at: at(seconds),
         }),
-    };
+        FactOrigin {
+            external_id: id.clone(),
+            description: String::new(),
+        },
+    );
     (book, id)
 }
 
@@ -286,7 +279,7 @@ fn a_resent_alarm_due_is_deduplicated_by_its_id_and_delivers_nothing_more() {
     let (book, id) = due_book(1, 100);
     assert_eq!(id, format!("alarm:dummy/01010101-0101-0101-0101-010101010101/deadline@1970-01-01T00:01:40.000000000Z"));
     let sampled = w.samples.next_sample();
-    let handled = ready(w.kernel().handle_any(&w.store, book, &sampled)).unwrap();
+    let handled = ready(w.kernel().record_any(&w.store, book, &sampled)).unwrap();
     assert!(matches!(handled, Handled::Duplicate(..)));
     assert_eq!((w.scheduler_events(1).len(), w.dummy(1).len()), before);
 }
@@ -300,7 +293,7 @@ fn a_fact_for_an_alarm_that_is_not_armed_records_nothing_and_is_not_a_firing() {
     // Due at an instant it was never armed at.
     let (book, _) = due_book(1, 7);
     let sampled = w.samples.next_sample();
-    let handled = ready(w.kernel().handle_any(&w.store, book, &sampled)).unwrap();
+    let handled = ready(w.kernel().record_any(&w.store, book, &sampled)).unwrap();
     assert!(matches!(handled, Handled::Applied(_)));
     assert_eq!(w.scheduler_events(1).len(), 1);
     assert_eq!(w.passed(1), Vec::<i64>::new());
@@ -401,7 +394,7 @@ fn the_target_rechecks_a_reached_alarm_against_its_own_deadline() {
     w.set_deadline(1, 500);
     let (book, _) = due_book(1, 100);
     let sampled = w.samples.next_sample();
-    ready(w.kernel().handle_any(&w.store, book, &sampled)).unwrap();
+    ready(w.kernel().record_any(&w.store, book, &sampled)).unwrap();
     assert_eq!(w.passed(1), Vec::<i64>::new());
 }
 
@@ -449,8 +442,7 @@ fn an_alarm_whose_fact_fails_is_reported_and_stays_due() {
     w.set_deadline(1, 100);
     // A kernel with no scheduler registered: the fact's domain is unknown.
     let mut bare = Registry::new();
-    bare.aggregate::<DummyAggregate>(DummyAggregate::default)
-        .unwrap();
+    scheduler_fixture::register_dummy(&mut bare, DummyAggregate::default).unwrap();
     let kernel = Kernel::new(&bare);
     // Catch the model up through the real registry first.
     w.tick(&mut scheduler, 0);
@@ -574,11 +566,11 @@ fn a_stream_the_model_cannot_read_is_reported_and_the_others_still_fire() {
     // A scheduler stream holding an event the scheduler cannot read.
     let broken = w.scheduler_cover(2);
     let stranger = EventPage {
-        sequence: 0,
+        sequence: Some(angzarr_embedded::v1::Sequence::at(0)),
         body: Some(angzarr_embedded::v1::event_page::Body::Event(
             angzarr_embedded::Any {
                 type_url: "/toy.v1.Stranger".to_string(),
-                value: vec![],
+                value: vec![].into(),
             },
         )),
         meta: Some(EventMeta::default()),
@@ -586,7 +578,7 @@ fn a_stream_the_model_cannot_read_is_reported_and_the_others_still_fire() {
     let stream = StreamRef::try_from(&broken).unwrap();
     ready(
         w.store
-            .write(Write::append(stream.domain, stream, 0, &[stranger])),
+            .write(Write::append(stream.aggregate, stream, 0, &[stranger])),
     )
     .unwrap();
     let tick = w.tick(&mut scheduler, 100);
@@ -606,12 +598,7 @@ fn a_crash_between_the_firing_and_its_delivery_is_delivered_once_by_resume() {
     // (the process died before it ran, or the policy is new).
     let mut w = World::new();
     w.set_deadline(1, 100);
-    let mut without = Registry::new();
-    without
-        .aggregate::<DummyAggregate>(DummyAggregate::default)
-        .unwrap()
-        .aggregate::<SchedulerAggregate>(SchedulerAggregate::default)
-        .unwrap();
+    let without = aggregates();
     let mut scheduler = SchedulerLoop::new();
     let fired = ready(scheduler.tick(&Kernel::new(&without), &w.store, at(100))).unwrap();
     assert_eq!(fired_of(&fired), vec![(1, 100)]);
@@ -670,13 +657,13 @@ fn a_loop_sharing_a_model_reads_what_another_driver_folded_into_it() {
     let book = angzarr_embedded::v1::EventBook {
         cover: Some(w.scheduler_cover(1)),
         pages: vec![EventPage {
-            sequence: 0,
+            sequence: Some(angzarr_embedded::v1::Sequence::at(0)),
             body: Some(angzarr_embedded::v1::event_page::Body::Event(
                 SchedulerEvent::from(armed).to_any(),
             )),
             meta: None,
         }],
-        next_sequence: 1,
+        next_sequence: Some(angzarr_embedded::v1::Sequence::at(1)),
         snapshot: None,
         ..Default::default()
     };

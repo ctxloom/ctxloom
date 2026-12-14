@@ -217,7 +217,7 @@ fn any_of(message: &impl DomainMessage) -> Any {
     let packed = prost_types::Any::from_msg(&message.to_wire()).unwrap();
     Any {
         type_url: packed.type_url,
-        value: packed.value,
+        value: packed.value.to_vec(),
     }
 }
 
@@ -301,7 +301,7 @@ async fn a_fact_off_the_records_list_is_refused_and_nothing_is_written() {
     let world = World::new().await;
     let before = world.run_pages().await;
     let unserved = angzarr_coordinator_grpc::status_of(
-        &EdgeCommands::new(Arc::clone(&world.edge)).unknown_domain(runs::RUN_DOMAIN),
+        &EdgeCommands::new(Arc::clone(&world.edge)).unknown_aggregate(runs::RUN_DOMAIN),
     );
     let refused = world
         .client()
@@ -394,7 +394,7 @@ fn command_any(command: &sessions::SessionCommand) -> Any {
     let packed = command.to_any();
     Any {
         type_url: packed.type_url,
-        value: packed.value,
+        value: packed.value.to_vec(),
     }
 }
 
@@ -589,7 +589,7 @@ async fn a_library_command_outside_the_footprint_is_refused_with_its_code_and_cl
     let packed = replace.to_any();
     let command = Any {
         type_url: packed.type_url,
-        value: packed.value,
+        value: packed.value.to_vec(),
     };
     let refused = world
         .client()
@@ -654,7 +654,7 @@ fn replace_any(tree: &str, path: &str, base_oid: &str) -> Any {
     let packed = replace.to_any();
     Any {
         type_url: packed.type_url,
-        value: packed.value,
+        value: packed.value.to_vec(),
     }
 }
 
@@ -1008,7 +1008,7 @@ async fn a_run_is_refused_the_step_facts_the_observation_and_the_abandon_on_the_
     let world = World::over(records).await;
     let before = world.run_pages().await;
     let unserved = angzarr_coordinator_grpc::status_of(
-        &EdgeCommands::new(Arc::clone(&world.edge)).unknown_domain(library_tree::LIBRARY_DOMAIN),
+        &EdgeCommands::new(Arc::clone(&world.edge)).unknown_aggregate(library_tree::LIBRARY_DOMAIN),
     );
     let fact = |fact: Any| RecordRequest {
         stream: OwnStream::Tree.into(),

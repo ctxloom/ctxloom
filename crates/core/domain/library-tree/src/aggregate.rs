@@ -11,20 +11,17 @@
 // prefix by design.
 #![allow(clippy::enum_variant_names)]
 
-use angzarr_embedded::markup::{Context, DomainMessage, Failed, PageContext, Report};
+use angzarr_embedded::markup::{Context, Failed, PageContext, Report};
 
 use crate::refusal::refuse;
+use crate::Bug;
 use crate::*;
 use crate::{
-    Bug, BuiltinReadOnly, NoSuchResource, NoSuchSlot, OneChangePerCall, PlanRejected, PlanStale,
-    ResourceExists, SlotNotDue,
-};
-use crate::{
     BundleExported, ChangeFailed, ChangeIntended, ChangeStatus, CreateDirectory, DirtyPath,
-    Evidence, External, HomeRepositoryMade, Intent, IntentSuperseded, Library, LibraryCommand,
-    LibraryEvent, LibraryTreeRejection, MovePath, PurgeSlot, PurgeTrash, RecordBundleExported,
-    RecordStepDone, RecordStepFailed, RecordTreeInstalled, RecordTreeListed, RecordTreeObserved,
-    ReplaceFile, RunSequence, Step, StepApplied, TrashPath, TreeInstalled, TreeObserved, KEEP_DAYS,
+    Evidence, External, HomeRepositoryMade, Intent, IntentSuperseded, Library, LibraryEvent,
+    LibraryTreeRejection, MovePath, PurgeSlot, PurgeTrash, RecordBundleExported, RecordStepDone,
+    RecordStepFailed, RecordTreeInstalled, RecordTreeListed, RecordTreeObserved, ReplaceFile,
+    RunSequence, Step, StepApplied, TrashPath, TreeInstalled, TreeObserved, KEEP_DAYS,
 };
 use std::collections::BTreeMap;
 

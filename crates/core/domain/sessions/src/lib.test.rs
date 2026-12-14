@@ -82,7 +82,6 @@ fn every_sample_displays_its_code_and_its_message_uses_exactly_its_args() {
 /// external id it is given.
 #[test]
 fn a_facts_book_carries_it_under_its_key() {
-    use angzarr_embedded::v1::command_page;
     let cover = angzarr_embedded::v1::Cover {
         aggregate: SESSION_DOMAIN.to_string(),
         root: None,

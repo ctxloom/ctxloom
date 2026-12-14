@@ -11,7 +11,7 @@
 // the prefix by design.
 #![allow(clippy::enum_variant_names)]
 
-use angzarr_embedded::markup::{Context, DomainMessage, Failed, PageContext, Report};
+use angzarr_embedded::markup::{Context, Failed, PageContext, Report};
 
 use crate::asks;
 use crate::grants;
@@ -25,11 +25,11 @@ use crate::{
     RecordLaunchFailed, RecordLaunchOrphaned, RecordLaunchPrepared, RecordLoadout,
     RecordRunCredential, RecordRunExited, RecordRunNoticed, RecordRunnerAttached, RecordRunnerLost,
     RecordRunnerStarted, RecordSummaryReported, RecordTitleWritten, RecordTurnCompleted,
-    RecordTurnCut, RecordTurnFailed, RecordTurnFed, RecordTurnStarted, RequestStop, RunCommand,
-    RunCredentialIssued, RunDiagnosis, RunEnded, RunEnqueued, RunEvent, RunNoticed, RunRejection,
-    RunState, RunnerAttachedRecorded, RunnerStartedRecorded, StopRequested,
-    SummaryReportedRecorded, TitleAnswered, TitleWritten, TurnCompletedRecorded,
-    TurnFailedRecorded, TurnFed, TurnInterrupted, TurnQueued, TurnStartedRecorded,
+    RecordTurnCut, RecordTurnFailed, RecordTurnFed, RecordTurnStarted, RequestStop,
+    RunCredentialIssued, RunDiagnosis, RunEnded, RunEnqueued, RunNoticed, RunRejection, RunState,
+    RunnerAttachedRecorded, RunnerStartedRecorded, StopRequested, SummaryReportedRecorded,
+    TitleAnswered, TitleWritten, TurnCompletedRecorded, TurnFailedRecorded, TurnFed,
+    TurnInterrupted, TurnQueued, TurnStartedRecorded,
 };
 use crate::{DAEMON_HOLDERS, LEASE_EXPIRED, LOST_TURN};
 // What the engine's hooks observed (`capture.proto`).
@@ -47,14 +47,10 @@ use crate::{
 
 /// What a cut nobody asked for is told as: a failure of the engine.
 const UNASKED_CUT: &str = "the engine cut a turn nobody asked it to";
+use crate::{AlreadyEnqueued, NotItsStream, NotTheOpenIncarnation, StoppedBeforeEnqueue};
 use crate::{
-    AlreadyEnqueued, NoRun, NotItsStream, NotTheOpenIncarnation, RunIsEnded, StoppedBeforeEnqueue,
-    TurnInFlight,
-};
-use crate::{
-    AnswerRunAsk, AskIsSettled, AskMessageNotRelayed, AskOptionNotOffered, AskUnknown,
-    GrantExtended, GrantMalformed, NeedsRelaunch, RecordRunAskWithdrawn, RecordRunAsked,
-    RequestGrant, RunAskAnswered, RunAskExpired, RunAskWithdrawn, RunAsked,
+    AnswerRunAsk, GrantExtended, RecordRunAskWithdrawn, RecordRunAsked, RequestGrant,
+    RunAskAnswered, RunAskExpired, RunAskWithdrawn, RunAsked,
 };
 use crate::{
     CredentialEvidence, FileOnlyCredential, LaunchRefusals, NoCredential, NoPrompt, Refusal,
@@ -2251,107 +2247,111 @@ impl crate::domain::Run for RunAggregate {
 
     // The capture events carry no state of the run: its snapshot holds none of
     // them, so it bounds the replay of a long transcript.
-    fn apply_prompt_submitted(state: &mut Self, event: &PromptSubmitted, page: &PageContext<'_>) {
+    fn apply_prompt_submitted(_state: &mut Self, event: &PromptSubmitted, page: &PageContext<'_>) {
         let _ = (event, page);
     }
 
     fn apply_assistant_text_shown(
-        state: &mut Self,
+        _state: &mut Self,
         event: &AssistantTextShown,
         page: &PageContext<'_>,
     ) {
         let _ = (event, page);
     }
 
-    fn apply_tool_called(state: &mut Self, event: &ToolCalled, page: &PageContext<'_>) {
+    fn apply_tool_called(_state: &mut Self, event: &ToolCalled, page: &PageContext<'_>) {
         let _ = (event, page);
     }
 
-    fn apply_tool_started(state: &mut Self, event: &ToolStarted, page: &PageContext<'_>) {
+    fn apply_tool_started(_state: &mut Self, event: &ToolStarted, page: &PageContext<'_>) {
         let _ = (event, page);
     }
 
-    fn apply_turn_ended(state: &mut Self, event: &TurnEnded, page: &PageContext<'_>) {
+    fn apply_turn_ended(_state: &mut Self, event: &TurnEnded, page: &PageContext<'_>) {
         let _ = (event, page);
     }
 
-    fn apply_compacted(state: &mut Self, event: &Compacted, page: &PageContext<'_>) {
+    fn apply_compacted(_state: &mut Self, event: &Compacted, page: &PageContext<'_>) {
         let _ = (event, page);
     }
 
-    fn apply_capture_gapped(state: &mut Self, event: &CaptureGapped, page: &PageContext<'_>) {
+    fn apply_capture_gapped(_state: &mut Self, event: &CaptureGapped, page: &PageContext<'_>) {
         let _ = (event, page);
     }
 
     fn apply_conversation_cleared(
-        state: &mut Self,
+        _state: &mut Self,
         event: &ConversationCleared,
         page: &PageContext<'_>,
     ) {
         let _ = (event, page);
     }
 
-    fn apply_tool_failed(state: &mut Self, event: &ToolFailed, page: &PageContext<'_>) {
+    fn apply_tool_failed(_state: &mut Self, event: &ToolFailed, page: &PageContext<'_>) {
         let _ = (event, page);
     }
 
-    fn apply_turn_failed(state: &mut Self, event: &TurnFailed, page: &PageContext<'_>) {
+    fn apply_turn_failed(_state: &mut Self, event: &TurnFailed, page: &PageContext<'_>) {
         let _ = (event, page);
     }
 
-    fn apply_subagent_started(state: &mut Self, event: &SubagentStarted, page: &PageContext<'_>) {
+    fn apply_subagent_started(_state: &mut Self, event: &SubagentStarted, page: &PageContext<'_>) {
         let _ = (event, page);
     }
 
-    fn apply_subagent_stopped(state: &mut Self, event: &SubagentStopped, page: &PageContext<'_>) {
+    fn apply_subagent_stopped(_state: &mut Self, event: &SubagentStopped, page: &PageContext<'_>) {
         let _ = (event, page);
     }
 
-    fn apply_notified(state: &mut Self, event: &Notified, page: &PageContext<'_>) {
+    fn apply_notified(_state: &mut Self, event: &Notified, page: &PageContext<'_>) {
         let _ = (event, page);
     }
 
-    fn apply_tool_denied(state: &mut Self, event: &ToolDenied, page: &PageContext<'_>) {
+    fn apply_tool_denied(_state: &mut Self, event: &ToolDenied, page: &PageContext<'_>) {
         let _ = (event, page);
     }
 
     fn apply_engine_session_ended(
-        state: &mut Self,
+        _state: &mut Self,
         event: &EngineSessionEnded,
         page: &PageContext<'_>,
     ) {
         let _ = (event, page);
     }
 
-    fn apply_elicitation_asked(state: &mut Self, event: &ElicitationAsked, page: &PageContext<'_>) {
+    fn apply_elicitation_asked(
+        _state: &mut Self,
+        event: &ElicitationAsked,
+        page: &PageContext<'_>,
+    ) {
         let _ = (event, page);
     }
 
     fn apply_elicitation_answered(
-        state: &mut Self,
+        _state: &mut Self,
         event: &ElicitationAnswered,
         page: &PageContext<'_>,
     ) {
         let _ = (event, page);
     }
 
-    fn apply_prompt_expanded(state: &mut Self, event: &PromptExpanded, page: &PageContext<'_>) {
+    fn apply_prompt_expanded(_state: &mut Self, event: &PromptExpanded, page: &PageContext<'_>) {
         let _ = (event, page);
     }
 
     fn apply_instructions_loaded(
-        state: &mut Self,
+        _state: &mut Self,
         event: &InstructionsLoaded,
         page: &PageContext<'_>,
     ) {
         let _ = (event, page);
     }
 
-    fn apply_task_created(state: &mut Self, event: &TaskCreated, page: &PageContext<'_>) {
+    fn apply_task_created(_state: &mut Self, event: &TaskCreated, page: &PageContext<'_>) {
         let _ = (event, page);
     }
 
-    fn apply_task_completed(state: &mut Self, event: &TaskCompleted, page: &PageContext<'_>) {
+    fn apply_task_completed(_state: &mut Self, event: &TaskCompleted, page: &PageContext<'_>) {
         let _ = (event, page);
     }
 

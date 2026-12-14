@@ -7,8 +7,8 @@ use angzarr_embedded::markup::{Context, DomainMessage, Failed, PageContext, Repo
 
 use crate::refusal::refuse;
 use crate::{
-    ClaimName, ClaimNameEmits, Claimed, NameClaimState, NamesTaken, NoClaim, NotHolder,
-    ReleaseName, ReleaseNameEmits, ReleaseNameRefuses, Released, SessionRejection,
+    ClaimName, ClaimNameEmits, Claimed, NameClaimState, NamesTaken, ReleaseName, ReleaseNameEmits,
+    ReleaseNameRefuses, Released, SessionRejection,
 };
 
 /// The claim aggregate: one name, folded from its stream.

@@ -493,6 +493,7 @@ mod features {
             context_status,
             coordination_contract,
             daemon,
+            daemon_compat,
             daemon_stop,
             deck_query,
             deck_scope,

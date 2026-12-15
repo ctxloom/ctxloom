@@ -86,6 +86,12 @@ pub fn main(args: Vec<OsString>, env: &EnvSnapshot) -> u8 {
     let offer = crate::daemon::runner_offer_of(env);
     match run(&*fs, &args, &offer, program, launcher, say) {
         Ok(()) => 0,
+        Err(Unhosted::Unaccepted { read, said }) => {
+            say(format!(
+                "the daemon does not accept what this runner offers ({read:?}): {said}"
+            ));
+            1
+        }
         Err(unhosted) => {
             say(format!("{unhosted:?}"));
             1

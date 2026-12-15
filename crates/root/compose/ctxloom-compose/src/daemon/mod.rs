@@ -527,7 +527,7 @@ const OFFER_VARIABLE: &str = "CTXLOOM_TEST_OFFER";
 
 /// The variable a test names a runner's packages by.
 #[cfg(feature = "test-support")]
-const RUNNER_OFFER_VARIABLE: &str = "CTXLOOM_TEST_RUNNER_OFFER";
+pub const RUNNER_OFFER_VARIABLE: &str = "CTXLOOM_TEST_RUNNER_OFFER";
 
 /// The variable a test names a file by whose packages a client offers, read
 /// at each call (comma or line separated).

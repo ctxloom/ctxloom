@@ -13,6 +13,7 @@ use run_ports::HeldFacts;
 use serde::Serialize;
 
 use crate::checks::{self, Check, Status};
+use crate::dead_letters::DeadLetterFinding;
 use crate::hooks;
 
 /// The report: every check, in order.
@@ -63,7 +64,13 @@ pub struct Doctor {
     /// What the supervisor's broker (a nats-server beside ctxloom) is,
     /// asked when the report is made; none wired, no row.
     broker: Option<Box<dyn Fn() -> checks::BrokerFindings>>,
+    /// The dead letters the kernel kept, surveyed when the report is made;
+    /// none wired, no row.
+    dead_letters: Option<DeadLettersAsked>,
 }
+
+/// Surveys the dead letters the store keeps, or says why it cannot.
+pub type DeadLettersAsked = Box<dyn Fn() -> Result<Vec<DeadLetterFinding>, String>>;
 
 /// The holds doctor reports: the port, this ctxloom's stamp, and now
 /// (seconds since the epoch).
@@ -104,6 +111,7 @@ impl Doctor {
             companions: None,
             holds: None,
             broker: None,
+            dead_letters: None,
         }
     }
 
@@ -117,6 +125,14 @@ impl Doctor {
                 own: own.to_string(),
                 now,
             }),
+            ..self
+        }
+    }
+
+    /// This doctor, surveying the dead letters through `ask`.
+    pub fn reporting_dead_letters(self, ask: DeadLettersAsked) -> Doctor {
+        Doctor {
+            dead_letters: Some(ask),
             ..self
         }
     }
@@ -312,6 +328,12 @@ impl Doctor {
                 at,
                 crate::held::held_facts(&holds.held.survey(), &holds.own, holds.now),
             );
+        }
+        if let Some(ask) = &self.dead_letters {
+            let at = report.checks.len() - 1;
+            report
+                .checks
+                .insert(at, crate::dead_letters::dead_letters(&ask()));
         }
         if let Some(worktrees) = &self.worktrees {
             let listing = match &root {

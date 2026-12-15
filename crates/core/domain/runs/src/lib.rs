@@ -168,6 +168,12 @@ pub fn clear_fed_key(run: &str, clear_id: &str) -> String {
     format!("clear-fed:{run}:{clear_id}")
 }
 
+/// The external id of the grant of an outage warning at the runner's attach
+/// number `attach` of `run` (its root as text): `outage-warn:<run>:<attach>`.
+pub fn outage_warn_key(run: &str, attach: u64) -> String {
+    format!("outage-warn:{run}:{attach}")
+}
+
 /// The external id of the fact that `run` (its root as text) holds `loadout`
 /// at `epoch`: `loadout:<run>:<epoch>:<H(files)>`, H the UUIDv5 of the sorted
 /// `<tree>:<path>@<content id>` text. A resend of one recording is a

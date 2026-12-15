@@ -535,3 +535,22 @@ fn a_credential_is_recorded_as_a_fact_keyed_by_run_and_kind() {
 }
 
 const RUN_TEXT: &str = "5f0c7a52-1111-5111-8111-000000000001";
+
+/// The grant of an outage warning is a fact of the run's own stream, keyed by the run and the
+/// attach: one attach's grant resent is the same fact, the next attach's is another.
+#[test]
+fn test_the_outage_warning_grant_is_keyed_by_run_and_attach_on_the_runs_stream() {
+    use angzarr_embedded::v1::fact_page::Provenance;
+    let run = identity().run;
+    let key = |attach| {
+        let book = crate::outage_warn_book(&run, attach);
+        assert_eq!(book.cover.expect("a cover").aggregate, runs::RUN_DOMAIN);
+        match book.page.expect("a page").provenance {
+            Some(Provenance::External(origin)) => origin.external_id,
+            other => panic!("not an external fact: {other:?}"),
+        }
+    };
+    assert_eq!(key(2), format!("outage-warn:{RUN}:2"));
+    assert_eq!(key(2), key(2));
+    assert_ne!(key(2), key(3));
+}

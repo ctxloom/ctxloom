@@ -8,6 +8,11 @@
 //! outbox holds from the local spool on disk (read-only, no daemon, so the
 //! count shows while the daemon is down; owner ruling 2026-12-04). The
 //! caller builds no application and starts no daemon for either.
+//!
+//! Claude Code runs the command on its own events and, when the settings
+//! carry `statusLine.refreshInterval`, on a timer while the TUI is idle;
+//! ctxloom writes that interval (`engine_claude::STATUSLINE_REFRESH_SECONDS`),
+//! so an ask that arrives while the human waits shows within a few seconds.
 
 use serde::Deserialize;
 

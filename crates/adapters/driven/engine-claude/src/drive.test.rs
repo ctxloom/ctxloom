@@ -1721,6 +1721,12 @@ fn the_statusline_rides_the_hooks_file() {
             .and_then(surface_ports::Json::as_str),
         Some("ctxloom hook claude-code execute statusline")
     );
+    assert_eq!(
+        doc.get("statusLine").and_then(|s| s.get("refreshInterval")),
+        Some(&surface_ports::Json::Number(
+            crate::STATUSLINE_REFRESH_SECONDS.to_string()
+        ))
+    );
     let none = prepare_carrying(
         true,
         SessionHome::Session,

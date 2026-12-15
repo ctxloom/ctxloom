@@ -191,6 +191,30 @@ fn a_wake_issued_but_unconfirmed_is_disarmed_when_a_signal_shows_it() {
     );
 }
 
+/// The same interleaving, followed through: the unconfirmed wake was never
+/// posted (its issue was not answered, so nothing was sent on the socket), so
+/// disarming it must leave its messages due. Marking them woken loses the
+/// wake for good: the session is never poked and its message waits for a
+/// prompt nobody starts.
+#[test]
+fn a_wake_issued_but_unconfirmed_and_never_posted_is_woken_for_again_once_disarmed() {
+    let mut waker = Waker::new();
+    assert_eq!(
+        waker.heard(&signal(&["m1"], ""), mint(N1)),
+        Some(WakeAct::Wake(N1.to_string()))
+    );
+    waker.not_issued(N1);
+    assert_eq!(
+        waker.heard(&signal(&["m1"], N1), never()),
+        Some(WakeAct::Disarm(N1.to_string()))
+    );
+    assert_eq!(
+        waker.heard(&signal(&["m1"], ""), mint(N2)),
+        Some(WakeAct::Wake(N2.to_string())),
+        "m1 was never posted a wake"
+    );
+}
+
 /// The armed wake's own nonce is never an orphan, and another nonce beside it
 /// is.
 #[test]

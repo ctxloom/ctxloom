@@ -1049,6 +1049,7 @@ fn a_record_carries_its_owner_its_close_and_the_children_it_holds() {
         sessions::CloseSession {
             cause: "done".to_string(),
             requester: None,
+            idle: None,
         },
     );
     let index = project.rebuilt();
@@ -1234,6 +1235,7 @@ fn a_session_is_its_resource_with_its_owner_and_children_named() {
         sessions::CloseSession {
             cause: "done".to_string(),
             requester: None,
+            idle: None,
         },
     );
     hand(index.projector(), project_book(Some("calm-quiet-heron"), 1));
@@ -1992,6 +1994,7 @@ fn every_row_is_its_sessions_fresh_derivation_after_each_change() {
         sessions::CloseSession {
             cause: "done".to_string(),
             requester: None,
+            idle: None,
         },
     );
     assert_rows_fresh(&index);
@@ -2051,6 +2054,7 @@ fn a_fold_that_changes_a_row_moves_the_rows_revision() {
         sessions::CloseSession {
             cause: "done".to_string(),
             requester: None,
+            idle: None,
         },
     );
     moved(&index, "a close");

@@ -133,6 +133,7 @@ impl World {
             CloseSession {
                 cause: "close".to_string(),
                 requester: None,
+                idle: None,
             },
             sampled,
         )

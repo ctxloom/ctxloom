@@ -3,7 +3,7 @@
 use angzarr_embedded::markup::{Failed, TypedRefusal};
 
 use super::*;
-use crate::{CloseSessionRefuses, Refusal, SessionRejection, SetKept};
+use crate::{CloseSessionRefuses, Refusal, SessionKept, SessionRejection, SetKept};
 
 fn harp() -> String {
     "owl".to_string()
@@ -118,7 +118,7 @@ fn close_refuses(rejection: SessionRejection) -> Failed<CloseSessionRefuses> {
     refuse!(
         SessionRejection,
         rejection,
-        [NoSession => NoSession, NotOwner{requester} => NotOwner]
+        [NoSession => NoSession, NotOwner{requester} => NotOwner, SessionKept{harp} => SessionKept]
     )
 }
 
@@ -150,6 +150,7 @@ fn a_handler_refuses_with_the_message_of_the_rejection_under_its_declared_status
         let status = match &*choice {
             CloseSessionRefuses::NoSession(_) => <NoSession as Refusal>::REFUSAL_STATUS,
             CloseSessionRefuses::NotOwner(_) => <NotOwner as Refusal>::REFUSAL_STATUS,
+            CloseSessionRefuses::SessionKept(_) => <SessionKept as Refusal>::REFUSAL_STATUS,
         };
         assert_eq!(TypedRefusal::from(*choice), expected);
         assert_eq!(status, declared);

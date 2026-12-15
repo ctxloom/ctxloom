@@ -192,6 +192,7 @@ fn close(child: &SessionRef, cause: &str, key: String) -> Option<Keyed<CloseSess
         command: CloseSession {
             cause: cause.to_string(),
             requester: None,
+            idle: None,
         },
     })
 }

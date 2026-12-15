@@ -4514,6 +4514,7 @@ async fn close_mid_turn(world: &mut World, requester: Option<SessionRef>) -> Vec
             sessions::CloseSession {
                 cause: "done".to_string(),
                 requester,
+                idle: None,
             },
         )
         .await;

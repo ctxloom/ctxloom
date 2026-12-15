@@ -56,6 +56,11 @@ pub fn delivery_word(delivery: Delivery) -> &'static str {
     }
 }
 
+/// The cause the daemon closes a session with when it sat idle past its
+/// period. It travels with `IdleEvidence`: the evidence, never this text,
+/// decides the close.
+pub const CAUSE_IDLE: &str = "idle";
+
 /// `requester`'s authority over `held` (S-f): the user's (none named), or
 /// the session that is `held`'s owner. Any other session is NotOwner.
 pub(crate) fn owner_may(
@@ -89,7 +94,19 @@ pub(crate) fn closed(
 ) -> Result<Option<SessionClosed>, SessionRejection> {
     let held = live(held)?;
     owner_may(held, close.requester.as_ref())?;
+    if let Some(idle) = &close.idle {
+        if held.closed || idle.incarnation != held.incarnation {
+            return Ok(None);
+        }
+        if held.kept {
+            return Err(SessionRejection::SessionKept {
+                harp: held.harp.clone(),
+            });
+        }
+    }
     Ok((!held.closed).then(|| SessionClosed {
+        idle_since: close.idle.as_ref().map(|idle| idle.idle_since),
+        idle_period_seconds: close.idle.as_ref().map(|idle| idle.period_seconds),
         cause: close.cause.clone(),
         requester: close.requester.clone(),
         children: held

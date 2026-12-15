@@ -744,6 +744,7 @@ impl Fixture {
         let closed = sessions::CloseSession {
             cause: "done".to_string(),
             requester: None,
+            idle: None,
         };
         let book = sessions::keyed_book(cover, &closed, &format!("closed:{harp}"));
         self.world.handle(book).await.unwrap();

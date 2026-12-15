@@ -15,6 +15,7 @@ syntax = "proto3";
 // processes from naming any requester.
 package ctxloom.sessions.v1;
 
+import "google/protobuf/timestamp.proto";
 import "ctxloom/type/v1/type.proto";
 import "ctxloom/options/v1/options.proto";
 import "io/angzarr/v1/options.proto";
@@ -52,12 +53,32 @@ message CloseSession {
     emits: ["ctxloom.sessions.v1.SessionClosed"]
     refuses: "ctxloom.sessions.v1.NoSession"
     refuses: "ctxloom.sessions.v1.NotOwner"
+    refuses: "ctxloom.sessions.v1.SessionKept"
   };
 
   string cause = 1;
   // The requester, a plain address (stamped from the call's run and
   // session where the transport names them; absent, the user).
   optional ctxloom.type.v1.SessionRef requester = 2;
+  // Present when the daemon sends the close because the session sat idle: the
+  // evidence it decided on. Its presence, not the cause text, makes the close
+  // an idle one: a kept session refuses it, and one resumed since is no-op.
+  optional IdleEvidence idle = 3;
+}
+
+// What the daemon saw when it found a session idle (an aggregate decides on its
+// own state and the command's evidence, never a projection).
+message IdleEvidence {
+  // When the session last showed any sign of life.
+  google.protobuf.Timestamp idle_since = 1;
+  // The period it was idle past, in seconds.
+  uint32 period_seconds = 2;
+  // The incarnation the daemon judged. A session whose own incarnation has
+  // moved on since (resumed, cleared) was not idle: the close records nothing.
+  uint32 incarnation = 3;
+  // The session's owner has no open incarnation, or is closed: no one is left
+  // to close it, and its period was the shorter one.
+  bool owner_ended = 4;
 }
 
 // Send the session a message (D11, D12, D28). The command id is derived from
@@ -457,6 +478,10 @@ message SessionClosed {
   // children (a child's owner check compares project and session) is known
   // without reading it: a child in another project holds it as that.
   string project_id = 7;
+  // For an idle close: when the session was last alive, so the log shows why.
+  optional google.protobuf.Timestamp idle_since = 8;
+  // For an idle close: the period it had sat idle past, in seconds.
+  optional uint32 idle_period_seconds = 9;
 }
 
 // A closed session was reopened (owner 2026-11-15: an explicit resume

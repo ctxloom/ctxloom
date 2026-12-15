@@ -72,6 +72,7 @@ fn a_wake_to_a_closed_session_or_no_session_is_refused() {
         .run(CloseSession {
             cause: "done".to_string(),
             requester: None,
+            idle: None,
         })
         .unwrap();
     assert_eq!(

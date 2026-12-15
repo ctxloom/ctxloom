@@ -167,6 +167,7 @@ impl<E: Edge + 'static> Api<E> {
         let command = CloseSession {
             cause: cause.to_string(),
             requester: self.requester_of(&request.requester).await?,
+            idle: None,
         };
         let applied = self
             .command_session(&target, &command, &format!("close:{}", target.uid()))

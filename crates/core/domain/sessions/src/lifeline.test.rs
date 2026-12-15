@@ -505,6 +505,7 @@ fn a_rehost_of_a_closed_child_is_refused() {
         .run(crate::CloseSession {
             requester: None,
             cause: "closed".to_string(),
+            idle: None,
         })
         .unwrap();
     let (code, _) = session.run(rehost("")).unwrap_err();
@@ -526,6 +527,7 @@ fn bound_ended_and_closed() -> Session {
         .run(crate::CloseSession {
             requester: None,
             cause: "closed".to_string(),
+            idle: None,
         })
         .unwrap();
     assert!(session.state().closed);
@@ -743,6 +745,7 @@ fn a_restart_of_a_closed_session_is_refused() {
         .run(crate::CloseSession {
             requester: None,
             cause: "closed".to_string(),
+            idle: None,
         })
         .unwrap();
     let (code, args) = session
@@ -869,6 +872,7 @@ fn an_unbound_closed_childs_loss_records_only_the_end() {
         .run(crate::CloseSession {
             cause: "done".to_string(),
             requester: Some(owner_ref()),
+            idle: None,
         })
         .unwrap();
     let events = session.fact(ended(1, "orphaned"), "end:s:1");
@@ -891,6 +895,7 @@ fn test_end_after_a_close_records_who_closed_the_session() {
         .run(crate::CloseSession {
             cause: "done".to_string(),
             requester: Some(owner_ref()),
+            idle: None,
         })
         .unwrap();
     let events = closed.fact(ended(1, "closed"), "end:s:1");

@@ -180,7 +180,7 @@ fn sent(held: &SessionState, send: &SendMessage, delivered: Delivery) -> Message
     MessageSent {
         message_id: send.message_id.clone(),
         delivery: delivered,
-        requested: (delivered != send.delivery).then(|| send.delivery.into()),
+        requested: (delivered != send.delivery).then_some(send.delivery),
         text: send.text.clone(),
         sender: send.requester.clone(),
         in_reply_to: send.in_reply_to.clone(),

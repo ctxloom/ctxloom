@@ -205,7 +205,7 @@ fn a_message_keeps_the_delivery_that_was_asked_when_it_was_lowered() {
         engine: "opencode".to_string(),
         sender_turn: None,
         settled: false,
-        requested: Some(Delivery::Urgent.into()),
+        requested: Some(Delivery::Urgent),
     };
     let pages = [page(
         0,

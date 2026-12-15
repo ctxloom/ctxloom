@@ -228,12 +228,7 @@ async fn child_verb<W: ChildWrites>(
                 )
                 .await
                 .map_err(call_failure)?;
-            let said = match written
-                .lowered_from(sessions_application::delivery_word(delivery(args.delivery)))
-            {
-                Some(lowered) => format!("{}, lowered to {lowered}", recorded(&written)),
-                None => recorded(&written),
-            };
+            let said = sent_said(&written, delivery(args.delivery));
             Ok(said_of(written, &said))
         }
         Some(SessionVerb::Clear(args)) => {
@@ -342,6 +337,15 @@ fn recorded(written: &Written) -> String {
     match written.applied {
         true => format!("{} recorded", written.id),
         false => format!("{} already recorded", written.id),
+    }
+}
+
+/// What a send came to, said: recorded, and what it was lowered to when the
+/// target's engine could not honour `asked` exactly.
+fn sent_said(written: &Written, asked: Delivery) -> String {
+    match written.lowered_from(sessions_application::delivery_word(asked)) {
+        Some(lowered) => format!("{}, lowered to {lowered}", recorded(written)),
+        None => recorded(written),
     }
 }
 

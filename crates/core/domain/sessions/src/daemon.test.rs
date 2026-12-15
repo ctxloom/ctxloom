@@ -479,7 +479,7 @@ fn a_delivery_the_engine_cannot_honour_is_recorded_as_the_nearest_it_can() {
     let events = session.run(send("m1", Delivery::Urgent, None)).unwrap();
     assert!(
         matches!(&events[0], SessionEvent::MessageSent(m)
-            if m.delivery == Delivery::Steer && m.requested == Some(Delivery::Urgent.into())),
+            if m.delivery == Delivery::Steer && m.requested == Some(Delivery::Urgent)),
         "{events:?}"
     );
     let events = session.run(send("m2", Delivery::Interrupt, None)).unwrap();
@@ -534,6 +534,33 @@ fn a_delivery_is_lowered_to_the_nearest_less_urgent_kind_taken_and_never_raised(
     ];
     for (asked, takes, expected) in cases {
         assert_eq!(degraded(asked, takes), expected, "{asked:?} on {takes:?}");
+    }
+}
+
+/// What each hosted engine does with each kind sent to it: claude-code takes all four as asked;
+/// opencode, with no urgent, takes an urgent as a steer and the rest as asked.
+#[test]
+fn each_engine_lowers_each_kind_to_the_nearest_it_takes() {
+    use crate::{degraded, engine_deliveries};
+    let every = [
+        Delivery::Wake,
+        Delivery::Steer,
+        Delivery::Urgent,
+        Delivery::Interrupt,
+    ];
+    for (engine, urgent) in [
+        ("claude-code", Delivery::Urgent),
+        ("opencode", Delivery::Steer),
+    ] {
+        let takes = engine_deliveries(engine);
+        for asked in every {
+            let expected = if asked == Delivery::Urgent {
+                urgent
+            } else {
+                asked
+            };
+            assert_eq!(degraded(asked, takes), Some(expected), "{engine} {asked:?}");
+        }
     }
 }
 
@@ -625,7 +652,7 @@ fn a_primary_takes_a_wake_only_while_a_watch_of_it_is_open() {
     let events = watched.run(send("m2", Delivery::Steer, None)).unwrap();
     assert!(
         matches!(&events[0], SessionEvent::MessageSent(m)
-            if m.delivery == Delivery::Wake && m.requested == Some(Delivery::Steer.into())),
+            if m.delivery == Delivery::Wake && m.requested == Some(Delivery::Steer)),
         "a steer to a primary is a wake: {events:?}"
     );
 }
@@ -647,7 +674,7 @@ fn a_primary_takes_a_wake_with_no_watch_open() {
         let events = unwatched.run(send("m2", Delivery::Steer, None)).unwrap();
         assert!(
             matches!(&events[0], SessionEvent::MessageSent(m)
-                if m.delivery == Delivery::Wake && m.requested == Some(Delivery::Steer.into())),
+                if m.delivery == Delivery::Wake && m.requested == Some(Delivery::Steer)),
             "{engine}: {events:?}"
         );
     }

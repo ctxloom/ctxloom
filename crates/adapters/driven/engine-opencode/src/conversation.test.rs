@@ -280,7 +280,7 @@ fn a_message_id_the_conversation_already_took_is_dropped() {
 }
 
 /// What the adapter declares is what its conversation takes with a turn in flight, and the other way
-/// round: a declared delivery is never refused, an undeclared one always is (refused, never weakened).
+/// round: a declared delivery is never refused, and an undeclared one is (the send lowers it first, so the adapter never guesses a kind).
 #[test]
 fn every_delivery_is_declared_exactly_when_the_conversation_takes_it() {
     use run_ports::ChildEngine;

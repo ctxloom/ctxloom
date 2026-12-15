@@ -1157,7 +1157,7 @@ async fn start(
             shared.wake(),
             daemon_port,
         ),
-        (Arc::clone(say), holders.clone()),
+        (Arc::clone(say), holders.clone(), core.store_handle()),
     )
     .hosting_one_shots(Arc::clone(one_shots))
     .keeping_liveness(liveness)
@@ -2200,7 +2200,11 @@ fn launcher(
         Arc<tokio::sync::Notify>,
         u16,
     ),
-    (say, holders): (Say, daemon_api::Holders),
+    (say, holders, store): (
+        Say,
+        daemon_api::Holders,
+        Arc<angzarr_embedded::angzarr_store_sqlite::SqliteStore>,
+    ),
 ) -> Daemon<CoreEdge> {
     let lease_seconds = ctxloom_compose::daemon::lease_seconds(env);
     let cap_say = Arc::clone(&say);
@@ -2265,6 +2269,8 @@ fn launcher(
     // The containers of a lost run, removed by the sweep and the reaper
     // before a re-host can meet them.
     .removing(super::containers::container_releases(home, fs, env))
+    // The dead letters the store keeps, each told to its stream's owner once.
+    .surveying_letters(Arc::new(super::dead_letters::StoreLetters(store)))
 }
 
 /// How long past its drain's time a draining daemon that hosts nothing

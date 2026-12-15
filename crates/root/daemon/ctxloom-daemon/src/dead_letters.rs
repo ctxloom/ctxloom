@@ -13,7 +13,9 @@ use std::sync::Arc;
 
 use angzarr_embedded::v1::angzarr_dead_letter::Why;
 use angzarr_embedded::v1::Cover;
-use angzarr_embedded::{DeadLetter, DeadLetterStore, ListStreams, StoreError, StreamRef};
+use angzarr_embedded::{
+    DeadLetter, DeadLetterAt, DeadLetterStore, ListStreams, StoreError, StreamRef,
+};
 use doctor_checks::DeadLetterFinding;
 
 use crate::setup_reads::DeadLetterSource;
@@ -73,6 +75,43 @@ where
             .map(|letters| letters.iter().map(finding).collect())
             .map_err(|error| error.to_string())
     })
+}
+
+/// The store as the daemon's source of dead letters for its plan.
+pub(crate) struct StoreLetters<S>(pub(crate) Arc<S>);
+
+impl<S> daemon_application::StuckLetters for StoreLetters<S>
+where
+    S: DeadLetterStore + ListStreams + Send + Sync + 'static,
+{
+    fn survey(
+        &self,
+    ) -> run_ports::BoxFuture<'_, Result<Vec<session_policies::StuckLetter>, String>> {
+        Box::pin(async move {
+            let letters = survey(&*self.0).await.map_err(|e| e.to_string())?;
+            Ok(letters.iter().map(stuck_letter).collect())
+        })
+    }
+}
+
+/// `letter` as the plan tells of it.
+pub(crate) fn stuck_letter(letter: &DeadLetter) -> session_policies::StuckLetter {
+    session_policies::StuckLetter {
+        aggregate: letter.stream.aggregate.clone(),
+        root: letter
+            .stream
+            .root
+            .as_ref()
+            .and_then(|root| uuid::Uuid::from_slice(&root.value).ok())
+            .map(|id| id.hyphenated().to_string())
+            .unwrap_or_default(),
+        at: match letter.at {
+            DeadLetterAt::Sequence(n) => format!("seq:{n}"),
+            DeadLetterAt::Command(id) => format!("command:{id}"),
+        },
+        component: letter.letter.source_component.clone(),
+        why: why(&letter.letter.why),
+    }
 }
 
 /// `letter` as doctor says it.

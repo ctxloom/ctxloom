@@ -5,7 +5,7 @@ use angzarr_embedded::v1::{angzarr_dead_letter::Why, AngzarrDeadLetter, Cover, D
 use angzarr_embedded::EventStore;
 use angzarr_embedded::{DeadLetter, DeadLetterAt, StreamRef, Write};
 
-use super::{finding, survey};
+use super::{finding, stuck_letter, survey};
 
 fn letter(domain: &str, component: &str, root: u8, why: Why) -> DeadLetter {
     DeadLetter {
@@ -104,4 +104,37 @@ async fn the_doctor_source_answers_from_a_runtime_worker() {
     let found = ask().unwrap();
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].component, "session-index");
+}
+
+/// A letter is told by its stream, its place, its component and its reason; a place is a sequence
+/// or a command's id, so two letters of one stream differ.
+#[test]
+fn the_plans_letter_names_stream_place_component_and_reason() {
+    let mut kept = letter("sessions", "session-index", 1, reason("WHY"));
+    let told = stuck_letter(&kept);
+    assert_eq!(told.aggregate, "sessions");
+    assert_eq!(told.root, uuid::Uuid::from_bytes([1; 16]).to_string());
+    assert_eq!(told.at, "seq:3");
+    assert_eq!(told.component, "session-index");
+    assert_eq!(told.why, "WHY");
+    kept.at = DeadLetterAt::Command(uuid::Uuid::from_bytes([2; 16]));
+    assert_eq!(
+        stuck_letter(&kept).at,
+        format!("command:{}", uuid::Uuid::from_bytes([2; 16]))
+    );
+}
+
+/// The store's letters are the daemon's source for the plan, the same survey as doctor's.
+#[tokio::test]
+async fn the_store_is_the_plans_source_of_letters() {
+    use daemon_application::StuckLetters as _;
+    let store = std::sync::Arc::new(MemoryStore::new());
+    keep(
+        &store,
+        &[letter("sessions", "session-index", 1, reason("A"))],
+    )
+    .await;
+    let told = super::StoreLetters(store).survey().await.unwrap();
+    assert_eq!(told.len(), 1);
+    assert_eq!(told[0].component, "session-index");
 }

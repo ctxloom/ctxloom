@@ -293,7 +293,7 @@ async fn started_through_the_daemon() {
             shared.wake(),
             0,
         ),
-        (say, daemon_api::Holders::default()),
+        (say, daemon_api::Holders::default(), core.store_handle()),
     );
     owner_launches_child(&core.edge(), &project, &path).await;
     for _ in 0..40 {

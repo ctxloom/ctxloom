@@ -423,11 +423,18 @@ no match is a refusal that says what would have been accepted.
   take (`ClientRevisionUnliftable`, `ClientRevisionUnoffered`) is set aside
   with the daemon's words.
 
-A command separately reconciles build stamps before it calls: a command of
-another build than an idle daemon's replaces the daemon, and a daemon that
-hosts live runs is not replaced (the command is refused with
-`daemon-api-client-version-skew`). That stamp order is not admission. The hook
-hold's `newer` order is separate again (section 3).
+A command separately reconciles builds before it calls, and admission is by
+compatibility, not by build (the Captain, 2026-12-15; it supersedes
+OD-61/OD-62 for admission). A daemon that hosts nothing is replaced by a
+command of another build, so the installed build takes over; a daemon that
+hosts live runs is never stopped for its build, and is used when it accepts the
+command's offer. It refuses the command, `daemon-api-client-version-skew`
+naming the package, only when it does not. A frontend and a runner offer their
+packages on every reconnect and attach likewise; a frontend that is refused
+says so loudly and retries, and a runner is not redialled to a daemon of
+another build (its run is re-hosted as a new incarnation). The stamp decides
+nothing but replacing an idle daemon, so an older client replaces an idle newer
+daemon. The hook hold's `newer` order is separate again (section 3).
 
 ## 6. Typed errors
 

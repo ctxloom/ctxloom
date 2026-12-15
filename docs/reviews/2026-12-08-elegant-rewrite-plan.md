@@ -5972,7 +5972,7 @@ Out of slice, read only at the cited lines: `library-application/src/write/recor
 | OD-57, OD-58 | Session stop for hosted children; which engines have a child adapter | live |
 | OD-59 (2) | The start-up flush reaches a TUI's hold; "ALLOW the check" | live |
 | OD-60 | A daemon never makes a file in a project | live |
-| OD-61, OD-62 | One ctxloom version runs at a time; `daemon stop now` drains | narrowed: admission by package range; the stamp only decides replacing an idle daemon (`8cbbea204`) |
+| OD-61, OD-62 | One ctxloom version runs at a time; `daemon stop now` drains | narrowed: admission by package range; the stamp only decides replacing an idle daemon (`8cbbea204`); superseded for admission by the Captain's 2026-12-15 ruling: clients (commands, frontends, runners) reconnect on API compatibility, not on the exact build, and a busy daemon is used when it accepts the offer |
 
 ##### A4. The six message-flow rules and their follow-ons
 

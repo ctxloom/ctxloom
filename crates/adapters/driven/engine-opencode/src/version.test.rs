@@ -90,7 +90,11 @@ fn test_advise_without_a_version_source_checks_nothing() {
 /// Probing a program that is not there is an error, not a panic or a version.
 #[test]
 fn test_probing_a_missing_program_is_an_error() {
-    assert!(probe_version("/nonexistent/ctxloom-test-opencode").is_err());
+    let error = probe_version("/nonexistent/ctxloom-test-opencode").unwrap_err();
+    assert!(
+        error.contains("/nonexistent/ctxloom-test-opencode"),
+        "{error}"
+    );
 }
 
 /// Both version notices have a message and a fix line in the catalog.

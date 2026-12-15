@@ -39,12 +39,12 @@ pub fn probe_version(program: &str) -> Result<String, String> {
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .output()
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| format!("{program}: {e}"))?;
     String::from_utf8_lossy(&out.stdout)
         .split_whitespace()
         .last()
         .map(str::to_string)
-        .ok_or_else(|| "it said no version".to_string())
+        .ok_or_else(|| format!("{program} said no version"))
 }
 
 /// The notice for the `found` version against the pinned one: none when

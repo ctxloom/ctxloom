@@ -88,6 +88,12 @@ pub struct Runner<E: Engine, L: Link, C: Clock> {
     outages: u32,
     /// Facts not yet sent, in the order they happened.
     held: VecDeque<Fact>,
+    /// The grant of one outage warning the daemon recorded at the current
+    /// attach: spent by the first warning, so a second outage of the same
+    /// attach warns nobody.
+    warn_grant: Option<Cause>,
+    /// Every grant acted on, so a grant sent again is not armed again.
+    granted: BTreeSet<Cause>,
 }
 
 impl<E: Engine, L: Link, C: Clock> Runner<E, L, C> {
@@ -133,6 +139,8 @@ impl<E: Engine, L: Link, C: Clock> Runner<E, L, C> {
             absence: None,
             outages: 0,
             held: VecDeque::new(),
+            warn_grant: None,
+            granted: BTreeSet::new(),
         }
     }
 
@@ -279,6 +287,15 @@ impl<E: Engine, L: Link, C: Clock> Runner<E, L, C> {
         }
     }
 
+    /// The daemon recorded the grant of one outage warning, `grant`, at this
+    /// attach: the right to warn the engine once when the daemon is gone. A
+    /// grant already acted on is not armed again (a resend).
+    pub fn grant_warning(&mut self, grant: Cause) {
+        if self.granted.insert(grant.clone()) {
+            self.warn_grant = Some(grant);
+        }
+    }
+
     /// The link to the daemon broke.
     pub fn severed(&mut self) {
         if !self.attached {
@@ -308,7 +325,7 @@ impl<E: Engine, L: Link, C: Clock> Runner<E, L, C> {
         if warned && self.phase == Phase::Running && !self.intended {
             // Nobody is told what the engine made of a warning: it is not a
             // feed, and the daemon is not the one asking.
-            let _ = self.engine.warn(&warning::withdrawn(self.outages));
+            let _ = self.engine.warn(None, &warning::withdrawn(self.outages));
         }
         if let Phase::Declined { exit } = self.phase.clone() {
             self.crashed(exit, Duration::ZERO);
@@ -496,10 +513,15 @@ impl<E: Engine, L: Link, C: Clock> Runner<E, L, C> {
             ..absence
         });
         if self.phase == Phase::Running && !self.intended {
-            let context = &self.context;
-            let message = warning::grace(self.outages, context.outage.grace, &context.resume_note);
-            let _ = self.engine.warn(&message);
-            self.emit(Fact::GraceWarned);
+            // Spent by the warning: a second outage of this attach warns
+            // nobody, and only its grace runs.
+            if let Some(grant) = self.warn_grant.take() {
+                let context = &self.context;
+                let message =
+                    warning::grace(self.outages, context.outage.grace, &context.resume_note);
+                let _ = self.engine.warn(Some(&grant), &message);
+                self.emit(Fact::GraceWarned);
+            }
         }
     }
 

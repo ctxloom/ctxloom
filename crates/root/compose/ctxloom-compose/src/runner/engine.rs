@@ -72,6 +72,28 @@ pub(crate) fn post_cited(
     feed.post_wake(recorded, line)
 }
 
+/// Give `feed` the outage warning `message` as a steer, with the right to
+/// feed minted from `grant`, the page of the `OutageWarnGranted` the daemon
+/// recorded at the attach (`just lint-feed-cited` allows this file alone).
+/// No grant, no warning: the withdrawal has none.
+fn warn_under_grant(
+    feed: &dyn agent_feed_port::AgentFeed,
+    grant: Option<&Cause>,
+    message: &Message,
+) -> Result<Queued, String> {
+    let untokened = || RunnerError::WarningUntokened.code().to_string();
+    let page = page(grant.ok_or_else(untokened)?);
+    let recorded = Recorded::cited(Gate::OutageWarned, &page).ok_or_else(untokened)?;
+    let queueing = Queueing {
+        turn: page.sequence,
+        cause: page,
+    };
+    let fed = ChildMessage::new(message.id.clone(), message.text.clone());
+    feed.send(recorded, &queueing, fed, delivery(message.delivery))
+        .map(queued)
+        .map_err(|unsent| unsent.error.code().to_string())
+}
+
 impl Engine for ChildHalf {
     fn start(&mut self, launch: &Launch, _resume: Option<&str>) -> Result<u32, ChildError> {
         let started = self
@@ -117,8 +139,11 @@ impl Engine for ChildHalf {
             .map_err(|unsent| unsent.error.code().to_string())
     }
 
-    fn warn(&mut self, _: &Message) -> Result<Queued, String> {
-        Err(RunnerError::WarningUntokened.code().to_string())
+    fn warn(&mut self, grant: Option<&Cause>, message: &Message) -> Result<Queued, String> {
+        match &self.control {
+            Some(control) => warn_under_grant(control.as_ref(), grant, message),
+            None => Err(RunnerError::WarningUntokened.code().to_string()),
+        }
     }
 
     fn close_input(&mut self) {
@@ -157,3 +182,7 @@ impl Engine for ChildHalf {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "engine.test.rs"]
+mod tests;

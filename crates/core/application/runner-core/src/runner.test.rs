@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use run_ports::{ChildError, ChildObservation, Exit, TurnOutcome};
 
-use crate::fakes::{crashed, driven, granting, launch, quit, secs, Did, Rig};
+use crate::fakes::{crashed, driven, grant, granting, launch, quit, secs, Did, Rig};
 use crate::{
     Applied, Cause, Delivery, Face, Fact, Killed, Message, NativeTool, Queued, RestartMode,
     RunnerError, Took, Up,
@@ -666,6 +666,78 @@ fn an_outage_is_invisible_until_notice_after_then_warned_once() {
         rig.link.sent().is_empty(),
         "the daemon is away: everything is held"
     );
+}
+
+/// The warning is given during the gap under the grant the attach recorded, and the engine is
+/// told it with that grant's page as its right.
+#[test]
+fn the_warning_is_given_during_the_gap_under_the_attachs_grant() {
+    let mut rig = running(driven());
+
+    rig.runner.severed();
+    rig.wait(secs(30));
+
+    assert_eq!(rig.engine.told(), ids(&["grace-warning:1"]));
+    assert_eq!(rig.engine.grant_of("grace-warning:1"), Some(grant(1)));
+}
+
+/// A grant is spent by the warning it gives: a second outage in the same attach, with no fresh
+/// grant, warns nobody, though its grace still runs and ends the engine.
+#[test]
+fn a_second_outage_in_one_attach_without_a_fresh_grant_gives_no_warning() {
+    let mut rig = running(driven());
+    rig.runner.severed();
+    rig.wait(secs(30));
+    rig.runner.restored();
+
+    rig.runner.severed();
+    rig.wait(secs(30));
+
+    assert!(!rig.engine.told().contains(&"grace-warning:2".to_string()));
+    rig.wait(secs(300));
+    assert_eq!(rig.engine.did().last(), Some(&Did::Kill));
+}
+
+/// A fresh grant, from the next attach, arms the next outage's warning.
+#[test]
+fn a_fresh_grant_arms_the_next_outages_warning() {
+    let mut rig = running(driven());
+    rig.runner.severed();
+    rig.wait(secs(30));
+    rig.runner.restored();
+    rig.runner.grant_warning(grant(2));
+
+    rig.runner.severed();
+    rig.wait(secs(30));
+
+    assert_eq!(rig.engine.grant_of("grace-warning:2"), Some(grant(2)));
+}
+
+/// The same grant delivered twice (a resend) arms nothing once it is spent: the runner acts on
+/// each grant once.
+#[test]
+fn a_spent_grant_delivered_again_does_not_arm_a_second_warning() {
+    let mut rig = running(driven());
+    rig.runner.severed();
+    rig.wait(secs(30));
+    rig.runner.restored();
+    rig.runner.grant_warning(grant(1));
+
+    rig.runner.severed();
+    rig.wait(secs(30));
+
+    assert!(!rig.engine.told().contains(&"grace-warning:2".to_string()));
+}
+
+/// The withdrawal is no warning: it is given under no grant.
+#[test]
+fn the_withdrawal_is_given_under_no_grant() {
+    let mut rig = running(driven());
+    rig.runner.severed();
+    rig.wait(secs(30));
+    rig.runner.restored();
+
+    assert_eq!(rig.engine.grant_of("grace-withdrawn:1"), None);
 }
 
 /// A launch context that carries no outage settings means the defaults, under which a sever

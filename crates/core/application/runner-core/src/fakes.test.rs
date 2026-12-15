@@ -39,6 +39,8 @@ struct EngineState {
     /// The messages whose telling kills the runner (a panic) before the
     /// engine is asked anything.
     dies_on: BTreeSet<String>,
+    /// The grant each warning was given under, by message id.
+    grants: BTreeMap<String, Option<Cause>>,
 }
 
 #[derive(Clone, Default)]
@@ -69,6 +71,12 @@ impl FakeEngine {
                 _ => None,
             })
             .collect()
+    }
+
+    /// The grant `message` was warned under: none for a message that was
+    /// not warned, or warned with no grant (a withdrawal).
+    pub(crate) fn grant_of(&self, id: &str) -> Option<Cause> {
+        self.0.borrow().grants.get(id).cloned().flatten()
     }
 
     /// `message` told, as its answer says.
@@ -118,7 +126,11 @@ impl Engine for FakeEngine {
         self.answered(message)
     }
 
-    fn warn(&mut self, message: &Message) -> Result<Queued, String> {
+    fn warn(&mut self, grant: Option<&Cause>, message: &Message) -> Result<Queued, String> {
+        self.0
+            .borrow_mut()
+            .grants
+            .insert(message.id.clone(), grant.cloned());
         self.answered(message)
     }
 
@@ -211,7 +223,8 @@ impl Rig {
             FakeLink::default(),
             FakeClock::default(),
         );
-        let runner = Runner::new(context, engine.clone(), link.clone(), clock.clone(), outbox);
+        let mut runner = Runner::new(context, engine.clone(), link.clone(), clock.clone(), outbox);
+        runner.grant_warning(grant(1));
         Rig {
             runner,
             engine,
@@ -224,6 +237,14 @@ impl Rig {
     pub(crate) fn wait(&mut self, by: Duration) {
         self.clock.advance(by);
         self.runner.tick();
+    }
+}
+
+/// The page of the grant the daemon recorded at attach number `attach`.
+pub(crate) fn grant(attach: u64) -> Cause {
+    Cause {
+        stream: "runs/r".to_string(),
+        sequence: attach,
     }
 }
 

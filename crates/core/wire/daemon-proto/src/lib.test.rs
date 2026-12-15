@@ -251,3 +251,29 @@ fn test_the_second_package_prints_its_prefixed_enum_names_and_names_itself() {
         "ctxloom.v1.ListRemotesResponse"
     );
 }
+
+/// One chain answers every wire crate's refusal under the status its proto declares:
+/// a sessions refusal, a trust refusal and a daemon refusal each read back their own.
+#[test]
+fn test_refusal_status_or_reads_the_declared_status_across_the_wire_crates() {
+    use prost::Name;
+    let fallback = -1;
+    assert_eq!(
+        crate::refusal_status_or(&sessions_proto::v1::NoSession::type_url(), fallback),
+        <sessions_proto::v1::NoSession as sessions_proto::Refusal>::REFUSAL_STATUS
+    );
+    assert_eq!(
+        crate::refusal_status_or(&trust_proto::v1::PlanStale::type_url(), fallback),
+        <trust_proto::v1::PlanStale as trust_proto::Refusal>::REFUSAL_STATUS
+    );
+    assert_eq!(
+        crate::refusal_status_or(&v1::SessionNotFound::type_url(), fallback),
+        <v1::SessionNotFound as crate::Refusal>::REFUSAL_STATUS
+    );
+}
+
+/// A type no wire crate declares is answered under the status the caller supplied.
+#[test]
+fn test_refusal_status_or_answers_the_callers_fallback_for_an_undeclared_type() {
+    assert_eq!(crate::refusal_status_or("/not.a.Refusal", 42), 42);
+}

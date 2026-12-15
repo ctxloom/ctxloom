@@ -19,15 +19,7 @@ pub(crate) fn of(rejected: &Rejected) -> i32 {
 
 /// The status the refusal message of type `url` declares, or the unlisted status.
 pub(crate) fn of_type(url: &str) -> i32 {
-    sessions::refusal_status_of(url)
-        .or_else(|| runs::refusal_status_of(url))
-        .or_else(|| library_tree::refusal_status_of(url))
-        .or_else(|| trust::refusal_status_of(url))
-        .or_else(|| approvals::refusal_status_of(url))
-        .or_else(|| projects::refusal_status_of(url))
-        .or_else(|| user_settings::refusal_status_of(url))
-        .or_else(|| daemon_proto::refusal_status_of(url))
-        .unwrap_or_else(unlisted)
+    daemon_proto::refusal_status_or(url, unlisted())
 }
 
 #[cfg(test)]

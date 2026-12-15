@@ -444,6 +444,23 @@ pub fn descriptors() -> Result<prost_types::FileDescriptorSet, prost::DecodeErro
 // The refusals' declared statuses, generated from the protos.
 include!(concat!(env!("OUT_DIR"), "/refusals.rs"));
 
+/// The status the refusal message of type `url` declares, whichever wire crate owns it, or
+/// `fallback` for a type none declares. The ONE chain over the wire crates: a new domain with
+/// refusals is added here and nowhere else. The caller supplies the fallback because the wire
+/// layer names no infrastructure status.
+#[must_use]
+pub fn refusal_status_or(url: &str, fallback: i32) -> i32 {
+    sessions_proto::refusal_status_of(url)
+        .or_else(|| runs_proto::refusal_status_of(url))
+        .or_else(|| library_domain_proto::refusal_status_of(url))
+        .or_else(|| trust_proto::refusal_status_of(url))
+        .or_else(|| approvals_proto::refusal_status_of(url))
+        .or_else(|| projects_proto::refusal_status_of(url))
+        .or_else(|| user_settings_proto::refusal_status_of(url))
+        .or_else(|| refusal_status_of(url))
+        .unwrap_or(fallback)
+}
+
 /// angzarr's own messages, as the stubs' extern path names them (none of
 /// the service's methods carries one).
 #[cfg(any(feature = "server", feature = "client"))]

@@ -10,6 +10,15 @@ publish.workspace = true
 [dependencies]
 prost.workspace = true
 prost-types.workspace = true
+# The domains' wire crates, each of which generates its refusals' declared
+# statuses: `refusal_status_or` is the one chain over them and this crate's own.
+approvals-proto.workspace = true
+library-domain-proto.workspace = true
+projects-proto.workspace = true
+runs-proto.workspace = true
+sessions-proto.workspace = true
+trust-proto.workspace = true
+user-settings-proto.workspace = true
 # proto3 JSON (OQ-21): the serde impls pbjson-build generates, its runtime
 # helpers, and the hand-written mapping of the well-known types.
 pbjson.workspace = true

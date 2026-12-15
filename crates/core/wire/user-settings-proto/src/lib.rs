@@ -14,6 +14,9 @@ pub mod ctxloom {
 /// `ctxloom.settings.v1`.
 pub use ctxloom::settings::v1;
 
+// The refusals' declared statuses, generated from the protos.
+include!(concat!(env!("OUT_DIR"), "/refusals.rs"));
+
 #[cfg(test)]
 #[path = "lib.test.rs"]
 mod tests;

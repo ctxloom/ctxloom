@@ -21,6 +21,9 @@ pub use ctxloom::library::v0;
 /// `ctxloom.library.v1`.
 pub use ctxloom::library::v1;
 
+// The refusals' declared statuses, generated from the protos.
+include!(concat!(env!("OUT_DIR"), "/refusals.rs"));
+
 #[cfg(test)]
 #[path = "lib.test.rs"]
 mod tests;

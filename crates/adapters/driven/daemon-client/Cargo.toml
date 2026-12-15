@@ -26,6 +26,7 @@ tonic = { version = "0.14", default-features = false, features = ["channel", "co
 tokio = { workspace = true, features = ["time", "rt", "net"] }
 
 [dev-dependencies]
+sessions-proto.workspace = true
 daemon-proto = { workspace = true, features = ["server", "client"] }
 local-tls.workspace = true
 mutants.workspace = true

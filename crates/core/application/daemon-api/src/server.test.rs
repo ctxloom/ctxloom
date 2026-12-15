@@ -12,7 +12,7 @@ use angzarr_embedded::{
 };
 use daemon_proto::v1;
 use prost::Message;
-use run_ports::{Edge, Unserved};
+use run_ports::{widen, Edge, Unserved};
 use session_index::{SessionIndex, SessionIndexes, State};
 use sessions::{MintSession, Origin};
 
@@ -129,24 +129,6 @@ impl World {
 impl angzarr_embedded::angzarr_ports::CommitNotify for World {
     fn next_commit(&self) -> angzarr_embedded::angzarr_ports::CommitWait {
         self.store.next_commit()
-    }
-}
-
-/// A failure that cannot be a refusal, as one that may.
-fn widen(failure: Failure<std::convert::Infallible>) -> Failure<Rejected> {
-    match failure {
-        Failure::Rejected(never) => match never {},
-        Failure::Downstream(downstream) => Failure::Downstream(downstream),
-        Failure::Kernel(error) => Failure::Kernel(error),
-        Failure::Projection {
-            committed,
-            failures,
-            dead_letters,
-        } => Failure::Projection {
-            committed,
-            failures,
-            dead_letters,
-        },
     }
 }
 

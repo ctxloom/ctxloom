@@ -94,6 +94,8 @@ fn test_the_statusline_and_each_denied_tool_once_are_the_settings() {
     assert_eq!(ops.len(), 3);
     assert!(matches!(&ops[0], JsonOp::SetCommand { path, value }
         if path == &["statusLine"] && value.get("command").and_then(Json::as_str) == Some("ctxloom hook claude-code execute statusline")));
+    assert!(matches!(&ops[0], JsonOp::SetCommand { value, .. }
+        if value.get("refreshInterval") == Some(&Json::Number(STATUSLINE_REFRESH_SECONDS.to_string()))));
     assert!(matches!(&ops[1], JsonOp::Push { path, .. } if path == &["permissions", "deny"]));
 }
 

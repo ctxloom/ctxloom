@@ -12,6 +12,10 @@ use crate::{hud, HookService, HookWarning};
 /// The hook name every engine's statusline command is installed as.
 pub const STATUSLINE: &str = "statusline";
 
+/// The hook name an engine's own UI polls for the count of waiting permission
+/// asks: the same count the statusline shows, printed alone.
+pub const ASKS: &str = "asks";
+
 /// What the hook answered: the engine's input, and what it warned of.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct Outcome {
@@ -37,6 +41,15 @@ pub fn deliver(outcome: &Outcome, out: &mut dyn std::io::Write) -> std::io::Resu
 pub fn statusline(input: &str, harp: &str, asks: u32, held: u32) -> Outcome {
     Outcome {
         stdout: hud(input, harp, asks, held),
+        ..Outcome::default()
+    }
+}
+
+/// The `asks` event's answer: the waiting asks `asks` (counted as the
+/// statusline's are) as a number and a newline, nothing recorded.
+pub fn asks(asks: u32) -> Outcome {
+    Outcome {
+        stdout: format!("{asks}\n"),
         ..Outcome::default()
     }
 }

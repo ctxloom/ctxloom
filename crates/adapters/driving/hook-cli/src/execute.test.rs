@@ -195,3 +195,11 @@ fn the_statusline_entry_says_the_waiting_asks_and_records_nothing() {
     );
     assert!(out.warnings.is_empty());
 }
+
+/// The `asks` entry prints the waiting-ask count alone, one number and a newline, and records nothing, so an engine's own UI can poll it.
+#[test]
+fn the_asks_entry_prints_the_count_alone() {
+    assert_eq!(asks(0).stdout, "0\n");
+    assert_eq!(asks(3).stdout, "3\n");
+    assert!(asks(3).warnings.is_empty());
+}

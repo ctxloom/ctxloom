@@ -30,6 +30,7 @@ mod drive;
 mod home;
 mod stream;
 mod terminal;
+mod tui;
 
 use surface_ports::{
     Claim, EngineSurfaces, HookCodec, Inputs, Kind, Planned, SurfaceError, SurfaceStore, Wiring,

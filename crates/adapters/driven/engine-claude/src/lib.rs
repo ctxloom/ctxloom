@@ -63,6 +63,34 @@ pub fn statusline(program: &str) -> String {
     format!("{program} hook {NAME} execute statusline")
 }
 
+/// How often claude re-runs the statusline while its TUI is idle (seconds).
+///
+/// Claude Code's docs (https://code.claude.com/docs/en/statusline) say the
+/// command runs on events only (a new assistant message, `/compact`, a
+/// permission-mode change, ...) and that "the event-driven triggers can go
+/// quiet when the main session is idle ... To keep time-based or
+/// externally-sourced segments current during idle periods, set
+/// `refreshInterval` to also re-run the command on a fixed timer"
+/// ("The minimum is `1`."). The waiting-asks count is externally sourced, so
+/// without a timer an ask that arrives while the human waits shows late or
+/// never. Each run asks the daemon (`ListApprovals`, 2 s timeout) once per
+/// open session: 5 s keeps runs from overlapping their own calls and is well
+/// inside an ask's deadline.
+pub const STATUSLINE_REFRESH_SECONDS: u32 = 5;
+
+/// The `statusLine` settings object ctxloom installs for the binary
+/// `program`: the command and its idle refresh. Both settings writers use it.
+pub fn statusline_setting(program: &str) -> Json {
+    Json::object([
+        ("type", Json::text("command")),
+        ("command", Json::text(statusline(program))),
+        (
+            "refreshInterval",
+            Json::Number(STATUSLINE_REFRESH_SECONDS.to_string()),
+        ),
+    ])
+}
+
 /// Claude Code.
 pub struct Claude {
     codec: Codec,
@@ -162,10 +190,7 @@ impl EngineSurfaces for Claude {
                 if inputs.statusline {
                     ops.push(JsonOp::SetCommand {
                         path: vec!["statusLine".to_string()],
-                        value: Json::object([
-                            ("type", Json::text("command")),
-                            ("command", Json::text(statusline(&self.program))),
-                        ]),
+                        value: statusline_setting(&self.program),
                     });
                 }
                 let mut seen: Vec<&str> = Vec::new();

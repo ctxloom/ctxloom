@@ -662,13 +662,7 @@ fn hooks_settings(request: &PrepareRequest, program: &str) -> Result<String, Eng
         crate::hooks::lay(&mut settings, op);
     }
     if surfaces.statusline {
-        settings.set(
-            "statusLine",
-            Json::object([
-                ("type", Json::text("command")),
-                ("command", Json::text(crate::statusline(program))),
-            ]),
-        );
+        settings.set("statusLine", crate::statusline_setting(program));
     }
     if request.session_home == SessionHome::Host {
         if let Some(permissions) = laid(request)? {

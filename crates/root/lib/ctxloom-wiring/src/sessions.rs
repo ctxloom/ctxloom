@@ -459,6 +459,11 @@ impl Commands {
                 crate::hook_asks::waiting(&self.env),
                 held_in_outbox(&self.env),
             ))
+        } else if hook_name == hook_cli::ASKS {
+            // The same count, from the same reader, for an engine's own UI
+            // to poll (opencode's TUI plugin): nothing recorded, no daemon
+            // started.
+            Ok(hook_cli::asks(crate::hook_asks::waiting(&self.env)))
         } else {
             // A hook is a process of its own. One whose environment names an
             // endpoint (M10b's container arrival, OD-13) delivers there alone,

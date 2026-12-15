@@ -167,6 +167,20 @@ fn test_the_hud_hook_writes_its_statusline_to_stdout_only() {
     assert!(err.is_empty());
 }
 
+/// The `asks` hook of any engine prints the waiting-ask count from the same reader as the statusline, and with no daemon serving that is `0`, on stdout alone.
+#[test]
+fn test_the_asks_hook_prints_the_count_the_statusline_shows() {
+    let mut world = World::new("asks-no-daemon");
+    world.set("CTXLOOM_SESSION", NAMED);
+    let (code, out, err) = run(
+        &mut world.commands(),
+        &["hook", "opencode", "execute", "asks"],
+    )
+    .ok()
+    .unwrap();
+    assert_eq!((code, out.as_str(), err.as_str()), (16, "0\n", ""));
+}
+
 /// Each session hook answers in the engine's own reply shape (`{}` for these hooks) and exits 16,
 /// not a ctxloom-shaped document.
 #[test]
@@ -213,6 +227,7 @@ fn test_a_hook_with_no_launch_environment_does_nothing_on_every_event() {
         ("PostToolUse", r#"{"skill":"x","tool_name":"Skill"}"#),
         ("Stop", r#"{"session_id":"s1"}"#),
         ("statusline", r#"{"model":{"display_name":"M"}}"#),
+        ("asks", ""),
     ];
     for (native, payload) in payloads {
         let world = World::new("hand-started");

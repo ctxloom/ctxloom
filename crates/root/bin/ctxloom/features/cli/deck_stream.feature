@@ -10,10 +10,13 @@ Feature: deck — the JSON stream: a snapshot first, then what changes, in one s
   # are named below and in the report that came with it; no proto exists yet.
 
   `ctxloom deck` is the management view of what the user's daemon hosts. It is
-  a client of the daemon's `ctxloom.v1` service like every other verb, and in
-  v1 it READS, and it ANSWERS permission asks as the user, as `ctxloom session
-  session answer` does. It sends, stops, restarts and closes nothing:
-  session controls are not v1.
+  a client of the daemon's `ctxloom.v1` service like every other verb. The
+  JSON stream only READS: it writes the watch's events and sends nothing to
+  the daemon. The full-screen form also acts as the user: it ANSWERS
+  permission asks, as `ctxloom session answer` does, and its hotkeys send a
+  message to the selected session (`m`, as `session send` does), close it
+  after asking (`c`) and stop its run after asking (`x`), as described in
+  deck_screen_asks.feature. Neither form restarts a session.
 
     ctxloom deck [<harp>|<session name> [--tree]] [--here] [--format json|text]
                 [--ended] [--state <state>]... [--agent <agent>]... [--profile <profile>]...

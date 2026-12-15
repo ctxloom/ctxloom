@@ -13,6 +13,12 @@ pub enum OpencodeNotice {
     /// can be a model without tool support ("no endpoints found that support
     /// tool use"), which ends the run's first turn.
     NoModel { agent: String },
+    /// The opencode binary says a version other than the one ctxloom's
+    /// plugins are written against; the session still launches.
+    VersionMismatch { pinned: String, found: String },
+    /// The opencode binary's version could not be read; the session still
+    /// launches.
+    VersionUnreadable { pinned: String, why: String },
 }
 
 impl fmt::Display for OpencodeNotice {
@@ -25,12 +31,26 @@ impl Diagnostic for OpencodeNotice {
     fn code(&self) -> &str {
         match self {
             OpencodeNotice::NoModel { .. } => code!("no-model"),
+            OpencodeNotice::VersionMismatch { .. } => code!("version-mismatch"),
+            OpencodeNotice::VersionUnreadable { .. } => code!("version-unreadable"),
         }
     }
 
     fn args(&self) -> Vec<(&str, Arg)> {
         match self {
             OpencodeNotice::NoModel { agent } => vec![("agent", agent.as_str().into())],
+            OpencodeNotice::VersionMismatch { pinned, found } => {
+                vec![
+                    ("pinned", pinned.as_str().into()),
+                    ("found", found.as_str().into()),
+                ]
+            }
+            OpencodeNotice::VersionUnreadable { pinned, why } => {
+                vec![
+                    ("pinned", pinned.as_str().into()),
+                    ("why", why.as_str().into()),
+                ]
+            }
         }
     }
 }
@@ -59,6 +79,14 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
     vec![
         Box::new(OpencodeNotice::NoModel {
             agent: "dev".to_string(),
+        }),
+        Box::new(OpencodeNotice::VersionMismatch {
+            pinned: "1.18.4".to_string(),
+            found: "1.0.0".to_string(),
+        }),
+        Box::new(OpencodeNotice::VersionUnreadable {
+            pinned: "1.18.4".to_string(),
+            why: "no such file".to_string(),
         }),
         Box::new(crate::FeedFailure::NotReady {
             path: "/tmp/ctxloom-run.json".to_string(),

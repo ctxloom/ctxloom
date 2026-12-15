@@ -333,6 +333,7 @@ impl Project {
                         .map(|e| e.value.clone())
                         .unwrap_or_default(),
                     permissions: permissions.clone(),
+                    command: effective.command.value.clone(),
                     ..run_ports::Planned::default()
                 };
                 self.notices

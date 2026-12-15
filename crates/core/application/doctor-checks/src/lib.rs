@@ -19,6 +19,7 @@
 //! | `held-facts` | the capture facts this home's holds keep that no daemon has recorded (s4-Q14): `info` while a daemon of their version takes them, `warn` for a hold held over an hour, of a newer ctxloom, with gaps, set-aside parts, an unreadable format or a bad tail (asked only where the holds are wired) |
 //! | `dead-letters` | the dead letters the kernel kept (a projector's or policy's step it gave up on): `warn` naming each component, session and reason (asked only where the daemon wires its store) |
 //! | `container` | whether containerized agents can launch here: `ok`, or `info` with the container check's diagnostic (the machine's, not the project's, so never a warning); the probe takes seconds, so the whole report says it was not made and `--check container` makes it |
+//! | `engine-version` | whether the engine's binary is the version ctxloom's plugins are written against: `warn` with the launch's code on a mismatch or an unreadable version (asked only where the engine is wired to say) |
 //! | `engine-wiring` | what ctxloom has wired into each engine's own files (settings, hooks at rest or at launch, MCP), and a `warn` for a delivered kind its file no longer shows |
 //! | `engine-ingestion` | the stated limit: whether the engine reads what ctxloom wrote |
 //!
@@ -36,8 +37,8 @@ mod held;
 mod hooks;
 
 pub use checks::{
-    broker, container, container_unprobed, engine_wiring, BrokerFindings, Check, ContainerFacts,
-    EngineWiring, Sibling, Status, NAMES,
+    broker, container, container_unprobed, engine_version, engine_wiring, BrokerFindings, Check,
+    ContainerFacts, EngineVersionFindings, EngineWiring, Sibling, Status, NAMES,
 };
 /// The ports' types the doctor's services speak, so a driving adapter's tests
 /// fake them without linking the ports.

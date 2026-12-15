@@ -153,6 +153,25 @@ impl SetupUseCases {
             let home = home.clone();
             Box::new(move || broker_findings(&fs, &home))
         })
+        // The opencode binary is the version the plugins are written
+        // against, as a launch says it.
+        // The command is the engine block's, as a launch reads it.
+        .reporting_engine_version({
+            let library = crate::library_build::build(wiring)?;
+            Box::new(move || {
+                let command = library
+                    .engine_show(&client_args::Flags::default(), engine_opencode::NAME)
+                    .result
+                    .map(|row| row.command.value)
+                    .unwrap_or_default();
+                let version = crate::library_build::opencode_version();
+                doctor_checks::EngineVersionFindings {
+                    engine: engine_opencode::NAME.to_string(),
+                    pinned: engine_opencode::pinned_version(),
+                    found: version(&command),
+                }
+            })
+        })
         // This home's holds (s4-Q14, H4), judged as this binary's commands
         // flush them: by its own stamp (a test's under test-support).
         .reporting_holds(

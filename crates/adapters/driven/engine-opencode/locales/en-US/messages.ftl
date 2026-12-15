@@ -16,3 +16,9 @@ engine-opencode-feed-foreign = a message for the opencode session was not delive
 engine-opencode-feed-foreign-fix = restart the session
 engine-opencode-feed-unconfirmed = a message for the opencode session was sent and its delivery is not confirmed ({ $url }: { $detail }); it is not sent again
 engine-opencode-feed-unconfirmed-fix = look in the session for the message, and send it again yourself if it is not there
+
+engine-opencode-version-mismatch = the opencode binary is version { $found }, and ctxloom's opencode plugins are written against { $pinned }: they may not load or behave as intended
+engine-opencode-version-mismatch-fix = install opencode { $pinned }, or carry on and report anything that misbehaves
+
+engine-opencode-version-unreadable = the opencode binary's version could not be read, so it is not known to be the { $pinned } ctxloom's opencode plugins are written against ({ $why })
+engine-opencode-version-unreadable-fix = check that `opencode --version` runs and prints a version; the session launches regardless

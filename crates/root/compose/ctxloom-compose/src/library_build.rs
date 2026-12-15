@@ -143,8 +143,22 @@ pub fn advising_engines() -> Vec<Arc<dyn run_ports::Engine>> {
     let program = &crate::program::running().name;
     vec![
         Arc::new(engine_claude::Claude::calling(program)),
-        Arc::new(engine_opencode::Opencode::calling(program)),
+        Arc::new(engine_opencode::Opencode::calling(program).reading_version(opencode_version())),
     ]
+}
+
+/// What `<command> --version` says (`opencode` from the `PATH` when none is
+/// configured): the version `doctor` and a launch's advice check against the
+/// pinned one.
+pub fn opencode_version() -> engine_opencode::VersionSource {
+    Arc::new(|command| {
+        let program = if command.is_empty() {
+            "opencode"
+        } else {
+            command
+        };
+        engine_opencode::probe_version(program)
+    })
 }
 
 /// What the composed engines declare for the config: each engine's name and

@@ -76,3 +76,35 @@ fn the_broker_sibling_is_told_by_what_it_is_against_the_pin() {
         }
     );
 }
+
+/// Doctor's `engine-version` row probes the command `engines.opencode.command` configures, the one a launch runs, and not `opencode` from the PATH.
+#[test]
+fn doctor_probes_the_configured_opencode_command() {
+    let (root, dir) = crate::fixtures::project_with_a_remote_bundle();
+    let home = root.root().join("home");
+    let command = "/nonexistent/ctxloom-doctor-test-opencode";
+    let library = home.join("library/config.yaml");
+    crate::fixtures::mkdirs(library.parent().unwrap());
+    crate::fixtures::put_mode(
+        &library,
+        &format!("schema_version: 9\nengines:\n  opencode:\n    command: {command}\n"),
+        0o644,
+    );
+    let wiring = crate::daemon::caller_wiring(
+        &home,
+        std::path::Path::new("/tmp"),
+        (&dir, Some(&dir)),
+        [(
+            crate::fixtures::home_var(),
+            home.display().to_string().as_str(),
+        )],
+    );
+    let uses = super::SetupUseCases::build(&wiring, "v0.0.0").expect("builds");
+    let report = uses.doctor.report(false);
+    let row = report
+        .checks
+        .iter()
+        .find(|c| c.check == "engine-version")
+        .expect("the engine-version row");
+    assert!(row.detail.contains(command), "{}", row.detail);
+}

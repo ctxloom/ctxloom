@@ -346,3 +346,47 @@ fn the_daemons_catalog_renders_every_move_sample_it_hands_the_binary() {
         }
     }
 }
+
+/// The git user of a child whose project is in a temporary location and whose launcher's data
+/// directory is the account's real store is still read on the daemon's side: the client guard
+/// (`ctxloom_compose::temp_root`) refuses the launcher's command, and never turns this read into
+/// a silent none.
+#[test]
+fn a_temp_child_project_on_the_real_store_still_yields_its_git_user() {
+    let dir = ctxloom_compose::fixtures::root();
+    let home = dir.root().join("home");
+    let project = dir.root().join("proj");
+    ctxloom_compose::fixtures::mkdirs(&home);
+    ctxloom_compose::fixtures::mkdirs(&project);
+    ctxloom_compose::fixtures::put_mode(
+        home.join(".gitconfig"),
+        "[user]\n\tname = Alice Example\n\temail = alice@example.com\n",
+        0o644,
+    );
+    let real_store = os::host()
+        .user_home()
+        .expect("the account has a home")
+        .join(".ctxloom");
+    let env = BTreeMap::from([
+        (
+            "CTXLOOM_DATA_DIR".to_string(),
+            real_store.display().to_string(),
+        ),
+        (
+            "PATH".to_string(),
+            EnvSnapshot::from_process()
+                .utf8("PATH")
+                .unwrap_or_default()
+                .to_string(),
+        ),
+        ("GIT_CONFIG_NOSYSTEM".to_string(), "1".to_string()),
+    ]);
+    let got = super::child_git_user(dir.root(), Some(&home), project.to_str().unwrap(), &env);
+    assert_eq!(
+        got,
+        Some(run_ports::GitUser {
+            name: "Alice Example".to_string(),
+            email: "alice@example.com".to_string(),
+        })
+    );
+}

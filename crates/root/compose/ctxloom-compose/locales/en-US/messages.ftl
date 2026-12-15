@@ -3,6 +3,8 @@
 
 ctxloom-compose-real-home-in-test = a test build refuses the real account's ctxloom home { $home }: a test must name a temporary home
 ctxloom-compose-real-home-in-test-fix = point CTXLOOM_DATA_DIR (or HOME) at a temporary directory
+ctxloom-compose-temp-root-on-real-store = this project root, { $root }, is in a temporary location, but the data directory, { $home }, is the account's real ctxloom store: a throwaway project would be registered there
+ctxloom-compose-temp-root-on-real-store-fix = point CTXLOOM_DATA_DIR (or --data-dir) at a sandbox directory, or set CTXLOOM_ALLOW_TEMP_ROOT_ON_REAL_STORE=1 to use the real store on purpose
 ctxloom-compose-test-ended = the test that started this command has ended (its lifeline { $lifeline } is cut): nothing is made or started for it
 ctxloom-compose-test-ended-fix = none: a test build ends with its test
 ctxloom-compose-no-home = there is no home directory: { $variable } is not set, nor is CTXLOOM_DATA_DIR

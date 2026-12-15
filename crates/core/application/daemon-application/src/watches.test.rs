@@ -60,3 +60,23 @@ fn test_the_signal_carries_the_ids_already_woken_for() {
     assert_eq!(signal_of(&messages, Some(&state)).woken, ["m1"]);
     assert!(signal_of(&messages, None).woken.is_empty());
 }
+
+/// A session whose recorded watchers are stale (opened under a daemon since
+/// killed, not yet closed) and one with none signal the same pending wakes:
+/// the signal never reads the watchers, so a watch opened after the next
+/// daemon's start-up sees a message sent while the board still held the
+/// stale watcher.
+#[test]
+fn test_the_signal_does_not_depend_on_the_recorded_watchers() {
+    let messages = [pending("m1", Delivery::Wake)];
+    let stale = SessionState {
+        watchers: vec!["mcp:old".to_string()],
+        ..SessionState::default()
+    };
+    let closed = SessionState::default();
+    assert_eq!(
+        signal_of(&messages, Some(&stale)),
+        signal_of(&messages, Some(&closed))
+    );
+    assert_eq!(signal_of(&messages, Some(&stale)).wakes, ["m1"]);
+}

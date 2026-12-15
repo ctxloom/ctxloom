@@ -7,6 +7,7 @@
 //! sessions it hosts).
 
 use std::future::Future;
+use std::io::Write as _;
 use std::sync::Arc;
 
 use cli_support::Exit;
@@ -88,8 +89,10 @@ pub fn serve(
     let told = env
         .non_empty(run_ports::DELEGATION_LIMIT_VARIABLE)
         .map(|value| value.to_string_lossy().into_owned());
+    let catalog = Arc::new(catalog);
+    let said = Arc::clone(&catalog);
     let server = mcp_server::Server::new(caller, stamp)
-        .saying(Box::new(move |d| catalog.message(d)))
+        .saying(Box::new(move |d| said.message(d)))
         .granted(delegation_limit_of(told.as_deref()));
     // A hosted child is fed its messages as turns, never as elements.
     let server = if wakes {
@@ -109,6 +112,15 @@ pub fn serve(
             post,
             mint: Box::new(nonce),
             backoff,
+            // Stdout is the protocol's: a wake not issued is said on stderr.
+            log: Box::new(move |wake, why| {
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "ctxloom: {wake} not issued: {}: {}",
+                    why.code(),
+                    catalog.message(why)
+                );
+            }),
         }),
         None => server,
     };

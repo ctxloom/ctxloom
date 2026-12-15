@@ -14,6 +14,7 @@
 use std::pin::Pin;
 use std::sync::Arc;
 
+use coded_diagnostic::Diagnostic;
 use daemon_api_client::{
     wake_line, AgentFeed, Backoff, Caller, Daemons, Gate, Recorded, WakeAct, Waker,
 };
@@ -25,7 +26,13 @@ pub struct Wakes {
     /// The delays between looks for a daemon to watch through, once a watch
     /// is lost.
     pub backoff: Backoff,
+    /// Where a wake that was not issued is said: what it was (its nonce and
+    /// session) and why.
+    pub log: Log,
 }
+
+/// A delivery problem said: the wake it was about, then its diagnostic.
+pub type Log = Box<dyn Fn(&str, &dyn Diagnostic) + Send + Sync>;
 
 /// The armed wake's timer: its nonce, and when its time runs out.
 type Timer = Option<(String, Pin<Box<tokio::time::Sleep>>)>;
@@ -105,7 +112,16 @@ async fn act_on<D>(
             // one is.
             let recorded = match caller.issue_wake(&nonce, waker.armed_ids()).await {
                 Ok(applied) => Recorded::applied(Gate::WakeIssued, applied),
-                Err(_) => None,
+                Err(error) => {
+                    // Nothing was posted for it, and it may yet be held
+                    // outstanding by the daemon: the next signal says.
+                    let session = caller
+                        .session()
+                        .map(ToString::to_string)
+                        .unwrap_or_default();
+                    (wakes.log)(&format!("wake {nonce} of {session}"), &error);
+                    None
+                }
             };
             let Some(recorded) = recorded else {
                 waker.not_issued(&nonce);

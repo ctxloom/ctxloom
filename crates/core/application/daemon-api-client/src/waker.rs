@@ -50,6 +50,9 @@ struct Armed {
 pub struct Waker {
     armed: Option<Armed>,
     woken_for: BTreeSet<String>,
+    /// Nonces whose issue was not confirmed: the daemon may hold one
+    /// outstanding though nothing was posted for it.
+    unconfirmed: BTreeSet<String>,
 }
 
 impl Waker {
@@ -93,6 +96,11 @@ impl Waker {
             return (!outstanding.is_empty() && outstanding != armed_nonce)
                 .then(|| WakeAct::Disarm(outstanding.to_string()));
         }
+        if !outstanding.is_empty() && self.unconfirmed.remove(outstanding) {
+            // Our own wake, issued but never confirmed, so never posted:
+            // disarmed, and its messages stay due.
+            return Some(WakeAct::Disarm(outstanding.to_string()));
+        }
         if !outstanding.is_empty() {
             // A session has one poster, and none of this one's is armed: the
             // outstanding wake is an orphan (a gone poster's, or one whose
@@ -129,6 +137,7 @@ impl Waker {
             return;
         }
         if let Some(armed) = self.armed.take() {
+            self.unconfirmed.insert(armed.nonce.clone());
             for id in &armed.ids {
                 self.woken_for.remove(id);
             }

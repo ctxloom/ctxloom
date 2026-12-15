@@ -2360,6 +2360,7 @@ impl Writes {
             session: session(harp, v1::session::State::Live),
             id: id.to_string(),
             applied: !self.duplicate,
+            delivered: None,
             queued: None,
         }
     }
@@ -2385,7 +2386,13 @@ impl daemon_api_client::ChildWrites for Writes {
             .lock()
             .unwrap()
             .push(format!("send {target} {delivery:?} {text} {id:?}"));
-        Ok(self.written(target, id.unwrap_or("minted")))
+        let mut written = self.written(target, id.unwrap_or("minted"));
+        // The daemon's engine here has no urgent: it records a steer.
+        written.delivered = Some(match delivery {
+            sessions_application::Delivery::Urgent => "steer".to_string(),
+            other => sessions_application::delivery_word(other).to_string(),
+        });
+        Ok(written)
     }
 
     async fn clear(
@@ -2563,6 +2570,29 @@ fn a_send_carries_its_urgency_text_and_id_and_says_a_duplicate() {
         ],
     );
     assert_eq!(ran.out, "brisk-copper-moth: m1 already recorded\n");
+}
+
+/// A send the target's engine could not honour as asked says what it was lowered to; one it
+/// honoured says nothing more.
+#[test]
+fn a_send_says_when_its_delivery_was_lowered() {
+    let ran = child_go(
+        &Writes::default(),
+        Format::Text,
+        &[
+            "send",
+            "--session",
+            "brisk-copper-moth",
+            "urgent",
+            "stop",
+            "--id",
+            "m2",
+        ],
+    );
+    assert_eq!(
+        ran.out,
+        "brisk-copper-moth: m2 recorded, lowered to steer\n"
+    );
 }
 
 /// A send with no delivery is a usage error that names the four deliveries.

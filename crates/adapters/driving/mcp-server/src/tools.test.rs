@@ -445,6 +445,7 @@ impl daemon_api_client::DaemonApi for Launching {
         Ok(daemon_proto::v1::SendMessageResponse {
             message_id: r.request_id,
             applied: Some(true),
+            delivered: Some(r.delivery),
         })
     }
     async fn close_session(
@@ -1110,6 +1111,7 @@ fn a_queued_write_is_answered_queued_with_its_key_and_notice() {
         session: daemon_proto::v1::Session::default(),
         id: "id-1".to_string(),
         applied: true,
+        delivered: None,
         queued: None,
     };
     assert_eq!(
@@ -1118,6 +1120,7 @@ fn a_queued_write_is_answered_queued_with_its_key_and_notice() {
     );
     let queued = daemon_api_client::Written {
         applied: false,
+        delivered: None,
         queued: Some(daemon_api_client::Queued {
             key: "id-1".to_string(),
             notice: daemon_proto::v1::Notice {
@@ -1225,4 +1228,26 @@ fn a_session_granted_no_children_is_not_offered_child_launch() {
     assert!(super::offers(Some(0), "message_send"));
     assert!(super::offers(Some(2), "child_launch"));
     assert!(super::offers(None, "child_launch"));
+}
+
+/// A message the target's engine could not honour as asked is answered with what it was lowered
+/// to, beside its id; one it honoured is answered with its id alone.
+#[test]
+fn a_message_answer_says_when_the_delivery_was_lowered() {
+    let written = |delivered: &str| daemon_api_client::Written {
+        session: daemon_proto::v1::Session::default(),
+        id: "m-1".to_string(),
+        applied: true,
+        delivered: Some(delivered.to_string()),
+        queued: None,
+    };
+    let lowered: serde_json::Value =
+        serde_json::from_str(&super::answered_message(&written("steer"), "urgent")).unwrap();
+    assert_eq!(
+        lowered,
+        json!({"message_id": "m-1", "lowered": {"requested": "urgent", "delivered": "steer"}})
+    );
+    let honoured: serde_json::Value =
+        serde_json::from_str(&super::answered_message(&written("urgent"), "urgent")).unwrap();
+    assert_eq!(honoured, json!({"message_id": "m-1"}));
 }

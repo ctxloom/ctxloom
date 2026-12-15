@@ -117,10 +117,24 @@ pub struct Written {
     pub session: v1::Session,
     pub id: String,
     pub applied: bool,
+    /// The delivery word a message was recorded under, as the daemon answered
+    /// it (a message write only): the kind asked, or the nearest less urgent
+    /// one the target's engine honours. None for any other write, and for one
+    /// held for want of a daemon.
+    pub delivered: Option<String>,
     /// Set where no daemon could be reached and the write is HELD for the
     /// next one that serves: it is neither done nor failed (`applied` is
     /// false, `session` names the target only).
     pub queued: Option<Queued>,
+}
+
+impl Written {
+    /// The delivery a message was recorded as when that is not the `asked`
+    /// word (the target's engine could not honour it exactly): what the sender
+    /// is told it was lowered to.
+    pub fn lowered_from(&self, asked: &str) -> Option<&str> {
+        self.delivered.as_deref().filter(|word| *word != asked)
+    }
 }
 
 /// A write held in its session's outbox for want of a daemon: the key it
@@ -849,6 +863,7 @@ impl<D: Daemons> Caller<D> {
                         session,
                         id: message_id,
                         applied: false,
+                        delivered: None,
                         queued: Some(queued),
                     }),
                     None => Err(error),
@@ -860,6 +875,7 @@ impl<D: Daemons> Caller<D> {
             session,
             id: message_id,
             applied: sent.applied.unwrap_or_default(),
+            delivered: sent.delivered,
             queued: None,
         })
     }
@@ -883,6 +899,7 @@ impl<D: Daemons> Caller<D> {
             session: closed.session.unwrap_or_default(),
             id: name.uid(),
             applied: closed.applied.unwrap_or_default(),
+            delivered: None,
             queued: None,
         })
     }
@@ -913,6 +930,7 @@ impl<D: Daemons> Caller<D> {
             session,
             id: call,
             applied,
+            delivered: None,
             queued: None,
         })
     }
@@ -945,6 +963,7 @@ impl<D: Daemons> Caller<D> {
             session,
             id: call,
             applied,
+            delivered: None,
             queued: None,
         })
     }
@@ -984,6 +1003,7 @@ impl<D: Daemons> Caller<D> {
                         },
                         id: call,
                         applied: false,
+                        delivered: None,
                         queued: Some(queued),
                     }),
                     None => Err(error),
@@ -995,6 +1015,7 @@ impl<D: Daemons> Caller<D> {
             session,
             id: call,
             applied,
+            delivered: None,
             queued: None,
         })
     }
@@ -1012,6 +1033,7 @@ impl<D: Daemons> Caller<D> {
             id: name.uid(),
             session: stopped.session.unwrap_or_default(),
             applied: stopped.applied.unwrap_or_default(),
+            delivered: None,
             queued: None,
         })
     }
@@ -1030,6 +1052,7 @@ impl<D: Daemons> Caller<D> {
             id: name.uid(),
             session,
             applied,
+            delivered: None,
             queued: None,
         })
     }
@@ -1078,6 +1101,7 @@ impl<D: Daemons> Caller<D> {
             session,
             id: clear_id,
             applied,
+            delivered: None,
             queued: None,
         })
     }
@@ -1115,6 +1139,7 @@ impl<D: Daemons> Caller<D> {
             },
             id: call,
             applied: cleared || titled || sent.applied.unwrap_or_default(),
+            delivered: None,
             queued: None,
         })
     }
@@ -1175,6 +1200,7 @@ impl<D: Daemons> Caller<D> {
             session,
             id: child.uid(),
             applied,
+            delivered: None,
             queued: None,
         })
     }

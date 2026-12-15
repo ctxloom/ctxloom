@@ -228,7 +228,12 @@ async fn child_verb<W: ChildWrites>(
                 )
                 .await
                 .map_err(call_failure)?;
-            let said = recorded(&written);
+            let said = match written
+                .lowered_from(sessions_application::delivery_word(delivery(args.delivery)))
+            {
+                Some(lowered) => format!("{}, lowered to {lowered}", recorded(&written)),
+                None => recorded(&written),
+            };
             Ok(said_of(written, &said))
         }
         Some(SessionVerb::Clear(args)) => {

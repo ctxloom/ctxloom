@@ -66,6 +66,25 @@ Feature: launch spec — what a plan decided is on the event that records it, so
       And the record's RunEnqueued event says "spec.session_home" is "session"
       And the record's RunEnqueued event says "spec.context" contains "FRAGMENT-BODY-testing"
 
+    Scenario: A server reading a variable opencode cannot read is withheld, said by its notice and left out of the grant
+      # new: Captain, 2026-12-15 ("check and refuse"): opencode pastes {env:NAME} as raw text into its JSON config, so a value holding a double quote, a backslash or a line break breaks it; the notice names the server, the variable and the character, never the value.
+      Given an initialized ctxloom project
+      And a bundle "demo" exists
+      And the bundle "demo" ships the MCP server "docs" reading the variable "WORK_KEY"
+      And a profile "dev" with bundle "demo"
+      And a stand-in opencode that ends its turn at once
+      And the environment variable "WORK_KEY" is set to "C:\work"
+      When Alice runs a one-shot on opencode:
+        """
+        ctxloom run --engine opencode --one-shot --profile dev "hello"
+        """
+      Then the output contains "engine-opencode-value-unreadable"
+      And the output contains "WORK_KEY"
+      And the output does not contain "C:\work"
+      And the record's RunEnqueued event says "grant.withheld_servers.0.server" is "docs"
+      And the record's RunEnqueued event says "grant.withheld_servers.0.variable" is "WORK_KEY"
+      And the record's RunEnqueued event says "grant.mcp_servers" does not contain "docs"
+
     Scenario: A hosted child's enqueue records its plan, and no hand-off file holds its launch inputs
       # new: P3 item 2: the hand-off file, the daemon's environment cache and its client programs are gone.
       Given an initialized ctxloom project

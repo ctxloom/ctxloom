@@ -13,6 +13,15 @@ pub enum OpencodeNotice {
     /// can be a model without tool support ("no endpoints found that support
     /// tool use"), which ends the run's first turn.
     NoModel { agent: String },
+    /// An MCP server reads a variable (`{env:NAME}`) whose value holds a character that breaks the
+    /// JSON config opencode pastes it into (a double quote, a backslash or a line break): the
+    /// server is not carried. By server, variable and the character's name (`quote`,
+    /// `backslash`, `newline`), never the value.
+    ValueUnreadable {
+        server: String,
+        variable: String,
+        why: String,
+    },
 }
 
 impl fmt::Display for OpencodeNotice {
@@ -25,12 +34,22 @@ impl Diagnostic for OpencodeNotice {
     fn code(&self) -> &str {
         match self {
             OpencodeNotice::NoModel { .. } => code!("no-model"),
+            OpencodeNotice::ValueUnreadable { .. } => code!("value-unreadable"),
         }
     }
 
     fn args(&self) -> Vec<(&str, Arg)> {
         match self {
             OpencodeNotice::NoModel { agent } => vec![("agent", agent.as_str().into())],
+            OpencodeNotice::ValueUnreadable {
+                server,
+                variable,
+                why,
+            } => vec![
+                ("server", server.as_str().into()),
+                ("variable", variable.as_str().into()),
+                ("why", why.as_str().into()),
+            ],
         }
     }
 }
@@ -59,6 +78,11 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
     vec![
         Box::new(OpencodeNotice::NoModel {
             agent: "dev".to_string(),
+        }),
+        Box::new(OpencodeNotice::ValueUnreadable {
+            server: "docs".to_string(),
+            variable: "WORK_KEY".to_string(),
+            why: "quote".to_string(),
         }),
         Box::new(crate::FeedFailure::NotReady {
             path: "/tmp/ctxloom-run.json".to_string(),

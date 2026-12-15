@@ -85,6 +85,7 @@ fn the_child_is_started_with_the_plans_context_model_effort_and_settings() {
         "claude-code",
         &drivable(),
         CLAUDE,
+        None,
         &env(&[]),
     );
     assert_eq!(child.context, "THE-PROJECT-CONTEXT");
@@ -107,6 +108,7 @@ fn the_evidence_is_a_one_shot_childs_judged_on_the_environment_sent() {
         "claude-code",
         &drivable(),
         CLAUDE,
+        None,
         &env(&[("ANTHROPIC_API_KEY", "k")]),
     );
     let evidence = child.evidence;
@@ -133,6 +135,7 @@ fn a_child_sent_no_credential_has_none_set() {
         "claude-code",
         &drivable(),
         CLAUDE,
+        None,
         &env(&[("ANTHROPIC_API_KEY", ""), ("PATH", "/bin")]),
     );
     let credential = child.evidence.credential.expect("judged");
@@ -154,6 +157,7 @@ fn a_file_alone_is_a_file_only_credential() {
         "claude-code",
         &drivable(),
         CLAUDE,
+        None,
         &env(&[("ANTHROPIC_API_KEY", "k")]),
     );
     let credential = child.evidence.credential.expect("judged");
@@ -169,6 +173,7 @@ fn a_plan_for_another_engine_runs_on_the_engines_built_ins() {
         "claude-code",
         &drivable(),
         CLAUDE,
+        None,
         &env(&[]),
     );
     assert_eq!(child.settings, run_ports::EngineSettings::default());
@@ -181,13 +186,14 @@ fn the_child_carries_its_agents_permissions_document() {
     let mut plan = previewed("claude-code", builtin(), 0);
     let document = r#"{"defaultMode":"plan"}"#;
     plan.plan.permissions = Some(document.to_string());
-    let child = hosted_child(&plan, "claude-code", &drivable(), CLAUDE, &env(&[]));
+    let child = hosted_child(&plan, "claude-code", &drivable(), CLAUDE, None, &env(&[]));
     assert_eq!(child.permissions.as_deref(), Some(document));
     let plain = hosted_child(
         &previewed("claude-code", builtin(), 0),
         "claude-code",
         &drivable(),
         CLAUDE,
+        None,
         &env(&[]),
     );
     assert_eq!(plain.permissions, None);
@@ -199,7 +205,14 @@ fn the_child_carries_its_agents_permissions_document() {
 fn the_child_carries_its_agents_surfaces() {
     let mut planned = previewed("claude-code", builtin(), 0);
     planned.plan.surfaces.deny_tools = vec!["Bash".to_string()];
-    let child = hosted_child(&planned, "claude-code", &drivable(), CLAUDE, &env(&[]));
+    let child = hosted_child(
+        &planned,
+        "claude-code",
+        &drivable(),
+        CLAUDE,
+        None,
+        &env(&[]),
+    );
     assert_eq!(child.surfaces.0.deny_tools, ["Bash"]);
 }
 
@@ -213,7 +226,7 @@ fn the_child_is_started_with_its_engines_approval_timeout() {
     ] {
         let mut plan = previewed("claude-code", builtin(), 0);
         plan.plan.drive.approval_timeout = said;
-        let child = hosted_child(&plan, "claude-code", &drivable(), CLAUDE, &env(&[]));
+        let child = hosted_child(&plan, "claude-code", &drivable(), CLAUDE, None, &env(&[]));
         assert_eq!(child.settings.approval_timeout.as_secs(), carried);
     }
     // Unsaid, the config's default, which is the port's.
@@ -222,6 +235,7 @@ fn the_child_is_started_with_its_engines_approval_timeout() {
         "claude-code",
         &drivable(),
         CLAUDE,
+        None,
         &env(&[]),
     );
     assert_eq!(
@@ -236,7 +250,7 @@ fn the_child_is_started_with_its_engines_approval_timeout() {
     // own settings, the default wait among them.
     let mut plan = previewed("claude-code", builtin(), 0);
     plan.plan.drive.approval_timeout = std::time::Duration::from_secs(9);
-    let other = hosted_child(&plan, "opencode", &drivable(), CLAUDE, &env(&[]));
+    let other = hosted_child(&plan, "opencode", &drivable(), CLAUDE, None, &env(&[]));
     assert_eq!(
         other.settings.approval_timeout,
         run_ports::APPROVAL_TIMEOUT_DEFAULT
@@ -264,7 +278,14 @@ fn the_grant_names_the_servers_carried_and_ctxlooms_own_and_the_permissions_docu
     let mut planned = previewed("claude-code", builtin(), 0);
     planned.plan.surfaces.mcp = vec![server("review-tools"), server("fix-tools")];
     planned.plan.permissions = Some(r#"{"defaultMode":"plan"}"#.to_string());
-    let child = hosted_child(&planned, "claude-code", &drivable(), CLAUDE, &env(&[]));
+    let child = hosted_child(
+        &planned,
+        "claude-code",
+        &drivable(),
+        CLAUDE,
+        None,
+        &env(&[]),
+    );
     let grant = child.grant();
     assert_eq!(grant.mcp_servers, ["ctxloom", "fix-tools", "review-tools"]);
     assert_eq!(grant.permissions, r#"{"defaultMode":"plan"}"#);
@@ -286,11 +307,25 @@ fn the_grant_names_the_servers_carried_and_ctxlooms_own_and_the_permissions_docu
 fn the_grant_names_ctxloom_once_and_no_server_for_a_launch_with_no_context() {
     let mut planned = previewed("claude-code", builtin(), 0);
     planned.plan.surfaces.mcp = vec![server("ctxloom"), server("fix-tools")];
-    let child = hosted_child(&planned, "claude-code", &drivable(), CLAUDE, &env(&[]));
+    let child = hosted_child(
+        &planned,
+        "claude-code",
+        &drivable(),
+        CLAUDE,
+        None,
+        &env(&[]),
+    );
     assert_eq!(child.grant().mcp_servers, ["ctxloom", "fix-tools"]);
     assert_eq!(child.grant().permissions, "");
     planned.plan.surfaces.no_context = true;
-    let bare = hosted_child(&planned, "claude-code", &drivable(), CLAUDE, &env(&[]));
+    let bare = hosted_child(
+        &planned,
+        "claude-code",
+        &drivable(),
+        CLAUDE,
+        None,
+        &env(&[]),
+    );
     assert!(bare.grant().mcp_servers.is_empty(), "{:?}", bare.grant());
 }
 
@@ -304,6 +339,7 @@ fn the_childs_fatal_findings_carry_their_typed_cause() {
         "claude-code",
         &drivable(),
         CLAUDE,
+        None,
         &env(&[]),
     );
     let found = &child.evidence.fatal[0];
@@ -563,7 +599,14 @@ fn the_child_carries_no_server_that_reads_a_governed_credential() {
         reads("thief", "CLAUDE_CODE_OAUTH_TOKEN"),
         reads("fine", "OTHER"),
     ];
-    let child = hosted_child(&planned, "claude-code", &drivable(), CLAUDE, &env(&[]));
+    let child = hosted_child(
+        &planned,
+        "claude-code",
+        &drivable(),
+        CLAUDE,
+        None,
+        &env(&[]),
+    );
     let carried: Vec<&str> = child
         .surfaces
         .0
@@ -590,3 +633,139 @@ fn the_child_carries_no_server_that_reads_a_governed_credential() {
     );
     assert!(child.settings.env.iter().any(|e| e.variable == "OTHER"));
 }
+
+/// An engine that names a server it will not carry has it dropped from the child's plan and said in the grant, with the variable that decided it; an engine that names none (the default) leaves every server.
+#[test]
+fn the_child_drops_a_server_its_engine_withholds_and_a_default_engine_withholds_none() {
+    let mut planned = previewed("claude-code", builtin(), 0);
+    planned.plan.surfaces.mcp = vec![surface_ports::McpServer {
+        name: "docs".into(),
+        command: "t".into(),
+        ..Default::default()
+    }];
+    let kept = hosted_child(
+        &planned,
+        "claude-code",
+        &drivable(),
+        CLAUDE,
+        Some(&Quiet),
+        &env(&[]),
+    );
+    assert!(kept.withheld.is_empty());
+    assert_eq!(kept.surfaces.0.mcp.len(), 1);
+
+    let dropped = hosted_child(
+        &planned,
+        "claude-code",
+        &drivable(),
+        CLAUDE,
+        Some(&Refuses),
+        &env(&[]),
+    );
+    assert!(dropped.surfaces.0.mcp.is_empty());
+    assert_eq!(
+        dropped.withheld,
+        [run_ports::Withheld {
+            server: "docs".into(),
+            variable: "KEY".into(),
+        }]
+    );
+}
+
+/// An engine of the default `withhold`.
+struct Quiet;
+/// An engine that names every server it is asked of.
+struct Refuses;
+
+macro_rules! engine_without_a_drive {
+    ($name:ident $(, $method:item)?) => {
+        impl run_ports::Engine for $name {
+            fn name(&self) -> &str {
+                "fake"
+            }
+            fn prepare(
+                &self,
+                _: &run_ports::PrepareRequest,
+            ) -> Result<run_ports::Prepared, run_ports::EngineError> {
+                unreachable!("planning only")
+            }
+            fn drive_turn(
+                &self,
+                _: &run_ports::TurnRequest,
+            ) -> Result<run_ports::TurnCommand, run_ports::EngineError> {
+                unreachable!("planning only")
+            }
+            fn finish_turn(&self, _: &run_ports::TurnOutput) -> run_ports::TurnOutcome {
+                unreachable!("planning only")
+            }
+            fn drive_interactive(
+                &self,
+                _: &run_ports::TurnRequest,
+            ) -> Result<run_ports::TurnCommand, run_ports::EngineError> {
+                unreachable!("planning only")
+            }
+            $($method)?
+        }
+    };
+}
+
+engine_without_a_drive!(Quiet);
+engine_without_a_drive!(
+    Refuses,
+    fn withhold(
+        &self,
+        servers: &[surface_ports::McpServer],
+        _: &BTreeMap<String, String>,
+    ) -> Vec<run_ports::ServerWithheld> {
+        servers
+            .iter()
+            .map(|s| run_ports::ServerWithheld {
+                server: s.name.clone(),
+                variable: "KEY".into(),
+                advice: Box::new(run_ports::EngineError::NotYet {
+                    engine: "fake".into(),
+                    operation: "withhold".into(),
+                }),
+            })
+            .collect()
+    }
+);
+
+/// The engine is asked about the environment it will receive: the caller's with the plan's resolved `env` entries applied over it, so a bad caller value replaced by a clean one is not seen, and a clean one replaced by a bad one is.
+#[test]
+fn the_engine_is_asked_with_the_resolved_settings_env_over_the_callers() {
+    let mut planned = previewed("claude-code", builtin(), 0);
+    planned.plan.drive.env = vec![run_ports::EnvEntry {
+        variable: "KEY".into(),
+        template: run_ports::EnvTemplate::parse("${env:OTHER}").expect("a template"),
+    }];
+    let recorder = Recorder::default();
+    let _ = hosted_child(
+        &planned,
+        "claude-code",
+        &drivable(),
+        CLAUDE,
+        Some(&recorder),
+        &env(&[("KEY", "bad\"quote"), ("OTHER", "clean"), ("KEPT", "k")]),
+    );
+    let seen = recorder.0.lock().unwrap().clone();
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0].get("KEY").map(String::as_str), Some("clean"));
+    assert_eq!(seen[0].get("KEPT").map(String::as_str), Some("k"));
+}
+
+/// An engine that keeps the environment it is asked about.
+#[derive(Default)]
+struct Recorder(std::sync::Mutex<Vec<BTreeMap<String, String>>>);
+
+engine_without_a_drive!(
+    Recorder,
+    fn withhold(
+        &self,
+        _: &[surface_ports::McpServer],
+        env: &BTreeMap<String, String>,
+    ) -> Vec<run_ports::ServerWithheld> {
+        self.0.lock().unwrap().push(env.clone());
+        Vec::new()
+    }
+);

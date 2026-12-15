@@ -349,6 +349,80 @@ pub(crate) fn withhold_governed(
     withheld
 }
 
+/// The environment the engine will be given, for the variables its servers read: the caller's with
+/// the plan's `env` entries resolved over it, as the launch resolves them (an entry whose
+/// reference is unset removes its variable). What only the launch knows (the session home) is not
+/// known here, and an entry reading it counts as unset.
+pub(crate) fn effective_env(
+    plan: &library_application::DryRun,
+    engine: &str,
+    caller: &BTreeMap<String, String>,
+    user_home: Option<&str>,
+    project_root: Option<&str>,
+) -> BTreeMap<String, String> {
+    let mut env = caller.clone();
+    let dotenv = plan.dotenv.view();
+    let loaded = plan.dotenv.entries();
+    let world = run_ports::EnvWorld {
+        caller,
+        dotenv: loaded,
+        user_home,
+        project_root,
+        session_home: None,
+    };
+    run_ports::apply_env(
+        &settings_of(plan, engine).env,
+        &world,
+        dotenv,
+        &mut env,
+        &std::collections::BTreeSet::new(),
+    );
+    env
+}
+
+/// What a launch did not carry, and what it says of it.
+pub(crate) struct Unfit {
+    /// Every server left out and the variable that decided it: the grant says them.
+    pub withheld: Vec<run_ports::Withheld>,
+    /// What the launch says of them: its own notice for a governed credential, the engine's own
+    /// words for a server the engine named.
+    pub said: Vec<Notice>,
+}
+
+/// What the engine is asked of the servers: those it will not carry given the environment it will
+/// receive ([`run_ports::Engine::withhold`]).
+pub(crate) type AskEngine<'a> = dyn Fn(&[surface_ports::McpServer], &BTreeMap<String, String>) -> Vec<run_ports::ServerWithheld>
+    + 'a;
+
+/// The plan without the servers a launch does not carry: those reading a credential variable the
+/// engine's auth setting governs, which the launch says itself ([`withheld_notice`]), and those
+/// the engine itself names for the caller's `env` (`ask`, [`run_ports::Engine::withhold`]), which
+/// it says in its own words.
+pub(crate) fn withhold_unfit(
+    plan: &mut library_application::DryRun,
+    engine: &str,
+    base: run_ports::Credentials,
+    caller: &BTreeMap<String, String>,
+    places: (Option<&str>, Option<&str>),
+    ask: &AskEngine<'_>,
+) -> Unfit {
+    let mut withheld = withhold_governed(plan, engine, base);
+    let env = effective_env(plan, engine, caller, places.0, places.1);
+    let named = ask(&plan.surfaces.mcp, &env);
+    plan.surfaces
+        .mcp
+        .retain(|server| !named.iter().any(|w| w.server == server.name));
+    let mut said: Vec<Notice> = withheld.iter().map(withheld_notice).collect();
+    for w in named {
+        withheld.push(run_ports::Withheld {
+            server: w.server,
+            variable: w.variable,
+        });
+        said.push(Notice::Engine(w.advice));
+    }
+    Unfit { withheld, said }
+}
+
 /// What a launch says of a server it does not carry.
 pub(crate) fn withheld_notice(withheld: &run_ports::Withheld) -> Notice {
     Notice::EnvServerWithheld {
@@ -673,8 +747,7 @@ where
         let engine = chosen_engine(&previewed.plan, request);
         // Before anything reads the plan's servers (the settings, the grant, the launch's
         // packaging), so none of them sees one that is not carried.
-        let withheld = withhold_governed(&mut previewed.plan, &engine, self.base_of(&engine));
-        notices.extend(withheld.iter().map(withheld_notice));
+        let withheld = self.withhold(&mut previewed.plan, &engine, notices);
         let settings = settings_of(&previewed.plan, &engine);
         let axis = run_launcher::Axis::of(&previewed.plan.axes.0);
         let origin = origin_of(request, interactive);
@@ -997,6 +1070,25 @@ where
             &policy,
             &self.env,
         ))
+    }
+
+    /// The servers the plan does not carry on `engine`, taken out of it and said in `notices`.
+    fn withhold(
+        &self,
+        plan: &mut library_application::DryRun,
+        engine: &str,
+        notices: &mut Vec<Notice>,
+    ) -> Vec<run_ports::Withheld> {
+        let ask = |servers: &[surface_ports::McpServer], env: &BTreeMap<String, String>| {
+            self.launcher.withhold(engine, servers, env)
+        };
+        let places = (
+            self.place.user_home.as_deref(),
+            Some(self.place.project_dir.as_str()),
+        );
+        let unfit = withhold_unfit(plan, engine, self.base_of(engine), &self.env, places, &ask);
+        notices.extend(unfit.said);
+        unfit.withheld
     }
 
     fn base_of(&self, engine: &str) -> run_ports::Credentials {

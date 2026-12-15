@@ -2090,6 +2090,7 @@ impl<E: Edge + 'static> Daemon<E> {
             engine.name(),
             &self.engines(),
             engine.engine.credentials(),
+            Some(&*engine.engine),
             env,
         );
         // The document a child runs on is its engine's for a child (owner

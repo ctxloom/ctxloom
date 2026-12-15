@@ -107,6 +107,11 @@ fn row(any: &angzarr_embedded::Any) -> Value {
                     row["grant"] = json!({
                         "mcp_servers": grant.mcp_servers,
                         "permissions": grant.permissions,
+                        "withheld_servers": grant
+                            .withheld_servers
+                            .iter()
+                            .map(|w| json!({"server": w.server, "variable": w.variable}))
+                            .collect::<Vec<_>>(),
                     });
                 }
                 if let Some(spec) = enqueued.spec {

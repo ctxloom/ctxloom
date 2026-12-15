@@ -407,6 +407,14 @@ pub struct Planned {
 /// there is one), said as a notice. Never a refusal: the run goes on.
 pub type Advice = Box<dyn coded_diagnostic::Diagnostic + Send + Sync>;
 
+/// A server an engine will not carry ([`Engine::withhold`]): its name, the variable of the
+/// environment that decided it (never a value), and the engine's own word on it, said as a notice.
+pub struct ServerWithheld {
+    pub server: String,
+    pub variable: String,
+    pub advice: Advice,
+}
+
 /// An agent engine's contribution to running a child.
 pub trait Engine: Send + Sync {
     /// The engine's name.
@@ -456,6 +464,20 @@ pub trait Engine: Send + Sync {
     // `vec![]` is the same value as `Vec::new()`: the mutant is equivalent.
     #[cfg_attr(test, mutants::skip)]
     fn advise(&self, _planned: &Planned) -> Vec<Advice> {
+        Vec::new()
+    }
+
+    /// The MCP servers of `servers` this engine will not carry given the caller's `env`, each with
+    /// the variable that decided it and the engine's own notice. Asked at plan time, before the
+    /// grant is made: the run drops what is named, and the grant says which and why by name. An
+    /// engine that carries every server names none.
+    // `vec![]` is the same value as `Vec::new()`: the mutant is equivalent.
+    #[cfg_attr(test, mutants::skip)]
+    fn withhold(
+        &self,
+        _servers: &[surface_ports::McpServer],
+        _env: &BTreeMap<String, String>,
+    ) -> Vec<ServerWithheld> {
         Vec::new()
     }
 

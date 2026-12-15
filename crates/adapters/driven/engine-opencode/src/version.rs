@@ -11,7 +11,8 @@ use crate::advice::OpencodeNotice;
 use crate::home::PRESEED_LOCK;
 
 /// Says the version of the opencode binary, or why it cannot.
-pub type VersionSource = Arc<dyn Fn() -> Result<String, String> + Send + Sync>;
+/// Given the configured command (empty: opencode's default).
+pub type VersionSource = Arc<dyn Fn(&str) -> Result<String, String> + Send + Sync>;
 
 /// The version ctxloom's opencode plugins are written against: the one the
 /// preseeded lock names for the plugin package, the single place it is

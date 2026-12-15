@@ -160,7 +160,7 @@ impl SetupUseCases {
             doctor_checks::EngineVersionFindings {
                 engine: engine_opencode::NAME.to_string(),
                 pinned: engine_opencode::pinned_version(),
-                found: version(),
+                found: version(""),
             }
         }))
         // This home's holds (s4-Q14, H4), judged as this binary's commands

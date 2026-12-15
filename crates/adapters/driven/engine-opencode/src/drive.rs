@@ -306,7 +306,7 @@ impl Engine for Opencode {
         let notice = self
             .version
             .as_ref()
-            .and_then(|source| crate::version::version_notice(source()));
+            .and_then(|source| crate::version::version_notice(source(&planned.command)));
         said.extend(notice.map(|n| Box::new(n) as run_ports::Advice));
         said
     }

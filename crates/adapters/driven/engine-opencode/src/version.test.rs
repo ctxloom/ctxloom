@@ -68,13 +68,13 @@ fn planned() -> Planned {
 #[test]
 fn test_advise_reports_the_injected_version() {
     let pinned = pinned_version().to_string();
-    let mismatched = Opencode::new().reading_version(Arc::new(|| Ok("0.0.1".to_string())));
+    let mismatched = Opencode::new().reading_version(Arc::new(|_| Ok("0.0.1".to_string())));
     let said = mismatched.advise(&planned());
     assert_eq!(said.len(), 1);
     assert_eq!(said[0].code(), "engine-opencode-version-mismatch");
-    let matched = Opencode::new().reading_version(Arc::new(move || Ok(pinned.clone())));
+    let matched = Opencode::new().reading_version(Arc::new(move |_| Ok(pinned.clone())));
     assert!(matched.advise(&planned()).is_empty());
-    let unreadable = Opencode::new().reading_version(Arc::new(|| Err("boom".to_string())));
+    let unreadable = Opencode::new().reading_version(Arc::new(|_| Err("boom".to_string())));
     assert_eq!(
         unreadable.advise(&planned())[0].code(),
         "engine-opencode-version-unreadable"
@@ -108,4 +108,23 @@ fn test_the_version_notices_have_messages() {
             "{id}"
         );
     }
+}
+
+/// A configured command is what the version source is asked about, so the binary that will launch is the one judged; none configured asks with the empty command.
+#[test]
+fn test_advise_probes_the_configured_command() {
+    use std::sync::Mutex;
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&asked);
+    let engine = Opencode::new().reading_version(Arc::new(move |command| {
+        seen.lock().unwrap().push(command.to_string());
+        Ok(pinned_version())
+    }));
+    let configured = Planned {
+        command: "/opt/oc/opencode-x".to_string(),
+        ..planned()
+    };
+    engine.advise(&configured);
+    engine.advise(&planned());
+    assert_eq!(*asked.lock().unwrap(), ["/opt/oc/opencode-x", ""]);
 }

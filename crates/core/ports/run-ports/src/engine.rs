@@ -400,6 +400,10 @@ pub struct Planned {
     pub os: String,
     pub interactive: bool,
     pub credential_set: bool,
+    /// The program the engine's block configures to run (`command`; empty:
+    /// the engine's own default), so an advice about the binary judges the
+    /// one that will launch.
+    pub command: String,
 }
 
 /// An engine's word on a plan (owner ruling 168): a diagnostic of the

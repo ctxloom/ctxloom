@@ -976,6 +976,74 @@ fn each_split_scenario_is_its_own_runs_and_one_that_ran_nothing_is_red() {
     assert!(green.passed);
 }
 
+/// The forcing test of the split's overlap, by recorded start and end
+/// times (never a sleep): every run waits at a barrier of `at_once`
+/// parties, which a run that took turns could never complete, so the wait
+/// is bounded by a timeout that turns a serial runner into a failure; then
+/// the intervals each run recorded must pairwise overlap.
+#[test]
+fn scenarios_split_at_a_count_run_that_many_at_once_by_recorded_times() {
+    use super::gherkin_common::run_scenarios_at_once;
+    use std::sync::{mpsc, Arc, Mutex};
+    use std::time::{Duration, Instant};
+    let at_once = 3;
+    let ids: Vec<String> = (0..at_once * 2).map(|i| format!("f :: {i}")).collect();
+    let arrived = Arc::new(Mutex::new(0usize));
+    let (open, gate) = mpsc::channel::<()>();
+    let gate = Mutex::new(gate);
+    let open = Mutex::new(open);
+    let spans = Mutex::new(Vec::new());
+    let run = run_scenarios_at_once(&ids, at_once, |id| {
+        let start = Instant::now();
+        // The first `at_once` runs rendezvous: the last to arrive opens
+        // the gate for the others. A runner with fewer at once never
+        // fills the rendezvous, and the bounded wait fails the run.
+        let first_batch = {
+            let mut n = arrived.lock().expect("not poisoned");
+            *n += 1;
+            *n <= at_once
+        };
+        let met = if first_batch {
+            let n = *arrived.lock().expect("not poisoned");
+            if n == at_once {
+                for _ in 1..at_once {
+                    open.lock().expect("not poisoned").send(()).expect("open");
+                }
+                true
+            } else {
+                gate.lock()
+                    .expect("not poisoned")
+                    .recv_timeout(Duration::from_secs(30))
+                    .is_ok()
+            }
+        } else {
+            true
+        };
+        spans
+            .lock()
+            .expect("not poisoned")
+            .push((id.to_string(), start, Instant::now()));
+        FeatureRun {
+            passed: met,
+            scenarios: vec![(id.to_string(), met)],
+            failures: Vec::new(),
+        }
+    });
+    assert!(run.passed, "the runs did not meet: {:?}", run.scenarios);
+    let spans = spans.into_inner().expect("not poisoned");
+    let deepest = spans
+        .iter()
+        .map(|at| {
+            spans
+                .iter()
+                .filter(|other| other.1 <= at.1 && at.1 < other.2)
+                .count()
+        })
+        .max()
+        .unwrap_or(0);
+    assert_eq!(deepest, at_once, "recorded spans: {spans:?}");
+}
+
 /// `GHERKIN_SCENARIOS_AT_ONCE` sets how many of a feature's scenarios run
 /// at once: unset is the default, a count is that count, and anything else
 /// (0, not a number) is refused, never measured as the default.

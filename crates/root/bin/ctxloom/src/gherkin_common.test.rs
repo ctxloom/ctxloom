@@ -1044,6 +1044,53 @@ pub(crate) fn scenario_tagged(tag: &str) -> bool {
     SCENARIO_TAGS.with(|tags| tags.borrow().iter().any(|t| t == tag))
 }
 
+/// A writer that puts `[<tag>] ` before each line and hands its sink each
+/// whole line in one write, so scenarios running at once, each with its own
+/// output, interleave by line and every line says whose it is. A line cut
+/// across writes waits for its newline; `flush` ends an unfinished line.
+struct Attributed<W: std::io::Write> {
+    inner: W,
+    prefix: String,
+    pending: Vec<u8>,
+}
+
+impl<W: std::io::Write> Attributed<W> {
+    fn new(inner: W, tag: &str) -> Self {
+        Attributed {
+            inner,
+            prefix: format!("[{tag}] "),
+            pending: Vec::new(),
+        }
+    }
+
+    fn put_line(&mut self, line: &[u8]) -> std::io::Result<()> {
+        let mut whole = Vec::with_capacity(self.prefix.len() + line.len() + 1);
+        whole.extend_from_slice(self.prefix.as_bytes());
+        whole.extend_from_slice(line);
+        whole.push(b'\n');
+        self.inner.write_all(&whole)
+    }
+}
+
+impl<W: std::io::Write> std::io::Write for Attributed<W> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.pending.extend_from_slice(buf);
+        while let Some(end) = self.pending.iter().position(|&b| b == b'\n') {
+            let line: Vec<u8> = self.pending.drain(..=end).take(end).collect();
+            self.put_line(&line)?;
+        }
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        if !self.pending.is_empty() {
+            let line = std::mem::take(&mut self.pending);
+            self.put_line(&line)?;
+        }
+        self.inner.flush()
+    }
+}
+
 /// `GHERKIN_TIMINGS=<absolute file>`'s profile: each scenario's wall time,
 /// from its start to its end, appended to the file as `<seconds>\t<id>`.
 #[derive(Clone, Default)]
@@ -1254,9 +1301,16 @@ where
         W::cucumber::<&Path>()
             .with_writer({
                 use cucumber::WriterExt as _;
-                cucumber::writer::Basic::stdout()
-                    .summarized()
-                    .tee::<W, _>(recorder.discard_arbitrary_writes().discard_stats_writes())
+                // Each line says its scenario's id (or, for a whole-feature
+                // run, its feature), so scenarios running at once stay apart.
+                let tag = only.clone().unwrap_or_else(|| feature.clone());
+                cucumber::writer::Basic::new(
+                    Attributed::new(std::io::stdout(), &tag),
+                    cucumber::writer::Coloring::Auto,
+                    cucumber::writer::Verbosity::Default,
+                )
+                .summarized()
+                .tee::<W, _>(recorder.discard_arbitrary_writes().discard_stats_writes())
             })
             .with_parser(SpacedPlaceholders)
             .before(move |feature, rule, scenario, _| {
@@ -1719,5 +1773,71 @@ mod tests {
         let args = ["engine", "list", "--name", "a b"];
         let words = split(&typed_line(&args));
         assert_eq!(words[1..], args.map(String::from));
+    }
+
+    /// Two scenarios writing at once through writers over one sink stay
+    /// attributable: each complete line holds one tag and its own text, in
+    /// that scenario's order, however the writes were cut into chunks.
+    #[test]
+    fn test_concurrent_scenarios_output_stays_attributable_by_line() {
+        use std::io::Write as _;
+        use std::sync::{Arc, Barrier, Mutex};
+        struct Sink(Arc<Mutex<Vec<Vec<u8>>>>);
+        impl std::io::Write for Sink {
+            fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().expect("not poisoned").push(buf.to_vec());
+                Ok(buf.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let sink = Arc::new(Mutex::new(Vec::new()));
+        let start = Barrier::new(2);
+        std::thread::scope(|scope| {
+            for tag in ["alpha", "beta"] {
+                let sink = Arc::clone(&sink);
+                let start = &start;
+                scope.spawn(move || {
+                    let mut out = Attributed::new(Sink(sink), tag);
+                    start.wait();
+                    for n in 0..50 {
+                        // Each line in two chunks, the second with the next
+                        // line's start: a line is never one write.
+                        write!(out, "{tag} line {n}").expect("writes");
+                        write!(out, " end\n{tag} partial").expect("writes");
+                        write!(out, " {n}\n").expect("writes");
+                    }
+                    write!(out, "{tag} unfinished").expect("writes");
+                    out.flush().expect("flushes");
+                });
+            }
+        });
+        let writes = sink.lock().expect("not poisoned").clone();
+        for chunk in &writes {
+            let text = String::from_utf8(chunk.clone()).expect("utf8");
+            assert_eq!(text.matches('\n').count(), 1, "one line a write: {text:?}");
+            assert!(text.ends_with('\n'), "{text:?}");
+        }
+        for tag in ["alpha", "beta"] {
+            let own: Vec<String> = writes
+                .iter()
+                .map(|c| String::from_utf8(c.clone()).expect("utf8"))
+                .filter(|l| l.starts_with(&format!("[{tag}] ")))
+                .map(|l| {
+                    l.trim_end()
+                        .trim_start_matches(&format!("[{tag}] "))
+                        .to_string()
+                })
+                .collect();
+            let mut want = Vec::new();
+            for n in 0..50 {
+                want.push(format!("{tag} line {n} end"));
+                want.push(format!("{tag} partial {n}"));
+            }
+            want.push(format!("{tag} unfinished"));
+            assert_eq!(own, want, "{tag}'s lines, in its order, each its own");
+        }
+        assert_eq!(writes.len(), 202, "every line carries one of the two tags");
     }
 }

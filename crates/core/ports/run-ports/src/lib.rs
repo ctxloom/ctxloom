@@ -87,7 +87,7 @@ pub use host::{
     is_absolute, search_path_led_by, search_path_separator, session_profile, WINDOWS,
     WINDOWS_PROFILE_VARIABLES, WINDOWS_STARTUP_VARIABLES,
 };
-pub use infrastructure::{Code, Infrastructure, DIAGNOSED};
+pub use infrastructure::{is_mendable, Code, Infrastructure, CANCELLED, DIAGNOSED};
 pub use launch::{
     Launch, LaunchAt, LaunchKind, SecretFile, Stdio, StopPolicy, STOP_GRACE, STOP_SIGNAL,
 };

@@ -8,6 +8,7 @@ use std::collections::VecDeque;
 use std::future::Future;
 
 use daemon_proto::runner::{RecordRequest, RecordResponse};
+use run_ports::{is_mendable, Infrastructure};
 use tonic::{Code, Status};
 
 /// Where one [`Held::pass`] left the held facts.
@@ -23,21 +24,14 @@ pub(crate) enum Pass {
 #[derive(Default)]
 pub(crate) struct Held(VecDeque<RecordRequest>);
 
-/// Whether sending the same fact again can come to a different answer: a daemon that is
-/// restarting, slow or busy may. `Internal` and `Unknown` are where a handler's own bug lands,
-/// so a resend only delays a loud failure, and they are dropped with the rest. An attach key
-/// the daemon does not know is held, not dropped: a daemon back from a restart is dialled
-/// again with a new one, and the fact is still owed.
+/// Whether sending the same fact again can come to a different answer: the shared retry rule
+/// ([`run_ports::is_mendable`]), and, the runner's own addition, an attach key the daemon does
+/// not know. That is held, not dropped: a daemon back from a restart is dialled again with a
+/// new one, and the fact is still owed.
 fn mendable(code: Code) -> bool {
-    matches!(
-        code,
-        Code::Unavailable
-            | Code::DeadlineExceeded
-            | Code::Aborted
-            | Code::ResourceExhausted
-            | Code::Cancelled
-            | Code::Unauthenticated
-    )
+    let status = code as i32;
+    is_mendable(status)
+        || Infrastructure::read(status, &[]) == Some(Infrastructure::Unauthenticated)
 }
 
 impl Held {

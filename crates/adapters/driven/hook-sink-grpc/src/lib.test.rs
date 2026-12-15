@@ -741,9 +741,10 @@ fn each_status_maps_as_the_table_says() {
         (Code::Unavailable, "unavailable"),
         (Code::Aborted, "unavailable"),
         (Code::ResourceExhausted, "unavailable"),
-        (Code::Unknown, "unavailable"),
-        (Code::Internal, "unavailable"),
-        (Code::DataLoss, "unavailable"),
+        (Code::Cancelled, "unavailable"),
+        (Code::Unknown, "refused"),
+        (Code::Internal, "refused"),
+        (Code::DataLoss, "refused"),
         (Code::DeadlineExceeded, "timed out"),
     ];
     for (code, expected) in cases {
@@ -1128,13 +1129,13 @@ fn each_infrastructure_error_reads_back_as_its_delivery() {
         let expected = match error {
             Infrastructure::SessionUnknown => "no such session",
             Infrastructure::TimedOut => "timed out",
-            Infrastructure::Conflict
-            | Infrastructure::Failed
-            | Infrastructure::Unavailable
-            | Infrastructure::Exhausted
+            Infrastructure::Conflict | Infrastructure::Unavailable | Infrastructure::Exhausted => {
+                "unavailable"
+            }
+            Infrastructure::Failed
             | Infrastructure::Unknown
-            | Infrastructure::DataLoss => "unavailable",
-            Infrastructure::Malformed
+            | Infrastructure::DataLoss
+            | Infrastructure::Malformed
             | Infrastructure::Unimplemented
             | Infrastructure::Unauthenticated
             | Infrastructure::Denied

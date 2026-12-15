@@ -170,3 +170,28 @@ fn test_a_diagnosed_key_is_unmet_only_under_failed_precondition() {
         None
     );
 }
+
+/// The one retry rule: a resend can come to a different answer for a daemon
+/// that is restarting, slow, busy, or that the caller gave up on, and for no
+/// other status (a handler's own bug lands as INTERNAL or UNKNOWN, and a
+/// resend only delays that loud failure).
+#[test]
+fn test_a_status_is_mendable_only_where_a_resend_may_come_to_a_different_answer() {
+    let mendable = [
+        Code::Unavailable.number(),
+        Code::DeadlineExceeded.number(),
+        Code::Aborted.number(),
+        Code::ResourceExhausted.number(),
+        CANCELLED,
+    ];
+    for code in Code::ALL {
+        assert_eq!(
+            is_mendable(code.number()),
+            mendable.contains(&code.number()),
+            "{code:?}"
+        );
+    }
+    assert!(is_mendable(CANCELLED));
+    assert!(!is_mendable(0), "OK is not a failure to resend");
+    assert!(!is_mendable(99), "a number that is no status");
+}

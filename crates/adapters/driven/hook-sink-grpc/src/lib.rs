@@ -56,7 +56,7 @@ use angzarr_proto_transport_distributed::v1::Accepted;
 use daemon_proto::{v1, Packages};
 use hook_line::HookLine;
 use prost::{Message, Name};
-use run_ports::{Bearer, Delivery, FactSink, Infrastructure, PublicCert};
+use run_ports::{is_mendable, Bearer, Delivery, FactSink, Infrastructure, PublicCert};
 use tonic::metadata::MetadataValue;
 use tonic::transport::Channel;
 use tonic::{Code, Request, Status};
@@ -178,6 +178,13 @@ impl GrpcSink {
                 other => other,
             };
         }
+        // A status with a source never came from the listener: tonic made it from a transport
+        // error (a connection closed mid-call lands as UNKNOWN), and a resend may mend it.
+        if std::error::Error::source(status).is_some() {
+            return Delivery::Unavailable {
+                detail: self.scrub(format!("{:?}: {}", status.code(), status.message())),
+            };
+        }
         let reason = reason_of(status);
         match delivery_of_code(status.code(), status.message(), &reason) {
             Delivery::Unavailable { detail } => Delivery::Unavailable {
@@ -269,24 +276,11 @@ fn delivery_of_code(code: Code, message: &str, reason: &str) -> Delivery {
         Some(Infrastructure::TimedOut) => Delivery::TimedOut,
         // The daemon has no record of the fact's session (s4-Q14, H3).
         Some(Infrastructure::SessionUnknown) => Delivery::NoSuchSession,
-        Some(
-            Infrastructure::Unavailable
-            | Infrastructure::Conflict
-            | Infrastructure::Exhausted
-            | Infrastructure::Unknown
-            | Infrastructure::Failed
-            | Infrastructure::DataLoss,
-        ) => Delivery::Unavailable { detail },
-        // A host precondition unmet (the daemon's diagnosed failure) does
-        // not heal on a resend: refused, as a request that cannot be read.
-        Some(
-            Infrastructure::Malformed
-            | Infrastructure::Unimplemented
-            | Infrastructure::Unauthenticated
-            | Infrastructure::Denied
-            | Infrastructure::Unmet,
-        )
-        | None => Delivery::Refused { detail },
+        // The one retry rule: a resend may come to a different answer.
+        _ if is_mendable(code as i32) => Delivery::Unavailable { detail },
+        // Anything else does not heal on a resend, a handler's own error
+        // (INTERNAL, UNKNOWN) and a host precondition unmet included: refused.
+        _ => Delivery::Refused { detail },
     }
 }
 

@@ -158,6 +158,29 @@ impl Infrastructure {
     }
 }
 
+/// gRPC CANCELLED on the wire: the caller gave up. Angzarr's [`Code`] has no
+/// such status (a listener never answers it), but a client reads it back.
+pub const CANCELLED: i32 = 1;
+
+/// Whether sending the same request again can come to a different answer:
+/// a daemon that is restarting, slow or busy may, and so may one the caller
+/// cancelled on. UNKNOWN and INTERNAL are where a handler's own error lands,
+/// so a resend only delays a loud failure; the rest are final. The one retry
+/// rule of every client (`hook-sink-grpc`, the runner's held facts).
+/// UNAUTHENTICATED is not in it: whether a stale credential mends depends on
+/// whether the caller can dial again with a new one.
+pub fn is_mendable(status: i32) -> bool {
+    status == CANCELLED
+        || [
+            Infrastructure::Unavailable,
+            Infrastructure::TimedOut,
+            Infrastructure::Conflict,
+            Infrastructure::Exhausted,
+        ]
+        .iter()
+        .any(|error| error.status() == status)
+}
+
 #[cfg(test)]
 #[path = "infrastructure.test.rs"]
 mod tests;

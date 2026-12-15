@@ -1,5 +1,6 @@
 //! The edge: the exposure seam as a port.
 
+use std::convert::Infallible;
 use std::future::Future;
 
 use angzarr_embedded::v1::{CommandBook, Cover, EventPage, Projection, ReferenceBook};
@@ -37,6 +38,25 @@ impl Unserved {
             }
             Unserved::Failed(failure) => failure.clone(),
         }
+    }
+}
+
+/// A failure that cannot be a refusal, as one that may: the edge answers a refusal as an `Err`,
+/// so a path whose domain refuses nothing joins it here. Total: the refusal arm is `Infallible`.
+pub fn widen(failure: Failure<Infallible>) -> Failure<Rejected> {
+    match failure {
+        Failure::Rejected(never) => match never {},
+        Failure::Downstream(downstream) => Failure::Downstream(downstream),
+        Failure::Kernel(error) => Failure::Kernel(error),
+        Failure::Projection {
+            committed,
+            failures,
+            dead_letters,
+        } => Failure::Projection {
+            committed,
+            failures,
+            dead_letters,
+        },
     }
 }
 
@@ -192,3 +212,7 @@ pub trait Edge: Send + Sync {
     /// follower learns whether a stream moved without reading it.
     fn head(&self, cover: &Cover) -> impl Future<Output = Result<u64, StoreError>> + Send;
 }
+
+#[cfg(test)]
+#[path = "edge.test.rs"]
+mod tests;

@@ -21,7 +21,7 @@ use angzarr_embedded::{
     Answer, Answered, Any, CommandBookExt, Failure, Handled, Kernel, OnRetryable, ReferenceBookExt,
     Registry, Rejected, Sampled, StoreError, StreamRef,
 };
-use run_ports::{Arrival, Edge, Unserved};
+use run_ports::{widen, Arrival, Edge, Unserved};
 
 use crate::Identity;
 
@@ -145,24 +145,6 @@ impl KernelEdge {
             .await
             .map_err(widen)?;
         Ok(answered(handled, cover))
-    }
-}
-
-/// A failure that cannot be a refusal, as one that may.
-fn widen(failure: Failure<std::convert::Infallible>) -> Failure<Rejected> {
-    match failure {
-        Failure::Rejected(never) => match never {},
-        Failure::Downstream(downstream) => Failure::Downstream(downstream),
-        Failure::Kernel(error) => Failure::Kernel(error),
-        Failure::Projection {
-            committed,
-            failures,
-            dead_letters,
-        } => Failure::Projection {
-            committed,
-            failures,
-            dead_letters,
-        },
     }
 }
 

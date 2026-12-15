@@ -14,9 +14,9 @@ use angzarr_embedded::{
     Rejected, Sampled, StoreError, StreamRef,
 };
 use run_ports::{
-    check_rel, Edge, Engine, EngineError, Exit, HomeFile, LaunchFailure, Limits, PrepareRequest,
-    Prepared, RecordsError, RunnerLauncher, Running, SessionRecords, TurnCommand, TurnLaunch,
-    TurnOutcome, TurnOutput, TurnRequest, Unserved,
+    check_rel, widen, Edge, Engine, EngineError, Exit, HomeFile, LaunchFailure, Limits,
+    PrepareRequest, Prepared, RecordsError, RunnerLauncher, Running, SessionRecords, TurnCommand,
+    TurnLaunch, TurnOutcome, TurnOutput, TurnRequest, Unserved,
 };
 use runs::{RunEvent, RunMode};
 use sessions::{Origin, SessionEvent};
@@ -235,24 +235,6 @@ impl Edge for TestEdge {
                 .await?
                 .next_sequence,
         )
-    }
-}
-
-/// A failure that cannot be a refusal, as one that may.
-fn widen(failure: Failure<std::convert::Infallible>) -> Failure<Rejected> {
-    match failure {
-        Failure::Rejected(never) => match never {},
-        Failure::Downstream(downstream) => Failure::Downstream(downstream),
-        Failure::Kernel(error) => Failure::Kernel(error),
-        Failure::Projection {
-            committed,
-            failures,
-            dead_letters,
-        } => Failure::Projection {
-            committed,
-            failures,
-            dead_letters,
-        },
     }
 }
 

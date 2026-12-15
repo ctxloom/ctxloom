@@ -20,7 +20,7 @@ use angzarr_embedded::{
 use angzarr_embedded_host::config::Expose;
 use angzarr_embedded_host::stores::Stores;
 use angzarr_embedded_host::App;
-use run_ports::{Arrival, Edge, Input, SyncAnswered, Unserved};
+use run_ports::{widen, Arrival, Edge, Input, SyncAnswered, Unserved};
 
 /// The host's arrival for the core's.
 pub fn host_arrival(arrival: Arrival) -> angzarr_embedded_host::Arrival {
@@ -37,24 +37,6 @@ pub fn unserved(unserved: angzarr_embedded_host::Unserved) -> Unserved {
             domain: hidden.aggregate,
         },
         angzarr_embedded_host::Unserved::Failed(failure) => Unserved::Failed(widen(failure)),
-    }
-}
-
-/// A failure that cannot be a refusal, as one that may: the edge answers a refusal as an `Err`.
-fn widen(failure: Failure<Infallible>) -> Failure<Rejected> {
-    match failure {
-        Failure::Rejected(never) => match never {},
-        Failure::Downstream(downstream) => Failure::Downstream(downstream),
-        Failure::Kernel(error) => Failure::Kernel(error),
-        Failure::Projection {
-            committed,
-            failures,
-            dead_letters,
-        } => Failure::Projection {
-            committed,
-            failures,
-            dead_letters,
-        },
     }
 }
 

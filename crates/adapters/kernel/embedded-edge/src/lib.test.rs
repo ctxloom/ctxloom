@@ -56,7 +56,7 @@ fn a_kernel_failure_is_passed_as_it_is() {
     let converted = unserved(angzarr_embedded_host::Unserved::Failed(failure.clone()));
     assert_eq!(
         converted,
-        run_ports::Unserved::Failed(crate::widen(failure))
+        run_ports::Unserved::Failed(run_ports::widen(failure))
     );
 }
 

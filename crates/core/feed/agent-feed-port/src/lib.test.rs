@@ -28,7 +28,7 @@ fn a_duplicate_or_unrecorded_answer_is_no_token() {
 #[test]
 fn a_runner_cited_its_recorded_page_holds_the_right_for_its_gate() {
     let page = Cause::on("ctxloom.runs", "0b6c2f1e-6b0d-5a43-9e0f-2d1f4c3b2a10", 4);
-    for gate in [Gate::TurnQueued, Gate::ClearHanded] {
+    for gate in [Gate::TurnQueued, Gate::ClearHanded, Gate::OutageWarned] {
         let token = Recorded::cited(gate, &page);
         assert_eq!(token.map(|token| token.gate()), Some(gate));
     }
@@ -45,7 +45,7 @@ fn a_citation_of_no_page_is_no_token() {
     assert_eq!(Recorded::cited(Gate::ClearHanded, &unrooted), None);
 }
 
-/// Only a feed's and a clear's pages are cited to a runner: any other gate's right is minted from its own answer, never from a citation.
+/// Only a feed's, a clear's and an outage warning's grant pages are cited to a runner: any other gate's right is minted from its own answer, never from a citation.
 #[test]
 fn no_other_gate_is_cited() {
     let page = Cause::on(

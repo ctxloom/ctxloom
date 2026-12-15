@@ -113,6 +113,7 @@ async fn test_a_pending_outbox_is_refused_and_nothing_is_left() {
             value: Default::default(),
         },
         edition: None,
+        trigger: Default::default(),
     };
     store
         .write(Write {

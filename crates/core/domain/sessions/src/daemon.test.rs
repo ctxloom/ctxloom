@@ -733,12 +733,9 @@ fn test_message_id_sent_twice_under_new_command_ids_is_one_message() {
             .is_empty(),
         "a repeat while pending"
     );
-    session
-        .run(crate::DeliverMessages {
-            message_ids: vec!["m1".to_string()],
-            wake_nonce: String::new(),
-        })
-        .unwrap();
+    session.given([SessionEvent::MessagesDelivered(crate::MessagesDelivered {
+        message_ids: vec!["m1".to_string()],
+    })]);
     assert!(session.state().pending_messages.is_empty());
     assert!(
         session
@@ -808,12 +805,9 @@ fn test_turn_refused_for_a_message_not_pending_records_nothing() {
         .fact(refused("ghost", RUN), "turn-refused:s:ghost:1")
         .is_empty());
     session.run(send("m1", Delivery::Wake, None)).unwrap();
-    session
-        .run(crate::DeliverMessages {
-            message_ids: vec!["m1".to_string()],
-            wake_nonce: String::new(),
-        })
-        .unwrap();
+    session.given([SessionEvent::MessagesDelivered(crate::MessagesDelivered {
+        message_ids: vec!["m1".to_string()],
+    })]);
     assert!(session
         .fact(refused("m1", RUN), "turn-refused:s:m1:1")
         .is_empty());

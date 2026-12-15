@@ -332,24 +332,6 @@ message DisarmWake {
   string nonce = 1;
 }
 
-// A primary's hook delivered `message_ids` to its engine (a prompt's
-// `additionalContext`, or a tool call's): they are no longer pending. A
-// prompt that is the wake line of the outstanding wake `wake_nonce`
-// redeems it; any other nonce (disarmed first, or none) redeems nothing.
-// Records nothing when it delivers nothing and redeems nothing. Keyed
-// `deliver:<session>:<wake_nonce>:<message ids, comma-joined>`.
-message DeliverMessages {
-  option (io.angzarr.v1.command) = {
-    component: "ctxloom.sessions.v1.SessionState"
-    emits: ["ctxloom.sessions.v1.MessagesDelivered", "ctxloom.sessions.v1.WakeRedeemed"]
-    refuses: "ctxloom.sessions.v1.NoSession"
-  };
-
-  repeated string message_ids = 1;
-  // The nonce of the wake line the prompt was; empty for any other prompt.
-  string wake_nonce = 2;
-}
-
 // endregion commands
 
 // region facts

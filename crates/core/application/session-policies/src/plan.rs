@@ -392,27 +392,6 @@ fn closes(scene: &Scene<'_>, steps: &mut Vec<Step>) {
     }
 }
 
-/// The one line an owner is told of a turn cut on purpose, or none: its own
-/// interrupt is no news, and a close, stop or drain is told as the run's end.
-/// The engine's output is never in it.
-fn interrupted_line(
-    board: &Board,
-    cut: &daemon_board::Interruption,
-    owner: &SessionRef,
-    child: &str,
-) -> Option<String> {
-    let own = cut.by.as_ref().is_some_and(|(_, by)| by == &owner.session);
-    if cut.cause != INTERRUPTED || own {
-        return None;
-    }
-    let who = cut.by.as_ref().map_or("the user".to_string(), |(_, by)| {
-        board
-            .session(by)
-            .map_or_else(|| by.clone(), |session| session.harp.clone())
-    });
-    Some(format!("child {child}'s turn was interrupted by {who}"))
-}
-
 /// A child's failed titler, told to its open owner, in this project or
 /// another (step 8 U2b): the child's project's plan tells it.
 fn notices(scene: &Scene<'_>, steps: &mut Vec<Step>) {
@@ -459,83 +438,6 @@ fn notices(scene: &Scene<'_>, steps: &mut Vec<Step>) {
     }
 }
 
-/// The notice `owner` is told of `child`'s (harp `harp`) turn `ended` of its
-/// run `incarnation`: its key, `notice:<child>:<incarnation>:<turn>`, and its
-/// line; none when the turn tells the owner nothing. A turn cut on purpose is
-/// no failure: told only when someone else cut it, as one line.
-fn turn_notice(
-    board: &Board,
-    child: &str,
-    harp: &str,
-    owner: &SessionRef,
-    incarnation: u32,
-    ended: &daemon_board::EndedTurn,
-) -> Option<(String, String)> {
-    // Keyed as the owner-notice policy keys the same notice: by the run's id.
-    let key = format!(
-        "{}{child}:{}:{}",
-        crate::NOTICE_PREFIX,
-        run_text(child, incarnation),
-        ended.turn
-    );
-    let text = match &ended.interruption {
-        Some(cut) => interrupted_line(board, cut, owner, harp)?,
-        None => {
-            let how = if ended.failed { "failed" } else { "finished" };
-            format!(
-                "child {harp} {how} its turn for {}",
-                ended.message_ids.join(", ")
-            )
-        }
-    };
-    Some((key, text))
-}
-
-/// The key of the notice the last turn `child` (its state `session`) ended
-/// owes its owner, none when it ended none or that turn tells nothing: what
-/// the hold on its reports waits for ([`crate::unheld`]).
-pub(crate) fn last_turn_notice(
-    board: &Board,
-    child: &str,
-    session: &SessionState,
-) -> Option<String> {
-    let owner = session.owner.as_ref()?;
-    let (incarnation, ended) = last_ended_turn(board, child, session)?;
-    turn_notice(board, child, &session.harp, owner, incarnation, ended).map(|(key, _)| key)
-}
-
-/// The last turn `child` (its state `session`) ended, with the incarnation
-/// of the run it ended in.
-pub(crate) fn last_ended_turn<'a>(
-    board: &'a Board,
-    child: &str,
-    session: &SessionState,
-) -> Option<(u32, &'a daemon_board::EndedTurn)> {
-    (1..=session.incarnation).rev().find_map(|incarnation| {
-        let last = board.run(child, incarnation)?.ended_turns.last()?;
-        Some((incarnation, last))
-    })
-}
-
-/// The keys of the notices `owner`'s children's reports wait on: for each
-/// child it holds, the notice its last ended turn owes it, when one does
-/// ([`crate::unheld`]). Read from the board; which of them the owner's
-/// stream holds is the pending messages' to say.
-pub fn awaited_notices(board: &Board, owner: &str) -> Vec<String> {
-    let Some(state) = board.session(owner) else {
-        return Vec::new();
-    };
-    state
-        .children
-        .iter()
-        .filter_map(|held| held.session.as_ref())
-        .filter_map(|child| {
-            let session = board.session(&child.session)?;
-            last_turn_notice(board, &child.session, session)
-        })
-        .collect()
-}
-
 /// Why a run's incarnation ends when its owner (its host) was lost.
 const ORPHANED: &str = "orphaned";
 
@@ -546,10 +448,6 @@ pub const ENDED_DRAINED: &str = "drained";
 /// Why a hosted child's incarnation ends when its session was closed and the
 /// daemon ended its engine for it.
 pub const ENDED_CLOSED: &str = "closed";
-
-/// The cause a `TurnInterrupted` records for an interrupt message (the
-/// others are the run's stop: `closed`, `stopped`, `drained`).
-pub const INTERRUPTED: &str = "interrupted";
 
 /// Why a hosted child's incarnation ends when the daemon ended its engine to
 /// restart it with resume (step 10e Stage 2a): the session owes the next

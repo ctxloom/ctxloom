@@ -111,6 +111,7 @@ Feature: session — the record of what your assistant did, and the tools to pru
     # no line.
     Scenario: Showing a session lists the messages not fed to a run yet
       # new: the daemon's one message type (D12, D28) and its pending list (D30); Go had an inbox instead
+      # changed: a message is pending until its run records it fed (a queued turn nothing has fed is still pending), not until a turn carries it
       Given an initialized ctxloom project
       And a recorded session "amber-swift-owl"
       And the session "amber-swift-owl" was sent a wake "m1" saying "when you are next on"

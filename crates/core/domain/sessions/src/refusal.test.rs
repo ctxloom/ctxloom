@@ -147,11 +147,11 @@ fn a_handler_refuses_with_the_message_of_the_rejection_under_its_declared_status
         let Failed::Rejected(choice) = close_refuses(rejection) else {
             panic!("a refusal");
         };
-        let status = match &choice {
+        let status = match &*choice {
             CloseSessionRefuses::NoSession(_) => <NoSession as Refusal>::REFUSAL_STATUS,
             CloseSessionRefuses::NotOwner(_) => <NotOwner as Refusal>::REFUSAL_STATUS,
         };
-        assert_eq!(TypedRefusal::from(choice), expected);
+        assert_eq!(TypedRefusal::from(*choice), expected);
         assert_eq!(status, declared);
     }
 }

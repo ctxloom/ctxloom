@@ -246,7 +246,7 @@ fn arm_in(cover: Cover, cmd: ArmAlarm) -> Result<Option<AlarmArmed>, String> {
         Ok(other) => panic!("not an arming: {other:?}"),
         Err(failed) => Err(match failed {
             angzarr_embedded::markup::Failed::Rejected(rejection) => {
-                let typed: angzarr_embedded::markup::TypedRefusal = rejection.into();
+                let typed: angzarr_embedded::markup::TypedRefusal = (*rejection).into();
                 crate::SchedulerRejection::try_from(&typed)
                     .expect("a scheduler refusal")
                     .code()

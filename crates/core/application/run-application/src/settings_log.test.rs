@@ -61,15 +61,7 @@ impl Edge for SettingsEdge {
             .map_err(|failure| match failure {
                 Failure::Rejected(never) => match never {},
                 Failure::Kernel(error) => Failure::Kernel(error),
-                Failure::Downstream {
-                    path,
-                    error,
-                    dead_letters,
-                } => Failure::Downstream {
-                    path,
-                    error,
-                    dead_letters,
-                },
+                Failure::Downstream(downstream) => Failure::Downstream(downstream),
                 Failure::Projection {
                     committed,
                     failures,

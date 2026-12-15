@@ -306,7 +306,7 @@ pub fn pre_launch_refusal(
 ) -> Option<(angzarr_embedded::markup::TypedRefusal, i32)> {
     match enqueue_refusal(launchable(cmd).err()?) {
         Failed::Rejected(rejection) => {
-            let status = match &rejection {
+            let status = match &*rejection {
                 EnqueueRunRefuses::AlreadyEnqueued(_) => AlreadyEnqueued::REFUSAL_STATUS,
                 EnqueueRunRefuses::NotItsStream(_) => NotItsStream::REFUSAL_STATUS,
                 EnqueueRunRefuses::NoCredential(_) => NoCredential::REFUSAL_STATUS,
@@ -322,7 +322,7 @@ pub fn pre_launch_refusal(
                     NotTheOpenIncarnation::REFUSAL_STATUS
                 }
             };
-            Some((rejection.into(), status))
+            Some(((*rejection).into(), status))
         }
         // The checks raise refusals alone.
         _ => None,
@@ -563,10 +563,6 @@ const DIGEST_LEN: usize = 32;
 
 impl RunAggregate {
     /// Enqueue the run: once, on its own derived stream.
-    #[allow(
-        clippy::result_large_err,
-        reason = "`Failed<EnqueueRunRefuses>` is angzarr's `markup::Failed` over the generated refusal enum: 152 bytes because its `LaunchRefusals` variant (a ctxloom proto message) is 152"
-    )]
     fn decide_enqueue_run(
         &self,
         cmd: EnqueueRun,

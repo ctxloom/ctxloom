@@ -152,15 +152,7 @@ impl KernelEdge {
 fn widen(failure: Failure<std::convert::Infallible>) -> Failure<Rejected> {
     match failure {
         Failure::Rejected(never) => match never {},
-        Failure::Downstream {
-            path,
-            error,
-            dead_letters,
-        } => Failure::Downstream {
-            path,
-            error,
-            dead_letters,
-        },
+        Failure::Downstream(downstream) => Failure::Downstream(downstream),
         Failure::Kernel(error) => Failure::Kernel(error),
         Failure::Projection {
             committed,

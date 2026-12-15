@@ -1161,6 +1161,11 @@ async fn start(
     )
     .hosting_one_shots(Arc::clone(one_shots))
     .keeping_liveness(liveness)
+    .closing_idle(Box::new(crate::idle_config::HomeIdleConfig::new(
+        fs,
+        (home, temp),
+        env,
+    )))
     .distilling(distilling)
     .titling(Arc::new(TitleHostings {
         calls: Arc::clone(&calls),

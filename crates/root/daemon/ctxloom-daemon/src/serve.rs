@@ -1947,7 +1947,7 @@ async fn listening(
         [
             Some(Beside::new(api_served(first, say))),
             Some(Beside::new(api_served(second, say))),
-            runners.map(crate::runner_hosting::Runners::served),
+            runners.map(|runners| runners.served(Arc::clone(calls))),
         ]
         .into_iter()
         .flatten(),

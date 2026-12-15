@@ -22,10 +22,41 @@ use run_ports::BoxFuture;
 use runner_core::{Applied, Cause, Delivery, Message, Queued, Took};
 use runs_application::Identity;
 use tokio::sync::{mpsc, oneshot};
-use tonic::transport::Channel;
+use tonic::service::interceptor::InterceptedService;
 
 use super::machine::{Input, Order, Upward};
 use super::up::{fed_of, hello_of, took_of};
+
+/// The runner protocol's channel: every call it makes carries the packages
+/// its owner offers in the `ctxloom-api` header, which the daemon's runner
+/// service judges as it does the daemon API's ([`offering`]).
+pub(crate) type Channel = InterceptedService<tonic::transport::Channel, Offering>;
+
+/// The interceptor that puts the offer on each call of a [`Channel`].
+#[derive(Clone)]
+pub(crate) struct Offering(tonic::metadata::MetadataValue<tonic::metadata::Ascii>);
+
+impl tonic::service::Interceptor for Offering {
+    fn call(
+        &mut self,
+        mut request: tonic::Request<()>,
+    ) -> Result<tonic::Request<()>, tonic::Status> {
+        request
+            .metadata_mut()
+            .insert(daemon_proto::API_METADATA, self.0.clone());
+        Ok(request)
+    }
+}
+
+/// `channel` as the runner protocol's, offering `offer` on every call; none
+/// when the offer is not header text.
+pub(crate) fn offering(
+    channel: tonic::transport::Channel,
+    offer: &daemon_proto::Packages,
+) -> Option<Channel> {
+    let value = offer.text().parse().ok()?;
+    Some(InterceptedService::new(channel, Offering(value)))
+}
 
 /// How long the daemon's listener is given to answer the dial.
 pub(crate) const DIAL_TIMEOUT: Duration = Duration::from_secs(10);

@@ -20,7 +20,7 @@ use run_ports::{Launch, TerminalWake};
 
 use crate::daemon::Reach;
 use crate::frontend::{first, First, Over, StopCause};
-use crate::runner::{attach_run, post_cited, Unlinked, DIAL_TIMEOUT};
+use crate::runner::{attach_run, offering, post_cited, Unlinked, DIAL_TIMEOUT};
 use crate::Wiring;
 
 /// The engines whose terminal can be fed; an engine not among them, or that
@@ -197,6 +197,7 @@ pub(crate) async fn follow_run(
     }
     let mut credential = feeding.credential.clone();
     let mut backoff = reach.backoff();
+    let mut told_refusal = false;
     loop {
         let attached = async {
             let files = crate::daemon::files_of(wiring);
@@ -209,6 +210,8 @@ pub(crate) async fn follow_run(
             )
             .await
             .ok()?;
+            let offer = crate::daemon::runner_offer_of(wiring.env());
+            let channel = offering(channel, &offer)?;
             Some(
                 attach_run(
                     channel,
@@ -237,6 +240,20 @@ pub(crate) async fn follow_run(
             }
             // The daemon sent the run's client away: it has no run to feed.
             First::Left(Some(Err(Unlinked::Dismissed(_)))) => return,
+            // A daemon of another build that does not accept this client's
+            // packages: said once, at once, and tried again (a daemon that
+            // accepts them may serve next).
+            First::Left(Some(Err(Unlinked::Attach(status)))) => {
+                let called = daemon_client::called("Attach", &status);
+                if !told_refusal {
+                    if let Some(notice) = crate::frontend::refused_by_revision(&called) {
+                        told_refusal = true;
+                        crate::frontend::show_on_stderr(
+                            &coded_diagnostic::Report::of(&notice).to_string(),
+                        );
+                    }
+                }
+            }
             First::Left(_) => {}
         }
         let wait = Box::pin(tokio::time::sleep(backoff.next_delay()));

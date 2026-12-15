@@ -158,7 +158,7 @@ impl StopCause {
 /// `text` as a line of ctxloom's on this terminal's standard error (which
 /// its human sees above the TUI). Written by the command's main thread
 /// alone (see `client_terminal`).
-fn show_on_stderr(text: &str) {
+pub(crate) fn show_on_stderr(text: &str) {
     use std::io::Write;
     let mut err = std::io::stderr();
     let _ = writeln!(err, "\r\nctxloom: {text}\r");
@@ -711,7 +711,7 @@ async fn follow(
 /// or `ClientRevisionUnoffered`, or a call on a package it did not offer): a
 /// daemon of another build that does not accept this one's packages. Any other
 /// answer is not about the offer: none.
-fn refused_by_revision(called: &Called) -> Option<Notice> {
+pub(crate) fn refused_by_revision(called: &Called) -> Option<Notice> {
     use daemon_api_contract::{ApiRejection, Rejection};
     let Called::Refused { .. } = called else {
         return None;

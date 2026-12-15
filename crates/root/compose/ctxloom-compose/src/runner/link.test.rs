@@ -3,7 +3,9 @@
 
 use daemon_proto::runner::{attach_response, LaunchContext, Welcome};
 
-use super::{settled, Awaiting, Settled, Unlinked};
+use tonic::service::Interceptor as _;
+
+use super::{offering, settled, Awaiting, Offering, Settled, Unlinked};
 
 fn welcome() -> Option<attach_response::Kind> {
     Some(attach_response::Kind::Welcome(Welcome {
@@ -58,4 +60,32 @@ fn test_a_dismissal_ends_an_attach_and_other_orders_are_waited_through() {
         settled(None, &mut None, Awaiting::Welcome).unwrap(),
         Settled::Waiting
     );
+}
+
+/// Every call of the runner protocol carries the packages its client offers, in the
+/// `ctxloom-api` header the daemon judges (the runner offer: its own family and those it speaks).
+#[test]
+fn test_each_runner_call_carries_the_offer_in_the_api_header() {
+    let offer = daemon_api_contract::runner_offer();
+    let mut interceptor = Offering(offer.text().parse().unwrap());
+    let request = interceptor.call(tonic::Request::new(())).unwrap();
+    assert_eq!(
+        request
+            .metadata()
+            .get(daemon_proto::API_METADATA)
+            .and_then(|value| value.to_str().ok()),
+        Some(offer.text().as_str())
+    );
+}
+
+/// A channel offers what it is given, and an offer that is no header text makes none.
+#[tokio::test]
+async fn test_a_channel_is_made_only_of_an_offer_that_is_header_text() {
+    let lazy = || tonic::transport::Endpoint::from_static("http://127.0.0.1:1").connect_lazy();
+    assert!(offering(lazy(), &daemon_api_contract::runner_offer()).is_some());
+    assert!(offering(
+        lazy(),
+        &daemon_proto::Packages::of(["bad\npackage".to_string()])
+    )
+    .is_none());
 }

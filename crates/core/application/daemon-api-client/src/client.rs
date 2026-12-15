@@ -1,17 +1,25 @@
-//! The command-side stamp reconcile (M3, owner 2026-11-12), beside the
-//! daemon's negotiation of each call's offer (`daemon_api_contract::negotiate`,
-//! the `ctxloom-api` header against `Daemon.accepts`), which this does not
-//! replace.
+//! What a client does with a serving daemon of another build.
 //!
-//! [`reconcile`] is a command's: a client whose full versionator stamp is not
-//! the serving daemon's asks the daemon (`GetDaemon`) whether it hosts live
-//! runs. None: it stops that daemon (`StopDaemon`) and starts its own. Some:
-//! it is refused (`daemon-api-client-version-skew`, naming both stamps and what
-//! it hosts), a decline whose fix is `ctxloom daemon stop`, whichever stamp is
-//! newer (owner, OD-61/OD-62: nothing hands a daemon's work to another
-//! build's). [`reconcile_session`] is a session's (its MCP server's, or any
-//! client run as a child of one): it never stops or replaces a daemon, and it
-//! goes by `Daemon.accepts`, not by the stamp.
+//! Admission is by API compatibility, not by build (the Captain, 2026-12-15;
+//! it supersedes OD-61/OD-62, "one version runs at a time", for admission).
+//! The daemon judges each call's package offer (`daemon_api_contract::negotiate`,
+//! the `ctxloom-api` header against `Daemon.accepts`); these functions make the
+//! same judgement once, before the client commits to a daemon, from the
+//! `accepts` that `GetDaemon` answers.
+//!
+//! [`reconcile`] is a command's. A client whose full versionator stamp is not
+//! the serving daemon's asks it (`GetDaemon`) what it hosts and accepts. Hosting
+//! nothing: the daemon is stopped (`StopDaemon`) and the client starts its own,
+//! so the installed build takes over a daemon nothing depends on, whether or
+//! not it would have accepted the offer. Hosting live runs: it is used as it is
+//! when it accepts the client's offer, whatever either stamp
+//! ([`Reconciled::Permitted`]), and is never stopped; one that does not accept
+//! it refuses the client ([`SkewError::Unaccepted`], exit 48, naming the
+//! package and what the daemon accepts).
+//!
+//! [`reconcile_session`] is a session's (its MCP server's, or any client run as
+//! a child of one): it never stops or replaces a daemon, idle or busy, and goes
+//! by `Daemon.accepts` alone.
 
 use std::fmt;
 
@@ -24,9 +32,10 @@ use exit_code::{Exit, ExitClass};
 pub enum Reconciled {
     /// The same stamp: it uses the daemon without asking it anything.
     Same,
-    /// A session's call of another stamp than the daemon's: it uses the
-    /// daemon as it is, which agrees to its offer (it is asked once, by
-    /// `GetDaemon`, and never stopped).
+    /// Another stamp than the daemon's, where the daemon cannot be replaced
+    /// (it hosts live runs, or the call is a session's): it uses the daemon as
+    /// it is, which agrees to its offer (it is asked once, by `GetDaemon`, and
+    /// never stopped).
     Permitted,
     /// Another stamp, hosting nothing: it was asked to stop, and the client
     /// starts its own.
@@ -38,26 +47,28 @@ pub enum Reconciled {
 pub enum SkewError {
     /// The daemon could not be asked.
     Call(Called),
-    /// Another stamp, that the client may not stop: hosting live runs
-    /// (`harps`), or, for a caller that never stops a daemon (OD-3, a
-    /// session's MCP server), neither older nor newer than it (the same
-    /// version built otherwise, or a stamp of no shape). Its call is
-    /// refused, naming both stamps.
-    Mismatch {
+    /// A daemon of another build that the client may not stop (it hosts live
+    /// runs, or the caller never stops a daemon) and that does not accept what
+    /// the client offers: `why` is the daemon's own judgement of the offer
+    /// (`ClientRevisionNewer`, `ClientRevisionUnliftable` or
+    /// `ClientRevisionUnoffered`), naming the package and what it accepts.
+    Unaccepted {
         own: String,
         daemon: String,
-        harps: Vec<String>,
+        why: daemon_api_contract::ApiRejection,
     },
 }
 
-/// A command's reconcile of its stamp `own` with the serving daemon's,
-/// `daemon`, through `api` (that daemon's): any other stamp stops a daemon that
-/// hosts nothing ([`Reconciled::Stopped`]) and is refused by one that hosts
-/// runs ([`SkewError::Mismatch`]).
+/// A command's reconcile of its stamp `own`, and the packages it `offer`s,
+/// with the serving daemon's (`daemon`, through `api`): another stamp stops a
+/// daemon that hosts nothing ([`Reconciled::Stopped`]) and uses one that hosts
+/// runs when it accepts the offer ([`Reconciled::Permitted`]), else refuses
+/// ([`SkewError::Unaccepted`]).
 pub async fn reconcile<A: DaemonApi>(
     api: &A,
     own: &str,
     daemon: &str,
+    offer: &daemon_proto::Packages,
 ) -> Result<Reconciled, SkewError> {
     if own == daemon {
         return Ok(Reconciled::Same);
@@ -66,24 +77,8 @@ pub async fn reconcile<A: DaemonApi>(
         name: "daemon".to_string(),
     };
     let found = api.get_daemon(request).await.map_err(SkewError::Call)?;
-    stop_if_idle(api, own, daemon, found).await
-}
-
-/// The daemon `found` (stamp `daemon`), of another stamp than the client's
-/// `own`: stopped when it hosts nothing, else the client is refused.
-async fn stop_if_idle<A: DaemonApi>(
-    api: &A,
-    own: &str,
-    daemon: &str,
-    found: daemon_proto::v1::Daemon,
-) -> Result<Reconciled, SkewError> {
-    let busy = |harps: Vec<String>| SkewError::Mismatch {
-        own: own.to_string(),
-        daemon: daemon.to_string(),
-        harps,
-    };
     if !found.runs.is_empty() {
-        return Err(busy(found.runs.into_iter().map(|run| run.harp).collect()));
+        return accepted(own, daemon, &found.accepts, offer);
     }
     let stop = daemon_proto::v1::StopDaemonRequest {
         name: found.name,
@@ -91,22 +86,60 @@ async fn stop_if_idle<A: DaemonApi>(
     };
     match api.stop_daemon(stop).await {
         Ok(_) => Ok(Reconciled::Stopped),
-        // A run started between the two calls.
-        Err(called) => match called.refusal::<daemon_proto::v1::DaemonHosting>() {
-            Some(hosting) => Err(busy(hosting.harps)),
-            None => Err(SkewError::Call(called)),
+        // A run started between the two calls: the daemon is busy now.
+        Err(called)
+            if called
+                .refusal::<daemon_proto::v1::DaemonHosting>()
+                .is_some() =>
+        {
+            accepted(own, daemon, &found.accepts, offer)
+        }
+        Err(called) => Err(SkewError::Call(called)),
+    }
+}
+
+/// A daemon that cannot be replaced, of the stamp `daemon` and accepting
+/// `accepts`: used when it agrees to `offer`, otherwise the client is refused.
+fn accepted(
+    own: &str,
+    daemon: &str,
+    accepts: &[daemon_proto::v1::PackageRange],
+    offer: &daemon_proto::Packages,
+) -> Result<Reconciled, SkewError> {
+    daemon_api_contract::negotiate(accepts, Some(&offer.text()))
+        .map(|_| Reconciled::Permitted)
+        .map_err(|refusal| SkewError::Unaccepted {
+            own: own.to_string(),
+            daemon: daemon.to_string(),
+            why: rejection_of(accepts, &offer.text(), &refusal),
+        })
+}
+
+/// The typed rejection `refusal` is, which [`daemon_api_contract::negotiate`]
+/// always makes of the API's own; a refusal of another kind (none is made)
+/// reads as an offer the daemon does not take.
+fn rejection_of(
+    accepts: &[daemon_proto::v1::PackageRange],
+    offered: &str,
+    refusal: &daemon_api_contract::ApiRefusal,
+) -> daemon_api_contract::ApiRejection {
+    match daemon_api_contract::rejection_of(&refusal.refusal) {
+        Some(daemon_api_contract::Rejection::Api(why)) => why,
+        _ => daemon_api_contract::ApiRejection::ClientRevisionUnoffered {
+            offered: offered.to_string(),
+            accepts: daemon_proto::accepts_text(accepts),
         },
     }
 }
 
 /// A session's call (its MCP server, and any client run as a child of a
-/// session) meets the serving daemon connect-only (owner, 2026-12-03; OD-61,
-/// OD-62: no daemon is drained or replaced for its version). It never ends or
-/// replaces one, idle or busy. Of the same stamp, it is used. Otherwise the
-/// daemon is asked what it `accepts` (owner rulings 2026-12-04, O3/O4): one
-/// that agrees to the `offer` the call carries serves it, whatever either
-/// stamp ([`Reconciled::Permitted`]). Any other refuses the call
-/// ([`SkewError::Mismatch`], exit 48), naming both stamps.
+/// session) meets the serving daemon connect-only (owner, 2026-12-03): no
+/// daemon is drained or replaced for its build. It never ends or replaces
+/// one, idle or busy. Of the same stamp, it is used. Otherwise the daemon is
+/// asked what it `accepts` (owner rulings 2026-12-04, O3/O4): one that agrees
+/// to the `offer` the call carries serves it, whatever either stamp
+/// ([`Reconciled::Permitted`]). Any other refuses the call
+/// ([`SkewError::Unaccepted`], exit 48).
 pub async fn reconcile_session<A: DaemonApi>(
     api: &A,
     own: &str,
@@ -120,14 +153,7 @@ pub async fn reconcile_session<A: DaemonApi>(
         name: "daemon".to_string(),
     };
     let found = api.get_daemon(request).await.map_err(SkewError::Call)?;
-    match daemon_api_contract::negotiate(&found.accepts, Some(&offer.text())) {
-        Ok(_) => Ok(Reconciled::Permitted),
-        Err(_) => Err(SkewError::Mismatch {
-            own: own.to_string(),
-            daemon: daemon.to_string(),
-            harps: Vec::new(),
-        }),
-    }
+    accepted(own, daemon, &found.accepts, offer)
 }
 
 impl fmt::Display for SkewError {
@@ -141,35 +167,47 @@ impl std::error::Error for SkewError {}
 impl Diagnostic for SkewError {
     fn code(&self) -> &str {
         match self {
-            SkewError::Mismatch { .. } => code!("version-skew"),
+            SkewError::Unaccepted { .. } => code!("version-skew"),
             SkewError::Call(called) => called.code(),
         }
     }
 
     fn args(&self) -> Vec<(&str, Arg)> {
         match self {
-            SkewError::Mismatch { own, daemon, harps } => vec![
-                ("own", own.as_str().into()),
-                ("daemon", daemon.as_str().into()),
-                (
-                    "harps",
-                    match harps.is_empty() {
-                        true => "nothing".into(),
-                        false => harps.join(", ").into(),
-                    },
-                ),
-            ],
+            SkewError::Unaccepted { own, daemon, why } => {
+                let said = |key: &str| {
+                    why.args()
+                        .into_iter()
+                        .find(|(name, _)| *name == key)
+                        .map_or_else(|| "".into(), |(_, arg)| arg)
+                };
+                vec![
+                    ("own", own.as_str().into()),
+                    ("daemon", daemon.as_str().into()),
+                    ("why", why.code().into()),
+                    (
+                        "package",
+                        match why {
+                            daemon_api_contract::ApiRejection::ClientRevisionUnoffered {
+                                ..
+                            } => said("offered"),
+                            _ => said("package"),
+                        },
+                    ),
+                    ("accepts", said("accepts")),
+                ]
+            }
             SkewError::Call(called) => called.args(),
         }
     }
 }
 
-/// A daemon of another version is a decline (exit 48); a call that failed
-/// is a failure.
+/// A daemon that does not accept the client's offer is a decline (exit 48); a
+/// call that failed is a failure.
 impl ExitClass for SkewError {
     fn exit(&self) -> Exit {
         match self {
-            SkewError::Mismatch { .. } => Exit::REFUSED,
+            SkewError::Unaccepted { .. } => Exit::REFUSED,
             SkewError::Call(_) => Exit::FAILED,
         }
     }
@@ -386,10 +424,14 @@ pub async fn resolve<A: DaemonApi>(
 /// One value of every diagnostic here.
 #[cfg(any(test, feature = "test-support"))]
 pub(crate) fn samples() -> Vec<Box<dyn Diagnostic>> {
-    vec![Box::new(SkewError::Mismatch {
+    vec![Box::new(SkewError::Unaccepted {
         own: "0.2.0+b".to_string(),
         daemon: "0.1.0+a".to_string(),
-        harps: vec!["brisk-copper-moth".to_string()],
+        why: daemon_api_contract::ApiRejection::ClientRevisionNewer {
+            package: "ctxloom.sessions.v2".to_string(),
+            current: 1,
+            accepts: "ctxloom.v1-v2, ctxloom.sessions.v1".to_string(),
+        },
     })]
 }
 

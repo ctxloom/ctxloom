@@ -488,13 +488,16 @@ pub fn own_offer(_: &EnvSnapshot) -> daemon_proto::Packages {
 #[cfg(feature = "test-support")]
 const OFFER_VARIABLE: &str = "CTXLOOM_TEST_OFFER";
 
-/// M3: the serving daemon `found`, reconciled with this client's stamp
-/// `own`: of another version and idle, it is stopped and waited out (the
-/// next `ensure` starts this one's); busy, the command is refused.
+/// The serving daemon `found`, reconciled with this client's stamp `own`: of
+/// another build and idle, it is stopped and waited out (the next `ensure`
+/// starts this one's); busy, it is used when it accepts this client's offer
+/// ([`own_offer`] of `env`), whatever its build, and the command is refused
+/// when it does not (`daemon_api_client::reconcile`).
 pub fn reconciled(
     files: &DaemonFiles,
     found: Option<&run_ports::Discovery>,
     own: &str,
+    env: &EnvSnapshot,
 ) -> Result<(), Failure> {
     let Some(found) = found else {
         return Ok(());
@@ -509,6 +512,7 @@ pub fn reconciled(
         ),
         own,
         &found.stamp,
+        &own_offer(env),
     ))?;
     match outcome {
         Ok(daemon_api_client::Reconciled::Same | daemon_api_client::Reconciled::Permitted) => {
@@ -825,7 +829,8 @@ enum AfterSkew {
     /// on with the daemon found, whose versions every call negotiates, and
     /// the next command asks again.
     GoOn,
-    /// It is busy, or may not be stopped: the call is refused.
+    /// It does not accept what this client offers, and may not be stopped:
+    /// the call is refused.
     Decline(daemon_api_client::SkewError),
 }
 
@@ -879,7 +884,13 @@ impl Daemons for Reach<'_> {
                 )
                 .await
             } else {
-                daemon_api_client::reconcile(&api, &self.stamp, &found.stamp).await
+                daemon_api_client::reconcile(
+                    &api,
+                    &self.stamp,
+                    &found.stamp,
+                    &own_offer(self.wiring.env()),
+                )
+                .await
             };
             match after_skew(reconciled) {
                 AfterSkew::Use => return Ok(self.reached(&found)),

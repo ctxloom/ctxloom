@@ -73,8 +73,9 @@ external client (the VS Code extension) must do. Verified against the code on
   `CTXLOOM_DATA_DIR` (or `--data-dir`) at a sandbox directory, or set
   `CTXLOOM_ALLOW_TEMP_ROOT_ON_REAL_STORE=1` (a variable only; hooks take no
   flags) to use the real store on purpose. Every client command that opens a
-  wiring is held to it; `--help` and `--version` open none, and the daemon's
-  own start is not gated. Where the account's home cannot be looked up,
+  wiring is held to it; `--help` and `--version` open none, and the daemon
+  is not held to it (its own start, and its reads for a client, use
+  `Wiring::unguarded`). Where the account's home cannot be looked up,
   nothing is refused.
 
 Why `CTXLOOM_HOME` was the directory itself: commit 83bcf2677 ("ctxloom's home

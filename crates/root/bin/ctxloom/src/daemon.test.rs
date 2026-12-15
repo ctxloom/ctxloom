@@ -2002,17 +2002,10 @@ fn a_hosted_childs_settings_are_read_at_its_launch_from_its_launchers_place() {
 /// than VERSION's, whatever this binary is built as.
 const OLDER_STAMP: &str = "v0.0.1-abc0";
 
-/// OD-61/OD-62 (owner, 2026-11-15: one ctxloom version runs at a time),
-/// end to end: a daemon of an older version hosting an idle child is met by
-/// a command of this (newer) version. Nothing drains it: the command is
-/// refused, `daemon-api-client-version-skew` (exit 48), naming both stamps and
-/// the child, its fix the plain stop; the older daemon still serves, and
-/// its child is not ended.
-#[test]
-fn a_newer_command_meeting_a_busy_older_daemon_is_refused_and_drains_nothing() {
-    if !files::runs_scripts() {
-        return;
-    }
+/// A world whose daemon is of an older build (`OLDER_STAMP`) and hosts one
+/// child, whose conversation is bound. Returns the world, the daemon and a
+/// reader of the child's session through that older daemon.
+fn busy_older_daemon() -> (World, Killed) {
     let world = World::new();
     let older = [("CTXLOOM_TEST_STAMP", OLDER_STAMP)];
     let seeded = world.run_also(&older, &["test", "seed-session", OWNER]);
@@ -2020,7 +2013,7 @@ fn a_newer_command_meeting_a_busy_older_daemon_is_refused_and_drains_nothing() {
     crate::tests::await_known_by(|a| world.run_also(&older, a), OWNER);
     let mut env = ENV.to_vec();
     env.extend_from_slice(&older);
-    let mut daemon = Killed(
+    let daemon = Killed(
         world
             .project
             .start_with(&env, &["daemon", "serve", "--idle-seconds", "60"]),
@@ -2049,29 +2042,25 @@ fn a_newer_command_meeting_a_busy_older_daemon_is_refused_and_drains_nothing() {
         ],
     );
     assert_eq!(launched.code, 0, "{}\n{}", launched.said(), world.log());
-    let shown_by_older = |harp: &str| {
-        let ran = world.run_also(&older, &["session", "show", harp, "--format", "json"]);
-        assert_eq!(ran.code, 0, "{}\n{}", ran.said(), world.log());
-        ran.json()["session"].clone()
-    };
     world.until("the child's conversation bound", |_| {
-        (shown_by_older(CHILD)["native_session"] == "S1").then_some(())
+        (shown_by_older(&world, CHILD)["native_session"] == "S1").then_some(())
     });
 
-    let refused = world.run(&["session", "show", CHILD, "--format", "json"]);
-    assert_eq!(refused.code, 48, "{}\n{}", refused.said(), world.log());
-    for part in ["daemon-api-client-version-skew", OLDER_STAMP, CHILD] {
-        assert!(
-            refused.output().contains(part),
-            "{part}: {}",
-            refused.said()
-        );
-    }
-    assert!(
-        refused.output().contains("ctxloom daemon stop"),
-        "its fix: {}",
-        refused.said()
+    (world, daemon)
+}
+
+/// The child's session as the older daemon shows it.
+fn shown_by_older(world: &World, harp: &str) -> serde_json::Value {
+    let ran = world.run_also(
+        &[("CTXLOOM_TEST_STAMP", OLDER_STAMP)],
+        &["session", "show", harp, "--format", "json"],
     );
+    assert_eq!(ran.code, 0, "{}\n{}", ran.said(), world.log());
+    ran.json()["session"].clone()
+}
+
+/// The older daemon still serves and its child was not ended.
+fn assert_older_daemon_untouched(world: &World, daemon: &mut Killed) {
     assert_eq!(
         exited_within(&mut daemon.0, Duration::from_secs(2)),
         None,
@@ -2082,8 +2071,71 @@ fn a_newer_command_meeting_a_busy_older_daemon_is_refused_and_drains_nothing() {
         !files::exists(world.stub_dir.join("exited")),
         "the child was not ended"
     );
-    assert_eq!(shown_by_older(CHILD)["native_session"], "S1");
-    let _ = world.run_also(&older, &["daemon", "stop", "--even-if-live"]);
+    assert_eq!(shown_by_older(world, CHILD)["native_session"], "S1");
+}
+
+/// Admission is by API compatibility (the Captain, 2026-12-15), end to end: a
+/// daemon of an older build hosting a live child is met by a command of this
+/// build whose offer it accepts. The command is admitted and drains nothing:
+/// the same daemon (same pid) keeps serving and its child is not ended.
+#[test]
+fn a_newer_command_meeting_a_busy_older_daemon_that_accepts_its_offer_is_admitted_and_drains_nothing(
+) {
+    if !files::runs_scripts() {
+        return;
+    }
+    let (world, mut daemon) = busy_older_daemon();
+    let path = world
+        .project
+        .home()
+        .join(".ctxloom/daemon/daemon.discovery");
+    let before = run_ports::Discovery::decode(&files::read_bytes(&path).unwrap()).unwrap();
+
+    let admitted = world.run(&["session", "show", CHILD, "--format", "json"]);
+    assert_eq!(admitted.code, 0, "{}\n{}", admitted.said(), world.log());
+    let after = run_ports::Discovery::decode(&files::read_bytes(&path).unwrap()).unwrap();
+    assert_eq!(after.pid, before.pid, "none replaced it");
+    assert_eq!(after.stamp, OLDER_STAMP);
+    assert_older_daemon_untouched(&world, &mut daemon);
+    let _ = world.run_also(
+        &[("CTXLOOM_TEST_STAMP", OLDER_STAMP)],
+        &["daemon", "stop", "--even-if-live"],
+    );
+}
+
+/// The sibling: the busy older daemon does NOT accept what the command offers
+/// (a package it has never heard of). The command is refused,
+/// `daemon-api-client-version-skew` (exit 48), naming both stamps, the package
+/// and its fix, the plain stop; nothing drains the older daemon.
+#[test]
+fn a_newer_command_meeting_a_busy_older_daemon_that_declines_its_offer_is_refused_and_drains_nothing(
+) {
+    if !files::runs_scripts() {
+        return;
+    }
+    let (world, mut daemon) = busy_older_daemon();
+    let refused = world.run_also(
+        &[("CTXLOOM_TEST_OFFER", "ctxloom.sessions.v99")],
+        &["session", "show", CHILD, "--format", "json"],
+    );
+    assert_eq!(refused.code, 48, "{}\n{}", refused.said(), world.log());
+    for part in [
+        "daemon-api-client-version-skew",
+        OLDER_STAMP,
+        "ctxloom.sessions.v99",
+        "ctxloom daemon stop",
+    ] {
+        assert!(
+            refused.output().contains(part),
+            "{part}: {}",
+            refused.said()
+        );
+    }
+    assert_older_daemon_untouched(&world, &mut daemon);
+    let _ = world.run_also(
+        &[("CTXLOOM_TEST_STAMP", OLDER_STAMP)],
+        &["daemon", "stop", "--even-if-live"],
+    );
 }
 
 /// OD-52: a fresh daemon whose start-up catch-up fails STILL starts, and is

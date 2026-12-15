@@ -16,6 +16,7 @@ Feature: daemon compatibility — a client uses a daemon of another build when t
   Rule: A command uses a busy daemon of another build that accepts its offer
 
     Scenario: A command of this build uses a daemon of another build that hosts a child
+      # new: the Captain's 2026-12-15 ruling; Go had one build at a time and no daemon.
       Given an initialized ctxloom project
       And a ctxloom daemon of another build is serving for this home, hosting a child "brisk-copper-moth"
       When I run "ctxloom session list"
@@ -23,6 +24,7 @@ Feature: daemon compatibility — a client uses a daemon of another build when t
       And the daemon of the other build still serves, and nothing replaced it
 
     Scenario: A command whose offer the daemon does not accept is refused naming the package, and the daemon is left
+      # new: the refusal on a declined offer is the ruling's, and Go had no daemon.
       Given an initialized ctxloom project
       And a ctxloom daemon of another build is serving for this home, hosting a child "brisk-copper-moth"
       And the commands of this scenario offer the package "ctxloom.sessions.v99"
@@ -35,6 +37,7 @@ Feature: daemon compatibility — a client uses a daemon of another build when t
   Rule: A command of another build replaces a daemon that hosts nothing
 
     Scenario: A command of this build replaces an idle daemon of another build
+      # new: the idle replacement by build stamp is the ruling's remaining use of the stamp.
       Given an initialized ctxloom project
       And a ctxloom daemon of a newer version is serving for this home
       When I run "ctxloom session list"
@@ -44,6 +47,7 @@ Feature: daemon compatibility — a client uses a daemon of another build when t
   Rule: A terminal session's frontend follows a daemon of another build that accepts its offer
 
     Scenario: A frontend whose daemon was replaced by one of another build is still stopped through it
+      # new: a frontend following a daemon of another build is the ruling's, and Go had no daemon.
       Given an interactive session "amber-swift-owl" is running in a terminal
       And its daemon was replaced by a daemon of another build
       When I run "ctxloom daemon stop 2s"
@@ -52,6 +56,7 @@ Feature: daemon compatibility — a client uses a daemon of another build when t
       And the session's engine was stopped and its end recorded
 
     Scenario: A frontend whose new daemon does not accept its offer says so loudly instead of going quiet
+      # new: the loud refusal of a frontend is the ruling's, and Go had no daemon.
       Given the frontends of this scenario read their offer from a file
       And an interactive session "amber-swift-owl" is running in a terminal
       And the session's frontend comes to offer the package "ctxloom.sessions.v99"
@@ -63,6 +68,7 @@ Feature: daemon compatibility — a client uses a daemon of another build when t
   Rule: A hosted runner is judged by its offer at the runner service
 
     Scenario: A runner that offers a package the daemon does not accept is refused, and says so in its log
+      # new: the runner service's judgement of an offer is the ruling's, and Go had no daemon.
       Given the runners of this daemon offer the package "ctxloom.runner.v99"
       And a ctxloom daemon is serving for this home
       When a child is launched that will be hosted by a runner

@@ -95,6 +95,8 @@ fn test_the_samples_hold_every_notice() {
         codes,
         [
             "engine-opencode-no-model",
+            "engine-opencode-version-mismatch",
+            "engine-opencode-version-unreadable",
             "engine-opencode-feed-not-ready",
             "engine-opencode-feed-foreign",
             "engine-opencode-feed-unconfirmed",

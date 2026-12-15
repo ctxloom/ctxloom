@@ -31,6 +31,7 @@ mod home;
 mod stream;
 mod terminal;
 mod tui;
+mod version;
 
 use surface_ports::{
     Claim, EngineSurfaces, HookCodec, Inputs, Kind, Planned, SurfaceError, SurfaceStore, Wiring,
@@ -51,6 +52,7 @@ pub use home::{
 pub const NAME: &str = "opencode";
 
 pub use terminal::{FeedFailure, TerminalWake, RENDEZVOUS_VARIABLE};
+pub use version::{pinned_version, probe_version, version_notice, VersionSource};
 
 /// Every unified hook event, in event order: those the plugin has no
 /// trigger for ([`authored`]'s routes) are opencode's losses.
@@ -82,6 +84,9 @@ pub struct Opencode {
     /// The user's own global `opencode.json`, as the composition root found
     /// it: a session home's config starts from it (owner ruling 169).
     user_config: Option<run_ports::UserSettings>,
+    /// How the opencode binary's version is read at launch, told by the
+    /// composition root; none, it is not checked.
+    version: Option<VersionSource>,
 }
 
 impl Default for Opencode {
@@ -91,6 +96,7 @@ impl Default for Opencode {
             program: surface_ports::CALLBACK_PROGRAM.to_string(),
             model: None,
             user_config: None,
+            version: None,
         }
     }
 }
@@ -115,6 +121,16 @@ impl Opencode {
     /// ruling 167); none, nothing is.
     pub fn seeding_model(self, model: Option<Vec<u8>>) -> Opencode {
         Opencode { model, ..self }
+    }
+
+    /// opencode, reading its binary's version through `source` at launch:
+    /// a version other than the pinned one ([`pinned_version`]), or none
+    /// that can be read, is advised, never refused.
+    pub fn reading_version(self, source: VersionSource) -> Opencode {
+        Opencode {
+            version: Some(source),
+            ..self
+        }
     }
 
     /// opencode, told the user's own global config ([`user_config_file`]):

@@ -8,7 +8,7 @@ use crate::hooks::Stale;
 
 /// Every check's name, in the order the report lists them: the words
 /// `doctor --check` takes.
-pub const NAMES: [&str; 18] = [
+pub const NAMES: [&str; 19] = [
     "project-config",
     "git-identity",
     "agents-resolve",
@@ -26,6 +26,7 @@ pub const NAMES: [&str; 18] = [
     "container",
     "engine-wiring",
     "broker",
+    "engine-version",
     "engine-ingestion",
 ];
 
@@ -921,6 +922,51 @@ pub fn broker(findings: &BrokerFindings) -> Check {
             Status::Warn,
             &format!("{wrong} ({code}; {switch}, and a broker would not run)"),
             FIX,
+        ),
+    }
+}
+
+/// What `doctor` found of an engine's binary: the version ctxloom is written
+/// against, and what the binary said (or why it could not be read).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EngineVersionFindings {
+    pub engine: String,
+    pub pinned: String,
+    pub found: Result<String, String>,
+}
+
+/// `engine-version`: the engine's binary is the version ctxloom's plugins
+/// are written against. A mismatch or an unreadable version only warns, with
+/// the code the launch says it with: the session launches either way.
+pub fn engine_version(findings: &EngineVersionFindings) -> Check {
+    const M: &str = "engine-version";
+    const N: &str = "the engine's version";
+    let EngineVersionFindings {
+        engine,
+        pinned,
+        found,
+    } = findings;
+    match found {
+        Ok(found) if found == pinned => row(
+            M,
+            N,
+            Status::Ok,
+            &format!("{engine} {found} is the version ctxloom is written against"),
+            "",
+        ),
+        Ok(found) => row(
+            M,
+            N,
+            Status::Warn,
+            &format!("engine-{engine}-version-mismatch: the {engine} binary is {found}, and ctxloom's {engine} plugins are written against {pinned}"),
+            &format!("install {engine} {pinned}"),
+        ),
+        Err(why) => row(
+            M,
+            N,
+            Status::Warn,
+            &format!("engine-{engine}-version-unreadable: the {engine} binary's version could not be read ({why}); ctxloom is written against {pinned}"),
+            &format!("check that `{engine} --version` runs and prints a version"),
         ),
     }
 }

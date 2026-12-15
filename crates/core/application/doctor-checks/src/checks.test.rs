@@ -901,3 +901,43 @@ fn test_a_wrong_sibling_does_not_fail_where_the_broker_is_off() {
     ));
     assert_eq!(altered.status, Status::Warn);
 }
+
+fn engine_version_found(found: Result<&str, &str>) -> checks::Check {
+    checks::engine_version(&checks::EngineVersionFindings {
+        engine: "opencode".to_string(),
+        pinned: "1.18.4".to_string(),
+        found: found.map(str::to_string).map_err(str::to_string),
+    })
+}
+
+/// A binary at the pinned version is an ok row.
+#[test]
+fn test_a_matching_engine_version_is_ok() {
+    let row = engine_version_found(Ok("1.18.4"));
+    assert_eq!(
+        (row.check.as_str(), row.status),
+        ("engine-version", Status::Ok)
+    );
+    assert!(row.detail.contains("1.18.4"), "{}", row.detail);
+}
+
+/// A binary at another version is a warning naming the code, the pinned version and the one found, never a failure.
+#[test]
+fn test_a_mismatched_engine_version_warns_with_the_launch_code() {
+    let row = engine_version_found(Ok("1.0.0"));
+    assert_eq!(row.status, Status::Warn);
+    for want in ["engine-opencode-version-mismatch", "1.18.4", "1.0.0"] {
+        assert!(row.detail.contains(want), "{want}: {}", row.detail);
+    }
+    assert!(!row.remedy.is_empty());
+}
+
+/// A version that cannot be read is its own warning, with its own code and the reason.
+#[test]
+fn test_an_unreadable_engine_version_warns_with_its_own_code() {
+    let row = engine_version_found(Err("no such file"));
+    assert_eq!(row.status, Status::Warn);
+    for want in ["engine-opencode-version-unreadable", "no such file"] {
+        assert!(row.detail.contains(want), "{want}: {}", row.detail);
+    }
+}

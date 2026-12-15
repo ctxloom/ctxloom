@@ -768,3 +768,27 @@ fn a_doctor_reporting_dead_letters_has_its_row_before_the_stated_limit() {
         .iter()
         .any(|c| c.check == crate::DEAD_LETTERS_CHECK));
 }
+
+/// A doctor asked what version the engine binary is has the `engine-version` row just before the stated limit; one not asked has none.
+#[test]
+fn a_doctor_reporting_the_engine_version_has_its_row_before_the_stated_limit() {
+    let mem = project();
+    let report = doctor(&mem, true)
+        .reporting_engine_version(Box::new(|| crate::EngineVersionFindings {
+            engine: "opencode".to_string(),
+            pinned: "1.18.4".to_string(),
+            found: Ok("1.0.0".to_string()),
+        }))
+        .report(false);
+    let markers: Vec<&str> = report.checks.iter().map(|c| c.check.as_str()).collect();
+    let n = markers.len();
+    assert_eq!(
+        markers[n - 2..],
+        ["engine-version", "engine-ingestion"],
+        "{markers:?}"
+    );
+    assert_eq!(row(&report, "engine-version").status, Status::Warn);
+    assert!(!report.failed(), "a warning is advisory");
+    let plain = doctor(&mem, true).report(false);
+    assert!(!plain.checks.iter().any(|c| c.check == "engine-version"));
+}

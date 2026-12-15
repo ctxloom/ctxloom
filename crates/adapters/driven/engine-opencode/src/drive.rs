@@ -299,9 +299,16 @@ impl Engine for Opencode {
     }
 
     /// An agent with no model is told opencode chooses its own (owner
-    /// ruling 168).
+    /// ruling 168), and a binary of another version than the pinned one,
+    /// or of none that can be read, is told so.
     fn advise(&self, planned: &run_ports::Planned) -> Vec<run_ports::Advice> {
-        crate::advice::advise(planned)
+        let mut said = crate::advice::advise(planned);
+        let notice = self
+            .version
+            .as_ref()
+            .and_then(|source| crate::version::version_notice(source()));
+        said.extend(notice.map(|n| Box::new(n) as run_ports::Advice));
+        said
     }
 
     /// The human's session: the TUI, given her terminal; the prompt (when she

@@ -64,6 +64,9 @@ pub struct Doctor {
     /// What the supervisor's broker (a nats-server beside ctxloom) is,
     /// asked when the report is made; none wired, no row.
     broker: Option<Box<dyn Fn() -> checks::BrokerFindings>>,
+    /// What version the engine's binary is, asked when the report is made;
+    /// none wired, no row.
+    engine_version: Option<Box<dyn Fn() -> checks::EngineVersionFindings>>,
     /// The dead letters the kernel kept, surveyed when the report is made;
     /// none wired, no row.
     dead_letters: Option<DeadLettersAsked>,
@@ -111,6 +114,7 @@ impl Doctor {
             companions: None,
             holds: None,
             broker: None,
+            engine_version: None,
             dead_letters: None,
         }
     }
@@ -133,6 +137,17 @@ impl Doctor {
     pub fn reporting_dead_letters(self, ask: DeadLettersAsked) -> Doctor {
         Doctor {
             dead_letters: Some(ask),
+            ..self
+        }
+    }
+
+    /// This doctor, asking `ask` what version the engine's binary is.
+    pub fn reporting_engine_version(
+        self,
+        ask: Box<dyn Fn() -> checks::EngineVersionFindings>,
+    ) -> Doctor {
+        Doctor {
+            engine_version: Some(ask),
             ..self
         }
     }
@@ -321,6 +336,10 @@ impl Doctor {
         if let Some(ask) = &self.broker {
             let at = report.checks.len() - 1;
             report.checks.insert(at, checks::broker(&ask()));
+        }
+        if let Some(ask) = &self.engine_version {
+            let at = report.checks.len() - 1;
+            report.checks.insert(at, checks::engine_version(&ask()));
         }
         if let Some(holds) = &self.holds {
             let at = report.checks.len() - 1;

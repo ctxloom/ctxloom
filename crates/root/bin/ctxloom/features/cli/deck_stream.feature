@@ -167,6 +167,7 @@ Feature: deck — the JSON stream: a snapshot first, then what changes, in one s
       And the first line reports "snapshot.sessions[name$=/sessions/brisk-copper-moth].profiles[0]" as "review"
       And the first line reports "snapshot.sessions[name$=/sessions/brisk-copper-moth].tags[0]" as "team-rules"
       And the first line reports "snapshot.sessions[name$=/sessions/brisk-copper-moth].engine" as "claude-code"
+      And its first line reports "snapshot.sessions[name$=/sessions/brisk-copper-moth].project_root" as present
       And the first line reports "snapshot.sessions[name$=/sessions/brisk-copper-moth].state_change_time" containing "Z"
 
     Scenario: With nothing hosted the snapshot is empty, and the stream stays open

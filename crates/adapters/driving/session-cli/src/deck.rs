@@ -131,6 +131,12 @@ pub trait DeckFeed {
 
 /// Where a watch is opened.
 pub trait DeckSource {
+    /// The person's home directory, which a project's root is shown under
+    /// as `~`; empty where none is known.
+    fn home(&self) -> String {
+        String::new()
+    }
+
     /// Open the watch `make` builds, given the scope's parent (every
     /// project's under `all`) and the project the command is in, which
     /// names a session given by its harp alone (empty where it is in none);

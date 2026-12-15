@@ -223,6 +223,7 @@ pub fn drive(
     };
     let mut screen = Screen::new(&scope_of(command), sort)
         .with_ended(command.ended)
+        .with_home(&source.home())
         .with_icon(display.icon())
         .with_fault_icon(display.fault_icon());
     if let Some((width, height)) = display.size() {

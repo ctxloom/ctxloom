@@ -141,6 +141,14 @@ impl session_cli::DeckSource for DaemonDeck<'_> {
         })
     }
 
+    fn home(&self) -> String {
+        self.wiring
+            .env()
+            .non_empty("HOME")
+            .map(|home| home.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    }
+
     fn backoff(&self) -> Backoff {
         Reach::new(self.wiring, &self.stamp).backoff()
     }

@@ -47,6 +47,14 @@ Feature: deck — the screen's inbox above the reading pane, its rows and states
       And the table comes before the line "--- asks of <the selected row's harp>", which comes before the line "--- log of <the selected row's harp>"
       And nothing but the table's rows, those two sections and the header is in the frame
 
+    Scenario: A project line names the project and the end of its root's path
+      # new: DRAFT (owner ruling 2026-12-15): a harp says nothing of where the project is, and a checkout's leaf is often just `main`, so the project's root, from the session's `project_root`, stands beside its name, the home shown as `~` and a path too long for the screen trimmed from the left.
+      Given an initialized ctxloom project
+      And a child "brisk-copper-moth" of "amber-quiet-heron" in the project "api" that is open and idle
+      And a directory that is in no ctxloom project
+      When I start "ctxloom deck --format text" in a terminal and read its frames
+      Then the first frame has a project line ending with "/api]"
+
     Scenario: A session is labelled by its title, then its first prompt, then its harp, the harp beside it
       # new: DRAFT (owner decision 2026-11-30: the title is the row's main label; the harp is secondary).
       Given an initialized ctxloom project

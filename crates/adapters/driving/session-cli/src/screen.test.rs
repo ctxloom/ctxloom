@@ -1250,6 +1250,7 @@ fn test_two_waiting_asks_are_two_lines_each() {
 fn in_project(project: &str, harp: &str, owner: &str, started: i64) -> v1::Session {
     let mut one = session(harp, owner, "", started);
     one.name = format!("projects/{project}/sessions/{harp}");
+    one.project_root = format!("/work/{project}/main");
     if !owner.is_empty() {
         one.owner = format!("projects/{project}/sessions/{owner}");
     }
@@ -1280,19 +1281,40 @@ fn test_rows_of_several_projects_are_grouped_under_a_line_for_each() {
         [
             Group {
                 before: 0,
-                text: "  [api]".to_string()
+                text: "  [api  /work/api/main]".to_string()
             },
             Group {
                 before: 2,
-                text: "  [web]".to_string()
+                text: "  [web  /work/web/main]".to_string()
             },
         ]
     );
     let text = frame.text();
     let at = |needle: &str| text.find(needle).expect(needle);
-    assert!(at("[api]") < at("amber-quiet-heron"), "{text}");
-    assert!(at("brisk-copper-moth") < at("[web]"), "{text}");
-    assert!(at("[web]") < at("tidy-green-otter"), "{text}");
+    assert!(at("[api ") < at("amber-quiet-heron"), "{text}");
+    assert!(at("brisk-copper-moth") < at("[web "), "{text}");
+    assert!(at("[web ") < at("tidy-green-otter"), "{text}");
+}
+
+/// A project line shows the end of the project's root beside its name, the
+/// home shortened to `~`: a checkout's leaf is often just `main`.
+#[test]
+fn test_a_project_line_shows_the_root_with_the_home_as_a_tilde() {
+    let frame = two_projects().with_home("/work").frame();
+    let texts: Vec<&str> = frame.groups.iter().map(|g| g.text.as_str()).collect();
+    assert_eq!(texts, ["  [api  ~/api/main]", "  [web  ~/web/main]"]);
+}
+
+/// Short of columns the root is trimmed from the left, so its end shows.
+#[test]
+fn test_a_project_line_trims_the_root_from_the_left_on_a_narrow_terminal() {
+    let mut screen = two_projects().with_home("/work");
+    screen.resize(16, 24);
+    let frame = screen.frame();
+    let first = &frame.groups[0].text;
+    assert_eq!(first.chars().count(), 16, "{first}");
+    assert!(first.starts_with("  [api  \u{2026}"), "{first}");
+    assert!(first.ends_with("/main]"), "{first}");
 }
 
 /// A single project has no project line.

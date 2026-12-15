@@ -458,18 +458,60 @@ pub fn give_up_refusal(files: &DaemonFiles, stamp: &str) -> Option<LibError> {
 const STAMP_VARIABLE: &str = "CTXLOOM_TEST_STAMP";
 
 /// The packages this client offers every daemon it calls: the build's, or,
-/// under test-support, those a test names (`CTXLOOM_TEST_OFFER`, comma
-/// separated), each replacing its family's.
+/// under test-support, those a test names (see [`offered_with`]).
 #[cfg(feature = "test-support")]
 pub fn own_offer(env: &EnvSnapshot) -> daemon_proto::Packages {
-    let mut offer: Vec<String> = daemon_api_contract::offer()
-        .iter()
-        .map(str::to_string)
-        .collect();
-    for named in env
-        .utf8(OFFER_VARIABLE)
-        .unwrap_or_default()
+    offered_with(env, daemon_api_contract::offer(), OFFER_VARIABLE)
+}
+
+#[cfg(not(feature = "test-support"))]
+pub fn own_offer(_: &EnvSnapshot) -> daemon_proto::Packages {
+    daemon_api_contract::offer()
+}
+
+/// The packages a hosted runner, and a terminal run's client, offer the
+/// runner service: [`daemon_api_contract::runner_offer`], or, under
+/// test-support, those a test names (`CTXLOOM_TEST_RUNNER_OFFER`).
+#[cfg(feature = "test-support")]
+pub fn runner_offer_of(env: &EnvSnapshot) -> daemon_proto::Packages {
+    offered_with(
+        env,
+        daemon_api_contract::runner_offer(),
+        RUNNER_OFFER_VARIABLE,
+    )
+}
+
+#[cfg(not(feature = "test-support"))]
+pub fn runner_offer_of(_: &EnvSnapshot) -> daemon_proto::Packages {
+    daemon_api_contract::runner_offer()
+}
+
+/// `base`, each package a test names replacing its family's: those in the
+/// variable `variable` (comma separated) and in the file
+/// [`OFFER_FILE_VARIABLE`] names, which is read at each call, so a test changes
+/// what a client already running offers to the daemon it next reaches.
+#[cfg(feature = "test-support")]
+fn offered_with(
+    env: &EnvSnapshot,
+    base: daemon_proto::Packages,
+    variable: &str,
+) -> daemon_proto::Packages {
+    let mut offer: Vec<String> = base.iter().map(str::to_string).collect();
+    let from_file = env
+        .non_empty(OFFER_FILE_VARIABLE)
+        .and_then(|path| {
+            let fs = env
+                .cwd()
+                .and_then(|cwd| file_system::Os::new(os::host(), &cwd))
+                .ok()?;
+            file_system::Fs::read_to_string(&fs, std::path::Path::new(path)).ok()
+        })
+        .unwrap_or_default();
+    let named = env.utf8(variable).unwrap_or_default();
+    for named in named
         .split(',')
+        .chain(from_file.split([',', '\n']))
+        .map(str::trim)
         .filter(|package| !package.is_empty())
     {
         let family = named.rsplit_once('.').map_or(named, |(family, _)| family);
@@ -479,22 +521,29 @@ pub fn own_offer(env: &EnvSnapshot) -> daemon_proto::Packages {
     daemon_proto::Packages::of(offer)
 }
 
-#[cfg(not(feature = "test-support"))]
-pub fn own_offer(_: &EnvSnapshot) -> daemon_proto::Packages {
-    daemon_api_contract::offer()
-}
-
 /// The variable a test names a client's packages by.
 #[cfg(feature = "test-support")]
 const OFFER_VARIABLE: &str = "CTXLOOM_TEST_OFFER";
 
-/// M3: the serving daemon `found`, reconciled with this client's stamp
-/// `own`: of another version and idle, it is stopped and waited out (the
-/// next `ensure` starts this one's); busy, the command is refused.
+/// The variable a test names a runner's packages by.
+#[cfg(feature = "test-support")]
+pub const RUNNER_OFFER_VARIABLE: &str = "CTXLOOM_TEST_RUNNER_OFFER";
+
+/// The variable a test names a file by whose packages a client offers, read
+/// at each call (comma or line separated).
+#[cfg(feature = "test-support")]
+const OFFER_FILE_VARIABLE: &str = "CTXLOOM_TEST_OFFER_FILE";
+
+/// The serving daemon `found`, reconciled with this client's stamp `own`: of
+/// another build and idle, it is stopped and waited out (the next `ensure`
+/// starts this one's); busy, it is used when it accepts this client's offer
+/// ([`own_offer`] of `env`), whatever its build, and the command is refused
+/// when it does not (`daemon_api_client::reconcile`).
 pub fn reconciled(
     files: &DaemonFiles,
     found: Option<&run_ports::Discovery>,
     own: &str,
+    env: &EnvSnapshot,
 ) -> Result<(), Failure> {
     let Some(found) = found else {
         return Ok(());
@@ -509,6 +558,7 @@ pub fn reconciled(
         ),
         own,
         &found.stamp,
+        &own_offer(env),
     ))?;
     match outcome {
         Ok(daemon_api_client::Reconciled::Same | daemon_api_client::Reconciled::Permitted) => {
@@ -825,7 +875,8 @@ enum AfterSkew {
     /// on with the daemon found, whose versions every call negotiates, and
     /// the next command asks again.
     GoOn,
-    /// It is busy, or may not be stopped: the call is refused.
+    /// It does not accept what this client offers, and may not be stopped:
+    /// the call is refused.
     Decline(daemon_api_client::SkewError),
 }
 
@@ -879,7 +930,13 @@ impl Daemons for Reach<'_> {
                 )
                 .await
             } else {
-                daemon_api_client::reconcile(&api, &self.stamp, &found.stamp).await
+                daemon_api_client::reconcile(
+                    &api,
+                    &self.stamp,
+                    &found.stamp,
+                    &own_offer(self.wiring.env()),
+                )
+                .await
             };
             match after_skew(reconciled) {
                 AfterSkew::Use => return Ok(self.reached(&found)),

@@ -110,6 +110,34 @@ long: it waits its own bound or `CTXLOOM_DAEMON_WAIT`, whichever is less, and
 holds its facts instead. Giving up is exit 32, naming the last state seen (not
 started, warming or stalled).
 
+**Admission is by compatibility, not by build** (the Captain, 2026-12-15, which
+supersedes OD-61/OD-62, "one version runs at a time", for admission). A client
+uses a serving daemon of another build when the daemon accepts the packages the
+client offers (section 3), and is refused, naming the package, when it does not.
+This holds for every kind of client:
+
+- **A command** asks the daemon (`GetDaemon`) what it hosts and accepts. A
+  daemon that hosts nothing is stopped and replaced by the command's own build,
+  whether or not it would have accepted the offer, so the installed build takes
+  over a daemon nothing depends on. A daemon that hosts live runs is never
+  stopped for its build: it is used as it is when it accepts the offer, and
+  refused, `daemon-api-client-version-skew` (exit 48, naming the package and
+  what the daemon accepts), when it does not. Known cost: build stamps have no
+  order that decides this, so an older client that meets an idle newer daemon
+  replaces it, as a newer one replaces an older.
+- **A terminal session's frontend** keeps its offer on every reconnect. A daemon
+  of another build that accepts it is followed as before. One that does not is
+  said loudly, at once on the terminal and again as the command ends
+  (`library-application-notice-follow-refused`, naming the refusal), and the
+  frontend tries again until a daemon that accepts it serves; it never stops
+  following in silence.
+- **A hosted runner** offers its packages (the runner family, the daemon API and
+  the runs and sessions it writes) on every call of the runner protocol, and
+  the daemon judges them at the runner service as it does the daemon API's. A
+  refused runner logs the refusal and ends. A runner does not redial a daemon of
+  another build: it has no state to re-attach with, so its run is re-hosted as a
+  new incarnation by the daemon that serves.
+
 **Inside a session.** A client run with `CTXLOOM_SESSION` set (a session's child,
 hook or MCP server) is connect-only: it never starts a daemon and never stops or
 replaces one for its version, so it cannot race an install or a daemon swap. With
@@ -206,7 +234,9 @@ family      = "ctxloom" *( "." 1*( lower / DIGIT / "_" ) )
 - The lifecycle calls, `GetDaemon` and `StopDaemon`, offer the `ctxloom`
   family alone (a client-side rule; the daemon has no exception for them), so
   a client of a newer revision can still ask an older daemon what it accepts
-  and, when it is idle, to stop (OD-3).
+  and, when it is idle, to stop (OD-3). A command also judges that offer, in
+  full, against the `accepts` this answers, before it commits to a daemon of
+  another build (section 1, "Admission is by compatibility").
 
 So an editor:
 

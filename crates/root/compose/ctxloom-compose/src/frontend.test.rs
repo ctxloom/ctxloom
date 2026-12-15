@@ -7,7 +7,7 @@ use prost::Message;
 use run_control::frontend::Report;
 use run_ports::{Delivery, Launch, LaunchKind, Stdio, TurnCommand};
 
-use super::{external_id_of, report_book, reported_of, StopCause};
+use super::{external_id_of, refused_by_revision, report_book, reported_of, StopCause};
 
 const RUN: &str = "0195f0a4-7b1e-7000-8000-000000000001";
 const SESSION: &str = "0195f0a4-7b1e-7000-8000-000000000002";
@@ -156,6 +156,54 @@ fn a_frontend_says_why_it_stopped() {
         StopCause::Asked.notice(),
         library_application::Notice::StoppedByDaemon
     ));
+}
+
+/// A watch the daemon refuses over the revision of what the frontend offers is a loud notice
+/// naming the refusal's code; a refusal of any other kind (a run this daemon does not know) and a
+/// failed call are not about the offer, and are not that notice.
+#[test]
+fn a_watch_refused_over_the_offer_is_a_notice_naming_the_refusal() {
+    use daemon_ports::{Any, Called};
+    let accepts = daemon_api_contract::accepts();
+    let newer = Called::Refused {
+        code: 9,
+        refusal: Any::from_msg(&v1::ClientRevisionNewer {
+            package: "ctxloom.sessions.v99".to_string(),
+            current: 1,
+            accepts: accepts.clone(),
+        })
+        .unwrap(),
+    };
+    let unliftable = Called::Refused {
+        code: 9,
+        refusal: Any::from_msg(&v1::ClientRevisionUnliftable {
+            package: "ctxloom.v1".to_string(),
+            floor: 2,
+            accepts,
+        })
+        .unwrap(),
+    };
+    for (called, code) in [
+        (newer, "daemon-api-contract-client-revision-newer"),
+        (unliftable, "daemon-api-contract-client-revision-unliftable"),
+    ] {
+        let notice = refused_by_revision(&called).expect("a notice");
+        assert!(matches!(
+            notice,
+            library_application::Notice::FollowRefused { .. }
+        ));
+        let text = coded_diagnostic::Report::of(&notice).to_string();
+        assert!(text.contains(code), "{text}");
+    }
+    let not_found = Called::Refused {
+        code: 5,
+        refusal: Any::from_msg(&v1::RunNotFound {
+            name: "runs/none".to_string(),
+        })
+        .unwrap(),
+    };
+    assert!(refused_by_revision(&not_found).is_none());
+    assert!(refused_by_revision(&Called::Unauthenticated).is_none());
 }
 
 fn waiting_ask(name: &str) -> v1::Approval {

@@ -86,6 +86,8 @@ struct Watch {
     future: Pin<Box<dyn Future<Output = ()>>>,
     heard: Arc<Mutex<Vec<Vec<String>>>>,
     over: Option<tokio::sync::oneshot::Sender<()>>,
+    /// The notices the watch said of a daemon that refused it.
+    said: Arc<Mutex<Vec<library_application::Notice>>>,
 }
 
 impl Watch {
@@ -93,6 +95,8 @@ impl Watch {
         let (over, ended) = tokio::sync::oneshot::channel::<()>();
         let heard = Arc::new(Mutex::new(Vec::new()));
         let record = Arc::clone(&heard);
+        let said = Arc::new(Mutex::new(Vec::new()));
+        let say = Arc::clone(&said);
         let daemon = daemon.clone();
         let future = Box::pin(async move {
             let mut until: Pin<Box<dyn Future<Output = ()> + Send>> = Box::pin(async move {
@@ -108,6 +112,7 @@ impl Watch {
                         .unwrap()
                         .push(asks.iter().map(|a| a.name.clone()).collect());
                 },
+                |notice| say.lock().unwrap().push(notice),
             )
             .await;
         });
@@ -115,6 +120,7 @@ impl Watch {
             future,
             heard,
             over: Some(over),
+            said,
         }
     }
 
@@ -223,4 +229,36 @@ async fn the_watch_ends_when_the_terminal_is_over() {
     assert!(!watch.poll());
     watch.end();
     assert!(watch.poll());
+}
+
+/// A daemon of another build that refuses the watch over the revision of the terminal's offer is
+/// said once, as a notice, and the watch is asked again after the backoff, never ended silently.
+#[tokio::test(start_paused = true)]
+async fn a_watch_refused_over_the_offer_is_said_once_and_tried_again() {
+    use daemon_ports::Any;
+    let refused = || Called::Refused {
+        code: 9,
+        refusal: Any::from_msg(&v1::ClientRevisionNewer {
+            package: "ctxloom.sessions.v99".to_string(),
+            current: 1,
+            accepts: daemon_api_contract::accepts(),
+        })
+        .unwrap(),
+    };
+    let daemon = Daemon::default();
+    *daemon.refusal.lock().unwrap() = Some(refused());
+    let mut watch = Watch::begin(&daemon);
+    assert!(!watch.poll(), "a refused offer does not end the watch");
+    assert_eq!(daemon.opens(), 1);
+    assert_eq!(watch.said.lock().unwrap().len(), 1, "said at once");
+    *daemon.refusal.lock().unwrap() = Some(refused());
+    tokio::time::advance(BACKOFF).await;
+    assert!(!watch.poll());
+    assert_eq!(daemon.opens(), 2, "asked again after the backoff");
+    assert_eq!(watch.said.lock().unwrap().len(), 1, "said once");
+    let push = daemon.will_serve();
+    push.send(listing(&["ask-tidy-wren"])).unwrap();
+    tokio::time::advance(BACKOFF).await;
+    assert!(!watch.poll());
+    assert_eq!(watch.heard().len(), 1, "a daemon that accepts is heard");
 }

@@ -732,6 +732,7 @@ fn started(
         &files,
         serving(wiring, &files)?.as_ref(),
         own_stamp(env, stamp),
+        env,
     )?;
     let died = ensure(wiring, env);
     let Some(found) = serving(wiring, &files)? else {

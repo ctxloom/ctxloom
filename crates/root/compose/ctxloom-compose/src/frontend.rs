@@ -158,7 +158,7 @@ impl StopCause {
 /// `text` as a line of ctxloom's on this terminal's standard error (which
 /// its human sees above the TUI). Written by the command's main thread
 /// alone (see `client_terminal`).
-fn show_on_stderr(text: &str) {
+pub(crate) fn show_on_stderr(text: &str) {
     use std::io::Write;
     let mut err = std::io::stderr();
     let _ = writeln!(err, "\r\nctxloom: {text}\r");
@@ -267,7 +267,7 @@ async fn terminal(
     let watched = both(
         both(
             follow(&reach, watch, (stop, stopped), &over, &followed),
-            tell_of_asks(&reach, &run.session, &over, wiring),
+            tell_of_asks(&reach, &run.session, &over, (wiring, &followed)),
         ),
         crate::frontend_feeds::follow_run(&reach, wiring, feeding.as_ref(), (stop, stopped), &over),
     );
@@ -649,6 +649,7 @@ async fn follow(
     let mut until: Pin<Box<dyn Future<Output = ()> + Send + '_>> = Box::pin(over.and_last_word());
     let mut pages = client::Pages::default();
     let mut backoff = reach.backoff();
+    let mut told_refusal = false;
     loop {
         let from_position = pages.resume();
         let opened = async {
@@ -660,6 +661,23 @@ async fn follow(
             First::Left(Some(Ok(events))) => {
                 backoff.restart();
                 events
+            }
+            // A daemon of another build that does not accept this frontend's
+            // offer: said at once, above the TUI, and again as the command
+            // ends, never silently given up. It is tried again, for a daemon
+            // that accepts may serve next.
+            First::Left(Some(Err(called))) if refused_by_revision(&called).is_some() => {
+                if let Some(notice) = refused_by_revision(&called) {
+                    if !told_refusal {
+                        told_refusal = true;
+                        say_refused(followed, notice);
+                    }
+                }
+                if over.is_set() {
+                    return;
+                }
+                tokio::time::sleep(backoff.next_delay()).await;
+                continue;
             }
             // Not this daemon's run (a new daemon), or not served: nothing
             // more will be said of it.
@@ -681,6 +699,46 @@ async fn follow(
         pages.reconnect();
         tokio::time::sleep(backoff.next_delay()).await;
     }
+}
+
+/// The notice for a watch the serving daemon refused over the revision of
+/// what this frontend offers (`ClientRevisionNewer`, `ClientRevisionUnliftable`
+/// or `ClientRevisionUnoffered`, or a call on a package it did not offer): a
+/// daemon of another build that does not accept this one's packages. Any other
+/// answer is not about the offer: none.
+pub(crate) fn refused_by_revision(called: &Called) -> Option<Notice> {
+    use daemon_api_contract::{ApiRejection, Rejection};
+    let Called::Refused { .. } = called else {
+        return None;
+    };
+    let error = daemon_api_client::CallError::from(called.clone());
+    match &error {
+        daemon_api_client::CallError::Refused(Rejection::Api(
+            ApiRejection::ClientRevisionNewer { .. }
+            | ApiRejection::ClientRevisionUnliftable { .. }
+            | ApiRejection::ClientRevisionUnoffered { .. }
+            | ApiRejection::CallPackageUnoffered { .. },
+        )) => Some(Notice::FollowRefused {
+            cause: coded_diagnostic::Report::of(&error),
+        }),
+        _ => None,
+    }
+}
+
+/// `notice`, a daemon's refusal of one of this frontend's watches, said at once
+/// above the TUI and kept for the command's end. The frontend's watches are
+/// refused together, so it is said once whichever says it first.
+fn say_refused(followed: &Mutex<Followed>, notice: Notice) {
+    let mut followed = followed.lock().unwrap_or_else(|e| e.into_inner());
+    if followed
+        .notices
+        .iter()
+        .any(|said| matches!(said, Notice::FollowRefused { .. }))
+    {
+        return;
+    }
+    show_on_stderr(&coded_diagnostic::Report::of(&notice).to_string());
+    followed.notices.push(notice);
 }
 
 /// The watch of the run `name` from `from_position`, speaking for `holder`:
@@ -745,7 +803,12 @@ async fn heard_out(
 /// beside the TUI, never spawned, as the stop watch does: it writes to
 /// stderr, whose std lock that thread holds. It asks the daemon serving and
 /// starts none (a daemon that is not there has no asks to tell of).
-async fn tell_of_asks(reach: &Reach<'_>, session: &str, over: &Over, wiring: &Wiring) {
+async fn tell_of_asks(
+    reach: &Reach<'_>,
+    session: &str,
+    over: &Over,
+    (wiring, followed): (&Wiring, &Mutex<Followed>),
+) {
     let Some(listing) = crate::frontend_asks::project_listing(session) else {
         return;
     };
@@ -764,6 +827,7 @@ async fn tell_of_asks(reach: &Reach<'_>, session: &str, over: &Over, wiring: &Wi
         &mut ended,
         reach.backoff(),
         |waiting| tell_news(&mut told, waiting, wiring, ring_bell),
+        |notice| say_refused(followed, notice),
     )
     .await;
 }

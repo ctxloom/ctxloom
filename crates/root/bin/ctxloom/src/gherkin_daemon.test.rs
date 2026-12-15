@@ -389,7 +389,7 @@ fn project_config_over(said: Option<String>) -> String {
 
 /// Point claude-code at the stub `body` in the scenario's home (it runs
 /// with `$here` its own directory); the stub's directory.
-fn stub_claude(w: &mut World, body: &str) -> PathBuf {
+pub(super) fn stub_claude(w: &mut World, body: &str) -> PathBuf {
     let dir = w.common.project.home().join("fake-claude");
     files::put_program(dir.join("claude"), body);
     write_project_config(w);
@@ -531,7 +531,7 @@ pub(super) fn serving_draining(w: &mut World, child: String) {
 /// The daemon `pid` killed outright, its supervisor first: a server killed
 /// under a live supervisor is a crash that is restarted, and these scenarios
 /// are of a home with no daemon (the supervisor's lock goes with it).
-fn kill_with_supervisor(w: &World, pid: u32) {
+pub(super) fn kill_with_supervisor(w: &World, pid: u32) {
     let supervisor = pid_in(&daemon_dir(w), "supervisor.pid");
     for target in supervisor.into_iter().chain([pid]) {
         assert!(kill_outright(target), "pid {target} was killed");
@@ -870,7 +870,7 @@ fn interactive_session(w: &mut World) {
 /// asks at once, and a turn in flight asks once one is put there; either
 /// asks through ctxloom's approval prompt as claude does
 /// (`daemon::PROMPT_CLIENT`), then ends saying what came of it.
-fn child_stub() -> String {
+pub(super) fn child_stub() -> String {
     [
         CHILD_STUB_HEAD,
         crate::tests::daemon::PROMPT_CLIENT,
@@ -1134,7 +1134,7 @@ fi
 
 /// A child the daemon hosts: launched by the user for a seeded owner
 /// (`session launch`), and seen to take its first turn.
-fn hosted_child(w: &mut World) {
+pub(super) fn hosted_child(w: &mut World) {
     host_child(w, true);
 }
 
@@ -1711,7 +1711,7 @@ fn profile_wait(what: &str, since: Instant) {
 }
 
 /// Wait, bounded, for `ready`; `what` names it when it never comes.
-fn wait_for(w: &World, what: &str, ready: impl Fn() -> bool) {
+pub(super) fn wait_for(w: &World, what: &str, ready: impl Fn() -> bool) {
     let started = Instant::now();
     let deadline = started + Duration::from_secs(60);
     while !ready() {
@@ -1778,7 +1778,7 @@ fn tui_session(w: &mut World, step: &cucumber::gherkin::Step, kill: bool) {
 /// Whether the process `pid` is there, and not a zombie (a daemon the
 /// command typed spawned is its child until that command exits, and is
 /// reaped only then).
-fn alive(pid: u32) -> bool {
+pub(super) fn alive(pid: u32) -> bool {
     procs::alive(u64::from(pid))
 }
 
@@ -2107,7 +2107,7 @@ fn stale_discovery(w: &mut World) {
 }
 
 /// The daemon directory of the scenario's home.
-fn daemon_dir(w: &World) -> PathBuf {
+pub(super) fn daemon_dir(w: &World) -> PathBuf {
     w.common.project.home().join(".ctxloom/daemon")
 }
 
@@ -2152,7 +2152,7 @@ fn serving(w: &mut World, step: &Step) {
 
 /// Start `ctxloom daemon serve` of the stamp `stamp` (test-support), with
 /// the scenario's short idle time; one a later command starts idles out too.
-fn start_daemon_stamped(w: &mut World, stamp: &str) {
+pub(super) fn start_daemon_stamped(w: &mut World, stamp: &str) {
     let mut env = env_of(w);
     env.push((STAMP_VARIABLE.to_string(), stamp.to_string()));
     let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
@@ -2298,7 +2298,7 @@ fn serving_hosting(w: &mut World, child: String) {
 const DEFAULT_IDLE_SECONDS: u64 = 600;
 
 /// The discovery file the serving daemon wrote.
-fn discovery_now(w: &World) -> run_ports::Discovery {
+pub(super) fn discovery_now(w: &World) -> run_ports::Discovery {
     let bytes = files::read_bytes(discovery_path(w)).expect("a discovery file");
     run_ports::Discovery::decode(&bytes).expect("a discovery file it can read")
 }
@@ -2985,10 +2985,10 @@ const PROMPT: &str = "Run the shell command: echo hi";
 
 /// The stamps of a daemon older and newer than any build of this one.
 const OLDER_STAMP: &str = "v0.0.1-0000000";
-const NEWER_STAMP: &str = "v999.0.0-0000000";
+pub(super) const NEWER_STAMP: &str = "v999.0.0-0000000";
 
 /// The variable a test names a ctxloom's stamp by (test-support).
-const STAMP_VARIABLE: &str = "CTXLOOM_TEST_STAMP";
+pub(super) const STAMP_VARIABLE: &str = "CTXLOOM_TEST_STAMP";
 
 /// S16's bound on a hook, and what a process's start and exit add to it.
 const HOOK_BOUND: Duration = Duration::from_secs(10);
@@ -4937,7 +4937,7 @@ fn elicited(w: &mut World) {
 }
 
 #[given(expr = "an interactive session {string} whose assistant is running on its terminal")]
-fn primary_running(w: &mut World, harp: String) {
+pub(super) fn primary_running(w: &mut World, harp: String) {
     primary_running_on(w, harp, &tui_stub());
 }
 
@@ -7559,7 +7559,7 @@ fn session_in_a_terminal(w: &mut World, harp: String) {
 
 /// What the interactive session's command came to: waited for once (the
 /// stop that scheduled its drain has returned).
-fn session_ran(w: &mut World) -> crate::tests::Ran {
+pub(super) fn session_ran(w: &mut World) -> crate::tests::Ran {
     if w.daemon_spec.session_ran.is_none() {
         let child = w.daemon_spec.run.take().expect("the session's command");
         w.daemon_spec.session_ran = Some(crate::tests::Ran::of(
@@ -8714,7 +8714,7 @@ fn killed_and_unstartable(w: &mut World) {
 }
 
 /// The TUI exits `code`; the session's command is waited for.
-fn tui_exits(w: &mut World, code: i32) -> crate::tests::Ran {
+pub(super) fn tui_exits(w: &mut World, code: i32) -> crate::tests::Ran {
     let dir = w.daemon_spec.tui_dir.clone().expect("the TUI stub's");
     files::put(dir.join("tui-exit"), code.to_string());
     files::put(dir.join("release"), "go");

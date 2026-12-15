@@ -14,7 +14,7 @@ pub use process::{run, RunnerArgs, Unhosted};
 pub use up::record_of;
 
 pub(crate) use engine::post_cited;
-pub(crate) use link::{attach_run, Unlinked, DIAL_TIMEOUT};
+pub(crate) use link::{attach_run, offering, Unlinked, DIAL_TIMEOUT};
 
 use std::ffi::OsString;
 use std::io::Write as _;
@@ -83,8 +83,15 @@ pub fn main(args: Vec<OsString>, env: &EnvSnapshot) -> u8 {
         transcripts: cli.transcripts,
     };
     let program = &crate::program::running().name;
-    match run(&*fs, &args, program, launcher, say) {
+    let offer = crate::daemon::runner_offer_of(env);
+    match run(&*fs, &args, &offer, program, launcher, say) {
         Ok(()) => 0,
+        Err(Unhosted::Unaccepted { read, said }) => {
+            say(format!(
+                "the daemon does not accept what this runner offers ({read:?}): {said}"
+            ));
+            1
+        }
         Err(unhosted) => {
             say(format!("{unhosted:?}"));
             1

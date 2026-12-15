@@ -1891,8 +1891,13 @@ fn runner_env(env: &process_env::EnvSnapshot) -> Vec<(std::ffi::OsString, std::f
         }
     }
     #[cfg(feature = "test-support")]
-    if let Some(line) = env.non_empty(run_ports::LIFELINE_VARIABLE) {
-        kept.push((run_ports::LIFELINE_VARIABLE.into(), line.to_os_string()));
+    for name in [
+        run_ports::LIFELINE_VARIABLE,
+        ctxloom_compose::daemon::RUNNER_OFFER_VARIABLE,
+    ] {
+        if let Some(value) = env.non_empty(name) {
+            kept.push((name.into(), value.to_os_string()));
+        }
     }
     kept
 }
@@ -1947,7 +1952,7 @@ async fn listening(
         [
             Some(Beside::new(api_served(first, say))),
             Some(Beside::new(api_served(second, say))),
-            runners.map(crate::runner_hosting::Runners::served),
+            runners.map(|runners| runners.served(Arc::clone(calls))),
         ]
         .into_iter()
         .flatten(),

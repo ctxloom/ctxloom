@@ -496,6 +496,8 @@ mod library_layout;
 mod child_delivery;
 #[path = "gherkin_cli.test.rs"]
 mod cli;
+#[path = "gherkin_compat.test.rs"]
+mod compat;
 #[path = "gherkin_deck.test.rs"]
 mod deck;
 #[path = "gherkin_deck_screen.test.rs"]

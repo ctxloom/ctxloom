@@ -193,8 +193,11 @@ impl Runners {
         }
     }
 
-    /// The runner service, beside the daemon's own on its listener.
-    pub(crate) fn served(&self) -> Beside {
+    /// The runner service, beside the daemon's own on its listener, every call
+    /// judged by the `ctxloom-api` offer it carries as the daemon API's are
+    /// (`calls` hear what was agreed): a runner of another build that does not
+    /// offer packages this daemon accepts is refused, typed, on its attach.
+    pub(crate) fn served(&self, calls: Arc<dyn daemon_api::Calls>) -> Beside {
         let writes = CoordinatedWrites::new(Arc::clone(&self.edge), self.holders.clone());
         let server = RunnerServer::new(
             Arc::clone(&self.gate),
@@ -210,7 +213,10 @@ impl Runners {
             }
             None => server,
         };
-        Beside::new(RunnerServiceServer::new(server))
+        Beside::new(daemon_api_grpc::negotiated(
+            RunnerServiceServer::new(server),
+            calls,
+        ))
     }
 
     /// What spawns each child's runner process: the binary `program`'s

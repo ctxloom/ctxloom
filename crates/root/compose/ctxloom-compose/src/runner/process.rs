@@ -43,6 +43,14 @@ pub enum Unhosted {
     Undialed(String),
     /// The daemon did not attach it.
     Unattached(String),
+    /// The daemon refused its offer: a daemon of another build that does not
+    /// accept the packages this runner speaks (the refusal's code and args).
+    /// `read` is what the runner makes of it: a daemon older than the runner
+    /// is waited for, one that cannot lift it ends the runner's session.
+    Unaccepted {
+        read: daemon_api_contract::RunnerOfferRead,
+        said: String,
+    },
     /// The launch context does not read as a launch.
     Unlaunchable(String),
 }
@@ -105,11 +113,32 @@ fn context_of(
     })
 }
 
+/// What the daemon's refusal `status` of the runner's attach is: its offer
+/// refused (by the revision), or any other failure to attach.
+fn unattached(status: &tonic::Status) -> Unhosted {
+    let called = daemon_client::called("Attach", status);
+    let error = daemon_api_client::CallError::from(called);
+    let read = match &error {
+        daemon_api_client::CallError::Refused(rejection) => {
+            daemon_api_contract::runner_reads(rejection)
+        }
+        _ => None,
+    };
+    match read {
+        Some(read) => Unhosted::Unaccepted {
+            read,
+            said: error.to_string(),
+        },
+        None => Unhosted::Unattached(status.message().to_string()),
+    }
+}
+
 /// Host the engine `args` name until it has ended for good. `program` is
 /// the ctxloom binary the engine's callbacks run; `say` is the runner's log.
 pub fn run(
     fs: &dyn Fs,
     args: &RunnerArgs,
+    offer: &daemon_proto::Packages,
     program: &str,
     launcher: Arc<dyn RunnerLauncher>,
     say: impl Fn(String) + Send + 'static,
@@ -142,10 +171,12 @@ pub fn run(
         )
         .await
         .map_err(|e| Unhosted::Undialed(coded_diagnostic::Diagnostic::code(&e).to_string()))?;
+        let channel = link::offering(channel, offer)
+            .ok_or_else(|| Unhosted::Undialed("the offer is not header text".to_string()))?;
         let attached = link::attach(channel.clone(), bootstrap.trim(), &args.session)
             .await
             .map_err(|unlinked| match unlinked {
-                Unlinked::Attach(status) => Unhosted::Unattached(status.message().to_string()),
+                Unlinked::Attach(status) => unattached(&status),
                 Unlinked::NoWelcome => Unhosted::Unattached("no welcome".to_string()),
                 Unlinked::Dismissed(why) => Unhosted::Unattached(format!("dismissed: {why}")),
             })?;

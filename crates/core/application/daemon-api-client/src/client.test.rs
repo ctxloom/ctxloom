@@ -1,5 +1,7 @@
-//! M3: a client of another version stops an idle daemon, and is refused by
-//! a busy one.
+//! A client of another build: an idle daemon is replaced by the client's
+//! build; a busy one is used when it accepts what the client offers (the
+//! `ctxloom-api` packages) and is the client's refusal, naming the packages,
+//! when it does not. Nothing is judged by the stamps' order.
 
 use std::sync::Mutex;
 
@@ -108,7 +110,7 @@ impl DaemonApi for Daemon {
 async fn the_same_stamp_uses_the_daemon() {
     let daemon = Daemon::default();
     assert_eq!(
-        reconcile(&daemon, "0.1.0+a", "0.1.0+a").await,
+        reconcile(&daemon, "0.1.0+a", "0.1.0+a", &daemon_api_contract::offer()).await,
         Ok(Reconciled::Same)
     );
     assert!(daemon.asked.lock().unwrap().is_empty());
@@ -119,7 +121,7 @@ async fn the_same_stamp_uses_the_daemon() {
 async fn another_stamp_stops_an_idle_daemon() {
     let daemon = Daemon::default();
     assert_eq!(
-        reconcile(&daemon, "0.2.0+b", "0.1.0+a").await,
+        reconcile(&daemon, "0.2.0+b", "0.1.0+a", &daemon_api_contract::offer()).await,
         Ok(Reconciled::Stopped)
     );
     assert_eq!(*daemon.asked.lock().unwrap(), ["get", "stop"]);
@@ -141,7 +143,7 @@ async fn an_ask_unanswered_in_time_stops_nothing_and_the_next_command_stops_the_
         }),
         ..Daemon::default()
     };
-    let first = reconcile(&slow, "0.2.0+b", "0.1.0+a").await;
+    let first = reconcile(&slow, "0.2.0+b", "0.1.0+a", &daemon_api_contract::offer()).await;
     assert!(matches!(
         first,
         Err(SkewError::Call(Called::Unanswered { .. }))
@@ -149,52 +151,93 @@ async fn an_ask_unanswered_in_time_stops_nothing_and_the_next_command_stops_the_
     assert_eq!(*slow.asked.lock().unwrap(), ["get"], "nothing was stopped");
     let prompt = Daemon::default();
     assert_eq!(
-        reconcile(&prompt, "0.2.0+b", "0.1.0+a").await,
+        reconcile(&prompt, "0.2.0+b", "0.1.0+a", &daemon_api_contract::offer()).await,
         Ok(Reconciled::Stopped)
     );
     assert_eq!(*prompt.asked.lock().unwrap(), ["get", "stop"]);
 }
 
-/// Another stamp, hosting live runs: refused (exit 48), naming them, and the
-/// daemon is not stopped.
+/// Another build, hosting live runs and accepting what the client offers: the
+/// daemon is used as it is (the Captain's ruling, 2026-12-15: clients reconnect
+/// on API compatibility, not on the exact build). It is asked once and never
+/// stopped.
 #[tokio::test]
-async fn another_stamp_is_refused_by_a_busy_daemon() {
+async fn a_busy_daemon_that_accepts_the_offer_is_used_whatever_its_build() {
+    for (own, theirs) in [("0.2.0+b", "0.1.0+a"), ("0.1.0+a", "0.2.0+b")] {
+        let daemon = Daemon {
+            hosted: vec!["brisk-copper-moth"],
+            ..accepting()
+        };
+        assert_eq!(
+            reconcile(&daemon, own, theirs, &daemon_api_contract::offer()).await,
+            Ok(Reconciled::Permitted),
+            "{own} vs {theirs}"
+        );
+        assert_eq!(*daemon.asked.lock().unwrap(), ["get"]);
+    }
+}
+
+/// Another build, hosting live runs, and not accepting what the client offers:
+/// refused (exit 48), naming the package that is not accepted and what the
+/// daemon does accept. The daemon is not stopped.
+#[tokio::test]
+async fn a_busy_daemon_that_does_not_accept_the_offer_is_refused_naming_the_package() {
     let daemon = Daemon {
         hosted: vec!["brisk-copper-moth"],
-        ..Daemon::default()
+        ..accepting()
     };
-    let refused = reconcile(&daemon, "0.2.0+b", "0.1.0+a").await.unwrap_err();
-    assert_eq!(
-        refused,
-        SkewError::Mismatch {
-            own: "0.2.0+b".to_string(),
-            daemon: "0.1.0+a".to_string(),
-            harps: vec!["brisk-copper-moth".to_string()],
-        }
-    );
+    let refused = reconcile(&daemon, "0.2.0+b", "0.1.0+a", &offer_newer())
+        .await
+        .unwrap_err();
+    assert_eq!(refused, unaccepted_newer("0.2.0+b", "0.1.0+a"));
     assert_eq!(refused.exit(), Exit::REFUSED);
     assert_eq!(*daemon.asked.lock().unwrap(), ["get"]);
+    assert!(daemon.stops.lock().unwrap().is_empty());
+}
+
+/// An idle daemon is replaced whether or not it accepts the offer: the
+/// installed build takes over a daemon nothing depends on. (An idle daemon is
+/// never refused for its build.)
+#[tokio::test]
+async fn an_idle_daemon_of_another_build_is_replaced_whatever_it_accepts() {
+    for daemon in [accepting(), Daemon::default()] {
+        assert_eq!(
+            reconcile(&daemon, "0.2.0+b", "0.1.0+a", &offer_newer()).await,
+            Ok(Reconciled::Stopped)
+        );
+        assert_eq!(*daemon.asked.lock().unwrap(), ["get", "stop"]);
+    }
 }
 
 /// A run that started between the two calls: the daemon refuses the stop
-/// (DaemonHosting), and the client is refused as by a busy one.
+/// (DaemonHosting), and the client judges the daemon as it does a busy one:
+/// used when it accepts the offer, refused naming the package when it does not.
 #[tokio::test]
-async fn a_stop_refused_for_live_runs_is_a_busy_daemon() {
+async fn a_stop_refused_for_live_runs_is_judged_as_a_busy_daemon() {
     let hosting = v1::DaemonHosting {
         runs: 1,
         harps: vec!["brisk-copper-moth".to_string()],
     };
-    let daemon = Daemon {
+    let refusing = |daemon: Daemon| Daemon {
         stop: Some(Called::Refused {
             code: 9,
             refusal: Any::from_msg(&hosting).unwrap(),
         }),
-        ..Daemon::default()
+        ..daemon
     };
-    let refused = reconcile(&daemon, "0.2.0+b", "0.1.0+a").await.unwrap_err();
-    assert!(
-        matches!(&refused, SkewError::Mismatch { harps, .. } if harps == &["brisk-copper-moth"]),
-        "{refused:?}"
+    assert_eq!(
+        reconcile(
+            &refusing(accepting()),
+            "0.2.0+b",
+            "0.1.0+a",
+            &daemon_api_contract::offer()
+        )
+        .await,
+        Ok(Reconciled::Permitted)
+    );
+    assert_eq!(
+        reconcile(&refusing(accepting()), "0.2.0+b", "0.1.0+a", &offer_newer()).await,
+        Err(unaccepted_newer("0.2.0+b", "0.1.0+a"))
     );
 }
 
@@ -202,42 +245,13 @@ async fn a_stop_refused_for_live_runs_is_a_busy_daemon() {
 const OLDER: &str = "v0.1.0-a1";
 const NEWER: &str = "v0.2.0-b2";
 
-/// A daemon that hosts `hosted`.
-fn hosting(hosted: Vec<&'static str>) -> Daemon {
-    Daemon {
-        hosted,
-        ..Daemon::default()
-    }
-}
-
-/// OD-61/OD-62 (owner, 2026-11-15): no client drains a daemon for its
-/// version. A NEWER client meeting a busy older daemon is refused as by any
-/// busy daemon of another stamp (its fix the plain stop), and asks nothing
-/// of it; an older client alike.
-#[tokio::test]
-async fn no_client_drains_a_busy_daemon_of_another_version() {
-    for (own, theirs) in [(NEWER, OLDER), (OLDER, NEWER)] {
-        let daemon = hosting(vec!["brisk-copper-moth"]);
-        let refused = reconcile(&daemon, own, theirs).await.unwrap_err();
-        assert_eq!(
-            refused,
-            SkewError::Mismatch {
-                own: own.to_string(),
-                daemon: theirs.to_string(),
-                harps: vec!["brisk-copper-moth".to_string()],
-            }
-        );
-        assert!(daemon.stops.lock().unwrap().is_empty(), "{own}");
-    }
-}
-
 /// A newer client meeting an idle older daemon stops it plainly (never a
 /// drain), and starts its own.
 #[tokio::test]
 async fn a_newer_client_stops_an_idle_daemon_plainly() {
     let daemon = Daemon::default();
     assert_eq!(
-        reconcile(&daemon, NEWER, OLDER).await,
+        reconcile(&daemon, NEWER, OLDER, &daemon_api_contract::offer()).await,
         Ok(Reconciled::Stopped)
     );
     let stops = daemon.stops.lock().unwrap();
@@ -252,7 +266,9 @@ async fn a_daemon_that_cannot_be_asked_fails() {
         stop: Some(Called::Unauthenticated),
         ..Daemon::default()
     };
-    let failed = reconcile(&daemon, "0.2.0+b", "0.1.0+a").await.unwrap_err();
+    let failed = reconcile(&daemon, "0.2.0+b", "0.1.0+a", &daemon_api_contract::offer())
+        .await
+        .unwrap_err();
     assert_eq!(failed, SkewError::Call(Called::Unauthenticated));
     assert_eq!(failed.exit(), Exit::FAILED);
 }
@@ -332,18 +348,12 @@ async fn a_stop_names_the_daemon_and_its_override() {
 /// Each error displays as its code and its args.
 #[test]
 fn the_errors_display_their_code_and_args() {
-    let busy = SkewError::Mismatch {
-        own: "0.2.0+b".to_string(),
-        daemon: "0.1.0+a".to_string(),
-        harps: vec!["brisk-copper-moth".to_string(), "calm-otter".to_string()],
-    };
     assert_eq!(
-        busy.to_string(),
-        "daemon-api-client-version-skew own=0.2.0+b daemon=0.1.0+a harps=\"brisk-copper-moth, calm-otter\""
-    );
-    assert_eq!(
-        mismatch("0.2.0+b", "0.1.0+a").to_string(),
-        "daemon-api-client-version-skew own=0.2.0+b daemon=0.1.0+a harps=nothing"
+        unaccepted_newer("0.2.0+b", "0.1.0+a").to_string(),
+        format!(
+            "daemon-api-client-version-skew own=0.2.0+b daemon=0.1.0+a why=daemon-api-contract-client-revision-newer package=ctxloom.sessions.v2 accepts=\"{}\"",
+            daemon_proto::accepts_text(&daemon_api_contract::accepts())
+        )
     );
     let failed = Called::Failed {
         code: 13,
@@ -377,11 +387,17 @@ fn the_errors_display_their_code_and_args() {
 const OLD: &str = "v0.1.0-abc1234";
 const NEW: &str = "v0.2.0-def5678";
 
-fn mismatch(own: &str, daemon: &str) -> SkewError {
-    SkewError::Mismatch {
+/// The refusal of `offer_newer()` by a daemon that accepts this build's
+/// packages: `ctxloom.sessions.v2` is above the family's current.
+fn unaccepted_newer(own: &str, daemon: &str) -> SkewError {
+    SkewError::Unaccepted {
         own: own.to_string(),
         daemon: daemon.to_string(),
-        harps: Vec::new(),
+        why: daemon_api_contract::ApiRejection::ClientRevisionNewer {
+            package: "ctxloom.sessions.v2".to_string(),
+            current: 1,
+            accepts: daemon_proto::accepts_text(&daemon_api_contract::accepts()),
+        },
     }
 }
 
@@ -455,7 +471,7 @@ async fn a_newer_revision_is_refused_by_a_daemon_that_cannot_serve_it_and_stops_
         let refused = reconcile_session(&daemon, NEW, OLD, &offer_newer())
             .await
             .unwrap_err();
-        assert_eq!(refused, mismatch(NEW, OLD));
+        assert_eq!(refused, unaccepted_newer(NEW, OLD));
         assert_eq!(refused.exit(), Exit::REFUSED);
         assert_eq!(*daemon.asked.lock().unwrap(), ["get"]);
         assert!(daemon.stops.lock().unwrap().is_empty());
@@ -499,7 +515,16 @@ async fn a_revision_below_the_daemons_floor_never_stops_it() {
     let refused = reconcile_session(&daemon, OLD, NEW, &daemon_api_contract::offer())
         .await
         .unwrap_err();
-    assert_eq!(refused, mismatch(OLD, NEW));
+    assert!(
+        matches!(
+            &refused,
+            SkewError::Unaccepted {
+                why: daemon_api_contract::ApiRejection::ClientRevisionUnliftable { floor: 3, .. },
+                ..
+            }
+        ),
+        "{refused:?}"
+    );
     assert_eq!(*daemon.asked.lock().unwrap(), ["get"]);
 }
 

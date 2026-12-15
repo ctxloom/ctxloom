@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The mechanical part of closing out a batch: `just closeout [base]`.
-# build, lint, lint-deps, test, lint-os, lint-proto (buf lint), proto-breaking (buf breaking against
+# build, lint (which holds lint-os), lint-deps, test, lint-proto (buf lint), proto-breaking (buf breaking against
 # the base) and mutants-batch over base..HEAD (base defaults to the merge-base
 # with main). Every gate runs, so one report shows everything that is red; each prints its own terse line (a pass is one
 # `ok` line, a failure its FAIL line and extract), then a summary line. Exits
@@ -12,7 +12,7 @@ set -uo pipefail
 top=$(git rev-parse --show-toplevel)
 [ "$#" -le 1 ] || { echo "FAIL closeout: usage: closeout [base]" >&2; exit 2; }
 base=${1:-}
-read -ra gates <<< "${CLOSEOUT_GATES:-build lint lint-deps test lint-os lint-proto proto-breaking}"
+read -ra gates <<< "${CLOSEOUT_GATES:-build lint lint-deps test lint-proto proto-breaking}"
 start=$(date +%s)
 failed=()
 for gate in "${gates[@]}"; do

@@ -64,5 +64,7 @@ rc=0
 out=$(cd "$tmp/r" && env -u CLOSEOUT_GATES "$here/closeout.sh" 2>&1) || rc=$?
 [ "$rc" -eq 0 ] || fail "default gates exited $rc: $out"
 ! grep -q 'mutants-batch' <<< "$out" || fail "default gates ran mutants-batch: $out"
-grep -q '^ok   closeout (7 gates) ' <<< "$out" || fail "default gate count wrong: $out"
+grep -q '^ok   closeout (6 gates) ' <<< "$out" || fail "default gate count wrong: $out"
+# lint-os is part of `lint` (os-cfg-check.sh), which this gate runs: its one run.
+! grep -q '^ok   lint-os ' <<< "$out" || fail "default gates ran lint-os, which lint already runs: $out"
 echo "ok   closeout.selftest"

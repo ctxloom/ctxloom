@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The close-out of a slice landing on an integration branch that carries a red
 # spec on purpose (owner ruling 165): `just closeout-ratchet <base>`. The
-# gates of `just closeout` (build, lint, lint-deps, test, lint-os, lint-proto,
+# gates of `just closeout` (build, lint (which holds lint-os), lint-deps, test, lint-proto,
 # proto-breaking, and test-locks-landing, which refuses a present .ltk/locks.yaml: a branch's test locks do not land; no mutation, which runs weekly on CI, owner ruling
 # 2026-12-09), each as usual, but for one thing: the
 # feature runner (its tests of one feature file each, `tests::gherkin_features::features::*`) may fail, so long
@@ -85,7 +85,7 @@ fi
 base=$1
 base_sha=$(git -C "$top" rev-parse --verify --quiet "$base^{commit}") || { echo "FAIL $name: $base is not a commit" >&2; exit 2; }
 fork=$(git -C "$top" merge-base "$base_sha" HEAD) || { echo "FAIL $name: $base and HEAD have no merge-base" >&2; exit 2; }
-read -ra listed <<< "${RATCHET_GATES:-build lint lint-deps test lint-os lint-proto proto-breaking test-locks-landing}"
+read -ra listed <<< "${RATCHET_GATES:-build lint lint-deps test lint-proto proto-breaking test-locks-landing}"
 gates=("${listed[@]}")
 start=$(date +%s)
 # The sweep runs at every exit from here on and never changes the status.

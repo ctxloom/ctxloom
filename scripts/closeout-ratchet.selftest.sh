@@ -183,7 +183,7 @@ grep -q '^ok   closeout-ratchet (4 gates; base [0-9a-f]\{7\}: 2 red, 1 turned gr
 rc=0; out=$(closeout RATCHET_GATES=) || rc=$?
 [ "$rc" -eq 0 ] || fail "default gates exited $rc: $out"
 ! grep -q 'mutants-batch' <<< "$out" || fail "default gates ran mutants-batch: $out"
-grep -q '^ok   closeout-ratchet (8 gates; ' <<< "$out" || fail "default gate count: $out"
+grep -q '^ok   closeout-ratchet (7 gates; ' <<< "$out" || fail "default gate count: $out"
 
 # A landing carries no test locks: a tracked .ltk/locks.yaml fails the landing
 # gate, named, and the commit that drops it passes.
@@ -306,11 +306,12 @@ rc=0; out=$(land) || rc=$?
 [ "$rc" -eq 0 ] || fail "closeout-ratchet of a subset exited $rc: $out"
 ! grep -q 'mutants-batch' <<< "$out" || fail "closeout-ratchet ran mutation: $out"
 grep -q '^ok   lint-deps ' <<< "$out" || fail "closeout-ratchet skipped lint-deps: $out"
-grep -q '^ok   lint-os ' <<< "$out" || fail "closeout-ratchet skipped lint-os: $out"
+# lint-os is part of `lint` (os-cfg-check.sh), which this gate runs: its one run.
+! grep -q '^ok   lint-os ' <<< "$out" || fail "closeout-ratchet ran lint-os, which lint already runs: $out"
 grep -q '^ok   lint-proto ' <<< "$out" || fail "closeout-ratchet skipped lint-proto: $out"
 grep -q "^ok   proto-breaking (base=\\[$fork\\])" <<< "$out" || fail "closeout-ratchet did not judge the protos against the fork point: $out"
 grep -q '^ok   ratchet (base 2 red; here 1 red, 1 turned green)' <<< "$out" || fail "closeout-ratchet: no ratchet line: $out"
-grep -q '^ok   closeout-ratchet (8 gates; base [0-9a-f]\{7\}: 2 red, 1 turned green) ' <<< "$out" || fail "closeout-ratchet summary: $out"
+grep -q '^ok   closeout-ratchet (7 gates; base [0-9a-f]\{7\}: 2 red, 1 turned green) ' <<< "$out" || fail "closeout-ratchet summary: $out"
 # A breaking proto change fails it, and the other gates still run.
 rc=0; out=$(land STUB_PROTO=1) || rc=$?
 [ "$rc" -eq 1 ] || fail "closeout-ratchet with a breaking proto passed ($rc): $out"
@@ -356,7 +357,7 @@ rc=0; out=$(lazy) || rc=$?
 [ "$rc" -eq 0 ] || fail "a landing with no red exited $rc: $out"
 [ ! -e "$mark" ] || fail "a landing with no red built the base's list"
 grep -q "^ok   ratchet (no red scenario here; the base's list is not needed)" <<< "$out" || fail "no-red ratchet line: $out"
-grep -q '^ok   closeout-ratchet (8 gates; base [0-9a-f]\{7\}: list not needed, no red here) ' <<< "$out" || fail "no-red summary: $out"
+grep -q '^ok   closeout-ratchet (7 gates; base [0-9a-f]\{7\}: list not needed, no red here) ' <<< "$out" || fail "no-red summary: $out"
 head_tree=$(git -C "$r" rev-parse 'HEAD^{tree}')
 "$here/../gates/tree-stamp.sh" check "$r" "$head_tree" | grep -q "^tree $head_tree passed closeout-ratchet at " \
     || fail "a passed landing stamped no tree: $(ls "$stamps" 2>&1)"

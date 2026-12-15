@@ -254,6 +254,24 @@ pub fn outage_warn_book(run: &Uuid, attach: u64) -> ReferenceBook {
     )
 }
 
+/// The book of the daemon's record, at the runner's attach number `attach`,
+/// that it is back after an outage that warned the engine of `run`
+/// (`runs::outage_back_key`): a DUPLICATE answer says this attach's was
+/// recorded already, and the engine is told nothing.
+pub fn outage_back_book(run: &Uuid, attach: u64) -> ReferenceBook {
+    let cover = Cover {
+        aggregate: runs::RUN_DOMAIN.to_string(),
+        root: Some(run.clone()),
+        edition: None,
+    };
+    let fact = runs::RecordOutageWarnWithdrawn { attach };
+    book_of(
+        cover,
+        any_of(&fact),
+        runs::outage_back_key(&text(run), attach),
+    )
+}
+
 /// The book of the fact that the clear `clear_id` is about to be handed to the
 /// engine of `session` (rule 6: recorded before the hand, keyed
 /// `sessions::clear_handed_key`): a DUPLICATE answer means it was handed
@@ -546,6 +564,7 @@ pub fn runner_fact_urls() -> Vec<String> {
         url::<sessions::RecordClearHanded>(),
         url::<runs::RecordConversationCleared>(),
         url::<runs::RecordOutageWarnGranted>(),
+        url::<runs::RecordOutageWarnWithdrawn>(),
     ]
 }
 

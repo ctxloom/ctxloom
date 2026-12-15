@@ -126,13 +126,43 @@ pub(crate) async fn attach(
 }
 
 /// The hello of a runner's first attach: attach number one, which the daemon
-/// keys the grant of its outage warning by.
+/// keys the grant of its outage warning by, with no outage behind it.
 fn first_hello(session: &str) -> Hello {
+    hello_with_outage(session, 1, runner_core::OutageState::Attached)
+}
+
+/// The hello of the runner's attach number `attach`, saying what it holds of
+/// the daemon's absence: the daemon records, from `Grace`, that it is back,
+/// so the warned engine is told it once.
+fn hello_with_outage(session: &str, attach: u64, outage: runner_core::OutageState) -> Hello {
+    let outage = match outage {
+        runner_core::OutageState::Attached => {
+            v1::runner_state::Outage::Attached(v1::OutageAttached {})
+        }
+        runner_core::OutageState::Detached => {
+            v1::runner_state::Outage::Detached(v1::OutageDetached {})
+        }
+        runner_core::OutageState::Grace => {
+            v1::runner_state::Outage::Grace(v1::OutageGrace { since: None })
+        }
+    };
     Hello {
         session: session.to_string(),
         pid: std::process::id(),
-        attach: 1,
+        attach,
+        state: Some(v1::RunnerState {
+            outage: Some(outage),
+            ..v1::RunnerState::default()
+        }),
         ..Hello::default()
+    }
+}
+
+/// The page of the withdrawal's record `kind` cites, when it is one.
+fn withdrawn(kind: &attach_response::Kind) -> Option<Cause> {
+    match kind {
+        attach_response::Kind::OutageBack(back) => Some(cause_of(back.cause.clone())),
+        _ => None,
     }
 }
 
@@ -262,8 +292,11 @@ pub(crate) async fn orders(
             // Sent away: nothing recorded asks it, so it cites no page.
             Some(attach_response::Kind::Dismiss(_)) => Some(Order::Stop(cause_of(None))),
             Some(kind) => {
-                if let Some(grant) = granted(&kind) {
-                    if machine.send(Input::WarnGranted(grant)).is_err() {
+                let input = granted(&kind)
+                    .map(Input::WarnGranted)
+                    .or_else(|| withdrawn(&kind).map(Input::WarnWithdrawn));
+                if let Some(input) = input {
+                    if machine.send(input).is_err() {
                         return;
                     }
                 }

@@ -287,6 +287,7 @@ fn the_runners_facts_are_every_runner_fact_its_fed_record_and_its_clear() {
     expected.push(crate::message_url::<sessions::RecordClearHanded>());
     expected.push(crate::message_url::<runs::RecordConversationCleared>());
     expected.push(crate::message_url::<runs::RecordOutageWarnGranted>());
+    expected.push(crate::message_url::<runs::RecordOutageWarnWithdrawn>());
     let mut urls = crate::runner_fact_urls();
     expected.sort();
     urls.sort();

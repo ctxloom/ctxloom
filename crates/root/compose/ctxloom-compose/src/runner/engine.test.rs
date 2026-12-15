@@ -7,9 +7,11 @@ use agent_feed_port::{
     AgentFeed, ChildMessage, Clearing, FeedError, MessageDelivery, Queued, Queueing, Recorded,
     Unsent,
 };
-use runner_core::{Cause, Delivery, Message, RunnerError};
+use runner_core::{Cause, Delivery, Message};
 
-use super::warn_under_grant;
+use agent_feed_port::Gate;
+
+use super::steer_under_grant;
 
 #[derive(Default)]
 struct Recording(Mutex<Vec<(String, MessageDelivery, u64)>>);
@@ -54,7 +56,7 @@ fn grant() -> Cause {
 fn test_a_warning_under_a_grant_is_steered_to_the_engine() {
     let feed = Recording::default();
 
-    let queued = warn_under_grant(&feed, Some(&grant()), &warning());
+    let queued = steer_under_grant(&feed, Gate::OutageWarned, &grant(), &warning());
 
     assert_eq!(queued, Ok(runner_core::Queued::Written));
     assert_eq!(
@@ -63,18 +65,19 @@ fn test_a_warning_under_a_grant_is_steered_to_the_engine() {
     );
 }
 
-/// No grant is no token: nothing reaches the engine, and the refusal is the untokened one.
+/// The withdrawal is steered in the same way, under the page recorded at the re-attach.
 #[test]
-fn test_a_warning_with_no_grant_reaches_nothing() {
+fn test_a_withdrawal_under_its_page_is_steered_to_the_engine() {
     let feed = Recording::default();
+    let withdrawal = Message {
+        id: "grace-withdrawn:1".to_string(),
+        ..warning()
+    };
 
-    let queued = warn_under_grant(&feed, None, &warning());
+    let queued = steer_under_grant(&feed, Gate::OutageWithdrawn, &grant(), &withdrawal);
 
-    assert_eq!(
-        queued,
-        Err(coded_diagnostic::Diagnostic::code(&RunnerError::WarningUntokened).to_string())
-    );
-    assert!(feed.0.lock().unwrap().is_empty());
+    assert_eq!(queued, Ok(runner_core::Queued::Written));
+    assert_eq!(feed.0.lock().unwrap().len(), 1);
 }
 
 /// A grant that names no stream proves nothing recorded: nothing reaches the engine.
@@ -86,6 +89,6 @@ fn test_a_warning_under_a_grant_of_no_stream_reaches_nothing() {
         sequence: 3,
     };
 
-    assert!(warn_under_grant(&feed, Some(&unrooted), &warning()).is_err());
+    assert!(steer_under_grant(&feed, Gate::OutageWarned, &unrooted, &warning()).is_err());
     assert!(feed.0.lock().unwrap().is_empty());
 }

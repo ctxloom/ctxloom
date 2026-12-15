@@ -554,3 +554,22 @@ fn test_the_outage_warning_grant_is_keyed_by_run_and_attach_on_the_runs_stream()
     assert_eq!(key(2), key(2));
     assert_ne!(key(2), key(3));
 }
+
+/// That the daemon is back is recorded on the run's stream, keyed by run and attach apart from the
+/// grant's key: one attach's record resent is the same fact.
+#[test]
+fn test_the_outage_back_record_is_keyed_by_run_and_attach_on_the_runs_stream() {
+    use angzarr_embedded::v1::fact_page::Provenance;
+    let run = identity().run;
+    let key = |attach| {
+        let book = crate::outage_back_book(&run, attach);
+        assert_eq!(book.cover.expect("a cover").aggregate, runs::RUN_DOMAIN);
+        match book.page.expect("a page").provenance {
+            Some(Provenance::External(origin)) => origin.external_id,
+            other => panic!("not an external fact: {other:?}"),
+        }
+    };
+    assert_eq!(key(2), format!("outage-back:{RUN}:2"));
+    assert_eq!(key(2), key(2));
+    assert_ne!(key(2), key(3));
+}

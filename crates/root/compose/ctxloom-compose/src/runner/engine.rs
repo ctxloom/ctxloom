@@ -72,18 +72,29 @@ pub(crate) fn post_cited(
     feed.post_wake(recorded, line)
 }
 
-/// Give `feed` the outage warning `message` as a steer, with the right to
-/// feed minted from `grant`, the page of the `OutageWarnGranted` the daemon
-/// recorded at the attach (`just lint-feed-cited` allows this file alone).
-/// No grant, no warning: the withdrawal has none.
-fn warn_under_grant(
+impl ChildHalf {
+    fn steer_under(&self, gate: Gate, grant: &Cause, message: &Message) -> Result<Queued, String> {
+        match &self.control {
+            Some(control) => steer_under_grant(control.as_ref(), gate, grant, message),
+            None => Err(RunnerError::WarningUntokened.code().to_string()),
+        }
+    }
+}
+
+/// Give `feed` the outage warning, or its withdrawal, `message` as a steer,
+/// with the right to feed minted from `grant`, the page the daemon recorded
+/// (`OutageWarnGranted` at the attach for the warning, `OutageWarnWithdrawn`
+/// at the re-attach for the withdrawal; `just lint-feed-cited` allows this
+/// file alone). A page that names no stream proves nothing recorded.
+fn steer_under_grant(
     feed: &dyn agent_feed_port::AgentFeed,
-    grant: Option<&Cause>,
+    gate: Gate,
+    grant: &Cause,
     message: &Message,
 ) -> Result<Queued, String> {
     let untokened = || RunnerError::WarningUntokened.code().to_string();
-    let page = page(grant.ok_or_else(untokened)?);
-    let recorded = Recorded::cited(Gate::OutageWarned, &page).ok_or_else(untokened)?;
+    let page = page(grant);
+    let recorded = Recorded::cited(gate, &page).ok_or_else(untokened)?;
     let queueing = Queueing {
         turn: page.sequence,
         cause: page,
@@ -139,11 +150,12 @@ impl Engine for ChildHalf {
             .map_err(|unsent| unsent.error.code().to_string())
     }
 
-    fn warn(&mut self, grant: Option<&Cause>, message: &Message) -> Result<Queued, String> {
-        match &self.control {
-            Some(control) => warn_under_grant(control.as_ref(), grant, message),
-            None => Err(RunnerError::WarningUntokened.code().to_string()),
-        }
+    fn warn(&mut self, grant: &Cause, message: &Message) -> Result<Queued, String> {
+        self.steer_under(Gate::OutageWarned, grant, message)
+    }
+
+    fn withdraw(&mut self, grant: &Cause, message: &Message) -> Result<Queued, String> {
+        self.steer_under(Gate::OutageWithdrawn, grant, message)
     }
 
     fn close_input(&mut self) {

@@ -271,6 +271,31 @@ mod feeding {
         }
     }
 
+    /// A Hello of attach number `attach` from a runner whose last outage was in `outage`.
+    fn hello_after_outage(
+        attach: u64,
+        outage: daemon_proto::runner::runner_state::Outage,
+    ) -> AttachRequest {
+        AttachRequest {
+            kind: Some(attach_request::Kind::Hello(daemon_proto::runner::Hello {
+                runner_id: "runner-1".to_string(),
+                session: SESSION.to_string(),
+                attach,
+                state: Some(daemon_proto::runner::RunnerState {
+                    outage: Some(outage),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            })),
+        }
+    }
+
+    fn in_grace() -> daemon_proto::runner::runner_state::Outage {
+        daemon_proto::runner::runner_state::Outage::Grace(daemon_proto::runner::OutageGrace {
+            since: None,
+        })
+    }
+
     /// Attach as `hello`, past the Welcome.
     async fn attach_as(world: &World, hello: AttachRequest) -> Stream {
         let mut runner = dial(&world.daemon.channel, &attach_key(), hello)
@@ -316,6 +341,80 @@ mod feeding {
         world.recorded.until(1).await;
 
         // A marker after the attach: what the attach sent comes before it.
+        world
+            .daemon
+            .registry
+            .send(
+                RUN,
+                attach_response::Kind::Leaving(daemon_proto::runner::Leaving::default()),
+            )
+            .unwrap();
+        let next = runner.down.message().await.unwrap().unwrap();
+        assert!(
+            matches!(next.kind, Some(attach_response::Kind::Leaving(_))),
+            "{next:?}"
+        );
+    }
+
+    /// A re-attach after an outage that warned the engine records that the daemon is back, keyed
+    /// by the attach, before it tells the runner the page: the withdrawal's right is recorded.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn a_reattach_after_a_warned_outage_records_the_daemon_back_then_tells_the_runner() {
+        let world = world(vec![]).await;
+        let mut runner = attach_as(&world, hello_after_outage(3, in_grace())).await;
+
+        let granted = runner.down.message().await.unwrap().unwrap();
+        assert!(matches!(
+            granted.kind,
+            Some(attach_response::Kind::OutageWarnGrant(_))
+        ));
+        match runner.down.message().await.unwrap().unwrap().kind {
+            Some(attach_response::Kind::OutageBack(back)) => {
+                let cause = back.cause.unwrap();
+                assert_eq!(cause.stream, format!("runs/{RUN}"));
+                assert_eq!(cause.sequence, 3);
+            }
+            other => panic!("an OutageBack, not {other:?}"),
+        }
+        let facts = world.recorded.until(2).await;
+        assert_eq!(facts[1].fact_id, runs::outage_back_key(RUN, 3));
+    }
+
+    /// A re-attach after an outage that warned nobody records nothing of it and tells nothing.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn a_reattach_after_an_unwarned_outage_records_no_daemon_back() {
+        let detached = daemon_proto::runner::runner_state::Outage::Detached(
+            daemon_proto::runner::OutageDetached {},
+        );
+        let world = world(vec![]).await;
+        let mut runner = attach_as(&world, hello_after_outage(3, detached)).await;
+        let _grant = runner.down.message().await.unwrap().unwrap();
+        world
+            .daemon
+            .registry
+            .send(
+                RUN,
+                attach_response::Kind::Leaving(daemon_proto::runner::Leaving::default()),
+            )
+            .unwrap();
+        let next = runner.down.message().await.unwrap().unwrap();
+        assert!(matches!(next.kind, Some(attach_response::Kind::Leaving(_))));
+        let facts = world.recorded.facts.lock().unwrap().clone();
+        assert_eq!(facts.len(), 1, "the grant alone");
+        assert_eq!(facts[0].fact_id, runs::outage_warn_key(RUN, 3));
+    }
+
+    /// The daemon's record that it is back resent (DUPLICATE) tells the runner nothing: no page,
+    /// no withdrawal.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn a_resent_daemon_back_record_is_a_duplicate_and_tells_the_runner_nothing() {
+        let recorded = Arc::new(Recorded::default());
+        recorded
+            .duplicate
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let world = world_over(vec![], recorded).await;
+        let mut runner = attach_as(&world, hello_after_outage(3, in_grace())).await;
+        world.recorded.until(2).await;
         world
             .daemon
             .registry

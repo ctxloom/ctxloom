@@ -39,8 +39,8 @@ struct EngineState {
     /// The messages whose telling kills the runner (a panic) before the
     /// engine is asked anything.
     dies_on: BTreeSet<String>,
-    /// The grant each warning was given under, by message id.
-    grants: BTreeMap<String, Option<Cause>>,
+    /// The page each warning or withdrawal was given under, by message id.
+    grants: BTreeMap<String, Cause>,
 }
 
 #[derive(Clone, Default)]
@@ -73,10 +73,10 @@ impl FakeEngine {
             .collect()
     }
 
-    /// The grant `message` was warned under: none for a message that was
-    /// not warned, or warned with no grant (a withdrawal).
+    /// The page `id` was warned or withdrawn under; none for a message that
+    /// was neither.
     pub(crate) fn grant_of(&self, id: &str) -> Option<Cause> {
-        self.0.borrow().grants.get(id).cloned().flatten()
+        self.0.borrow().grants.get(id).cloned()
     }
 
     /// `message` told, as its answer says.
@@ -126,11 +126,19 @@ impl Engine for FakeEngine {
         self.answered(message)
     }
 
-    fn warn(&mut self, grant: Option<&Cause>, message: &Message) -> Result<Queued, String> {
+    fn warn(&mut self, grant: &Cause, message: &Message) -> Result<Queued, String> {
         self.0
             .borrow_mut()
             .grants
-            .insert(message.id.clone(), grant.cloned());
+            .insert(message.id.clone(), grant.clone());
+        self.answered(message)
+    }
+
+    fn withdraw(&mut self, grant: &Cause, message: &Message) -> Result<Queued, String> {
+        self.0
+            .borrow_mut()
+            .grants
+            .insert(message.id.clone(), grant.clone());
         self.answered(message)
     }
 

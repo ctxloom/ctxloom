@@ -40,6 +40,7 @@ expect 0 "$(fixture a-comment '// Recorded::cited is the runner token
 fn f() {}' crates/core/application/x/src/lib.rs)" "a mention in a comment"
 expect 1 "$(fixture violation 'fn f() { let _ = Recorded::cited(g, &c); }' crates/core/application/x/src/lib.rs)" "a call in another crate"
 expect 1 "$(fixture warn-outside 'fn f() { let _ = Recorded::cited(Gate::OutageWarned, &grant); }' crates/core/application/runner-core/src/runner.rs)" "an outage warning's grant cited in runner-core"
+expect 1 "$(fixture withdraw-outside 'fn f() { let _ = Recorded::cited(Gate::OutageWithdrawn, &page); }' crates/core/application/runner-core/src/runner.rs)" "an outage withdrawal's page cited in runner-core"
 expect 1 "$(fixture sibling 'fn f() { let _ = Recorded::cited(g, &c); }' crates/root/compose/ctxloom-compose/src/runner/link.rs)" "a call in another file of the runner"
 expect 1 "$(fixture qualified 'fn f() { let _ = agent_feed_port::Recorded::cited(g, &c); }' crates/core/application/x/src/lib.rs)" "a qualified path"
 expect 1 "$(fixture as-value 'fn f() { let make = Recorded::cited; let _ = make(g, &c); }' crates/core/application/x/src/lib.rs)" "taken as a value"

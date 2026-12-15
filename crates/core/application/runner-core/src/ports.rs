@@ -22,9 +22,13 @@ pub trait Engine {
 
     /// Give the engine the outage's warning `message`, under `grant`, the
     /// page of the grant the daemon recorded at the attach (it cannot be
-    /// recorded when the warning is due: the daemon is gone), or its
-    /// withdrawal, which has no grant and is not given.
-    fn warn(&mut self, grant: Option<&Cause>, message: &Message) -> Result<Queued, String>;
+    /// recorded when the warning is due: the daemon is gone).
+    fn warn(&mut self, grant: &Cause, message: &Message) -> Result<Queued, String>;
+
+    /// Tell the engine the daemon is back, withdrawing the warning, under
+    /// `grant`, the page of the withdrawal the daemon recorded at the
+    /// re-attach.
+    fn withdraw(&mut self, grant: &Cause, message: &Message) -> Result<Queued, String>;
 
     /// Close the engine's input, so it exits after the turn in flight.
     fn close_input(&mut self);

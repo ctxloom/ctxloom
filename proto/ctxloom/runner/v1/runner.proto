@@ -186,6 +186,7 @@ message AttachResponse {
     Leaving leaving = 11;
     Policy policy = 12;
     OutageWarnGrant outage_warn_grant = 13;
+    OutageBack outage_back = 14;
   }
 }
 
@@ -195,6 +196,14 @@ message AttachResponse {
 // is due its warning: a record needs the daemon, a warning is needed when
 // there is none. Sent only on a first recording; a DUPLICATE sends none.
 message OutageWarnGrant {
+  Cause cause = 1;
+}
+
+// The daemon is back, and recorded it (`OutageWarnWithdrawn`, keyed by run and
+// attach) because the runner's hello said its last outage warned its engine:
+// the runner tells the engine the warning is withdrawn, under the page this
+// cites, once. Sent only on a first recording.
+message OutageBack {
   Cause cause = 1;
 }
 

@@ -28,7 +28,12 @@ fn a_duplicate_or_unrecorded_answer_is_no_token() {
 #[test]
 fn a_runner_cited_its_recorded_page_holds_the_right_for_its_gate() {
     let page = Cause::on("ctxloom.runs", "0b6c2f1e-6b0d-5a43-9e0f-2d1f4c3b2a10", 4);
-    for gate in [Gate::TurnQueued, Gate::ClearHanded, Gate::OutageWarned] {
+    for gate in [
+        Gate::TurnQueued,
+        Gate::ClearHanded,
+        Gate::OutageWarned,
+        Gate::OutageWithdrawn,
+    ] {
         let token = Recorded::cited(gate, &page);
         assert_eq!(token.map(|token| token.gate()), Some(gate));
     }

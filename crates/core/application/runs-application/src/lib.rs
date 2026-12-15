@@ -55,9 +55,9 @@ pub use error::diagnostic_samples;
 pub use error::{AppError, EN_US};
 pub use facts::{
     clear_fed_book, clear_handed_book, credential_book, feed_refused_book, held_lost_book,
-    launch_failed_book, lease_book, lease_lapsed_book, lease_taken_book, outage_warn_book,
-    runner_fact_urls, turn_fed_book, turn_fed_book_attempt, turn_refed_book, Fact, Facts,
-    ModelFact, Recorded, RunnerFact,
+    launch_failed_book, lease_book, lease_lapsed_book, lease_taken_book, outage_back_book,
+    outage_warn_book, runner_fact_urls, turn_fed_book, turn_fed_book_attempt, turn_refed_book,
+    Fact, Facts, ModelFact, Recorded, RunnerFact,
 };
 pub use feeds::{Cursor, Feeds, Follow};
 pub use footprint::{

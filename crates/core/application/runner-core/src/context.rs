@@ -85,3 +85,14 @@ impl Default for Outage {
         }
     }
 }
+
+/// What a runner holds of the daemon's absence (a hello's `outage`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OutageState {
+    /// The daemon is attached.
+    Attached,
+    /// The daemon is gone and the engine has been told nothing yet.
+    Detached,
+    /// The engine was warned: the grace is running.
+    Grace,
+}

@@ -2280,6 +2280,28 @@ fn test_the_outage_warning_grant_key_names_the_run_and_the_attach() {
     );
 }
 
+/// That the daemon is back after a warned outage is a fact of a live run, keyed by the attach.
+#[test]
+fn test_the_daemon_back_after_a_warned_outage_is_a_fact_of_the_live_run() {
+    let mut run = Run::enqueued();
+    let events = run.fact(
+        crate::RecordOutageWarnWithdrawn { attach: 2 },
+        "outage-back:r:2",
+    );
+    assert!(
+        matches!(&events[..], [RunEvent::OutageWarnWithdrawn(g)] if g.attach == 2),
+        "{events:?}"
+    );
+    let mut never = Run::new();
+    assert!(never
+        .fact(
+            crate::RecordOutageWarnWithdrawn { attach: 2 },
+            "outage-back:r:2"
+        )
+        .is_empty());
+    assert_eq!(crate::outage_back_key("r", 2), "outage-back:r:2");
+}
+
 fn owed(id: &str) -> crate::OwedMessage {
     crate::OwedMessage {
         message_id: id.to_string(),

@@ -557,21 +557,21 @@ pub(crate) async fn tell_owed(
     Ok(())
 }
 
-/// Record the grant of one outage warning for the runner's attach number
-/// `attach` of `run`, then tell the runner the page it cites: the daemon is up
-/// now, and the warning is needed when it is not, so its right is recorded
-/// first (rule 6) and the runner holds it. A DUPLICATE answer (this attach's
-/// grant, resent) tells nothing, and so does a record that failed: the runner
-/// then holds no right and warns nobody. A runner that counts no attach
-/// (zero) is granted nothing.
-async fn grant_outage_warning(acting: &Acting, registry: &Registry, run: &str, attach: u64) {
-    if attach == 0 {
-        return;
-    }
-    let Some(grant) = turn::outage_warn_record(run, attach) else {
+/// Record `record` (a fact of the runner's attach number `attach`), then,
+/// only when this is its first recording, tell the runner the page it cites
+/// with the message `told` makes of it: the right to the model input is
+/// recorded first (rule 6). A DUPLICATE answer (the same attach's, resent) and
+/// a record that failed tell nothing, so the runner holds no right.
+async fn record_then_tell(
+    (acting, registry, run): (&Acting, &Registry, &str),
+    record: Option<daemon_proto::runner::RecordRequest>,
+    attach: u64,
+    told: fn(Cause) -> attach_response::Kind,
+) {
+    let Some(record) = record else {
         return;
     };
-    let Ok(answered) = acting.writes.record(&acting.credential, None, grant).await else {
+    let Ok(answered) = acting.writes.record(&acting.credential, None, record).await else {
         return;
     };
     let applied = answered.accepted.is_some_and(|accepted| {
@@ -582,12 +582,44 @@ async fn grant_outage_warning(acting: &Acting, registry: &Registry, run: &str, a
             stream: format!("runs/{run}"),
             sequence: attach,
         };
-        let _ = registry.send(
-            run,
-            attach_response::Kind::OutageWarnGrant(daemon_proto::runner::OutageWarnGrant {
+        let _ = registry.send(run, told(cause));
+    }
+}
+
+/// The records of a runner's attach number `hello.attach` that gate what its
+/// engine is told while the daemon is gone and when it is back, each made
+/// while the daemon is up. One of the outage warning's grant, for the next
+/// outage. Another, that the daemon is back, when the hello says the last
+/// outage warned the engine (the withdrawal's right). A runner that counts no
+/// attach (zero) is granted nothing.
+async fn record_outage_rights(
+    acting: &Acting,
+    registry: &Registry,
+    run: &str,
+    hello: &daemon_proto::runner::Hello,
+) {
+    let attach = hello.attach;
+    if attach == 0 {
+        return;
+    }
+    let at = (acting, registry, run);
+    record_then_tell(at, turn::outage_warn_record(run, attach), attach, |cause| {
+        attach_response::Kind::OutageWarnGrant(daemon_proto::runner::OutageWarnGrant {
+            cause: Some(cause),
+        })
+    })
+    .await;
+    let warned = matches!(
+        hello.state.as_ref().and_then(|state| state.outage.as_ref()),
+        Some(daemon_proto::runner::runner_state::Outage::Grace(_))
+    );
+    if warned {
+        record_then_tell(at, turn::outage_back_record(run, attach), attach, |cause| {
+            attach_response::Kind::OutageBack(daemon_proto::runner::OutageBack {
                 cause: Some(cause),
-            }),
-        );
+            })
+        })
+        .await;
     }
 }
 
@@ -668,7 +700,7 @@ impl RunnerService for RunnerServer {
                 false => credential.clone(),
             },
         };
-        grant_outage_warning(&acting, &self.registry, &run, hello.attach).await;
+        record_outage_rights(&acting, &self.registry, &run, &hello).await;
         tokio::spawn(async move {
             // The stream is the runner's liveness: held until this task, which
             // reads it, ends.

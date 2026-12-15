@@ -56,6 +56,11 @@ pub enum Gate {
     /// daemon is not (a record needs the daemon, a warning is needed when it
     /// is gone). The grant's page is the proof the runner spends once.
     OutageWarned,
+    /// `OutageWarnWithdrawn` on the run's stream, keyed
+    /// `outage-back:<run>:<attach ordinal>`: the daemon records it at a
+    /// re-attach after an outage that warned the engine, so the engine is
+    /// told the daemon is back once.
+    OutageWithdrawn,
 }
 
 /// The right to feed an agent's LLM once: what the coordinator answered when
@@ -109,7 +114,8 @@ impl Recorded {
     /// The token a runner holds for `gate`'s fact, from the recorded page
     /// the daemon cited when it told the runner to act (design D12 (i)): a
     /// `TurnQueued` for a feed, a `ClearHanded` for a clear, an
-    /// `OutageWarned` for the grant of one outage warning. The daemon
+    /// `OutageWarned` for the grant of one outage warning, an
+    /// `OutageWithdrawn` for its withdrawal. The daemon
     /// recorded that page before it sent the order, and the runner acts on
     /// each cause once, so the citation is the proof. None for a cause that
     /// names no page, and for any other gate. Only the runner's engine feed
@@ -117,7 +123,7 @@ impl Recorded {
     pub fn cited(gate: Gate, cause: &Cause) -> Option<Recorded> {
         let citable = matches!(
             gate,
-            Gate::TurnQueued | Gate::ClearHanded | Gate::OutageWarned
+            Gate::TurnQueued | Gate::ClearHanded | Gate::OutageWarned | Gate::OutageWithdrawn
         );
         (citable && !cause.stream.is_empty()).then_some(Recorded { gate })
     }

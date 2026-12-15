@@ -680,6 +680,18 @@ impl RunAggregate {
             attach: fact.attach,
         }))
     }
+    /// That the daemon is back after a warned outage: a fact of a live run,
+    /// which the fold does not keep.
+    fn decide_record_outage_warn_withdrawn(
+        &self,
+        fact: RecordOutageWarnWithdrawn,
+        ctx: &Context,
+    ) -> Result<Option<OutageWarnWithdrawn>, Bug> {
+        let _ = ctx;
+        recorded(self.live().then_some(OutageWarnWithdrawn {
+            attach: fact.attach,
+        }))
+    }
     fn decide_record_runner_attached(
         &self,
         fact: RecordRunnerAttached,
@@ -1644,6 +1656,15 @@ impl crate::domain::Run for RunAggregate {
             .map(|event| event.map_or_else(RecordOutageWarnGrantedEmits::none, Into::into))
     }
 
+    fn record_outage_warn_withdrawn(
+        &self,
+        fact: &RecordOutageWarnWithdrawn,
+        ctx: &Context,
+    ) -> Result<RecordOutageWarnWithdrawnEmits, Bug> {
+        self.decide_record_outage_warn_withdrawn(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordOutageWarnWithdrawnEmits::none, Into::into))
+    }
+
     fn record_runner_attached(
         &self,
         fact: &RecordRunnerAttached,
@@ -2066,6 +2087,19 @@ impl crate::domain::Run for RunAggregate {
     fn apply_outage_warn_granted(
         state: &mut Self,
         event: &OutageWarnGranted,
+        page: &PageContext<'_>,
+    ) {
+        apply(
+            &mut state.run,
+            &event.clone().into(),
+            page.sequence.sequence,
+            recorded_of(page),
+        );
+    }
+
+    fn apply_outage_warn_withdrawn(
+        state: &mut Self,
+        event: &OutageWarnWithdrawn,
         page: &PageContext<'_>,
     ) {
         apply(

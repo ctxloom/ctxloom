@@ -5,7 +5,10 @@ use daemon_proto::runner::{attach_response, LaunchContext, Welcome};
 
 use tonic::service::Interceptor as _;
 
-use super::{first_hello, granted, offering, settled, Awaiting, Offering, Settled, Unlinked};
+use super::{
+    first_hello, granted, hello_with_outage, offering, settled, withdrawn, Awaiting, Offering,
+    Settled, Unlinked,
+};
 
 fn welcome() -> Option<attach_response::Kind> {
     Some(attach_response::Kind::Welcome(Welcome {
@@ -112,4 +115,40 @@ fn test_only_the_outage_warn_grant_is_read_as_a_grant() {
     let read = granted(&grant).expect("a grant");
     assert_eq!((read.stream.as_str(), read.sequence), ("runs/r", 1));
     assert!(granted(&attach_response::Kind::Welcome(Welcome::default())).is_none());
+}
+
+/// A hello says what its runner holds of the daemon's absence, so the daemon can tell a warned
+/// outage from one that warned nobody.
+#[test]
+fn test_a_hello_carries_the_runners_outage_state_and_attach() {
+    use daemon_proto::runner::runner_state::Outage;
+    for (held, expected) in [
+        (runner_core::OutageState::Attached, "attached"),
+        (runner_core::OutageState::Detached, "detached"),
+        (runner_core::OutageState::Grace, "grace"),
+    ] {
+        let hello = hello_with_outage("s", 4, held);
+        assert_eq!(hello.attach, 4);
+        let said = match hello.state.and_then(|state| state.outage) {
+            Some(Outage::Attached(_)) => "attached",
+            Some(Outage::Detached(_)) => "detached",
+            Some(Outage::Grace(_)) => "grace",
+            None => "none",
+        };
+        assert_eq!(said, expected);
+    }
+}
+
+/// The daemon's record that it is back is read as the page it cites; no other message is.
+#[test]
+fn test_only_the_outage_back_message_is_read_as_a_withdrawal_page() {
+    let back = attach_response::Kind::OutageBack(daemon_proto::runner::OutageBack {
+        cause: Some(daemon_proto::runner::Cause {
+            stream: "runs/r".to_string(),
+            sequence: 3,
+        }),
+    });
+    let read = withdrawn(&back).expect("a withdrawal page");
+    assert_eq!((read.stream.as_str(), read.sequence), ("runs/r", 3));
+    assert!(withdrawn(&attach_response::Kind::Welcome(Welcome::default())).is_none());
 }

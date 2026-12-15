@@ -9034,6 +9034,9 @@ fn user_launches_all(w: &mut World, owner: &str, children: &[&str], agent: Optio
     let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
     let project = &w.common.project;
     let next = std::sync::atomic::AtomicUsize::new(0);
+    // A launch that fails is said by the step's own panic: a panic inside a
+    // scoped thread reaches the step only as "a scoped thread panicked".
+    let refused = std::sync::Mutex::new(Vec::new());
     std::thread::scope(|scope| {
         for _ in 0..LAUNCHES_AT_ONCE.min(children.len()) {
             scope.spawn(|| loop {
@@ -9055,10 +9058,18 @@ fn user_launches_all(w: &mut World, owner: &str, children: &[&str], agent: Optio
                 }
                 args.push("a task");
                 let launched = project.run_with(&env, &args);
-                assert_eq!(launched.code, 0, "{}", launched.said());
+                if launched.code != 0 {
+                    refused.lock().expect("not poisoned").push(format!(
+                        "{child}: exit {}: {}",
+                        launched.code,
+                        launched.said()
+                    ));
+                }
             });
         }
     });
+    let refused = refused.into_inner().expect("not poisoned");
+    assert!(refused.is_empty(), "launches refused: {refused:#?}");
 }
 
 /// How many launches of a scenario's setup run at once.

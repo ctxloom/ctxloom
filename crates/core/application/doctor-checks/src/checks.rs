@@ -8,7 +8,7 @@ use crate::hooks::Stale;
 
 /// Every check's name, in the order the report lists them: the words
 /// `doctor --check` takes.
-pub const NAMES: [&str; 17] = [
+pub const NAMES: [&str; 18] = [
     "project-config",
     "git-identity",
     "agents-resolve",
@@ -21,6 +21,7 @@ pub const NAMES: [&str; 17] = [
     "stale-distilled",
     "companions",
     "held-facts",
+    "dead-letters",
     "foreign-worktrees",
     "container",
     "engine-wiring",

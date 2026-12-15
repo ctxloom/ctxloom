@@ -331,6 +331,15 @@ pub trait TitleHosting: Send + Sync {
     ) -> TitleHost;
 }
 
+/// The dead letters the kernel keeps, surveyed from the store the daemon
+/// alone opens. The plan tells each to its stream's owner, once.
+pub trait StuckLetters: Send + Sync {
+    /// Every dead letter the store keeps now, or why it could not be read.
+    fn survey(
+        &self,
+    ) -> run_ports::BoxFuture<'_, Result<Vec<session_policies::StuckLetter>, String>>;
+}
+
 /// The wall clock, for what is measured from the time an event was recorded
 /// (a titler's backoff).
 pub trait WallClock: Send + Sync {

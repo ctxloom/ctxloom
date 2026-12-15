@@ -35,6 +35,12 @@ const STOPPED: &str = "stopped";
 
 use daemon_api_contract::HAND_OVER_PERIOD;
 
+/// How often the store's dead letters are surveyed. A dead letter is a
+/// defect that waits for a person, not a fault that worsens, and a survey is
+/// one read per aggregate, so ten minutes tells an owner soon enough without
+/// a standing load on the store.
+pub const STUCK_SURVEY_INTERVAL: std::time::Duration = std::time::Duration::from_secs(600);
+
 /// Where the daemon is, as a child it hosts is told: ctxloom's home, the
 /// directory of the running program (its engine's `PATH` leads with it, so
 /// a hook's bare `ctxloom` resolves), the operating system's name (how that
@@ -385,6 +391,11 @@ pub struct Daemon<E: Edge> {
     /// wall clock): the evidence a lease's lapse is fenced by, so a holder
     /// this daemon has not heard from is given a full lease time from here.
     pub(crate) started: Option<angzarr_embedded::Timestamp>,
+    /// Where the dead letters are surveyed from; none, none are told.
+    stuck_source: Option<Arc<dyn crate::StuckLetters>>,
+    /// The dead letters as last surveyed, and when (on its clock).
+    stuck: Vec<session_policies::StuckLetter>,
+    stuck_surveyed: Option<std::time::Duration>,
     /// How long a hand-over waits for a busy child ([`HAND_OVER_PERIOD`]).
     hand_over_period: std::time::Duration,
     /// When its hand-over began, on its clock.
@@ -516,6 +527,9 @@ impl<E: Edge + 'static> Daemon<E> {
             ticked: false,
             dated: None,
             started: None,
+            stuck_source: None,
+            stuck: Vec::new(),
+            stuck_surveyed: None,
             hand_over_period: HAND_OVER_PERIOD,
             hand_over_began: None,
             guided_once: false,
@@ -775,6 +789,13 @@ impl<E: Edge + 'static> Daemon<E> {
     /// from within its lease's time.
     pub fn keeping_liveness(mut self, liveness: Arc<crate::Liveness>) -> Daemon<E> {
         self.liveness = Some(liveness);
+        self
+    }
+
+    /// The daemon, telling each dead letter `source` surveys to its stream's
+    /// owner, once, at start-up and every [`STUCK_SURVEY_INTERVAL`] after.
+    pub fn surveying_letters(mut self, source: Arc<dyn crate::StuckLetters>) -> Daemon<E> {
+        self.stuck_source = Some(source);
         self
     }
 
@@ -1431,9 +1452,32 @@ impl<E: Edge + 'static> Daemon<E> {
             busy |= self.end_the_idle().await;
             busy |= self.hand_over_the_overdue().await;
         }
+        self.survey_stuck_letters().await;
         busy |= self.take_the_plan(draining).await;
         self.said_if_first_round(began);
         busy
+    }
+
+    /// Survey the dead letters when the interval since the last survey has
+    /// passed (the first round surveys): a letter is a defect that waits, and
+    /// each survey is one read per aggregate, so there is no tight poll. A
+    /// survey that fails is said once and tried again at the next interval.
+    async fn survey_stuck_letters(&mut self) {
+        let Some(source) = self.stuck_source.clone() else {
+            return;
+        };
+        let now = self.clock.as_ref().map(|c| c.now()).unwrap_or_default();
+        if self
+            .stuck_surveyed
+            .is_some_and(|at| now.saturating_sub(at) < STUCK_SURVEY_INTERVAL)
+        {
+            return;
+        }
+        self.stuck_surveyed = Some(now);
+        match source.survey().await {
+            Ok(letters) => self.stuck = letters,
+            Err(error) => (self.say)(&format!("the dead letters could not be surveyed: {error}")),
+        }
     }
 
     /// The first round after the start-up is the one that finds what the
@@ -1502,6 +1546,7 @@ impl<E: Edge + 'static> Daemon<E> {
                     hosted: &hosted,
                     done: &skip,
                     now,
+                    letters: &self.stuck,
                 })
                 .into_iter()
                 .map(|step| (project.clone(), step)),

@@ -43,7 +43,8 @@ use std::collections::BTreeSet;
 
 use angzarr_embedded::Timestamp;
 use daemon_board::{run_text, Board, TitleOwed};
-use sessions::{Delivery, SendMessage, SessionRef, SessionState};
+use runs::RUN_DOMAIN;
+use sessions::{Delivery, SendMessage, SessionRef, SessionState, SESSION_DOMAIN};
 
 use crate::{child_ended, session_cover, Keyed, KeyedFact};
 
@@ -187,6 +188,26 @@ pub struct Scene<'a> {
     pub done: &'a BTreeSet<String>,
     /// The instant of the plan: what a titler's backoff is measured to.
     pub now: Timestamp,
+    /// The dead letters the store keeps, as last surveyed.
+    pub letters: &'a [StuckLetter],
+}
+
+/// A dead letter the kernel keeps, as the plan tells of it: the stream it is
+/// about, where on it, the component that gave up and the reason. The key of
+/// a notice of it is built from these alone, so it is the same each time the
+/// letter is surveyed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StuckLetter {
+    /// The aggregate of the stream the letter is about.
+    pub aggregate: String,
+    /// That stream's root, as UUID text.
+    pub root: String,
+    /// Where on the stream: `seq:<n>` or `command:<id>`.
+    pub at: String,
+    /// The component that could not take its input.
+    pub component: String,
+    /// The reason key (or refusal type) it was given up on.
+    pub why: String,
 }
 
 impl<'a> Scene<'a> {
@@ -213,6 +234,7 @@ pub fn plan(scene: &Scene<'_>) -> Vec<Step> {
     launches(scene, &mut steps);
     closes(scene, &mut steps);
     notices(scene, &mut steps);
+    stuck_letters(scene, &mut steps);
     rehosts(scene, &mut steps);
     runs(scene, &mut steps);
     titles(scene, &mut steps);
@@ -235,6 +257,69 @@ fn titles(scene: &Scene<'_>, steps: &mut Vec<Step>) {
                 owed,
             }),
     );
+}
+
+/// Each dead letter about a child's stream (its session's, or a run of it),
+/// told to the child's open owner, once, by a notice keyed to the letter
+/// (rule 6: the owner's model is told once per letter, whatever restarts or
+/// context clears follow). A session with no owner, a stream of another
+/// aggregate and a stream the board does not hold have no one to tell:
+/// doctor reports them.
+fn stuck_letters(scene: &Scene<'_>, steps: &mut Vec<Step>) {
+    for letter in scene.letters {
+        let child = match letter.aggregate.as_str() {
+            SESSION_DOMAIN => Some(letter.root.as_str()),
+            RUN_DOMAIN => scene
+                .board
+                .run_of_root(&letter.root)
+                .map(|run| run.state.session.as_str()),
+            _ => None,
+        };
+        let Some(child) = child.and_then(|id| scene.board.session(id)) else {
+            continue;
+        };
+        let Some(owner) = child.owner.as_ref() else {
+            continue;
+        };
+        if child.project_id != scene.project_id
+            || scene.board.session(&owner.session).is_none_or(|o| o.closed)
+        {
+            continue;
+        }
+        let Some(cover) = session_cover(&owner.session) else {
+            continue;
+        };
+        let key = format!(
+            "{}stuck:letter:{}/{}:{}:{}",
+            crate::NOTICE_PREFIX,
+            letter.aggregate,
+            letter.root,
+            letter.at,
+            letter.component
+        );
+        steps.push(Step::Send(
+            Keyed {
+                project_id: owner.project_id.clone(),
+                cover,
+                key: key.clone(),
+                command: SendMessage {
+                    message_id: key,
+                    delivery: Delivery::Wake,
+                    text: format!(
+                        "child {} has a dead letter: {} could not take an event ({}); \
+                         see `ctxloom doctor`",
+                        child.harp, letter.component, letter.why
+                    ),
+                    requester: None,
+                    in_reply_to: None,
+                    record_unwakeable: true,
+                    sender_turn: None,
+                    notice_of: None,
+                },
+            }
+            .into(),
+        ));
+    }
 }
 
 /// Each launched child's first task: its owner's plan's, a child in another

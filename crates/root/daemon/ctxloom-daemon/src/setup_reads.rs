@@ -6,15 +6,23 @@
 
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use daemon_api::{ApiError, SetupAnswer, SetupRead};
 use daemon_proto::v1;
+use doctor_checks::DeadLetterFinding;
+
+/// Surveys the dead letters the daemon's store keeps, or says why it cannot.
+pub(crate) type DeadLetterSource =
+    Arc<dyn Fn() -> Result<Vec<DeadLetterFinding>, String> + Send + Sync>;
 
 /// The setup reads of the binary stamped `stamp` (doctor reports it).
 pub(crate) struct SetupReaders {
     pub(crate) home: PathBuf,
     pub(crate) temp: PathBuf,
     pub(crate) stamp: String,
+    /// What doctor's `dead-letters` row surveys; none, no row.
+    pub(crate) dead_letters: Option<DeadLetterSource>,
 }
 
 /// `cause`, a use case's error of the class `exit`, as the call's.
@@ -49,8 +57,16 @@ impl daemon_api::SetupReads for SetupReaders {
             SetupRead::Doctor { deps: only } => {
                 let uses = ctxloom_compose::setup::SetupUseCases::build(&wiring, &self.stamp)
                     .map_err(|e| failed(&e))?;
+                let doctor = match &self.dead_letters {
+                    Some(survey) => {
+                        let survey = Arc::clone(survey);
+                        uses.doctor
+                            .reporting_dead_letters(Box::new(move || survey()))
+                    }
+                    None => uses.doctor,
+                };
                 SetupAnswer::Doctor(v1::RunDoctorResponse {
-                    checks: setup_api::wire::checks(&uses.doctor.report(only)),
+                    checks: setup_api::wire::checks(&doctor.report(only)),
                     ..v1::RunDoctorResponse::default()
                 })
             }

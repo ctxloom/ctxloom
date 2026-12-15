@@ -1123,7 +1123,7 @@ async fn start(
     let calls = served(
         api,
         (fs, files, trash_clock(env)?, env),
-        (home, temp, &stamp),
+        (home, temp, &stamp, core.store_handle()),
         (&engines, terminals, kept, sealing),
     );
     let distilling = hosted_distilling.write_through(&calls, say);
@@ -1157,7 +1157,7 @@ async fn start(
             shared.wake(),
             daemon_port,
         ),
-        (Arc::clone(say), holders.clone()),
+        (Arc::clone(say), holders.clone(), core.store_handle()),
     )
     .hosting_one_shots(Arc::clone(one_shots))
     .keeping_liveness(liveness)
@@ -1601,7 +1601,12 @@ fn served(
         library_station::Clock,
         &Arc<process_env::EnvSnapshot>,
     ),
-    (home, temp, stamp): (&Path, &Path, &str),
+    (home, temp, stamp, store): (
+        &Path,
+        &Path,
+        &str,
+        Arc<angzarr_embedded::angzarr_store_sqlite::SqliteStore>,
+    ),
     (engines, terminals, kept, sealing): (
         &[daemon_application::HostedEngine],
         &Arc<daemon_application::Terminals>,
@@ -1651,6 +1656,10 @@ fn served(
                 home: home.to_path_buf(),
                 temp: temp.to_path_buf(),
                 stamp: stamp.to_string(),
+                dead_letters: Some(super::dead_letters::source(
+                    store,
+                    kept.board.clone().unwrap_or_default(),
+                )),
             }))
             // The remotes', the lock's and the cache's writes, planned
             // where the caller stands, git in its environment (step 10c U4).
@@ -2194,7 +2203,11 @@ fn launcher(
         Arc<tokio::sync::Notify>,
         u16,
     ),
-    (say, holders): (Say, daemon_api::Holders),
+    (say, holders, store): (
+        Say,
+        daemon_api::Holders,
+        Arc<angzarr_embedded::angzarr_store_sqlite::SqliteStore>,
+    ),
 ) -> Daemon<CoreEdge> {
     let lease_seconds = ctxloom_compose::daemon::lease_seconds(env);
     let cap_say = Arc::clone(&say);
@@ -2259,6 +2272,8 @@ fn launcher(
     // The containers of a lost run, removed by the sweep and the reaper
     // before a re-host can meet them.
     .removing(super::containers::container_releases(home, fs, env))
+    // The dead letters the store keeps, each told to its stream's owner once.
+    .surveying_letters(Arc::new(super::dead_letters::StoreLetters(store)))
 }
 
 /// How long past its drain's time a draining daemon that hosts nothing

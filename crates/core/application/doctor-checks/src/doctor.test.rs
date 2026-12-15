@@ -737,3 +737,34 @@ fn a_doctor_reporting_the_broker_has_its_row_before_the_stated_limit() {
     let plain = doctor(&mem, true).report(false);
     assert!(!plain.checks.iter().any(|c| c.check == "broker"));
 }
+
+/// A doctor asked to survey the dead letters has the `dead-letters` row just
+/// before the stated limit; one not asked has none.
+#[test]
+fn a_doctor_reporting_dead_letters_has_its_row_before_the_stated_limit() {
+    let mem = project();
+    let report = doctor(&mem, true)
+        .reporting_dead_letters(Box::new(|| {
+            Ok(vec![crate::DeadLetterFinding {
+                component: "session-index".to_string(),
+                stream: "sessions/0192".to_string(),
+                session: Some("brisk-copper-moth".to_string()),
+                why: "ANGZARR_REASON_UNHANDLED_HANDLER_ERROR".to_string(),
+            }])
+        }))
+        .report(false);
+    let markers: Vec<&str> = report.checks.iter().map(|c| c.check.as_str()).collect();
+    let n = markers.len();
+    assert_eq!(
+        markers[n - 2..],
+        [crate::DEAD_LETTERS_CHECK, "engine-ingestion"],
+        "{markers:?}"
+    );
+    assert_eq!(report.checks[n - 2].status, Status::Warn);
+    assert!(!report.failed(), "a warning is advisory");
+    let plain = doctor(&mem, true).report(false);
+    assert!(!plain
+        .checks
+        .iter()
+        .any(|c| c.check == crate::DEAD_LETTERS_CHECK));
+}

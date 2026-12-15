@@ -1745,3 +1745,122 @@ async fn a_launch_no_engine_hosts_ends_its_incarnation_launch_failed() {
         [(1, "launch-failed".to_string())]
     );
 }
+
+/// A source of dead letters the test sets, and counts the surveys of.
+#[derive(Default)]
+struct Letters {
+    kept: Mutex<Vec<session_policies::StuckLetter>>,
+    surveys: Mutex<u32>,
+}
+
+impl crate::StuckLetters for Letters {
+    fn survey(
+        &self,
+    ) -> run_ports::BoxFuture<'_, Result<Vec<session_policies::StuckLetter>, String>> {
+        Box::pin(async move {
+            *self.surveys.lock().unwrap() += 1;
+            Ok(self.kept.lock().unwrap().clone())
+        })
+    }
+}
+
+/// A clock the test sets.
+#[derive(Default)]
+struct Moved(Mutex<std::time::Duration>);
+
+impl crate::Monotonic for Moved {
+    fn now(&self) -> std::time::Duration {
+        *self.0.lock().unwrap()
+    }
+}
+
+/// A dead letter about `CHILD`'s session stream.
+fn a_letter_on_the_child() -> session_policies::StuckLetter {
+    session_policies::StuckLetter {
+        aggregate: sessions::SESSION_DOMAIN.to_string(),
+        root: CHILD.to_string(),
+        at: "seq:3".to_string(),
+        component: "session-index".to_string(),
+        why: "ANGZARR_REASON_UNHANDLED_HANDLER_ERROR".to_string(),
+    }
+}
+
+/// The ids of the dead-letter notices `session`'s stream holds.
+async fn messages_held(edge: &Arc<TestEdge>, session: &str) -> Vec<String> {
+    edge.events(&session_cover(session), 0)
+        .await
+        .unwrap()
+        .iter()
+        .filter_map(|page| match &page.body {
+            Some(event_page::Body::Event(any)) => match SessionEvent::from_any(any) {
+                Ok(SessionEvent::MessageSent(sent)) if sent.message_id.contains(":stuck:") => {
+                    Some(sent.message_id)
+                }
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect()
+}
+
+/// A dead letter on a child's stream is told to its owner exactly once (rule 6): a daemon that
+/// restarts, and a context clear on the owner, send it no second time.
+#[tokio::test]
+async fn a_dead_letter_is_told_to_the_owner_once_whatever_restarts_or_clears_follow() {
+    let edge = Arc::new(TestEdge::new());
+    mint(&edge, OWNER, "boss", "opencode", None).await;
+    mint(&edge, CHILD, "kid", "opencode", Some(OWNER)).await;
+    let letters = Arc::new(Letters::default());
+    letters.kept.lock().unwrap().push(a_letter_on_the_child());
+    let key = format!("notice:stuck:letter:sessions/{CHILD}:seq:3:session-index");
+    let started = |letters: &Arc<Letters>| {
+        daemon(&edge, Vec::new(), Plans::default()).surveying_letters(Arc::clone(letters) as _)
+    };
+    let mut first = started(&letters);
+    first.start_up(&edge.store, edge.catalog()).await.unwrap();
+    assert!(first.tick(&edge.store, edge.catalog(), false).await, "told");
+    assert_eq!(
+        messages_held(&edge, OWNER).await,
+        std::slice::from_ref(&key)
+    );
+    // The owner's context is cleared, and the daemon restarts, twice.
+    edge.record(runs_application::clear_handed_book(
+        &uuid(OWNER),
+        OWNER,
+        "clear-1",
+    ))
+    .await
+    .unwrap();
+    for _ in 0..2 {
+        let mut again = started(&letters);
+        again.start_up(&edge.store, edge.catalog()).await.unwrap();
+        again.tick(&edge.store, edge.catalog(), false).await;
+        assert!(!sends(&again).contains(&key), "{:?}", sends(&again));
+    }
+    assert_eq!(
+        messages_held(&edge, OWNER).await,
+        std::slice::from_ref(&key),
+        "told once"
+    );
+}
+
+/// The store is surveyed at start-up and then once per interval, not on every round.
+#[tokio::test]
+async fn the_dead_letters_are_surveyed_at_start_and_once_per_interval() {
+    let edge = Arc::new(TestEdge::new());
+    let letters = Arc::new(Letters::default());
+    let clock = Arc::new(Moved::default());
+    let mut daemon = daemon(&edge, Vec::new(), Plans::default())
+        .surveying_letters(Arc::clone(&letters) as _)
+        .clocked(Arc::clone(&clock) as _);
+    daemon.start_up(&edge.store, edge.catalog()).await.unwrap();
+    for _ in 0..3 {
+        daemon.tick(&edge.store, edge.catalog(), false).await;
+    }
+    assert_eq!(*letters.surveys.lock().unwrap(), 1, "the first round only");
+    *clock.0.lock().unwrap() = crate::STUCK_SURVEY_INTERVAL;
+    for _ in 0..3 {
+        daemon.tick(&edge.store, edge.catalog(), false).await;
+    }
+    assert_eq!(*letters.surveys.lock().unwrap(), 2, "then one per interval");
+}

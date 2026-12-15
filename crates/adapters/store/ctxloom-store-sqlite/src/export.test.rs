@@ -166,3 +166,24 @@ async fn test_a_store_of_the_previous_generation_is_refused_naming_the_previous_
     assert_eq!(fs.read(Path::new(&at(DB))).unwrap(), OLD);
     assert_eq!(names(&fs), names_before);
 }
+
+/// The export this generation's frozen store made at angzarr 9786f60 (ledger 1 to 11, before the
+/// outbox trigger column of migration 0012) is read by the transfer's import as the export now
+/// made is: the header's ledger is information, and the rows are the same.
+#[test]
+fn test_an_export_from_before_migration_12_is_read_as_the_current_one_is() {
+    const OLD: &str = include_str!(
+        "../../../../root/bin/ctxloom/fixtures/store/ctxloom-current-9786f60.export.jsonl"
+    );
+    const NOW: &str =
+        include_str!("../../../../root/bin/ctxloom/fixtures/store/ctxloom-current.export.jsonl");
+    let pool = angzarr_store_transfer::descriptor_pool(&[super::DESCRIPTORS]).unwrap();
+    let old = angzarr_store_transfer::check(OLD.as_bytes(), &pool).expect("the old export loads");
+    let now = angzarr_store_transfer::check(NOW.as_bytes(), &pool).expect("the new export loads");
+    assert_eq!(old.ledger, (1..=11).collect::<Vec<u64>>());
+    assert_eq!(now.ledger, (1..=12).collect::<Vec<u64>>());
+    assert!(!old.rows.is_empty());
+    assert_eq!(old.rows, now.rows, "the rows are the same");
+    assert!(old.left_out.is_empty());
+    assert_eq!(old.from, old.to, "no step runs");
+}

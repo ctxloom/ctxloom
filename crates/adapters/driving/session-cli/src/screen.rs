@@ -328,6 +328,10 @@ pub struct Frame {
     /// display draws no asks pane, the focus skips it and no answer key is
     /// hinted.
     pub asks_waiting: bool,
+    /// The header's words for the asks waiting in the whole deck, none when
+    /// none wait: the same words are inside `header`, where the text seam
+    /// reads them, and the display tones them.
+    pub asks_banner: Option<String>,
     /// Whether the log has the focus (the help line names its keys).
     pub log_focused: bool,
     /// The tones of each line of `details`.
@@ -551,6 +555,10 @@ impl Screen {
             Event::Waiting(_) => self.wait(),
             Event::Snapshot(snapshot) => {
                 self.waiting = false;
+                // The person opening the deck is told of the asks already
+                // waiting, once; a later snapshot (a daemon that came back)
+                // holds asks they were shown.
+                let opening = !self.heard;
                 self.heard = true;
                 self.sessions = snapshot
                     .sessions
@@ -562,8 +570,7 @@ impl Screen {
                     .into_iter()
                     .map(|ask| (ask.name.clone(), ask))
                     .collect();
-                // The asks of a snapshot (the first, or the next daemon's) are
-                // what the person finds, not news.
+                self.bell |= opening && !self.asks.is_empty();
                 self.seen_asks.extend(self.asks.keys().cloned());
                 self.logs.clear();
                 self.log_end.clear();
@@ -747,10 +754,26 @@ impl Screen {
         asks
     }
 
-    /// Whether the selected session has an ask waiting.
+    /// The asks waiting on every session but `session`: those of rows the
+    /// filters hide among them, so none is ever out of the person's reach.
+    fn other_asks(&self, session: Option<&str>) -> Vec<&v1::Approval> {
+        self.asks
+            .values()
+            .filter(|ask| Some(ask.child.as_str()) != session)
+            .collect()
+    }
+
+    /// The asks the digit keys can answer: the selected session's, then
+    /// every other waiting ask of the deck.
+    fn answerable(&self, session: Option<&str>) -> Vec<&v1::Approval> {
+        let mut asks = session.map_or_else(Vec::new, |name| self.waiting_asks(name));
+        asks.extend(self.other_asks(session));
+        asks
+    }
+
+    /// Whether any ask waits, on a row in view or not.
     fn has_waiting_asks(&self) -> bool {
-        self.selected_name()
-            .is_some_and(|name| !self.waiting_asks(&name).is_empty())
+        !self.asks.is_empty()
     }
 
     /// The pane with the focus: the asks only while one waits, the table
@@ -763,8 +786,8 @@ impl Screen {
     }
 
     /// The ask the digit keys answer: the cursor's among the waiting ones.
-    fn ask_in_focus(&self, session: &str) -> Option<&v1::Approval> {
-        let waiting = self.waiting_asks(session);
+    fn ask_in_focus(&self, session: Option<&str>) -> Option<&v1::Approval> {
+        let waiting = self.answerable(session);
         waiting
             .get(self.ask_cursor.min(waiting.len().saturating_sub(1)))
             .copied()
@@ -820,9 +843,7 @@ impl Screen {
                 None
             }
             Key::Down | Key::Up if self.focus == Focus::Asks => {
-                let count = before
-                    .as_deref()
-                    .map_or(0, |name| self.waiting_asks(name).len());
+                let count = self.answerable(before.as_deref()).len();
                 self.ask_cursor = match key {
                     Key::Down => (self.ask_cursor + 1).min(count.saturating_sub(1)),
                     _ => self.ask_cursor.saturating_sub(1),
@@ -989,11 +1010,10 @@ impl Screen {
     }
 
     fn chosen(&mut self, session: Option<&str>, nth: usize) -> Option<Effect> {
-        let session = session?;
         let Some(ask) = self.ask_in_focus(session).cloned() else {
             // Nothing waits: if an ask was settled meanwhile (elsewhere), say
             // how, rather than leaving the key unanswered.
-            if let Some(settled) = self.shown_asks(session).first() {
+            if let Some(settled) = session.and_then(|name| self.shown_asks(name).first().copied()) {
                 let how = match settled.option.is_empty() {
                     true => settled.state.clone(),
                     false => format!("{} ({})", settled.state, settled.option),
@@ -1123,10 +1143,24 @@ impl Screen {
                 .join(","),
         };
         let sort = self.sort.as_ref().map_or("tree".to_string(), Sort::word);
+        let waiting = self
+            .asks_banner()
+            .map(|banner| format!("  {banner}"))
+            .unwrap_or_default();
         format!(
-            "ctxloom deck  scope: {}  filter: {filter}  sort: {sort}",
+            "ctxloom deck{waiting}  scope: {}  filter: {filter}  sort: {sort}",
             self.scope
         )
+    }
+
+    /// How many asks wait in the whole deck, on a row in view or not: the
+    /// header says it whatever the filters and the scroll.
+    fn asks_banner(&self) -> Option<String> {
+        let waiting = self.asks.len();
+        (waiting > 0).then(|| {
+            let noun = if waiting == 1 { "ask" } else { "asks" };
+            format!("{} {waiting} {noun} waiting", self.icon)
+        })
     }
 
     fn cells(&self, depth: usize, session: &v1::Session) -> Vec<String> {
@@ -1144,13 +1178,10 @@ impl Screen {
         ]
     }
 
-    /// The asks waiting on a session that is live: an ended session's row
-    /// says it ended, whatever it left unanswered.
+    /// The asks waiting on a session, whatever state its row is in: a
+    /// waiting ask is never left off its row.
     fn asking(&self, session: &v1::Session) -> usize {
-        match v1::session::State::try_from(session.state) {
-            Ok(v1::session::State::Live) => self.waiting_asks(&session.name).len(),
-            _ => 0,
-        }
+        self.waiting_asks(&session.name).len()
     }
 
     /// A row's state: its own, or `ASK` (and the count when several wait)
@@ -1184,8 +1215,20 @@ impl Screen {
                 };
                 (shown, tone)
             }
-            1 => (format!("{} ASK", self.icon), Some(Tone::Ask)),
-            waiting => (format!("{} ASK x{waiting}", self.icon), Some(Tone::Ask)),
+            waiting => {
+                let count = if waiting == 1 {
+                    String::new()
+                } else {
+                    format!(" x{waiting}")
+                };
+                // A live row says only that it asks; any other row keeps its
+                // own state word, which an ask it left waiting must not hide.
+                let own = match v1::session::State::try_from(session.state) {
+                    Ok(v1::session::State::Live) => String::new(),
+                    _ => format!("{} ", state_shown(session)),
+                };
+                (format!("{own}{} ASK{count}", self.icon), Some(Tone::Ask))
+            }
         };
         let age = self.since(session).map(duration_text::format_age);
         (state, tone, age)
@@ -1415,12 +1458,8 @@ impl Screen {
         let harp = selected_name.as_deref().map(last).unwrap_or_default();
         let (status, status_marks): (Vec<String>, Vec<Vec<Mark>>) =
             self.status_lines().into_iter().unzip();
-        let (asks, ask_marks): (Vec<String>, Vec<Vec<Mark>>) = selected_name
-            .as_deref()
-            .map(|name| self.ask_lines(name))
-            .unwrap_or_default()
-            .into_iter()
-            .unzip();
+        let (asks, ask_marks): (Vec<String>, Vec<Vec<Mark>>) =
+            self.ask_lines(selected_name.as_deref()).into_iter().unzip();
         let (log, log_marks) = self.log_section(selected_name.as_deref());
         let harp_at = widths[..3].iter().map(|w| w + 1).sum::<usize>();
         let row_marks = rows
@@ -1447,6 +1486,7 @@ impl Screen {
             log_marks,
             asks_focused: self.focus() == Focus::Asks,
             asks_waiting: self.has_waiting_asks(),
+            asks_banner: self.asks_banner(),
             log_focused: self.focus() == Focus::Log,
             groups: self.groups(&rows),
             harps: rows
@@ -1534,71 +1574,104 @@ impl Screen {
         status
     }
 
-    fn ask_lines(&self, session: &str) -> Vec<(String, Vec<Mark>)> {
-        let mut lines = Vec::new();
+    /// The asks pane's lines: the selected session's asks (waiting, then the
+    /// last settled), then, under a line of their own, every other ask
+    /// waiting in the deck, so none hides behind a filter or a row.
+    fn ask_lines(&self, session: Option<&str>) -> Vec<(String, Vec<Mark>)> {
         let focus = self.ask_in_focus(session).map(|ask| ask.name.clone());
-        let cursor = |at: usize, len: usize| Mark {
-            at,
-            len,
-            tone: Tone::Cursor,
-        };
-        for ask in self.shown_asks(session) {
-            let name = last(&ask.name);
-            if ask.state == "waiting" || ask.state.is_empty() {
-                // `>` marks the ask the digit keys answer, as the table
-                // marks its selected row.
-                let focused = focus.as_deref() == Some(ask.name.as_str());
-                let mark = if focused { '>' } else { ' ' };
-                // The ask the digit keys answer shows its whole input, over
-                // as many lines as it has; the others stay one line.
-                let (first, rest) = match focused {
-                    true => input_of(&ask.tool_name, &ask.input_excerpt),
-                    false => (ask.input_excerpt.clone(), Vec::new()),
-                };
-                lines.push((
-                    plain(format!("{mark} {name} {} {first}", ask.tool_name).trim_end()),
-                    if focused {
-                        vec![cursor(0, 1)]
-                    } else {
-                        Vec::new()
-                    },
-                ));
-                // The options are one line, each number its own mark.
-                let mut options = "    ".to_string();
-                let mut marks = Vec::new();
-                for (at, option) in ask.options.iter().enumerate() {
-                    if at > 0 {
-                        options.push_str("   ");
-                    }
-                    let number = (at + 1).to_string();
-                    marks.push(cursor(options.chars().count(), number.len()));
-                    options.push_str(&format!("{number} {}", option.id));
-                }
-                if !ask.options.is_empty() {
-                    lines.push((plain(&options), marks));
-                }
-                lines.extend(rest.into_iter().map(|line| (plain(&line), Vec::new())));
-            } else {
-                // The state comes before the excerpt, which is the part a
-                // narrow terminal cuts.
-                let how = match ask.option.is_empty() {
-                    true => ask.state.clone(),
-                    false => format!("{} {}", ask.state, ask.option),
-                };
-                let line = plain(&format!(
-                    "  {name} {how} {} {}",
-                    ask.tool_name, ask.input_excerpt
-                ));
-                let all = Mark {
-                    at: 0,
-                    len: line.chars().count(),
-                    tone: Tone::Quiet,
-                };
-                lines.push((line, vec![all]));
-            }
+        // The table's selected row alone carries a `>` while the asks do not
+        // have the focus: another session's ask is marked only once they do.
+        let others_focus = focus.as_deref().filter(|_| self.focus() == Focus::Asks);
+        let mut lines = Vec::new();
+        for ask in session.map_or_else(Vec::new, |name| self.shown_asks(name)) {
+            lines.extend(ask_entry(ask, focus.as_deref(), None));
+        }
+        let others = self.other_asks(session);
+        if !others.is_empty() {
+            let heading = plain(&format!("  other asks waiting ({})", others.len()));
+            let all = Mark {
+                at: 0,
+                len: heading.chars().count(),
+                tone: Tone::Quiet,
+            };
+            lines.push((heading, vec![all]));
+        }
+        for ask in others {
+            lines.extend(ask_entry(ask, others_focus, Some(last(&ask.child))));
         }
         lines
     }
+}
+
+/// One ask as the asks pane lists it: a waiting one with its options (and,
+/// when it is the ask of a session not selected, the session it waits on), a
+/// settled one as a quiet line saying how it was answered.
+fn ask_entry(
+    ask: &v1::Approval,
+    focus: Option<&str>,
+    of: Option<&str>,
+) -> Vec<(String, Vec<Mark>)> {
+    let cursor = |at: usize, len: usize| Mark {
+        at,
+        len,
+        tone: Tone::Cursor,
+    };
+    let name = last(&ask.name);
+    let mut lines = Vec::new();
+    if ask.state == "waiting" || ask.state.is_empty() {
+        // `>` marks the ask the digit keys answer, as the table marks its
+        // selected row.
+        let focused = focus == Some(ask.name.as_str());
+        let mark = if focused { '>' } else { ' ' };
+        // The ask the digit keys answer shows its whole input, over as many
+        // lines as it has; the others stay one line.
+        let (first, rest) = match focused {
+            true => input_of(&ask.tool_name, &ask.input_excerpt),
+            false => (ask.input_excerpt.clone(), Vec::new()),
+        };
+        let whose = of.map(|harp| format!("  ({harp})")).unwrap_or_default();
+        lines.push((
+            plain(format!("{mark} {name} {} {first}{whose}", ask.tool_name).trim_end()),
+            if focused {
+                vec![cursor(0, 1)]
+            } else {
+                Vec::new()
+            },
+        ));
+        // The options are one line, each number its own mark.
+        let mut options = "    ".to_string();
+        let mut marks = Vec::new();
+        for (at, option) in ask.options.iter().enumerate() {
+            if at > 0 {
+                options.push_str("   ");
+            }
+            let number = (at + 1).to_string();
+            marks.push(cursor(options.chars().count(), number.len()));
+            options.push_str(&format!("{number} {}", option.id));
+        }
+        if !ask.options.is_empty() {
+            lines.push((plain(&options), marks));
+        }
+        lines.extend(rest.into_iter().map(|line| (plain(&line), Vec::new())));
+    } else {
+        // The state comes before the excerpt, which is the part a narrow
+        // terminal cuts.
+        let how = match ask.option.is_empty() {
+            true => ask.state.clone(),
+            false => format!("{} {}", ask.state, ask.option),
+        };
+        let line = plain(&format!(
+            "  {name} {how} {} {}",
+            ask.tool_name, ask.input_excerpt
+        ));
+        let all = Mark {
+            at: 0,
+            len: line.chars().count(),
+            tone: Tone::Quiet,
+        };
+        lines.push((line, vec![all]));
+    }
+    lines
 }
 
 /// A waiting ask's input as the selected ask shows it: what goes on the

@@ -66,6 +66,22 @@ fn tree() -> Screen {
         ],
         vec![ask("ask-a", "brisk-copper-moth")],
     ));
+    // The bell for the asks waiting at open is the open test's to take.
+    screen.take_bell();
+    screen
+}
+
+/// A screen with two live sessions and one ask on a session the watch's
+/// filters leave out of the table.
+fn with_hidden_ask() -> Screen {
+    let mut screen = Screen::new("this project", None);
+    screen.apply(snapshot(
+        vec![
+            session("amber-quiet-heron", "", "", 10),
+            session("brisk-copper-moth", "amber-quiet-heron", "reviewer", 20),
+        ],
+        vec![ask("ask-h", "title-copper-moth")],
+    ));
     screen
 }
 
@@ -563,11 +579,116 @@ fn test_no_row_is_highlighted_when_no_ask_waits() {
     assert!(!frame.text().contains("highlighted"));
 }
 
-/// The asks already in the opening snapshot ring no bell.
+/// The asks waiting in the opening snapshot ring the bell once.
 #[test]
-fn test_the_asks_in_the_snapshot_at_open_ring_no_bell() {
-    let mut screen = tree();
+fn test_the_asks_waiting_at_open_ring_the_bell_once() {
+    let mut screen = Screen::new("this project", None);
+    screen.apply(snapshot(
+        vec![session("brisk-copper-moth", "", "", 20)],
+        vec![
+            ask("ask-a", "brisk-copper-moth"),
+            ask("ask-b", "brisk-copper-moth"),
+        ],
+    ));
+    assert!(screen.take_bell());
+    assert!(!screen.take_bell(), "taken once");
+}
+
+/// An opening snapshot with no ask waiting rings nothing.
+#[test]
+fn test_an_opening_snapshot_with_no_ask_rings_no_bell() {
+    let mut screen = Screen::new("this project", None);
+    screen.apply(snapshot(
+        vec![session("brisk-copper-moth", "", "", 20)],
+        vec![],
+    ));
     assert!(!screen.take_bell());
+}
+
+/// The header says how many asks wait, though no row holds them.
+#[test]
+fn test_the_header_says_the_asks_waiting_whatever_the_rows() {
+    let frame = with_hidden_ask().frame();
+    assert!(frame.header.contains("1 ask waiting"), "{}", frame.header);
+    assert!(frame
+        .text()
+        .lines()
+        .next()
+        .unwrap()
+        .contains("1 ask waiting"));
+    let mut two = with_hidden_ask();
+    two.apply(asked("ask-i", "brisk-copper-moth"));
+    assert!(two.frame().header.contains("2 asks waiting"));
+}
+
+/// No ask waiting, no count in the header.
+#[test]
+fn test_the_header_says_no_asks_when_none_wait() {
+    let mut screen = tree();
+    screen.apply(v1::TopEvent {
+        event: Some(v1::top_event::Event::ApprovalSettled(
+            v1::TopApprovalSettled {
+                approval: Some(v1::Approval {
+                    state: "answered".to_string(),
+                    ..ask("ask-a", "brisk-copper-moth")
+                }),
+            },
+        )),
+    });
+    assert!(!screen.frame().header.contains("waiting"));
+}
+
+/// An ask on a session the table does not hold is listed in the asks pane,
+/// and the digit keys answer it from there.
+#[test]
+fn test_an_ask_of_a_session_outside_the_table_is_listed_and_answered() {
+    let mut screen = with_hidden_ask();
+    let text = screen.frame().text();
+    assert!(text.contains("ask-h Bash rm -rf build/"), "{text}");
+    assert!(text.contains("title-copper-moth"), "{text}");
+    assert_eq!(screen.key(Key::Tab), None);
+    assert!(screen.frame().asks_focused);
+    assert_eq!(
+        screen.key(Key::Digit(4)),
+        Some(Effect::Choose {
+            ask: Box::new(ask("ask-h", "title-copper-moth")),
+            option: "deny".to_string()
+        })
+    );
+}
+
+/// The selected session's own asks come first, then the others', and the
+/// cursor walks across both.
+#[test]
+fn test_the_cursor_walks_the_selected_sessions_asks_then_the_others() {
+    let mut screen = tree();
+    screen.apply(asked("ask-z", "title-copper-moth"));
+    screen.key(Key::Down);
+    screen.key(Key::Tab);
+    screen.key(Key::Down);
+    let Some(Effect::Choose { ask, .. }) = screen.key(Key::Digit(1)) else {
+        panic!("no answer");
+    };
+    assert_eq!(ask.name, "projects/p/approvals/ask-z");
+}
+
+/// An ask waiting on a session that is not live still shows on its row.
+#[test]
+fn test_a_waiting_ask_shows_on_a_row_that_is_not_live() {
+    let mut screen = Screen::new("this project", None);
+    let mut ended = session("brisk-copper-moth", "", "", 20);
+    ended.state = v1::session::State::Ended as i32;
+    screen.apply(snapshot(
+        vec![ended],
+        vec![ask("ask-a", "brisk-copper-moth")],
+    ));
+    let frame = screen.frame();
+    assert!(
+        frame.rows[0].contains(&format!("{ICON_ASCII} ASK")),
+        "{}",
+        frame.rows[0]
+    );
+    assert_eq!(frame.alerts, [0]);
 }
 
 /// A new ask rings the bell once.

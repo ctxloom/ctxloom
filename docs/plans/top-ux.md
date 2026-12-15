@@ -246,6 +246,14 @@ ctxloom deck      3 sessions, 1 ask waiting          scope: this project  filter
   `  ` separators to place the parts.
 - Seam: unchanged.
 - Gain: low to medium. It gives the ask count a fixed place.
+- Built so far (the Captain's ruling, 2026-12-15): the header always says
+  `ctxloom deck  ! N asks waiting ...` while any ask waits in the whole deck,
+  whatever the filters and scroll. Filters narrow the session table, never the
+  asks: the asks pane lists the selected session's asks, then `other asks
+  waiting (N)`, every other waiting ask, answered by the same digit keys
+  (`tab` to the asks, up/down to the ask). Opening the deck with asks already
+  waiting rings the bell once. A row with an ask waiting says `ASK` in any
+  state (an ended row reads `ended ! ASK`).
 
 ## Ranking
 

@@ -426,7 +426,11 @@ fn test_a_new_ask_is_drawn_with_the_bell_once_and_no_other_frame_rings() {
     )
     .unwrap();
     let bells: Vec<bool> = display.frames.iter().map(|f| f.bell).collect();
-    assert_eq!(bells, [false, true], "the snapshot's ask is no news");
+    assert_eq!(
+        bells,
+        [true, true],
+        "the snapshot's ask rings at open, the new ask rings once"
+    );
 }
 
 /// A display whose clock a test sets, drawing into a list.

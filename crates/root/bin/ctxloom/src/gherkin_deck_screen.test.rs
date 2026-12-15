@@ -553,6 +553,35 @@ fn first_row_no_line(w: &mut World, harp: String, line: String) {
     assert!(!frame.status.contains(&line), "{:#?}", frame.status);
 }
 
+#[then(expr = "the first frame has a row for {string} and the line {string}")]
+fn first_row_and_line(w: &mut World, harp: String, line: String) {
+    let frame = parts(&first(w));
+    assert!(has_row(&frame, &harp), "{:#?}", frame.rows);
+    assert!(frame.status.contains(&line), "{:#?}", frame.status);
+}
+
+#[then(expr = "the first frame's header says {string}")]
+fn first_header_says(w: &mut World, words: String) {
+    let frame = parts(&first(w));
+    assert!(frame.header.contains(&words), "{:#?}", frame.header);
+}
+
+#[then(expr = "a later frame's header does not say {string}")]
+fn later_header_not(w: &mut World, words: String) {
+    until(w, "whose header lacks that", |p| !p.header.contains(&words));
+}
+
+#[then(expr = "the first frame's asks section lists {string} and {string}")]
+fn first_asks_list(w: &mut World, tool: String, input: String) {
+    let frame = parts(&first(w));
+    let text = frame.asks.join("\n");
+    assert!(
+        text.contains(&tool) && text.contains(&input),
+        "{:#?}",
+        frame.asks
+    );
+}
+
 #[then(expr = "a frame has the line {string}")]
 fn a_frame_has_line(w: &mut World, line: String) {
     until_any(w, "with that line", |p| p.status.contains(&line));
@@ -662,8 +691,13 @@ fn asks_section(w: &mut World, title: String, holds: String) {
 
 #[then(regex = r#"^the frame has "(--- asks of [^"]+)" and its asks section holds no ask$"#)]
 fn asks_section_empty(w: &mut World, title: String) {
+    // The section holds the selected session's own asks, then the line that
+    // opens the deck's other waiting asks: those are not its asks.
     until(w, "with that empty asks section", |p| {
-        p.asks_title == title && p.asks.is_empty()
+        p.asks_title == title
+            && p.asks
+                .first()
+                .is_none_or(|line| line.starts_with("  other asks waiting"))
     });
 }
 

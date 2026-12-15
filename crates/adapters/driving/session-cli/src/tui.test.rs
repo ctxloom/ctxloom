@@ -59,6 +59,7 @@ fn the_table_is_above_the_pane_and_the_selected_row_is_marked() {
         asks: vec!["> ask-a Bash".to_string()],
         ask_marks: vec![vec![]],
         asks_waiting: true,
+        asks_banner: None,
         ..frame()
     };
     let lines = painted_rows(&asked, 80);
@@ -487,6 +488,7 @@ fn test_a_screens_own_hint_is_not_on_the_general_row_and_the_reverse() {
 fn test_a_screen_row_too_long_for_the_terminal_wraps_above_the_general_row() {
     let table = Frame {
         asks_waiting: true,
+        asks_banner: None,
         ..toned()
     };
     let own = screen_row(&table);
@@ -513,6 +515,7 @@ fn test_at_80_columns_every_hint_of_every_scope_is_painted() {
             Frame {
                 asks_focused: true,
                 asks_waiting: true,
+                asks_banner: None,
                 ..toned()
             },
         ),
@@ -527,6 +530,7 @@ fn test_at_80_columns_every_hint_of_every_scope_is_painted() {
     ] {
         let frame = Frame {
             asks_waiting: true,
+            asks_banner: None,
             ..frame
         };
         let bar = format!("{}\n{}", screen_row(&frame), last_line(&frame));
@@ -754,6 +758,7 @@ fn test_the_asks_pane_appears_when_an_ask_arrives() {
         asks: vec!["> ask-a Bash".to_string()],
         ask_marks: vec![vec![]],
         asks_waiting: true,
+        asks_banner: None,
         ..empty_panes(Some(1))
     };
     let before = painted_rows(&none, 80);
@@ -774,10 +779,12 @@ fn test_the_asks_pane_appears_when_an_ask_arrives() {
 fn test_the_answer_hint_is_on_the_screen_row_only_while_an_ask_waits() {
     let none = Frame {
         asks_waiting: false,
+        asks_banner: None,
         ..toned()
     };
     let waiting = Frame {
         asks_waiting: true,
+        asks_banner: None,
         ..toned()
     };
     assert!(
@@ -867,6 +874,28 @@ fn test_the_header_is_bold_for_the_name_dim_for_the_facts_and_red_for_the_asking
                 && buffer[(x - 1, 0)].symbol() == " "
         })
         .expect("asking");
+    assert_eq!(buffer[(at, 0)].fg, Color::Red);
+}
+
+/// The header paints the total of asks waiting once, in the asking tone,
+/// whatever the rows say.
+#[test]
+fn test_the_header_paints_the_asks_waiting_total_once_in_red() {
+    let waiting = Frame {
+        header: "ctxloom deck  ! 3 asks waiting  scope: this project  filter: none  sort: tree"
+            .to_string(),
+        asks_banner: Some("! 3 asks waiting".to_string()),
+        ..frame()
+    };
+    let lines = painted_rows(&waiting, 100);
+    assert_eq!(
+        lines[0],
+        "ctxloom deck  2 sessions  ! 3 asks waiting  scope: this project  filter: none  sort: tree"
+    );
+    let buffer = buffer_of(&waiting, true);
+    let at = (0..100)
+        .find(|&x| buffer[(x, 0)].symbol() == "3")
+        .expect("the total");
     assert_eq!(buffer[(at, 0)].fg, Color::Red);
 }
 

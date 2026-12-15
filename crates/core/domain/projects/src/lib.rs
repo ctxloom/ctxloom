@@ -18,6 +18,8 @@ mod domain {
     include!(concat!(env!("OUT_DIR"), "/ctxloom.projects.v1.domain.rs"));
 }
 include!(concat!(env!("OUT_DIR"), "/refusals.rs"));
+/// The status a refusal message of a type URL declares: the wire crate's table, the one source.
+pub use projects_proto::refusal_status_of;
 include!(concat!(env!("OUT_DIR"), "/angzarr-adapters.rs"));
 /// The generated registration reads each component's first implementation at
 /// `crate::default_<component>::Default<Component>`.

@@ -29,6 +29,9 @@ pub use ctxloom::sessions::v0;
 /// `ctxloom.sessions.v1`.
 pub use ctxloom::sessions::v1;
 
+// The refusals' declared statuses, generated from the protos.
+include!(concat!(env!("OUT_DIR"), "/refusals.rs"));
+
 #[cfg(test)]
 #[path = "../../daemon-proto/src/type_pin_support.rs"]
 mod type_pin_support;

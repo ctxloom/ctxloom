@@ -84,7 +84,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let set = std::fs::read(out.join("angzarr.descriptors"))?;
     std::fs::write(
         out.join("refusals.rs"),
-        refusal_status::refusals(&set, &[PACKAGE], "crate::v1", "::prost::Name")?,
+        refusal_status::refusals(&set, &[PACKAGE], "crate::v1", "::prost::Name", true)?,
     )?;
     std::fs::write(out.join("carries.rs"), carries(&set)?)?;
     std::fs::write(out.join("schema_names.rs"), schema_names(&set)?)?;

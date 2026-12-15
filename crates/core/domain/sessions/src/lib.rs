@@ -27,6 +27,8 @@ pub mod domain {
     include!(concat!(env!("OUT_DIR"), "/ctxloom.sessions.v1.domain.rs"));
 }
 include!(concat!(env!("OUT_DIR"), "/refusals.rs"));
+/// The status a refusal message of a type URL declares: the wire crate's table, the one source.
+pub use sessions_proto::refusal_status_of;
 // The generated adapters route every command and apply every event in one function each, which
 // grows a line per event and command: allowed here and nowhere else in the crate.
 #[allow(clippy::too_many_lines)]

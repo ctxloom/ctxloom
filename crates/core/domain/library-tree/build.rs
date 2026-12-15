@@ -26,7 +26,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     angzarr_build::register(PROTOS, &includes, &[])?;
     let out = std::path::PathBuf::from(std::env::var("OUT_DIR")?);
     let set = std::fs::read(out.join("angzarr.descriptors"))?;
-    let refusals = refusal_status::refusals(&set, &["ctxloom.library.v1"], "crate::domain", "")?;
+    let refusals =
+        refusal_status::refusals(&set, &["ctxloom.library.v1"], "crate::domain", "", false)?;
     std::fs::write(out.join("refusals.rs"), refusals)?;
     Ok(())
 }

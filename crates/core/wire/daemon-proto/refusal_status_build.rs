@@ -69,12 +69,15 @@ pub(crate) enum Field<'a> {
 /// Every top-level message of the packages `packages` that declares a refusal
 /// status, with it, as a `Refusal` trait and one impl per message: `types` names
 /// where the message's Rust type lives (`crate::v1`), and `supertrait` is what
-/// `Refusal` extends (`::prost::Name`, or nothing).
+/// `Refusal` extends (`::prost::Name`, or nothing). `lookup` also generates
+/// `refusal_status_of`, the by-type-URL table: only the wire crates, which own the
+/// messages' wire form, carry it; a domain crate re-exports its wire crate's.
 pub(crate) fn refusals(
     set: &[u8],
     packages: &[&str],
     types: &str,
     supertrait: &str,
+    lookup: bool,
 ) -> Result<String, String> {
     let mut found = Vec::new();
     let mut files = Wire(set);
@@ -117,19 +120,21 @@ pub(crate) fn refusals(
             "\nimpl Refusal for {types}::{name} {{\n    const REFUSAL_STATUS: i32 = {status};\n}}\n"
         ));
     }
-    source.push_str(
-        "\n/// The status the refusal message of the type URL `type_url` is refused with, by its\n\
-         /// type alone; none for a type that declares none.\n\
-         #[allow(clippy::too_many_lines, clippy::match_single_binding)]\n\
-         pub fn refusal_status_of(type_url: &str) -> Option<i32> {\n\
-         \x20   match type_url.rsplit('/').next().unwrap_or(type_url) {\n",
-    );
-    for (name, package, status) in &found {
-        source.push_str(&format!(
-            "        \"{package}.{name}\" => Some({status}),\n"
-        ));
+    if lookup {
+        source.push_str(
+            "\n/// The status the refusal message of the type URL `type_url` is refused with, by its\n\
+             /// type alone; none for a type that declares none.\n\
+             #[allow(clippy::too_many_lines, clippy::match_single_binding)]\n\
+             pub fn refusal_status_of(type_url: &str) -> Option<i32> {\n\
+             \x20   match type_url.rsplit('/').next().unwrap_or(type_url) {\n",
+        );
+        for (name, package, status) in &found {
+            source.push_str(&format!(
+                "        \"{package}.{name}\" => Some({status}),\n"
+            ));
+        }
+        source.push_str("        _ => None,\n    }\n}\n");
     }
-    source.push_str("        _ => None,\n    }\n}\n");
     Ok(source)
 }
 

@@ -506,12 +506,12 @@ struct ErrorInfo {
 }
 
 /// A command the coordinator service refused: it answers OK with the typed refusal packed and
-/// no code of its own, so the call is refused as an unmet precondition (a business-class code),
-/// the typed refusal beside it for a caller to branch on its type. Per-refusal codes at the client
-/// need a shared table; tracked.
+/// no code of its own, so the call is refused under the status the refusal's type declares
+/// (`daemon_proto::refusal_status_or`, the chain the daemon answers under too), or as an unmet
+/// precondition for a type none declares; the typed refusal beside it for a caller to branch on.
 fn refused(refusal: angzarr_embedded::Any) -> Called {
     Called::Refused {
-        code: Infrastructure::Unmet.status(),
+        code: daemon_proto::refusal_status_or(&refusal.type_url, Infrastructure::Unmet.status()),
         refusal: prost_types::Any {
             type_url: refusal.type_url,
             value: refusal.value.to_vec(),

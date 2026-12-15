@@ -1944,3 +1944,32 @@ fn each_answer_of_the_daemon_is_read_for_a_held_command() {
         Delivery::Unavailable { .. }
     ));
 }
+
+/// A coordinator refusal is refused under the status its message declares, not one code for all.
+#[test]
+fn test_a_coordinator_refusal_carries_its_declared_status() {
+    let refusal = angzarr_embedded::Any {
+        type_url: <sessions_proto::v1::NoSession as Name>::type_url(),
+        value: Bytes::new(),
+    };
+    let Called::Refused { code, .. } = super::refused(refusal) else {
+        panic!("not refused")
+    };
+    assert_eq!(
+        code,
+        <sessions_proto::v1::NoSession as sessions_proto::Refusal>::REFUSAL_STATUS
+    );
+}
+
+/// A refusal no wire crate declares keeps the unmet-precondition status.
+#[test]
+fn test_a_coordinator_refusal_without_a_declaration_is_unmet_precondition() {
+    let refusal = angzarr_embedded::Any {
+        type_url: "/not.a.Refusal".to_string(),
+        value: Bytes::new(),
+    };
+    let Called::Refused { code, .. } = super::refused(refusal) else {
+        panic!("not refused")
+    };
+    assert_eq!(code, run_ports::Infrastructure::Unmet.status());
+}

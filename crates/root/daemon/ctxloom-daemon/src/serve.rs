@@ -1161,11 +1161,6 @@ async fn start(
     )
     .hosting_one_shots(Arc::clone(one_shots))
     .keeping_liveness(liveness)
-    .closing_idle(Box::new(crate::idle_config::HomeIdleConfig::new(
-        fs,
-        (home, temp),
-        env,
-    )))
     .distilling(distilling)
     .titling(Arc::new(TitleHostings {
         calls: Arc::clone(&calls),
@@ -2262,6 +2257,7 @@ fn launcher(
         (Arc::clone(fs), env),
         Arc::new(move |line: &str| said(&cap_say, line)),
     )))
+    .closing_idle(crate::idle_config::home_periods(fs, (home, temp), env))
     // A child follows its agent's `workspace` (s4-Q11): its checkout under
     // ctxloom's home, let go WIP-safe at its exit and, lost, at the next
     // start's sweep (OD-19).

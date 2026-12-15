@@ -103,7 +103,7 @@ fn output_kept(w: &mut World, harp: String) {
         .or_else(|| shown["outputDir"].as_str())
         .unwrap_or_else(|| panic!("no output dir in {shown}"));
     assert!(
-        std::path::Path::new(dir).exists(),
+        crate::tests::files::exists(dir),
         "{dir} was removed by the close"
     );
 }

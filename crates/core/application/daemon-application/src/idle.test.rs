@@ -206,6 +206,7 @@ async fn started(rig: &mut Rig) {
     rig.round().await;
 }
 
+/// A session quiet for its period is closed with the cause idle, and a later look closes nothing more.
 #[tokio::test]
 async fn test_a_session_idle_past_the_period_is_closed_once() {
     let mut rig = Rig::new();
@@ -232,6 +233,7 @@ async fn test_a_session_idle_past_the_period_is_closed_once() {
     );
 }
 
+/// A session one second short of its period stays open; the next look past it closes it.
 #[tokio::test]
 async fn test_a_session_a_look_short_of_its_period_is_not_closed() {
     let mut rig = Rig::new();
@@ -243,6 +245,7 @@ async fn test_a_session_a_look_short_of_its_period_is_not_closed() {
     assert!(rig.is_closed(LONE).await, "the next look finds it past");
 }
 
+/// A session with a turn in flight is never closed, however long it has run.
 #[tokio::test]
 async fn test_a_session_mid_turn_is_never_closed() {
     let mut rig = Rig::new();
@@ -253,6 +256,7 @@ async fn test_a_session_mid_turn_is_never_closed() {
     assert!(!rig.is_closed(LONE).await);
 }
 
+/// A session a frontend holds a lease on is never closed.
 #[tokio::test]
 async fn test_an_attached_frontend_keeps_a_primary_open() {
     let mut rig = Rig::new();
@@ -264,6 +268,7 @@ async fn test_an_attached_frontend_keeps_a_primary_open() {
     assert!(!rig.is_closed(LONE).await);
 }
 
+/// A session pinned with `session keep` is never closed.
 #[tokio::test]
 async fn test_a_kept_session_is_not_closed() {
     let mut rig = Rig::new();
@@ -280,6 +285,7 @@ async fn test_a_kept_session_is_not_closed() {
     assert!(!rig.is_closed(LONE).await);
 }
 
+/// An owner holding the unread notice of its closed child is not closed with it.
 #[tokio::test]
 async fn test_an_owner_with_an_undelivered_notice_is_not_idle() {
     let mut rig = Rig::new();
@@ -293,6 +299,7 @@ async fn test_an_owner_with_an_undelivered_notice_is_not_idle() {
     );
 }
 
+/// A session with a message owed it is not idle.
 #[tokio::test]
 async fn test_a_pending_message_is_not_idle() {
     let mut rig = Rig::new();
@@ -318,6 +325,7 @@ async fn test_a_pending_message_is_not_idle() {
     assert!(!rig.is_closed(WORKER).await);
 }
 
+/// A daemon started late finds nothing idle until a whole period has passed since its start.
 #[tokio::test]
 async fn test_a_restart_grants_a_fresh_period() {
     let mut rig = Rig::new();
@@ -336,6 +344,7 @@ async fn test_a_restart_grants_a_fresh_period() {
     assert!(rig.is_closed(LONE).await);
 }
 
+/// A child whose owner has no run open is closed at the orphan period, before its owner.
 #[tokio::test]
 async fn test_an_orphan_uses_the_shorter_period() {
     let mut rig = Rig::new();
@@ -355,6 +364,7 @@ async fn test_an_orphan_uses_the_shorter_period() {
     );
 }
 
+/// `off` on the main key disables every kind of session.
 #[tokio::test]
 async fn test_off_disables_every_period() {
     let mut rig = Rig::new();
@@ -369,6 +379,7 @@ async fn test_off_disables_every_period() {
     assert!(!rig.is_closed(LONE).await);
 }
 
+/// `off` on the main key leaves a key set explicitly in force.
 #[test]
 fn test_off_on_the_owned_key_leaves_an_explicit_other_key_in_force() {
     let periods = IdlePeriods::parse(Some("off"), Some("2h"), None).unwrap();
@@ -377,6 +388,7 @@ fn test_off_on_the_owned_key_leaves_an_explicit_other_key_in_force() {
     assert_eq!(periods.primary, None);
 }
 
+/// Unset keys read as 48h, 12h and 30d.
 #[test]
 fn test_unset_keys_take_the_defaults() {
     assert_eq!(
@@ -385,6 +397,7 @@ fn test_unset_keys_take_the_defaults() {
     );
 }
 
+/// A period that is no span, or is zero, is refused naming its key.
 #[test]
 fn test_a_malformed_value_is_refused_by_name() {
     let refused = IdlePeriods::parse(None, Some("soon"), None).unwrap_err();
@@ -396,6 +409,7 @@ fn test_a_malformed_value_is_refused_by_name() {
     assert_eq!(zero.reason, crate::idle::errmsg::ZERO);
 }
 
+/// A configuration that cannot be read closes nothing and is said once, not each look.
 #[tokio::test]
 async fn test_a_configuration_that_cannot_be_read_closes_nothing_and_is_said_once() {
     let mut rig = Rig::new();
@@ -416,6 +430,7 @@ async fn test_a_configuration_that_cannot_be_read_closes_nothing_and_is_said_onc
     );
 }
 
+/// An idle close records a close and no removal.
 #[tokio::test]
 async fn test_closing_an_idle_session_removes_nothing() {
     let mut rig = Rig::new();
@@ -432,6 +447,7 @@ async fn test_closing_an_idle_session_removes_nothing() {
     assert!(rig.is_closed(LONE).await);
 }
 
+/// A period is met at its whole second, not one before.
 #[test]
 fn test_the_boundary_of_a_period_is_the_whole_second() {
     let at = |seconds| angzarr_embedded::Timestamp { seconds, nanos: 0 };
@@ -485,6 +501,7 @@ fn tree() -> std::collections::BTreeMap<String, super::Held> {
     .into()
 }
 
+/// An owner is quiet since its most recent child's last sign of life.
 #[test]
 fn test_an_owner_is_as_recent_as_its_most_recent_child() {
     let mut watched = watched();
@@ -499,6 +516,7 @@ fn test_an_owner_is_as_recent_as_its_most_recent_child() {
     );
 }
 
+/// An owner with a busy child is not quiet.
 #[test]
 fn test_an_owner_waits_for_a_busy_child() {
     let mut open = tree();
@@ -506,6 +524,7 @@ fn test_an_owner_waits_for_a_busy_child() {
     assert_eq!(super::quiet_since(&open, &watched(), "boss", 0), None);
 }
 
+/// A child owed a message or an ask, or attached, makes its owner not quiet.
 #[test]
 fn test_a_child_owed_a_message_an_ask_or_an_attach_is_not_quiet() {
     for mark in [
@@ -525,6 +544,7 @@ fn test_a_child_owed_a_message_an_ask_or_an_attach_is_not_quiet() {
     }
 }
 
+/// A closed child counts for nothing in its owner's quiet.
 #[test]
 fn test_a_closed_child_is_held_no_longer() {
     let mut open = tree();
@@ -535,6 +555,7 @@ fn test_a_closed_child_is_held_no_longer() {
     );
 }
 
+/// The daemon's start is a floor on when any session was last alive.
 #[test]
 fn test_the_daemons_start_is_a_floor_on_every_session() {
     let mut watched = watched();
@@ -545,6 +566,7 @@ fn test_the_daemons_start_is_a_floor_on_every_session() {
     );
 }
 
+/// A period shorter than a minute is looked at twice within it.
 #[tokio::test]
 async fn test_a_short_period_is_looked_at_twice_within_it() {
     let mut rig = Rig::new();

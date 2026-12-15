@@ -58,3 +58,12 @@ impl IdleConfig for HomeIdleConfig {
         .idle_periods()
     }
 }
+
+/// Where the daemon reads the idle periods: its home's configuration.
+pub(crate) fn home_periods(
+    fs: &Arc<dyn Fs>,
+    dirs: (&std::path::Path, &std::path::Path),
+    env: &process_env::EnvSnapshot,
+) -> Box<dyn IdleConfig> {
+    Box::new(HomeIdleConfig::new(fs, dirs, env))
+}

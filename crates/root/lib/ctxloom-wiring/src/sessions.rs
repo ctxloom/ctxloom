@@ -257,7 +257,10 @@ impl Commands {
     ) -> Result<Exit, Failure> {
         let wiring = Wiring::new(Arc::clone(&self.env)).map_err(|e| failed(Box::new(e)))?;
         let caller = crate::daemon::child_caller(&wiring, &self.version)?;
-        let ran = session_cli::trusted(&caller, speaker, out);
+        let home = (self.env.non_empty("HOME"))
+            .map(|home| home.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let ran = session_cli::trusted(&caller, &home, speaker, out);
         let _ = err;
         said(ran)
     }

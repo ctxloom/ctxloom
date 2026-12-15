@@ -146,6 +146,7 @@ fn apply_command(command: &Trust) -> String {
 /// `project list` on the user's `writes`: the projects trusted now.
 pub fn trusted<W: TrustWrites>(
     writes: &W,
+    home: &str,
     speaker: &Speaker<'_>,
     out: &mut dyn Write,
 ) -> Result<Done, Failure> {
@@ -160,7 +161,9 @@ pub fn trusted<W: TrustWrites>(
         })?;
     runtime.block_on(async {
         let listed = writes.list_trusts().await.map_err(call_failure)?;
-        answer::<v2::ListTrustsResponse>(speaker, out, &listed, |out| listed_text(&listed, out))?;
+        answer::<v2::ListTrustsResponse>(speaker, out, &listed, |out| {
+            listed_text(&listed, home, out)
+        })?;
         Ok(Done::default())
     })
 }
@@ -201,13 +204,30 @@ fn applied_text(applied: &Trusted, out: &mut dyn Write) -> std::io::Result<()> {
     writeln!(out, "{}", said.said())
 }
 
+/// A trust's project as the list names it: its name and the end of its
+/// root's path where the daemon names the root, else the trust's name.
+fn labelled(trust: &v1::Trust, home: &str) -> String {
+    let harp = trust
+        .name
+        .strip_prefix("projects/")
+        .and_then(|rest| rest.strip_suffix("/trust"));
+    match (harp, trust.root.is_empty()) {
+        (Some(harp), false) => ctxloom_presentation::project_label(harp, &trust.root, home, None),
+        _ => trust.name.clone(),
+    }
+}
+
 /// `project list` in text: each project trusted, by whom and since when.
-fn listed_text(listed: &v1::ListTrustsResponse, out: &mut dyn Write) -> std::io::Result<()> {
+fn listed_text(
+    listed: &v1::ListTrustsResponse,
+    home: &str,
+    out: &mut dyn Write,
+) -> std::io::Result<()> {
     if listed.trusts.is_empty() {
         return writeln!(out, "{}", Text::NoneTrusted.said());
     }
     for trust in &listed.trusts {
-        let (name, actor) = (trust.name.clone(), trust.actor.clone());
+        let (name, actor) = (labelled(trust, home), trust.actor.clone());
         let line = match trust.grant_time.as_ref() {
             Some(t) => Text::TrustedBySince {
                 name,

@@ -197,6 +197,7 @@ Feature: trust — the user's verdict on a project's own settings
       When I run "ctxloom project list --format json"
       Then the command succeeds
       And the output reports "trusts[0].name" containing "/trust"
+      And the output reports "trusts[0].root" containing "/"
       And the project is listed as trusted by the user running ctxloom, with the time it was given
 
     # cli-ux-review F5 (owner 2026-12-03): every bare noun lists. A bare `project`

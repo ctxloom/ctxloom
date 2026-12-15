@@ -11,10 +11,13 @@ use presentation::Format;
 use super::{project_verbs, trust, trusted, Asking, Trust};
 
 const NAME: &str = "projects/calm-otter/trust";
+const HOME: &str = "/home/ben";
 
 /// A daemon holding one project's trust.
 struct Fake {
     trusted: bool,
+    /// The root the daemon names for the project; none, empty.
+    root: &'static str,
     /// Each call, in order.
     calls: RefCell<Vec<String>>,
 }
@@ -23,6 +26,7 @@ impl Fake {
     fn new(trusted: bool) -> Fake {
         Fake {
             trusted,
+            root: "",
             calls: RefCell::new(Vec::new()),
         }
     }
@@ -74,6 +78,7 @@ impl TrustWrites for Fake {
                 name: NAME.to_string(),
                 trusted: true,
                 actor: "alice".to_string(),
+                root: self.root.to_string(),
                 ..v1::Trust::default()
             }],
             ..v1::ListTrustsResponse::default()
@@ -272,16 +277,30 @@ fn the_text_preview_says_what_trusting_allows_and_how_to_give_it() {
 fn project_list_lists_the_trusted_projects() {
     let fake = Fake::new(true);
     let mut out = Vec::new();
-    trusted(&fake, &crate::speaker(Format::Json), &mut out).unwrap();
+    trusted(&fake, HOME, &crate::speaker(Format::Json), &mut out).unwrap();
     assert_eq!(fake.calls(), ["list"]);
     let json: serde_json::Value = serde_json::from_slice(&out).unwrap();
     let json = json["value"].clone();
     assert_eq!(json["trusts"][0]["name"], NAME);
     let mut out = Vec::new();
-    trusted(&fake, &crate::speaker(Format::Text), &mut out).unwrap();
+    trusted(&fake, HOME, &crate::speaker(Format::Text), &mut out).unwrap();
     assert_eq!(
         String::from_utf8(out).unwrap(),
         format!("{NAME}  by alice\n")
+    );
+}
+
+/// `project list` shows the project's name with the end of its root's path,
+/// the home as `~`, where the daemon names the root.
+#[test]
+fn project_list_shows_the_root_beside_the_name() {
+    let mut fake = Fake::new(true);
+    fake.root = "/home/ben/work/calm/main";
+    let mut out = Vec::new();
+    trusted(&fake, HOME, &crate::speaker(Format::Text), &mut out).unwrap();
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        "calm-otter  ~/work/calm/main  by alice\n"
     );
 }
 
@@ -301,7 +320,7 @@ fn the_preview_the_apply_and_the_listing_print_the_served_v2_messages() {
     let (_, out) = ran(&["--yes"], &fake, &person(false, false), Format::Json);
     crate::assert_prints_served::<daemon_proto::v2::GetTrustResponse>(&out, &fake.trust(true));
     let mut out = Vec::new();
-    trusted(&fake, &crate::speaker(Format::Json), &mut out).unwrap();
+    trusted(&fake, HOME, &crate::speaker(Format::Json), &mut out).unwrap();
     crate::assert_prints_served::<daemon_proto::v2::ListTrustsResponse>(
         &String::from_utf8(out).unwrap(),
         &v1::ListTrustsResponse {

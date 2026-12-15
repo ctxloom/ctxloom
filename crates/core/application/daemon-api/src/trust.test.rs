@@ -202,6 +202,8 @@ async fn a_granted_trust_is_listed_and_shown_until_it_is_revoked() {
     assert_eq!(listed.trusts[0].name, NAME);
     assert_eq!(listed.trusts[0].actor, "alice");
     assert!(listed.trusts[0].grant_time.is_some());
+    // Where the project is, as it registered: for a UI to show beside the name.
+    assert_eq!(listed.trusts[0].root, crate::server::tests::ROOT);
     let shown = api
         .get_trust(v1::GetTrustRequest {
             name: NAME.to_string(),

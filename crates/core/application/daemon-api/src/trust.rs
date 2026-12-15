@@ -107,6 +107,20 @@ impl<E: run_ports::Edge + 'static> crate::Api<E> {
         Ok(trust)
     }
 
+    /// The root the project of the trust `name` is registered at, from the
+    /// warm index; empty where it is registered at none.
+    fn registered_root(&self, name: &str) -> String {
+        TrustName::parse(name)
+            .and_then(|trust| {
+                self.parts
+                    .index
+                    .index()
+                    .project_named_by(trust.project().harp())
+            })
+            .map(|row| row.root)
+            .unwrap_or_default()
+    }
+
     /// `ListTrusts` (step 8 U1): the projects the user trusts now, by name;
     /// a revoked trust is not listed.
     pub async fn list_trusts(
@@ -115,12 +129,16 @@ impl<E: run_ports::Edge + 'static> crate::Api<E> {
     ) -> Result<v1::ListTrustsResponse, ApiError> {
         let _ = request;
         let trusting = self.trusting_ports()?;
-        let trusts = trusting
-            .index
-            .index()
-            .trusted_now()
+        // The trust index's guard is let go before the session index is read:
+        // a held projection never nests another's lock.
+        let rows = trusting.index.index().trusted_now();
+        let trusts = rows
             .iter()
-            .map(trust_index::TrustRow::resource)
+            .map(|row| {
+                let mut trust = row.resource();
+                trust.root = self.registered_root(&row.name);
+                trust
+            })
             .collect();
         Ok(v1::ListTrustsResponse {
             trusts,

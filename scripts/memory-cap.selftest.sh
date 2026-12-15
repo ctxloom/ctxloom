@@ -79,10 +79,18 @@ rc=0
 [ "$rc" -eq 5 ] || fail "scope: exit $rc, not the command's 5: $(cat "$tmp/out")"
 grep -qx "$((64 * 1024 * 1024))" "$tmp/out" || fail "scope: memory.max is not the 64M cap: $(cat "$tmp/out")"
 grep -q "^probe: memory peak .* (cap MemoryMax=64M MemorySwapMax=0)" "$tmp/out" || fail "scope: no peak line: $(cat "$tmp/out")"
-# memory.peak counts page cache; the split of memory.stat at the end of the run
-# (current values, not peaks) says how much of it is anon.
-grep -Eq "^probe: memory at end anon [0-9.]+[BKMGT]? file [0-9.]+[BKMGT]? shmem [0-9.]+[BKMGT]?$" "$tmp/out" \
-    || fail "scope: no memory split line: $(cat "$tmp/out")"
+# memory.peak counts page cache; the sampled maximum of memory.stat's anon
+# (every 2s while the command runs, kept with the file and shmem of that
+# moment) says how much of the peak was live memory. The kernel keeps no peak
+# anon, so the line is the sampler's.
+grep -Eq "^probe: memory at peak anon [0-9.]+[BKMGT]? \(file [0-9.]+[BKMGT]? shmem [0-9.]+[BKMGT]? at that moment\), sampled every 2s$" "$tmp/out" \
+    || fail "scope: no sampled memory line: $(cat "$tmp/out")"
+! grep -q "memory at end" "$tmp/out" || fail "scope: the end-of-run line is still printed: $(cat "$tmp/out")"
+# The sampler ends with the command: none of its processes outlives the run,
+# a run that outlasts a sample included.
+"$cap" samplerprobe 64M 0 sleep 3 > "$tmp/out" 2>&1 || fail "sampler: a 3s run failed: $(cat "$tmp/out")"
+grep -q "^samplerprobe: memory at peak anon " "$tmp/out" || fail "sampler: no line after a 3s run: $(cat "$tmp/out")"
+! pgrep -f 'samplerprobe' > /dev/null || fail "sampler: a process of the run is left behind: $(pgrep -af samplerprobe)"
 # The per-mutant reap (MEMORY_CAP_REAP=<seconds>): a fake cargo-mutants runs
 # two "mutants"; the first's test leaves a DETACHED (setsid) looping child
 # and exits, as the 2026-11-25 harness did. The reaper must kill the leftover

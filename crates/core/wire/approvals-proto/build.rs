@@ -24,6 +24,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             &["ctxloom.approvals.v1"],
             "crate::v1",
             "::prost::Name",
+            true,
         )?,
     )?;
     Ok(())

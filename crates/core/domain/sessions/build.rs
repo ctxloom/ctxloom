@@ -40,7 +40,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     angzarr_build::register_with(PROTOS, &includes, &[], DOMAIN)?;
     let out = std::path::PathBuf::from(std::env::var("OUT_DIR")?);
     let set = std::fs::read(out.join("angzarr.descriptors"))?;
-    let refusals = refusal_status::refusals(&set, &["ctxloom.sessions.v1"], "crate::domain", "")?;
+    let refusals =
+        refusal_status::refusals(&set, &["ctxloom.sessions.v1"], "crate::domain", "", false)?;
     std::fs::write(out.join("refusals.rs"), refusals)?;
     Ok(())
 }

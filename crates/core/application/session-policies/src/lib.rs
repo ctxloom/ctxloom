@@ -27,8 +27,8 @@ pub use title::{
 };
 
 pub use plan::{
-    awaited_notices, plan, RunAt, Scene, Sent, Step, CHILD_ENGINE, CHILD_ENGINES, ENDED_CLOSED,
-    ENDED_DRAINED, ENDED_RESTARTED,
+    awaited_notices, plan, RunAt, Scene, Sent, Step, StuckLetter, CHILD_ENGINE, CHILD_ENGINES,
+    ENDED_CLOSED, ENDED_DRAINED, ENDED_RESTARTED,
 };
 
 use angzarr_embedded::markup::DomainMessage;

@@ -17,7 +17,7 @@ use sessions::{
     SESSION_DOMAIN,
 };
 
-use crate::{plan, RunAt, Scene, Step};
+use crate::{plan, RunAt, Scene, Step, StuckLetter};
 
 /// The engine the tests' children run on.
 const ENGINE: &str = "claude-code";
@@ -157,6 +157,8 @@ struct World {
     owner_run: Vec<RunEvent>,
     hosted: bool,
     done: BTreeSet<String>,
+    /// The dead letters the store keeps.
+    letters: Vec<StuckLetter>,
 }
 
 impl World {
@@ -291,6 +293,7 @@ impl World {
             hosted: &hosted,
             done: &self.done,
             now: Timestamp::default(),
+            letters: &self.letters,
         })
     }
 }
@@ -1228,4 +1231,84 @@ fn a_minted_admitted_childs_first_task_is_its_launchs_prompt() {
         })
         .collect();
     assert_eq!(sent, [format!("launch:{CHILD}")]);
+}
+
+/// A dead letter about a session stream.
+fn letter_on(aggregate: &str, root: &str) -> StuckLetter {
+    StuckLetter {
+        aggregate: aggregate.to_string(),
+        root: root.to_string(),
+        at: "seq:3".to_string(),
+        component: "session-index".to_string(),
+        why: "ANGZARR_REASON_UNHANDLED_HANDLER_ERROR".to_string(),
+    }
+}
+
+/// A dead letter on a child's session stream is told to its owner as a keyed wake from the
+/// daemon (a `notice:` id, so the model is told it is not the user's), naming the child, the
+/// component and the reason, and once taken it is not planned again.
+#[test]
+fn a_dead_letter_on_a_child_is_told_to_its_owner_once() {
+    let mut world = World::with_child();
+    world.letters = vec![letter_on(SESSION_DOMAIN, CHILD)];
+    let steps = world.plan();
+    let key = format!("notice:stuck:letter:sessions/{CHILD}:seq:3:session-index");
+    let told: Vec<&Step> = steps.iter().filter(|s| s.key() == key).collect();
+    assert_eq!(told.len(), 1, "{:?}", keys(&steps));
+    assert!(crate::is_daemon_message(&key));
+    let notice: SendMessage = command(told[0]);
+    assert_eq!(notice.message_id, key);
+    assert_eq!(notice.delivery, Delivery::Wake);
+    for said in [
+        "kid",
+        "session-index",
+        "ANGZARR_REASON_UNHANDLED_HANDLER_ERROR",
+    ] {
+        assert!(notice.text.contains(said), "{said}: {}", notice.text);
+    }
+    let Step::Send(sent) = told[0] else { panic!() };
+    assert_eq!(
+        sent.message(),
+        Some((OWNER.to_string(), key.clone())),
+        "it is sent to the owner's stream"
+    );
+    world.done.insert(key.clone());
+    assert!(!keys(&world.plan()).contains(&key.as_str()));
+}
+
+/// A dead letter on a child's run stream is told to the owner of the run's session.
+#[test]
+fn a_dead_letter_on_a_childs_run_is_told_to_the_owner() {
+    let mut world = World::with_child().hosting(vec![enqueued()]);
+    let run = run_text(CHILD, 1);
+    world.letters = vec![letter_on(RUN_DOMAIN, &run)];
+    let steps = world.plan();
+    let key = format!("notice:stuck:letter:runs/{run}:seq:3:session-index");
+    assert!(keys(&steps).contains(&key.as_str()), "{:?}", keys(&steps));
+}
+
+/// A session with no owner has no one to tell (doctor reports it), and neither has a letter of
+/// another aggregate or of a stream the board does not hold.
+#[test]
+fn a_dead_letter_with_no_owner_to_tell_plans_nothing() {
+    let mut world = World::with_child();
+    world.letters = vec![
+        letter_on(SESSION_DOMAIN, OWNER),
+        letter_on("trust", CHILD),
+        letter_on(SESSION_DOMAIN, OTHER),
+    ];
+    assert!(
+        !keys(&world.plan()).iter().any(|k| k.contains("stuck")),
+        "{:?}",
+        keys(&world.plan())
+    );
+}
+
+/// A closed owner is told nothing, as for the other notices.
+#[test]
+fn a_closed_owner_is_not_told_of_a_dead_letter() {
+    let mut world = World::with_child();
+    world.owner.push(closed());
+    world.letters = vec![letter_on(SESSION_DOMAIN, CHILD)];
+    assert!(!keys(&world.plan()).iter().any(|k| k.contains("stuck")));
 }

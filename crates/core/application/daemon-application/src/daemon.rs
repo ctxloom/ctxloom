@@ -1502,6 +1502,7 @@ impl<E: Edge + 'static> Daemon<E> {
                     hosted: &hosted,
                     done: &skip,
                     now,
+                    letters: &[],
                 })
                 .into_iter()
                 .map(|step| (project.clone(), step)),

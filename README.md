@@ -170,7 +170,7 @@ Each takes an age such as `90m`, `48h` or `30d`, or `off`. `session_idle_close:
 off` disables all three unless one of the others is set; a value that is neither
 is refused by its key's name when the config is read, and a zero age is
 refused, never read as "everything is idle". The daemon reads the keys from its
-home's config about once a minute, so an edit needs no restart.
+home's config on each look (about once a minute, or twice within the shortest period when that is less), so an edit needs no restart.
 
 What never closes: a session with a turn in flight, a message or ask owed, or
 a terminal attached; a session you pinned with `ctxloom session keep <session>`

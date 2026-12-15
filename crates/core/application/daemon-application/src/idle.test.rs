@@ -544,3 +544,22 @@ fn test_the_daemons_start_is_a_floor_on_every_session() {
         Some(at(9000))
     );
 }
+
+#[tokio::test]
+async fn test_a_short_period_is_looked_at_twice_within_it() {
+    let mut rig = Rig::new();
+    *rig.config.lock().unwrap() = Ok(IdlePeriods {
+        owned: None,
+        orphan: None,
+        primary: Some(Duration::from_secs(10)),
+    });
+    rig.primary().await;
+    started(&mut rig).await;
+    rig.after(5).await;
+    assert!(!rig.is_closed(LONE).await, "half a period");
+    rig.after(5).await;
+    assert!(
+        rig.is_closed(LONE).await,
+        "found at the period, not a minute later"
+    );
+}

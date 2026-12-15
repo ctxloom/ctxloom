@@ -125,6 +125,10 @@ pub trait IdleConfig: Send {
 pub(crate) struct IdleWatch {
     pub(crate) config: Option<Box<dyn IdleConfig>>,
     looked: Option<Duration>,
+    /// How long between looks: [`LOOK_EVERY`], or half the shortest period
+    /// in force when that is less, so a short period is not overshot by a
+    /// minute.
+    pace: Option<Duration>,
     complained: Option<String>,
 }
 
@@ -168,7 +172,7 @@ impl<E: Edge + 'static> Daemon<E> {
         if self
             .idle
             .looked
-            .is_some_and(|looked| at < looked + LOOK_EVERY)
+            .is_some_and(|looked| at < looked + self.idle.pace.unwrap_or(LOOK_EVERY))
         {
             return None;
         }
@@ -184,6 +188,11 @@ impl<E: Edge + 'static> Daemon<E> {
             }
         };
         self.idle.complained = None;
+        self.idle.pace = [periods.owned, periods.orphan, periods.primary]
+            .into_iter()
+            .flatten()
+            .min()
+            .map(|shortest| (shortest / 2).clamp(Duration::from_secs(1), LOOK_EVERY));
         let mut due = self.found_idle(&periods, &wall.now());
         if due.is_empty() {
             return None;

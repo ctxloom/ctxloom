@@ -2270,6 +2270,7 @@ fn test_an_outage_warning_granted_at_an_attach_is_a_fact_of_the_live_run() {
         .is_empty());
 }
 
+/// The grant of one attach is keyed apart from the next attach's, and by the run it is of.
 #[test]
 fn test_the_outage_warning_grant_key_names_the_run_and_the_attach() {
     assert_eq!(crate::outage_warn_key("r", 2), "outage-warn:r:2");

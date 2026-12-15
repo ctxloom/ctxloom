@@ -5,7 +5,7 @@ use daemon_proto::runner::{attach_response, LaunchContext, Welcome};
 
 use tonic::service::Interceptor as _;
 
-use super::{offering, settled, Awaiting, Offering, Settled, Unlinked};
+use super::{first_hello, granted, offering, settled, Awaiting, Offering, Settled, Unlinked};
 
 fn welcome() -> Option<attach_response::Kind> {
     Some(attach_response::Kind::Welcome(Welcome {
@@ -88,4 +88,28 @@ async fn test_a_channel_is_made_only_of_an_offer_that_is_header_text() {
         &daemon_proto::Packages::of(["bad\npackage".to_string()])
     )
     .is_none());
+}
+
+/// The runner's first attach is attach number one, so the daemon keys the grant of its outage
+/// warning by it: a runner that counted none would be granted nothing.
+#[test]
+fn test_the_first_hello_is_attach_number_one() {
+    let hello = first_hello("session-1");
+    assert_eq!(hello.attach, 1);
+    assert_eq!(hello.session, "session-1");
+}
+
+/// The daemon's grant of the outage warning is read as the page it cites; no other message is.
+#[test]
+fn test_only_the_outage_warn_grant_is_read_as_a_grant() {
+    let cited = daemon_proto::runner::Cause {
+        stream: "runs/r".to_string(),
+        sequence: 1,
+    };
+    let grant = attach_response::Kind::OutageWarnGrant(daemon_proto::runner::OutageWarnGrant {
+        cause: Some(cited),
+    });
+    let read = granted(&grant).expect("a grant");
+    assert_eq!((read.stream.as_str(), read.sequence), ("runs/r", 1));
+    assert!(granted(&attach_response::Kind::Welcome(Welcome::default())).is_none());
 }

@@ -87,6 +87,12 @@ message Hello {
   // The last run-stream sequence the runner handled; the daemon feeds what
   // came after it. Zero when it has handled none.
   uint64 resume_after = 7;
+  // The runner's attach ordinal: 1 at its first attach, one more at each
+  // re-attach, kept by the runner across daemons. The daemon keys the grant
+  // of the outage warning by it, so one attach's grant resent is a DUPLICATE
+  // and a re-attach is a new grant. Zero (a runner that counts none) is
+  // granted nothing.
+  uint64 attach = 8;
 }
 
 // What a runner holds, as it tells a daemon it (re)attaches to.
@@ -179,7 +185,17 @@ message AttachResponse {
     TurnReady turn_ready = 10;
     Leaving leaving = 11;
     Policy policy = 12;
+    OutageWarnGrant outage_warn_grant = 13;
   }
+}
+
+// The daemon recorded, at this attach, the grant of one outage warning
+// (`OutageWarnGranted`, keyed by run and attach), and cites its page. The
+// runner holds it and spends it once, when the daemon is gone and the engine
+// is due its warning: a record needs the daemon, a warning is needed when
+// there is none. Sent only on a first recording; a DUPLICATE sends none.
+message OutageWarnGrant {
+  Cause cause = 1;
 }
 
 // The answer to a `Hello` the daemon takes.

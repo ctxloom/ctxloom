@@ -131,6 +131,7 @@ mod feeding {
     use super::*;
     use crate::runner::tests::{daemon_serving, hello_after, turn_due, Owes, Texts};
     use crate::RunnerWrites;
+    use daemon_proto::runner::{attach_request, AttachRequest};
 
     /// The facts recorded, in order, as the store would have them.
     #[derive(Default)]
@@ -256,6 +257,96 @@ mod feeding {
                 }),
             })),
         }
+    }
+
+    /// A Hello of attach number `attach`.
+    fn hello_attach(attach: u64) -> AttachRequest {
+        AttachRequest {
+            kind: Some(attach_request::Kind::Hello(daemon_proto::runner::Hello {
+                runner_id: "runner-1".to_string(),
+                session: SESSION.to_string(),
+                attach,
+                ..Default::default()
+            })),
+        }
+    }
+
+    /// Attach as `hello`, past the Welcome.
+    async fn attach_as(world: &World, hello: AttachRequest) -> Stream {
+        let mut runner = dial(&world.daemon.channel, &attach_key(), hello)
+            .await
+            .unwrap();
+        runner.down.message().await.unwrap().unwrap(); // Welcome
+        runner
+    }
+
+    /// An attach records the grant of an outage warning on the run, keyed by the attach, and tells
+    /// the runner the page it cites: the warning's right is recorded while the daemon is up.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn an_attach_records_the_outage_warning_grant_then_tells_the_runner_its_page() {
+        let world = world(vec![]).await;
+        let mut runner = attach_as(&world, hello_attach(2)).await;
+
+        match runner.down.message().await.unwrap().unwrap().kind {
+            Some(attach_response::Kind::OutageWarnGrant(grant)) => {
+                let cause = grant.cause.unwrap();
+                assert_eq!(cause.stream, format!("runs/{RUN}"));
+                assert_eq!(cause.sequence, 2);
+            }
+            other => panic!("an OutageWarnGrant, not {other:?}"),
+        }
+        let facts = world.recorded.until(1).await;
+        assert_eq!(facts[0].fact_id, runs::outage_warn_key(RUN, 2));
+        assert_eq!(
+            facts[0].stream,
+            i32::from(daemon_proto::runner::OwnStream::Run)
+        );
+    }
+
+    /// A grant resent (the same attach's, answered DUPLICATE) mints nothing: the runner is told no
+    /// page, so it holds no right to warn.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn a_resent_outage_warning_grant_is_a_duplicate_and_tells_the_runner_nothing() {
+        let recorded = Arc::new(Recorded::default());
+        recorded
+            .duplicate
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let world = world_over(vec![], recorded).await;
+        let mut runner = attach_as(&world, hello_attach(2)).await;
+        world.recorded.until(1).await;
+
+        // A marker after the attach: what the attach sent comes before it.
+        world
+            .daemon
+            .registry
+            .send(
+                RUN,
+                attach_response::Kind::Leaving(daemon_proto::runner::Leaving::default()),
+            )
+            .unwrap();
+        let next = runner.down.message().await.unwrap().unwrap();
+        assert!(
+            matches!(next.kind, Some(attach_response::Kind::Leaving(_))),
+            "{next:?}"
+        );
+    }
+
+    /// A runner that counts no attach (ordinal zero) is granted nothing, and nothing is recorded.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn an_attach_with_no_ordinal_records_no_grant() {
+        let world = world(vec![]).await;
+        let mut runner = attach_as(&world, hello_attach(0)).await;
+        world
+            .daemon
+            .registry
+            .send(
+                RUN,
+                attach_response::Kind::Leaving(daemon_proto::runner::Leaving::default()),
+            )
+            .unwrap();
+        let next = runner.down.message().await.unwrap().unwrap();
+        assert!(matches!(next.kind, Some(attach_response::Kind::Leaving(_))));
+        assert!(world.recorded.facts.lock().unwrap().is_empty());
     }
 
     /// A client attaching with resume_after 0 is told every turn its run owes, oldest first.

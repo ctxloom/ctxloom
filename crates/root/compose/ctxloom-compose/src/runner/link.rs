@@ -119,14 +119,29 @@ pub(crate) async fn attach(
     attach_as(
         channel,
         bootstrap,
-        Hello {
-            session: session.to_string(),
-            pid: std::process::id(),
-            ..Hello::default()
-        },
+        first_hello(session),
         Awaiting::LaunchContext,
     )
     .await
+}
+
+/// The hello of a runner's first attach: attach number one, which the daemon
+/// keys the grant of its outage warning by.
+fn first_hello(session: &str) -> Hello {
+    Hello {
+        session: session.to_string(),
+        pid: std::process::id(),
+        attach: 1,
+        ..Hello::default()
+    }
+}
+
+/// The page of the outage warning's grant `kind` cites, when it is one.
+fn granted(kind: &attach_response::Kind) -> Option<Cause> {
+    match kind {
+        attach_response::Kind::OutageWarnGrant(grant) => Some(cause_of(grant.cause.clone())),
+        _ => None,
+    }
 }
 
 /// What an attach waits for before it is made.
@@ -246,7 +261,15 @@ pub(crate) async fn orders(
             }),
             // Sent away: nothing recorded asks it, so it cites no page.
             Some(attach_response::Kind::Dismiss(_)) => Some(Order::Stop(cause_of(None))),
-            _ => None,
+            Some(kind) => {
+                if let Some(grant) = granted(&kind) {
+                    if machine.send(Input::WarnGranted(grant)).is_err() {
+                        return;
+                    }
+                }
+                None
+            }
+            None => None,
         };
         if let Some(order) = order {
             if machine.send(Input::Control { number, order }).is_err() {

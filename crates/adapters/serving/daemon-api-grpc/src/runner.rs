@@ -557,6 +557,40 @@ pub(crate) async fn tell_owed(
     Ok(())
 }
 
+/// Record the grant of one outage warning for the runner's attach number
+/// `attach` of `run`, then tell the runner the page it cites: the daemon is up
+/// now, and the warning is needed when it is not, so its right is recorded
+/// first (rule 6) and the runner holds it. A DUPLICATE answer (this attach's
+/// grant, resent) tells nothing, and so does a record that failed: the runner
+/// then holds no right and warns nobody. A runner that counts no attach
+/// (zero) is granted nothing.
+async fn grant_outage_warning(acting: &Acting, registry: &Registry, run: &str, attach: u64) {
+    if attach == 0 {
+        return;
+    }
+    let Some(grant) = turn::outage_warn_record(run, attach) else {
+        return;
+    };
+    let Ok(answered) = acting.writes.record(&acting.credential, None, grant).await else {
+        return;
+    };
+    let applied = answered.accepted.is_some_and(|accepted| {
+        accepted.delivery == i32::from(daemon_proto::runner::WriteDelivery::Applied)
+    });
+    if applied {
+        let cause = Cause {
+            stream: format!("runs/{run}"),
+            sequence: attach,
+        };
+        let _ = registry.send(
+            run,
+            attach_response::Kind::OutageWarnGrant(daemon_proto::runner::OutageWarnGrant {
+                cause: Some(cause),
+            }),
+        );
+    }
+}
+
 /// A control message that is only an answer, with its number.
 fn answer(kind: attach_response::Kind) -> AttachResponse {
     AttachResponse {
@@ -634,6 +668,7 @@ impl RunnerService for RunnerServer {
                 false => credential.clone(),
             },
         };
+        grant_outage_warning(&acting, &self.registry, &run, hello.attach).await;
         tokio::spawn(async move {
             // The stream is the runner's liveness: held until this task, which
             // reads it, ends.

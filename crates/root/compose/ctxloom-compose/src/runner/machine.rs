@@ -38,6 +38,9 @@ pub(crate) enum Input {
         number: u64,
         order: Order,
     },
+    /// The daemon recorded this attach's grant of the outage warning, and
+    /// cites its page.
+    WarnGranted(Cause),
     /// The link to the daemon broke.
     Severed,
 }
@@ -120,6 +123,7 @@ fn given<L: Link, C: Clock>(
             };
             let _ = up.send(Upward::Applied { number, applied });
         }
+        Input::WarnGranted(grant) => runner.grant_warning(grant),
         Input::Severed => runner.severed(),
     }
 }

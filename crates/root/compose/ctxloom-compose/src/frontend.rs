@@ -267,7 +267,7 @@ async fn terminal(
     let watched = both(
         both(
             follow(&reach, watch, (stop, stopped), &over, &followed),
-            tell_of_asks(&reach, &run.session, &over, wiring),
+            tell_of_asks(&reach, &run.session, &over, (wiring, &followed)),
         ),
         crate::frontend_feeds::follow_run(&reach, wiring, feeding.as_ref(), (stop, stopped), &over),
     );
@@ -670,12 +670,7 @@ async fn follow(
                 if let Some(notice) = refused_by_revision(&called) {
                     if !told_refusal {
                         told_refusal = true;
-                        show_on_stderr(&coded_diagnostic::Report::of(&notice).to_string());
-                        followed
-                            .lock()
-                            .unwrap_or_else(|e| e.into_inner())
-                            .notices
-                            .push(notice);
+                        say_refused(followed, notice);
                     }
                 }
                 if over.is_set() {
@@ -728,6 +723,22 @@ pub(crate) fn refused_by_revision(called: &Called) -> Option<Notice> {
         }),
         _ => None,
     }
+}
+
+/// `notice`, a daemon's refusal of one of this frontend's watches, said at once
+/// above the TUI and kept for the command's end. The frontend's watches are
+/// refused together, so it is said once whichever says it first.
+fn say_refused(followed: &Mutex<Followed>, notice: Notice) {
+    let mut followed = followed.lock().unwrap_or_else(|e| e.into_inner());
+    if followed
+        .notices
+        .iter()
+        .any(|said| matches!(said, Notice::FollowRefused { .. }))
+    {
+        return;
+    }
+    show_on_stderr(&coded_diagnostic::Report::of(&notice).to_string());
+    followed.notices.push(notice);
 }
 
 /// The watch of the run `name` from `from_position`, speaking for `holder`:
@@ -792,7 +803,12 @@ async fn heard_out(
 /// beside the TUI, never spawned, as the stop watch does: it writes to
 /// stderr, whose std lock that thread holds. It asks the daemon serving and
 /// starts none (a daemon that is not there has no asks to tell of).
-async fn tell_of_asks(reach: &Reach<'_>, session: &str, over: &Over, wiring: &Wiring) {
+async fn tell_of_asks(
+    reach: &Reach<'_>,
+    session: &str,
+    over: &Over,
+    (wiring, followed): (&Wiring, &Mutex<Followed>),
+) {
     let Some(listing) = crate::frontend_asks::project_listing(session) else {
         return;
     };
@@ -811,6 +827,7 @@ async fn tell_of_asks(reach: &Reach<'_>, session: &str, over: &Over, wiring: &Wi
         &mut ended,
         reach.backoff(),
         |waiting| tell_news(&mut told, waiting, wiring, ring_bell),
+        |notice| say_refused(followed, notice),
     )
     .await;
 }

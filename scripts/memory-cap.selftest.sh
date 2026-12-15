@@ -79,6 +79,10 @@ rc=0
 [ "$rc" -eq 5 ] || fail "scope: exit $rc, not the command's 5: $(cat "$tmp/out")"
 grep -qx "$((64 * 1024 * 1024))" "$tmp/out" || fail "scope: memory.max is not the 64M cap: $(cat "$tmp/out")"
 grep -q "^probe: memory peak .* (cap MemoryMax=64M MemorySwapMax=0)" "$tmp/out" || fail "scope: no peak line: $(cat "$tmp/out")"
+# memory.peak counts page cache; the split of memory.stat at the end of the run
+# (current values, not peaks) says how much of it is anon.
+grep -Eq "^probe: memory at end anon [0-9.]+[BKMGT]? file [0-9.]+[BKMGT]? shmem [0-9.]+[BKMGT]?$" "$tmp/out" \
+    || fail "scope: no memory split line: $(cat "$tmp/out")"
 # The per-mutant reap (MEMORY_CAP_REAP=<seconds>): a fake cargo-mutants runs
 # two "mutants"; the first's test leaves a DETACHED (setsid) looping child
 # and exits, as the 2026-11-25 harness did. The reaper must kill the leftover

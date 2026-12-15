@@ -36,6 +36,11 @@
 #
 #   <label>: memory peak 3.2G (cap MemoryMax=16G MemorySwapMax=2G)[; the cap's
 #   OOM killer killed 1 process(es) of the run]
+#   <label>: memory at end anon 1.1G file 2.0G shmem 0B
+#
+# memory.peak counts page cache, so a peak at the cap cannot be told from
+# anon growth by itself; the second line is memory.stat's anon, file and shmem
+# at the end of the run (current values; there is no peak anon to read).
 #
 # A shell with no XDG_RUNTIME_DIR (an agent's) gets /run/user/<uid> when its
 # bus is there. With no user bus to reach, or a scope that cannot be made,
@@ -138,6 +143,17 @@ if [ "${1:-}" = --inside ]; then
     oom=
     [ "${kills:-0}" -eq 0 ] || oom="; the cap's OOM killer killed $kills process(es) of the run"
     echo "$label: memory peak ${peak:-unreadable} (cap MemoryMax=$memory_max MemorySwapMax=$swap_max)$oom"
+    # memory.peak counts page cache (and any rebuild inside the scope), so a peak
+    # at the cap is not anon growth. Second line: memory.stat's anon, file and
+    # shmem as they stand when the command has ended (current values: the
+    # kernel keeps no peak per kind).
+    split=
+    for kind in anon file shmem; do
+        bytes=$(sed -n "s/^$kind //p" "$cg/memory.stat" 2>/dev/null || true)
+        if [ -n "$bytes" ]; then bytes=$(numfmt --to=iec "$bytes" 2>/dev/null || echo "${bytes}B"); else bytes=unreadable; fi
+        split="$split $kind $bytes"
+    done
+    echo "$label: memory at end${split}"
     exit "$rc"
 fi
 

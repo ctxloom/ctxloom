@@ -632,6 +632,9 @@ enum NativeTool {
   NATIVE_TOOL_SUBAGENTS = 1;
   // The engine's own messaging between agents (claude's `SendMessage`).
   NATIVE_TOOL_NATIVE_MESSAGING = 2;
+  // The engine's own question to the human (claude's `AskUserQuestion`): a
+  // headless child has no one to answer it.
+  NATIVE_TOOL_ASK_USER = 3;
 }
 
 // The launch of a session recorded on ITS OWN stream: a fact, once per

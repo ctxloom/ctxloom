@@ -60,6 +60,7 @@ fn tool_of(denied: NativeTool) -> &'static str {
     match denied {
         NativeTool::Subagents => "Agent",
         NativeTool::NativeMessaging => "SendMessage",
+        NativeTool::AskUser => "AskUserQuestion",
     }
 }
 

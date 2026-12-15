@@ -1012,6 +1012,12 @@ fn a_childs_document_denies_what_its_grant_denies() {
             .as_deref(),
         Some(r#"{"deny":["SendMessage"]}"#)
     );
+    assert_eq!(
+        claude
+            .permissions_document(None, &[NativeTool::AskUser])
+            .as_deref(),
+        Some(r#"{"deny":["AskUserQuestion"]}"#)
+    );
     assert_eq!(claude.permissions_document(None, &[]), None);
     assert_eq!(
         claude

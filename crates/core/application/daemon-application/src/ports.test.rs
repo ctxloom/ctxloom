@@ -163,7 +163,8 @@ fn a_launch_reads_back_the_native_tools_its_grant_denies() {
         read.native_denied,
         [
             run_ports::NativeTool::NativeMessaging,
-            run_ports::NativeTool::Subagents
+            run_ports::NativeTool::Subagents,
+            run_ports::NativeTool::AskUser
         ]
     );
 

@@ -102,6 +102,7 @@ fn native_tool(tool: sessions::NativeTool) -> run_ports::NativeTool {
     match tool {
         sessions::NativeTool::Subagents => run_ports::NativeTool::Subagents,
         sessions::NativeTool::NativeMessaging => run_ports::NativeTool::NativeMessaging,
+        sessions::NativeTool::AskUser => run_ports::NativeTool::AskUser,
     }
 }
 

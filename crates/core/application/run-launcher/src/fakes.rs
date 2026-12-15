@@ -631,6 +631,10 @@ pub struct ScriptedEngine {
     /// is asked of, the plans it was asked of kept in `advised`.
     pub advises: bool,
     pub advised: Arc<Mutex<Vec<run_ports::Planned>>>,
+    /// Whether it withholds ([`Engine::withhold`]): every server it is asked of, by the variable
+    /// `KEY`, the environment it was asked with kept in `withheld_asked`.
+    pub withholds: bool,
+    pub withheld_asked: Arc<Mutex<Vec<std::collections::BTreeMap<String, String>>>>,
     /// How it is handed a credential (its `credentials`).
     pub credentials: run_ports::Credentials,
 }
@@ -647,6 +651,8 @@ impl ScriptedEngine {
             prepared: Arc::default(),
             advises: false,
             advised: Arc::default(),
+            withholds: false,
+            withheld_asked: Arc::default(),
             credentials: run_ports::Credentials::default(),
         }
     }
@@ -683,6 +689,28 @@ impl Engine for ScriptedEngine {
             engine: "fake".to_string(),
             operation: "advice".to_string(),
         })]
+    }
+
+    fn withhold(
+        &self,
+        servers: &[surface_ports::McpServer],
+        env: &std::collections::BTreeMap<String, String>,
+    ) -> Vec<run_ports::ServerWithheld> {
+        self.withheld_asked.lock().unwrap().push(env.clone());
+        if !self.withholds {
+            return Vec::new();
+        }
+        servers
+            .iter()
+            .map(|server| run_ports::ServerWithheld {
+                server: server.name.clone(),
+                variable: "KEY".to_string(),
+                advice: Box::new(EngineError::NotYet {
+                    engine: "fake".to_string(),
+                    operation: "withhold".to_string(),
+                }),
+            })
+            .collect()
     }
 
     fn prepare(&self, request: &PrepareRequest) -> Result<Prepared, EngineError> {
@@ -827,6 +855,13 @@ impl Engine for Credentialed {
     }
     fn advise(&self, planned: &run_ports::Planned) -> Vec<run_ports::Advice> {
         self.0.advise(planned)
+    }
+    fn withhold(
+        &self,
+        servers: &[surface_ports::McpServer],
+        env: &std::collections::BTreeMap<String, String>,
+    ) -> Vec<run_ports::ServerWithheld> {
+        self.0.withhold(servers, env)
     }
     fn drive_interactive(&self, request: &TurnRequest) -> Result<TurnCommand, EngineError> {
         self.0.drive_interactive(request)

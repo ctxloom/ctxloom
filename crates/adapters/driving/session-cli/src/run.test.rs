@@ -615,7 +615,7 @@ fn show_in_text_names_what_its_run_was_given_and_how_its_last_turn_failed() {
     for line in [
         "granted:  MCP servers ctxloom, review-tools",
         r#"          permissions {"defaultMode":"plan"}"#,
-        "          not carried: docs (it reads ANTHROPIC_AUTH_TOKEN, a credential the engine's auth setting governs)",
+        "          not carried: docs (it reads ANTHROPIC_AUTH_TOKEN)",
         "failed:   rate-limited: its last turn ran into its rate limit",
         "          429",
     ] {

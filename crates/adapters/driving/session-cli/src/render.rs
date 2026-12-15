@@ -160,7 +160,7 @@ pub(crate) fn session_text(session: &v1::Session, out: &mut dyn Write) -> io::Re
         for left_out in &grant.withheld_servers {
             writeln!(
                 out,
-                "          not carried: {} (it reads {}, a credential the engine's auth setting governs)",
+                "          not carried: {} (it reads {})",
                 left_out.server, left_out.variable
             )?;
         }

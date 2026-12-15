@@ -406,7 +406,7 @@ pub(crate) fn child_git_user(
         temp.to_path_buf(),
         vars,
     );
-    let wiring = Wiring::new(Arc::new(snapshot)).ok()?;
+    let wiring = Wiring::unguarded(Arc::new(snapshot)).ok()?;
     ctxloom_compose::oneshot::git_user(&wiring, Path::new(project_dir))
 }
 /// The plan of a child of the project at `project_dir` (D18, D-N46): that

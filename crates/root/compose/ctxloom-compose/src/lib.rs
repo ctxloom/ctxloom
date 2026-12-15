@@ -281,6 +281,17 @@ impl Wiring {
     /// Windows), and the real filesystem over its working directory (with
     /// none when it cannot be read: only what needs it fails).
     pub fn new(env: Arc<EnvSnapshot>) -> Result<Wiring, LibError> {
+        let wiring = Wiring::unguarded(env)?;
+        wiring.refuse_temp_root_on_real_store()?;
+        Ok(wiring)
+    }
+
+    /// [`Wiring::new`] without the client's guard against a temporary project
+    /// on the real store ([`temp_root`]): for the daemon's own reads on a
+    /// client's behalf, which must answer for the project the client was let
+    /// to name, never fail silently because the guard fired on the daemon's
+    /// side.
+    pub fn unguarded(env: Arc<EnvSnapshot>) -> Result<Wiring, LibError> {
         let home = env
             .non_empty(run_ports::DATA_DIR_VARIABLE)
             .map(PathBuf::from)
@@ -297,7 +308,6 @@ impl Wiring {
             wait,
             ..Wiring::at(env, home)
         };
-        wiring.refuse_temp_root_on_real_store()?;
         daemon::refuse_ended_test(&wiring.env, &*wiring.fs)?;
         Ok(wiring)
     }

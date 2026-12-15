@@ -199,6 +199,8 @@ enum Focus {
 pub struct Screen {
     /// Whether the watch asks for the ended sessions too.
     ended: bool,
+    /// The person's home directory, which a project line's root shows as `~`.
+    home: String,
     scope: String,
     /// The watch's rows, by name.
     sessions: BTreeMap<String, v1::Session>,
@@ -471,6 +473,7 @@ impl Screen {
     pub fn new(scope: &str, sort: Option<Sort>) -> Screen {
         Screen {
             ended: false,
+            home: String::new(),
             scope: scope.to_string(),
             sessions: BTreeMap::new(),
             asks: BTreeMap::new(),
@@ -510,6 +513,12 @@ impl Screen {
     /// changes: its prompt, selection and filters wait for a size it fits.
     pub fn resize(&mut self, width: u16, height: u16) {
         self.size = Some((width, height));
+    }
+
+    /// The screen whose project lines show `home` as `~`.
+    pub fn with_home(mut self, home: &str) -> Screen {
+        self.home = home.to_string();
+        self
     }
 
     /// The screen with `icon` before `ASK`: the display says which its
@@ -1521,12 +1530,22 @@ impl Screen {
             if above != Some(project) {
                 groups.push(Group {
                     before: at,
-                    text: format!("  [{project}]"),
+                    text: self.project_line(project, &session.project_root),
                 });
                 above = Some(project);
             }
         }
         groups
+    }
+
+    /// A project's line: its name and the end of its root's path, trimmed
+    /// from the left to the columns left inside `  [` and `]`.
+    fn project_line(&self, project: &str, root: &str) -> String {
+        let room = self
+            .size
+            .map(|(width, _)| usize::from(width).saturating_sub(4));
+        let label = ctxloom_presentation::project_label(project, root, &self.home, room);
+        format!("  [{label}]")
     }
 
     fn status_lines(&self) -> Vec<(String, Vec<Mark>)> {

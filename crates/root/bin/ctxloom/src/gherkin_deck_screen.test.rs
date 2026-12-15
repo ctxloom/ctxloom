@@ -536,6 +536,17 @@ fn header_row(w: &mut World, want: String) {
     assert_eq!(squeezed(&frame.columns), squeezed(&want));
 }
 
+#[then(expr = "the first frame has a project line ending with {string}")]
+fn first_project_line(w: &mut World, end: String) {
+    let frame = first(w);
+    assert!(
+        frame
+            .iter()
+            .any(|line| is_project_line(line) && line.ends_with(&end) && line.contains("  ")),
+        "{frame:#?}"
+    );
+}
+
 #[then(expr = "the first frame has a row for {string} and a row for {string}")]
 fn first_rows(w: &mut World, a: String, b: String) {
     let frame = parts(&first(w));

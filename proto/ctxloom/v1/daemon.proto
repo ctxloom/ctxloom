@@ -3144,6 +3144,9 @@ message Trust {
   google.protobuf.Timestamp grant_time = 5;
   // What `GrantTrust` names (API Q5).
   string etag = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The root the project is registered at, as its stream says; empty where
+  // none is registered. For a UI to show beside the project's name.
+  string root = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // The preview of `trust`.

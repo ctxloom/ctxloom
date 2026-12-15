@@ -62,6 +62,21 @@ external client (the VS Code extension) must do. Verified against the code on
   `LC_ALL`, the Windows startup variables) plus the spawner's `CTXLOOM_DATA_DIR`
   when set; never the spawner's `HOME`, profile or XDG variables.
 
+- A temporary project on the real store is refused
+  (`ctxloom_compose::temp_root::refuse`, run by `Wiring::new`): when the
+  project root (`CTXLOOM_ROOT`, else the nearest `.ctxloom`, else the working
+  directory) is under `/tmp`, `/var/tmp`, `/dev/shm` or the environment's
+  temporary directory (a Claude Code scratchpad is under `/tmp`), and the data
+  directory is at or under the account's `.ctxloom` (the account database's
+  home, never `HOME`), the command fails with
+  `ctxloom-compose-temp-root-on-real-store` and registers nothing. Point
+  `CTXLOOM_DATA_DIR` (or `--data-dir`) at a sandbox directory, or set
+  `CTXLOOM_ALLOW_TEMP_ROOT_ON_REAL_STORE=1` (a variable only; hooks take no
+  flags) to use the real store on purpose. Every client command that opens a
+  wiring is held to it; `--help` and `--version` open none, and the daemon's
+  own start is not gated. Where the account's home cannot be looked up,
+  nothing is refused.
+
 Why `CTXLOOM_HOME` was the directory itself: commit 83bcf2677 ("ctxloom's home
 is CTXLOOM_HOME, the .ctxloom directory itself; TASKLOOM_HOME is passed back
 to agents") replaced the retired variable that named the directory

@@ -19,6 +19,10 @@ pub enum LibError {
     /// A test build whose harness declared itself was pointed at the real
     /// account's ctxloom home.
     RealHomeInTest { home: String },
+    /// A command whose project root is in a temporary location was pointed at
+    /// the account's real ctxloom home, without the override
+    /// ([`crate::temp_root::OVERRIDE_VARIABLE`]).
+    TempRootOnRealStore { root: String, home: String },
     /// A test build whose test's lifeline is cut: the test that started this
     /// command has ended, and what it made is gone or going.
     TestEnded { lifeline: String },
@@ -147,6 +151,7 @@ impl Diagnostic for LibError {
         match self {
             LibError::NoHome { .. } => code!("no-home"),
             LibError::RealHomeInTest { .. } => code!("real-home-in-test"),
+            LibError::TempRootOnRealStore { .. } => code!("temp-root-on-real-store"),
             LibError::TestEnded { .. } => code!("test-ended"),
             LibError::BareRoot { .. } => code!("bare-root"),
             LibError::BadSession { .. } => code!("bad-session"),
@@ -180,6 +185,12 @@ impl Diagnostic for LibError {
         match self {
             LibError::NoHome { variable } => vec![("variable", variable.as_str().into())],
             LibError::RealHomeInTest { home } => vec![("home", home.as_str().into())],
+            LibError::TempRootOnRealStore { root, home } => {
+                vec![
+                    ("root", root.as_str().into()),
+                    ("home", home.as_str().into()),
+                ]
+            }
             LibError::TestEnded { lifeline } => vec![("lifeline", lifeline.as_str().into())],
             LibError::BareRoot { flag } => vec![("flag", flag.as_str().into())],
             LibError::BadSession { session, detail } => vec![
@@ -246,6 +257,13 @@ impl Diagnostic for LibError {
     }
 }
 
+fn temp_root_sample() -> LibError {
+    LibError::TempRootOnRealStore {
+        root: "/tmp/proj".to_string(),
+        home: "/home/a/.ctxloom".to_string(),
+    }
+}
+
 /// One value of every error here, for a catalog test.
 #[cfg(any(test, feature = "test-support"))]
 pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
@@ -256,6 +274,7 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(LibError::RealHomeInTest {
             home: "/home/a/.ctxloom".to_string(),
         }),
+        Box::new(temp_root_sample()),
         Box::new(LibError::TestEnded {
             lifeline: "/tmp/ctxloom-test-lifelines/1-2.lock".to_string(),
         }),

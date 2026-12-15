@@ -44,6 +44,7 @@ pub mod station_process;
 #[cfg(feature = "test-support")]
 pub mod store_verb;
 pub mod sweep_config;
+pub mod temp_root;
 #[cfg(feature = "test-support")]
 pub mod test_error;
 
@@ -296,8 +297,27 @@ impl Wiring {
             wait,
             ..Wiring::at(env, home)
         };
+        wiring.refuse_temp_root_on_real_store()?;
         daemon::refuse_ended_test(&wiring.env, &*wiring.fs)?;
         Ok(wiring)
+    }
+
+    /// Refused where the project this process acts on is in a temporary
+    /// location and the home is the account's real store
+    /// ([`temp_root::refuse`]). Only a client's wiring is held to it: the
+    /// daemon serves the account and has no project root of its own.
+    fn refuse_temp_root_on_real_store(&self) -> Result<(), LibError> {
+        let Ok(cwd) = self.env.cwd() else {
+            return Ok(());
+        };
+        let root = self.environment().root.unwrap_or(cwd);
+        temp_root::refuse(
+            &self.env,
+            self.fs.as_ref(),
+            os::host().user_home().ok().as_deref(),
+            &self.home,
+            &root,
+        )
     }
 
     /// The wiring over `env` with ctxloom's home `home`, resolved by the

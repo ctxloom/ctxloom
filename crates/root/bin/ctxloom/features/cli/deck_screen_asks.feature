@@ -9,7 +9,7 @@ Feature: deck — the screen's asks, bell and hotkeys
   Rule: At a terminal, the screen is an inbox of sessions above the reading pane of the selected one
 
     Scenario: An ask already waiting when the screen opens rings the bell once
-      # Captain's ruling 2026-12-15: an ask waiting at open is news to the person who opens the
+      # new: Captain's ruling 2026-12-15: an ask waiting at open is news to the person who opens the
       # deck, so it rings once (it used to ring only for asks made while the screen was open).
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" whose engine has asked to run "Bash" with "rm -rf build/"
@@ -19,7 +19,7 @@ Feature: deck — the screen's asks, bell and hotkeys
       And exactly one frame has the line "bell"
 
     Scenario: The header always says how many asks wait, whatever the filter
-      # Captain's ruling 2026-12-15.
+      # new: Captain's ruling 2026-12-15.
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" launched on agent "reviewer"
       And "brisk-copper-moth"'s engine has also asked to run "Bash" with "rm -rf build/"
@@ -29,7 +29,7 @@ Feature: deck — the screen's asks, bell and hotkeys
       And the first frame has no row for "brisk-copper-moth" and none for "amber-quiet-heron"
 
     Scenario: An ask of a session the filter hides is listed deck-wide and answered from there
-      # Captain's ruling 2026-12-15: filters narrow the session table, never the asks.
+      # new: Captain's ruling 2026-12-15: filters narrow the session table, never the asks.
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" launched on agent "reviewer"
       And "brisk-copper-moth"'s engine has also asked to run "Bash" with "rm -rf build/"

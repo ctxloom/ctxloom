@@ -58,7 +58,7 @@ Feature: deck — what the daemon filters, the client sorts, an ask settles, and
       Then within 10 seconds a line has "session_changed.session.name" containing "/sessions/steady-lunar-pike"
 
     Scenario: An ask outside the filter is sent all the same
-      # Captain's ruling 2026-12-15: filters narrow the session table, never the asks, so a
+      # new: Captain's ruling 2026-12-15: filters narrow the session table, never the asks, so a
       # waiting ask is never unseen. Replaces "An ask outside the filter is not sent".
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" launched on agent "reviewer"

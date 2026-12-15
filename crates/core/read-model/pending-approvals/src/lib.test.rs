@@ -449,3 +449,31 @@ fn a_run_holds_many_asks_and_its_view_is_the_one_it_last_changed() {
     );
     assert!(index.view(&cover(1, APPROVALS_DOMAIN)).is_none());
 }
+
+/// A session whose child or root has an ask unanswered is waiting for a
+/// person; once the ask is answered, it waits no more.
+#[test]
+fn test_a_session_is_waited_for_while_an_ask_on_it_is_unanswered() {
+    let mut index = ApprovalIndex::new();
+    assert!(!index.waiting_for("c-1"));
+    index
+        .project(&on(
+            1,
+            APPROVALS_DOMAIN,
+            0,
+            vec![asked("ask-a", "root", 300)],
+        ))
+        .unwrap();
+    assert!(index.waiting_for("c-1"), "the asking child");
+    assert!(index.waiting_for("root-1"), "the root it asks under");
+    assert!(!index.waiting_for("other"));
+    index
+        .project(&on(
+            1,
+            APPROVALS_DOMAIN,
+            1,
+            vec![answered("ask-a", "deny", OptionKind::RejectOnce, "")],
+        ))
+        .unwrap();
+    assert!(!index.waiting_for("c-1"));
+}

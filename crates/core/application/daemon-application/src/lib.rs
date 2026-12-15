@@ -36,6 +36,7 @@
 mod adopt;
 mod daemon;
 mod holder_records;
+mod idle;
 mod lease;
 mod liveness;
 pub mod loaded;
@@ -56,6 +57,7 @@ mod watches;
 pub use daemon::STUCK_SURVEY_INTERVAL;
 pub use daemon::{record_bootstrap, Daemon, Folds, Place, Ports, Taken};
 pub use holder_records::StoreHolderRecords;
+pub use idle::{IdleConfig, IdleConfigError, IdlePeriods};
 pub use lease::runner_holder;
 pub(crate) use lease::FRONTEND_HOLDERS;
 pub use liveness::{Holding, Liveness, Open};

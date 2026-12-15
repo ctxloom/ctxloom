@@ -64,7 +64,7 @@ where
 /// daemon's runtime workers, which the survey's reads may block (the setup
 /// reads are blocking use cases), so the worker is handed over while it waits.
 /// Built inside the runtime.
-pub(crate) fn source<S>(store: Arc<S>) -> DeadLetterSource
+pub(crate) fn source<S>(store: Arc<S>, boards: daemon_board::Boards) -> DeadLetterSource
 where
     S: DeadLetterStore + ListStreams + Send + Sync + 'static,
 {
@@ -72,7 +72,16 @@ where
     Arc::new(move || {
         let surveyed = tokio::task::block_in_place(|| runtime.block_on(survey(&*store)));
         surveyed
-            .map(|letters| letters.iter().map(finding).collect())
+            .map(|letters| {
+                let board = boards.board();
+                letters
+                    .iter()
+                    .map(|letter| DeadLetterFinding {
+                        session: harp_of(&board, letter),
+                        ..finding(letter)
+                    })
+                    .collect()
+            })
             .map_err(|error| error.to_string())
     })
 }
@@ -112,6 +121,26 @@ pub(crate) fn stuck_letter(letter: &DeadLetter) -> session_policies::StuckLetter
         component: letter.letter.source_component.clone(),
         why: why(&letter.letter.why),
     }
+}
+
+/// The harp of the session `letter` is about, as the board folds it: a
+/// session stream's own, a run stream's session's; none for a stream the
+/// board does not hold or another aggregate's. The board is the daemon's
+/// read model, read here in the application layer, never inside a projector.
+fn harp_of(board: &daemon_board::Board, letter: &DeadLetter) -> Option<String> {
+    let root = letter
+        .stream
+        .root
+        .as_ref()
+        .and_then(|root| uuid::Uuid::from_slice(&root.value).ok())?
+        .hyphenated()
+        .to_string();
+    let session = match letter.stream.aggregate.as_str() {
+        sessions::SESSION_DOMAIN => root,
+        runs::RUN_DOMAIN => board.run_of_root(&root)?.state.session.clone(),
+        _ => return None,
+    };
+    Some(board.session(&session)?.harp.clone())
 }
 
 /// `letter` as doctor says it.

@@ -5,7 +5,7 @@ use angzarr_embedded::v1::{angzarr_dead_letter::Why, AngzarrDeadLetter, Cover, D
 use angzarr_embedded::EventStore;
 use angzarr_embedded::{DeadLetter, DeadLetterAt, StreamRef, Write};
 
-use super::{finding, stuck_letter, survey};
+use super::{finding, harp_of, stuck_letter, survey};
 
 fn letter(domain: &str, component: &str, root: u8, why: Why) -> DeadLetter {
     DeadLetter {
@@ -100,7 +100,7 @@ async fn the_doctor_source_answers_from_a_runtime_worker() {
         &[letter("sessions", "session-index", 1, reason("A"))],
     )
     .await;
-    let ask = super::source(store);
+    let ask = super::source(store, daemon_board::Boards::default());
     let found = ask().unwrap();
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].component, "session-index");
@@ -137,4 +137,56 @@ async fn the_store_is_the_plans_source_of_letters() {
     let told = super::StoreLetters(store).survey().await.unwrap();
     assert_eq!(told.len(), 1);
     assert_eq!(told[0].component, "session-index");
+}
+
+/// The session a letter is about, named by its harp: a session stream's own, and a run stream's
+/// session's. A stream the board does not hold, and another aggregate's, name none.
+#[test]
+fn a_letter_names_the_session_harp_the_board_holds() {
+    use angzarr_embedded::v1::{event_page, EventBook, EventPage};
+    use angzarr_embedded::Payload as _;
+    let session = "0c0c0c0c-0c0c-0c0c-0c0c-0c0c0c0c0c0c";
+    let root = Uuid::from_bytes(*uuid::Uuid::parse_str(session).unwrap().as_bytes());
+    let minted = sessions::SessionEvent::SessionMinted(sessions::SessionMinted {
+        harp: "brisk-copper-moth".to_string(),
+        project_id: "calm-otter".to_string(),
+        project_dir: "/work".to_string(),
+        output_dir: "/work/out".to_string(),
+        engine: "claude-code".to_string(),
+        origin: sessions::Origin::Agent,
+        started_at: None,
+        depth: 0,
+        owner: None,
+        workspace: "none".to_string(),
+        title: None,
+        runtime: String::new(),
+    });
+    let book = EventBook {
+        cover: Some(Cover {
+            aggregate: sessions::SESSION_DOMAIN.to_string(),
+            root: Some(root.clone()),
+            edition: None,
+        }),
+        pages: vec![EventPage {
+            sequence: Some(angzarr_embedded::v1::Sequence::at(0)),
+            body: Some(event_page::Body::Event(minted.to_any())),
+            meta: None,
+        }],
+        next_sequence: Some(angzarr_embedded::v1::Sequence::at(1)),
+        snapshot: None,
+    };
+    let mut board = daemon_board::Board::new();
+    board.project(&book).unwrap();
+    let on = |domain: &str, root: &Uuid| {
+        let mut kept = letter(domain, "c", 1, reason("A"));
+        kept.stream.root = Some(root.clone());
+        kept
+    };
+    assert_eq!(
+        harp_of(&board, &on("sessions", &root)).as_deref(),
+        Some("brisk-copper-moth")
+    );
+    let unheld = Uuid::from_bytes([9; 16]);
+    assert_eq!(harp_of(&board, &on("sessions", &unheld)), None);
+    assert_eq!(harp_of(&board, &on("trust", &root)), None);
 }

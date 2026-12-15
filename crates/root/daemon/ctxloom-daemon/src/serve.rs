@@ -1656,7 +1656,10 @@ fn served(
                 home: home.to_path_buf(),
                 temp: temp.to_path_buf(),
                 stamp: stamp.to_string(),
-                dead_letters: Some(super::dead_letters::source(store)),
+                dead_letters: Some(super::dead_letters::source(
+                    store,
+                    kept.board.clone().unwrap_or_default(),
+                )),
             }))
             // The remotes', the lock's and the cache's writes, planned
             // where the caller stands, git in its environment (step 10c U4).

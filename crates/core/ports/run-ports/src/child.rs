@@ -184,7 +184,9 @@ pub trait ChildEngine: Send + Sync {
 
     /// The deliveries the engine honours: what a send's capability evidence
     /// is made of. A delivery outside it is refused at the send, never
-    /// weakened. Every engine takes at least [`MessageDelivery::Wake`].
+    /// weakened: each kind is mapped to the engine's native action that keeps
+    /// its neutral meaning exactly, or left out (`.plan/delivery-priority-map.md`).
+    /// Every engine takes at least [`MessageDelivery::Wake`].
     fn deliveries(&self) -> &'static [MessageDelivery];
 
     /// The permissions document a hosted child runs on, made from its

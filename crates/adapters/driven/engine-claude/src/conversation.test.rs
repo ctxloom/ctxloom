@@ -371,6 +371,27 @@ fn a_steer_an_urgent_or_an_interrupt_to_an_idle_child_is_a_wake() {
     }
 }
 
+/// What the adapter declares is what its conversation takes with a turn in flight, and the other way
+/// round: a declared delivery is never refused, an undeclared one always is (refused, never weakened).
+#[test]
+fn every_delivery_is_declared_exactly_when_the_conversation_takes_it() {
+    use run_ports::ChildEngine;
+    let declared = crate::Claude::default().deliveries();
+    for delivery in [
+        MessageDelivery::Wake,
+        MessageDelivery::Steer,
+        MessageDelivery::Urgent,
+        MessageDelivery::Interrupt,
+    ] {
+        let sent = in_flight(false).send(message("m-x", "go"), delivery);
+        assert_eq!(
+            declared.contains(&delivery),
+            !matches!(sent, Err(FeedError::DeliveryUnsupported { .. })),
+            "{delivery:?}: {sent:?}"
+        );
+    }
+}
+
 /// An interrupt is requested only when a turn is in flight, and each request gets its own request id.
 #[test]
 fn an_interrupt_asks_only_a_turn_in_flight() {

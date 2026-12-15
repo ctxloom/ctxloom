@@ -8,7 +8,8 @@ use crate::{Delivery, SessionState};
 
 /// The deliveries a child the daemon hosts takes on `engine`: what the
 /// engine's adapter declares (`run_ports::ChildEngine::deliveries`); the
-/// composition root's test holds this table to the adapters. An engine with
+/// composition root's test holds this table to the adapters, and each adapter's
+/// own test holds its list to what its conversation takes. An engine with
 /// no child adapter takes none.
 pub fn engine_deliveries(engine: &str) -> &'static [Delivery] {
     match engine {

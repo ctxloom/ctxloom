@@ -108,6 +108,27 @@ fn an_urgent_while_a_turn_is_in_flight_asks_the_cut_and_is_queued() {
     );
 }
 
+/// claude ends a turn an urgent reaches (`aborted_*`, no error): the run records that cut as
+/// interrupted by the urgent's sender, never as a failed turn.
+#[test]
+fn an_urgent_that_ends_the_turn_in_flight_is_recorded_interrupted_by_its_sender() {
+    let mut run = Run::enqueued();
+    run.command(queue(&["m1"], TurnDelivery::Wake)).unwrap();
+    run.command(QueueTurn {
+        requester: owner(),
+        ..queue(&["m2"], TurnDelivery::Urgent)
+    })
+    .unwrap();
+    let events = run.fact(cut(1, &["m1"], ""), "cut:urgent");
+    let [RunEvent::TurnInterrupted(cut)] = events.as_slice() else {
+        panic!("one TurnInterrupted: {events:?}");
+    };
+    assert_eq!(
+        (cut.turn, cut.cause.as_str(), &cut.requester),
+        (1, "interrupted", &owner())
+    );
+}
+
 /// A steer joins the turn in flight rather than queueing a new one, asks no cut, and
 /// the turn's end naming the joined message ends it.
 #[test]

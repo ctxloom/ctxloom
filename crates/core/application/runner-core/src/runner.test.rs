@@ -668,6 +668,22 @@ fn an_outage_is_invisible_until_notice_after_then_warned_once() {
     );
 }
 
+/// A launch context that carries no outage settings means the defaults, under which a sever
+/// shorter than the notice delay warns nobody and kills nothing.
+#[test]
+fn a_sever_shorter_than_the_default_notice_neither_warns_nor_kills() {
+    let mut context = driven();
+    context.outage = crate::Outage::default();
+    let mut rig = running(context);
+
+    rig.runner.severed();
+    rig.wait(secs(29));
+
+    assert!(rig.engine.told().is_empty());
+    assert!(!rig.engine.did().contains(&Did::Kill));
+    assert!(!rig.runner.ended());
+}
+
 /// Ready-to-die during the grace closes the engine and ends the runner, and its facts are held
 /// until the link is restored.
 #[test]

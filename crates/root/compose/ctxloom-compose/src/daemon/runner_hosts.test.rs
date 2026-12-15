@@ -78,6 +78,7 @@ fn spawner(program: &str, dir: PathBuf) -> SpawnRunners<Books> {
                 cert: PublicCert::from_der(vec![0x30, 0x00]).unwrap(),
             },
             env: Vec::new(),
+            outage: runner_core::Outage::default(),
         },
         tokens: Arc::new(Mints),
         edge: Arc::new(Books::default()),

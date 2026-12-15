@@ -46,6 +46,9 @@ pub struct ProcessHosts {
     /// The environment each runner process is started with: the daemon's
     /// kept variables alone (the engine's own travels in the launch).
     pub env: Vec<(OsString, OsString)>,
+    /// How each runner meets the daemon's absence: sent in its launch
+    /// context.
+    pub outage: runner_core::Outage,
 }
 
 /// The runner of `program` not started, for `cause`: trying again may
@@ -99,7 +102,7 @@ impl ProcessHosts {
     /// registry first, its bootstrap token in a file only its user reads.
     fn start(&self, starting: Starting<'_>) -> Result<u32, ChildError> {
         let program = &self.program;
-        let context = launch_context_wire(starting.launch, starting.spec)
+        let context = launch_context_wire(starting.launch, starting.spec, self.outage)
             .map_err(|lifted| unstarted(program, format!("{lifted:?}")))?;
         self.registry.offer(starting.run, context);
         let dir = self.dir.join(starting.run);

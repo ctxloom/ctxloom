@@ -73,3 +73,15 @@ pub struct Outage {
     /// How long the engine has, from the warning, before it is killed.
     pub grace: Duration,
 }
+
+impl Default for Outage {
+    /// What a launch context that carries no settings means: the engine
+    /// hears of an outage after 30 seconds and has 5 minutes from then.
+    /// Zero would warn and kill the engine on the first ticks of any sever.
+    fn default() -> Outage {
+        Outage {
+            notice_after: Duration::from_secs(30),
+            grace: Duration::from_secs(300),
+        }
+    }
+}

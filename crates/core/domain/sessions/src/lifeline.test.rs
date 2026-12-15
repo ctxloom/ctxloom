@@ -996,10 +996,16 @@ fn an_unbound_loss_mid_first_task_requeues_the_task_once() {
     );
     assert_eq!(events.len(), 4, "{events:?}");
     assert_eq!(session.state().open_incarnation, Some(2));
-    assert_eq!(session.state().pending_messages, ["m1"]);
+    assert!(
+        session.state().unhanded.is_empty(),
+        "handed to the fresh run"
+    );
     let again = session.fact(ended(1, "orphaned"), "end:s:1:again");
     assert!(again.is_empty());
-    assert_eq!(session.state().pending_messages, ["m1"]);
+    assert!(
+        session.state().unhanded.is_empty(),
+        "handed to the fresh run"
+    );
 }
 
 /// NEW-DESIGN: nothing unfinished requeues nothing, and a task still pending

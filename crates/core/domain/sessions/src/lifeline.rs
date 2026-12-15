@@ -324,9 +324,6 @@ pub(crate) fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at:
         // Pending again; they stay among the messages the session has taken.
         SessionEvent::MessagesRequeued(requeued) => {
             for id in &requeued.message_ids {
-                if !state.pending_messages.contains(id) {
-                    state.pending_messages.push(id.clone());
-                }
                 // Owed the next incarnation, as it was sent when the event says
                 // so, else as a wake from the user.
                 match requeued.messages.iter().find(|m| m.message_id == *id) {

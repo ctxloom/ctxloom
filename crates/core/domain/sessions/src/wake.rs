@@ -51,11 +51,17 @@ pub(crate) fn wake_disarmed(
 }
 
 /// What a run's refusal of a message's turn records: the refusal, for a
-/// message still pending on a live session; nothing for any other (never
-/// sent, or delivered already), because the refusal then means nothing. The
-/// message stays pending either way: the refusal does not deliver it.
+/// message the live session was sent and does not already hold unhanded;
+/// nothing for any other (never sent, or held for a run already), because the
+/// refusal then means nothing. A refusal puts the message back in `unhanded`.
 pub(crate) fn turn_refused(held: &SessionState, fact: &RecordTurnRefused) -> Option<TurnRefused> {
-    (live(held).is_ok() && held.pending_messages.contains(&fact.message_id)).then(|| TurnRefused {
+    (live(held).is_ok()
+        && held.sent_messages.contains(&fact.message_id)
+        && held
+            .unhanded
+            .iter()
+            .all(|m| m.message_id != fact.message_id))
+    .then(|| TurnRefused {
         message_id: fact.message_id.clone(),
         run: fact.run.clone(),
         reason: fact.reason.clone(),
@@ -127,9 +133,6 @@ pub(crate) fn apply(state: &mut SessionState, event: &SessionEvent) {
             state.wake_unanswered.clear();
         }
         SessionEvent::MessageSent(sent) => {
-            if !state.pending_messages.contains(&sent.message_id) {
-                state.pending_messages.push(sent.message_id.clone());
-            }
             // No run to take it: it waits for the next. A settled message (an
             // older build's) was consumed outside this stream, so only a
             // primary holds it, for its own `MessagesDelivered` to remove; a
@@ -152,9 +155,6 @@ pub(crate) fn apply(state: &mut SessionState, event: &SessionEvent) {
             }
         }
         SessionEvent::MessagesDelivered(delivered) => {
-            state
-                .pending_messages
-                .retain(|id| !delivered.message_ids.contains(id));
             state
                 .unhanded
                 .retain(|held| !delivered.message_ids.contains(&held.message_id));

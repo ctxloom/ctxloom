@@ -736,7 +736,7 @@ fn test_message_id_sent_twice_under_new_command_ids_is_one_message() {
     session.given([SessionEvent::MessagesDelivered(crate::MessagesDelivered {
         message_ids: vec!["m1".to_string()],
     })]);
-    assert!(session.state().pending_messages.is_empty());
+    assert!(session.state().unhanded.is_empty());
     assert!(
         session
             .run(send("m1", Delivery::Steer, Some(OWNER)))
@@ -745,7 +745,7 @@ fn test_message_id_sent_twice_under_new_command_ids_is_one_message() {
         "a repeat after delivery, even by another delivery"
     );
     assert_eq!(session.state().sent_messages, ["m1"]);
-    assert!(session.state().pending_messages.is_empty());
+    assert!(session.state().unhanded.is_empty());
 }
 
 /// A repeated message id owes no second incarnation either: the first send to
@@ -793,11 +793,17 @@ fn test_turn_refused_is_recorded_and_the_message_stays_pending() {
             sender: None,
         })]
     );
-    assert_eq!(session.state().pending_messages, ["m1"]);
+    let state = session.state();
+    let held: Vec<&str> = state
+        .unhanded
+        .iter()
+        .map(|m| m.message_id.as_str())
+        .collect();
+    assert_eq!(held, ["m1"], "the refused message is held for the next run");
 }
 
-/// A refusal of a message that is not pending (never sent, or delivered
-/// already) means nothing, and records nothing.
+/// A refusal of a message that was never sent, or that the session already
+/// holds for its next run, means nothing, and records nothing.
 #[test]
 fn test_turn_refused_for_a_message_not_pending_records_nothing() {
     let mut session = child();
@@ -805,12 +811,19 @@ fn test_turn_refused_for_a_message_not_pending_records_nothing() {
         .fact(refused("ghost", RUN), "turn-refused:s:ghost:1")
         .is_empty());
     session.run(send("m1", Delivery::Wake, None)).unwrap();
-    session.given([SessionEvent::MessagesDelivered(crate::MessagesDelivered {
-        message_ids: vec!["m1".to_string()],
-    })]);
-    assert!(session
-        .fact(refused("m1", RUN), "turn-refused:s:m1:1")
-        .is_empty());
+    assert_eq!(
+        session
+            .fact(refused("m1", RUN), "turn-refused:s:m1:1")
+            .len(),
+        1,
+        "a sent message not held yet is held by its refusal"
+    );
+    assert!(
+        session
+            .fact(refused("m1", RUN), "turn-refused:s:m1:2")
+            .is_empty(),
+        "already held for the next run"
+    );
 }
 
 /// The command id is a pure function of its key: equal keys give equal ids and

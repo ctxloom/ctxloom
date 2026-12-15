@@ -1123,7 +1123,7 @@ async fn start(
     let calls = served(
         api,
         (fs, files, trash_clock(env)?, env),
-        (home, temp, &stamp),
+        (home, temp, &stamp, core.store_handle()),
         (&engines, terminals, kept, sealing),
     );
     let distilling = hosted_distilling.write_through(&calls, say);
@@ -1601,7 +1601,12 @@ fn served(
         library_station::Clock,
         &Arc<process_env::EnvSnapshot>,
     ),
-    (home, temp, stamp): (&Path, &Path, &str),
+    (home, temp, stamp, store): (
+        &Path,
+        &Path,
+        &str,
+        Arc<angzarr_embedded::angzarr_store_sqlite::SqliteStore>,
+    ),
     (engines, terminals, kept, sealing): (
         &[daemon_application::HostedEngine],
         &Arc<daemon_application::Terminals>,
@@ -1651,6 +1656,7 @@ fn served(
                 home: home.to_path_buf(),
                 temp: temp.to_path_buf(),
                 stamp: stamp.to_string(),
+                dead_letters: Some(super::dead_letters::source(store)),
             }))
             // The remotes', the lock's and the cache's writes, planned
             // where the caller stands, git in its environment (step 10c U4).

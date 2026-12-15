@@ -13,6 +13,7 @@ fn readers(world: &World) -> SetupReaders {
         home: world.home(),
         temp,
         stamp: "v9.9.9-abc".to_string(),
+        dead_letters: None,
     }
 }
 
@@ -206,4 +207,39 @@ fn a_file_only_source_is_said_as_the_refusal_a_childs_run_meets() {
             .any(|arg| arg.name == "engine" && arg.value == "claude-code"),
         "{said:?}"
     );
+}
+
+/// Doctor says the dead letters the daemon's store keeps in its `dead-letters` row, and a daemon
+/// with no such source says no row.
+#[test]
+fn doctor_says_the_dead_letters_the_store_keeps() {
+    let world = project();
+    let rows = |readers: SetupReaders| match readers
+        .read(
+            &cwd(&world),
+            &pairs(&world),
+            &client_args::Flags::default(),
+            SetupRead::Doctor { deps: false },
+        )
+        .unwrap()
+    {
+        SetupAnswer::Doctor(doctor) => doctor.checks,
+        other => panic!("{other:?}"),
+    };
+    assert!(!rows(readers(&world))
+        .iter()
+        .any(|c| c.check == "dead-letters"));
+    let mut with = readers(&world);
+    with.dead_letters = Some(std::sync::Arc::new(|| {
+        Ok(vec![doctor_checks::DeadLetterFinding {
+            component: "session-index".to_string(),
+            stream: "sessions/0192".to_string(),
+            session: None,
+            why: "ANGZARR_REASON_X".to_string(),
+        }])
+    }));
+    let checks = rows(with);
+    let row = checks.iter().find(|c| c.check == "dead-letters").unwrap();
+    assert_eq!(row.status, "warn");
+    assert!(row.detail.contains("session-index"), "{row:?}");
 }

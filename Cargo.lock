@@ -1400,6 +1400,7 @@ dependencies = [
  "deps-files",
  "deps-ports",
  "distill-runs",
+ "doctor-checks",
  "duration-text",
  "embedded-edge",
  "engine-claude",

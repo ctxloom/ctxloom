@@ -649,6 +649,7 @@ async fn follow(
     let mut until: Pin<Box<dyn Future<Output = ()> + Send + '_>> = Box::pin(over.and_last_word());
     let mut pages = client::Pages::default();
     let mut backoff = reach.backoff();
+    let mut told_refusal = false;
     loop {
         let from_position = pages.resume();
         let opened = async {
@@ -660,6 +661,28 @@ async fn follow(
             First::Left(Some(Ok(events))) => {
                 backoff.restart();
                 events
+            }
+            // A daemon of another build that does not accept this frontend's
+            // offer: said at once, above the TUI, and again as the command
+            // ends, never silently given up. It is tried again, for a daemon
+            // that accepts may serve next.
+            First::Left(Some(Err(called))) if refused_by_revision(&called).is_some() => {
+                if let Some(notice) = refused_by_revision(&called) {
+                    if !told_refusal {
+                        told_refusal = true;
+                        show_on_stderr(&coded_diagnostic::Report::of(&notice).to_string());
+                        followed
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .notices
+                            .push(notice);
+                    }
+                }
+                if over.is_set() {
+                    return;
+                }
+                tokio::time::sleep(backoff.next_delay()).await;
+                continue;
             }
             // Not this daemon's run (a new daemon), or not served: nothing
             // more will be said of it.
@@ -680,6 +703,30 @@ async fn follow(
         }
         pages.reconnect();
         tokio::time::sleep(backoff.next_delay()).await;
+    }
+}
+
+/// The notice for a watch the serving daemon refused over the revision of
+/// what this frontend offers (`ClientRevisionNewer`, `ClientRevisionUnliftable`
+/// or `ClientRevisionUnoffered`, or a call on a package it did not offer): a
+/// daemon of another build that does not accept this one's packages. Any other
+/// answer is not about the offer: none.
+fn refused_by_revision(called: &Called) -> Option<Notice> {
+    use daemon_api_contract::{ApiRejection, Rejection};
+    let Called::Refused { .. } = called else {
+        return None;
+    };
+    let error = daemon_api_client::CallError::from(called.clone());
+    match &error {
+        daemon_api_client::CallError::Refused(Rejection::Api(
+            ApiRejection::ClientRevisionNewer { .. }
+            | ApiRejection::ClientRevisionUnliftable { .. }
+            | ApiRejection::ClientRevisionUnoffered { .. }
+            | ApiRejection::CallPackageUnoffered { .. },
+        )) => Some(Notice::FollowRefused {
+            cause: coded_diagnostic::Report::of(&error),
+        }),
+        _ => None,
     }
 }
 

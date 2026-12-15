@@ -683,6 +683,11 @@ pub enum Notice {
         signal: String,
         cause: coded_diagnostic::Report,
     },
+    /// A terminal session's frontend whose daemon now serving does not accept
+    /// what the frontend offers (a daemon of another build, reconnected to):
+    /// no stop reaches the session's engine through it, and the frontend
+    /// tries again until one that accepts serves.
+    FollowRefused { cause: coded_diagnostic::Report },
 }
 
 impl Notice {
@@ -787,6 +792,7 @@ impl Diagnostic for Notice {
             Notice::DistilledStale { .. } => code!("notice-distilled-stale"),
             Notice::StopNotSent { .. } => code!("notice-stop-not-sent"),
             Notice::StopNotDelivered { .. } => code!("notice-stop-not-delivered"),
+            Notice::FollowRefused { .. } => code!("notice-follow-refused"),
             Notice::RuntimeOverride { change, .. } => match change {
                 library::config::engines::Change::Weakens => code!("notice-runtime-weakens"),
                 library::config::engines::Change::Strengthens => {
@@ -1005,6 +1011,7 @@ impl Diagnostic for Notice {
                     ("cause", Arg::nested(cause)),
                 ]
             }
+            Notice::FollowRefused { cause } => vec![("cause", Arg::nested(cause))],
         }
     }
 }
@@ -1364,6 +1371,9 @@ fn notice_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(Notice::StopNotDelivered {
             signal: s("SIGINT"),
+            cause: coded_diagnostic::Report::of(&Notice::UntrustedDotenv),
+        }),
+        Box::new(Notice::FollowRefused {
             cause: coded_diagnostic::Report::of(&Notice::UntrustedDotenv),
         }),
         Box::new(runtime_override(library::config::engines::Change::Weakens)),

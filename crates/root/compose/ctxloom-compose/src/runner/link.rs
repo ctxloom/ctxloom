@@ -24,6 +24,7 @@ use runs_application::Identity;
 use tokio::sync::{mpsc, oneshot};
 use tonic::service::interceptor::InterceptedService;
 
+use super::held::{Held, Pass};
 use super::machine::{Input, Order, Upward};
 use super::up::{fed_of, hello_of, took_of};
 
@@ -325,9 +326,16 @@ fn answer_of(id: String, took: Took) -> TurnRequest {
     TurnRequest { kind: Some(kind) }
 }
 
+/// How many resends the facts still held get once the engine has ended, before they are
+/// said lost: the runner ends with the engine, and a daemon that never returns must not hold
+/// it for ever.
+const RESENDS_AFTER_END: u32 = 8;
+
 /// Send what the machine says up, in order, until it says the engine has
-/// ended: each fact recorded by `Record` before the next, each answer to an
-/// order up the control stream. What is said in the runner's log.
+/// ended: each fact recorded by `Record` before the next (one that fails
+/// for a reason a resend may mend is held, with the facts after it, and
+/// resent under its key on `backoff` until it is recorded), each answer to
+/// an order up the control stream. What is said in the runner's log.
 pub(crate) async fn upward(
     channel: Channel,
     attach_key: String,
@@ -337,18 +345,44 @@ pub(crate) async fn upward(
     mut from_machine: mpsc::UnboundedReceiver<Upward>,
     say: impl Fn(String),
 ) {
-    let mut client = RunnerServiceClient::new(channel);
-    while let Some(upward) = from_machine.recv().await {
-        match upward {
-            Upward::Fact(fact) => {
-                for written in runner_core::written(&fact, transcripts.as_deref()) {
-                    let request = super::record_of(&written, &who);
-                    if let Err(status) = client.record(presenting(request, &attach_key)).await {
-                        say(format!("not recorded: {written:?}: {}", status.message()));
+    let client = RunnerServiceClient::new(channel);
+    let record = |request: v1::RecordRequest| {
+        let mut client = client.clone();
+        let request = presenting(request, &attach_key);
+        async move {
+            client
+                .record(request)
+                .await
+                .map(tonic::Response::into_inner)
+        }
+    };
+    let mut backoff =
+        daemon_api_client::Backoff::for_deadline(daemon_api_client::CHILD_DEFAULT_WAIT);
+    let mut held = Held::default();
+    loop {
+        let upward = if held.is_empty() {
+            from_machine.recv().await
+        } else {
+            tokio::select! {
+                upward = from_machine.recv() => upward,
+                () = tokio::time::sleep(backoff.next_delay()) => {
+                    if held.pass(&record, &say).await == Pass::Empty {
+                        backoff.restart();
                     }
+                    continue;
                 }
             }
-            Upward::Applied { number, applied } => {
+        };
+        match upward {
+            Some(Upward::Fact(fact)) => {
+                for written in runner_core::written(&fact, transcripts.as_deref()) {
+                    held.hold(super::record_of(&written, &who));
+                }
+                if held.pass(&record, &say).await == Pass::Empty {
+                    backoff.restart();
+                }
+            }
+            Some(Upward::Applied { number, applied }) => {
                 let outcome = match applied {
                     Applied::Done => v1::AppliedOutcome::Done,
                     Applied::NotApplicable => v1::AppliedOutcome::NotApplicable,
@@ -362,9 +396,19 @@ pub(crate) async fn upward(
                 };
                 let _ = control.send(applied).await;
             }
-            Upward::Ended => return,
+            Some(Upward::Ended) | None => break,
         }
     }
+    for _ in 0..RESENDS_AFTER_END {
+        if held.pass(&record, &say).await == Pass::Empty {
+            return;
+        }
+        tokio::time::sleep(backoff.next_delay()).await;
+    }
+    say(format!(
+        "{} facts not recorded: the daemon did not take them before the runner ended",
+        held.len()
+    ));
 }
 
 /// The terminal run client's end of its run's link: the daemon's feeds

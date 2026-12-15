@@ -190,7 +190,7 @@ fn a_handler_refuses_with_the_message_of_the_rejection_under_its_declared_status
         let Failed::Rejected(choice) = queue_turn_refuses(rejection) else {
             panic!("a refusal");
         };
-        let sent = TypedRefusal::from(choice);
+        let sent = TypedRefusal::from(*choice);
         let status = crate::refusal_status_of(&sent.packed().type_url).expect("a declared status");
         assert_eq!(sent, message);
         assert_eq!(status, declared);
@@ -214,7 +214,7 @@ fn the_enqueue_refuses_a_stopped_stream_with_its_message_under_its_status() {
     let Failed::Rejected(choice) = enqueue_refuses(RunRejection::StoppedBeforeEnqueue) else {
         panic!("a refusal");
     };
-    let sent = TypedRefusal::from(choice);
+    let sent = TypedRefusal::from(*choice);
     let status = crate::refusal_status_of(&sent.packed().type_url).expect("a declared status");
     assert_eq!(sent, TypedRefusal::of(&StoppedBeforeEnqueue {}));
     assert_eq!(status, <StoppedBeforeEnqueue as Refusal>::REFUSAL_STATUS);
@@ -275,7 +275,7 @@ fn the_enqueue_refuses_each_pre_launch_check_with_its_message_under_its_status()
         let Failed::Rejected(choice) = enqueue_refuses(rejection.clone()) else {
             panic!("a refusal of {rejection:?}");
         };
-        let sent = TypedRefusal::from(choice);
+        let sent = TypedRefusal::from(*choice);
         let status = crate::refusal_status_of(&sent.packed().type_url).expect("a declared status");
         assert_eq!(status, declared, "{rejection:?}");
         assert_eq!(RunRejection::try_from(&sent), Ok(rejection));
@@ -305,7 +305,7 @@ fn the_findings_of_an_aggregate_cross_the_wire_both_ways() {
     let Failed::Rejected(sent) = enqueue_refuses(rejection.clone()) else {
         panic!("not rejected");
     };
-    let typed: TypedRefusal = sent.into();
+    let typed: TypedRefusal = (*sent).into();
     let message = typed.object::<LaunchRefusals>().expect("the aggregate");
     assert_eq!(message.findings.len(), 2);
     assert_eq!(message.findings[0].remedy, "fix a");

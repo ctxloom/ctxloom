@@ -44,15 +44,7 @@ pub fn unserved(unserved: angzarr_embedded_host::Unserved) -> Unserved {
 fn widen(failure: Failure<Infallible>) -> Failure<Rejected> {
     match failure {
         Failure::Rejected(never) => match never {},
-        Failure::Downstream {
-            path,
-            error,
-            dead_letters,
-        } => Failure::Downstream {
-            path,
-            error,
-            dead_letters,
-        },
+        Failure::Downstream(downstream) => Failure::Downstream(downstream),
         Failure::Kernel(error) => Failure::Kernel(error),
         Failure::Projection {
             committed,
@@ -68,10 +60,6 @@ fn widen(failure: Failure<Infallible>) -> Failure<Rejected> {
 
 /// What a command was answered, as the edge answers it: accepted as its events, or its
 /// refusal as the failure it always was.
-#[allow(
-    clippy::result_large_err,
-    reason = "`angzarr_embedded::Failure<Rejected>` is 216 bytes (its `Downstream` arm carries a path, a step error and dead letters by value); `Edge` answers it whole"
-)]
 fn accepted(answer: Result<Answer, Failure<Infallible>>) -> Result<Handled, Failure<Rejected>> {
     match answer {
         Ok(Answer::Accepted(handled)) => Ok(handled),
@@ -431,7 +419,7 @@ impl<R: Stores<Key = ()>> Edge for EmbeddedEdge<R> {
             .await
             .map_err(|error| {
                 store_error(KernelError::Upcast {
-                    stream: cover.clone(),
+                    stream: Box::new(cover.clone()),
                     error,
                 })
             })
@@ -450,7 +438,7 @@ fn store_error(error: KernelError) -> StoreError {
     match error {
         KernelError::Store(store) => store,
         KernelError::Upcast { stream, .. } => StoreError::Unreadable {
-            stream: Box::new(stream),
+            stream,
             sequence: 0,
             reason: Cause::new(UPCAST_FAILED, []),
         },

@@ -60,13 +60,13 @@ fn a_handler_refuses_with_the_message_of_the_rejection_under_its_declared_status
         let Failed::Rejected(choice) = arm_refuses(rejection) else {
             panic!("a refusal");
         };
-        let status = match &choice {
+        let status = match &*choice {
             crate::ArmAlarmRefuses::AlarmIdEmpty(_) => <AlarmIdEmpty as Refusal>::REFUSAL_STATUS,
             crate::ArmAlarmRefuses::TargetMismatch(_) => {
                 <TargetMismatch as Refusal>::REFUSAL_STATUS
             }
         };
-        assert_eq!(TypedRefusal::from(choice), message);
+        assert_eq!(TypedRefusal::from(*choice), message);
         assert_eq!(status, declared);
     }
 }

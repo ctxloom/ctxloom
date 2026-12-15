@@ -1,7 +1,6 @@
 //! The edge adapter's pure conversions and its wrappers over a real `App`.
 
 use angzarr_embedded::coded_diagnostic::Report;
-use angzarr_embedded::v1::Cover;
 use angzarr_embedded::Rejected;
 use angzarr_embedded::{Failure, KernelError, Malformed};
 use run_ports::Arrival;
@@ -76,7 +75,7 @@ fn a_projectors_failure_is_named_with_its_cause() {
         [("board".to_string(), cause.clone())]
     );
     let simple: Failure<Rejected> = Failure::Kernel(KernelError::SyncProjectionFailed {
-        stream: Cover::default(),
+        stream: Box::default(),
         projector: "index".to_string(),
         cause: cause.clone(),
     });

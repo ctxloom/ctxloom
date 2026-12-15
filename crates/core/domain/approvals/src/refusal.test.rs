@@ -36,7 +36,7 @@ fn a_taken_name_is_refused_under_the_status_its_message_declares() {
     };
     assert_eq!(refusal.ask_id, "a");
     // The status the proto declares for the message, read back by its type.
-    let url = TypedRefusal::of(&refusal).packed().type_url.clone();
+    let url = TypedRefusal::of(&*refusal).packed().type_url.clone();
     assert_eq!(
         crate::refusal_status_of(&url),
         Some(<ApprovalNameTaken as crate::Refusal>::REFUSAL_STATUS)

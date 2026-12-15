@@ -1,4 +1,4 @@
-# angzarr-project commit 28a90c38d71101d312b24bb955d75aeb25674082
+# angzarr-project commit e8bf83b2b0ff049db457eb7ee1eb4b3ba2529c58
 # github.com/angzarr-io/angzarr-project, proto/ below the commit: the commit Cargo.lock pins for the
 # angzarr-project package (the source of angzarr-proto's types of io/angzarr/v1, which
 # angzarr-build generates against: it reads this vendored options.proto as the one copy). Checked by scripts/vendor-protos.sh

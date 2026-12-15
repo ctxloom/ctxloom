@@ -5,7 +5,7 @@
 //! opens no store.
 
 // The lib test build overflows rustc's default query depth ("queries overflow the depth
-// limit") on angzarr 8cbe951: the daemon's deeply nested async code needs the room.
+// limit") on angzarr 9786f60: the daemon's deeply nested async code needs the room.
 #![recursion_limit = "256"]
 
 mod board_liveness;

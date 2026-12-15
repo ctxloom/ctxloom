@@ -74,6 +74,7 @@ fn an_end_closes_the_incarnation_and_notices_the_parent() {
             owner: None,
             engine: "claude-code".to_string(),
             closed_by: None,
+            close_cause: None,
         })]
     );
     assert_eq!(session.state().open_incarnation, None);
@@ -122,6 +123,7 @@ fn no_end_owes_a_relaunch_and_an_idle_reap_notices_nobody() {
             owner: None,
             engine: "claude-code".to_string(),
             closed_by: None,
+            close_cause: None,
         })]
     );
 }
@@ -450,6 +452,7 @@ fn a_loss_forgets_the_rehosts_older_than_the_counting_window() {
         owner: None,
         engine: "claude-code".to_string(),
         closed_by: None,
+        close_cause: None,
     });
     let counted_over_all = {
         let mut all = held.clone();
@@ -820,6 +823,7 @@ fn an_unbound_childs_loss_starts_it_fresh_without_noticing_the_owner() {
                 owner: Some(owner_ref()),
                 engine: "claude-code".to_string(),
                 closed_by: None,
+                close_cause: None,
             }),
             SessionEvent::IncarnationOwed(IncarnationOwed {
                 incarnation: 2,
@@ -1315,4 +1319,39 @@ fn no_opener_opens_a_run_while_the_sessions_removal_is_open() {
         }
         assert_eq!(session.state().open_incarnation, None, "{opener:?}");
     }
+}
+
+/// The end of a run on a session closed for sitting idle says so, so the
+/// owner's notice can name it; an end on an open session says nothing of a
+/// close.
+#[test]
+fn test_an_end_after_an_idle_close_carries_the_close_cause() {
+    let mut open = Session::minted();
+    let events = open.fact(ended(1, "closed"), "end:s:1");
+    let SessionEvent::IncarnationEnded(end) = &events[0] else {
+        panic!("{events:?}");
+    };
+    assert_eq!(end.close_cause, None);
+
+    let mut closed = Session::minted();
+    closed
+        .run(crate::CloseSession {
+            cause: crate::CAUSE_IDLE.to_string(),
+            requester: None,
+            idle: Some(crate::IdleEvidence {
+                idle_since: angzarr_embedded::Timestamp {
+                    seconds: 1,
+                    nanos: 0,
+                },
+                period_seconds: 60,
+                incarnation: 1,
+                owner_ended: false,
+            }),
+        })
+        .unwrap();
+    let events = closed.fact(ended(1, "closed"), "end:s:1");
+    let SessionEvent::IncarnationEnded(end) = &events[0] else {
+        panic!("{events:?}");
+    };
+    assert_eq!(end.close_cause.as_deref(), Some("idle"));
 }

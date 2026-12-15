@@ -242,6 +242,10 @@ pub(crate) fn ended(
         owner: held.owner.clone(),
         engine: held.engine.clone(),
         closed_by: held.closed.then(|| held.closed_by.clone()).flatten(),
+        close_cause: held
+            .closed
+            .then(|| held.closed_cause.clone())
+            .filter(|cause| !cause.is_empty()),
     };
     let mut events = RecordIncarnationEndedEmits::from(ended);
     // What the ended run never handed its engine is owed a run again: the run

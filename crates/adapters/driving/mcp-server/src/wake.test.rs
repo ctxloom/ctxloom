@@ -20,6 +20,8 @@ struct Seen {
     commands: Vec<String>,
     /// Each line posted.
     posted: Vec<String>,
+    /// Each wake said not issued: what it was, and the diagnostic's code.
+    logged: Vec<String>,
     /// When each watch of the session was asked for.
     watches: Vec<tokio::time::Instant>,
 }
@@ -151,6 +153,10 @@ impl World {
         self.seen.lock().unwrap().commands.clone()
     }
 
+    fn logged(&self) -> Vec<String> {
+        self.seen.lock().unwrap().logged.clone()
+    }
+
     fn posted(&self) -> Vec<String> {
         self.seen.lock().unwrap().posted.clone()
     }
@@ -200,6 +206,15 @@ fn started_as(refusing: bool, failing: bool, duplicate: bool) -> World {
         }),
         mint: Box::new(|| N1.to_string()),
         backoff: daemon_api_client::Backoff::for_deadline(daemon_api_client::backoff::DEFAULT_WAIT),
+        log: {
+            let seen = Arc::clone(&seen);
+            Box::new(move |wake, why| {
+                seen.lock()
+                    .unwrap()
+                    .logged
+                    .push(format!("{wake}: {}", why.code()));
+            })
+        },
     };
     tokio::spawn(keep_awake(Arc::new(caller), wakes));
     World { seen, feed }
@@ -298,4 +313,28 @@ async fn a_watch_that_ends_is_opened_again_at_growing_delays_to_the_cap() {
         [50, 100, 200, 400, 800, 1600, 2000, 2000].map(ms),
         "first {passes:?}"
     );
+}
+
+/// A wake the daemon refuses is said once, with its nonce, its session and
+/// the refusal's code, so a lost wake leaves a reason behind; one that was
+/// issued is said nowhere.
+#[tokio::test(start_paused = true)]
+async fn a_wake_that_is_not_issued_is_logged_once_with_its_nonce_session_and_code() {
+    let world = started(true, false);
+    world.signal(&["m1"], "");
+    settle().await;
+    let logged = world.logged();
+    assert_eq!(logged.len(), 1, "{logged:?}");
+    assert!(
+        logged[0].starts_with(&format!("wake {N1} of {ME}: ")),
+        "{logged:?}"
+    );
+    assert!(
+        logged[0].len() > format!("wake {N1} of {ME}: ").len(),
+        "a code: {logged:?}"
+    );
+    let issued = started(false, false);
+    issued.signal(&["m1"], "");
+    settle().await;
+    assert!(issued.logged().is_empty(), "{:?}", issued.logged());
 }

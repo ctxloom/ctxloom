@@ -577,7 +577,7 @@ fn show_in_text_names_the_owner_the_close_the_children_and_the_pending() {
         "closed:   yes",
         "children: 1 held",
         "  projects/calm-otter/sessions/calm-dusty-wren",
-        "pending:  2 messages no turn has carried yet",
+        "pending:  2 messages not fed to a run yet",
         "  m1 (wake): when you are next on",
         "  m2 (wake): now",
     ] {

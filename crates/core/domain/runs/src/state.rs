@@ -304,7 +304,7 @@ fn fold(
         }
         // A joined message rides the turn it joined: the turn's end names it.
         RunEvent::MessagesJoined(joined) => join(state, joined),
-        // The buffer of unfed turns folds it; the run's own state does not.
+        // The pending-messages model folds it; the run's own state does not.
         RunEvent::TurnStartedRecorded(started) => mark_started(state, started),
         RunEvent::TurnFed(fed) => mark_fed(state, fed),
         RunEvent::ClearQueued(queued) => state.clears.push(queued.clear_id.clone()),

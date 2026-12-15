@@ -109,14 +109,14 @@ Feature: session — the record of what your assistant did, and the tools to pru
     # primary stays there until its next prompt, visibly), and `show` lists
     # what waits, each with its delivery and the first line of its text; none,
     # no line.
-    Scenario: Showing a session lists the messages no turn has carried yet
+    Scenario: Showing a session lists the messages not fed to a run yet
       # new: the daemon's one message type (D12, D28) and its pending list (D30); Go had an inbox instead
       Given an initialized ctxloom project
       And a recorded session "amber-swift-owl"
       And the session "amber-swift-owl" was sent a wake "m1" saying "when you are next on"
       When I run "ctxloom session show amber-swift-owl --format text"
       Then the command succeeds
-      And the output contains "pending:  1 message no turn has carried yet"
+      And the output contains "pending:  1 message not fed to a run yet"
       And the output contains "m1 (wake): when you are next on"
 
     # The index says ended; the run record says running. The record wins in the

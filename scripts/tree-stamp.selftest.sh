@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# gates/tree-stamp.sh and the two hooks that read it (push-check, test-commit),
+# gates/tree-stamp.sh and the three hooks that read it (push-check, test-commit,
+# merge-check),
 # on a fixture repository whose `cargo` is a fake that fails every call, so a
 # hook that runs its tests FAILS (cargo-nextest "is not installed") and one
 # that trusts a stamp passes without ever calling it:
@@ -134,6 +135,18 @@ mkdir "$file2"
 rmdir "$file2"
 # No variable reaches the check.
 out=$(TREE_STAMP_MAX_AGE=999999999 SKIP=1 push "$(g rev-parse HEAD)") && fail "an environment variable skipped the tests: $out"
+
+# merge-check (post-merge, a fast-forward of the default branch) trusts the
+# tree the landing gate judged, and runs its tests for any other.
+g update-ref ORIG_HEAD HEAD~1
+merge_gate() { (cd "$fx" && just --justfile "$fx/justfile" merge-check 2>&1); }
+rc=0; out=$(merge_gate) || rc=$?
+[ "$rc" -ne 0 ] || fail "merge-check passed a tree no gate judged: $out"
+grep -q 'FAIL merge-check' <<< "$out" || fail "merge-check did not run its tests: $out"
+"$stamp" record "$fx" "$tree2" closeout-ratchet 0 build lint test > /dev/null || fail "the fast-forwarded tree was not recorded"
+out=$(merge_gate) || fail "merge-check refused a tree that passed the landing gate: $out"
+grep -q "^ok   merge-check (tree $tree2 passed closeout-ratchet at 20" <<< "$out" || fail "merge-check line: $out"
+rm -f "$(g rev-parse --absolute-git-dir)/ctxloom-passed-trees/$tree2"
 
 # test-commit trusts the staged tree the landing gate judged, and no other.
 printf 'staged\n' > "$fx/f"

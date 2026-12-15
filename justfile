@@ -1200,7 +1200,7 @@ mutants-score out +shards:
             | {mutants: $found, shards: $shards, verdict_exit: $rc, tiers: .}' > "$out/scores.json"
     exit "$vrc"
 
-# The whole mechanical close-out: build, lint, lint-deps, test, lint-os,
+# The whole mechanical close-out: build, lint (which holds lint-os), lint-deps, test,
 # lint-proto and proto-breaking, one summary line each (scripts/closeout.sh).
 # No mutation: it runs weekly on CI (.github/workflows/nightly.yml, owner
 # ruling 2026-12-09); `mutants-batch` is a human's, by hand.

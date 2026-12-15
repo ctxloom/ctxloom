@@ -36,6 +36,13 @@
 #
 #   <label>: memory peak 3.2G (cap MemoryMax=16G MemorySwapMax=2G)[; the cap's
 #   OOM killer killed 1 process(es) of the run]
+#   <label>: memory at peak anon 1.1G (file 2.0G shmem 0B at that moment), sampled every 2s
+#
+# memory.peak counts page cache, so a peak at the cap cannot be told from
+# anon growth by itself. The kernel keeps no peak anon, so a sampler reads
+# memory.stat every 2s while the command runs; the second line is the largest
+# anon it saw, with the file and shmem of that moment. The sampler is stopped
+# when the command ends.
 #
 # A shell with no XDG_RUNTIME_DIR (an agent's) gets /run/user/<uid> when its
 # bus is there. With no user bus to reach, or a scope that cannot be made,
@@ -82,10 +89,33 @@ if [ "${1:-}" = --inside ]; then
             exit 1 ;;
     esac
     rc=0
+    # The kernel keeps no peak anon: sample memory.stat every 2s while the
+    # command runs, keeping "anon file shmem" of the largest anon seen, in a
+    # file only this run reads. The sampler and its sleep end with the command
+    # (killed below); the reaper keeps them, as they are not the command's.
+    samples=$(mktemp)
+    (
+        best=-1
+        trap 'kill "$nap" 2>/dev/null; exit 0' TERM
+        while :; do
+            anon= file= shmem=
+            while read -r key val; do
+                case "$key" in anon) anon=$val ;; file) file=$val ;; shmem) shmem=$val ;; esac
+            done < "$cg/memory.stat" 2>/dev/null || true
+            if [ -n "$anon" ] && [ "$anon" -gt "$best" ]; then
+                best=$anon
+                echo "$anon ${file:-0} ${shmem:-0}" > "$samples"
+            fi
+            sleep 2 &
+            nap=$!
+            wait "$nap" || true
+        done
+    ) &
+    sampler=$!
     if [ -n "${MEMORY_CAP_REAP:-}" ]; then
         inside=$$
         reap_pass() {
-            local mode=${1:-} pid line rest ppid p changed keep=" $inside $BASHPID $cmd " seen_now=" "
+            local mode=${1:-} pid line rest ppid p changed keep=" $inside $BASHPID $cmd $sampler " seen_now=" "
             local -A par=()
             for pid in $(cat "$cg/cgroup.procs" 2>/dev/null); do
                 line=$(cat "/proc/$pid/stat" 2>/dev/null) || continue
@@ -138,6 +168,19 @@ if [ "${1:-}" = --inside ]; then
     oom=
     [ "${kills:-0}" -eq 0 ] || oom="; the cap's OOM killer killed $kills process(es) of the run"
     echo "$label: memory peak ${peak:-unreadable} (cap MemoryMax=$memory_max MemorySwapMax=$swap_max)$oom"
+    # memory.peak counts page cache (and any rebuild inside the scope), so a peak
+    # at the cap is not anon growth. The sampler's maximum anon, with the file
+    # and shmem of that moment, is the live part of it.
+    kill "$sampler" 2>/dev/null || true
+    wait "$sampler" 2>/dev/null || true
+    read -r s_anon s_file s_shmem < "$samples" || true
+    rm -f "$samples"
+    iec() { numfmt --to=iec "$1" 2>/dev/null || echo "${1}B"; }
+    if [ -n "${s_anon:-}" ]; then
+        echo "$label: memory at peak anon $(iec "$s_anon") (file $(iec "${s_file:-0}") shmem $(iec "${s_shmem:-0}") at that moment), sampled every 2s"
+    else
+        echo "$label: memory at peak anon unreadable (memory.stat gave no sample), sampled every 2s"
+    fi
     exit "$rc"
 fi
 

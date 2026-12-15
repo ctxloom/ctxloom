@@ -134,7 +134,7 @@ fn child_launched(w: &mut World) {
 
 /// What every runner process the daemon spawned has said, in its log.
 fn runner_logs(w: &World) -> String {
-    files::children(&daemon_dir(w).join("runners"))
+    files::children(daemon_dir(w).join("runners"))
         .iter()
         .map(|run| files::read(run.join("runner.log")).unwrap_or_default())
         .collect::<Vec<_>>()

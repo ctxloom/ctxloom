@@ -7,7 +7,8 @@
 //! owner's ruling, 2026-11-08): `<engine>` is any name (the registry judges
 //! it and refuses an unknown one, listing the known), `<hook-name>` the
 //! engine's native event, or `statusline` for its statusline command, which is
-//! rendered here and records nothing. Every other name is answered by the
+//! rendered here and records nothing, or `asks`, the count of waiting asks
+//! alone for an engine's own UI to poll. Every other name is answered by the
 //! application ([`HookService`]) through the engine's own codec; what the
 //! event observed (a session start's bind among it) is recorded through
 //! [`hook_relay::Recording`]. This crate holds no engine knowledge.
@@ -28,7 +29,7 @@ pub use capture::execute_recording;
 #[cfg(any(test, feature = "test-support"))]
 pub use error::diagnostic_samples;
 pub use error::{HookError, HookWarning, EN_US};
-pub use execute::{deliver, execute, statusline, Outcome, STATUSLINE};
+pub use execute::{asks, deliver, execute, statusline, Outcome, ASKS, STATUSLINE};
 pub use hud::{
     asks_waiting, bar_color, context_bar, hud, render, StatusPayload, CYAN, DIM, GREEN, RED, RESET,
     YELLOW,
@@ -57,7 +58,8 @@ pub enum HookVerb {
     /// Run the engine's hook (internal: the command engines are configured to call)
     Execute {
         /// The engine's native hook event (`SessionStart`, `Stop`, ...), or
-        /// `statusline` for its statusline command
+        /// `statusline` for its statusline command, or `asks` for the count
+        /// of waiting permission asks alone
         #[arg(value_name = "HOOK_NAME")]
         hook_name: String,
     },

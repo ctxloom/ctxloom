@@ -233,6 +233,30 @@ opencode gives it no `permission` key: opencode's own defaults apply.
 ctxloom does not choose opencode's agent (`build` or `plan`); there is no
 flag for it yet.
 
+## Seeing waiting asks in the engine's own screen
+
+The human at an engine's terminal sees the asks waiting in the project,
+without opening `ctxloom deck`, on both engines. The count is the same one
+(the daemon's waiting asks of the session's project, 0 when no daemon
+serves), read by the hook event `ctxloom hook <engine> execute asks`
+(a number and a newline) or, for claude, by the statusline itself.
+
+- **claude-code:** the status line says "N ask(s) waiting: ctxloom deck".
+  claude re-runs the status line command only on its own events unless the
+  settings carry `statusLine.refreshInterval`, so ctxloom writes one of 5
+  seconds: an ask that arrives while the TUI is idle shows within that.
+  https://code.claude.com/docs/en/statusline
+- **opencode:** a server plugin cannot reach opencode's screen, so ctxloom
+  writes a TUI plugin beside it into the session home: `tui.json` listing
+  `tui/ctxloom-asks.tsx`. Every 5 seconds it reads the count; it shows a
+  warning line, "N permission ask(s) waiting: ctxloom deck", below the
+  active screen (home and session alike) while any wait, and raises one
+  toast per CHANGE of the count (none when the count stays, none for a
+  first reading of 0; "No permission asks waiting" when it falls to 0). A
+  reading that fails changes nothing. The names are those of opencode
+  1.18.4's own source (`tui.json`, `api.ui.toast`, `api.slots.register`, the
+  `app_bottom` slot), not those of its newer documentation.
+
 ## Migrating an older config
 
 These are hard migrations: the old keys are unknown keys and the config is

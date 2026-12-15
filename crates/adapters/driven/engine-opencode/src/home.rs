@@ -24,7 +24,12 @@ const COMMAND_LINE: &str = "const COMMAND = \"ctxloom\"";
 /// The plugin, running `program` (the running binary's file name, owner
 /// ruling 163) for each event, the name a JSON string (a JavaScript one).
 pub fn plugin(program: &str) -> String {
-    PLUGIN.replacen(
+    with_program(PLUGIN, program)
+}
+
+/// `text` (one of ctxloom's JavaScript files) with the program it runs named.
+pub(crate) fn with_program(text: &str, program: &str) -> String {
+    text.replacen(
         COMMAND_LINE,
         &format!("const COMMAND = {}", Json::text(program).pretty()),
         1,
@@ -182,6 +187,7 @@ pub(crate) fn files(context: &str, config: &str, program: &str) -> Vec<HomeFile>
         files.push(file(at(NODE_MODULES_MARKER), b""));
         files.push(file(at("package-lock.json"), PRESEED_LOCK.as_bytes()));
     }
+    files.extend(crate::tui::files(program));
     files
 }
 

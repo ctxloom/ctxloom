@@ -159,6 +159,9 @@ fn test_a_session_home_holds_the_context_the_plugin_and_the_preseed_and_nothing_
                 ("opencode.json", OURS_ONLY.as_bytes()),
                 ("package-lock.json", PRESEED_LOCK.as_bytes()),
                 ("plugins/ctxloom.js", PLUGIN.as_bytes()),
+                ("tui.json", crate::tui::CONFIG.as_bytes()),
+                ("tui/ctxloom-asks.js", crate::tui::LOGIC.as_bytes()),
+                ("tui/ctxloom-asks.tsx", crate::tui::VIEW.as_bytes()),
                 ("xdg/config/opencode/node_modules/.ctxloom", b"".as_slice()),
                 (
                     "xdg/config/opencode/package-lock.json",

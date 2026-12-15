@@ -1269,6 +1269,19 @@ pub(crate) fn run_scenarios_at_once(
     all
 }
 
+/// Cucumber's writer onto stdout, each line saying its scenario's id (or,
+/// for a whole-feature run, its feature), so scenarios running at once stay
+/// apart.
+fn attributed_stdout<W: cucumber::World + fmt::Debug>(
+    tag: &str,
+) -> cucumber::writer::Normalize<W, cucumber::writer::Basic<Attributed<std::io::Stdout>>> {
+    cucumber::writer::Basic::new(
+        Attributed::new(std::io::stdout(), tag),
+        cucumber::writer::Coloring::Auto,
+        cucumber::writer::Verbosity::Default,
+    )
+}
+
 /// [`run_feature`]'s one cucumber run.
 fn run_feature_whole<W>(file: &Path, only: Option<&str>) -> FeatureRun
 where
@@ -1301,16 +1314,9 @@ where
         W::cucumber::<&Path>()
             .with_writer({
                 use cucumber::WriterExt as _;
-                // Each line says its scenario's id (or, for a whole-feature
-                // run, its feature), so scenarios running at once stay apart.
-                let tag = only.clone().unwrap_or_else(|| feature.clone());
-                cucumber::writer::Basic::new(
-                    Attributed::new(std::io::stdout(), &tag),
-                    cucumber::writer::Coloring::Auto,
-                    cucumber::writer::Verbosity::Default,
-                )
-                .summarized()
-                .tee::<W, _>(recorder.discard_arbitrary_writes().discard_stats_writes())
+                attributed_stdout::<W>(only.as_deref().unwrap_or(&feature))
+                    .summarized()
+                    .tee::<W, _>(recorder.discard_arbitrary_writes().discard_stats_writes())
             })
             .with_parser(SpacedPlaceholders)
             .before(move |feature, rule, scenario, _| {
@@ -1806,7 +1812,7 @@ mod tests {
                         // line's start: a line is never one write.
                         write!(out, "{tag} line {n}").expect("writes");
                         write!(out, " end\n{tag} partial").expect("writes");
-                        write!(out, " {n}\n").expect("writes");
+                        writeln!(out, " {n}").expect("writes");
                     }
                     write!(out, "{tag} unfinished").expect("writes");
                     out.flush().expect("flushes");

@@ -1934,6 +1934,7 @@ dependencies = [
  "prost",
  "prost-types",
  "run-ports",
+ "sessions-proto",
  "tokio",
  "tokio-stream",
  "tonic",
@@ -1955,17 +1956,24 @@ name = "daemon-proto"
 version = "0.1.0"
 dependencies = [
  "angzarr-build",
+ "approvals-proto",
+ "library-domain-proto",
  "pbjson",
  "pbjson-build",
+ "projects-proto",
  "prost",
  "prost-build",
  "prost-types",
+ "runs-proto",
  "serde",
  "serde_json",
+ "sessions-proto",
  "time",
  "tonic",
  "tonic-prost",
  "tonic-prost-build",
+ "trust-proto",
+ "user-settings-proto",
 ]
 
 [[package]]

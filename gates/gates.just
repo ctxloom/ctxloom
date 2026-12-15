@@ -1367,7 +1367,8 @@ _test-workspace gate scope *narrow:
 # hook can refuse one; this checks the default branch just after one. When a
 # merge fast-forwarded the default branch to local work (commits no
 # remote-tracking branch holds: a pull brings commits its pusher's
-# `push-check` tested), the whole workspace's tests run on the new HEAD, and
+# `push-check` tested), the whole workspace's tests run on the new HEAD unless
+# the landing gate already passed its tree (gates/tree-stamp.sh), and
 # on a failure the way back is named. A merge commit was `test-commit`'s
 # (pre-merge-commit), and a squash merge commits through pre-commit.
 [positional-arguments]
@@ -1391,6 +1392,13 @@ merge-check squash="0":
     [ "$(git rev-parse --verify --quiet HEAD^2 || true)" != "" ] && [ "$(git rev-parse HEAD^1)" = "$orig" ] && exit 0
     if [ -n "$(git for-each-ref --contains HEAD refs/remotes)" ]; then
         echo "ok   merge-check (fast-forward to commits a remote holds)"
+        exit 0
+    fi
+    # The fast-forwarded tree already passed the landing gate's whole workspace
+    # run (gates/tree-stamp.sh): the same content is not tested twice. Any
+    # other tree, or a stamp that is not whole, tests as ever.
+    if stamp=$("$root/gates/tree-stamp.sh" check "$root" "$(git rev-parse "$head^{tree}")"); then
+        echo "ok   merge-check ($stamp)"
         exit 0
     fi
     just --justfile "$root/justfile" _require-nextest merge-check

@@ -513,6 +513,7 @@ mod features {
             fragment,
             fragment_draft_premise,
             home_write,
+            idle_close,
             init,
             leases,
             launch_spec,
